@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { resolveBackendSort, buildBackendFilter } from '@/lib/gridQuery.js';
-import { translateBackendError, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
+import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { trackDocumentCreated, trackTransactionPosted } from '@/lib/observability/health-events.js';
 import { OBSERVABILITY_EVENTS } from '@/lib/observability/events.js';
@@ -17,7 +17,7 @@ import { incrementSurveyCounter } from '@/lib/surveys/survey-state.js';
 import { isInvoiceSpec, isOrderSpec } from '@/lib/surveys/surveys.js';
 import { emitSurveyTrigger } from '@/lib/surveys/survey-engine.js';
 import { isEmailField, getEmailFieldError, getWebsiteFieldError, getPhoneFieldError } from '@/components/contract-ui/recipientEdits.js';
-import { createQueryKey, useOptionalDataCache } from '@etendosoftware/app-shell-core/data';
+import { createQueryKey, useOptionalDataCache } from '@etendo-ai/app-shell-core/data';
 import {
     getContactsTextFieldError,
     getContactsTaxIdError,
@@ -38,10 +38,11 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 // ETP-5073 / DOC-04: the optimistic-locking token is remembered here (the one place every
 // record and every list row is parsed) and injected by apiFetch on the way out, so no call
 // site has to thread `updated` through by hand.
-import { rememberRecordVersion, forgetRecordVersion } from '@etendosoftware/app-shell-core/lib/recordVersions.js';
+import { rememberRecordVersion, forgetRecordVersion } from '@etendo-ai/app-shell-core/lib/recordVersions.js';
 // ETP-5073 / DOC-04: the conflict prompt is a dialog, not a toast — it is a blocking decision
 // with a destructive option. See lib/saveConflict.js for why the toast was abandoned.
 import { openSaveConflict, dismissSaveConflict } from '@/lib/saveConflict.js';
+import { isPlaceholderCompanionKey } from '@/lib/fieldPlaceholder.js';
 // Re-exported for back-compat: isEmailField lives in recipientEdits.js (the
 // dependency-light email util) so the grid components can reuse it without
 // importing this heavy hook module.
@@ -283,6 +284,11 @@ export async function extractErrorMessage(res, ui) {
         // `{error:{code, message}}`) is a discriminator for the caller, not text for the user:
         // it is skipped while a readable message exists and only shown as the last resort.
         const errorCode = extractBackendErrorCode(data);
+
+        // ETP-6002 CP-30 — a line saved above what its source line has pending: the server's text
+        // is English, the code and its details render the sentence in the active locale.
+        const importRefusal = translateMappedImportRefusal(data, ui);
+        if (importRefusal) return importRefusal;
 
         // NEO Headless top-level error: { error: { message, status } }
         const neoError = pickReadableError(data?.error, errorCode);
@@ -573,7 +579,9 @@ export function isSequencePlaceholder(value) {
 export function shouldSkipPayloadField(key, value, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, editing) {
     // Always skip ID fields, identifier companions, and legacy FK keys (e.g. ad_org_id)
     // managed by the backend — these should never be sent by the client on create/update.
-    if (key === 'id' || key.includes('$_identifier') || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (key === 'id' || key.includes('$_identifier') || isPlaceholderCompanionKey(key)
+        || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
         return true;
     }
     if (value === '' || value == null) {
@@ -770,6 +778,23 @@ export function getContactsTaxIdViolation(windowName, fields, editing, changedKe
     return null;
 }
 
+// ETP-6233: lifecycle of the mutually-exclusive in-flight work (save POST vs header process POST).
+const INFLIGHT_STATUS = Object.freeze({ IDLE: 'idle', SAVING: 'saving', PROCESS: 'process' });
+const IDLE_INFLIGHT = Object.freeze({ status: INFLIGHT_STATUS.IDLE, processId: null });
+const SAVING_INFLIGHT = Object.freeze({ status: INFLIGHT_STATUS.SAVING, processId: null });
+
+// Saving starts only from idle and finishing clears only a `saving` status, so it can never
+// overwrite or clear a running `process`. Exported for tests.
+export function nextInflightForSaving(prev, saving) {
+    if (saving) return prev.status === INFLIGHT_STATUS.IDLE ? SAVING_INFLIGHT : prev;
+    return prev.status === INFLIGHT_STATUS.SAVING ? IDLE_INFLIGHT : prev;
+}
+
+// A finished process clears only its own `process` status. Exported for tests.
+export function nextInflightAfterProcess(prev, processId) {
+    return prev.status === INFLIGHT_STATUS.PROCESS && prev.processId === processId ? IDLE_INFLIGHT : prev;
+}
+
 // Block the save on a format-invalid field (email, website, …) and surface a
 // toast ONLY — unlike the required-field path, format errors deliberately do NOT
 // set an inline fieldError under the input (the toast is the single signal).
@@ -818,6 +843,30 @@ export function getMethod(isNew) {
 }
 
 /**
+ * True for a key the PATCH diff never ships, whatever its value: the id, an FK's display
+ * companions, a sequence placeholder, and a field the form marks read-only (rule 2 only).
+ */
+function shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef) {
+    if (key === 'id') return true;
+    // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
+    // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
+    // writable column, and the create path has always known that: `shouldSkipPayloadField`
+    // drops it there, with a comment that says "on create/update". The PATCH diff never got
+    // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
+    // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
+    // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
+    // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
+    if (key.includes('$_identifier')) return true;
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (isPlaceholderCompanionKey(key)) return true;
+    // A sequence placeholder is a display hint, never a user-authored value: the backend
+    // strips it as read-only anyway, and sending it makes the server read the field as
+    // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
+    if (isSequencePlaceholder(value)) return true;
+    return Boolean(isFieldExcluded?.(key, userChangedKeysRef, calloutAppliedKeysRef));
+}
+
+/**
  * ETP-5537 — read-only filter for the PATCH (existing-record) payload.
  *
  * Same trigger as the create-side exclusion below: com.etendoerp.go PR 1220 (ETP-5347) made
@@ -863,21 +912,7 @@ export function buildPatchPayload(editing, selected, formFieldsRef, userChangedK
         : null;
     const payload = {};
     for (const [key, value] of Object.entries(editing)) {
-        if (key === 'id') continue;
-        // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
-        // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
-        // writable column, and the create path has always known that: `shouldSkipPayloadField`
-        // drops it there, with a comment that says "on create/update". The PATCH diff never got
-        // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
-        // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
-        // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
-        // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
-        if (key.includes('$_identifier')) continue;
-        // A sequence placeholder is a display hint, never a user-authored value: the backend
-        // strips it as read-only anyway, and sending it makes the server read the field as
-        // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
-        if (isSequencePlaceholder(value)) continue;
-        if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) continue;
+        if (shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef)) continue;
         if (value !== selected[key] || isRetypedAfterCallout(key, userChangedKeysRef, calloutAppliedKeysRef, calloutTouchedKeysRef)) {
             payload[key] = value;
         }
@@ -1197,8 +1232,15 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
     else toast.error(msg);
 }
 
-export function getSaveSuccessMessage(isNew, ui) {
-    return isNew ? ui('recordCreated') : ui('recordSaved');
+// A spec can word its own save confirmation without window code: a `recordCreated.<spec>` / `recordSaved.<spec>`
+// entry in the locale files (ETP-6516, the remittance «Remesa creada correctamente.») wins over the generic text.
+export function getSaveSuccessMessage(isNew, ui, specName) {
+    const base = isNew ? 'recordCreated' : 'recordSaved';
+    if (specName) {
+        const override = ui(`${base}.${specName}`);
+        if (override && override !== `${base}.${specName}`) return override;
+    }
+    return ui(base);
 }
 
 export function buildCreatePayload(editing, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, payload) {
@@ -1241,6 +1283,66 @@ export async function resolveSavedRecordAfterSave(saved, {
     }
 }
 
+/**
+ * Merges a save response onto the previous `selected`/`editing` state (ETP-5101: an omitted
+ * field keeps its last-known value; a field the response includes, `null` too, overwrites).
+ *
+ * ETP-5673 — one structural exception to "omitted keeps its value": the `$_identifier` companion
+ * of an FK the response just set to empty. Core serialises no `<fk>$_identifier` at all for a
+ * null FK, so a save that clears `account` answers `{ account: null }` with the companion simply
+ * absent. Merged naively, the previous label survived next to the cleared value — the read view
+ * kept showing the old account, and `dirtyHeaderFieldKeys` diverged on exactly that companion
+ * forever (Save stayed enabled; a second save PATCHed only `updated`). A companion is only ever
+ * the display label OF its FK, so once the FK is empty the label is null too, whatever window.
+ *
+ * @param {object|null} prev  the state being merged onto
+ * @param {object} saved      the normalized save response
+ * @returns {object} the merged state
+ */
+export function mergeSavedRecord(prev, saved) {
+    const merged = { ...prev, ...saved };
+    for (const [key, value] of Object.entries(saved || {})) {
+        const companion = `${key}$_identifier`;
+        if (isEmptyFieldValue(value) && !(companion in saved) && merged[companion] != null) {
+            merged[companion] = null;
+        }
+    }
+    return merged;
+}
+
+/** A header value that holds nothing: `null`, `undefined` (key absent) or `''`. `0`/`false` are values. */
+function isEmptyFieldValue(value) {
+    return value == null || value === '';
+}
+
+/**
+ * The header keys whose edited value diverges from the last saved state; `isDirtyHeader` is
+ * "this list is not empty". New record (`selected` null): every non-id key that holds a value.
+ * Saved record: every non-id key whose value differs from `selected`.
+ *
+ * ETP-5673 (third cause) — two EMPTY values never differ, whatever their encoding. Core serialises
+ * an empty FK as `account: null` with NO `account$_identifier` key, while the form writes the
+ * cleared label as `null` (or `''`, EntityForm's selector clear). On a contact whose account was
+ * already empty, changing the payment method cleared it again: `editing['account$_identifier']`
+ * became `null`, `selected` never had the key, and no save response carries it, so `null !==
+ * undefined` kept Save enabled and the unsaved-changes prompt up after every save. Saving such a
+ * difference changes nothing (an empty value stays empty; a `$_identifier` is never even sent),
+ * so it is not an unsaved change.
+ *
+ * @param {object|null} editing   the form state
+ * @param {object|null} selected  the last saved state, null for a new record
+ * @returns {string[]} the dirty keys, in `editing` key order
+ */
+export function computeDirtyHeaderFieldKeys(editing, selected) {
+    if (!selected) {
+        return Object.keys(editing || {}).filter(k => k !== 'id' && !isEmptyFieldValue(editing[k]));
+    }
+    return Object.entries(editing || {})
+        .filter(([key, val]) => key !== 'id' && val !== selected[key]
+            && !(isEmptyFieldValue(val) && isEmptyFieldValue(selected[key])))
+        .map(([key]) => key);
+}
+
 // ETP-4830 — stable id for the generic post-save toast. Any caller that needs to
 // REPLACE this toast with its own (e.g. a window's `onAfterCreate` showing a custom
 // "record created, do X next" message) MUST pass this same id to `toast.success()`
@@ -1258,7 +1360,7 @@ export async function resolveSavedRecordAfterSave(saved, {
 // atomic update — no race window at all.
 export const RECORD_SAVE_TOAST_ID = 'record-save-toast';
 
-export function showSaveSuccessToast(silent, isNew, ui) {
+export function showSaveSuccessToast(silent, isNew, ui, specName) {
     if (silent) return;
     // ETP-5002: retire the save-blocking error toasts this success supersedes BEFORE
     // showing the confirmation. RECORD_SAVE_TOAST_ID's in-place update (ETP-4830) does
@@ -1287,7 +1389,7 @@ export function showSaveSuccessToast(silent, isNew, ui) {
     // undefined` here IS a key present in `data`, so the merge above does overwrite it.
     // This stays a single atomic id-based `toast.success()` call — it does not
     // reintroduce the dismiss()-then-create() race documented above RECORD_SAVE_TOAST_ID.
-    toast.success(getSaveSuccessMessage(isNew, ui), { id: RECORD_SAVE_TOAST_ID, action: undefined });
+    toast.success(getSaveSuccessMessage(isNew, ui, specName), { id: RECORD_SAVE_TOAST_ID, action: undefined });
 }
 
 function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
@@ -1303,7 +1405,7 @@ function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
             else if (title) toast.info(title, { description });
         }
     } else {
-        showSaveSuccessToast(silent, isNew, ui);
+        showSaveSuccessToast(silent, isNew, ui, specName);
     }
     if (isNew) {
         trackDocumentCreated();
@@ -1404,11 +1506,28 @@ export function useEntity(entity, childEntity, {
     // until we actually know whether the value is coming.
     const [defaultsPending, setDefaultsPending] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
-    const [isSaving, setIsSaving] = useState(false);
-    // ETP-4542: identifier of the header process currently running (POST in flight),
-    // or null when idle. A per-process id (not a global boolean) gives per-button
-    // granularity so only the button that was clicked reflects the loading state.
-    const [runningProcess, setRunningProcess] = useState(null);
+    // ETP-6233: the mutually-exclusive in-flight work (save POST vs header process POST)
+    // lives in one status so `saving` and `process` can never be reported together.
+    // ETP-4542: the process status carries the id of the running header process; a
+    // per-process id (not a global boolean) gives per-button granularity so only the
+    // button that was clicked reflects the loading state.
+    const [inflight, setInflight] = useState(IDLE_INFLIGHT);
+    // Mirror of `inflight`, updated synchronously so two starts in the same tick cannot both see idle.
+    const inflightRef = useRef(IDLE_INFLIGHT);
+    // Resolves when the running header process settles; a save waits on it instead of overwriting it.
+    const processPromiseRef = useRef(null);
+    const transitionInflight = useCallback((fn) => {
+        const next = fn(inflightRef.current);
+        if (next !== inflightRef.current) {
+            inflightRef.current = next;
+            setInflight(next);
+        }
+    }, []);
+    const isSaving = inflight.status === INFLIGHT_STATUS.SAVING;
+    const runningProcess = inflight.status === INFLIGHT_STATUS.PROCESS ? inflight.processId : null;
+    const setIsSaving = useCallback((saving) => {
+        transitionInflight((prev) => nextInflightForSaving(prev, saving));
+    }, [transitionInflight]);
     const [hasMore, setHasMore] = useState(true);
     const [saveError, setSaveError] = useState(null);
     // ETP-3894: per-field error map. Set when handleSave fails because mandatory fields
@@ -1432,6 +1551,12 @@ export function useEntity(entity, childEntity, {
     const [sortColumn, setSortColumn] = useState(initialSortColumn);
     const [sortDirection, setSortDirection] = useState(initialSortDirection);
     const startRowRef = useRef(0);
+    // ETP-6166: monotonic id of the current page-0 list load. Two loads can overlap (e.g. on
+    // remount a list fetch without `criteria` is followed by one with the restored filter once
+    // the Table reports its columns); only the latest may write `items`, otherwise whichever
+    // response resolves last wins and an unfiltered page can overwrite the filtered one.
+    // loadMore captures it too, so a page of a superseded query is never appended.
+    const listSeqRef = useRef(0);
     const sampleRowRef = useRef(null);
     // Keys returned by the backend /defaults endpoint for the current new-record session.
     const backendDefaultKeysRef = useRef(new Set());
@@ -1486,19 +1611,11 @@ export function useEntity(entity, childEntity, {
 
     // ETP-4839 follow-up: the field-level keys behind isDirtyHeader below, generalized
     // from a boolean to a list so a caller (DetailView's completed-document save gate)
-    // can tell WHICH fields are dirty, not just whether any are. Same divergence rule
-    // as before, unchanged: for new records (selected === null), dirty as soon as any
-    // non-id field has a value; otherwise, dirty when editing[key] !== selected[key].
-    const dirtyHeaderFieldKeys = useMemo(() => {
-        if (!selected) {
-            return Object.keys(editing || {}).filter(
-                k => k !== 'id' && editing[k] != null && editing[k] !== ''
-            );
-        }
-        return Object.entries(editing || {})
-            .filter(([key, val]) => key !== 'id' && val !== selected[key])
-            .map(([key]) => key);
-    }, [editing, selected]);
+    // can tell WHICH fields are dirty, not just whether any are. Rule: computeDirtyHeaderFieldKeys.
+    const dirtyHeaderFieldKeys = useMemo(
+        () => computeDirtyHeaderFieldKeys(editing, selected),
+        [editing, selected],
+    );
 
     // True when editing has diverged from the last-saved selected state.
     const isDirtyHeader = useMemo(() => dirtyHeaderFieldKeys.length > 0, [dirtyHeaderFieldKeys]);
@@ -1590,6 +1707,9 @@ export function useEntity(entity, childEntity, {
     // Shared list loader. `force=false` (mount) reuses a fresh cached page;
     // `force=true` (explicit refresh) always reaches the backend.
     const loadList = useCallback((force) => {
+        const seq = listSeqRef.current + 1;
+        listSeqRef.current = seq;
+        const isCurrent = () => listSeqRef.current === seq;
         startRowRef.current = 0;
         setHasMore(true);
         setLoading(true);
@@ -1616,6 +1736,7 @@ export function useEntity(entity, childEntity, {
 
         runQuery(buildListKey(), fetcher, { force })
             .then(({ rows, meta }) => {
+                if (!isCurrent()) return;
                 setItems(rows);
                 setMeta(meta);
                 startRowRef.current = rows.length;
@@ -1623,6 +1744,7 @@ export function useEntity(entity, childEntity, {
                 setLoading(false);
             })
             .catch((e) => {
+                if (!isCurrent()) return;
                 console.error('refresh error', e);
                 setItems([]);
                 setMeta(null);
@@ -1655,6 +1777,8 @@ export function useEntity(entity, childEntity, {
         if (!hasMore || loadingMore || loading) return;
         setLoadingMore(true);
         const start = startRowRef.current;
+        const listSeqAtStart = listSeqRef.current;
+        const isCurrentList = () => listSeqRef.current === listSeqAtStart;
 
         const colDef = columnDefs[sortColumn] || { key: sortColumn };
         const sortKey = resolveBackendSort(colDef, sortDirection);
@@ -1672,6 +1796,7 @@ export function useEntity(entity, childEntity, {
                 return res.json();
             })
             .then(data => {
+                if (!isCurrentList()) { setLoadingMore(false); return; }
                 const rows = normalizeRows(data?.response?.data ?? (Array.isArray(data) ? data : []), entity);
                 setItems(prev => [...prev, ...rows]);
                 // Aggregates are computed over the whole collection server-side, so each
@@ -1683,8 +1808,9 @@ export function useEntity(entity, childEntity, {
                 setLoadingMore(false);
             })
             .catch((e) => {
-                console.error('loadMore error', e);
                 setLoadingMore(false);
+                if (!isCurrentList()) return;
+                console.error('loadMore error', e);
                 setHasMore(false);
             });
     }, [entity, sortColumn, sortDirection, hasMore, loadingMore, loading, baseFilter, columnFilters, columnDefs, trailingFilter, apiFetch]);
@@ -2075,6 +2201,11 @@ export function useEntity(entity, childEntity, {
         // ETP-5024: same as handleSelect — a fresh/new record starts with no blocking banner.
         setBlockingCondition(null);
         setSelected(null);
+        // The record route and `/new` share one mounted component, so the record shown before
+        // (e.g. reached through the locked banner's "create new" link) would otherwise leave
+        // its lines on the creation form. A new record has none.
+        setChildren([]);
+        setChildrenLoading(false);
         setEditing({ ...seed }); // Start with just the seed so UI is responsive
 
         // ETP-4741 — the defaults GET races the user, who can already be typing
@@ -2402,8 +2533,8 @@ export function useEntity(entity, childEntity, {
                 // instead, so an omitted field keeps its last-known value; any field the response
                 // DOES include (explicit `null` too) still overwrites, so a genuine server-side
                 // change is never masked.
-                setSelected(prev => ({ ...prev, ...resolvedSaved }));
-                setEditing(prev => ({ ...prev, ...resolvedSaved }));
+                setSelected(prev => mergeSavedRecord(prev, resolvedSaved));
+                setEditing(prev => mergeSavedRecord(prev, resolvedSaved));
                 setSaveError(null);
                 setFieldErrors({});
                 // Cached record is now stale; invalidate lists/records for this entity.
@@ -2434,6 +2565,21 @@ export function useEntity(entity, childEntity, {
             setIsSaving(false);
         }
     }, [editing, selected, apiBaseUrl, entity, specName, refetchAfterSave, ui, fetchChildren, apiFetch, discardChangesAndReload, invalidateEntityCache]);
+    const performSaveRef = useRef(performSave);
+    performSaveRef.current = performSave;
+    // ETP-6233: a save requested while a header process runs waits for it, so it never overwrites
+    // the `process` status. The process may have refreshed the record (`updated`, status), so the
+    // save restarts from the latest render's `editing` instead of the stale closure.
+    const performSaveWhenIdle = useCallback(async (opts) => {
+        while (processPromiseRef.current) {
+            await processPromiseRef.current;
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+        }
+        return performSaveRef.current(opts);
+    }, []);
+    const runSave = useCallback((opts) => (
+        processPromiseRef.current ? performSaveWhenIdle(opts) : performSave(opts)
+    ), [performSave, performSaveWhenIdle]);
 
     /**
      * ETP-5081: one create in flight at a time.
@@ -2470,7 +2616,7 @@ export function useEntity(entity, childEntity, {
         const creating = !editing?.id;
         if (creating) {
             if (saveInFlightRef.current) return saveInFlightRef.current;
-            const promise = performSave(opts);
+            const promise = runSave(opts);
             saveInFlightRef.current = promise;
             promise.finally(() => {
                 if (saveInFlightRef.current === promise) saveInFlightRef.current = null;
@@ -2480,7 +2626,7 @@ export function useEntity(entity, childEntity, {
         const previous = updateChainRef.current;
         // No save in flight: run immediately, so the common single-save case keeps issuing its
         // request in the same tick it always did.
-        const next = previous ? previous.then(() => performSave(opts)) : performSave(opts);
+        const next = previous ? previous.then(() => runSave(opts)) : runSave(opts);
         // The tail must never reject or the chain would stay poisoned for every later save;
         // `performSave` already reports its own failures and resolves to null.
         const tail = next.catch(() => null);
@@ -2491,7 +2637,7 @@ export function useEntity(entity, childEntity, {
             if (updateChainRef.current === tail) updateChainRef.current = null;
         });
         return next;
-    }, [performSave, editing?.id]);
+    }, [runSave, editing?.id]);
 
     // Returns true on success, false on failure — callers (e.g. DetailView's
     // confirmHeaderDelete) MUST check this before navigating away, otherwise a
@@ -2837,7 +2983,13 @@ export function useEntity(entity, childEntity, {
         // to render (columnName ?? name). Cleared in the finally block below on both
         // success and error, so the button always returns to its normal state.
         const processId = process.columnName ?? process.name;
-        setRunningProcess(processId);
+        // ETP-6233: only start from idle; a process requested while saving (or while another
+        // runs) is rejected without a POST. DetailView disables the buttons, this is the backstop.
+        if (inflightRef.current.status !== INFLIGHT_STATUS.IDLE) return false;
+        transitionInflight(() => ({ status: INFLIGHT_STATUS.PROCESS, processId }));
+        let release;
+        const settled = new Promise((resolve) => { release = resolve; });
+        processPromiseRef.current = settled;
         // Build field values: start with hidden params from process definition, then merge user-supplied values
         const fieldValues = {};
         for (const p of (process.params ?? [])) {
@@ -2859,9 +3011,11 @@ export function useEntity(entity, childEntity, {
         } catch (err) {
             toast.error(err?.message || ui('networkErrorRetry'));
         } finally {
-            setRunningProcess(null);
+            transitionInflight((prev) => nextInflightAfterProcess(prev, processId));
+            if (processPromiseRef.current === settled) processPromiseRef.current = null;
+            release();
         }
-    }, [selected, entity, apiFetch, handleProcessSuccess, handleProcessFailure, ui]);
+    }, [selected, entity, apiFetch, handleProcessSuccess, handleProcessFailure, ui, transitionInflight]);
 
     // Prime the hook state with a freshly-saved record so consumers (DetailView) can
     // navigate /new → /:id without triggering a redundant GET /<entity>/:id. The POST

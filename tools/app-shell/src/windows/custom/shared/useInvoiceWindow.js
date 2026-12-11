@@ -4,12 +4,13 @@ import { useCallback } from 'react';
 // (Vite's alias resolution is unavailable there), and postedStatus.js is a
 // dependency-free leaf module, so the relative path costs nothing.
 import { isPosted as isRowPosted } from '../../../lib/postedStatus.js';
-import { joinWithConjunction } from '../../../lib/backendErrors.js';
+import { joinWithConjunction, formatReactivateInRemittance } from '../../../lib/backendErrors.js';
 import { SEND_VISIBLE_WHEN_CONFIRMED } from './sendActionVisibility.js';
 import { buildMenuActionExecutedHandler } from './buildDocumentRowQuickActions.js';
 // Plain (hook-free) module, never the `@/auth/api.js` barrel — see
 // makeInvoiceReactivateRowFilter's doc for why this file cannot use `useApiFetch`.
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
+import { isCompletedStatus, isDraftStatus } from '../../../lib/docStatus.js';
 
 export function getInvoiceDraftMode(ui, options = {}) {
   const { showVerifactuProcessingModal = false, keepSaveWhenCompletedFields = [], editableLineFieldsWhenCompleted = [], afterProcess } = options;
@@ -110,8 +111,8 @@ export function buildInvoiceRowQuickActions(navigate, windowName, setCloneTarget
     menuActions: ({ row }) => {
       const isPosted = isRowPosted(row);
       const isProcessed = row?.processed === 'Y' || row?.processed === true;
-      const isCompleted = row?.documentStatus === 'CO';
-      const isDraft = row?.documentStatus === 'DR';
+      const isCompleted = isCompletedStatus(row?.documentStatus);
+      const isDraft = isDraftStatus(row?.documentStatus);
       return [
         // ETP-5378 — Confirmar from the grid, at parity with Pedido de Venta/Compra.
         // Unlike the albarán windows there is no popup to reuse: an invoice's form-view
@@ -173,7 +174,7 @@ export function buildInvoiceRowQuickActions(navigate, windowName, setCloneTarget
 // composed from unpostRowFilter because BulkDocumentAction.jsx cannot be loaded by plain
 // `node --test` (see the relative-import note at the top of this file).
 const invoiceStatusOf = (row) => row?.documentStatus || row?.docStatus;
-const isInvoiceUnpostable = (row) => invoiceStatusOf(row) === 'CO' && isRowPosted(row);
+const isInvoiceUnpostable = (row) => isCompletedStatus(invoiceStatusOf(row)) && isRowPosted(row);
 
 export const buildInvoiceUnpostActions = (rows) =>
   (rows.some(isInvoiceUnpostable) ? [{ value: 'unpost', labelKey: 'unpost' }] : []);
@@ -181,7 +182,7 @@ export const buildInvoiceUnpostActions = (rows) =>
 export const invoiceUnpostRowFilter = (row, action, ui) => {
   if (action !== 'unpost') return true;
   if (!isRowPosted(row)) return ui('bulkRowNotPosted');
-  if (invoiceStatusOf(row) !== 'CO') return ui('bulkRowNotCompleted');
+  if (!isCompletedStatus(invoiceStatusOf(row))) return ui('bulkRowNotCompleted');
   return true;
 };
 
@@ -219,6 +220,12 @@ export const makeInvoiceReactivateRowFilter = ({ apiBaseUrl, token }) => async (
     const json = await res.json().catch(() => null);
     const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? null;
     if (!record?.reactivationBlocked) return true;
+    // ETP-6247 CP-43: blocked by a remittance — same sentence as the form view and the live 422.
+    if (record.reactivationBlockedReason === 'remittance') {
+      const remittances = Array.isArray(record.reactivationBlockedRemittances) ? record.reactivationBlockedRemittances : [];
+      return formatReactivateInRemittance(remittances, remittances[0]?.status, ui)
+        ?? ui('actionFailed');
+    }
     // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
     // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
     // preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).

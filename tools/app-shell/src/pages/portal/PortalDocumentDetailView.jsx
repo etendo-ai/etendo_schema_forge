@@ -1,37 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Download, FileX, Maximize, ZoomIn, ZoomOut,
-} from 'lucide-react';
-import { useLocale, useUI } from '@/i18n';
+  ArrowLeftIcon,
+  FileXIcon,
+  CornersOutIcon,
+  DotsThreeVerticalIcon,
+  DownloadSimpleIcon,
+  MagnifyingGlassMinusIcon,
+  MagnifyingGlassPlusIcon,
+  XIcon,
+} from '@phosphor-icons/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { useUI } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import PdfViewer, { usePdfZoom } from '@/windows/custom/shared/PdfViewer.jsx';
 import FileLightbox from '@/windows/custom/shared/FileLightbox.jsx';
-import SummaryCard, { InfoRow, MovementSummaryCard } from '@/windows/custom/shared/preview-cards/SummaryCard.jsx';
-import RelatedDocumentsCard from '@/windows/custom/shared/preview-cards/RelatedDocumentsCard.jsx';
-import { STATUS_BADGE } from '@/components/related-documents/constants.jsx';
-import { statusLabel } from '@/lib/statusBadge.js';
-import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
+import { formatGroupedNumber } from '@/lib/formatCurrency.js';
 import {
   PORTAL_ERROR, fetchPortalDocument, fetchPortalDocumentPdf,
 } from '@/lib/portal/portalApi.js';
 import { portalPdfFileName } from '@/lib/portal/portalInvoices.js';
 import { saveBlobAsFile } from '@/lib/portal/portalDownload.js';
 import {
-  PortalDate, PortalMain, PortalMoney, PortalPaymentStatus, PortalSection, PORTAL_SECTION_TITLE,
+  PortalDate, PortalDocumentStatus, PortalMain, PortalMoney, PortalPaymentStatus, PORTAL_SECTION_TITLE,
+  PORTAL_FIGMA_BUTTON_SECONDARY, PORTAL_FIGMA_SHADOW, PortalCreatedWithHeaderLink, PORTAL_MOBILE_NO_SCROLLBAR,
 } from './PortalBits.jsx';
+
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import {
+  Sheet, SheetOverlay, SheetPortal, SheetTitle,
+} from '@/components/ui/sheet';
 import { PORTAL_KIND_META, documentLabelKey } from './portalPresentation.js';
 import PortalDecisionActions from './PortalDecisionActions.jsx';
+import { PortalDetailsCard, PortalRelatedList } from './PortalDetailPanel.jsx';
 
 /** Quantities may be fractional (kg, hours): never round them to an integer. */
 function formatQuantity(value) {
   return value == null ? '—'
     : formatGroupedNumber(value, { minimumFractionDigits: 0, maximumFractionDigits: 4 });
-}
-
-/** Money inside a sentence ("2 × 75,00 €"), through the same canonical formatter. */
-function formatMoneyText(currency, value) {
-  return value == null ? '—' : formatCurrency(currency, value);
 }
 
 /**
@@ -43,14 +52,46 @@ function formatMoneyText(currency, value) {
  * the summary card and "Documentos relacionados". Only when the document has no printable does
  * the left pane fall back to a sheet drawn from the data, under a "PDF no disponible" note.
  *
- * Mobile: a top bar with back, title, "Emitido por" and a download button; the summary card;
- * the lines with "Ver PDF" (the printable at full screen); the related documents.
+ * Mobile (light redesign, 2026-12-03): a header with back, title and "Emitido por" (no company
+ * logo), then the grey full-width "Descargar PDF" pill; the summary card; "Ver PDF" (the printable
+ * at full screen); the related documents; and, for a quotation the customer can answer, the fixed
+ * Aceptar / Rechazar bar over the bottom navigation. No lines, no comments.
  *
  * Comments and Accept / Reject (quotations) are agreed OUT items (Part C), so their slots are
  * left out.
  */
+/**
+ * The desktop drawer the detail opens in (Figma prototype, 2026-11-17): over the list it was opened
+ * from, a dimming backdrop over the whole viewport and "Panel PDC" as a sheet 8px from the top,
+ * right and bottom edges, 1008px wide at 1440 (70% of the viewport, 720–1344px; the side panel
+ * stays 320px). Closes with the panel's X, Escape or a click on the backdrop; Radix traps the focus
+ * inside and gives it back to what opened it (the list row). A 200ms slide-in, only without
+ * reduced motion. Built on the shared `Sheet` pieces with the Radix content directly, like the
+ * invoice inbox's review drawer, because `SheetContent` draws its own close button.
+ */
+const DETAIL_DRAWER = [
+  'fixed bottom-2 right-2 top-2 z-50 flex w-[clamp(720px,70vw,1344px)] max-w-[calc(100vw-16px)] flex-col',
+  'overflow-hidden rounded-xl outline-none',
+  'motion-safe:data-[state=open]:[animation:slide-in-from-right_200ms_ease-out]',
+].join(' ');
+
+function PortalDetailDrawer({ title, onClose, children }) {
+  return (
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }} data-testid="Sheet__6a1d3b">
+      <SheetPortal data-testid="SheetPortal__6a1d3b">
+        <SheetOverlay className="bg-[hsl(var(--scrim)/0.35)]" data-testid="portal-detail-backdrop" />
+        <DialogPrimitive.Content aria-describedby={undefined} className={DETAIL_DRAWER} data-testid="portal-detail-drawer">
+          <SheetTitle className="sr-only" data-testid="SheetTitle__6a1d3b">{title}</SheetTitle>
+          {children}
+        </DialogPrimitive.Content>
+      </SheetPortal>
+    </Sheet>
+  );
+}
+
 export default function PortalDocumentDetailView({
   apiFetch, token, kind, id, identity, logoUrl, onNavigate, onInvalid,
+  listGroup = null, presentation = 'page', origin = null,
 }) {
   const ui = useUI();
   const [document, setDocument] = useState(null);
@@ -58,11 +99,16 @@ export default function PortalDocumentDetailView({
   const [pdf, setPdf] = useState({ status: 'idle', blob: null, url: null });
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  // ETP-6209 KPIs: where this open came from (`?origin=`), read once per document: a later change of
+  // the navigation state must not refetch it.
+  const originRef = useRef(origin);
+  originRef.current = origin;
+
   useEffect(() => {
     let active = true;
     setState('loading');
     setDocument(null);
-    fetchPortalDocument(apiFetch, token, kind, id).then((loaded) => {
+    fetchPortalDocument(apiFetch, token, kind, id, { origin: originRef.current }).then((loaded) => {
       if (!active) return;
       setDocument(loaded);
       setState('ready');
@@ -89,7 +135,8 @@ export default function PortalDocumentDetailView({
     let active = true;
     let objectUrl = null;
     setPdf({ status: 'loading', blob: null, url: null });
-    fetchPortalDocumentPdf(apiFetch, token, kind, id).then((blob) => {
+    // The automatic preview is not a download (ETP-6209 KPIs): `purpose=preview`.
+    fetchPortalDocumentPdf(apiFetch, token, kind, id, { purpose: 'preview' }).then((blob) => {
       if (!active) return;
       const typed = new Blob([blob], { type: 'application/pdf' });
       objectUrl = URL.createObjectURL(typed);
@@ -112,15 +159,40 @@ export default function PortalDocumentDetailView({
   }, [apiFetch, token, kind, id, document?.hasPdf, onInvalid]);
 
   const fileName = portalPdfFileName(document ?? { id });
+  // The Download button re-requests the printable as a `download` (ETP-6209 KPIs: the preview is
+  // not a download). Should that request fail, the preview's copy is still saved: the customer
+  // gets the file either way.
   const downloadPdf = useCallback(() => {
-    if (pdf.blob) saveBlobAsFile(pdf.blob, fileName);
-  }, [pdf.blob, fileName]);
+    if (!pdf.blob) return;
+    const fallback = pdf.blob;
+    fetchPortalDocumentPdf(apiFetch, token, kind, id, { purpose: 'download', origin: 'detail' })
+      .then((blob) => saveBlobAsFile(new Blob([blob], { type: 'application/pdf' }), fileName))
+      .catch((error) => {
+        if (error?.code === PORTAL_ERROR.invalidLink) {
+          onInvalid();
+          return;
+        }
+        saveBlobAsFile(fallback, fileName);
+      });
+  }, [pdf.blob, fileName, apiFetch, token, kind, id, onInvalid]);
+
+  // "Documentos relacionados" refresh: re-reads the document quietly (no loading screen) and
+  // keeps everything else on the page as it is.
+  const [refreshingRelated, setRefreshingRelated] = useState(false);
+  const refreshRelated = useCallback(() => {
+    setRefreshingRelated(true);
+    fetchPortalDocument(apiFetch, token, kind, id, { origin: 'refresh' }).then(setDocument).catch((error) => {
+      if (error?.code === PORTAL_ERROR.invalidLink) onInvalid();
+    }).finally(() => setRefreshingRelated(false));
+  }, [apiFetch, token, kind, id, onInvalid]);
 
   const plural = ui(PORTAL_KIND_META[kind].pluralKey);
-  const back = () => onNavigate({ view: 'list', kind });
+  // Back to the list underneath, on the tab it was opened from.
+  const back = () => onNavigate(listGroup ? { view: 'list', kind, group: listGroup } : { view: 'list', kind });
+  const drawer = presentation === 'drawer';
 
   if (state !== 'ready') {
-    return (
+    const notReady = (
       <DocumentNotReady
         state={state}
         title={ui(PORTAL_KIND_META[kind].singularKey)}
@@ -129,6 +201,12 @@ export default function PortalDocumentDetailView({
         onNavigate={onNavigate}
         data-testid="DocumentNotReady__6a1d3b" />
     );
+    if (!drawer) return notReady;
+    return (
+      <PortalDetailDrawer title={ui(PORTAL_KIND_META[kind].singularKey)} onClose={back} data-testid="PortalDetailDrawer__6a1d3b">
+        <div className="flex min-h-0 flex-1 flex-col rounded-xl bg-card p-2">{notReady}</div>
+      </PortalDetailDrawer>
+    );
   }
 
   const title = `${ui(documentLabelKey(document))} ${document.documentNo ?? ''}`.trim();
@@ -136,33 +214,50 @@ export default function PortalDocumentDetailView({
   const pdfReady = pdf.status === 'ready';
   const showSheet = !document.hasPdf || pdf.status === 'failed' || pdf.status === 'unavailable';
 
-  return (
+  const lightbox = pdfReady ? (
+    <FileLightbox
+      open={lightboxOpen}
+      onClose={() => setLightboxOpen(false)}
+      file={{ objectUrl: pdf.url, fileName, mimeType: 'application/pdf' }}
+      data-testid="portal-pdf-lightbox"
+    />
+  ) : null;
+
+  // The page presentation (mobile, and desktop when not in the drawer) keeps its own headers: the
+  // mobile top bar and the desktop back + breadcrumb. The drawer has neither (Figma prototype).
+  const pageHeaders = (
     <>
-      {/* Mobile top bar (design Movil-Documento) */}
-      <header className="flex h-20 shrink-0 items-center gap-3 border-b border-border bg-card px-4 md:hidden">
-        <button
-          type="button"
-          aria-label={ui('portalBack', { list: plural })}
-          onClick={back}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px]"
-          data-testid="portal-back-mobile"
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
-        </button>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="truncate text-xl font-semibold leading-7">{title}</h1>
-          <span className="truncate text-[13px] leading-[18px] text-muted-foreground">{ui('portalIssuedBy', { name: issuer })}</span>
+      {/* Mobile header (light redesign 2026-12-03): back, title and "Emitido por"; no company logo
+          (user decision 2026-12-03, over CP-46) and no download circle (invisible in the design).
+          Then "Descargar PDF" as a grey full-width pill: prominent, but not blue (Aceptar is). */}
+      <header className="flex shrink-0 flex-col gap-3 border-b border-[#E3E7EC] bg-white px-4 pb-5 pt-4 md:hidden">
+        <div className="flex h-10 min-w-0 items-center gap-3">
+          <button
+            type="button"
+            aria-label={ui('portalBack', { list: plural })}
+            onClick={back}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#81848F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-testid="portal-back-mobile"
+          >
+            <ArrowLeftIcon size={22.22} aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
+          </button>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h1 className="truncate text-base font-medium leading-6 tracking-[-0.005em] text-[#1B1A1F] [font-family:inherit]">{title}</h1>
+            {/* "Emitido por Mi Empresa SL", no colon, as the mobile Figma (2026-12-03); the desktop
+                panel keeps `portalIssuedBy` ("Emitido por: …"). */}
+            <span className="truncate text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">{ui('portalIssuedByMobile', { name: issuer })}</span>
+          </div>
         </div>
         {document.hasPdf ? (
           <button
             type="button"
-            aria-label={ui('portalDownloadPdf')}
             onClick={downloadPdf}
             disabled={!pdfReady}
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border border-border bg-card disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center rounded-full bg-[#F3F5F9] px-3 py-2 text-sm font-medium leading-6 text-[#1B1A1F] hover:bg-[#E3E7EC] disabled:opacity-50"
             data-testid="portal-download-pdf-mobile"
           >
-            <Download className="h-5 w-5" aria-hidden="true" data-testid="Download__6a1d3b" />
+            <DownloadSimpleIcon size={20} className="shrink-0 text-[#81848F]" aria-hidden="true" data-testid="Download__6a1d3b" />
+            <span className="px-2">{ui('portalDownloadPdf')}</span>
           </button>
         ) : null}
       </header>
@@ -173,15 +268,20 @@ export default function PortalDocumentDetailView({
         plural={plural}
         onBack={back}
         data-testid="DesktopHeader__6a1d3b" />
+    </>
+  );
 
+  const main = (
       <main
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-28 pt-1 md:flex-row md:gap-0 md:overflow-hidden md:rounded-lg md:bg-card md:p-0"
+        // Desktop: the Figma's "Panel PDC" — the PDF area and the 320px side panel side by side,
+        // full height, rounded only at the outer ends; the shell's 8px padding frames it.
+        className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-28 md:flex-row md:items-stretch md:gap-0 md:overflow-hidden md:p-0 ${PORTAL_MOBILE_NO_SCROLLBAR}`}
         data-testid="portal-document-detail"
       >
         {/* Left pane: the printable, or the data sheet when there is none */}
         <section
           aria-label={ui('portalPreviewLabel')}
-          className="relative hidden min-w-0 flex-1 overflow-y-auto bg-[hsl(var(--border-subtle))] md:flex md:flex-col"
+          className="relative isolate hidden min-w-0 flex-1 overflow-hidden rounded-l-xl bg-[#E3E7EC] md:flex md:flex-col"
           data-testid="portal-document-preview"
         >
           <PreviewPane
@@ -191,57 +291,96 @@ export default function PortalDocumentDetailView({
             issuer={issuer}
             logoUrl={logoUrl}
             onFullScreen={() => setLightboxOpen(true)}
+            onDownload={downloadPdf}
             data-testid="PreviewPane__6a1d3b" />
         </section>
 
         {/* Right pane */}
-        <aside className="flex min-w-0 flex-col gap-4 md:w-[380px] md:flex-none md:gap-0 md:overflow-y-auto md:border-l md:border-border">
-          <div className="hidden flex-col gap-2.5 border-b border-border p-3.5 md:flex">
-            <div className="flex flex-col">
-              <span className="text-base font-semibold leading-6">{title}</span>
-              <span className="text-xs leading-4 text-muted-foreground">{ui('portalIssuedBy', { name: issuer })}</span>
-            </div>
-            {/* Part C: Aceptar / Rechazar, where the board draws them (before Descargar PDF). */}
+        <aside className="flex min-w-0 flex-col gap-4 md:w-[320px] md:flex-none md:gap-0 md:overflow-y-auto md:rounded-r-xl md:bg-white">
+          {/* Desktop panel (Figma, 2026-11-17): the title with "Emitido por" and the close button,
+              then "Botones principales" — Aceptar / Rechazar where they apply, Descargar PDF. */}
+          {/* Cabecera: 68px, padding 12px, the close button 36×36 at the top right. */}
+          <div className="relative hidden h-[68px] shrink-0 flex-col justify-center border-b border-[#E3E7EC] p-3 pr-12 md:flex">
+            <h2 className="truncate text-xl font-semibold leading-7 tracking-[-0.005em] text-[#1B1A1F]" data-testid="portal-panel-title">{title}</h2>
+            <span className="truncate text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">{ui('portalIssuedBy', { name: issuer })}</span>
+            <button
+              type="button"
+              aria-label={ui('close')}
+              title={ui('close')}
+              onClick={back}
+              className="absolute right-2 top-1 flex h-9 w-9 items-center justify-center rounded-lg text-[#81848F] hover:bg-[#F3F5F9]"
+              data-testid="portal-panel-close"
+            >
+              <XIcon size={20} aria-hidden="true" data-testid="X__6a1d3b" />
+            </button>
+          </div>
+          <div className="hidden flex-wrap gap-2 px-3 pt-2 md:flex" data-testid="portal-panel-buttons">
             <PortalDecisionActions
               apiFetch={apiFetch}
               token={token}
               document={document}
               tenantName={identity?.tenantName}
               onInvalid={onInvalid}
+              variant="inline"
               data-testid="PortalDecisionActions__6a1d3b" />
             {document.hasPdf ? (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={downloadPdf} disabled={!pdfReady} data-testid="portal-download-pdf">
-                  <Download
-                    className="mr-1.5 h-4 w-4"
-                    aria-hidden="true"
-                    data-testid="Download__6a1d3b" />{ui('portalDownloadPdf')}
-                </Button>
-              </div>
+              <button type="button" className={PORTAL_FIGMA_BUTTON_SECONDARY} onClick={downloadPdf} disabled={!pdfReady} data-testid="portal-download-pdf">
+                <DownloadSimpleIcon size={20} className="text-[#81848F]" aria-hidden="true" data-testid="DownloadSimple__6a1d3b" />
+                <span className="px-1">{ui('portalDownloadPdf')}</span>
+              </button>
             ) : null}
           </div>
 
-          {/* The app's own preview cards (`windows/custom/shared/preview-cards`), as the quotation,
-              order, invoice and shipment previews use them; they bring their own margins. */}
-          <div className="flex flex-col pb-4" data-testid="portal-document-cards-panel">
-            <PortalSummary document={document} data-testid="PortalSummary__6a1d3b" />
-            {document.kind === 'INVOICE' && document.installments.length > 1 ? (
-              <div className="mx-4 mt-5"><Installments document={document} data-testid="Installments__6a1d3b" /></div>
-            ) : null}
-            <div className="mx-4 mt-5 md:hidden">
-              <MobileLines
-                document={document}
-                canViewPdf={pdfReady}
-                onViewPdf={() => setLightboxOpen(true)}
-                data-testid="MobileLines__6a1d3b" />
+          {/* "Tabla": the details card and the related documents (desktop). */}
+          <div className="hidden flex-col gap-4 py-3 md:flex" data-testid="portal-document-details">
+            <div className="px-3">
+              <PortalDetailsCard document={document} data-testid="PortalDetailsCard__6a1d3b" />
             </div>
-            <RelatedDocumentsCard
-              items={document.related.map(toRelatedItem)}
-              onOpen={(type, doc) => onNavigate({ view: 'doc', kind: doc.portalKind, id: doc.id })}
-              data-testid="portal-related"
-            />
-            {/* Part C on mobile: the board's bottom action bar (Movil-Documento). */}
-            <div className="mx-4 mt-5 md:hidden">
+            {document.kind === 'INVOICE' && document.installments.length > 1 ? (
+              <div className="px-3"><Installments document={document} data-testid="Installments__6a1d3b" /></div>
+            ) : null}
+            <div className="px-3">
+              <PortalRelatedList
+                related={document.related}
+                refreshing={refreshingRelated}
+                onRefresh={refreshRelated}
+                onOpen={(item) => onNavigate({ view: 'doc', kind: item.kind, id: item.id, ...(listGroup && item.kind === kind ? { group: listGroup } : {}) }, 'related')}
+                data-testid="PortalRelatedList__6a1d3b" />
+            </div>
+          </div>
+
+          {/* Mobile (light redesign, 2026-12-03; body gap 8px): the summary card (16px 16px 0
+              around it), "Ver PDF", the related documents and, for a quotation the customer can
+              answer, the fixed Aceptar / Rechazar bar. No lines and no comments box: both are out of
+              the portal's scope (PO decision). */}
+          <div className="flex flex-col gap-2 pb-4 md:hidden" data-testid="portal-document-cards-panel">
+            <div className="px-4 pt-4">
+              <PortalSummary document={document} data-testid="PortalSummary__6a1d3b" />
+            </div>
+            {document.hasPdf ? (
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                disabled={!pdfReady}
+                className="mx-4 self-end text-sm font-medium leading-6 text-[#1B1A1F] underline underline-offset-2 disabled:opacity-50"
+                data-testid="portal-view-pdf"
+              >
+                {ui('portalViewPdf')}
+              </button>
+            ) : null}
+            {document.kind === 'INVOICE' && document.installments.length > 1 ? (
+              <div className="px-4"><Installments document={document} data-testid="Installments__6a1d3b" /></div>
+            ) : null}
+            <PortalRelatedList
+              variant="mobile"
+              related={document.related}
+              refreshing={refreshingRelated}
+              onRefresh={refreshRelated}
+              onOpen={(item) => onNavigate({ view: 'doc', kind: item.kind, id: item.id }, 'related')}
+              data-testid="PortalRelatedList__6a1d3b" />
+            {/* Part C on mobile: the bottom action bar (fixed; or, when the quotation cannot be
+                answered, today's in-flow notices). */}
+            <div className="px-4">
               <PortalDecisionActions
                 apiFetch={apiFetch}
                 token={token}
@@ -254,15 +393,21 @@ export default function PortalDocumentDetailView({
           </div>
         </aside>
       </main>
+  );
 
-      {pdfReady ? (
-        <FileLightbox
-          open={lightboxOpen}
-          onClose={() => setLightboxOpen(false)}
-          file={{ objectUrl: pdf.url, fileName, mimeType: 'application/pdf' }}
-          data-testid="portal-pdf-lightbox"
-        />
-      ) : null}
+  if (drawer) {
+    return (
+      <PortalDetailDrawer title={title} onClose={back} data-testid="PortalDetailDrawer__6a1d3b">
+        {main}
+        {lightbox}
+      </PortalDetailDrawer>
+    );
+  }
+  return (
+    <>
+      {pageHeaders}
+      {main}
+      {lightbox}
     </>
   );
 }
@@ -278,188 +423,164 @@ function DesktopHeader({ title, breadcrumb, plural, onBack }) {
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card"
         data-testid="portal-back"
       >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
+        <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
       </button>
       <div className="flex min-w-0 flex-col">
         <h1 className="truncate text-lg font-semibold leading-7" data-testid="portal-view-title">{title}</h1>
         <span className="truncate text-xs leading-4 text-muted-foreground" data-testid="portal-breadcrumb">{breadcrumb}</span>
       </div>
+      {/* The Etendo link on the right, as in the home and list headers. */}
+      <div className="ml-auto flex shrink-0 items-center">
+        <PortalCreatedWithHeaderLink data-testid="PortalCreatedWithHeaderLink__6a1d3b" />
+      </div>
     </header>
   );
 }
 
-/**
- * The page card's widest default width. Readable width, not fit-to-page: a real A4 page fitted
- * to the visible height comes out about 590 px wide on a 960 px tall screen, its 9 pt body text at
- * about 7 px. At 900 px that text renders at about 13–14 px, the design's text size; the rest of
- * the page and the next pages scroll.
- */
-const PREVIEW_PAGE_WIDTH = 900;
-/** Grey canvas around the page, on every side. */
-const PREVIEW_GUTTER = 20;
-/** `PdfViewer` fits the page to its box ("width" mode); the box carries the size. */
-const FIT_BOX_ZOOM = Object.freeze({ scale: 1, fitMode: 'width' });
+/** The PDF area's padding (Figma "Panel PDC": 24px top, 28px sides, none at the bottom). */
+const PREVIEW_PADDING = Object.freeze({ top: 24, right: 28, bottom: 0, left: 28 });
+
+/** One 44×38 button of the toolbar group. */
+const PREVIEW_TOOL = 'flex h-[38px] w-11 items-center justify-center bg-white text-[#81848F] hover:bg-[#F3F5F9] disabled:cursor-not-allowed disabled:opacity-40';
 
 /**
  * The printable in the app's PDF viewer (`PdfViewer`, as the invoice and file previews use it),
- * laid out as the design's preview pane: a grey canvas (`--border-subtle`, one step darker than
- * the app background, as the design's) with the page as a centred white card, and the three
- * controls — zoom in, full screen (the app's `FileLightbox`), zoom out — on the page's top-right
- * corner. They stay in place while the page scrolls: the scroll happens inside `PdfViewer`, under
- * them.
+ * laid out as the Figma's "Panel PDC" PDF area: on #E3E7EC, the page fills the area's width minus
+ * its 28px sides, starts 24px from the top and runs into the bottom edge, scrolling inside the area
+ * (the page keeps the viewer's own white sheet and shadow-md). `usePdfZoom`'s scale multiplies that
+ * fitted width.
  *
- * The page's width is computed here and handed to `PdfViewer` as the width of its box: by default
- * the readable width, {@link PREVIEW_PAGE_WIDTH} or the pane minus its gutters when narrower; the
- * rest of the page and the next pages scroll vertically. `usePdfZoom`'s scale multiplies that
- * default. No CSS transform: the PDF is rendered at the size shown.
+ * The toolbar is the Figma's button group at the area's top right: zoom in, full screen (the app's
+ * `FileLightbox`, as before), zoom out and a kebab. The design gives the kebab no behaviour, so it
+ * offers only what the portal already does for this document: "Descargar PDF".
  */
-function PortalPdfPreview({ url, onFullScreen }) {
+function PortalPdfPreview({ url, onFullScreen, onDownload }) {
   const ui = useUI();
   const zoom = usePdfZoom();
-  const paneRef = useRef(null);
-  const [pane, setPane] = useState({ width: 0 });
-
-  useEffect(() => {
-    const element = paneRef.current;
-    if (!element) return undefined;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setPane({ width: entry.contentRect.width });
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  const baseWidth = Math.min(PREVIEW_PAGE_WIDTH, Math.max(pane.width - 2 * PREVIEW_GUTTER, 0));
-  const pageWidth = Math.round(baseWidth * zoom.scale);
-  const control = 'flex h-8 w-8 items-center justify-center text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40';
-
+  const divider = 'w-px self-stretch bg-[#E3E7EC]';
   return (
-    <div ref={paneRef} className="min-h-0 flex-1 overflow-x-auto" data-testid="portal-pdf-pane">
-      {pageWidth > 0 ? (
-        <div className="relative mx-auto h-full" style={{ width: pageWidth }}>
-          <div
-            className="absolute right-2.5 z-10 flex rounded-md border border-border bg-card"
-            style={{ top: PREVIEW_GUTTER + 10 }}
-            data-testid="portal-pdf-controls"
-          >
-            <button type="button" onClick={zoom.zoomIn} disabled={!zoom.canZoomIn} aria-label={ui('pdfViewerZoomIn')} className={control} data-testid="portal-pdf-zoom-in">
-              <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" data-testid="ZoomIn__6a1d3b" />
+    <div className="relative min-h-0 flex-1" data-testid="portal-pdf-pane">
+      <div
+        className={`absolute right-2 top-2 z-10 flex overflow-hidden rounded-lg border border-[#C7CBD3] p-px ${PORTAL_FIGMA_SHADOW}`}
+        data-testid="portal-pdf-controls"
+      >
+        <button type="button" onClick={zoom.zoomIn} disabled={!zoom.canZoomIn} aria-label={ui('pdfViewerZoomIn')} className={`${PREVIEW_TOOL} rounded-l-[7px]`} data-testid="portal-pdf-zoom-in">
+          <MagnifyingGlassPlusIcon size={20} aria-hidden="true" data-testid="MagnifyingGlassPlus__6a1d3b" />
+        </button>
+        <span className={divider} aria-hidden="true" />
+        <button type="button" onClick={onFullScreen} aria-label={ui('portalFullScreen')} className={PREVIEW_TOOL} data-testid="portal-pdf-full-screen">
+          <CornersOutIcon size={20} aria-hidden="true" data-testid="CornersOut__6a1d3b" />
+        </button>
+        <span className={divider} aria-hidden="true" />
+        <button type="button" onClick={zoom.zoomOut} disabled={!zoom.canZoomOut} aria-label={ui('pdfViewerZoomOut')} className={PREVIEW_TOOL} data-testid="portal-pdf-zoom-out">
+          <MagnifyingGlassMinusIcon size={20} aria-hidden="true" data-testid="MagnifyingGlassMinus__6a1d3b" />
+        </button>
+        <span className={divider} aria-hidden="true" />
+        <DropdownMenu data-testid="DropdownMenu__6a1d3b">
+          <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__6a1d3b">
+            <button type="button" aria-label={ui('moreOptions')} className={`${PREVIEW_TOOL} rounded-r-[7px]`} data-testid="portal-pdf-more">
+              <DotsThreeVerticalIcon size={20} aria-hidden="true" data-testid="DotsThreeVertical__6a1d3b" />
             </button>
-            <button type="button" onClick={onFullScreen} aria-label={ui('portalFullScreen')} className={control} data-testid="portal-pdf-full-screen">
-              <Maximize className="h-3.5 w-3.5" aria-hidden="true" data-testid="Maximize__6a1d3b" />
-            </button>
-            <button type="button" onClick={zoom.zoomOut} disabled={!zoom.canZoomOut} aria-label={ui('pdfViewerZoomOut')} className={control} data-testid="portal-pdf-zoom-out">
-              <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" data-testid="ZoomOut__6a1d3b" />
-            </button>
-          </div>
-          <PdfViewer
-            url={url}
-            zoom={FIT_BOX_ZOOM}
-            hideToolbar
-            contentPadding={{ top: PREVIEW_GUTTER, right: 0, bottom: PREVIEW_GUTTER, left: 0 }}
-            data-testid="PdfViewer__6a1d3b" />
-        </div>
-      ) : null}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" data-testid="DropdownMenuContent__6a1d3b">
+            <DropdownMenuItem onSelect={onDownload} data-testid="portal-pdf-more-download">
+              <DownloadSimpleIcon size={16} className="mr-2 text-[#81848F]" aria-hidden="true" data-testid="DownloadSimple__6a1d3b" />
+              {ui('portalDownloadPdf')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <div className="absolute inset-0">
+        <PdfViewer
+          url={url}
+          zoom={zoom}
+          hideToolbar
+          contentPadding={PREVIEW_PADDING}
+          data-testid="PdfViewer__6a1d3b" />
+      </div>
     </div>
   );
 }
 
-/** Portal kind → the app's related-document chip type (`DOCUMENT_CHIP_TYPES`). */
-const CHIP_TYPE_OF_KIND = Object.freeze({
-  QUOTATION: 'sales-quotation',
-  ORDER: 'sales-order',
-  SHIPMENT: 'shipment',
-  INVOICE: 'sales-invoice',
-});
-
-/** A portal related document as the shared card's `{ type, doc }` row, in the app's field names. */
-function toRelatedItem(related) {
-  return {
-    type: CHIP_TYPE_OF_KIND[related.kind] ?? 'sales-invoice',
-    doc: {
-      id: related.id,
-      portalKind: related.kind,
-      documentNo: related.documentNo,
-      grandTotalAmount: related.grandTotal,
-      'currency$_identifier': related.currency,
-      documentStatus: related.documentStatus,
-    },
-  };
-}
-
 /**
- * The summary: the app's own `SummaryCard`, fed the props each app preview passes for its kind
- * (QuotationPreview: valid until; InvoicePreview: due date), with the rows the portal adds as the
- * app adds its own (`InfoRow` children: payment state, outstanding, payment method, tax base,
- * taxes). A shipment has no amount, so — like the app's shipment and receipt previews — it uses
- * `MovementSummaryCard`.
+ * The mobile summary card (designer's redesign, 2026-11-25; light redesign 2026-12-03): "Importe
+ * total" (12/16) and the amount (500 30/32, -0.015em) with the 28px bordered status badge on the
+ * right, over a 1px #E3E7EC rule; then 20px label / value rows, 12px apart (14/20, label #6B7280,
+ * value right):
+ * Fecha, the kind's own date (Válido hasta, Vencimiento), an invoice's payment state and
+ * outstanding, Método de pago, Base imponible and Impuestos (with the tax name when there is one).
+ * A shipment has no amounts: only its status and date.
  */
 function PortalSummary({ document }) {
   const ui = useUI();
-  const dictionary = useLocale();
-  const statusText = statusLabel(document.documentStatus, dictionary, ui);
+  const hasAmounts = document.kind !== 'SHIPMENT';
   const isInvoice = document.kind === 'INVOICE';
   const taxesTotal = document.taxes.reduce((sum, tax) => sum + (tax.taxAmount ?? 0), 0);
-  const money = (value) => (value == null ? '—' : formatCurrency(document.currency, value));
-  // The card's own labels end in a colon ("Contacto:", "Fecha:", "Estado:"); the rows the portal
-  // adds follow it.
-  const rowLabel = (key) => `${ui(key)}:`;
-
-  if (document.kind === 'SHIPMENT') {
-    return (
-      <MovementSummaryCard
-        title={ui('shipmentPreviewStatus')}
-        rows={[
-          { label: ui('shipmentPreviewDocNo'), value: document.documentNo || '—' },
-          { label: ui('shipmentPreviewContact'), value: document.customer.name || '—' },
-          { label: ui('shipmentPreviewDate'), value: <PortalDate value={document.date} data-testid="PortalDate__6a1d3b" /> },
-        ]}
-        statusRowLabel={ui('shipmentPreviewStatus')}
-        statusLabel={statusText}
-        statusBadgeClass={STATUS_BADGE[document.documentStatus] || 'bg-muted text-muted-foreground border-border-subtle'}
-        data-testid="MovementSummaryCard__6a1d3b" />
-    );
-  }
-
+  const taxNames = document.taxes.map((tax) => tax.tax).filter(Boolean);
+  const taxesLabel = taxNames.length === 1
+    ? `${ui('portalFieldTaxes')} (${taxNames[0]})` : ui('portalFieldTaxes');
+  const rows = [
+    { key: 'date', label: ui('date'), value: <PortalDate value={document.date} data-testid="PortalDate__6a1d3b" /> },
+    document.kind === 'QUOTATION'
+      ? { key: 'validUntil', label: ui('portalColValidUntil'), value: <PortalDate value={document.validUntil} data-testid="PortalDate__6a1d3b" /> }
+      : null,
+    isInvoice
+      ? { key: 'dueDate', label: ui('portalColDueDate'), value: <PortalDate value={document.dueDate} data-testid="PortalDate__6a1d3b" /> }
+      : null,
+    isInvoice
+      ? {
+        key: 'paymentStatus',
+        label: ui('portalColPaymentStatus'),
+        value: <PortalPaymentStatus
+          document={document}
+          installments={document.installments}
+          palette="figma"
+          className="rounded-full font-normal"
+          data-testid="PortalPaymentStatus__6a1d3b" />,
+      }
+      : null,
+    isInvoice
+      ? { key: 'outstanding', label: ui('portalColOutstanding'), value: <PortalMoney currency={document.currency} value={document.outstandingAmount} data-testid="PortalMoney__6a1d3b" /> }
+      : null,
+    document.paymentMethod
+      ? { key: 'paymentMethod', label: ui('portalFieldPaymentMethod'), value: document.paymentMethod }
+      : null,
+    hasAmounts
+      ? { key: 'taxBase', label: ui('portalColTaxBase'), value: <PortalMoney currency={document.currency} value={document.taxBase} data-testid="PortalMoney__6a1d3b" /> }
+      : null,
+    hasAmounts
+      ? { key: 'taxes', label: taxesLabel, value: <PortalMoney currency={document.currency} value={taxesTotal} data-testid="PortalMoney__6a1d3b" /> }
+      : null,
+  ].filter(Boolean);
   return (
-    <SummaryCard
-      currencyCode={document.currency ?? ''}
-      grandTotal={document.grandTotal}
-      contact={document.customer.name}
-      date={document.date}
-      statusCode={document.documentStatus}
-      statusLabel={statusText}
-      validUntil={document.kind === 'QUOTATION' ? (document.validUntil || null) : undefined}
-      dueDate={isInvoice ? (document.dueDate ?? null) : undefined}
-      data-testid="SummaryCard__6a1d3b">
-      {isInvoice ? (
-        <InfoRow label={rowLabel('portalColPaymentStatus')} data-testid="InfoRow__6a1d3b">
-          <PortalPaymentStatus
-            document={document}
-            installments={document.installments}
-            className="whitespace-normal text-right"
-            data-testid="PortalPaymentStatus__6a1d3b" />
-        </InfoRow>
-      ) : null}
-      {isInvoice ? <InfoRow
-        label={rowLabel('portalColOutstanding')}
-        value={money(document.outstandingAmount)}
-        data-testid="InfoRow__6a1d3b" /> : null}
-      {document.paymentMethod ? <InfoRow
-        label={rowLabel('portalFieldPaymentMethod')}
-        value={document.paymentMethod}
-        data-testid="InfoRow__6a1d3b" /> : null}
-      <InfoRow
-        label={rowLabel('portalColTaxBase')}
-        value={money(document.taxBase)}
-        data-testid="InfoRow__6a1d3b" />
-      <InfoRow
-        label={rowLabel('portalFieldTaxes')}
-        value={money(taxesTotal)}
-        data-testid="InfoRow__6a1d3b" />
-    </SummaryCard>
+    <section className="flex flex-col rounded-xl bg-white px-4 pb-2 pt-4" data-testid="portal-mobile-summary">
+      <div className="flex items-start justify-between gap-3 border-b border-[#E3E7EC] pb-3">
+        {hasAmounts ? (
+          <div className="flex min-w-0 flex-col">
+            <span className="text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">{ui('portalSummaryTotal')}</span>
+            <PortalMoney
+              currency={document.currency}
+              value={document.grandTotal}
+              className="truncate text-[30px] font-medium leading-8 tracking-[-0.015em] tabular-nums text-[#1B1A1F]"
+              testId="portal-mobile-summary-total"
+              data-testid="PortalMoney__6a1d3b" />
+          </div>
+        ) : <span />}
+        <PortalDocumentStatus
+          status={document.documentStatus}
+          palette="figma"
+          className="box-border h-7 shrink-0 rounded-full px-3 py-[3px] text-sm font-normal leading-5"
+          data-testid="PortalDocumentStatus__6a1d3b" />
+      </div>
+      <dl className="flex flex-col gap-3 py-3">
+        {rows.map((row) => (
+          <div key={row.key} className="flex min-h-5 items-center justify-between gap-3 text-sm leading-5" data-testid={`portal-mobile-summary-${row.key}`}>
+            <dt className="text-[#6B7280]">{row.label}</dt>
+            <dd className="min-w-0 truncate text-right text-[#1B1A1F] tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -497,7 +618,7 @@ function DocumentNotReady({ state, title, plural, onBack, onNavigate }) {
           <p className="text-sm text-muted-foreground" data-testid="portal-document-loading">{ui('loading')}</p>
         ) : (
           <div className="flex flex-col items-center px-6 py-12 text-center" data-testid="portal-document-unavailable">
-            <FileX
+            <FileXIcon
               className="h-8 w-8 text-muted-foreground"
               aria-hidden="true"
               data-testid="FileX__6a1d3b" />
@@ -522,11 +643,11 @@ function DocumentNotReady({ state, title, plural, onBack, onNavigate }) {
 }
 
 /** The left pane: the data sheet when there is no printable, else the PDF once it arrives. */
-function PreviewPane({ showSheet, pdf, document, issuer, logoUrl, onFullScreen }) {
+function PreviewPane({ showSheet, pdf, document, issuer, logoUrl, onFullScreen, onDownload }) {
   const ui = useUI();
   if (showSheet) {
     return (
-      <div className="flex flex-col gap-3 p-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
         <p className="mx-auto w-full max-w-[640px] text-sm text-muted-foreground" data-testid="portal-pdf-unavailable">
           <span className="font-medium text-foreground">{ui('portalPdfUnavailable')}</span>
           {' · '}{ui(pdf.status === 'failed' ? 'portalDownloadFailed' : 'portalPdfUnavailableHint')}
@@ -544,6 +665,7 @@ function PreviewPane({ showSheet, pdf, document, issuer, logoUrl, onFullScreen }
       <PortalPdfPreview
         url={pdf.url}
         onFullScreen={onFullScreen}
+        onDownload={onDownload}
         data-testid="PortalPdfPreview__6a1d3b" />
     );
   }
@@ -574,56 +696,6 @@ function Installments({ document }) {
         ))}
       </div>
     </div>
-  );
-}
-
-/** Mobile only: the lines, with "Ver PDF" (design Movil-Documento). */
-function MobileLines({ document, canViewPdf, onViewPdf }) {
-  const ui = useUI();
-  const hasAmounts = document.kind !== 'SHIPMENT';
-  return (
-    <PortalSection
-      title={ui('portalLines')}
-      action={document.hasPdf ? (
-        <button
-          type="button"
-          onClick={onViewPdf}
-          disabled={!canViewPdf}
-          className="text-sm font-medium disabled:opacity-50"
-          data-testid="portal-view-pdf"
-        >
-          {ui('portalViewPdf')}
-        </button>
-      ) : null}
-      className="rounded-xl md:hidden"
-      testId="portal-document-lines-mobile"
-      data-testid="PortalSection__6a1d3b">
-      {document.lines.length === 0 ? (
-        <p className="px-5 py-4 text-sm text-muted-foreground">{ui('portalNoLines')}</p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {withStableKeys(document.lines, lineKey).map(({ item: line, key }) => (
-            <li key={key} className="flex justify-between gap-3 px-5 py-4">
-              <span className="flex min-w-0 flex-col">
-                <span className="font-medium">{line.product || line.description}</span>
-                <span className="text-sm text-muted-foreground">
-                  {[line.productCode,
-                    hasAmounts
-                      ? `${formatQuantity(line.quantity)} × ${formatMoneyText(document.currency, line.unitPrice)}`
-                      : `${formatQuantity(line.quantity)} ${line.uom ?? ''}`.trim(),
-                    line.tax].filter(Boolean).join(' · ')}
-                </span>
-              </span>
-              {hasAmounts ? <PortalMoney
-                currency={document.currency}
-                value={line.amount}
-                className="font-medium tabular-nums"
-                data-testid="PortalMoney__6a1d3b" /> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </PortalSection>
   );
 }
 

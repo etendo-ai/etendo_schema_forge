@@ -177,8 +177,8 @@ test.describe('Calendar — bulk open periods', () => {
   });
 });
 
-test.describe('Calendar — Cerrar Año guard', () => {
-  test('stays disabled while a period is still open', async ({ page }) => {
+test.describe('Calendar — Cerrar Año confirm', () => {
+  test('warns about open periods but stays enabled (the backend closes them)', async ({ page }) => {
     await login(page);
     await installYearMock(page);
     await installPeriodControlMock(page, [PERIOD_OPEN, PERIOD_CLOSED]);
@@ -190,7 +190,8 @@ test.describe('Calendar — Cerrar Año guard', () => {
 
     await page.getByTestId('action-more').click();
     await page.getByTestId('menu-action-closeYear').click();
-    await expect(page.getByTestId('close-year-confirm')).toBeDisabled();
+    await expect(page.getByTestId('close-year-open-periods-warning')).toBeVisible();
+    await expect(page.getByTestId('close-year-confirm')).not.toBeDisabled();
   });
 
   test('enables once all periods are Closed or Permanently Closed', async ({ page }) => {
@@ -237,7 +238,11 @@ test.describe('Calendar — guided tour (ETP-5577)', () => {
     await page.getByTestId('first-steps-calendar-review-view-guide').click();
 
     const overlay = page.getByTestId('walkthrough-overlay');
-    const atStep = (id) => expect(overlay).toHaveAttribute('data-walkthrough-step', id, { timeout: 20_000 });
+    const atStep = async (id) => {
+      await expect(overlay).toHaveAttribute('data-walkthrough-step', id, { timeout: 20_000 });
+      // Returning to the list changes the step before its target and click handler are ready.
+      await expect(overlay).toHaveAttribute('data-walkthrough-phase', 'active', { timeout: 20_000 });
+    };
     const card = page.getByTestId('walkthrough-card');
 
     await atStep('calendar-list');

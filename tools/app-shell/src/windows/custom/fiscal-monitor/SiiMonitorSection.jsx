@@ -6,10 +6,11 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { formatAmount } from '@/lib/formatAmount.js';
-import { FileUp, FileDown } from 'lucide-react';
+import { UploadSimpleIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { pickMostRecentMotivo } from './fiscalMonitor.utils.js';
+import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 import {
   SII_SPEC,
   SII_EMITIDAS_ENTITY,
@@ -18,19 +19,19 @@ import {
   SII_RECIBIDAS_ANT_ENTITY,
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 } from './useFiscalMonitor.js';
 
-// Reference list: SII invoice type keys → display names (from AD_Ref_List)
-const SII_TIPO_NAMES = {
-  F1: 'Factura',
-  F2: 'Factura simplificada',
-  F4: 'Asiento resumen facturas simplificadas',
-  R:  'Factura rectificativa',
-  F5: 'Importaciones (DUA)',
-  F6: 'Justificantes contables',
-  LC: 'Aduanas - Liquidación complementaria',
+// Cutover field per direction (ETP-6598): issued by invoice date, received by accounting date.
+const siiDateFieldFor = (entityKey) => (entityKey.startsWith('issued') ? SII_DATE_FIELD : SII_RECEIVED_DATE_FIELD);
+
+// Reference list: SII invoice type keys (from AD_Ref_List) → i18n keys
+// `fiscalMonitor.sii.tipo.<code>`. Unknown codes are shown raw.
+const SII_TIPO_CODES = new Set(['F1', 'F2', 'F4', 'R', 'F5', 'F6', 'LC']);
+const siiTipoLabel = (ui, raw) => {
+  if (!raw) return '—';
+  return SII_TIPO_CODES.has(raw) ? ui(`fiscalMonitor.sii.tipo.${raw}`) : raw;
 };
-const siiTipoLabel = (raw) => raw ? (SII_TIPO_NAMES[raw] ?? raw) : '—';
 
 const SUBTAB_ENTITIES = {
   issued:           SII_EMITIDAS_ENTITY,
@@ -52,18 +53,20 @@ const SUBTAB_ENTITIES = {
  * attempts, so a currently-accepted invoice (`CO`) must never export a
  * motivo, no matter what an old failed attempt in its history says.
  */
-function buildSiiExportCols(motivoMap) {
+// Headers and values are translated with the same keys as the grid; the status column carries
+// the StatusPill label, not the raw AD code (ETP-6598).
+function buildSiiExportCols(motivoMap, ui, partyLabelKey) {
   return [
-    { label: 'Date',             get: r => r.invoiceDate ?? '' },
-    { label: 'Invoice No.',      get: r => r.documentNo ?? '' },
-    { label: 'Business Partner', get: r => r['businessPartner$_identifier'] ?? r.businessPartnerIdentifier ?? r.businessPartner ?? '' },
-    { label: 'Type',             get: r => siiTipoLabel(r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
-    { label: 'Total',            get: r => r.grandTotalAmount ?? '' },
-    { label: 'Currency',         get: r => r['currency$_identifier'] ?? '' },
-    { label: 'Status',           get: r => r.aeatsiiEstado ?? '' },
-    { label: 'CSV',              get: r => r.cdigoCSV ?? '' },
-    { label: 'Error Code',       get: r => r.aeatsiiErrorCode ?? '' },
-    { label: 'Error',            get: r => (isErrorStatus(r.aeatsiiEstado) ? (r.aeatsiiErrorMsg || motivoMap[r.id]) : null) || '' },
+    { label: ui('fiscalMonitor.col.date'),          get: r => r.invoiceDate ?? '' },
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r.documentNo ?? '' },
+    { label: ui(partyLabelKey),                     get: r => r['businessPartner$_identifier'] ?? r.businessPartnerIdentifier ?? r.businessPartner ?? '' },
+    { label: ui('fiscalMonitor.col.type'),          get: r => siiTipoLabel(ui, r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
+    { label: ui('fiscalMonitor.col.total'),         get: r => r.grandTotalAmount ?? '' },
+    { label: ui('currency'),                        get: r => r['currency$_identifier'] ?? '' },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.aeatsiiEstado) ?? '' },
+    { label: ui('fiscalMonitor.col.csv'),           get: r => r.cdigoCSV ?? '' },
+    { label: ui('fiscalMonitor.col.errorCode'),     get: r => r.aeatsiiErrorCode ?? '' },
+    { label: ui('fiscalMonitor.col.errorReason'),   get: r => (isErrorStatus(r.aeatsiiEstado) ? (r.aeatsiiErrorMsg || motivoMap[r.id]) : null) || '' },
   ];
 }
 
@@ -110,12 +113,10 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
   const entity        = SUBTAB_ENTITIES[entityKey];
   const siiDataEntity = SUBTAB_SII_DATA_ENTITIES[entityKey];
 
-  const params = new URLSearchParams({
-    parentId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
-  });
-  const criteria = buildCutoverCriteria(earliestCutoverDate, SII_DATE_FIELD);
+  // Inclusive range + one peek row (fmPaging.pageRange): the old `page*PAGE_SIZE` end repeated
+  // the boundary row on the next page and trusted an estimated totalRows (ETP-6598).
+  const params = new URLSearchParams({ parentId, ...pageRange(page) });
+  const criteria = buildCutoverCriteria(earliestCutoverDate, siiDateFieldFor(entityKey));
   if (criteria.length) params.set('criteria', JSON.stringify(criteria));
   const siiDataParams = new URLSearchParams({ organization: orgId, _startRow: '0', _endRow: '9999' });
 
@@ -141,7 +142,8 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
     motivoMap = pickMostRecentMotivo(siiDataRows);
   }
 
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0, csvMap, motivoMap };
+  const { data, hasMore } = splitPage(json?.response?.data);
+  return { data, hasMore, csvMap, motivoMap };
 }
 
 function headerClassName(columnKey) {
@@ -151,7 +153,7 @@ function headerClassName(columnKey) {
 }
 
 function SiiTableContent({
-  ui, tab, period, rows, loading, error, totalRows, page, onLoadMore,
+  ui, tab, period, rows, loading, error, hasMore, page, onLoadMore,
   onInvoiceOpen, onBpClick, csvMap = {}, motivoMap = {},
   selectedIds, onToggleAll, onToggleRow, gridView, columns,
 }) {
@@ -236,7 +238,7 @@ function SiiTableContent({
                   businessPartner: (<td>
                   {row['businessPartner$_identifier'] ?? row.businessPartnerIdentifier ?? row.businessPartner ?? '—'}
                 </td>),
-                  aeatsiiClaveTipo: (<td>{siiTipoLabel(row.aeatsiiClaveTipo ?? row.aeatsiiClaveTipoFc)}</td>),
+                  aeatsiiClaveTipo: (<td>{siiTipoLabel(ui, row.aeatsiiClaveTipo ?? row.aeatsiiClaveTipoFc)}</td>),
                   grandTotalAmount: (<td className="num">{formatAmount(row.grandTotalAmount, row['currency$_identifier'])}</td>),
                   aeatsiiEstado: (<td>
                   <StatusPill
@@ -263,7 +265,7 @@ function SiiTableContent({
         </tbody>
       </table>
       <ScrollSentinel
-        hasMore={rows.length < totalRows}
+        hasMore={hasMore}
         loading={loading}
         onVisible={onLoadMore}
         data-testid="ScrollSentinel__be1aa5" />
@@ -290,8 +292,7 @@ export default function SiiMonitorSection({
   const [period, setPeriod] = useState('current');
 
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const [csvMap, setCsvMap]       = useState({});
@@ -326,8 +327,7 @@ export default function SiiMonitorSection({
       // Build csvMap from mock data (cdigoCSV is already on the row)
       const map = {};
       filtered.forEach(r => { if (r.id) map[r.id] = r.cdigoCSV ?? null; });
-      setRows(filtered);
-      setTotalRows(filtered.length);
+      setList(filtered);
       setCsvMap(map);
       setMotivoMap({});
       setLoading(false);
@@ -336,25 +336,23 @@ export default function SiiMonitorSection({
     }
     if (!parentId) {
       setLoading(false);
-      setRows([]);
-      setTotalRows(0);
+      setList([]);
       return;
     }
     setLoading(true);
     setError(null);
     fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestCutoverDate)
-      .then(({ data, totalRows, csvMap: newCsvMap, motivoMap: newMotivoMap }) => {
-        setRows(prev => page === 1 ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+      .then(({ data, hasMore: more, csvMap: newCsvMap, motivoMap: newMotivoMap }) => {
+        applyPage(page, { data, hasMore: more });
         setCsvMap(prev => page === 1 ? newCsvMap : { ...prev, ...newCsvMap });
         setMotivoMap(prev => page === 1 ? newMotivoMap : { ...prev, ...newMotivoMap });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [parentId, orgId, entityKey, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [parentId, orgId, entityKey, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when tab/period changes
-  useEffect(() => { setPage(1); setRows([]); setCsvMap({}); setMotivoMap({}); setSelectedIds(new Set()); }, [tab, period, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setCsvMap({}); setMotivoMap({}); setSelectedIds(new Set()); }, [tab, period, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;
@@ -377,14 +375,14 @@ export default function SiiMonitorSection({
       } catch {
         // Non-fatal: export proceeds with the header-only Error column.
       }
-      const criteria = buildCutoverCriteria(earliestCutoverDate, SII_DATE_FIELD);
+      const criteria = buildCutoverCriteria(earliestCutoverDate, siiDateFieldFor(entityKey));
       const exportParams = criteria.length ? { parentId, criteria: JSON.stringify(criteria) } : { parentId };
       await fetchCsvAndDownload(
         apiFetch,
         `/${SII_SPEC}/${encodeURIComponent(SUBTAB_ENTITIES[entityKey])}`,
         exportParams,
         `sii_${tab}_${period}`,
-        buildSiiExportCols(exportMotivoMap),
+        buildSiiExportCols(exportMotivoMap, ui, partyLabelKey),
       );
     } finally {
       setExporting(false);
@@ -392,8 +390,9 @@ export default function SiiMonitorSection({
   }
 
   const siiKpis        = kpis?.sii ?? {};
-  const issuedTotal    = (siiKpis.issued ?? 0) + (siiKpis.issuedPrevious ?? 0);
-  const receivedTotal  = (siiKpis.received ?? 0) + (siiKpis.receivedPrevious ?? 0);
+  // Badges count the current period only — the same rows the list shows (ETP-6598).
+  const issuedTotal    = siiKpis.issued ?? 0;
+  const receivedTotal  = siiKpis.received ?? 0;
   const inner = (
     <>
       {/* Invoice type tabs — only in standard (non-compact) mode */}
@@ -403,7 +402,7 @@ export default function SiiMonitorSection({
             className={`tab${tab === 'issued' ? ' active' : ''}`}
             onClick={() => changeTab('issued', period)}
           >
-            <FileUp size={14} strokeWidth={2} data-testid="FileUp__be1aa5" />
+            <UploadSimpleIcon size={14} data-testid="FileUp__be1aa5" />
             {ui('fiscalMonitor.sii.tab.issued')}
             {issuedTotal > 0 && <span className="tab-count">{issuedTotal}</span>}
           </button>
@@ -411,7 +410,7 @@ export default function SiiMonitorSection({
             className={`tab${tab === 'received' ? ' active' : ''}`}
             onClick={() => changeTab('received', period)}
           >
-            <FileDown size={14} strokeWidth={2} data-testid="FileDown__be1aa5" />
+            <DownloadSimpleIcon size={14} data-testid="FileDown__be1aa5" />
             {ui('fiscalMonitor.sii.tab.received')}
             {receivedTotal > 0 && <span className="tab-count">{receivedTotal}</span>}
           </button>
@@ -432,7 +431,7 @@ export default function SiiMonitorSection({
               className={`fm-filter-pill${tab === 'issued' ? ' active' : ''}`}
               onClick={() => changeTab('issued', period)}
             >
-              <FileUp size={14} strokeWidth={2} data-testid="FileUp__be1aa5" />
+              <UploadSimpleIcon size={14} data-testid="FileUp__be1aa5" />
               {ui('fiscalMonitor.sii.tab.issued')}
               {issuedTotal > 0 && <span className="pill-count">{issuedTotal}</span>}
             </button>
@@ -440,7 +439,7 @@ export default function SiiMonitorSection({
               className={`fm-filter-pill${tab === 'received' ? ' active' : ''}`}
               onClick={() => changeTab('received', period)}
             >
-              <FileDown size={14} strokeWidth={2} data-testid="FileDown__be1aa5" />
+              <DownloadSimpleIcon size={14} data-testid="FileDown__be1aa5" />
               {ui('fiscalMonitor.sii.tab.received')}
               {receivedTotal > 0 && <span className="pill-count">{receivedTotal}</span>}
             </button>
@@ -469,7 +468,7 @@ export default function SiiMonitorSection({
         rows={rows}
         loading={loading}
         error={error}
-        totalRows={totalRows}
+        hasMore={hasMore}
         page={page}
         onLoadMore={() => setPage(p => p + 1)}
         onInvoiceOpen={onInvoiceOpen}

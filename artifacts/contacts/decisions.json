@@ -49,6 +49,7 @@
         "Name": "Legal Name",
         "FIN_Financial_Account_ID": "Account",
         "PO_Financial_Account_ID": "Account",
+        "PO_BP_TaxCategory_ID": "Vendor Tax Category",
         "EM_Etgo_Web": "Website",
         "EM_Etgo_Firstname": "First Name",
         "EM_Etgo_Lastname": "Last Name",
@@ -59,6 +60,7 @@
         "EM_Etgo_Identifier": "Identificador",
         "FIN_Financial_Account_ID": "Cuenta",
         "PO_Financial_Account_ID": "Cuenta",
+        "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
         "EM_Etgo_Web": "Página web",
         "EM_Etgo_Firstname": "Nombre",
         "EM_Etgo_Lastname": "Apellidos",
@@ -156,7 +158,7 @@
         { "target": "etgoFirstname", "aliases": ["nombre de pila", "nombre persona"], "label": "First Name", "required": false, "example": "María", "labelKey": "importHeaderFirstName" },
         { "target": "etgoLastname", "aliases": ["apellido", "apellidos"], "label": "Last Name", "required": false, "example": "García" },
         { "target": "etgoEmail", "aliases": ["email", "correo", "e-mail"], "isEmail": true, "label": "Email", "example": "info@distribucionesgarcia.es" },
-        { "target": "etgoPhone", "aliases": ["telefono", "teléfono"], "label": "Phone", "example": "910 000 001" },
+        { "target": "etgoPhone", "aliases": ["telefono", "teléfono"], "isPhone": true, "label": "Phone", "example": "910 000 001" },
         { "target": "etgoWeb", "aliases": ["web", "website", "sitio web", "pagina web", "página web"], "label": "Website", "example": "distribucionesgarcia.es" },
         { "target": "oBTIKTaxIDKey", "aliases": ["clave nif pais residencia", "clave nif país residencia", "tipo identificacion fiscal", "tipo identificación fiscal", "tipo de identificacion fiscal", "tipo de identificación fiscal", "tax id type"], "label": "Tax ID Type", "required": false, "example": "NIF" },
         { "target": "taxID", "aliases": ["cif/nif", "cif", "nif", "tax id", "taxid", "identificacion fiscal", "identificación fiscal"], "label": "NIF", "required": true, "example": "B12345674" },
@@ -176,7 +178,7 @@
   },
   "entities": {
     "businessPartner": {
-      "agentPrompt": "A new contact has no billing preferences of its own: price list, payment terms, payment method, financial account and blocking, for sales and for purchases. The ones you send on create are saved; the others stay empty until you set them with etendo_update, as in the app.",
+      "agentPrompt": "A new contact has no billing preferences of its own: price list, payment terms, payment method, financial account and blocking, for sales and for purchases. The ones you send on create are saved; the others stay empty until you set them with etendo_update, as in the app. A link for the customer to see their quotations, orders, shipments and invoices is the customer portal link: run the action portalLink on the contact (etendo_action). The contact's record URL (recordUrlTemplate) only opens for users of the app, never give it to a customer.",
       "fields": {
         "tbaiIssimplifiedinv": {
           "visibility": "editable",
@@ -250,7 +252,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 4,
+          "order": 3,
           "required": true,
           "publicApi": {
             "exposed": true,
@@ -263,7 +265,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 5,
+          "order": 4,
           "required": true,
           "publicApi": {
             "exposed": true,
@@ -292,7 +294,7 @@
           "grid": false,
           "label": "Identifier",
           "section": "principal",
-          "order": 0
+          "order": 7
         },
         "searchKey": {
           "visibility": "editable",
@@ -308,7 +310,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 3,
+          "order": 5,
           "required": true,
           "label": "Contact Category",
           "reference": "BusinessPartnerCategory",
@@ -329,7 +331,7 @@
         "taxID": {
           "visibility": "editable",
           "section": "principal",
-          "order": 7,
+          "order": 8,
           "publicApi": {
             "exposed": true,
             "name": "taxId",
@@ -341,7 +343,7 @@
           "section": "principal",
           "form": true,
           "grid": false,
-          "order": 8,
+          "order": 9,
           "displayLogic": "record.oBTIKTaxIDKey === '2'"
         },
         "oBTIKTaxIDKey": {
@@ -410,7 +412,7 @@
           "grid": true,
           "label": "Web",
           "section": "principal",
-          "order": 9,
+          "order": 10,
           "inputPrefix": "https://",
           "publicApi": { "exposed": true, "name": "web" }
         },
@@ -420,7 +422,7 @@
           "grid": true,
           "label": "Email",
           "section": "principal",
-          "order": 10,
+          "order": 11,
           "agentPrompt": "#REF#agent-prompts/contacts/business-partner.etgo-email.md",
           "publicApi": { "exposed": true, "name": "email" }
         },
@@ -430,7 +432,7 @@
           "grid": true,
           "label": "Phone",
           "section": "principal",
-          "order": 11,
+          "order": 12,
           "publicApi": { "exposed": true, "name": "phone" }
         },
         "creditLimit": {
@@ -488,7 +490,12 @@
           "grid": true,
           "form": false,
           "section": "principal",
-          "agentPrompt": "#REF#agent-prompts/contacts/business-partner.vendor.md"
+          "agentPrompt": "#REF#agent-prompts/contacts/business-partner.vendor.md",
+          "publicApi": {
+            "exposed": true,
+            "name": "isVendor",
+            "description": "true when the contact can be used on purchase documents; a purchase order only accepts a vendor as its contact. When omitted on create, Etendo applies the default (false), or the type defined by the contact's category."
+          }
         },
         "purchasePricelist": {
           "visibility": "editable",
@@ -515,6 +522,15 @@
           "section": "principal",
           "displayLogic": "record.vendor"
         },
+        "taxCategory": {
+          "visibility": "editable",
+          "form": false,
+          "reference": "BP_TaxCategory",
+          "inputMode": "selector",
+          "section": "principal",
+          "displayLogic": "record.vendor",
+          "_note": "ETP-6428 — vendor BP tax category (PO_BP_TaxCategory_ID), read by C_GETTAX to propose the withholding tax on purchases. Rendered by the hand-built BillingPreferencesForm vendor block (Financial tab), which writes through this entity, so it must be editable here."
+        },
         "pOFinancialAccount": {
           "visibility": "editable",
           "form": false,
@@ -536,7 +552,12 @@
           "grid": true,
           "form": false,
           "section": "principal",
-          "agentPrompt": "#REF#agent-prompts/contacts/business-partner.customer.md"
+          "agentPrompt": "#REF#agent-prompts/contacts/business-partner.customer.md",
+          "publicApi": {
+            "exposed": true,
+            "name": "isCustomer",
+            "description": "true when the contact can be used on sales documents. When omitted on create, Etendo applies the default (true), or the type defined by the contact's category."
+          }
         },
         "priceList": {
           "visibility": "editable",
@@ -585,6 +606,9 @@
         "inputFields": [
           { "name": "address_line1", "internalPath": "addressLine1", "dataType": "string", "readable": true },
           { "name": "address_line2", "internalPath": "addressLine2", "dataType": "string", "readable": true },
+          { "name": "street_name", "internalPath": "streetName", "dataType": "string", "readable": true },
+          { "name": "building_number", "internalPath": "buildingNumber", "dataType": "string", "readable": true },
+          { "name": "building_name", "internalPath": "buildingName", "dataType": "string", "readable": true },
           { "name": "city_name", "internalPath": "cityName", "dataType": "string", "readable": true },
           { "name": "postal_code", "internalPath": "postalCode", "dataType": "string", "readable": true },
           { "name": "country", "internalPath": "country", "dataType": "string", "readable": true },
@@ -719,8 +743,7 @@
         "psd2ApiKey": {
           "visibility": "discarded"
         }
-      },
-      "javaQualifier": "contactHandler"
+      }
     },
     "basicDiscount": {
       "fields": {

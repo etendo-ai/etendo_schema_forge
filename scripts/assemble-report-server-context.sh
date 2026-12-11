@@ -23,13 +23,19 @@
 #
 # TEMPLATE PRECEDENCE (do not reorder)
 # ------------------------------------
-# Both repos ship a `templates/reports/` tree and they are NOT identical:
-# this repo's `report-html-helpers.js` carries the ETP-4898 "-0,00" guard and
-# its `base.css` carries the tfoot padding / numeric header alignment fixes;
-# the core's copy predates both. `server.js` imports the helpers and reads
-# base.css from the assembled tree, so this repo's copy MUST land last and win.
-# Copying the core's templates/ after this repo's would silently reintroduce
-# an already-fixed rendering bug.
+# Both repos ship a `templates/reports/` tree. This repo's copy is copied LAST, so
+# on any file both ship (helpers, base.css) this repo's copy wins; do not copy the
+# core's templates/ after this repo's.
+#
+# The helper source of truth for the report server is the CORE's
+# `cli/src/report-html-helpers.js`: `server.js` registers its helpers from there,
+# and the dev engine and the templates use the same set. This repo's
+# `templates/reports/helpers/report-html-helpers.js` must stay identical to it
+# (functionally; only the relativized `report-i18n` import differs, see below).
+# Every helper a template calls must therefore exist in core. A helper that exists
+# only in this repo renders fine in a local run and fails in the image. Guards:
+# schema_forge_core `cli/test/report-stock-templates.test.js` and this repo's
+# `tools/app-shell/test/report-stock-templates-core-helpers.test.js`.
 #
 # This repo's helpers also import `report-i18n` from the PUBLISHED CLI package,
 # which the image does not install; step 2b below rewrites that single import to
@@ -125,12 +131,12 @@ cp -R "$REPO_ROOT/templates" "$OUT_DIR/templates"
 # 2b. Make the copied helper module resolvable in this tree.
 #
 # The canonical `templates/reports/helpers/report-html-helpers.js` imports the shared
-# report-i18n module from the PUBLISHED `@etendosoftware/schema-forge-cli` package, which
+# report-i18n module from the PUBLISHED `@etendo-ai/schema-forge-cli` package, which
 # this image does not install (`tools/report-server/package.json` has three deps). The
 # assembled tree is the hybrid the mirror form exists for: core's `cli/src` was copied
 # above, so the RELATIVE specifier — the one variant the cross-repo parity contract
 # allows — resolves here. Without this rewrite the container dies on startup with
-# `ERR_MODULE_NOT_FOUND: Cannot find package '@etendosoftware/schema-forge-cli'` before
+# `ERR_MODULE_NOT_FOUND: Cannot find package '@etendo-ai/schema-forge-cli'` before
 # answering a single request (ETP-4910: it had been unbootable since ETP-5013 switched
 # the canonical copy to the package specifier, unnoticed because this job's deploy steps
 # are skipped while the AWS variables are unset).
@@ -139,7 +145,7 @@ cp -R "$REPO_ROOT/templates" "$OUT_DIR/templates"
 # of the two forms (parity.json records both) — never re-implement it here.
 node "$REPO_ROOT/scripts/sync-report-helpers.mjs" --relativize-import "$OUT_DIR"
 
-if grep -rq --include="*.js" "@etendosoftware/schema-forge-cli" "$OUT_DIR/templates/reports/helpers/"; then
+if grep -rq --include="*.js" "@etendo-ai/schema-forge-cli" "$OUT_DIR/templates/reports/helpers/"; then
   echo "ERROR: the assembled helpers still import a package this image does not install." >&2
   echo "       templates/reports/helpers/report-html-helpers.js must carry the relative" >&2
   echo "       '../../../cli/src/report-i18n.js' specifier in the context (see step 2b)." >&2

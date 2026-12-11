@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { REDACTED, sanitizeValue } from '@etendosoftware/app-shell-core/observability/sanitize';
+import { REDACTED, sanitizeValue } from '@etendo-ai/app-shell-core/observability/sanitize';
 import { TRUSTED_CONTEXT_KEYS, createObservability } from '../observability/core.js';
 import { OBSERVABILITY_EVENT_LIST, buildObservabilityEvent } from '../observability/events.js';
 import {
@@ -13,7 +13,10 @@ import {
 } from '../observability/payload.js';
 import { createDatadogProvider } from '../observability/providers/datadog.js';
 import { createRumProvider } from '../rum.js';
-import { createMixpanelProvider } from '../observability/providers/mixpanel.js';
+import { FLAG_EVENTS, createMixpanelProvider } from '../observability/providers/mixpanel.js';
+
+// ETP-5466 — Mixpanel only emits from a production host.
+const PROD_HOST = 'app.etendo.software';
 
 // ETP-4578 H8 — a guard against the "N5" failure: an approved property that the gateway's
 // sensitive-key-NAME rule quietly turns into [REDACTED] (or a declared event property the
@@ -63,6 +66,7 @@ function threeProviders() {
     logger: silent,
   });
   const mixpanel = createMixpanelProvider({
+    hostname: PROD_HOST,
     enabled: 'true',
     token: 'fake-project-token',
     storage: { getItem: () => '1', setItem() {} },
@@ -122,7 +126,9 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
   });
 
   for (const event of OBSERVABILITY_EVENT_LIST) {
-    it(`${event.name}: every declared property reaches Mixpanel and Datadog intact, with the three providers running`, async () => {
+    // ETP-6363: the feature-flag events go to Datadog only; Mixpanel drops them on purpose.
+    const mixpanelGetsIt = !FLAG_EVENTS.has(event.name);
+    it(`${event.name}: every declared property reaches ${mixpanelGetsIt ? 'Mixpanel and ' : ''}Datadog intact, with the three providers running`, async () => {
       const { seen, providers } = threeProviders();
       const observability = await facadeOver(providers);
       const samples = samplesFor(event.properties);
@@ -131,11 +137,15 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
       await observability.track(built.name, built.properties);
 
       const [sent] = seen.mixpanelTrack.filter(({ name }) => name === event.name);
-      assert.ok(sent, `${event.name} never reached Mixpanel`);
-      for (const [key, value] of Object.entries(samples)) {
-        assert.equal(sent.properties[key], value, `${event.name}.${key} did not arrive as sent (got ${JSON.stringify(sent.properties[key])})`);
+      if (mixpanelGetsIt) {
+        assert.ok(sent, `${event.name} never reached Mixpanel`);
+        for (const [key, value] of Object.entries(samples)) {
+          assert.equal(sent.properties[key], value, `${event.name}.${key} did not arrive as sent (got ${JSON.stringify(sent.properties[key])})`);
+        }
+        assert.equal(Object.values(sent.properties).includes(REDACTED), false, `${event.name} carries a [REDACTED] value`);
+      } else {
+        assert.equal(sent, undefined, `${event.name} reached Mixpanel`);
       }
-      assert.equal(Object.values(sent.properties).includes(REDACTED), false, `${event.name} carries a [REDACTED] value`);
 
       const [action] = seen.datadogActions.filter(({ name }) => name === event.name);
       assert.ok(action, `${event.name} never reached Datadog`);
@@ -149,9 +159,13 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
     const { seen, providers } = threeProviders();
     const observability = await facadeOver(providers);
     const keys = APPROVED.filter((key) => key !== 'tags');
-    // In batches: one payload with all 54 keys would meet the sanitizer's 50-key limit, which no
-    // real event comes near.
-    const batches = [keys.slice(0, 40), keys.slice(40)];
+    // In batches: one payload with every approved key would meet the sanitizer's 50-key limit,
+    // which no real event comes near. The approved set keeps growing (91 keys by ETP-6557), so the
+    // batches are chunked by size instead of split in two: a fixed split pushed the second half past
+    // 50 and silently dropped its last key (`windowName`).
+    const BATCH_SIZE = 40;
+    const batches = [];
+    for (let start = 0; start < keys.length; start += BATCH_SIZE) batches.push(keys.slice(start, start + BATCH_SIZE));
 
     for (const batch of batches) await observability.captureException(new Error('boom'), samplesFor(batch));
 

@@ -131,11 +131,159 @@ describe('deriveInputBoxes — mirror of Fiscal390DerivedBoxes', () => {
     expect(cleared[661]).toBeUndefined();
   });
 
+  it('[63] is a deduction inside ResRegGeneral: it moves [64], [65] and the territory [84] too', () => {
+    const fromServer = { 47: '500.00', 64: '210.00', 65: '290.00', 84: '290.00', 86: '290.00' };
+    const liq = deriveInputBoxes(fromServer, { [INPUT.INVESTMENT_REGULARIZATION]: '10.00' }, {
+      [INPUT.INVESTMENT_REGULARIZATION]: '-4.00',
+    }).boxes;
+    expect(liq[63]).toBe(-4);
+    expect(liq[64]).toBe(196);
+    expect(liq[65]).toBe(304);
+    expect(liq[84]).toBe(304);
+    expect(liq[86]).toBe(304);
+
+    const terr = deriveInputBoxes(fromServer, { [INPUT.INVESTMENT_REGULARIZATION]: '10.00' }, {
+      [INPUT.INVESTMENT_REGULARIZATION]: '12.00', [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+    }).boxes;
+    expect(terr[64]).toBe(212);
+    expect(terr[84]).toBe(288); // unlike [661], [63] is taken off the territory [84]
+  });
+
+  it('[63] cleared or absent drops the [63] the boxes were computed with from [64], [65] and [84]', () => {
+    const computedWith = { [INPUT.INVESTMENT_REGULARIZATION]: '10.00' };
+    const fromServer = { 47: '500.00', 63: '10.00', 64: '210.00', 65: '290.00', 84: '290.00', 86: '290.00' };
+    for (const current of [{}, { [INPUT.INVESTMENT_REGULARIZATION]: '' }]) {
+      const liq = deriveInputBoxes(fromServer, computedWith, current).boxes;
+      expect(liq[63]).toBeUndefined();
+      expect(liq[64]).toBe(200);
+      expect(liq[65]).toBe(300);
+      expect(liq[84]).toBe(300);
+      expect(liq[86]).toBe(300);
+    }
+    const terr = deriveInputBoxes(fromServer, computedWith, {
+      [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+    }).boxes;
+    expect(terr[63]).toBeUndefined();
+    expect(terr[64]).toBe(200);
+    expect(terr[84]).toBe(300);
+  });
+
+  it('a negative computed [63] is backed out too when it is cleared', () => {
+    const fromServer = { 47: '500.00', 63: '-4.00', 64: '196.00', 65: '304.00', 84: '304.00', 86: '304.00' };
+    const { boxes } = deriveInputBoxes(fromServer, { [INPUT.INVESTMENT_REGULARIZATION]: '-4.00' }, {});
+    expect(boxes[63]).toBeUndefined();
+    expect(boxes[64]).toBe(200);
+    expect(boxes[65]).toBe(300);
+    expect(boxes[84]).toBe(300);
+  });
+
+  it('[63] is a manual input of the IVA deducible block', () => {
+    const row = getLayout390(2026).find(b => b.id === 'iva_deducible').items.find(r => r.id === 'regul_inversion');
+    expect(row.cells[1]).toMatchObject({ input: INPUT.INVESTMENT_REGULARIZATION, box: 63 });
+    expect(row.cells[1].nonNegative).toBeUndefined();
+  });
+
   it('[112] is gone: not in the 2025 model, never written by classic', () => {
     const rows = getLayout390(2025).find(b => b.id === 'volumen_operaciones').items.map(r => r.id);
     expect(rows).not.toContain('box112');
     expect(Object.values(INPUT)).not.toContain('390OTHER_UEMENBER');
     expect(deriveInputBoxes({}, {}, { '390OTHER_UEMENBER': '999' }).boxes[112]).toBeUndefined();
+  });
+
+  it('2026 design: [112] is an input of blocks 7 (before [86]) and 8 (before [94]), each in its mode', () => {
+    const layout = getLayout390(2026);
+    const liqRows = layout.find(b => b.id === 'resultado_liquidacion').items;
+    const terrRows = layout.find(b => b.id === 'territorio').items;
+    const liqIds = liqRows.map(r => r.id);
+    const terrIds = terrRows.map(r => r.id);
+    expect(liqIds.indexOf('box112')).toBe(liqIds.indexOf('box86') - 1);
+    expect(terrIds.indexOf('box112_territory')).toBe(terrIds.indexOf('box94') - 1);
+    expect(liqRows.find(r => r.id === 'box112').cells[0]).toMatchObject({
+      input: INPUT.FUEL_ADVANCE_PAYMENT, box: 112, nonNegative: true, liquidationOnly: true,
+    });
+    expect(terrRows.find(r => r.id === 'box112_territory').cells[0]).toMatchObject({
+      input: INPUT.FUEL_ADVANCE_PAYMENT, box: 112, nonNegative: true, territoryOnly: true, variant: 'territory',
+    });
+    expect(liqRows.find(r => r.id === 'box86').formula).toBe('(84 + 659 − 85 − 112)');
+    expect(terrRows.find(r => r.id === 'box94').formula).toBe('(92 + 659 − 93 − 112)');
+    // only [112] is shown twice; the search finds the first one
+    const boxes = layout.filter(b => b.kind === 'boxes')
+      .flatMap(b => blockRows(b).flatMap(r => r.cells.map(cellBox))).filter(n => n != null);
+    expect(boxes.filter(n => n === 112)).toHaveLength(2);
+    expect(new Set(boxes).size).toBe(boxes.length - 1);
+    expect(findBox('112', buildBoxIndex(layout))).toMatchObject({ box: 112, blockId: 'resultado_liquidacion' });
+  });
+
+  it('before the 2026 design (and with no payload yet) there is no [112] row', () => {
+    for (const year of [2025, undefined, null]) {
+      const rows = getLayout390(year).filter(b => b.kind === 'boxes').flatMap(blockRows);
+      expect(rows.some(r => r.cells.some(c => cellBox(c) === 112)), String(year)).toBe(false);
+      expect(rows.find(r => r.id === 'box86').formula).toBe('(84 + 659 − 85)');
+    }
+  });
+
+  it('[112] is echoed and taken off [86] in liquidation and off [94] in territory (2026 design)', () => {
+    const fuel = { [INPUT.FUEL_ADVANCE_PAYMENT]: '123.45' };
+    const liq = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.VAT_IMPORT]: '20.00', [INPUT.COMPENSATION]: '15.00',
+    }, { layoutYear: 2026 }).boxes;
+    expect(liq[112]).toBe(123.45);
+    expect(liq[84]).toBe(300);
+    expect(liq[86]).toBe(181.55); // 300 + 20 − 15 − 123.45
+
+    const terr = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+      [INPUT.VAT_IMPORT]: '2.00', [INPUT.COMMON_TERRITORY_COMPENSATION]: '3.00',
+    }, { layoutYear: 2026 });
+    expect(terr.boxes[112]).toBe(123.45);
+    expect(terr.boxes[92]).toBe(297);    // 300 × 99 %
+    expect(terr.boxes[94]).toBe(172.55); // 297 + 2 − 3 − 123.45
+    expect(annualResultOf(terr.boxes, terr.mode)).toBe(172.55);
+
+    // the boxes the server computed already carry the [112] they were computed with: [86] is
+    // rebuilt from [84], so clearing it gives the result back
+    const cleared = deriveInputBoxes({ ...computed, 86: '176.55', 112: '123.45' }, fuel, {},
+      { layoutYear: 2026 }).boxes;
+    expect(cleared[112]).toBeUndefined();
+    expect(cleared[86]).toBe(300);
+  });
+
+  it('[112] larger than the result gives a signed, unclamped negative [86] / [94] (2026 design)', () => {
+    const fuel = { [INPUT.FUEL_ADVANCE_PAYMENT]: '1000.00' };
+    const liq = deriveInputBoxes(computed, {}, fuel, { layoutYear: 2026 });
+    expect(liq.boxes[112]).toBe(1000);
+    expect(liq.boxes[86]).toBe(-700); // 300 + 0 − 0 − 1000
+    expect(annualResultOf(liq.boxes, liq.mode)).toBe(-700);
+
+    const terr = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+    }, { layoutYear: 2026 });
+    expect(terr.boxes[112]).toBe(1000);
+    expect(terr.boxes[94]).toBe(-703); // 297 + 0 − 0 − 1000
+    expect(annualResultOf(terr.boxes, terr.mode)).toBe(-703);
+  });
+
+  it('[112] blank or 0 leaves [86] / [94] unchanged and is not echoed (2026 design)', () => {
+    for (const value of ['', '0', '0.00', undefined]) {
+      const liq = deriveInputBoxes(computed, {}, { [INPUT.FUEL_ADVANCE_PAYMENT]: value },
+        { layoutYear: 2026 }).boxes;
+      expect(liq[112], String(value)).toBeUndefined();
+      expect(liq[86], String(value)).toBe(300);
+
+      const terr = deriveInputBoxes(computed, {}, {
+        [INPUT.FUEL_ADVANCE_PAYMENT]: value, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+      }, { layoutYear: 2026 }).boxes;
+      expect(terr[112], String(value)).toBeUndefined();
+      expect(terr[94], String(value)).toBe(297);
+    }
+  });
+
+  it('[112] is ignored before the 2026 design, as the backend and classic do', () => {
+    for (const options of [{ layoutYear: 2025 }, undefined]) {
+      const { boxes } = deriveInputBoxes(computed, {}, { [INPUT.FUEL_ADVANCE_PAYMENT]: '50.00' }, options);
+      expect(boxes[112]).toBeUndefined();
+      expect(boxes[86]).toBe(300);
+    }
   });
 
   it('[95] / [96] sum the monthly INGRESAR / DEVOLVER inputs', () => {

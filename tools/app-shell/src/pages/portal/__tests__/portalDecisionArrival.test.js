@@ -3,18 +3,31 @@
 // (the portal's presentation rules), not the way from a decision confirmation into the portal.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { portalDecisionNotice, portalEntryPath } from '../portalDecisionArrival.js';
+import { portalEntryPath } from '../portalDecisionArrival.js';
 
 describe('portalEntryPath', () => {
-  it('opens the portal on the quotation, with the token path-encoded and the view in the query', () => {
-    const path = portalEntryPath({ portalToken: 'tok/a b+c', quotationId: 'q-1' });
+  const CLIENT = '0123456789ABCDEF0123456789ABCDEF';
+  const OTHER = 'FEDCBA9876543210FEDCBA9876543210';
+  for (const [label, result, fallback, expectedPath, expectedClient] of [
+    ['the answer names the tenant', { portalToken: 'tok/a b+c', quotationId: 'q-1', clientId: CLIENT }, OTHER,
+      `/portal/${CLIENT}`, CLIENT],
+    ['only the landing URL names the tenant', { portalToken: 'tok/a b+c', quotationId: 'q-1' }, CLIENT,
+      `/portal/${CLIENT}`, CLIENT],
+    ['no tenant is known (pre-CP-43 link)', { portalToken: 'tok/a b+c', quotationId: 'q-1' }, null,
+      '/portal', null],
+  ]) {
+    it(`opens the portal on the quotation with a token-free path when ${label}`, () => {
+      const entry = portalEntryPath(result, fallback);
 
-    const [pathname, search] = path.split('?');
-    assert.equal(pathname, `/portal/${encodeURIComponent('tok/a b+c')}`);
-    assert.deepEqual(Object.fromEntries(new URLSearchParams(search)), {
-      view: 'doc', kind: 'QUOTATION', id: 'q-1',
+      const [pathname, search] = entry.path.split('?');
+      assert.equal(pathname, expectedPath);
+      assert.ok(!entry.path.includes('tok'), 'the token never goes into the URL');
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(search)), {
+        view: 'doc', kind: 'QUOTATION', id: 'q-1',
+      });
+      assert.deepEqual(entry.link, { clientId: expectedClient, token: 'tok/a b+c' });
     });
-  });
+  }
 
   for (const [label, result] of [
     ['no answer', null],
@@ -24,44 +37,6 @@ describe('portalEntryPath', () => {
   ]) {
     it(`is null with ${label}, so the landing keeps its own card`, () => {
       assert.equal(portalEntryPath(result), null);
-    });
-  }
-});
-
-describe('portalDecisionNotice', () => {
-  const neutral = (messageKey, number = 'PR/0001') => ({
-    messageKey, tone: 'neutral', number, reasonCode: null, reasonText: null,
-  });
-
-  for (const [label, result, expected] of [
-    [
-      'an acceptance applied now',
-      { state: 'confirmed', appliedNow: true, decision: 'ACCEPT', documentNo: 'PR/0001', reasonCode: 'PRICE' },
-      { messageKey: 'portalNoticeAccepted', tone: 'success', number: 'PR/0001', reasonCode: null, reasonText: null },
-    ],
-    [
-      'a rejection applied now, with its reason and the "Otros" text',
-      {
-        state: 'confirmed', appliedNow: true, decision: 'REJECT', documentNo: 'PR/0001',
-        reasonCode: 'OTHER', reasonText: 'Ya no lo necesitamos',
-      },
-      {
-        messageKey: 'portalNoticeRejected', tone: 'success', number: 'PR/0001',
-        reasonCode: 'OTHER', reasonText: 'Ya no lo necesitamos',
-      },
-    ],
-    [
-      'a confirmation already applied by an earlier open',
-      { state: 'confirmed', appliedNow: false, decision: 'REJECT', documentNo: 'PR/0001', reasonCode: 'PRICE' },
-      neutral('portalNoticeAlreadyAnswered'),
-    ],
-    ['a voided request (another decision won)', { state: 'voided', documentNo: 'PR/0001' }, neutral('portalNoticeAlreadyAnswered')],
-    ['a quotation no longer pending', { state: 'not_pending', documentNo: 'PR/0001' }, neutral('portalNoticeNotPending')],
-    ['an expired quotation', { state: 'expired', documentNo: 'PR/0001' }, neutral('portalNoticeExpired')],
-    ['an unknown state, and no number', { state: 'weird' }, neutral('portalNoticeNotPending', '')],
-  ]) {
-    it(`describes ${label}`, () => {
-      assert.deepEqual(portalDecisionNotice(result), expected);
     });
   }
 });

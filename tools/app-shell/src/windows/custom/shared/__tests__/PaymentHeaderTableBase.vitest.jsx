@@ -73,7 +73,7 @@ vi.mock('../PaymentLifecycleConfirmModal', () => ({
 // and stubbing it would swallow the component's OWN requests (it went through the raw `fetch`
 // before, it goes through this hook now), so the stub is gone. What the component needs is a
 // session to read the token from, which is what this mock supplies.
-vi.mock('@etendosoftware/app-shell-core/auth', async (importOriginal) => ({
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthOptional: () => ({ token: 'tok-1' }),
 }));
@@ -90,7 +90,7 @@ vi.mock('../ConfirmPaymentModal', () => ({
 // --- Imports ---
 
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { setSessionCredentials, CREDENTIAL_MODES } from '@etendosoftware/app-shell-core/auth/sessionCredentials.js';
+import { setSessionCredentials, CREDENTIAL_MODES } from '@etendo-ai/app-shell-core/auth/sessionCredentials.js';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -413,9 +413,8 @@ describe('PaymentHeaderTableBase — columns', () => {
     const statusCol = columns.find((c) => c.key === 'status');
     expect(statusCol.enumLabels.RPR).toBe('cobroDepositado');
     expect(statusCol.enumLabels.PWNC).toBe('cobroDepositado');
-    // RPAE (Awaiting Execution) is deposited too — the DB translation already
-    // labels it "Cobro depositado", matching DEPOSITED_STATUSES.
-    expect(statusCol.enumLabels.RPAE).toBe('cobroDepositado');
+    // RPAE (Awaiting Execution) is NOT deposited (ETP-6247 CP-54): it has its own label.
+    expect(statusCol.enumLabels.RPAE).toBe('statusAwaitingExecution');
     expect(statusCol.enumLabels.RPAP).toBe('statusDraft');
     expect(statusCol.enumLabels.DR).toBe('statusDraft');
   });
@@ -434,7 +433,7 @@ describe('PaymentHeaderTableBase — columns', () => {
     const { columns } = dataTableSpy.current;
     const statusCol = columns.find((c) => c.key === 'status');
     expect(statusCol.enumLabels.RPR).toBe('pagoDepositado');
-    expect(statusCol.enumLabels.RPAE).toBe('pagoDepositado');
+    expect(statusCol.enumLabels.RPAE).toBe('statusAwaitingExecution');
   });
 
   it('labels PPM as in progress, not deposited (ETP-4895)', () => {
@@ -495,9 +494,7 @@ describe('PaymentHeaderTableBase — columns', () => {
   });
 
   it('renders the amount column without a sign and in the default foreground colour for an RPAE (Awaiting Execution) row (dir="in")', () => {
-    // Regression test: RPAE was previously treated as NOT deposited (amber),
-    // creating an inconsistency with the "Cobro depositado" DB label. It must
-    // now render exactly like RPR — semantic success amount, deposited status.
+    // The amount cell renders the same for every status; RPAE only changes the status label.
     const rows = [{ id: 'p12', status: 'RPAE', amount: '50', 'currency$_identifier': 'EUR' }];
     render(<PaymentHeaderTableBase {...BASE_PROPS} dir="in" data={rows} onDataMutated={vi.fn()} />);
     const cell = screen.getByTestId('col-amount-p12');
@@ -565,7 +562,7 @@ describe('PaymentHeaderTableBase — menu actions', () => {
     expect(screen.getByTestId('menu-action-etprReactivatePayment-p1')).toBeInTheDocument();
   });
 
-  it('offers a Reactivar action for RPAE (Awaiting Execution) rows, since RPAE now counts as deposited', () => {
+  it('offers a Reactivar action for RPAE (Awaiting Execution) rows, even though RPAE is no longer deposited (ETP-6247 CP-54)', () => {
     const rows = [{ id: 'p13', status: 'RPAE', amount: '10' }];
     render(<PaymentHeaderTableBase {...BASE_PROPS} dir="in" data={rows} onDataMutated={vi.fn()} />);
     expect(screen.getByTestId('menu-action-etprReactivatePayment-p13')).toBeInTheDocument();
@@ -797,14 +794,15 @@ describe('PaymentHeaderTableBase — delete flow', () => {
 });
 
 describe('PaymentHeaderTableBase — rowQuickActions contract', () => {
-  it('never hides delete when the record is complete, gates edit as always-hidden and restricts delete to non-void rows', () => {
+  it('never hides delete when the record is complete, gates edit as always-hidden and restricts delete to non-void, non-remitted rows', () => {
     render(<PaymentHeaderTableBase {...BASE_PROPS} dir="in" data={[]} onDataMutated={vi.fn()} />);
     const { rowQuickActions } = dataTableSpy.current;
     expect(rowQuickActions.hideDeleteWhenComplete).toBe(false);
     expect(rowQuickActions.statusField).toBe('status');
     expect(rowQuickActions.sendDocument).toBeNull();
     expect(rowQuickActions.actions.edit.visibleWhen).toBe("@status@='__hidden__'");
-    expect(rowQuickActions.actions.delete.visibleWhen).toBe("@status@!='RPVOID'");
+    // ETP-6247 — nor for a payment a remittance owns (REM_SENT / REM_CANCEL).
+    expect(rowQuickActions.actions.delete.visibleWhen).toBe("@status@!='RPVOID' & @status@!='REM_SENT' & @status@!='REM_CANCEL'");
   });
 
   it('preserves any rowQuickActions passed in via props while adding its own overrides', () => {

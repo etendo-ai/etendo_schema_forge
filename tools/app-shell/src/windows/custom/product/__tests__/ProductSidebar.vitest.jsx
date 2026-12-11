@@ -1,3 +1,8 @@
+// @covers tools/app-shell/src/windows/custom/product/ProductSidebar.jsx
+// @covers tools/app-shell/src/windows/custom/product/stockChartAxis.js
+// @covers tools/app-shell/src/windows/custom/product/stockSeries.js
+// @covers tools/app-shell/src/windows/custom/product/stockQuantityFormat.js
+// @covers tools/app-shell/src/windows/custom/product/StockWarehouseList.jsx
 // --- Mocks (before imports) ---
 
 vi.mock('@/i18n', () => ({
@@ -35,29 +40,39 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: ({ children }) => <div>{children}</div>,
 }));
 
-vi.mock('lucide-react', () => ({
-  ExternalLink: (props) => <span {...props} data-testid="icon-external" />,
-  Maximize2: (props) => <span {...props} data-testid="icon-maximize" />,
-  Box: (props) => <span {...props} data-testid="icon-box" />,
-  Calendar: (props) => <span {...props} data-testid="icon-calendar" />,
-  ChevronDown: (props) => <span {...props} data-testid="icon-chevron" />,
-  ArrowRightToLine: (props) => <span {...props} data-testid="icon-arrow-to-line" />,
-  ArrowLeftRight: (props) => <span {...props} data-testid="icon-arrow-lr" />,
-  Package: (props) => <span {...props} data-testid="icon-package" />,
-  Warehouse: (props) => <span {...props} data-testid="icon-warehouse" />,
+vi.mock('@phosphor-icons/react', () => ({
+  ArrowSquareOutIcon: (props) => <span {...props} data-testid="icon-external" />,
+  ArrowsOutIcon: (props) => <span {...props} data-testid="icon-maximize" />,
+  CubeIcon: (props) => <span {...props} data-testid="icon-box" />,
+  CalendarBlankIcon: (props) => <span {...props} data-testid="icon-calendar" />,
+  CaretDownIcon: (props) => <span {...props} data-testid="icon-chevron" />,
+  CheckIcon: (props) => <span {...props} />,
+  ArrowLineRightIcon: (props) => <span {...props} data-testid="icon-arrow-to-line" />,
+  ArrowsLeftRightIcon: (props) => <span {...props} data-testid="icon-arrow-lr" />,
+  PackageIcon: (props) => <span {...props} data-testid="icon-package" />,
+  WarehouseIcon: (props) => <span {...props} data-testid="icon-warehouse" />,
 }));
 
 // --- Import under test ---
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { formatStockQuantityWithUnit, stockUnitSymbol } from '../stockQuantityFormat';
 import ProductSidebar from '../ProductSidebar.jsx';
+import { SIDEBAR_COLLAPSED_KEY } from '../useSidebarCollapsed';
 import { chartSeriesColor } from '@/lib/chartPalette';
+
+// The history query carries the client's UTC offset (ETP-6620) and the chart buckets by the local day, so the file runs
+// in a fixed zone: Cordoba, UTC-3, no DST.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
 
 // --- Helpers ---
 
 const defaultProps = {
   recordId: 'prod-1',
-  data: {},
+  data: { id: 'prod-1' },
   token: 'test-token',
   apiBaseUrl: '/sws/neo/product',
 };
@@ -240,8 +255,8 @@ describe('ProductSidebar', () => {
   // ETP-5908 RF-06: "N ubicaciones" is a link to the Warehouses tab.
   it('renders the locations count as a non-interactive pill with the info tokens; the whole card opens the Warehouses tab', async () => {
     const stockRows = [
-      { storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30, reservedQty: 5 },
-      { storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20, reservedQty: 2 },
+      { etgoUomSymbol: 'kg', storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30, reservedQty: 5 },
+      { etgoUomSymbol: 'kg', storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20, reservedQty: 2 },
     ];
     const transactions = [{ movementDate: '2025-03-01', movementQuantity: 20, storageBin: 'LOC1' }];
     mockFetchResponses({ stockRows, transactions });
@@ -263,7 +278,7 @@ describe('ProductSidebar', () => {
 
     expect((await screen.findAllByText('WH-Alpha')).length).toBeGreaterThan(0);
     const cards = screen.getAllByTestId('WarehouseCardAvailability');
-    expect(cards[0].textContent).toContain('30 u');
+    expect(cards[0].textContent).toContain('30 kg');
   });
 
   const LONG = 'Almac\u00e9n Central de Distribuci\u00f3n Regional Norte';
@@ -316,25 +331,127 @@ describe('ProductSidebar', () => {
   it('keeps up to 2 decimals on fractional stock (card, summary, modal) and no decimals on integers', async () => {
     mockFetchResponses({
       stockRows: [
-        { storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 12.5 },
-        { storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 1080 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 12.5 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 1080 },
       ],
       transactions: [{ movementDate: '2025-03-01', movementQuantity: 20, storageBin: 'LOC1' }],
     });
     render(<ProductSidebar {...defaultProps} />);
-    expect(await screen.findByText('1.092,5')).toBeInTheDocument();
+    expect(await screen.findByText('1.092,5 kg')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('AvailabilityCardButton'));
     await screen.findAllByText('WH-Alpha');
     const cards = screen.getAllByTestId('WarehouseCardAvailability');
     const cardText = cards.map(c => c.textContent).join('|');
-    expect(cardText).toContain('12,5 u');
-    expect(cardText).not.toContain('13 u');
-    expect(cardText).toContain('1.080 u');
+    expect(cardText).toContain('12,5 kg');
+    expect(cardText).not.toContain('13 kg');
+    expect(cardText).toContain('1.080 kg');
     expect(cardText).not.toContain('1.080,');
     fireEvent.click((await screen.findAllByRole('button', { name: 'expand' }))[0]);
     const dialog = await screen.findByTestId('dialog');
     expect(dialog.textContent).toContain('12,5');
     expect(dialog.textContent).toContain('total: 1.092,5');
+  });
+
+  // Resumen total carries the unit symbol like the Almacenes cards (QA deviation from Figma).
+  it.each([
+    ['kg', 2.5, '2,5 kg'],
+    ['Ud', 2680, '2.680 Ud'],
+    [undefined, 2680, '2.680'],
+  ])('Summary total shows the unit symbol %s -> %s', async (symbol, qty, expected) => {
+    mockFetchResponses({
+      stockRows: [{ ...(symbol ? { etgoUomSymbol: symbol } : {}), storageBin: 'LOC1', 'warehouse$_identifier': 'WH-A', quantityOnHand: qty }],
+      transactions: [{ movementDate: '2025-03-01', movementQuantity: qty, storageBin: 'LOC1' }],
+    });
+    render(<ProductSidebar {...defaultProps} />);
+    const card = await screen.findByTestId('AvailabilityCardButton');
+    await waitFor(() => expect(card.textContent).toContain(expected));
+    // no symbol: the number alone, never a made-up unit
+    if (!symbol) expect(card.textContent.endsWith(expected)).toBe(true);
+  });
+
+  // PS-69: the unit printed after a quantity is the SYMBOL of the product's UOM, never a hard-coded "u".
+  // DetailView mounts the panel first with an empty record, then again once it arrives: reading on the first mount
+  // fired the stock and history requests twice (the first pair aborted).
+  describe('reads wait for the loaded record', () => {
+    const neoCalls = () => globalThis.fetch.mock.calls.map(c => String(c[0])).filter(u => /\/(stock|transactions)\?/.test(u));
+
+    it('does not read while the record is still empty, and reads once when it arrives', async () => {
+      mockFetchResponses({ stockRows: [{ storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 5 }], transactions: [{ movementDate: '2025-03-01', movementQuantity: 5, storageBin: 'LOC1' }] });
+      const { rerender } = render(<ProductSidebar {...defaultProps} data={{}} />);
+      await new Promise(r => setTimeout(r, 50));
+      expect(neoCalls()).toHaveLength(0);
+      rerender(<ProductSidebar {...defaultProps} data={{ id: 'prod-1', name: 'Agua' }} />);
+      await waitFor(() => expect(neoCalls().length).toBeGreaterThan(0));
+      await screen.findByTestId('AvailabilityCardButton');
+      expect(neoCalls().filter(u => u.includes('/stock?'))).toHaveLength(1);
+      expect(neoCalls().filter(u => u.includes('/transactions?'))).toHaveLength(1);
+    });
+  });
+
+  describe('unit of measure symbol', () => {
+    const withUnit = (symbol) => ({
+      stockRows: [
+        { ...(symbol ? { etgoUomSymbol: symbol } : {}), storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 2.5 },
+      ],
+      transactions: [{ movementDate: '2026-05-10', movementQuantity: 2.5, storageBin: 'LOC1' }],
+    });
+    const openCardsAndModal = async () => {
+      fireEvent.click(await screen.findByTestId('AvailabilityCardButton'));
+      await screen.findAllByText('WH-Alpha');
+      const card = screen.getAllByTestId('WarehouseCardAvailability')[0].textContent;
+      fireEvent.click((await screen.findAllByRole('button', { name: 'expand' }))[0]);
+      await screen.findByTestId('dialog');
+      return { card, row: screen.getByTestId('StockWarehouseRow').textContent, total: screen.getByTestId('StockWarehouseTotal').textContent };
+    };
+
+    it('prints the kg symbol after the quantity in the card, the modal row and the modal total', async () => {
+      mockFetchResponses(withUnit('kg'));
+      render(<ProductSidebar {...defaultProps} />);
+      const { card, row, total } = await openCardsAndModal();
+      expect(card).toBe('stockAvailableLabel2,5 kg');
+      expect(row).toBe('WH-Alpha2,5 kg');
+      expect(total).toBe('total: 2,5 kg');
+    });
+
+    it('prints the symbol of a unit product ("Ud"), not a generic "u"', async () => {
+      mockFetchResponses(withUnit('Ud'));
+      render(<ProductSidebar {...defaultProps} />);
+      const { card, total } = await openCardsAndModal();
+      expect(card).toBe('stockAvailableLabel2,5 Ud');
+      expect(total).toBe('total: 2,5 Ud');
+    });
+
+    it('shows the quantity alone, with no invented unit, when the backend sent no symbol', async () => {
+      mockFetchResponses(withUnit(null));
+      render(<ProductSidebar {...defaultProps} />);
+      const { card, row, total } = await openCardsAndModal();
+      expect(card).toBe('stockAvailableLabel2,5');
+      expect(row).toBe('WH-Alpha2,5');
+      expect(total).toBe('total: 2,5');
+    });
+
+    it('keeps a long symbol on the card row without wrapping the label', async () => {
+      mockFetchResponses(withUnit('m\u00b3/h'));
+      render(<ProductSidebar {...defaultProps} />);
+      fireEvent.click(await screen.findByTestId('AvailabilityCardButton'));
+      const row = (await screen.findAllByTestId('WarehouseCardAvailability'))[0];
+      expect(row.className).toContain('justify-between');
+      expect(row.children[1].textContent).toBe('2,5 m\u00b3/h');
+    });
+  });
+
+  describe('unit helpers', () => {
+    it('formats the quantity then the symbol, or the quantity alone without one', () => {
+      expect(formatStockQuantityWithUnit(2.5, 'kg')).toBe('2,5 kg');
+      expect(formatStockQuantityWithUnit(2.5, null)).toBe('2,5');
+      expect(formatStockQuantityWithUnit(2.5, '')).toBe('2,5');
+    });
+
+    it('takes the symbol from the first stock row that has one, trimmed', () => {
+      expect(stockUnitSymbol([{ quantityOnHand: 1 }, { etgoUomSymbol: ' Ud ' }])).toBe('Ud');
+      expect(stockUnitSymbol([{ etgoUomSymbol: '  ' }])).toBeNull();
+      expect(stockUnitSymbol(null)).toBeNull();
+    });
   });
 
   describe('availability card (whole-card button)', () => {
@@ -437,8 +554,8 @@ describe('ProductSidebar', () => {
   describe('stock chart axis, tooltip and legend', () => {
     const twoWarehouses = {
       stockRows: [
-        { storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30 },
-        { storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20 },
       ],
       transactions: [
         { movementDate: '2026-05-10', movementQuantity: 30, storageBin: 'LOC1' },
@@ -451,6 +568,36 @@ describe('ProductSidebar', () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    describe('panel chart canvas (drawn at its real width, never stretched)', () => {
+      const panelSvg = async () => (await screen.findByTestId('StockChartPanelCanvas')).querySelector('svg');
+      const gridXs = (svg) => [...svg.querySelectorAll('line[stroke-dasharray="4,3"]')].map(l => [Number(l.getAttribute('x1')), Number(l.getAttribute('x2'))]);
+
+      it('uses a 268 px canvas until measured: 176 px high, 28 px y-label column, 4 px right margin, no stretching', async () => {
+        mockFetchResponses(twoWarehouses);
+        render(<ProductSidebar {...defaultProps} />);
+        const svg = await panelSvg();
+        expect(svg.getAttribute('viewBox')).toBe('0 0 268 176');
+        expect(svg.getAttribute('preserveAspectRatio')).not.toBe('none');
+        expect(new Set(gridXs(svg).flat())).toEqual(new Set([28, 264]));
+      });
+
+      it('takes its width from the measured container (320 px panel -> plot from 28 to W - 4)', async () => {
+        const original = Element.prototype.getBoundingClientRect;
+        Element.prototype.getBoundingClientRect = function rect() {
+          const width = this.dataset?.testid === 'StockChartPanelCanvas' ? 320 : 0;
+          return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: 0, width, height: 0, toJSON() {} };
+        };
+        try {
+          mockFetchResponses(twoWarehouses);
+          render(<ProductSidebar {...defaultProps} />);
+          await waitFor(async () => expect((await panelSvg()).getAttribute('viewBox')).toBe('0 0 320 176'));
+          expect(new Set(gridXs(await panelSvg()).flat())).toEqual(new Set([28, 316]));
+        } finally {
+          Element.prototype.getBoundingClientRect = original;
+        }
+      });
     });
 
     it('renders the legend as one left-aligned row with 16 px gaps, in the panel and in the modal', async () => {
@@ -470,15 +617,47 @@ describe('ProductSidebar', () => {
       expect(screen.getAllByTestId('StockChartLegend')).toHaveLength(2);
     });
 
-    it('starts the 12-month X axis at the month of the range start, labelled every 2 months with the year only on the first label and on Ene', async () => {
+    it('labels the 12-month X axis every 2 months, year on the first visible label and on the year change, and drops a colliding partial first month', async () => {
       mockFetchResponses(twoWarehouses);
       render(<ProductSidebar {...defaultProps} />);
       await screen.findByTestId('StockChartLegend');
       const labels = screen.getAllByTestId('StockChartXLabel');
-      expect(labels.map(l => l.children[0].textContent)).toEqual(['Oct', 'Dic', 'Feb', 'Abr', 'Jun', 'Ago', 'Oct']);
-      expect(labels.map(l => l.children[1]?.textContent ?? null)).toEqual(['2025', null, '2026', null, null, null, null]);
+      // The window starts on 15 Oct 2025 (a partial month); "Oct" and "Dic" would touch on the 236 px plot, so Oct goes.
+      expect(labels.map(l => l.children[0].textContent)).toEqual(['Dic', 'Feb', 'Abr', 'Jun', 'Ago', 'Oct']);
+      expect(labels.map(l => l.children[1]?.textContent ?? null)).toEqual(['2025', '2026', null, null, null, null]);
       expect(labels[0].children[0].getAttribute('font-weight')).toBe('400');
-      expect(labels[0].children[0].getAttribute('text-anchor')).toBe('start');
+      expect(labels[0].children[0].getAttribute('text-anchor')).toBe('middle');
+    });
+
+    it('keeps at least 4 px between consecutive X labels', async () => {
+      mockFetchResponses(twoWarehouses);
+      render(<ProductSidebar {...defaultProps} />);
+      await screen.findByTestId('StockChartLegend');
+      const widthOf = (t) => [...t].reduce((acc, ch) => acc + (/\d/.test(ch) ? 6 : 6.5), 0);
+      const extents = screen.getAllByTestId('StockChartXLabel').map((g) => {
+        const [month, year] = g.children;
+        const x = Number(month.getAttribute('x'));
+        const w = Math.max(widthOf(month.textContent), year ? widthOf(year.textContent) : 0);
+        const anchor = month.getAttribute('text-anchor');
+        return anchor === 'start' ? [x, x + w] : anchor === 'end' ? [x - w, x] : [x - w / 2, x + w / 2];
+      });
+      for (let i = 1; i < extents.length; i += 1) expect(extents[i][0] - extents[i - 1][1]).toBeGreaterThanOrEqual(4);
+    });
+
+    it('grows the left padding so the widest Y label is never clipped by the svg (min 28 px)', async () => {
+      mockFetchResponses({
+        stockRows: [{ storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 2500 }],
+        transactions: [{ movementDate: '2026-05-10', movementQuantity: 2500, storageBin: 'LOC1' }],
+      });
+      render(<ProductSidebar {...defaultProps} />);
+      const svg = (await screen.findByTestId('StockChartPanelCanvas')).querySelector('svg');
+      const grid = [...svg.querySelectorAll('line[stroke-dasharray="4,3"]')];
+      const plotLeft = Number(grid[0].getAttribute('x1'));
+      expect(plotLeft).toBeGreaterThan(28); // "2.500" is wider than the 28 px column
+      const yLabels = [...svg.querySelectorAll('text[text-anchor="end"]')].filter(t => /\d/.test(t.textContent));
+      const widest = Math.max(...yLabels.map(t => [...t.textContent].reduce((a, ch) => a + (/\d/.test(ch) ? 6 : 3), 0)));
+      for (const t of yLabels) expect(Number(t.getAttribute('x')) - widest).toBeGreaterThanOrEqual(0);
+      expect(Number(grid[0].getAttribute('x2'))).toBe(264); // right margin stays 4 px of the 268 px canvas
     });
 
     it('shows date, rows sorted largest first and a Total row in the hover tooltip', async () => {
@@ -502,9 +681,9 @@ describe('ProductSidebar', () => {
       const totalText = screen.getByTestId('StockChartTooltipTotal').querySelector('text');
       expect(Number(totalText.getAttribute('y'))).toBeLessThan(bottom);
       expect(screen.getAllByTestId('StockChartTooltipRow').map(r => r.textContent)).toEqual([
-        'WH-Alpha30 stockUnitAbbr', 'WH-Beta20 stockUnitAbbr',
+        'WH-Alpha30 kg', 'WH-Beta20 kg',
       ]);
-      expect(screen.getByTestId('StockChartTooltipTotal').textContent).toBe('total50 stockUnitAbbr');
+      expect(screen.getByTestId('StockChartTooltipTotal').textContent).toBe('total50 kg');
     });
   });
 
@@ -520,8 +699,8 @@ describe('ProductSidebar', () => {
       const tx = globalThis.fetch.mock.calls.map(c => c[0]).filter(u => u.includes('/transactions'));
       expect(tx).toHaveLength(1);
       const params = new URL(tx[0], 'http://x').searchParams;
-      expect(params.get('_sortBy')).toMatch(/^-movementDate/);
-      expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'movementDate', operator: 'greaterOrEqual', value: '2025-10-15' }]);
+      expect(params.get('_sortBy')).toMatch(/^-transactionProcessDate/);
+      expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2025-10-15', minutesTimezoneOffset: -180 }]);
       expect(globalThis.fetch.mock.calls.filter(c => c[0].includes('/stock'))).toHaveLength(1);
     });
 
@@ -601,11 +780,11 @@ describe('ProductSidebar', () => {
   });
 
   // ETP-5908 RF-08 / RF-09: warehouse cards.
-  it('shows no reserved data and the "Available · N u" text with a series-coloured dot per warehouse', async () => {
+  it('shows no reserved data and the "Available · N kg" text with a series-coloured dot per warehouse', async () => {
     mockFetchResponses({
       stockRows: [
-        { storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30, reservedQty: 5 },
-        { storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20, reservedQty: 2 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC1', 'warehouse$_identifier': 'WH-Alpha', quantityOnHand: 30, reservedQty: 5 },
+        { etgoUomSymbol: 'kg', storageBin: 'LOC2', 'warehouse$_identifier': 'WH-Beta', quantityOnHand: 20, reservedQty: 2 },
       ],
       transactions: [],
     });
@@ -623,7 +802,7 @@ describe('ProductSidebar', () => {
       expect(c.className).toContain('bg-[var(--surface-subtle)]');
       expect(c.className).not.toContain('border');
     });
-    expect(rows.map(r => r.children[1].textContent)).toEqual(['30 u', '20 u']);
+    expect(rows.map(r => r.children[1].textContent)).toEqual(['30 kg', '20 kg']);
     expect(rows[1].children[1].className).toContain('font-semibold');
     const dots = screen.getAllByTestId('WarehouseCardDot');
     expect(dots.map(d => d.style.backgroundColor)).toEqual([chartSeriesColor(0).fill, chartSeriesColor(1).fill]);
@@ -693,13 +872,67 @@ describe('ProductSidebar period range', () => {
   });
 });
 
+// ETP-5908 PS-72.2 / PS-72.3 / PS-72.4 / PS-03: look of the period selector and of the panel chart title.
+describe('ProductSidebar period selector and chart title', () => {
+  const rowsData = {
+    stockRows: [{ storageBin: 'LOC1', 'warehouse$_identifier': 'WH-A', quantityOnHand: 100 }],
+    transactions: [{ movementDate: '2026-05-10', movementQuantity: 100, storageBin: 'LOC1' }],
+  };
+  // The selector remounts when the stock arrives, which would close an open dropdown: wait for the chart first.
+  const renderLoaded = async () => {
+    mockFetchResponses(rowsData);
+    render(<ProductSidebar {...defaultProps} />);
+    await screen.findByTestId('StockChartLegend');
+  };
+
+  it('hugs its content, sits 8px above the range, and the title uses the main text colour at weight 500', async () => {
+    await renderLoaded();
+    const range = await screen.findByTestId('SidebarPeriodRange');
+    expect(range.parentElement.className).toContain('gap-2');
+    const trigger = (await screen.findByText('last12Months')).closest('button');
+    expect(trigger.parentElement.className).toContain('self-start');
+    expect(trigger.className).toContain('h-10');
+    const title = await screen.findByTestId('StockChartPanelTitle');
+    expect(title.className).toMatch(/text-foreground.*font-medium|font-medium.*text-foreground/);
+    expect(title.className).not.toContain('text-muted-foreground');
+  });
+
+  it('marks only the active option: aria-selected, brand-blue text on the info background and a check', async () => {
+    await renderLoaded();
+    fireEvent.click((await screen.findByText('last12Months')).closest('button'));
+
+    const options = screen.getAllByTestId('SidebarPeriodOption');
+    expect(options).toHaveLength(3);
+    const [o3, o6, o12] = options;
+    expect(o12).toHaveAttribute('aria-selected', 'true');
+    expect(o12.className).toContain('text-primary');
+    expect(o12.className).toContain('bg-[var(--info-label-bg)]');
+    expect(o12.querySelector('[data-testid="SidebarPeriodOptionCheck"]')).not.toBeNull();
+    [o3, o6].forEach((o) => {
+      expect(o).toHaveAttribute('aria-selected', 'false');
+      expect(o.className).not.toContain('text-primary');
+      expect(o.querySelector('[data-testid="SidebarPeriodOptionCheck"]')).toBeNull();
+    });
+    expect(screen.getAllByTestId('SidebarPeriodOptionCheck')).toHaveLength(1);
+  });
+
+  it('moves the mark to the option picked', async () => {
+    await renderLoaded();
+    fireEvent.click((await screen.findByText('last12Months')).closest('button'));
+    fireEvent.click(screen.getAllByTestId('SidebarPeriodOption')[0]);
+    fireEvent.click(screen.getByText('last3Months').closest('button'));
+
+    expect(screen.getAllByTestId('SidebarPeriodOption').map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+  });
+});
+
 // ETP-5908 RF-14 / RF-15: interactive legend (panel toggles, modal isolates).
 describe('ProductSidebar — interactive stock legend', () => {
   const rows = (extra = {}) => ({
     stockRows: [
-      { storageBin: 'LOC1', 'warehouse$_identifier': 'WH-A', quantityOnHand: 100 },
-      { storageBin: 'LOC2', 'warehouse$_identifier': 'WH-B', quantityOnHand: 30 },
-      { storageBin: 'LOC3', 'warehouse$_identifier': 'WH-C', quantityOnHand: 10 },
+      { etgoUomSymbol: 'kg', storageBin: 'LOC1', 'warehouse$_identifier': 'WH-A', quantityOnHand: 100 },
+      { etgoUomSymbol: 'kg', storageBin: 'LOC2', 'warehouse$_identifier': 'WH-B', quantityOnHand: 30 },
+      { etgoUomSymbol: 'kg', storageBin: 'LOC3', 'warehouse$_identifier': 'WH-C', quantityOnHand: 10 },
     ],
     transactions: [
       { movementDate: '2026-05-10', movementQuantity: 100, storageBin: 'LOC1' },
@@ -755,8 +988,8 @@ describe('ProductSidebar — interactive stock legend', () => {
     const { container } = await renderPanel();
     fireEvent.click(panelEntry('WH-A'));
     fireEvent.mouseMove(container.querySelector('svg'), { clientX: 340, clientY: 50 });
-    expect(screen.getAllByTestId('StockChartTooltipRow').map(r => r.textContent)).toEqual(['WH-B30 stockUnitAbbr', 'WH-C10 stockUnitAbbr']);
-    expect(screen.getByTestId('StockChartTooltipTotal').textContent).toBe('total40 stockUnitAbbr');
+    expect(screen.getAllByTestId('StockChartTooltipRow').map(r => r.textContent)).toEqual(['WH-B30 kg', 'WH-C10 kg']);
+    expect(screen.getByTestId('StockChartTooltipTotal').textContent).toBe('total40 kg');
     fireEvent.click(panelEntry('WH-B'));
     expect(screen.queryByTestId('StockChartTooltipTotal')).toBeNull();
   });
@@ -863,9 +1096,9 @@ describe('ProductSidebar — interactive stock legend', () => {
     it('the footer total is always the sum of ALL warehouses, whatever is isolated', async () => {
       await renderPanel();
       const dialog = await openModal();
-      expect(screen.getByTestId('StockWarehouseTotal').textContent).toBe('total: 140 units');
+      expect(screen.getByTestId('StockWarehouseTotal').textContent).toBe('total: 140 kg');
       fireEvent.click(modalEntry(dialog, 'WH-C'));
-      expect(screen.getByTestId('StockWarehouseTotal').textContent).toBe('total: 140 units');
+      expect(screen.getByTestId('StockWarehouseTotal').textContent).toBe('total: 140 kg');
     });
 
     it('modal changes never touch the panel, and reopening re-syncs from the panel', async () => {
@@ -920,6 +1153,18 @@ describe('ProductSidebar — Etendo AI chart palette', () => {
     const dots = screen.getAllByTestId('StockChartLegendDot');
     expect(dots.map(d => d.style.backgroundColor)).toEqual([chartSeriesColor(0).fill, chartSeriesColor(1).fill]);
   });
+
+  it('draws the legend markers as rounded squares, 12px / radius 2 (PS-72.5)', async () => {
+    mockFetchResponses(twoRows);
+    render(<ProductSidebar {...defaultProps} />);
+    await screen.findByTestId('StockChartLegend');
+    screen.getAllByTestId('StockChartLegendDot').forEach((d) => {
+      expect(d.className).toContain('w-3');
+      expect(d.className).toContain('h-3');
+      expect(d.className).toContain('rounded-[2px]');
+      expect(d.className).not.toContain('rounded-full');
+    });
+  });
 });
 
 describe('ProductSidebar — collapse (RF-16)', () => {
@@ -939,7 +1184,7 @@ describe('ProductSidebar — collapse (RF-16)', () => {
   beforeEach(() => { vi.setSystemTime(new Date(2026, 9, 15, 12, 0, 0)); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-  it('shows the collapse button (Lucide ArrowRightToLine) with name, tooltip and aria-expanded', () => {
+  it('shows the collapse button (Phosphor collapse icon) with name, tooltip and aria-expanded', () => {
     mockFetchResponses();
     render(<ProductSidebar {...defaultProps} />);
     const btn = screen.getByTestId('ProductSidebarCollapseButton');
@@ -954,24 +1199,78 @@ describe('ProductSidebar — collapse (RF-16)', () => {
     expect(screen.getByTestId('icon-arrow-to-line').getAttribute('class')).not.toContain('rotate-180');
   });
 
-  it('leaves the row position as it found it once unmounted', () => {
+  it('does not patch the surrounding layout: no inline position on the parent and no resize listener added by mount or toggle', () => {
     mockFetchResponses();
-    const { unmount } = render(<ProductSidebar {...defaultProps} />);
-    const row = screen.getByTestId('ProductSidebarCollapseButton').parentElement;
-    expect(row.style.position).toBe('relative');
-    unmount();
-    expect(row.style.position).toBe('');
+    const add = vi.spyOn(window, 'addEventListener');
+    try {
+      const { unmount } = render(<ProductSidebar {...defaultProps} />);
+      const parent = screen.getByTestId('ProductSidebarCollapseButton').parentElement;
+      expect(parent.style.position).toBe('');
+      add.mockClear(); // only what the toggle itself adds from here on counts
+      collapse();
+      fireEvent.click(screen.getByTestId('ProductSidebarOpenButton'));
+      expect(add.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(0);
+      unmount();
+      expect(parent.style.position).toBe('');
+    } finally {
+      add.mockRestore();
+    }
   });
 
-  it('puts the button on the divider (outside the panel content and the tab header), as a 24 px white circle', () => {
+  it('renders the button inside the panel column (not portalled), placed by CSS classes only, as a 24 px white circle', () => {
     mockFetchResponses();
-    render(<ProductSidebar {...defaultProps} />);
+    const { container } = render(<ProductSidebar {...defaultProps} />);
     const btn = screen.getByTestId('ProductSidebarCollapseButton');
+    expect(container.contains(btn)).toBe(true);
+    expect(btn.parentElement.contains(screen.getByTestId('ProductSidebarClip'))).toBe(true);
     expect(btn.closest('[data-product-sidebar-collapsed]')).toBeNull();
     expect(screen.getByTestId('ProductSidebarTab-summary').parentElement.contains(btn)).toBe(false);
-    expect(btn.style.width).toBe('24px');
-    expect(btn.style.height).toBe('24px');
-    ['rounded-full', 'bg-card', 'border', 'hover:text-primary', 'hover:border-primary'].forEach((c) => expect(btn.className).toContain(c));
+    expect(btn.getAttribute('style')).toBeNull();
+    ['absolute', 'left-[-0.5px]', 'top-6', '-translate-x-1/2', 'h-6', 'w-6', 'z-20', 'rounded-full', 'bg-card', 'border', 'hover:text-primary', 'hover:border-primary']
+      .forEach((c) => expect(btn.className.split(/\s+/)).toContain(c));
+  });
+
+  it('keeps the same button DOM node across collapse and expand (no remount), only its state attributes change', async () => {
+    mockFetchResponses(rows());
+    render(<ProductSidebar {...defaultProps} />);
+    await screen.findByTestId('StockChartLegend');
+    const btn = screen.getByTestId('ProductSidebarCollapseButton');
+    collapse();
+    const same = screen.getByTestId('ProductSidebarOpenButton');
+    expect(same).toBe(btn);
+    expect(same.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(same);
+    expect(screen.getByTestId('ProductSidebarCollapseButton')).toBe(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('toggles from the keyboard (Enter / Space on the focused real button) and aria-expanded follows', async () => {
+    mockFetchResponses(rows());
+    const user = userEvent.setup();
+    render(<ProductSidebar {...defaultProps} />);
+    await screen.findByTestId('StockChartLegend');
+    const btn = screen.getByTestId('ProductSidebarCollapseButton');
+    btn.focus();
+    await user.keyboard('{Enter}');
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(btn);
+    await user.keyboard(' ');
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('gives the panel content a fixed width per state so it does not reflow while the column animates', async () => {
+    mockFetchResponses(rows());
+    render(<ProductSidebar {...defaultProps} />);
+    await screen.findByTestId('StockChartLegend');
+    const clip = screen.getByTestId('ProductSidebarClip');
+    const scroll = clip.firstElementChild;
+    expect(clip.className.split(/\s+/)).toContain('overflow-hidden');
+    expect(scroll.className.split(/\s+/)).toContain('w-[319px]');
+    expect(scroll.className).not.toContain('w-[47px]');
+    collapse();
+    const clipC = screen.getByTestId('ProductSidebarClip');
+    expect(clipC.firstElementChild.className.split(/\s+/)).toContain('w-[47px]');
+    expect(clipC.firstElementChild.className).not.toContain('w-[319px]');
   });
 
   it('also shows the collapse button in the empty state and for a new product', async () => {
@@ -1036,6 +1335,48 @@ describe('ProductSidebar — collapse (RF-16)', () => {
     const { container } = render(<ProductSidebar {...defaultProps} />);
     expect(marker(container)).toBe('true');
     expect(screen.queryByText('summary')).toBeNull();
+  });
+
+  it('first render with a stored collapsed preference is already collapsed: no open-then-close flash, toggle aria-expanded false', () => {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'true');
+    mockFetchResponses();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const added = [];
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { childList: true, subtree: true });
+    render(<ProductSidebar {...defaultProps} />, { container: host });
+    added.push(...observer.takeRecords().flatMap((r) => [...r.addedNodes]));
+    observer.disconnect();
+    // Everything ever inserted by the mount: nothing expanded was committed, not even for one frame.
+    expect(added.length).toBeGreaterThan(0);
+    const expanded = added.filter((n) => n.nodeType === 1 && (n.matches('[data-product-sidebar-collapsed="false"], [data-collapsed="false"], [data-testid="ProductSidebarCollapseButton"]') || n.querySelector('[data-product-sidebar-collapsed="false"], [data-collapsed="false"], [data-testid="ProductSidebarCollapseButton"]')));
+    expect(expanded).toEqual([]);
+    expect(marker(host)).toBe('true');
+    const toggle = screen.getByTestId('ProductSidebarOpenButton');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    host.remove();
+  });
+
+  it.each(['S', 'E', 'R'])('renders nothing at all for a non-stockable product type %s, so the column stays :empty', (productType) => {
+    mockFetchResponses();
+    const { container } = render(<ProductSidebar {...defaultProps} data={{ productType }} />);
+    expect(container.childNodes).toHaveLength(0);
+    expect(container.textContent).toBe('');
+    expect(container.matches(':empty')).toBe(true);
+  });
+
+  it('keeps the focus on the toggle button after a click and after pressing Enter on it', async () => {
+    mockFetchResponses();
+    const user = userEvent.setup();
+    render(<ProductSidebar {...defaultProps} />);
+    const btn = screen.getByTestId('ProductSidebarCollapseButton');
+    await user.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(btn);
+    await user.keyboard('{Enter}');
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(btn);
   });
 
   it('the open button reopens on the tab that was active', async () => {

@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Sales Quotation",
     "documentDateField": "orderDate",
@@ -82,6 +83,11 @@
   },
   "entities": {
     "header": {
+      "publicApi": {
+        "inputFields": [
+          { "name": "currency_rate", "internalPath": "eTGOCurrencyRate", "dataType": "number", "readable": true }
+        ]
+      },
       "name": "quotation",
       "draftMode": {
         "enabled": true,

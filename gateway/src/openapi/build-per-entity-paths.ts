@@ -1,4 +1,4 @@
-import type { PublicApiSchema } from '@etendosoftware/api-gateway-core';
+import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
 import {
   DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_PAGE_SIZE, MAX_SORT_FIELDS, filterOperatorsFor, isReadable, isSortable, kindOf,
 } from '../public-api/json-api-query.ts';
@@ -200,6 +200,42 @@ const PRECONDITION_RESPONSES = {
 function withEtagHeader(responses: OpenApiOperation['responses']) {
   for (const value of Object.values(responses)) value.headers = { ...value.headers, ...ETAG_HEADER };
   return responses;
+}
+
+// Response language (see the controller's preferredNeoLanguage): every
+// operation accepts Accept-Language, and an answer that came from Etendo
+// says which language it used in Content-Language.
+const ACCEPT_LANGUAGE_PARAMETER: OpenApiParameter = {
+  name: 'Accept-Language',
+  in: 'header',
+  required: false,
+  description: 'Preferred language of the answer (RFC 9110), for example `es-ES` or `en`. Only the highest-weighted tag is used; '
+    + 'a bare `es` means `es-ES` and a bare `en` means `en-US`. A language that is unknown or not active in Etendo, `*`, '
+    + 'or a missing header answers in the API key owner\'s language. Translates reference names, lookup labels, list values '
+    + 'and Etendo\'s error detail and hint; errors raised by the gateway itself stay in English.',
+  schema: { type: 'string' },
+};
+const LANGUAGE_HEADERS = {
+  'Content-Language': {
+    description: 'Language Etendo answered in (BCP 47, for example `es-ES`). Present only when the answer came from Etendo.',
+    schema: { type: 'string' as const },
+  },
+  Vary: {
+    description: 'Includes `Accept-Language`: the answer depends on the language asked for. Present only when the answer came from Etendo.',
+    schema: { type: 'string' as const },
+  },
+};
+// Statuses only the gateway answers (content negotiation, missing If-Match,
+// rate limit): they never carry Etendo's language.
+const GATEWAY_ONLY_STATUSES = new Set(['406', '415', '428', '429']);
+
+function withResponseLanguage(operation: OpenApiOperation) {
+  operation.parameters = [...(operation.parameters ?? []), ACCEPT_LANGUAGE_PARAMETER];
+  // Copy each response: some come from shared module-level constants.
+  for (const [status, value] of Object.entries(operation.responses)) {
+    if (GATEWAY_ONLY_STATUSES.has(status)) continue;
+    operation.responses[status] = { ...value, headers: { ...value.headers, ...LANGUAGE_HEADERS } };
+  }
 }
 
 // The document is OpenAPI 3.0 (@nestjs/swagger), so null is allowed with
@@ -479,6 +515,9 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
     }
     if (Object.keys(collection).length) paths[basePath] = collection;
     if (Object.keys(item).length) paths[itemPath] = item;
+  }
+  for (const pathItem of Object.values(paths)) {
+    for (const operation of Object.values(pathItem)) withResponseLanguage(operation);
   }
   return paths;
 }

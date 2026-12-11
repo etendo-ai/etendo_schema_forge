@@ -1,5 +1,8 @@
-import { resolveBackendSort } from '@/lib/gridQuery.js';
+import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { getDateBounds, toDateParam } from '@/lib/dateRangeBounds.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { formatDateTimeParts } from '@/lib/formatDateTime.js';
+import { parseInstant } from '@/lib/instant.js';
 
 // ETP-5889 — pure helpers behind the Product "Movements" tab: how a view (direction, period, warehouse,
 // sort) becomes a NEO list query, and how a transaction row becomes its type label and colour.
@@ -17,6 +20,13 @@ export const DEFAULT_MOVEMENTS_PERIOD = Object.freeze({ presetId: 'last7' });
 // this: when that room is smaller the whole form column scrolls and the table keeps this height. Shared by
 // the tab (inline minHeight) and the `useRemainingHeight` default so the two cannot drift apart.
 export const MOVEMENTS_TABLE_MIN_HEIGHT = 340;
+// Floor of the table box once its rows are loaded: the box fills the room left (so the Total stays at the card bottom)
+// and, with less room, shrinks down to this (or to its content when shorter) and scrolls inside, instead of making the
+// form column scroll as well. The skeleton, error, empty and pre-measure states keep MOVEMENTS_TABLE_MIN_HEIGHT.
+export const MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT = 200;
+// A table box whose content is at most this many px taller than the box shows no vertical scrollbar (it would only
+// clip the last row's border/padding), unless more pages can still be loaded by scrolling.
+export const MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX = 4;
 
 // Opt-in query parameter: the backend answers `response.totals` ({ netQuantity, count }) over ALL the records
 // matching the filters. Only the first page of a view asks for it.
@@ -26,7 +36,8 @@ export const TOTALS_PARAM = 'etgoTotals';
 // not by its id; every other key is a physical column of M_Transaction, so the backend can order by it.
 // `etgoWarehouse` and `etgoDocKind` are stored computed columns (EM_Etgo_*), for that reason.
 const SORT_COLUMNS = Object.freeze({
-  date: { key: 'movementDate' },
+  // The date of the feature is M_Transaction.TrxProcessDate (date and time), not MovementDate (ETP-5908).
+  date: { key: 'transactionProcessDate' },
   type: { key: 'etgoDocKind' },
   warehouse: { key: 'etgoWarehouse', sortMode: 'identifier' },
   quantity: { key: 'movementQuantity' },
@@ -63,23 +74,64 @@ export function buildMovementsCriteria({ direction = 'all', dateRange = null, wa
   if (direction === 'out') criteria.push({ fieldName: 'movementQuantity', operator: 'lessThan', value: 0 });
 
   const { from, to } = getDateBounds(dateRange);
-  const fromParam = toDateParam(from);
-  const toParam = toDateParam(to);
-  if (fromParam) criteria.push({ fieldName: 'movementDate', operator: 'greaterOrEqual', value: fromParam });
-  if (toParam) criteria.push({ fieldName: 'movementDate', operator: 'lessOrEqual', value: toParam });
+  // TrxProcessDate carries a time. A date-only value is read by the backend as the whole day: `greaterOrEqual`
+  // from its start, `lessOrEqual` up to its end, so the last day of the range is included in full. That day is
+  // the USER's: each criterion carries the client's UTC offset (`minutesTimezoneOffset`) so the backend turns
+  // the day into the right server-side interval (ETP-6620).
+  const fromCriterion = processDateCriterion('greaterOrEqual', from);
+  const toCriterion = processDateCriterion('lessOrEqual', to);
+  if (fromCriterion) criteria.push(fromCriterion);
+  if (toCriterion) criteria.push(toCriterion);
 
   if (warehouseId) criteria.push({ fieldName: 'etgoWarehouse', operator: 'equals', value: warehouseId });
   return criteria;
 }
 
-// Several movements of a product share a movement date (it carries no time), so the date alone leaves their
-// order to the database. The stock after each movement is summed by (movement date, processing time, id);
-// ordering by the same keys keeps the list reading in the order the stock was computed, and keeps the
-// pages stable. Another column leaves its ties to the most recent movement first.
+// The DAL property of M_Transaction.TrxProcessDate: the one date the tab filters, sorts and displays by.
+const MOVEMENT_DATE_FIELD = 'transactionProcessDate';
+
+// Two movements can share a process timestamp, so the date alone leaves their order to the database. The
+// stock after each movement is summed by (process date, id); ordering by the same keys keeps the list
+// reading in the order the stock was computed, and keeps the pages stable. Another column leaves its ties
+// to the most recent movement first.
 function tieBreakers(sortKey, direction) {
   const dir = sortKey === 'date' && direction === 'asc' ? '' : '-';
-  const keys = ['transactionProcessDate', 'id'].map((key) => `${dir}${key}`);
-  return sortKey === 'date' ? keys : ['-movementDate', ...keys];
+  return sortKey === 'date' ? [`${dir}id`] : [`-${MOVEMENT_DATE_FIELD}`, '-id'];
+}
+
+/**
+ * One `transactionProcessDate` criterion of a date bound: the bound's LOCAL calendar day (date-only, the
+ * shared `toDateParam` semantics, ETP-5449) plus `minutesTimezoneOffset`, the client's offset east of UTC in
+ * minutes (`-getTimezoneOffset()`: Cordoba is -180) at that very bound, so a DST change inside the range is
+ * right per bound. Core's AdvancedQueryBuilder reads the key to convert the client's day into the server's
+ * wall clock; without it the day is taken in the server zone and the row near midnight lands on the wrong
+ * day. A trailing `Z`/offset on the value would be ignored by core, which is why the offset travels apart.
+ * Null for a missing or invalid bound. The offset of the server is read by core at "now", so across a
+ * server DST change a bound on the far side of it can be off by that shift (documented limitation).
+ */
+function processDateCriterion(operator, bound) {
+  const value = toDateParam(bound);
+  if (!value) return null;
+  // `0 - x`, not `-x`: a UTC client gets 0, never -0.
+  return { fieldName: MOVEMENT_DATE_FIELD, operator, value, minutesTimezoneOffset: 0 - bound.getTimezoneOffset() };
+}
+
+/**
+ * What the table shows for the movement's date and time: `{ date, time }`, both in the browser's zone.
+ *
+ * The moment is the backend's `etgoProcessTime`, an instant with the server's offset
+ * (`2026-12-05T01:30:00+00:00`, ETP-6620), read by `parseInstant` (`lib/instant.js`): the same moment whatever
+ * zone the browser is in, so its local day and time are the user's. A value with no zone (a backend older than
+ * ETP-6620) follows that module's convention and is read as UTC.
+ *
+ * `time` is `HH:mm` (24 h); it is null, with no gap, when the row has no usable `etgoProcessTime` and only its
+ * `movementDate` (a calendar day, no time) can be shown. `date` is `'—'` when there is nothing at all.
+ * `locale` orders the date; it defaults to `en-GB` (DD/MM/YYYY), the format the tab has always used.
+ */
+export function formatMovementDateTime(row, locale = 'en-GB') {
+  const parts = formatDateTimeParts(parseInstant(row?.etgoProcessTime), locale);
+  if (parts) return parts;
+  return { date: formatCalendarDate(row?.movementDate, locale), time: null };
 }
 
 // A list of sort criteria is read with one convention: a `-` prefix for descending, none for ascending.
@@ -264,17 +316,4 @@ export function signedQuantity(value, formatNumber) {
   if (quantity > 0) return `+${text}`;
   if (quantity < 0) return `−${text}`;
   return text;
-}
-
-const PROCESS_TIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):([0-5]\d)/;
-
-/**
- * `HH:mm` of the movement's `etgoProcessTime` (`YYYY-MM-DDTHH:mm:ss`, already the wall clock, no zone).
- * Read straight from the string: no `Date`, no `Intl`, no zone math, so a `Z`/offset suffix is ignored,
- * never applied. Null when the value is absent or malformed, so the cell shows no second line.
- */
-export function formatProcessTime(raw) {
-  if (typeof raw !== 'string') return null;
-  const match = PROCESS_TIME.exec(raw);
-  return match ? `${match[1]}:${match[2]}` : null;
 }

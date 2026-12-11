@@ -30,7 +30,7 @@ listed here. This skill carries what is specific to Etendo GO and to this machin
 - **GO plugin:** `schema_forge/local-env.d/plugins/etendo-go`. What it does per hook:
   [docs/local-env-plugin.md](../../../docs/local-env-plugin.md).
 - **Progress mod:** if the user has not installed it, recommend it before a long `up`:
-  `/plugin install local-env-progress --marketplace etendosoftware/etendo-localenv`.
+  `/plugin install local-env-progress --marketplace etendo-ai/etendo-localenv`.
   It shows every environment's phase, gradle task and elapsed time above the prompt,
   including runs started in the background. Without it, the progress lives only in
   `<env>/build/local-env/progress.json` and the logs.
@@ -54,16 +54,19 @@ listed here. This skill carries what is specific to Etendo GO and to this machin
    The GO module carries `ETGO_SF_FIELD` rows that point at columns from other modules.
    If one of those modules is behind, `update.database` fails on a missing `AD_COLUMN`
    or smartbuild fails on a missing getter. The rule:
-   - **Modules that follow the epic** (today `epic/ETP-3504`; as of 2026-10-08:
-     `com.etendoerp.psd2.bank.integration`, `com.etendoerp.db.extended`,
-     `com.etendoerp.go.localization.es.data`, `com.etendoerp.go.template`,
-     `com.etendoerp.sif.general`, `com.etendoerp.verifactu`, `com.smf.currency.*`,
-     `com.smf.ticketbai`, `org.openbravo.module.aeat*`, `bptaxidkey`, `intrastat`, `sii`,
-     `taxreportlauncher`) are on the epic branch, **pulled to its latest commit**, or on
-     a branch cut from it.
+   - **`etendo_core`** is the only repo still on the epic (today `epic/ETP-3504`): it is on
+     the epic branch, **pulled to its latest commit**, or on a branch cut from it.
+   - **The modules that used to follow the epic** (`com.etendoerp.psd2.bank.integration`,
+     `com.etendoerp.db.extended`, `com.etendoerp.go.localization.es.data`,
+     `com.etendoerp.go.template`, `com.etendoerp.sif.general`, `com.etendoerp.verifactu`,
+     `com.smf.currency.*`, `com.smf.ticketbai`, `org.openbravo.module.aeat*`, `bptaxidkey`,
+     `intrastat`, `sii`, `taxreportlauncher`, and the rest of the former epic list in
+     `scripts/modules-policy.json`) have the epic merged into `develop` (all under GitHub
+     `etendo-ai`): they are on `develop`, **pulled to its latest commit**, or on a
+     `feature/ETP-XXXX` cut from `origin/develop`.
    - **`com.etendoerp.go`** is on `develop` or on a `feature/ETP-XXXX` cut from
      `origin/develop`.
-   - The rest (`copilot`, `docker`, `tomcat`, `devassistant`, `hqlquerytool`) stay on
+   - The rest (`docker`, `tomcat`, `devassistant`, `hqlquerytool`) stay on
      whatever the user has; they do not shape the DB model GO depends on.
 
    Before `local-env worktree`, run `make check-modules` from a schema_forge checkout and
@@ -77,7 +80,7 @@ listed here. This skill carries what is specific to Etendo GO and to this machin
 
    Cloning a missing module or pulling is the user's call in the main checkout (it changes
    it): ask, then create the environment. For one environment only, clone it straight into
-   `<env>/modules/` (`git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/<m>.git`)
+   `<env>/modules/` (`git clone -b develop git@github.com:etendo-ai/<m>.git`)
    and check that environment with `make check-modules ROOT=<env>`. When a module must be on
    a task branch, name it with `--module <module>=<branch>` so it becomes a real worktree
    instead of a copy.
@@ -182,7 +185,7 @@ cd /Users/futit/Workspace/etendo_develop && local-env worktree rm <name>   # bra
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `update.database` fails on an `AD_COLUMN` that an `ETGO_SF_FIELD` row references | A copied module is behind the GO branch (2026-10-07: go develop referenced a PSD2 column from `com.etendoerp.psd2.bank.integration` `origin/epic/ETP-3504`) | Run the module check from rule 4. Have the user pull the lagging modules in the main checkout, then `worktree rm` and recreate. Or fast-forward that module's copy inside the environment (`git -C <env>/modules/<m> fetch && merge --ff-only origin/<epic>`) |
+| `update.database` fails on an `AD_COLUMN` that an `ETGO_SF_FIELD` row references | A copied module is behind the GO branch (2026-10-07: go develop referenced a PSD2 column from `com.etendoerp.psd2.bank.integration` `origin/epic/ETP-3504`, before the epic modules moved to `develop`) | Run the module check from rule 4. Have the user pull the lagging modules in the main checkout, then `worktree rm` and recreate. Or fast-forward that module's copy inside the environment (`git -C <env>/modules/<m> fetch && merge --ff-only origin/develop`) |
 | smartbuild: `cannot find symbol` on a getter/setter of a column that exists in the env DB (2026-10-08: `getPSD2LastSyncDate()`), and `./gradlew generate.entities` "succeeds" without adding it | The environment carried the main checkout's `src-gen`, generated against a DB without that column. Entity generation is timestamp-based and judges the carried files up to date | local-env now handles it: when `up` swaps the DB for a snapshot other than the one `src-gen` was made for (`build/local-env/outputs.db`), it prints "Generated entities (src-gen) … marked out of date" and the build regenerates them. Only an environment made with an older local-env that already has the stale `src-gen` and keeps its live DB (no snapshot swap, so nothing ages it) can still hit it; recover from `<env>` only, after checking its config points at the env DB: `rm -rf src-gen build/classes && ./gradlew --no-daemon compile.complete -Dbuild.maxmemory=3072M` (~3 min), then `local-env up`. Deleting `src-gen` alone breaks smartbuild (`srcdir src-gen does not exist`) |
 | No `SPA` line in `local-env status`; SPA never starts | The environment's `schema_forge` branch predates the plugin | Prefix every `up`, `status` and `stop` with `LOCALENV_PLUGINS=/Users/futit/Workspace/etendo_develop/schema_forge/local-env.d/plugins`. Leaving it off a later call drops the plugin's manifest line and status misreports |
 | "this branch's schema_forge/Makefile does not take SPA_PORT/BFF_PORT … Etendo GO SPA not started" | That `schema_forge` branch has no `SPA_PORT` support: it would take 3100/3400 and its `dev-local-core` kills whatever listens there, so the plugin refuses while either is in use | Free 3100/3400 (ask: usually the main checkout's SPA), then `up` again. `/api/ai` then hits the BFF on 3400 |

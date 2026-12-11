@@ -88,7 +88,7 @@ Ticket ETP-4749 needed a 3-way "Empresa / Autónomo / Asesoría" classification 
   `orgBusinessTypeAdvisory`, also removed.
 - AD default value is `CO` — `BusinessTypeCards.jsx` does not force a client-side default; a record with no value shows no card selected.
 - Rendered as selection cards (`BusinessTypeCards.jsx`), not a `<select>`, per the ticket design. Selected-state colors reference real CSS custom properties — `--eg-yellow`, `--eg-yellow-soft`, `--eg-yellow-line`, `--eg-yellow-dot-border`, `--eg-ink` — via `bg-[var(--eg-yellow)]` etc., not inline hex (`semanticThemeUsage.test.js` forbids raw palette literals in application UI).
-  **Token location (QA review round 4):** these tokens are defined in `schema_forge_core/packages/app-shell-core/src/styles.css`, next to the existing `--status-*` tokens — the canonical cross-app design-token registry, not a per-window file. They are **not yet available from the published `@etendosoftware/app-shell-core` package** — only from the local core source. Running this repo with plain `make dev` (published package) will NOT show the yellow palette until a new app-shell-core version ships and this repo's dependency is bumped; use `make dev-local-core` (`LOCAL_CORE=1`) to see it today. Re-verify with a normal `make dev` once that release lands.
+  **Token location (QA review round 4):** these tokens are defined in `schema_forge_core/packages/app-shell-core/src/styles.css`, next to the existing `--status-*` tokens — the canonical cross-app design-token registry, not a per-window file. They are **not yet available from the published `@etendo-ai/app-shell-core` package** — only from the local core source. Running this repo with plain `make dev` (published package) will NOT show the yellow palette until a new app-shell-core version ships and this repo's dependency is bumped; use `make dev-local-core` (`LOCAL_CORE=1`) to see it today. Re-verify with a normal `make dev` once that release lands.
 
 ## Fiscal address workaround (intentional, not a placeholder)
 
@@ -158,7 +158,7 @@ fiscal-incident deep link. A hidden section is not rendered at all (no collapsed
   no flag logic of its own. Full rule: fiscal-models guide, "Modelo 390 behind the backend-only
   flag `fiscal-model-390`".
 - **SII / TicketBAI / VERI\*FACTU:** the active `siiRecord` / `tbaiRecord` / `verifactuRecord` of
-  `fiscal-config/useFiscalConfig.js`, reused as is. Toggled in Configuración fiscal.
+  `fiscal-config/useFiscalConfig.js`, reused as is. Toggled in Configuración Fiscal.
 
 **Loading and errors:** every flag starts `false` and only turns `true` once its source settles, so a
 section never appears and then disappears. A source that fails to load contributes nothing (fail
@@ -272,8 +272,8 @@ and it carries no "opens in a new tab" suffix; the `ExternalLink` icon is `aria-
 
 The same missing-default-IAE-activity condition is guarded on every entry point that hits the AEAT303Report backend code path for the last period of the fiscal year:
 
-- `tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatSubmitFlow.jsx`'s `handleSubmit()` (the "Marcar como Presentado" → AEAT telematic submission flow) guards the condition the backend enforces, mirroring the existing IBAN-required guard right next to it (see that file's own comments — both close an untranslated-500 gap the same way).
-- `tools/app-shell/src/windows/custom/fiscal-models/models/303/FmModel303Page.jsx`'s `handleGenerate()` (the "Generar fichero 303" button) carries the mirror guard — "Generar fichero 303" hits the exact same backend AEAT303Report code path as "Marcar como Presentado" for the last period, so without it the file-generation button hit the same untranslated 500 the submission button did.
+- `tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatSubmitFlow.jsx`'s `handleSubmit()` (the "Registrar/Presentar" → AEAT telematic submission flow) guards the condition the backend enforces, mirroring the existing IBAN-required guard right next to it (see that file's own comments — both close an untranslated-500 gap the same way).
+- `tools/app-shell/src/windows/custom/fiscal-models/models/303/FmModel303Page.jsx`'s `handleGenerate()` (the "Generar fichero 303" button) carries the mirror guard — "Generar fichero 303" hits the exact same backend AEAT303Report code path as "Registrar/Presentar" for the last period, so without it the file-generation button hit the same untranslated 500 the submission button did.
 - **(ETP-5432 pt.10, proactive)** `FmModel303Page.jsx`'s own mount effect runs the identical check once per last-period declaration, *before* either button is even clicked, so the gap surfaces upfront on the page instead of deep inside a flow the user has already committed to.
 - **(ETP-5432 pt.10, real bug found via live retest)** `FmModel303Page.jsx`'s `handlePresent()` — the two DIRECT manual "Registrar/Presentar" paths in `PresentModal`'s left column ("Presentación con Acuse de recibo" / "... sin Acuse de recibo", `newStatus` `'submitted_ack'`/`'submitted'`) — previously skipped this guard **entirely**, falling straight through to `handleStatusChange` with no check and no feedback. Only the third path, `'aeat_telematic'` (which opens `AeatSubmitFlow.jsx`'s own modal), ever reached a check. `handlePresent` now runs the same `checkMissingIaeGuard` (reused from `AeatSubmitFlow.jsx`, not a 4th hand-rolled copy) up front, for all three paths uniformly, before `persistEditableFields`/`handleStatusChange`.
 
@@ -448,7 +448,7 @@ the link just opens the page at the top, without an error:
 | `org-section-iae` | Actividades del IAE |
 | `org-section-390` | Representante legal / Modelo 390 |
 
-Used by "Editar en Organización" of the Modelo 390 incidents (`fiscal-models.md`, "Incidents"):
+Used by "Editar en Organización" of the Modelo 390 incidents (`fiscal-models-390.md`, "Incidents"):
 the link names the section where the incident is fixed.
 
 ## Field change: SII/TicketBAI/Verifactu config flags exposed as `system` fields (ETP-4784)
@@ -583,7 +583,7 @@ case list, deliberately).
 - `tools/app-shell/src/windows/custom/organization/RepresentantesLegalesSection.jsx` — legal representatives grid, "390" marker on the first 3 by line, add/edit form card with inline validation (ETP-5716).
 - `tools/app-shell/src/windows/custom/organization/useRepresentantesLegales.js` — list (line-ordered) / create (no `lineNo`) / update / delete hook (ETP-5716).
 - `tools/app-shell/src/windows/custom/organization/representanteLegal.js` — pure helpers: `sortByLineNo`, `toCalendarISO`, `buildRepresentativePayload`, `getRepresentativeErrors`, AD length constants (ETP-5716).
-- `tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatSubmitFlow.jsx` — `isMissingDefaultIaeActivity()`/`checkMissingIaeGuard()` pure helpers + the last-period pre-flight guard on "Marcar como Presentado" (ETP-4975); feedback is now `showIaeActivityReminder(t, navigate, { severity: 'error' })`, not a banner (ETP-5432 pt.10 — see "Modelo 303 pre-flight guard" above).
+- `tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatSubmitFlow.jsx` — `isMissingDefaultIaeActivity()`/`checkMissingIaeGuard()` pure helpers + the last-period pre-flight guard on "Registrar/Presentar" (ETP-4975); feedback is now `showIaeActivityReminder(t, navigate, { severity: 'error' })`, not a banner (ETP-5432 pt.10 — see "Modelo 303 pre-flight guard" above).
 - `tools/app-shell/src/windows/custom/fiscal-models/models/303/FmModel303Page.jsx` — the mirror last-period pre-flight guard on "Generar fichero 303" (`handleGenerate`), reusing `isMissingDefaultIaeActivity()`/`checkMissingIaeGuard()` from `AeatSubmitFlow.jsx` (ETP-4975); plus (ETP-5432 pt.10) a proactive mount-effect check and the same guard now also covering `handlePresent`'s two direct manual "Registrar/Presentar" paths, all three firing the error-severity toast instead of the removed `genError`/`missingIaeGuard` banner state.
 - `tools/app-shell/src/windows/custom/fiscal-models/models/303/fm303Layouts.js` — `isLastPeriodOfYear()`, extracted and shared with both guards above.
 - `tools/app-shell/src/components/contract-ui/CreatableSearchSelect.jsx` / `InlineSearchCombo.jsx` — QA-found pagination fixes (scroll-triggered "load more" was cutting results short) plus the `searchGenerationRef` fix (ETP-4975 BUG-2): a new search fired while a scroll-page fetch was still in flight could otherwise let the stale page's results land after the new search's, since both fixes share the same "tag every fetch with its search generation, discard a resolved fetch whose generation is no longer current" pattern.
@@ -595,7 +595,7 @@ case list, deliberately).
 - `tools/app-shell/src/windows/custom/organization/__tests__/useActividadesIae.vitest.jsx` — load/create/update/delete, `enforceSingleDefault` sweep behavior including the per-row-swallowed-failure case (ETP-4975).
 - `tools/app-shell/src/windows/custom/organization/__tests__/useRepresentantesLegales.vitest.jsx` — line ordering (server param + client sort), create omits `lineNo` and carries `parentId`, `yyyy-MM-dd` power date, update/delete, and the `representanteLegal.js` validation helpers (ETP-5716).
 - `tools/app-shell/src/windows/custom/organization/__tests__/Modelo390IdentitySection.vitest.jsx` — "Persona física" switches person blocks (holder with read-only NIF, optional representative) vs grid, "390" marker on the first 3 rows, required/NIF inline validation, create/edit/delete, save-error toast (ETP-5716).
-- `tools/app-shell/src/windows/custom/fiscal-models/models/303/__tests__/AeatSubmitFlow.missingIaeGuard.vitest.jsx` — the "Marcar como Presentado" pre-flight guard: blocks/proceeds cases, fail-open on fetch error (ETP-4975); updated for ETP-5432 pt.10 to assert `showIaeActivityReminder` is called with `{ severity: 'error' }` instead of asserting on banner/CTA text.
+- `tools/app-shell/src/windows/custom/fiscal-models/models/303/__tests__/AeatSubmitFlow.missingIaeGuard.vitest.jsx` — the "Registrar/Presentar" pre-flight guard: blocks/proceeds cases, fail-open on fetch error (ETP-4975); updated for ETP-5432 pt.10 to assert `showIaeActivityReminder` is called with `{ severity: 'error' }` instead of asserting on banner/CTA text.
 - `tools/app-shell/src/windows/custom/fiscal-models/models/303/__tests__/FmModel303Page.missingIaeGuard.vitest.jsx` — the mirror "Generar fichero" pre-flight guard, same case matrix (ETP-4975); updated the same way for the toast, plus (ETP-5432 pt.10) a new describe block covering `handlePresent`'s two manual "Registrar/Presentar" paths — including an async-timing test that keeps the guard's own fetch pending to prove `handlePresent` genuinely awaits it rather than racing ahead — and mocking fixes so a double-prefixed/malformed guard URL 404s in the test the same way it would against the real backend (see "Double-prefixed URL bug" above).
 - `tools/app-shell/src/lib/__tests__/imageUpload.test.js` — `sanitizeImageName()` truncation/extension-preservation cases.
 

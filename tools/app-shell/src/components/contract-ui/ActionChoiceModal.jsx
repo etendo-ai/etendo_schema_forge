@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Loader2, ReceiptText, X } from 'lucide-react';
+import { ArrowRightIcon, CheckIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
 
@@ -50,12 +50,45 @@ import { MODAL_STYLES } from './modal-styles.js';
  * @param {string} props.title Modal title.
  * @param {Array<{key: string, label: string, testId?: string}>} [props.summaryColumns] Summary table headers; the table is omitted when empty.
  * @param {Object<string, import('react').ReactNode>} [props.summaryData] Already-formatted value per column key.
+ * ZERO options (`options: []`) is allowed too: no question and no choice cards, just the summary, `children`,
+ * the error and the footer (a confirmation that has nothing to choose, e.g. «Devolver recibos»); the
+ * primary is a label-only pill and `onContinue` receives `undefined`.
+ *
+ * `cancelLabel` renames the secondary button (default `ui('cancel')`), e.g. «Cerrar» on a result step.
+ *
+ * ETP-6516 — optional presentation props, all defaulting to today's rendering: `primaryTone` ('default' | 'danger' | 'primary' (the blue primary token),
+ * the destructive token), `primaryIcon` (a node, or 'check', shown instead of the arrow when not loading) and
+ * `width` (px, replaces the 720px dialog width; still capped at `100vw - 32px`), `optionTone` ('default' | 'primary':
+ * the selected choice card's border and radio in the blue primary token) and `aboveOptions` (a node rendered between the
+ * summary strip and the choice cards; `children` stay below them).
+ *
+ * ETP-6575 — extended, backward-compatibly, so the sales-order confirm / «Gestionar envío y
+ * factura» popups can reuse it (every prop below defaults to today's behaviour):
+ *   - `selectionMode: 'multiple'` (default 'single'): the cards become a checkbox group — zero,
+ *     one or every option may be checked. The selection is controlled with `selectedIds` (plus
+ *     `onSelectionChange(ids)`, called on every toggle with the new id array) or internal, seeded
+ *     by `defaultSelectedIds`. `onContinue`, `primaryDisabled(ids)` and `children(ids)` receive the
+ *     checked ids in option order (locked ones included). a11y: `role="group"` labelled by the
+ *     question, each card `role="checkbox"` + `aria-checked` and its OWN Tab stop (no roving
+ *     tabindex, no Arrow keys), Space toggles, Enter does nothing on a card (it must never
+ *     submit), Esc closes. The checkbox is a square in the radio's slot: filled foreground with
+ *     a white check when checked (selected card variant), an empty bordered square otherwise.
+ *     Initial focus, and focus after loading ends: the first toggleable card (never the primary,
+ *     so Enter cannot confirm by accident); the primary only when every card is locked. With ONE
+ *     option the existing single-option mode is used (static card, live primary) and
+ *     `onContinue` receives `[id]`.
+ *   - Per-option `locked` (multiple mode): the card renders checked and disabled — it cannot be
+ *     toggled (e.g. «Ya creado» on a retry after a partial failure).
+ *   - The error keeps its line breaks (`white-space: pre-line`), so several errors joined with
+ *     `\n` read one per line.
+ *   - `primaryTestId` sets the primary button's data-testid (default `action-confirm-modal`).
+ *
  * @param {string} [props.question] Text shown above the options (also above the static card in single-option mode; omitted there when empty).
- * @param {Array<{id: string, label: string, description: string, badge?: string, badgeTone?: 'success'|'info', testId?: string, icon?: import('react').ComponentType<{size?: number}>, actionLabel?: string}>} props.options
+ * @param {Array<{id: string, label: string, description: string, badge?: string, badgeTone?: 'success'|'info', testId?: string, icon?: import('react').ComponentType<{size?: number}>, actionLabel?: string, locked?: boolean}>} props.options
  *   One option renders the single-option confirmation; two or more render the choice cards.
  * @param {string} [props.defaultOptionId] Option selected on mount; the first option when omitted.
  * @param {() => void} props.onCancel Cancel button, close icon, Esc and backdrop action.
- * @param {(optionId: string) => void} props.onContinue Continue button action, receives the selected option id.
+ * @param {(optionId: string|string[]) => void} props.onContinue Continue button action, receives the selected option id (an array of checked ids in multiple mode).
  * @param {boolean} [props.loading] Shows the processing state and blocks a second submit and every way of closing.
  * @param {string|null} [props.error] Error message shown above the buttons.
  * @param {string} [props.primaryLabel] Primary button text; defaults to `ui('continue')`.
@@ -63,7 +96,11 @@ import { MODAL_STYLES } from './modal-styles.js';
  * @param {string} [props.testId] data-testid of the dialog element.
  * @param {boolean|((selectedId: string) => boolean)} [props.primaryDisabled] Disables the primary button (e.g. a required input is empty).
  * @param {import('react').ReactNode|((selectedId: string) => import('react').ReactNode)} [props.children] Extra content between the option(s) and the error.
- * @param {(selectedId: string) => void} [props.onSelectionChange] Called when the selected option changes (not on mount).
+ * @param {(selectedId: string|string[]) => void} [props.onSelectionChange] Called when the selected option changes (not on mount); in multiple mode with the new id array on every toggle.
+ * @param {'single'|'multiple'} [props.selectionMode] 'multiple' turns the cards into a checkbox group (ETP-6575).
+ * @param {string[]} [props.selectedIds] Multiple mode, controlled: the checked ids (locked options are checked anyway).
+ * @param {string[]} [props.defaultSelectedIds] Multiple mode, uncontrolled: the ids checked on mount.
+ * @param {string} [props.primaryTestId] data-testid of the primary button; defaults to `action-confirm-modal`.
  */
 export default function ActionChoiceModal({
   title,
@@ -82,6 +119,16 @@ export default function ActionChoiceModal({
   primaryDisabled = false,
   children,
   onSelectionChange,
+  cancelLabel,
+  primaryTone = 'default',
+  primaryIcon,
+  width,
+  optionTone = 'default',
+  aboveOptions,
+  selectionMode = 'single',
+  selectedIds,
+  defaultSelectedIds,
+  primaryTestId = 'action-confirm-modal',
 }) {
   const ui = useUI();
   const titleId = useId();
@@ -91,17 +138,27 @@ export default function ActionChoiceModal({
   const [selectedId, setSelectedId] = useState(defaultOptionId ?? options[0]?.id);
   const optionRefs = useRef({});
   const primaryRef = useRef(null);
+  const noOptions = options.length === 0;
   const singleOption = options.length === 1 ? options[0] : null;
   const currentId = singleOption ? singleOption.id : selectedId;
-  const extraContent = typeof children === 'function' ? children(currentId) : children;
-  const primaryBlocked = Boolean(typeof primaryDisabled === 'function' ? primaryDisabled(currentId) : primaryDisabled);
+  // ETP-6575 — multiple (checkbox) mode: the checked ids, controlled or internal.
+  const multiple = selectionMode === 'multiple';
+  const [internalIds, setInternalIds] = useState(() => defaultSelectedIds ?? []);
+  const rawCheckedIds = selectedIds ?? internalIds;
+  const checkedIds = multiple
+    ? options.filter(o => o.locked || rawCheckedIds.includes(o.id)).map(o => o.id)
+    : null;
+  let currentSelection = currentId;
+  if (multiple) currentSelection = singleOption ? [singleOption.id] : checkedIds;
+  const extraContent = typeof children === 'function' ? children(currentSelection) : children;
+  const primaryBlocked = Boolean(typeof primaryDisabled === 'function' ? primaryDisabled(currentSelection) : primaryDisabled);
 
   // Report selection changes (not the initial selection) to the caller.
   const reportedIdRef = useRef(selectedId);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
   useEffect(() => {
-    if (reportedIdRef.current === selectedId) return;
+    if (multiple || reportedIdRef.current === selectedId) return;
     reportedIdRef.current = selectedId;
     onSelectionChangeRef.current?.(selectedId);
   }, [selectedId]);
@@ -113,6 +170,22 @@ export default function ActionChoiceModal({
   const cancelUnlessLoading = useCallback(() => {
     if (!stateRef.current.loading) stateRef.current.onCancel?.();
   }, []);
+
+  const toggleOption = (option) => {
+    if (loading || option.locked) return;
+    const next = rawCheckedIds.includes(option.id)
+      ? rawCheckedIds.filter(id => id !== option.id)
+      : [...rawCheckedIds, option.id];
+    if (selectedIds === undefined) setInternalIds(next);
+    onSelectionChangeRef.current?.(next);
+  };
+
+  // Multiple mode: the first card that can be toggled — never the primary, so Enter cannot
+  // confirm by accident on open or after a failed request — or the primary when every card is locked.
+  const multipleFocusTarget = () => {
+    const firstFree = options.find(o => !o.locked);
+    return firstFree ? optionRefs.current[firstFree.id] : primaryRef.current;
+  };
 
   useDialogFocusTrap(dialogRef);
 
@@ -136,7 +209,9 @@ export default function ActionChoiceModal({
     if (!wasLoading || loading) return;
     const active = typeof document === 'undefined' ? null : document.activeElement;
     if (active && active !== dialogRef.current && dialogRef.current?.contains(active)) return;
-    const target = singleOption ? primaryRef.current : optionRefs.current[selectedId];
+    let target = optionRefs.current[selectedId];
+    if (singleOption) target = primaryRef.current;
+    else if (multiple) target = multipleFocusTarget();
     target?.focus?.();
     // Only the loading transition matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,9 +222,9 @@ export default function ActionChoiceModal({
   // confirms. Focus goes back to the opener when the modal unmounts.
   useEffect(() => {
     const opener = typeof document !== 'undefined' ? document.activeElement : null;
-    const initial = singleOption
-      ? primaryRef.current
-      : optionRefs.current[defaultOptionId ?? options[0]?.id];
+    let initial = optionRefs.current[defaultOptionId ?? options[0]?.id];
+    if (singleOption) initial = primaryRef.current;
+    else if (multiple) initial = multipleFocusTarget();
     (initial ?? dialogRef.current)?.focus?.();
     return () => { opener?.focus?.(); };
     // Mount/unmount only.
@@ -175,7 +250,82 @@ export default function ActionChoiceModal({
     optionRefs.current[next]?.focus?.();
   };
 
+  // Checkbox cards (multiple mode): Space keeps the native button behaviour (toggle); Enter is
+  // swallowed so it neither toggles nor submits — a checkbox never confirms the dialog.
+  const handleCheckboxKeyDown = (event) => {
+    if (event.key !== 'Enter') return;
+    if (!event.target?.closest?.('[data-option-id]')) return;
+    event.preventDefault();
+  };
+
   const hasSummary = Array.isArray(summaryColumns) && summaryColumns.length > 0;
+
+  const renderChoiceSection = () => {
+    if (noOptions) return null;
+    if (singleOption) {
+      return (
+        <div style={choiceGroupStyle}>
+          {question && <p style={questionStyle}>{question}</p>}
+          <StaticOptionCard
+            option={singleOption}
+            descriptionId={descriptionId}
+            data-testid="StaticOptionCard__6f7a22" />
+        </div>
+      );
+    }
+    if (multiple) {
+      return (
+        <div style={choiceGroupStyle}>
+          <p id={questionId} style={questionStyle}>{question}</p>
+          <div
+            role="group"
+            aria-labelledby={questionId}
+            className="flex flex-col sm:flex-row"
+            style={cardsRowStyle}
+            onKeyDown={handleCheckboxKeyDown}
+          >
+            {options.map((option) => (
+              <OptionCard
+                key={option.id}
+                option={option}
+                kind="checkbox"
+                selected={checkedIds.includes(option.id)}
+                disabled={loading || Boolean(option.locked)}
+                tone={optionTone}
+                buttonRef={(el) => { optionRefs.current[option.id] = el; }}
+                onSelect={() => toggleOption(option)}
+                data-testid="OptionCard__6f7a22" />
+            ))}
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div style={choiceGroupStyle}>
+        <p id={questionId} style={questionStyle}>{question}</p>
+        <div
+          role="radiogroup"
+          aria-labelledby={questionId}
+          className="flex flex-col sm:flex-row"
+          style={cardsRowStyle}
+          onKeyDown={handleRadioKeyDown}
+        >
+          {options.map((option) => (
+            <OptionCard
+              key={option.id}
+              option={option}
+              selected={option.id === selectedId}
+              disabled={loading}
+              tone={optionTone}
+              buttonRef={(el) => { optionRefs.current[option.id] = el; }}
+              onSelect={() => setSelectedId(option.id)}
+              data-testid="OptionCard__6f7a22" />
+          ))}
+        </div>
+      </div>
+    );
+  };
+  const choiceSection = renderChoiceSection();
 
   return (
     <div onClick={cancelUnlessLoading} style={overlayStyle}>
@@ -189,7 +339,7 @@ export default function ActionChoiceModal({
         data-testid={testId}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (isOwnEscape(e, dialogRef.current)) { e.stopPropagation(); cancelUnlessLoading(); } }}
-        style={dialogStyle}
+        style={width ? { ...dialogStyle, width } : dialogStyle}
       >
         <button
           type="button"
@@ -199,7 +349,7 @@ export default function ActionChoiceModal({
           className={FOCUS_RING_CLS}
           style={closeBtnStyle}
         >
-          <X size={20} data-testid="X__6f7a22" />
+          <XIcon size={20} data-testid="X__6f7a22" />
         </button>
 
         <div style={headerStyle}>
@@ -215,37 +365,9 @@ export default function ActionChoiceModal({
           )}
 
           <div style={sectionStyle}>
-            {singleOption ? (
-              <div style={choiceGroupStyle}>
-                {question && <p style={questionStyle}>{question}</p>}
-                <StaticOptionCard
-                  option={singleOption}
-                  descriptionId={descriptionId}
-                  data-testid="StaticOptionCard__6f7a22" />
-              </div>
-            ) : (
-            <div style={choiceGroupStyle}>
-              <p id={questionId} style={questionStyle}>{question}</p>
-              <div
-                role="radiogroup"
-                aria-labelledby={questionId}
-                className="flex flex-col sm:flex-row"
-                style={cardsRowStyle}
-                onKeyDown={handleRadioKeyDown}
-              >
-                {options.map((option) => (
-                  <OptionCard
-                    key={option.id}
-                    option={option}
-                    selected={option.id === selectedId}
-                    disabled={loading}
-                    buttonRef={(el) => { optionRefs.current[option.id] = el; }}
-                    onSelect={() => setSelectedId(option.id)}
-                    data-testid="OptionCard__6f7a22" />
-                ))}
-              </div>
-            </div>
-            )}
+            {aboveOptions}
+
+            {choiceSection}
 
             {extraContent}
 
@@ -253,18 +375,18 @@ export default function ActionChoiceModal({
 
             <div style={footerStyle}>
               <button type="button" onClick={onCancel} disabled={loading} className={FOCUS_RING_CLS} style={cancelBtnStyle}>
-                {ui('cancel')}
+                {cancelLabel ?? ui('cancel')}
               </button>
               <button
                 ref={primaryRef}
                 type="button"
-                data-testid="action-confirm-modal"
-                onClick={() => onContinue(currentId)}
+                data-testid={primaryTestId}
+                onClick={() => onContinue(currentSelection)}
                 disabled={loading || primaryBlocked}
                 className={FOCUS_RING_CLS}
-                style={getPrimaryBtnStyle(loading, Boolean(singleOption), primaryBlocked)}
+                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone, Boolean(primaryIcon))}
               >
-                <PrimaryIcon loading={loading} showArrow={!singleOption} data-testid="PrimaryIcon__6f7a22" />
+                <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} icon={primaryIcon} data-testid="PrimaryIcon__6f7a22" />
                 {loading
                   ? (loadingLabel ?? ui('soProcessing'))
                   : (singleOption?.actionLabel ?? primaryLabel ?? ui('continue'))}
@@ -299,11 +421,18 @@ export function isOwnEscape(event, dialog) {
 export function useDialogFocusTrap(dialogRef) {
   useEffect(() => {
     const handler = (event) => {
-      if (event.key === 'Tab') trapTab(event, dialogRef.current);
+      if (event.key === 'Tab' && !focusIsInOtherModal(dialogRef.current)) trapTab(event, dialogRef.current);
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
   }, [dialogRef]);
+}
+
+// ETP-6516 — a modal stacked on top of this one (a preview drawer over a picker) owns the Tab key
+// while focus is inside it: this trap must not pull focus back into the modal underneath.
+function focusIsInOtherModal(dialog) {
+  const other = document.activeElement?.closest?.('[aria-modal="true"]');
+  return Boolean(other) && other !== dialog && !other.contains(dialog);
 }
 
 // Elements reachable with Tab. `[tabindex="-1"]` is excluded explicitly everywhere, so the
@@ -364,7 +493,7 @@ export function nextOptionId(options, currentId, key) {
  * dialog's `aria-describedby` target.
  */
 function StaticOptionCard({ option, descriptionId }) {
-  const Icon = option.icon ?? ReceiptText;
+  const Icon = option.icon ?? ReceiptIcon;
   return (
     <div data-testid={option.testId} style={staticCardStyle}>
       <span style={iconBoxStyle} aria-hidden="true">
@@ -405,30 +534,43 @@ function SummaryTable({ columns, data }) {
   );
 }
 
-function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
-  const variant = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
-  const Icon = option.icon ?? ReceiptText;
+function OptionCard({ option, selected, disabled, onSelect, buttonRef, tone = 'default', kind = 'radio' }) {
+  const base = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
+  // `optionTone: 'primary'`: the selected card's border and radio use the blue primary token instead of the foreground.
+  const bluePrimary = selected && tone === 'primary';
+  const variant = bluePrimary
+    ? {
+      ...base,
+      card: { ...base.card, border: '2px solid hsl(var(--primary))' },
+      radioRing: { ...base.radioRing, border: '1.5px solid hsl(var(--primary))' },
+    }
+    : base;
+  const Icon = option.icon ?? ReceiptIcon;
   return (
     <button
       ref={buttonRef}
       type="button"
-      role="radio"
+      role={kind}
       aria-checked={selected}
-      tabIndex={selected ? 0 : -1}
+      tabIndex={kind === 'checkbox' || selected ? 0 : -1}
       data-option-id={option.id}
       data-testid={option.testId}
       onClick={onSelect}
       disabled={disabled}
       className={FOCUS_RING_CLS}
-      style={variant.card}
+      style={kind === 'checkbox' && option.locked ? { ...variant.card, cursor: 'default' } : variant.card}
     >
       <span style={iconBoxStyle} aria-hidden="true">
         <Icon size={24} data-testid="Icon__6f7a22" />
       </span>
       <span style={{ ...radioSlotStyle, top: variant.radioInset, right: variant.radioInset }} aria-hidden="true">
-        <span style={variant.radioRing}>
-          {selected && <span style={radioDotStyle} />}
-        </span>
+        {kind === 'checkbox'
+          ? <CheckboxSquare checked={selected} bluePrimary={bluePrimary} data-testid="CheckboxSquare__6f7a22" />
+          : (
+            <span style={variant.radioRing}>
+              {selected && <span style={bluePrimary ? { ...radioDotStyle, background: 'hsl(var(--primary))' } : radioDotStyle} />}
+            </span>
+          )}
       </span>
       <span style={optionTextStyle}>
         <span style={optionLabelRowStyle}>
@@ -441,18 +583,33 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
   );
 }
 
-function PrimaryIcon({ loading, showArrow }) {
+/** ETP-6575 — the multiple-mode indicator: a square checkbox in the radio's slot. */
+function CheckboxSquare({ checked, bluePrimary }) {
+  if (!checked) return <span style={checkboxIdleStyle} />;
+  const style = bluePrimary ? { ...checkboxCheckedStyle, background: 'hsl(var(--primary))' } : checkboxCheckedStyle;
+  return (
+    <span style={style}>
+      <CheckIcon size={12} weight="bold" data-testid="CheckboxCheck__6f7a22" />
+    </span>
+  );
+}
+
+function PrimaryIcon({ loading, showArrow, icon }) {
   if (loading) {
-    return <Loader2 size={24} className="animate-spin" data-testid="Loader2__6f7a22" />;
+    return <CircleNotchIcon size={24} className="animate-spin" data-testid="Loader2__6f7a22" />;
   }
+  if (icon === 'check') return <CheckIcon size={24} data-testid="Check__6f7a22" />;
+  if (icon) return icon;
   if (!showArrow) return null;
-  return <ArrowRight size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
+  return <ArrowRightIcon size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
 }
 
 // Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
 // while loading, when the spinner takes the arrow's place on the left.
-function getPrimaryBtnStyle(loading, labelOnly, disabled = false) {
-  const base = labelOnly && !loading ? { ...primaryBtnStyle, padding: '8px 20px' } : primaryBtnStyle;
+function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
+  const tonal = PRIMARY_BTN_TONE_STYLES[tone] ?? primaryBtnStyle;
+  // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
+  const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
   if (loading || disabled) {
     return { ...base, opacity: 0.6, cursor: 'not-allowed' };
   }
@@ -592,6 +749,20 @@ const radioSlotStyle = {
   display: 'flex', alignItems: 'center', justifyContent: 'center',
 };
 
+const checkboxBaseStyle = {
+  boxSizing: 'border-box', width: 16, height: 16, borderRadius: 4,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+};
+
+const checkboxIdleStyle = {
+  ...checkboxBaseStyle, background: 'hsl(var(--card))',
+  border: '1.5px solid hsl(var(--border-control))', boxShadow: SHADOW_XS,
+};
+
+const checkboxCheckedStyle = {
+  ...checkboxBaseStyle, background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
+};
+
 const radioDotStyle = {
   width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--foreground))',
 };
@@ -625,6 +796,8 @@ const optionDescriptionStyle = {
 const errorStyle = {
   fontSize: 12, padding: '8px 0', color: 'hsl(var(--destructive))',
   borderTop: '0.5px solid hsl(var(--destructive))',
+  // ETP-6575 — several errors joined with \n read one per line.
+  whiteSpace: 'pre-line',
 };
 
 const footerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 };
@@ -640,6 +813,12 @@ const primaryBtnStyle = {
   background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
   cursor: 'pointer',
+};
+
+// Tone -> primary button colours; a missing/unknown tone keeps the default (foreground) pill.
+const PRIMARY_BTN_TONE_STYLES = {
+  danger: { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
+  primary: { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
 };
 
 /**

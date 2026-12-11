@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isNetworkError } from '@etendosoftware/app-shell-core/auth';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { isTotalMismatch } from './invoiceInboxConfirmModel.js';
 import { confirmInboxDocument } from './invoiceInboxApi.js';
 import { isConfirmableRow } from './invoiceInboxFilters.js';
@@ -42,7 +42,7 @@ export async function confirmRow(apiFetch, row) {
     const code = discardFailureCode(outcome);
     return {
       ok: false,
-      failure: { ...base, code, reasonKey: confirmReasonKey(code), detail: outcome.detail ?? null },
+      failure: { ...base, code, reasonKey: confirmReasonKey(code), detail: outcome.detail ?? null, detailInfo: outcome.detailInfo ?? null },
       stops: CONFIRM_STOPPING_CODES.has(code),
     };
   } catch (err) {

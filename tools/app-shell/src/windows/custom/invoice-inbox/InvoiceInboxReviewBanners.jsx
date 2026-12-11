@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatMoney } from './invoiceInboxMoney.js';
-import { errorCodeLabelKey } from './invoiceInboxMessages.js';
+import { confirmFailedDetail, errorCodeLabelKey } from './invoiceInboxMessages.js';
 import {
   computeTotals, currencyScale, isSettledStatus, reviewBanners, totalMismatch,
 } from './invoiceInboxReviewModel.js';
+import { ambiguousCurrencyNotices, unavailableCurrencyCode } from './invoiceInboxCurrency.js';
 import { ReviewBanner } from './InvoiceInboxReviewParts.jsx';
 import InvoiceInboxInvoiceLink from './InvoiceInboxInvoiceLink.jsx';
 
@@ -28,6 +29,7 @@ export default function InvoiceInboxReviewBanners({ review }) {
   const ui = useUI();
   const banners = reviewBanners(review);
   const header = review.document?.header;
+  const unavailableCode = unavailableCurrencyCode(review.document);
   if (!banners.length) return null;
   return (
     <div className="flex flex-col gap-2.5" data-testid="invoice-inbox-review-banners">
@@ -85,19 +87,20 @@ export default function InvoiceInboxReviewBanners({ review }) {
                 testId="invoice-inbox-review-banner-confirm-failed"
                 title={ui(errorCodeLabelKey('CONFIRM_FAILED'))}
                 data-testid="ReviewBanner__838958">
-                {banner.detail || ui('invoiceInboxConfirmFailedNoDetail')}
+                {confirmFailedDetail(ui, banner.info, banner.detail) || ui('invoiceInboxConfirmFailedNoDetail')}
               </ReviewBanner>
             );
           case 'blocker': {
+            const unavailable = banner.blocker === 'exchangeRate' && unavailableCode;
             const [titleKey, bodyKey] = BLOCKER_LABEL_KEYS[banner.blocker];
             return (
               <ReviewBanner
                 key={`blocker-${banner.blocker}`}
                 tone="destructive"
                 testId={`invoice-inbox-review-banner-blocker-${banner.blocker}`}
-                title={ui(titleKey)}
+                title={unavailable ? ui('invoiceInboxBlockerCurrencyUnavailable', { code: unavailableCode }) : ui(titleKey)}
                 data-testid="ReviewBanner__838958">
-                {ui(bodyKey)}
+                {unavailable ? ui('invoiceInboxBlockerCurrencyUnavailableBody') : ui(bodyKey)}
               </ReviewBanner>
             );
           }
@@ -164,6 +167,33 @@ export function InvoiceInboxReviewMismatchBanner({ review, currency }) {
 }
 
 /**
+ * ETP-6051 — the document printed only an ambiguous currency symbol ("$"), so the default currency
+ * was used: one warning per symbol asking the user to check it. Not dismissible: it is a property
+ * of the document, not of the editing session.
+ *
+ * @param {{document: object, currency: string}} props `currency` is the ISO code that was used.
+ */
+export function InvoiceInboxReviewCurrencyNotices({ document, currency }) {
+  const ui = useUI();
+  const notices = ambiguousCurrencyNotices(document);
+  if (!notices.length) return null;
+  return (
+    <div className="flex flex-col gap-2.5" data-testid="invoice-inbox-review-currency-notices">
+      {notices.map(({ symbol }) => (
+        <ReviewBanner
+          key={`currency-symbol-${symbol}`}
+          tone="warning"
+          testId="invoice-inbox-review-currency-symbol-ambiguous"
+          title={ui('invoiceInboxCurrencyAmbiguousTitle')}
+          data-testid="ReviewBanner__currency-ambiguous">
+          {ui('invoiceInboxCurrencyAmbiguousBody', { symbol, iso: currency ?? '' })}
+        </ReviewBanner>
+      ))}
+    </div>
+  );
+}
+
+/**
  * ETP-6050 S2-D4 — the notice shown after the document was reloaded because it changed under the
  * editor (`stale_document`, `processing`, `not_editable`, `not_reviewable`): the unsaved local
  * edits were dropped. Dismissible; the text is the translated message of the refusal's code.
@@ -188,7 +218,7 @@ export function InvoiceInboxReviewNotice({ noticeKey, onDismiss }) {
         title={ui('close')}
         className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full text-current opacity-70 hover:opacity-100"
         data-testid="invoice-inbox-review-notice-dismiss">
-        <X className="h-3.5 w-3.5" aria-hidden="true" data-testid="X__review-notice" />
+        <XIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="X__review-notice" />
       </button>
     </div>
   );
@@ -223,7 +253,7 @@ export function InvoiceInboxReviewRefusal({ refusalKey, onDismiss }) {
         title={ui('close')}
         className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full text-current opacity-70 hover:opacity-100"
         data-testid="invoice-inbox-review-refusal-dismiss">
-        <X className="h-3.5 w-3.5" aria-hidden="true" data-testid="X__review-refusal" />
+        <XIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="X__review-refusal" />
       </button>
     </div>
   );

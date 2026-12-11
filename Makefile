@@ -1,7 +1,7 @@
 export SF_ROOT := $(CURDIR)
 
 # --- CLI source resolution -------------------------------------------------
-# By default the pipeline runs the PUBLISHED CLI (@etendosoftware/schema-forge-cli)
+# By default the pipeline runs the PUBLISHED CLI (@etendo-ai/schema-forge-cli)
 # via `npx`. Set LOCAL_CORE=1 to run the CLI from the sibling schema_forge_core
 # SOURCE instead (for developers who also work on the core tooling). Requires
 # schema_forge_core cloned as a sibling AND its deps installed (`npm install`
@@ -19,6 +19,7 @@ endif
 test: ## Run all unit tests (CLI data-fixes + repo scripts + app-shell + artifacts + vitest)
 	node --test 'cli/test/*.test.js'
 	node --test 'scripts/__tests__/*.test.js'
+	node --test 'e2e/tests/helpers/__tests__/*.test.js'
 	node --test 'tools/app-shell/src/**/__tests__/*.test.js'
 	node --test 'tools/app-shell/test/*.test.js'
 	node --test 'artifacts/**/__tests__/*.test.js'
@@ -293,7 +294,7 @@ test-e2e-headless: ## Build a no-PWA E2E bundle, serve+test+teardown on its own 
 
 .PHONY: test-e2e-purchase-sales
 test-e2e-purchase-sales: ## Run only the failing Sales Order and Purchase Order integration specs
-	E2E_FILES=tests/flows/sales/sales-order-happy-path.integration.spec.js,tests/flows/purchases/purchase-order-full-flow.integration.spec.js ./scripts/run-e2e-last-failed.sh
+	E2E_FILES=tests/flows/before-financial-accounts/sales-order-happy-path.integration.spec.js,tests/flows/purchases/purchase-order-full-flow.integration.spec.js ./scripts/run-e2e-last-failed.sh
 
 .PHONY: test-e2e-last-failed
 test-e2e-last-failed: ## Rerun only failed integration tests recorded by the previous Playwright run
@@ -395,7 +396,7 @@ generate-base-public-api-manifest: ## Generate public-api/base.v1.json, the mani
 	node scripts/generate-base-public-api-manifest.mjs artifacts public-api/base.v1.json
 	node scripts/validate-base-public-api-manifest.mjs public-api/base.v1.json
 
-# gateway/'s package.json declares @etendosoftware/api-gateway-core as a real npm
+# gateway/'s package.json declares @etendo-ai/api-gateway-core as a real npm
 # dependency (not a CLI bin, not bundler-resolved React source) — neither of the two
 # mechanisms above fits, so LOCAL_CORE consumption here uses `npm link`, gated the
 # same way: opt-in, never touches the default (published) install. Requires
@@ -415,7 +416,7 @@ gateway-link-local-core: ## Build api-gateway-core in the sibling core repo and 
 		exit 1; \
 	fi
 	cd $(GATEWAY_CORE_PKG) && npm run build && npm link
-	cd gateway && npm link @etendosoftware/api-gateway-core
+	cd gateway && npm link @etendo-ai/api-gateway-core
 
 # `npm link` resolves a linked package against its REAL (symlink-target) path, not
 # the symlink's location in gateway/node_modules — so api-gateway-core would still
@@ -645,7 +646,7 @@ data-fixes-help: ## Show usage and examples for `make data-fixes`
 	@echo "  - fix_id = the .sql filename without .sql (e.g. 20260611T143000Z__R3-periodcontrol)."
 	@echo "  - Authoring rules + skeleton: cli/src/data-fixes/sql/README.md."
 	@echo "  - Exit code is non-zero if any tenant's chain halted on a FAILED fix."
-	@echo "  - Opt-in fixes (@optIn: true, e.g. R37-tenant-subscription-backfill) are never run by a full"
+	@echo "  - Opt-in fixes (@optIn: true; none active since R37 was retired by ETP-6515) are never run by a full"
 	@echo "    run; LIST_CLIENTS=1 shows them in the OPT-IN column, never as PENDING."
 
 # --- Remote DB tunnel (SSH → RDS in a private VPC) ---
@@ -799,7 +800,7 @@ ai-bff-install:
 	@test -d tools/ai-bff/node_modules || npm install --prefix tools/ai-bff
 
 .PHONY: dev-local-core
-dev-local-core: ensure-locale ## Start dev server resolving @etendosoftware/app-shell-core from local ../schema_forge_core source (hot-reload; requires it cloned as sibling; frees only SPA_PORT/BFF_PORT first)
+dev-local-core: ensure-locale ## Start dev server resolving @etendo-ai/app-shell-core from local ../schema_forge_core source (hot-reload; requires it cloned as sibling; frees only SPA_PORT/BFF_PORT first)
 	@core="$${SCHEMA_FORGE_CORE:-../schema_forge_core}"; test -d "$$core/packages/app-shell-core/src" || { echo "ERROR: $$core/packages/app-shell-core/src not found."; echo "Clone schema_forge_core as a sibling of this repo (or point SCHEMA_FORGE_CORE at it), or use 'make dev' to run against the published package."; exit 1; }
 	@echo ">> LOCAL_CORE dev mode: app-shell-core resolves to ../schema_forge_core (published package bypassed)"
 	@for port in $(SPA_PORT) $(BFF_PORT); do \
@@ -855,7 +856,7 @@ check-modules: ## Check every Etendo repo/module is on its expected branch (FETC
 	@node scripts/check-modules.js $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),) $(if $(ALL_ENVS),--all-envs,)
 
 .PHONY: checkout-modules
-checkout-modules: ## Move base repos (BASE_MOD=develop) and fixed-on-epic modules (EPIC_MOD=epic/ETP-3504) to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
+checkout-modules: ## Move base repos (BASE_MOD=develop) and etendo_core, the only repo fixed on epic (EPIC_MOD=epic/ETP-3504), to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
 	@node scripts/checkout-modules.js $(if $(filter 1,$(PULL)),--pull,) $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(BASE_MOD),--base-mod=$(BASE_MOD),) $(if $(EPIC_MOD),--epic-mod=$(EPIC_MOD),) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),)
 
 # --- CI parity -------------------------------------------------------------
@@ -890,6 +891,13 @@ ci-parity: ## Bring the local Etendo checkout to CI parity, then clean DB + inst
 	if [ "$(CI_PARITY_CHECK_CACHE)" = "1" ]; then PARITY_ARGS="$$PARITY_ARGS --check-cache"; fi; \
 	if [ "$(CI_PARITY_JSON)" = "1" ]; then PARITY_ARGS="$$PARITY_ARGS --json"; fi; \
 	node cli/src/ci-parity.js $$PARITY_ARGS
+
+.PHONY: jenkins jenkins-help
+jenkins: ## Read-only queries to the two Jenkins (ARGS="<go|ci> <command> …"; `make jenkins-help`)
+	@node scripts/jenkins.mjs $(ARGS)
+
+jenkins-help: ## Show usage of `make jenkins`
+	@node scripts/jenkins.mjs --help
 
 .PHONY: ci-parity-help
 ci-parity-help: ## Show usage and examples for `make ci-parity`
@@ -1107,14 +1115,18 @@ TARGETS     ?= local,holded
 SUBJECT     ?=
 CONCURRENCY ?=
 SEED        ?=
+# ETP-6649: MCP_CONFIG=config.ci.toml (relative to mcp-tests/) runs with the CI targets;
+# ACCEPT_REUSED=1 counts a `clean` (reused, seeded once) target as official.
+MCP_CONFIG    ?=
+ACCEPT_REUSED ?=
 
 # D44: one compareId, one run per target under runs/<compareId>/targets/, run
 # concurrently, then summary.json + summary.md. REPEAT defaults to 3 here, 1 in
 # mcp-test. Every target needs `platform` in config.toml. Pass SEED=<run A's
 # seed> to start the second run of a stability pair.
 .PHONY: mcp-compare
-mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, REPEAT=, CONCURRENCY=, SEED=, MODEL=)
-	cd mcp-tests && uv run python -m runner.cli --targets $(TARGETS) --suite $(SUITE) $(if $(SUBJECT),--subject $(SUBJECT)) $(if $(PROBE),--probe $(PROBE)) $(if $(REPEAT),--repeat $(REPEAT)) $(if $(CONCURRENCY),--concurrency $(CONCURRENCY)) $(if $(SEED),--seed $(SEED)) $(if $(MODEL),--model $(MODEL))
+mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, REPEAT=, CONCURRENCY=, SEED=, MODEL=, MCP_CONFIG=, ACCEPT_REUSED=1)
+	cd mcp-tests && uv run python -m runner.cli --targets $(TARGETS) --suite $(SUITE) $(if $(SUBJECT),--subject $(SUBJECT)) $(if $(PROBE),--probe $(PROBE)) $(if $(REPEAT),--repeat $(REPEAT)) $(if $(CONCURRENCY),--concurrency $(CONCURRENCY)) $(if $(SEED),--seed $(SEED)) $(if $(MODEL),--model $(MODEL)) $(if $(MCP_CONFIG),--config $(MCP_CONFIG)) $(if $(filter 1,$(ACCEPT_REUSED)),--accept-reused)
 
 # Plan §5.4 / §5.9 (S6): load the baseline dataset into a FRESHLY INITIALIZED target through its
 # own MCP, and record a seed manifest (.seeds/<target>.json). Order for an official comparison:
@@ -1127,13 +1139,13 @@ mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, 
 FIXTURE        ?= okr-baseline
 INITIALIZED_AT ?=
 .PHONY: mcp-seed
-mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1)
+mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1, MCP_CONFIG=)
 	$(if $(or $(filter file default undefined,$(origin TARGET)),$(if $(strip $(TARGET)),,empty)),$(error TARGET is required (the TARGET ?= local default does not apply to seeding), e.g. make mcp-seed TARGET=local INITIALIZED_AT=2026-10-20T09:00Z))
-	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT)))
+	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT))) $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
 
 .PHONY: mcp-login
-mcp-login: ## Pre-warm or refresh a target's OAuth token (TARGET=). Never a prerequisite for mcp-test.
-	cd mcp-tests && uv run python -m runner.cli --target $(TARGET) --login
+mcp-login: ## Pre-warm or refresh a target's OAuth token (TARGET=, MCP_CONFIG=). Never a prerequisite for mcp-test.
+	cd mcp-tests && uv run python -m runner.cli --target $(TARGET) --login $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
 
 # Pure, from files: never contacts an MCP or an LLM, never reads events.ndjson (D48).
 .PHONY: mcp-report
@@ -1177,8 +1189,33 @@ mcp-ui: ## Launch the optional Streamlit panel for the MCP harness (§9)
 # --- Feature Flag Debt ---
 
 .PHONY: flag-debt
-flag-debt: ## Score per-flag technical debt from flags-registry.json (FLAG=<key>, JSON=1, HTML=1)
+flag-debt: ## Score per-flag technical debt from this repo's flags-registry.json only (FLAG=<key>, JSON=1, HTML=1)
 	@$(SF) sf-flag-debt $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
+
+# Pre-retirement gate (docs/flag-retirement.md). Exits 1 while any debt item is neither resolved
+# with evidence nor accepted by a named human. Plain node, no npm install: bots run it first.
+.PHONY: flag-retire-check
+flag-retire-check: ## Gate a flag retirement on its open debt, both registries (FLAG=<key>, VERIFY=1, JSON=1, GO_MODULE=<path>)
+	@test -n "$(FLAG)" || { echo "usage: make flag-retire-check FLAG=<key> [VERIFY=1] [JSON=1] [GO_MODULE=<path>]"; exit 2; }
+	@node scripts/flag-retire-check.js --flag $(FLAG) $(if $(VERIFY),--verify) $(if $(JSON),--json) $(if $(GO_MODULE),--go-module $(GO_MODULE))
+
+# Sibling checkouts for the rollup. Override either variable when a checkout lives
+# elsewhere; a path that does not exist is reported as an unverifiable checkout,
+# never guessed, so the score never silently depends on what is on disk.
+SCHEMA_FORGE_CORE ?= $(abspath ../schema_forge_core)
+ETENDO_GO_MODULE ?= $(abspath ../modules/com.etendoerp.go)
+
+.PHONY: flag-debt-rollup
+flag-debt-rollup: ## Score flag debt across this repo + schema_forge_core + com.etendoerp.go (SCHEMA_FORGE_CORE=, ETENDO_GO_MODULE=, FLAG=<key>, JSON=1, HTML=1)
+	@$(SF) sf-flag-debt --rollup ./flags-registry.json '$(SCHEMA_FORGE_CORE)/flags-registry.json' '$(ETENDO_GO_MODULE)/flags-registry.json' $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
+
+.PHONY: flags
+flags: ## Read/edit the feature-flags panel (ARGS="list --mine", ARGS="show <key>", ARGS=help)
+	@node cli/src/flags-panel.js $(ARGS)
+
+.PHONY: bots
+bots: ## Read the bot monitor ("serruchín"): pre-tickets, task queue, development runs (ARGS="dev --mine", ARGS=help)
+	@node cli/src/bot-monitor.js $(ARGS)
 
 # --- XML Regeneration Check ---
 

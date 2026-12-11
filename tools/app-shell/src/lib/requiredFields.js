@@ -10,6 +10,8 @@
  * Pure and presentation-free: no React, no i18n, no toasts.
  */
 
+import { companionPlaceholder } from './fieldPlaceholder.js';
+
 /**
  * Builds the "is this field locked?" predicate for a given record.
  * A throwing `readOnlyLogic` is treated as NOT read-only — a broken contract
@@ -45,6 +47,31 @@ export function getVisible(editing) {
 }
 
 /**
+ * Whether a field value counts as empty: `null`, `undefined`, `''`, or whitespace-only.
+ * `0` and `false` are values, not emptiness.
+ */
+function isEmptyValue(v) {
+    return v == null || v === '' || (typeof v === 'string' && v.trim() === '');
+}
+
+/**
+ * Whether the required field stored under {@code key} is still missing on this record.
+ *
+ * ETP-6516: an EMPTY required field is satisfied when the record carries a non-blank server
+ * suggestion for it (`<field>$_placeholder`, see lib/fieldPlaceholder.js). Such a companion is
+ * the server's promise that it stores that suggestion when the field is left empty, so the
+ * user has nothing to fill in. Only the validation is relaxed: the suggestion is never copied
+ * into the value and never sent, so the payload still omits the field and the server decides.
+ *
+ * @param {object|null|undefined} editing - the record's form data
+ * @param {string} key - the field's data key
+ * @returns {boolean} true when the field is empty and the server promised no value for it
+ */
+export function isRequiredKeyMissing(editing, key) {
+    return isEmptyValue(editing?.[key]) && companionPlaceholder(editing, key) === undefined;
+}
+
+/**
  * Keys of the fields that are required, reachable and still empty.
  *
  * The exclusions are deliberate and load-bearing — see ETP-4933 §3.5:
@@ -55,17 +82,16 @@ export function getVisible(editing) {
  *    "required" would only mean "must be true" — a business rule, not completeness.
  *  - `section === 'summary'`: computed totals, `required` in the AD but never typed.
  *
- * Empty means `null`, `undefined`, `''`, or whitespace-only.
+ * Empty means `null`, `undefined`, `''`, or whitespace-only. An empty field the server has
+ * promised to fill (a non-blank `<field>$_placeholder` companion) is not missing — see
+ * {@link isRequiredKeyMissing}.
  */
 export function getMissingRequiredDescriptors(fields, editing) {
     const isReadOnly = getReadOnly(editing);
     const isVisible = getVisible(editing);
     return fields
         .filter(f => f.required && !isReadOnly(f) && isVisible(f) && f.type !== 'checkbox' && f.section !== 'summary')
-        .filter(f => {
-            const v = editing?.[f.key];
-            return v == null || v === '' || (typeof v === 'string' && v.trim() === '');
-        });
+        .filter(f => isRequiredKeyMissing(editing, f.key));
 }
 
 /**

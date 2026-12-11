@@ -6,6 +6,8 @@ import ConfirmInOutModal from '@/components/contract-ui/ConfirmInOutModal';
 import { documentPeriodDate } from '@/lib/periodNotAvailable.js';
 import CreateInvoiceConfirmModal from '@/components/contract-ui/CreateInvoiceConfirmModal';
 import { useConfirmWithCredit } from './useConfirmWithCredit';
+import { isCompletedStatus, isDraftStatus } from '../../../lib/docStatus.js';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 
 /**
  * Confirm flow + completed-state actions shared by the two return windows
@@ -40,6 +42,9 @@ export default function ConfirmWithCreditButtonBase({
   cardDesc: cardDescProp,
   extraActions,
   extraPortals,
+  // ETP-6179 CP-12: the window's createReturnInvoice accepts a `validateOnly` dry run on the draft,
+  // so the confirm modal asks it before completing the return (see ConfirmInOutModal).
+  validateInvoiceBeforeConfirm = false,
 }) {
   const navigate = useNavigate();
   const resultNavigatedRef = useRef(false);
@@ -65,14 +70,14 @@ export default function ConfirmWithCreditButtonBase({
   useEffect(() => {
     if (!confirmEventName) return undefined;
     const handler = () => {
-      if (status !== 'DR' || saveBlocked || isDocumentReadOnly) return;
+      if (!isDraftStatus(status) || saveBlocked || isDocumentReadOnly) return;
       setShowModal(true);
     };
     window.addEventListener(confirmEventName, handler);
     return () => window.removeEventListener(confirmEventName, handler);
   }, [confirmEventName, status, saveBlocked, isDocumentReadOnly, setShowModal]);
 
-  if (status !== 'DR' && status !== 'CO') return null;
+  if (!isDraftStatus(status) && !isCompletedStatus(status)) return null;
 
   const isFullyInvoiced = parseFloat(data?.invoiceStatus ?? 0) >= 100;
 
@@ -85,9 +90,11 @@ export default function ConfirmWithCreditButtonBase({
 
   return (
     <>
-      {status === 'CO' && !hasReturnInvoice && (
+      {isCompletedStatus(status) && !hasReturnInvoice && (
         // ETP-5601 — record-toolbar primary button (Figma): 40px, 8px radius, text-sm/leading-6,
         // #121217 fill with white text. Was the `--status-info-fg` badge token (saturated blue).
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        <ToolbarAction id="createReturnInvoice" kind="primary" label={postConfirmButtonLabel ?? ui('createReturnInvoice')} onSelect={() => setShowModal(true)} data-testid="ToolbarAction__createReturnInvoice">
         <button type="button" data-testid="action-create-return-invoice" onClick={() => setShowModal(true)}
           className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg bg-[#121217] text-white text-sm leading-6 font-medium hover:bg-[#121217]/90 transition-colors">
           <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -98,10 +105,11 @@ export default function ConfirmWithCreditButtonBase({
           </svg>
           {postConfirmButtonLabel ?? ui('createReturnInvoice')}
         </button>
+        </ToolbarAction>
       )}
       {extraActions}
       {extraPortals}
-      {showModal && status === 'DR' && (
+      {showModal && isDraftStatus(status) && (
         <ConfirmInOutModal
           base={base}
           headers={headers}
@@ -113,6 +121,7 @@ export default function ConfirmWithCreditButtonBase({
           rectifiableInvoicesUrl={rectifiableInvoicesUrl}
           token={token}
           periodDate={documentPeriodDate(data)}
+          validateInvoiceFirst={validateInvoiceBeforeConfirm}
           title={confirmModalTitle}
           docInfo={{ bpName: data?.['businessPartner$_identifier'], documentNo: data?.documentNo }}
           infoRowPre={infoRowPre}
@@ -135,7 +144,7 @@ export default function ConfirmWithCreditButtonBase({
           onClose={() => setShowModal(false)}
           data-testid="ConfirmInOutModal__f9608e" />
       )}
-      {showModal && status === 'CO' && createPortal(
+      {showModal && isCompletedStatus(status) && createPortal(
         <CreateInvoiceConfirmModal
           data={data}
           loading={creatingInvoice}

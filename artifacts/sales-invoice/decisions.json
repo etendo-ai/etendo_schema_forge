@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Sales Invoice",
     "agentPrompt": "#REF#agent-prompts/sales-invoice/spec.md",
@@ -18,7 +19,7 @@
     },
     "noHeaderBorder": true,
     "customComponents": {
-      "topbarExtra": "InvoiceDeliveryBadge",
+      "topbarExtra": "InvoiceTopbarBadges",
       "headerTable": "InvoiceHeaderTable",
       "bottomSection": "InvoiceBottomPanel",
       "topbarRight": "InvoiceTopbarExtra",
@@ -156,6 +157,7 @@
   },
   "entities": {
     "header": {
+      "agentPrompt": "To invoice in another currency, send currency on the header create: the exchange rate (eTGOCurrencyRate) is set by the server from the conversion rate valid on the invoice date, and the default price list stays valid (it is in the company's currency; a line's unitPrice is in the invoice's currency). You do not need to read the price lists or the conversion rates first. If no rate exists for that date, the save is refused naming it: ask the user for the rate, then send eTGOCurrencyRate.",
       "namedFilters": [
         {
           "name": "completed",
@@ -383,6 +385,13 @@
           "visibility": "readOnly",
           "grid": false,
           "form": false
+        },
+        "etgoRemittedAmt": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "displayLogic": null,
+          "agentPrompt": "Amount currently in a confirmed remittance (payments in status Remitted, REM_SENT), still outstanding until collected: it stays included in outstandingAmount, but that part cannot be registered as a payment from the invoice (the remittance will collect it). 0 when nothing is remitted. Read-only, computed by the system."
         },
         "totalPaid": {
           "visibility": "discarded"
@@ -1009,9 +1018,7 @@
           "gridReadOnly": true
         },
         "rate": {
-          "grid": true,
-          "type": "number",
-          "_note": "ETP-5657: explicit numeric type override. C_Conversion_Rate_Document.Rate uses AD reference 800019 'General Quantity', which the core extractor's reference map does not cover, so it is extracted as type 'string' (maxLength 10) and the inline editor treated the rate as plain text (raw '0.68027210884', no locale decimal comma). 'number' (not 'decimal') is used on purpose: generate-frontend maps it to a 'number' table column and, with explicitType, a 'number' form field; InlineLinesPanel only edits types in EDITABLE_TYPES (which has 'number' but not 'decimal') and routes NUMERIC_FIELD_TYPES through MaskedAmountInput without 2-decimal grouping. The string-only maxLength passthrough is dropped on the numeric path. Remove once ref 800019 is mapped in schema_forge_core."
+          "grid": true
         },
         "foreignAmount": {
           "grid": true,

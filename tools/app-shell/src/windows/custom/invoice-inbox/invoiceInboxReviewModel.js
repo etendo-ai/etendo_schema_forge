@@ -8,8 +8,11 @@
 import { CONFIRMABLE_ERROR_CODES, STATUS } from './invoiceInboxFilters.js';
 
 /**
- * Exact-decimal money math (ETP-6050 S2, plan 9.4c). The ONE formula the backend shares
- * (`InvoiceInboxTotals`, same fixture `tools/app-shell/__tests__/fixtures/invoice-inbox-totals.json`):
+ * Exact-decimal money math (ETP-6050 S2, plan 9.4c). The formula the backend
+ * repeats in `InvoiceInboxTotals` (and the Etendo engine a third time). Each repo owns its own cases: this
+ * one pins the SPA copy with `tools/app-shell/__tests__/fixtures/invoice-inbox-totals.json`, the Java side
+ * with `invoice-inbox-totals-cases.json`. The two case files are independent copies nothing keeps in sync
+ * automatically: a change to the rounding rule must update both:
  *
  *   unit6   = round6( unitPrice x (1 - discount / 100) )        (HALF_UP away from zero)
  *   lineNet = round_scale( quantity x unit6 )                   (scale = the document currency's decimals)
@@ -193,15 +196,21 @@ function taxOf(base, rateScaled) {
 const roundUnits = (value, scale) => Math.round((Number(value) || 0) * 10 ** scale);
 
 /**
- * The total the invoice carries: with `totalSource` `lines` the live lines total; otherwise the
- * printed one (S2-D3: a printed total stays printed after edits). Falls back to the recomputed
- * lines total when the document has none.
+ * The big Total of the review panel (owner decision 2026-11-18, supersedes S2-D3): ALWAYS the total
+ * computed from the lines, the closest to the grand total of the invoice that will be created, even
+ * when the document printed another one (that case is the non-blocking mismatch banner, see
+ * `totalMismatch`). The one exception is a CONFIRMED row: its Total is the grand total of the
+ * invoice that was created (`review.invoice.grandTotal`, read by the server at read time), whenever
+ * the answer carries it. Zero lines give 0.
+ *
+ * @param {object} totals `computeTotals(...)`
+ * @param {number|string|null} [invoiceTotal] the created invoice's grand total (confirmed rows only)
  */
-export function documentTotal(header, totals, scale = DEFAULT_SCALE) {
-  if (header?.totalSource === 'lines') return totals.linesTotal;
-  const value = header?.totalAmount;
-  if (value == null || value === '' || !Number.isFinite(Number(value))) return totals.linesTotal;
-  return Math.round(Number(value) * 10 ** scale) / 10 ** scale;
+export function documentTotal(totals, invoiceTotal = null, scale = DEFAULT_SCALE) {
+  if (invoiceTotal != null && invoiceTotal !== '' && Number.isFinite(Number(invoiceTotal))) {
+    return Math.round(Number(invoiceTotal) * 10 ** scale) / 10 ** scale;
+  }
+  return totals.linesTotal;
 }
 
 /**
@@ -313,6 +322,25 @@ export function productView(line) {
   return 'none';
 }
 
+/**
+ * The similarity (0-100) the search gave the linked product of a line, read from its candidate (the
+ * backend sends it as text: "72", "96.7" or "96.7%"), or `null` when it is missing or not a number.
+ * ETP-6051: shown next to "Chosen by OCR" so the user can judge how safe the pick is.
+ */
+export function linkedProductSimilarity(product) {
+  const candidates = Array.isArray(product?.candidates) ? product.candidates : [];
+  const own = candidates.find((candidate) => candidate?.id != null && candidate.id === product?.id);
+  return candidateSimilarity(own);
+}
+
+/** The similarity (0-100) of ONE product candidate (text or number, with or without "%"), or `null`. */
+export function candidateSimilarity(candidate) {
+  const raw = String(candidate?.similarity ?? '').replace('%', '').replace(',', '.').trim();
+  if (raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
 /** The extracted country as text: the `countryName` of decision 8, else the reader's `country`. */
 export function extractedCountry(extracted) {
   return String(extracted?.countryName ?? extracted?.country ?? '').trim();
@@ -340,13 +368,14 @@ export function vendorView(document) {
 
 /**
  * The banner of a document's stored error: unreadable (only while untouched: once the user edited
- * it, ADJUSTED, the data on screen is theirs), a failed confirm (with the reason the server stored)
+ * it, ADJUSTED, the data on screen is theirs), a failed confirm (with the reason the server stored: `info` is its
+ * identifier `{code, params}` when it is one, `detail` the raw stored string, legacy free text included)
  * or another error code. None for MISSING_FIELDS (the fields show it) or without an error.
  */
 function errorBanners(review) {
   if (review.status !== STATUS.ERROR || !review.errorCode) return [];
   if (review.errorCode === 'UNREADABLE') return review.adjusted ? [] : [{ kind: 'unreadable' }];
-  if (review.errorCode === 'CONFIRM_FAILED') return [{ kind: 'confirmFailed', detail: review.errorDetail ?? null }];
+  if (review.errorCode === 'CONFIRM_FAILED') return [{ kind: 'confirmFailed', detail: review.errorDetail ?? null, info: review.errorInfo ?? null }];
   if (review.errorCode === 'MISSING_FIELDS') return [];
   return [{ kind: 'error', code: review.errorCode }];
 }
@@ -454,6 +483,7 @@ export const buildOp = Object.freeze({
   setLine: (index, patch) => ({ op: 'setLine', index, ...defined(patch) }),
   addLine: () => ({ op: 'addLine' }),
   removeLine: (index) => ({ op: 'removeLine', index }),
+  setCurrency: (currencyId) => ({ op: 'setCurrency', currencyId }),
   selectVendor: (id) => ({ op: 'selectVendor', id }),
   newVendor: (fields) => (fields && Object.keys(fields).length ? { op: 'newVendor', fields } : { op: 'newVendor' }),
   selectProduct: (index, id) => ({ op: 'selectProduct', index, id }),
@@ -509,12 +539,13 @@ function applyTaxChoice(line, taxId, hint) {
   }
 }
 
+/** A line the user added: `manual: true` (the server sets the same marker; an OCR or legacy line has none). */
 function newLine(lines) {
   const index = lines.reduce((max, line, position) => Math.max(max, indexOf(line, position)), -1) + 1;
   const previous = lines.length ? lines[lines.length - 1] : null;
   const rate = previous ? lineRate(previous) : null;
   return {
-    index, description: '', quantity: 1, unitPrice: 0, ...(rate == null ? {} : { taxRate: rate }),
+    index, manual: true, description: '', quantity: 1, unitPrice: 0, ...(rate == null ? {} : { taxRate: rate }),
     ...(previous?.tax?.id ? { tax: previous.tax } : {}),
     product: { state: 'none', candidates: [] },
   };
@@ -541,14 +572,39 @@ export function applyOperationLocally(document, op, hint = {}) {
 
 const linesOf = (doc) => (Array.isArray(doc.lines) ? doc.lines : []);
 
-function localSetHeader(doc, op) {
+function localSetHeader(doc, op, hint) {
   const next = { ...doc.header };
   if ('documentNo' in op) next.documentNo = op.documentNo;
   if ('invoiceDate' in op) {
     if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
     else delete next.invoiceDate;
   }
+  if ('dueDate' in op) next.dueDate = op.dueDate;
+  if ('paymentTermId' in op) {
+    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
+    next.proposedPaymentTerms = null;
+  }
+  // An explicit payment edit ends the "the printed date could not be used" notice of initialization.
+  if ('dueDate' in op || 'paymentTermId' in op) next.printedDueUnreachable = false;
+  // The server decides why a date moved; until it answers, the explanation of the previous value
+  // must not stay on a value the user just changed.
+  if ('dueDate' in op || 'paymentTermId' in op || 'invoiceDate' in op) {
+    next.requestedDueDate = 'dueDate' in op ? (op.dueDate || null) : null;
+    next.dueDateShifted = false;
+    next.paymentError = null;
+  }
   return { ...doc, header: next };
+}
+
+/** Chosen currency: manual source; the unavailable-currency flag and the ambiguous-symbol notices no longer apply. */
+function localSetCurrency(doc, op) {
+  const header = omitKeys(doc.header ?? {}, ['currencyUnavailable']);
+  const notices = Array.isArray(doc.notices)
+    ? doc.notices.filter((n) => (n?.code ?? n) !== 'currency_symbol_ambiguous')
+    : doc.notices;
+  const next = { ...doc, header: { ...header, currencyId: op.currencyId, currencySource: 'manual' } };
+  if (notices !== undefined) next.notices = notices;
+  return next;
 }
 
 function localSelectVendor(doc, op, hint) {
@@ -609,6 +665,7 @@ const LOCAL_OPERATIONS = Object.freeze({
   setLine: (doc, op, hint) => ({ ...doc, lines: mapLine(linesOf(doc), op.index, (line) => setLinePatch(line, op, hint)) }),
   addLine: (doc) => ({ ...doc, lines: [...linesOf(doc), newLine(linesOf(doc))] }),
   removeLine: (doc, op) => ({ ...doc, lines: linesOf(doc).filter((line, position) => indexOf(line, position) !== op.index) }),
+  setCurrency: localSetCurrency,
   selectVendor: localSelectVendor,
   newVendor: localNewVendor,
   selectProduct: localSelectProduct,
@@ -619,7 +676,15 @@ const LOCAL_OPERATIONS = Object.freeze({
 export function applyPendingToReview(review, pending) {
   if (!review || !pending?.length) return review;
   const document = pending.reduce((doc, entry) => applyOperationLocally(doc, entry.op, entry.hint), review.document ?? {});
-  return { ...review, document };
+  const chosen = pending.filter((entry) => entry.op?.op === 'setCurrency').pop();
+  if (!chosen) return { ...review, document };
+  // The top-level `currency` is what the picker shows: follow the pending choice until the server answers.
+  const currency = {
+    ...(review.currency ?? {}), id: chosen.op.currencyId, source: 'manual',
+    ...(chosen.hint?.isoCode ? { isoCode: chosen.hint.isoCode } : {}),
+    rate: chosen.hint && 'rate' in chosen.hint ? chosen.hint.rate : null,
+  };
+  return { ...review, document, currency };
 }
 
 /** The description a `new` product is created with: its own name, else the line's description. */
@@ -649,6 +714,9 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   not_valid: 'invoiceInboxSaveErrorNotValid',
   unknown_tax: 'invoiceInboxSaveErrorUnknownTax',
   invalid_value: 'invoiceInboxSaveErrorInvalidValue',
+  due_date_unreachable: 'invoiceInboxSaveErrorDueDateUnreachable',
+  payment_term_installments: 'invoiceInboxSaveErrorPaymentTermInstallments',
+  payment_term_out_of_org: 'invoiceInboxSaveErrorPaymentTermOutOfOrg',
   invalid_request: 'invoiceInboxSaveErrorInvalidValue',
   too_many_lines: 'invoiceInboxSaveErrorTooManyLines',
   line_not_found: 'invoiceInboxSaveErrorLineNotFound',
@@ -656,6 +724,7 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   unknown_product: 'invoiceInboxSaveErrorUnknownProduct',
   unknown_category: 'invoiceInboxSaveErrorUnknownCategory',
   unknown_uom: 'invoiceInboxSaveErrorUnknownUom',
+  invalid_currency: 'invoiceInboxSaveErrorInvalidCurrency',
   document_too_large: 'invoiceInboxSaveErrorTooLarge',
   request_too_large: 'invoiceInboxSaveErrorTooLarge',
   missing_updated: 'invoiceInboxSaveErrorGeneric',
@@ -713,4 +782,31 @@ const BLOCKER_CODES = Object.freeze({ exchangeRate: 'exchangeRate', vendorAddres
 export function confirmBlockers(document) {
   const codes = missingSet(document);
   return Object.entries(BLOCKER_CODES).filter(([, code]) => codes.has(code)).map(([kind]) => kind);
+}
+
+/** Whether a line was added by the user (`manual: true`, written by the server's `addLine`); OCR and legacy lines are not. */
+export function isManualLine(line) {
+  return line?.manual === true;
+}
+
+/**
+ * What the product picker of a MANUAL line needs to price like the purchase invoice (ETP-6051), read from
+ * the review answer: the document's price list, the organization's and the document's ISO currency and the
+ * org-to-document rate. Any of them may be null (no list, no usable rate): the picker then just shows fewer
+ * prices, never an error.
+ *
+ * @param {object} review the review answer (`pricing`, `currency`)
+ * @param {object} [header] the document header (`invoiceDate`)
+ * @returns {{priceListId: string|null, orgIso: string|null, docIso: string|null, rate: number|null, invoiceDate: string|null}}
+ */
+export function manualPricingOf(review, header) {
+  const rawRate = review?.currency?.rate;
+  const rate = rawRate === null || rawRate === undefined || rawRate === '' ? null : Number(rawRate);
+  return {
+    priceListId: review?.pricing?.priceListId ?? null,
+    orgIso: review?.pricing?.orgCurrencyIsoCode ?? null,
+    docIso: review?.currency?.isoCode ?? null,
+    rate: Number.isFinite(rate) ? rate : null,
+    invoiceDate: header?.invoiceDate ?? null,
+  };
 }

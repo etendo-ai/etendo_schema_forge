@@ -37,9 +37,9 @@ task enters `develop` through its own PR once its mini pipeline passes; the day'
 no longer a batch of feature merges but a **cut of `develop`** that reaches `main` through one PR
 with the full pipeline. (The epic tier was retired on 2026-08-30 for the **base repos**
 (`etendo_schema_forge`, `schema_forge_core`, `com.etendoerp.go`): an `epic/ETP-XXXX` branch is
-never a base or a PR target there. `etendo_core` and the "fixed on epic" modules are not affected:
-they stay positioned on `epic/ETP-3504` until they move to the `main`/`develop` model; see the
-README, "Module repos".)
+never a base or a PR target there. `etendo_core` is not affected: it stays positioned on
+`epic/ETP-3504` until it moves to the `main`/`develop` model. The epic modules already did: their
+epic work reached `develop`, and they follow the usual model; see the README, "Module repos".)
 
 ```
 main     (protected — production; PRs must be up to date)
@@ -56,9 +56,10 @@ develop  (protected — staging and integration point; PRs need NOT be up to dat
 
 | Merge | Gate | Who merges |
 |-------|------|------------|
-| `feature → develop` | PR checks: mini pipeline (schema_forge: `Mocked E2E`; com.etendoerp.go: `goTest`, the Java tests without and with a database), `Tests`, `Sonar Build`, `verify`, review, code-owner gate | **Human**, in GitHub, merge commit |
+| `feature → develop` | PR checks: mini pipeline (schema_forge: `Mini Pipeline: Unit tests + Sonar + coverage` and `Mocked E2E`; com.etendoerp.go: `Mini Pipeline: Go tests + Sonar + coverage`), `verify`, review, code-owner gate | **Human**, in GitHub, merge commit |
+| `taskpack → develop` (task pack) | Same as `feature → develop`; each task reviewed first (`docs/task-pack.md` § Stage 1) | **Human**, in GitHub, merge commit |
 | `main → develop` | PR checks; `back-merge-main.yml` opens it when main moves | **Auto-merge** once the checks pass; its assignee when it conflicts |
-| `mergeblock → main` (the cut) | Full Jenkins pipeline, integration included; every required check green; branch up to date with main | **Human only** |
+| `mergeblock → main` (the cut) | Full pipeline in GitHub Actions (`full-pipeline.yml`: unit tests + Sonar, mocked and integration E2E); every required check green; branch up to date with main | **Human only** |
 | `hotfix → main` | Full pipeline | **Human only**; comes back at once through `main → develop` |
 
 ### Key rules
@@ -66,7 +67,7 @@ develop  (protected — staging and integration point; PRs need NOT be up to dat
 - **Features branch FROM `develop`** (always `git fetch`/`pull` first for freshness) and PRs **target `develop`**.
 - **Each author resolves their own conflicts with `develop`.** A PR does not have to be up to date with `develop` to merge, only free of conflicts; `main` does require it, and the cut provides it by merging `origin/main` in.
 - **Agents NEVER merge to `develop` or `main`.** Every merge into them is a manual, supervised operation.
-- **Only the cut and hotfixes target `main`.** Feature PRs and `develop` itself never do (`.github/workflows/branch-merge-policy.yml` enforces it).
+- **Only the cut and hotfixes target `main`.** Feature PRs and `develop` itself never do (Branch Merge Policy, in `.github/workflows/pr-guards.yml`, enforces it).
 - **Branch protection applies to admins too** (`enforce_admins` on `develop` and `main`): nobody merges with a required check red or pending, and nobody pushes directly. See § Emergency bypass of branch protection.
 - **NEVER use squash merge.** Always use regular merge (`--merge`) to preserve full commit history. Squash discards individual commits and breaks traceability.
 - **Always assign the PR to the current user.**
@@ -104,8 +105,8 @@ version (§ schema_forge_core versions).
    `main → develop` merge (cutting one task earlier) or main moved in between.
    The human pushes the branches; Clerk opens the PRs to `main` on request. Then announce in the
    team chat which tasks the cut carries; Blockie's list from this step is the usual source.
-3. **Full pipeline.** Jenkins runs everything there, integration included. Only when every required
-   check is green, Jenkins included, the human merges in both repos and production updates (branch
+3. **Full pipeline.** GitHub Actions runs everything there (`full-pipeline.yml`: unit tests + Sonar,
+   mocked and integration E2E). Only when every required check is green the human merges in both repos and production updates (branch
    protection refuses an earlier merge, admins included). Red → the failure ladder below.
 
 ### Who does what
@@ -289,6 +290,15 @@ cannot report (Jenkins down, or a lost webhook already re-triggered without succ
    again right away.
 3. Re-run what was skipped and leave the reason as a comment on the PR.
 
+## Task Pack — several tasks into develop at once
+
+Several ready tasks (typically pre-worked by Etendo Bot) can be reviewed together, tested in one
+local-env environment and merged into `develop` through one PR per repo, from
+`taskpack/ETP-P` (`ETP-P` = a Jira task `Task Pack DD/MM - <Person>`). It targets `develop`, not
+`main`: what it carries reaches production with the daily cut like any task. The tasks' own PRs stay
+open and GitHub marks them merged when the pack enters `develop`. Full procedure (review checklist,
+building the branch, fixes, taking a task out): `docs/task-pack.md`.
+
 ## New Feature Branch Policy (MANDATORY)
 
 When the user requests a new task while on a feature branch, the coordinator MUST ask:
@@ -321,6 +331,6 @@ Core-file merge blocking is handled by GitHub code-owner review rules, not by a 
 - `.github/CODEOWNERS` assigns `@sebastianbarrozo` and `@valenvivaldi` as owners for repository files outside `artifacts/`.
 - `.github/CODEOWNERS` leaves `/artifacts/` ownerless so artifact-only PRs do not trigger the core owner gate by themselves.
 - Protected branches or rulesets that accept Schema Forge PRs must enable **Require review from Code Owners**.
-- Keep `.github/workflows/core-approval.yml` informational only. It may summarize core changes, but it must not fail just because required approvals are still pending.
+- Keep the `core-approval` job of `.github/workflows/pr-guards.yml` informational only. It may summarize core changes, but it must not fail just because required approvals are still pending.
 
 With this setup, a PR that changes core files stays unmergeable until the branch rule has the required approval state. The PR should show a pending review requirement instead of a red `core-approval` check.

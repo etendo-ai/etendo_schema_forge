@@ -2,18 +2,36 @@
 // @covers tools/app-shell/src/pages/portal/PortalShell.jsx
 // @covers tools/app-shell/src/pages/portal/PortalHomeView.jsx
 // @covers tools/app-shell/src/pages/portal/PortalDocumentListView.jsx
+// @covers tools/app-shell/src/pages/portal/PortalListDesktop.jsx
+// @covers tools/app-shell/src/pages/portal/PortalListMobile.jsx
+// @covers tools/app-shell/src/pages/portal/PortalListFilters.jsx
 // @covers tools/app-shell/src/pages/portal/PortalDocumentDetailView.jsx
+// @covers tools/app-shell/src/pages/portal/PortalDetailPanel.jsx
 // @covers tools/app-shell/src/pages/portal/PortalBits.jsx
-// @covers tools/app-shell/src/pages/portal/PortalArrivalNotice.jsx
+// @covers tools/app-shell/src/components/layout/SearchBar.jsx
+// @covers tools/app-shell/src/lib/portal/usePortalApiFetch.js
+// @covers tools/app-shell/src/lib/portal/portalLinkSession.js
 // Mocks BEFORE imports.
 const apiFetchMock = vi.fn();
 
 // The page's only door to the network. Mocked at the hook rather than at `fetch` so the
 // request OPTIONS are observable — that is what the plan's §5.4 assertion below reads.
-vi.mock('@/lib/portal/usePortalApiFetch.js', () => ({ usePortalApiFetch: () => apiFetchMock }));
+// `real` lets the cold-open test drive the page through the REAL client over a stubbed `fetch`,
+// to see what the session scope does to the answers.
+const hookMode = { real: false };
+vi.mock('@/lib/portal/usePortalApiFetch.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { usePortalApiFetch: (base) => (hookMode.real ? actual.usePortalApiFetch(base) : apiFetchMock) };
+});
 
 // The download plumbing lives in its own module so a test can see what would be saved.
 vi.mock('@/lib/portal/portalDownload.js', () => ({ saveBlobAsFile: vi.fn() }));
+
+// The mobile card's options end on a toast when they fail; the toast is what the customer reads.
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal()),
+  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
 
 // react-pdf cannot render in jsdom: the viewer is the boundary. The stub shows which URL it got.
 vi.mock('@/windows/custom/shared/PdfViewer.jsx', () => ({
@@ -70,11 +88,17 @@ vi.mock('@/i18n', () => ({
 }));
 
 import { StrictMode } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { registerApiSession, resetApiSessionForTests } from '@etendo-ai/app-shell-core/auth';
 import PortalPage from '../PortalPage.jsx';
+import { PortalCreatedWithHeaderLink, PortalTag } from '../portal/PortalBits.jsx';
+import { PortalListTable } from '../portal/PortalListDesktop.jsx';
+import { PortalRelatedList } from '../portal/PortalDetailPanel.jsx';
 import { saveBlobAsFile } from '@/lib/portal/portalDownload.js';
+import { toast } from 'sonner';
+import { PORTAL_LINK_STORAGE_KEY, rememberPortalLink } from '@/lib/portal/portalLinkSession.js';
 
 /**
  * Business Partner self-service portal page (ETP-5267, ETP-6209).
@@ -85,11 +109,14 @@ import { saveBlobAsFile } from '@/lib/portal/portalDownload.js';
  */
 
 const TOKEN = 'tok-abcdef0123456789';
+/** The tenant (AD_Client_ID) a CP-43 link names before its token. */
+const CLIENT = '0123456789ABCDEF0123456789ABCDEF';
+const OTHER_CLIENT = 'FEDCBA9876543210FEDCBA9876543210';
 
 /** A euro amount exactly as the canonical formatter produces it (non-breaking space). */
 const eur = (digits) => `${digits} €`;
 
-const IDENTITY = { businessPartnerName: 'Cliente Uno', tenantName: 'Acme SA' };
+const IDENTITY = { businessPartnerName: 'Cliente Uno', email: 'cliente@uno.es', tenantName: 'Acme SA' };
 const WITH_ENTRY = { ...IDENTITY, entryDocument: { kind: 'INVOICE', id: 'inv-1' } };
 
 const HOME = {
@@ -213,18 +240,29 @@ let responses;
 function LocationProbe() {
   const location = useLocation();
   return (
-    <output data-testid="location-probe" data-state={JSON.stringify(location.state ?? null)}>
+    <output
+      data-testid="location-probe"
+      data-pathname={location.pathname}
+      data-state={JSON.stringify(location.state ?? null)}
+    >
       {location.search}
     </output>
   );
 }
 
-function renderPortal(path = `/portal/${TOKEN}`, { strict = false } = {}) {
+/**
+ * The portal routes exactly as `runtime-routes.jsx` declares them. The default path is a CP-43
+ * email link the boot scrub never saw (an in-app navigation): the page itself must move the token
+ * out of the URL, to `/portal/{CLIENT}`, and keep reading it from this tab's sessionStorage.
+ */
+function renderPortal(path = `/portal/${CLIENT}/${TOKEN}`, { strict = false } = {}) {
+  const page = <><PortalPage /><LocationProbe /></>;
   const tree = (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="portal/:token" element={<><PortalPage /><LocationProbe /></>} />
-        <Route path="portal" element={<PortalPage />} />
+        <Route path="portal/:segment" element={page} />
+        <Route path="portal/:clientId/:token" element={page} />
+        <Route path="portal" element={page} />
       </Routes>
     </MemoryRouter>
   );
@@ -245,6 +283,36 @@ const urlView = () => Object.fromEntries(new URLSearchParams(screen.getByTestId(
 /** The kind of the list on screen (its toolbar carries it). */
 const listKind = () => screen.getByTestId('portal-document-list').querySelector('[data-kind]')?.getAttribute('data-kind');
 
+/**
+ * Marketing's URLs with their UTM, verbatim (approved 2026-11-24/25). Written out here rather than
+ * read from `ETENDO_LINK_BASES`, so an edit of the constants cannot pass unnoticed. Inside the
+ * portal each one carries `&portal_ref=<AD_Client_ID>` (marketing's UTM document, 2026-11-25) —
+ * never the token.
+ */
+const ETENDO_MARKETING_URL = 'https://etendo.ai/?utm_source=portal_clientes&utm_medium=in_app&utm_campaign=portal_clientes&utm_content=boton_conoce_mas';
+const ETENDO_START_FREE_URL = 'https://etendo.ai/precios/?utm_source=portal_clientes&utm_medium=in_app&utm_campaign=portal_clientes&utm_content=banner_empieza_gratis';
+const withPortalRef = (url) => `${url}&portal_ref=${CLIENT}`;
+
+/** Every "Creado con Etendo" link: marketing's page, in a new tab, with no opener, named by its label. */
+function expectEtendoLink(link, href = withPortalRef(ETENDO_MARKETING_URL)) {
+  expect(link).toHaveAttribute('href', href);
+  expect(link.getAttribute('href')).not.toContain(TOKEN);
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(link).toHaveAccessibleName('portalCreatedWithLinkLabel');
+}
+
+const ETENDO_LINK_TEST_IDS = ['portal-created-with', 'portal-created-with-compact', 'portal-created-with-mobile'];
+
+/** Renders below `md`, where the page opens a document as a full page with its own headers. */
+function withViewportWidth(width, body) {
+  const original = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+  return Promise.resolve(body()).finally(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: original });
+  });
+}
+
 /** Exact options of every GET the page makes; `/renew` adds `method: 'POST'`. */
 const PORTAL_GET_OPTIONS = { token: TOKEN, headers: { 'X-Portal-Token': TOKEN }, on401: 'ignore' };
 
@@ -264,6 +332,8 @@ const pdfReady = () => waitFor(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The link a previous test left in this tab must not open the next one.
+  sessionStorage.clear();
   localeState.locale = 'es_ES';
   // jsdom has no object URLs; the logo and the printable both need one.
   URL.createObjectURL = vi.fn(() => 'blob:portal-object');
@@ -313,6 +383,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // The rail remembers its collapsed state per browser; no test may leak it into the next.
+  localStorage.clear();
 });
 
 describe('PortalPage — token handling (plan §5.4)', () => {
@@ -325,7 +397,7 @@ describe('PortalPage — token handling (plan §5.4)', () => {
     await pdfReady();
 
     await user.click(screen.getByTestId('portal-download-pdf'));
-    await user.click(screen.getByTestId('portal-back'));
+    await user.click(screen.getByTestId('portal-panel-close'));
     await listReady();
     await user.click(screen.getByTestId('portal-nav-home'));
     await shellReady();
@@ -351,11 +423,97 @@ describe('PortalPage — token handling (plan §5.4)', () => {
     }
   });
 
-  it('never calls the backend when the link carries no token', async () => {
-    renderPortal('/portal');
+  it('never calls the backend when the tab holds no link for the URL tenant', async () => {
+    // A link of ANOTHER tenant is held by this tab (sessionStorage, and the module's in-memory
+    // fallback): a fresh `/portal/{tenant}` without its own email link has no token.
+    rememberPortalLink({ clientId: CLIENT, token: TOKEN });
+    sessionStorage.clear();
+    renderPortal(`/portal/${OTHER_CLIENT}`);
 
     await waitFor(() => expect(screen.getByTestId('portal-invalid-link')).toBeInTheDocument());
     expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// QA CP-43 — the token is a password that third-party tags would read from `location`.
+describe('PortalPage — the token out of the address bar', () => {
+  const pathname = () => screen.getByTestId('location-probe').getAttribute('data-pathname');
+  const storedLink = () => JSON.parse(sessionStorage.getItem(PORTAL_LINK_STORAGE_KEY));
+
+  it('moves a token still in the URL to sessionStorage and rewrites the URL, keeping the view', async () => {
+    renderPortal(`/portal/${CLIENT}/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await waitFor(() => expect(pathname()).toBe(`/portal/${CLIENT}`));
+    expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE' });
+    expect(storedLink()).toEqual({ clientId: CLIENT, token: TOKEN });
+    for (const [, options] of apiFetchMock.mock.calls) expect(options.headers['X-Portal-Token']).toBe(TOKEN);
+  });
+
+  it('reads the token from sessionStorage on a scrubbed URL (a reload of /portal/{tenant})', async () => {
+    sessionStorage.setItem(PORTAL_LINK_STORAGE_KEY, JSON.stringify({ clientId: CLIENT, token: TOKEN }));
+    renderPortal(`/portal/${CLIENT}`);
+    await shellReady();
+
+    expect(pathname()).toBe(`/portal/${CLIENT}`);
+    expect(callsTo('/me')[0][1].headers['X-Portal-Token']).toBe(TOKEN);
+  });
+
+  it('completes a pre-CP-43 /portal/{token} link with the tenant /me reports', async () => {
+    responses.me = jsonResponse({ ...IDENTITY, clientId: CLIENT });
+    renderPortal(`/portal/${TOKEN}`);
+    await shellReady();
+
+    await waitFor(() => expect(pathname()).toBe(`/portal/${CLIENT}`));
+    expect(storedLink()).toEqual({ clientId: CLIENT, token: TOKEN });
+  });
+
+  it('leaves a pre-CP-43 link on the token-free /portal while /me names no tenant', async () => {
+    renderPortal(`/portal/${TOKEN}`);
+    await shellReady();
+
+    await waitFor(() => expect(pathname()).toBe('/portal'));
+    expect(storedLink()).toEqual({ clientId: null, token: TOKEN });
+  });
+});
+
+describe('PortalPage — a cold open from the email', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    hookMode.real = false;
+    globalThis.fetch = realFetch;
+    resetApiSessionForTests();
+  });
+
+  it('shows the portal when the app session identity settles while its first requests are in flight', async () => {
+    // The customer has no app session: the auth bootstrap resolves the identity (unknown, then
+    // anonymous) in parallel with /me and /home. Their answers must not be discarded as belonging
+    // to a superseded session, which would put a valid link on the load-error screen.
+    let identityReplaced = false;
+    registerApiSession({
+      getToken: () => null,
+      onUnauthorized: vi.fn(),
+      scope: {
+        capture: () => ({}),
+        isSameIdentity: () => !identityReplaced,
+        isCurrent: () => !identityReplaced,
+      },
+    });
+    globalThis.fetch = vi.fn(async (url) => {
+      identityReplaced = true;
+      return new Response(JSON.stringify(String(url).endsWith('/sws/portal/me') ? IDENTITY : HOME), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    hookMode.real = true;
+
+    renderPortal();
+    await shellReady();
+
+    expect(screen.getByTestId('portal-home')).toBeInTheDocument();
+    expect(screen.getByTestId('portal-customer-name').textContent).toBe('Cliente Uno');
+    expect(screen.queryByTestId('portal-load-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('portal-invalid-link')).not.toBeInTheDocument();
   });
 });
 
@@ -416,7 +574,7 @@ describe('PortalPage — view in the URL', () => {
     await detailReady();
 
     expect(callsTo('/documents/invoice/inv-1')).toHaveLength(1);
-    expect(screen.getByTestId('portal-view-title').textContent).toBe('portalKindInvoice FV/0001');
+    expect(screen.getByTestId('portal-panel-title').textContent).toBe('portalKindInvoice FV/0001');
     expect(screen.getByTestId('location-probe').textContent).toBe('');
   });
 
@@ -487,7 +645,7 @@ describe('PortalPage — view in the URL', () => {
     renderPortal();
     await detailReady();
 
-    await user.click(screen.getByTestId('portal-back'));
+    await user.click(screen.getByTestId('portal-panel-close'));
     await listReady();
 
     expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE' });
@@ -496,14 +654,25 @@ describe('PortalPage — view in the URL', () => {
 });
 
 describe('PortalPage — shell', () => {
-  it('shows the customer the link belongs to, as the sidebar row and the mobile avatar', async () => {
+  // Mobile redesign (2026-11-25): the header lost its user button; the customer (name, email and
+  // the language) lives in the bottom bar's "Más" sheet (PO decision: the language must stay).
+  it('shows the customer the link belongs to, as the sidebar row and in the mobile "Más" sheet', async () => {
+    const user = userEvent.setup();
     renderPortal();
     await shellReady();
 
     expect(screen.getByTestId('portal-customer-name').textContent).toBe('Cliente Uno');
-    const avatar = screen.getByTestId('portal-customer-avatar');
-    expect(avatar.textContent).toBe('CU');
-    expect(avatar).toHaveAttribute('aria-label', 'Cliente Uno');
+    expect(screen.queryByTestId('portal-customer-avatar')).not.toBeInTheDocument();
+    const bottomNav = screen.getByTestId('portal-bottom-nav');
+    await user.click(within(bottomNav).getByTestId('portal-bottom-nav-more'));
+    // The bottom sheet (2026-12-03): a modal dialog with the account card and the language row.
+    const sheet = await screen.findByRole('dialog');
+    expect(sheet).toHaveAttribute('data-testid', 'portal-more-menu');
+    const more = within(within(sheet).getByTestId('portal-more-user'));
+    expect(more.getByTestId('portal-user-menu-header')).toHaveTextContent('Cliente Uno');
+    expect(more.getByTestId('portal-user-menu-email').textContent).toBe('cliente@uno.es');
+    expect(within(sheet).getByTestId('portal-more-language')).toBeInTheDocument();
+    expect(within(sheet).getByTestId('portal-more-created-with')).toHaveTextContent('portalCreatedWithEtendoAi');
   });
 
   it('shows no customer row and no avatar when /me names no customer', async () => {
@@ -515,40 +684,219 @@ describe('PortalPage — shell', () => {
     expect(screen.queryByTestId('portal-customer-avatar')).not.toBeInTheDocument();
   });
 
-  it('links "Creado con etendo.ai" to the product site in a new tab, without an opener', async () => {
+  // The "Más" sheet is the only place the mobile language lives: it must not depend on a name.
+  it('keeps the language in the mobile "Más" sheet when /me names no customer', async () => {
+    const user = userEvent.setup();
+    responses.me = jsonResponse({ tenantName: 'Acme SA' });
     renderPortal();
     await shellReady();
 
-    const link = screen.getByTestId('portal-created-with');
-    expect(link).toHaveAttribute('href', 'https://etendo.ai');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await user.click(screen.getByTestId('portal-bottom-nav-more'));
+    expect(screen.queryByTestId('portal-more-user')).not.toBeInTheDocument();
+    await user.click(await screen.findByTestId('portal-more-language'));
+    // "Aplicar idioma" stays disabled until another language is picked.
+    expect(screen.getByTestId('portal-language-apply')).toBeDisabled();
+    await user.click(screen.getByTestId('portal-language-en'));
+    expect(localeState.setLocale).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('portal-language-apply'));
+    expect(localeState.setLocale).toHaveBeenCalledWith('en_US');
+    // Back on the "Más" step once applied.
+    expect(screen.getByTestId('portal-more-language')).toBeInTheDocument();
   });
+
+  it('draws the header "Creado con etendo.ai" pill from lg and the compact tile below it, never both', () => {
+    render(<PortalCreatedWithHeaderLink />);
+
+    const pill = screen.getByTestId('portal-created-with');
+    const compact = screen.getByTestId('portal-created-with-compact');
+    // jsdom has no layout: what splits the two at the breakpoint is their wrappers' classes.
+    expect(pill.parentElement).toHaveClass('hidden', 'lg:flex');
+    expect(pill.parentElement).not.toHaveClass('lg:hidden');
+    expect(compact.parentElement).toHaveClass('lg:hidden');
+    expect(compact.parentElement).not.toHaveClass('hidden');
+    // The pill (redesign 2026-11-25): "Creado con", the etendo.ai horizontal logo and the arrow; no
+    // "Conoce más" any more. The compact tile is only the mark, named and titled by the label.
+    expect(pill).toHaveTextContent('portalCreatedWithShort');
+    // Exactly "Creado con" + the wordmark: no second line ("Conoce más") is left.
+    expect(pill.textContent).toBe('portalCreatedWithShortetendo.ai');
+    expect(within(pill).getByTestId('portal-etendo-wordmark')).toHaveTextContent('etendo.ai');
+    expect(pill).toHaveClass('h-10', 'bg-[#1B1A1F]', 'rounded-[200px]');
+    expect(compact.textContent).toBe('');
+    expect(compact).toHaveAttribute('title', 'portalCreatedWithLinkLabel');
+    // Rendered outside a portal (no tenant id known): the base URL, without portal_ref.
+    for (const link of [pill, compact]) expectEtendoLink(link, ETENDO_MARKETING_URL);
+  });
+
+  // Each view draws its own desktop header, which must carry the link; on mobile the link is the
+  // shell's Etendo band (light redesign 2026-12-03), drawn once above the view and no longer in its
+  // header. The rail (where the old etendo.ai brand lived) carries neither.
+  for (const { view, path, width, ready, desktopHeader, mobileHeader, noMobileLogo = false } of [
+    {
+      view: 'home',
+      path: `/portal/${CLIENT}/${TOKEN}`,
+      ready: shellReady,
+      desktopHeader: () => screen.getByTestId('portal-view-header'),
+      // The mobile summary card carries Inicio's header (logo, name, search).
+      mobileHeader: () => screen.getByTestId('portal-pending-hero'),
+    },
+    {
+      view: 'list',
+      path: `/portal/${CLIENT}/${TOKEN}?view=list&kind=INVOICE`,
+      ready: listReady,
+      desktopHeader: () => screen.getByTestId('portal-view-header'),
+      // The list's mobile header has no test id of its own; the count chip is only in it.
+      mobileHeader: () => screen.getByTestId('portal-count-chip').closest('header'),
+      // User decision 2026-12-03 (over CP-46): the mobile list header carries no company logo.
+      noMobileLogo: true,
+    },
+    {
+      // Below md a document is a full page with both headers (desktop opens it as a drawer).
+      view: 'document page',
+      path: `/portal/${CLIENT}/${TOKEN}?view=doc&kind=ORDER&id=ord-1`,
+      width: 500,
+      ready: detailReady,
+      desktopHeader: () => screen.getByTestId('portal-back').closest('header'),
+      mobileHeader: () => screen.getByTestId('portal-back-mobile').closest('header'),
+      // User decision 2026-12-03 (over CP-46): the mobile detail header carries no company logo.
+      noMobileLogo: true,
+    },
+  ]) {
+    it(`puts the Etendo link in the ${view} desktop header and the mobile band, never in the rail`, async () => {
+      await withViewportWidth(width ?? window.innerWidth, async () => {
+        renderPortal(path);
+        await ready();
+      });
+
+      const desktop = within(desktopHeader());
+      const mobile = mobileHeader();
+      expect(mobile).toHaveClass('md:hidden');
+      // One band per page, mobile only, outside the view's header: the whole band is the link.
+      const band = screen.getByTestId('portal-created-with-mobile');
+      expect(band).toHaveClass('md:hidden', 'h-[52px]', 'bg-[#1B1A1F]');
+      expect(band.textContent).toBe('portalCreatedWithShortetendo.ai');
+      expect(mobile.contains(band)).toBe(false);
+      for (const link of [
+        desktop.getByTestId('portal-created-with'),
+        desktop.getByTestId('portal-created-with-compact'),
+        band,
+      ]) expectEtendoLink(link);
+      const rail = within(screen.getByTestId('portal-sidebar'));
+      for (const testId of ETENDO_LINK_TEST_IDS) expect(rail.queryByTestId(testId)).not.toBeInTheDocument();
+      // Since 2026-12-03 neither the list nor the document mobile header carries the company logo
+      // (user decision, over QA CP-46); the Etendo link is the band above both.
+      // (Inicio is not checked here: its summary card has its own avatar.)
+      if (noMobileLogo) {
+        expect(within(mobile).queryByTestId('portal-logo-tile')).not.toBeInTheDocument();
+      }
+    });
+  }
 
   it('marks the open view in the sidebar and counts what needs the customer', async () => {
     renderPortal();
     await shellReady();
 
     expect(screen.getByTestId('portal-nav-home')).toHaveAttribute('aria-current', 'page');
+    // "Ayuda y soporte" was removed from the rail (PO answer).
+    expect(screen.queryByTestId('portal-help')).not.toBeInTheDocument();
     expect(within(screen.getByTestId('portal-nav-quotation')).getByTestId('portal-nav-count').textContent).toBe('2');
     expect(within(screen.getByTestId('portal-nav-invoice')).getByTestId('portal-nav-count').textContent).toBe('1');
     expect(within(screen.getByTestId('portal-nav-order')).queryByTestId('portal-nav-count')).not.toBeInTheDocument();
   });
 });
 
+describe('PortalPage — rail', () => {
+  it('shows the promo card only while the rail is expanded, and remembers the choice', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    const rail = screen.getByTestId('portal-sidebar');
+    expect(rail).toHaveAttribute('data-collapsed', 'false');
+    // "Empieza gratis" opens marketing's pricing page, with the portal's tenant as portal_ref.
+    const cta = within(rail).getByTestId('portal-promo-cta');
+    expect(cta).toHaveAttribute('href', withPortalRef(ETENDO_START_FREE_URL));
+    expect(cta).toHaveAttribute('target', '_blank');
+    expect(cta).toHaveAttribute('rel', 'noopener noreferrer');
+
+    await user.click(screen.getByTestId('portal-rail-toggle'));
+
+    expect(rail).toHaveAttribute('data-collapsed', 'true');
+    expect(screen.queryByTestId('portal-promo')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('portal-nav-quotation')).not.toBeInTheDocument();
+    // Collapsed, "Mis documentos" carries the total of the kinds' counts (2 quotations + 1 invoice).
+    expect(screen.getByTestId('portal-nav-documents-count').textContent).toBe('3');
+    expect(localStorage.getItem('etendo.portal.railCollapsed')).toBe('true');
+
+    // "Mis documentos" expands the rail again, to choose a kind.
+    await user.click(screen.getByTestId('portal-nav-documents'));
+    expect(rail).toHaveAttribute('data-collapsed', 'false');
+    expect(screen.getByTestId('portal-promo')).toBeInTheDocument();
+  });
+
+  // The header is the only place the company appears in the rail. Scoped to `portal-rail-company`:
+  // the mobile top bar writes the tenant name too.
+  for (const { state, collapse, alt, title } of [
+    // Expanded, the name is written beside the logo, so the image stays silent.
+    { state: 'expanded', collapse: false, alt: '', title: null },
+    // Collapsed, the logo stands alone: it says the company, and its tooltip names it.
+    { state: 'collapsed', collapse: true, alt: 'Acme SA', title: 'Acme SA' },
+  ]) {
+    it(`heads the ${state} rail with the company's round logo`, async () => {
+      const user = userEvent.setup();
+      responses.me = jsonResponse({ ...IDENTITY, hasLogo: true });
+      responses.logo = blobResponse(new Blob(['logo'], { type: 'image/png' }));
+      renderPortal();
+      await shellReady();
+      if (collapse) await user.click(screen.getByTestId('portal-rail-toggle'));
+
+      const company = screen.getByTestId('portal-rail-company');
+      const logo = await waitFor(() => within(company).getByTestId('portal-logo'));
+      expect(logo).toHaveAttribute('src', 'blob:portal-object');
+      expect(logo).toHaveAttribute('alt', alt);
+      expect(within(company).getByTestId('portal-logo-tile')).toHaveClass('rounded-full');
+      expect(company.getAttribute('title')).toBe(title);
+      const names = within(company).queryAllByTestId('portal-tenant-name');
+      expect(names.map((name) => name.textContent)).toEqual(collapse ? [] : ['Acme SA']);
+    });
+  }
+
+  it('shows the company\'s initials without a logo, and no company item in either rail state', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    const company = () => screen.getByTestId('portal-rail-company');
+    expect(within(company()).queryByTestId('portal-logo')).not.toBeInTheDocument();
+    expect(within(company()).getByTestId('portal-logo-tile').textContent).toBe('AS');
+    expect(screen.queryByTestId('portal-company')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('portal-rail-toggle'));
+
+    expect(within(company()).getByTestId('portal-logo-tile').textContent).toBe('AS');
+    expect(screen.queryByTestId('portal-company')).not.toBeInTheDocument();
+    // Collapsed, the menu below the header is only expand, Inicio and "Mis documentos".
+    const menu = screen.getByTestId('portal-nav-home').parentElement;
+    expect([...menu.children].map((item) => item.dataset.testid))
+      .toEqual(['portal-rail-toggle', 'portal-nav-home', 'portal-nav-documents']);
+  });
+});
+
 describe('PortalPage — language', () => {
-  it('opens the language menu from its trigger, names Spanish by default and switches to English', async () => {
+  it('offers the language only in the user menu, opened from the customer, and switches to English', async () => {
     const user = userEvent.setup();
     localeState.locale = undefined;
     renderPortal();
     await shellReady();
 
-    // The sidebar's trigger (the first) names the current language; Spanish when none is set.
-    const trigger = screen.getAllByTestId('portal-language-switch')[0];
-    expect(trigger).toHaveTextContent('Español');
-    // The menu is closed until its trigger is clicked.
+    // As in the app (PO answer): no standalone language switch; the user (the rail's customer row
+    // or the mobile avatar) opens a menu with the language section.
+    expect(screen.queryByTestId('portal-language-switch')).not.toBeInTheDocument();
     expect(screen.queryByTestId('portal-language-en')).not.toBeInTheDocument();
-    await user.click(trigger);
+    await user.click(within(screen.getByTestId('portal-sidebar')).getByTestId('portal-customer'));
+    // The app's user popup look: the customer's name and email, then the language.
+    const header = screen.getByTestId('portal-user-menu-header');
+    expect(header).toHaveTextContent('Cliente Uno');
+    expect(within(header).getByTestId('portal-user-menu-email').textContent).toBe('cliente@uno.es');
 
     await user.click(screen.getByTestId('portal-language-en'));
     expect(localeState.setLocale).toHaveBeenCalledWith('en_US');
@@ -561,13 +909,15 @@ describe('PortalPage — language', () => {
       renderPortal();
       await shellReady();
 
-      await user.click(screen.getAllByTestId('portal-language-switch')[0]);
+      // Mobile: the language is the "Idioma" step of the bottom bar's "Más" sheet.
+      await user.click(screen.getByTestId('portal-bottom-nav-more'));
+      await user.click(await screen.findByTestId('portal-more-language'));
 
       for (const short of ['es', 'en']) {
-        const { className } = screen.getByTestId(`portal-language-${short}`);
-        if (short === active) expect(className).toMatch(/font-semibold/);
-        else expect(className).not.toMatch(/font-semibold/);
+        expect(screen.getByTestId(`portal-language-${short}`))
+          .toHaveAttribute('aria-checked', String(short === active));
       }
+      expect(screen.queryByTestId('portal-language-pt')).not.toBeInTheDocument();
     });
   }
 });
@@ -580,12 +930,17 @@ describe('PortalPage — home', () => {
     const pending = screen.getAllByTestId('portal-balance-outstanding');
     expect(pending).toHaveLength(2);
     expect(pending[0].textContent).toBe(eur('1.210,50'));
-    // The overdue detail belongs to the mobile card, once, for the currency that has it.
+    // The overdue detail belongs to the mobile summary, once, for the currency that has it (the
+    // redesign's badge and "Desde el …"); without a converted figure each currency keeps its total.
     const hero = screen.getByTestId('portal-pending-hero');
-    expect(hero.textContent.match(/portalOverdueSince/g)).toHaveLength(1);
+    expect(within(hero).getAllByTestId('portal-pending-hero-total')).toHaveLength(2);
+    expect(within(hero).getAllByTestId('portal-pending-hero-overdue')).toHaveLength(1);
     // textContent, not toHaveTextContent: the matcher turns the amount's non-breaking space into a
     // plain one, so the formatted amount would never match.
-    expect(hero.textContent).toContain(t('portalOverdueSince', { amount: eur('210,50'), date: '15/08/2026' }));
+    expect(within(hero).getByTestId('portal-pending-hero-overdue').textContent)
+      .toBe(t('portalOverdueAmount', { amount: eur('210,50') }));
+    expect(within(hero).getByTestId('portal-pending-hero-since').textContent)
+      .toBe(t('portalSinceDate', { date: '15/08/2026' }));
   });
 
   it('says nothing is pending when there are no balances', async () => {
@@ -655,7 +1010,56 @@ describe('PortalPage — home', () => {
 
     await detailReady();
     expect(callsTo('/documents/order/ord-1')).toHaveLength(1);
-    expect(screen.getByTestId('portal-view-title').textContent).toBe('portalKindOrder PV/0001');
+    expect(screen.getByTestId('portal-panel-title').textContent).toBe('portalKindOrder PV/0001');
+  });
+
+  it('switches the chart between vertical and horizontal bars, with the month and amount on hover', async () => {
+    const user = userEvent.setup();
+    responses.home = jsonResponse({
+      ...HOME,
+      chart: { months: 3, currency: 'EUR', bars: [{ month: '2026-09', amount: 500 }, { month: '2026-10', amount: 1000 }] },
+    });
+    renderPortal();
+    await shellReady();
+
+    const chart = screen.getByTestId('portal-chart-body');
+    expect(chart).toHaveAttribute('data-orientation', 'vertical');
+    expect(screen.getByTestId('portal-chart-orientation-vertical')).toHaveAttribute('aria-pressed', 'true');
+    const tallest = screen.getAllByTestId('portal-chart-bar')[1];
+    expect(tallest.style.height).toBe('100%');
+
+    await user.click(screen.getByTestId('portal-chart-orientation-horizontal'));
+
+    expect(chart).toHaveAttribute('data-orientation', 'horizontal');
+    expect(screen.getByTestId('portal-chart-orientation-horizontal')).toHaveAttribute('aria-pressed', 'true');
+    const [half, full] = screen.getAllByTestId('portal-chart-bar');
+    expect([half.style.width, full.style.width]).toEqual(['50%', '100%']);
+
+    await user.hover(full);
+    // The canonical formatter puts a no-break space before the symbol.
+    expect(screen.getByTestId('portal-chart-tooltip')).toHaveTextContent(/1\.000,00\s€/);
+  });
+
+  it('shows one balance badge per currency, side by side in a wrapping row', async () => {
+    responses.home = jsonResponse({
+      ...HOME,
+      balances: [
+        { currency: 'EUR', outstanding: 1234567.89, pendingCount: 3 },
+        { currency: 'USD', outstanding: 98765.43, pendingCount: 1 },
+      ],
+      paidThisYear: [{ currency: 'EUR', paid: 10, count: 1 }, { currency: 'USD', paid: 20, count: 2 }],
+    });
+    renderPortal();
+    await shellReady();
+
+    const pending = screen.getAllByTestId('portal-balance-outstanding');
+    expect(pending).toHaveLength(2);
+    expect(pending[0].parentElement).toBe(pending[1].parentElement);
+    expect(pending[0].parentElement).toHaveClass('flex-wrap');
+    expect(screen.getByTestId('portal-balance-pending-count').textContent).toBe('4');
+    const paid = screen.getAllByTestId('portal-balance-paid-amount');
+    expect(paid).toHaveLength(2);
+    expect(paid[0].parentElement).toHaveClass('flex-wrap');
   });
 
   it('refetches only the home aggregates for another chart period', async () => {
@@ -677,13 +1081,74 @@ describe('PortalPage — home', () => {
     renderPortal();
     await shellReady();
 
-    await user.type(screen.getByTestId('portal-global-search'), 'FV');
+    // The app's own search bar (shared with the top bar), not a portal copy; it never reaches the
+    // app's global search: the query goes to the portal's /search only.
+    const input = screen.getByTestId('portal-global-search');
+    expect(input.closest('.bg-search-bg')).not.toBeNull();
+    expect(screen.queryByTestId('global-search-trigger')).not.toBeInTheDocument();
+    await user.type(input, 'FV');
 
     await waitFor(() => expect(screen.getAllByTestId('portal-search-result')).toHaveLength(1));
     expect(new URL(callsTo('/search')[0][0], 'http://portal').searchParams.get('q')).toBe('FV');
     await user.click(screen.getByTestId('portal-search-result'));
     await detailReady();
     expect(urlView()).toEqual({ view: 'doc', kind: 'INVOICE', id: 'inv-2' });
+  });
+
+  // ETP-6209: the dropdown is the app's global-search look, one group per kind (heading = the
+  // kind's plural), and "Ver todos en <kind>" opens that list on the same search, all time.
+  it('groups the matches by kind from the server groups, with their counts', async () => {
+    const user = userEvent.setup();
+    responses.search = jsonResponse({
+      documents: [INVOICES[1], order(1)],
+      groups: [
+        { kind: 'ORDER', count: 7, documents: [order(1)] },
+        { kind: 'INVOICE', count: 1, documents: [INVOICES[1]] },
+      ],
+    });
+    renderPortal();
+    await shellReady();
+    await user.type(screen.getByTestId('portal-global-search'), 'P');
+
+    const orders = await screen.findByTestId('portal-search-group-order');
+    expect(within(orders).getByRole('heading')).toHaveTextContent('portalKindOrderPlural');
+    expect(within(orders).getAllByTestId('portal-search-result')).toHaveLength(1);
+    expect(within(orders).getByTestId('portal-search-see-all-order')).toHaveTextContent('portalSearchSeeAllIn');
+    expect(within(orders).getByTestId('portal-search-group-count')).toHaveTextContent('7');
+    // The server's order is kept: orders before invoices here.
+    expect(screen.getAllByTestId(/^portal-search-group-(?!count)/).map((el) => el.dataset.testid))
+      .toEqual(['portal-search-group-order', 'portal-search-group-invoice']);
+  });
+
+  it('groups a flat answer by kind and opens the kind list on the search with "see all"', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+    await user.type(screen.getByTestId('portal-global-search'), ' FV ');
+
+    const invoices = await screen.findByTestId('portal-search-group-invoice');
+    expect(within(invoices).queryByTestId('portal-search-group-count')).not.toBeInTheDocument();
+    await user.click(within(invoices).getByTestId('portal-search-see-all-invoice'));
+
+    await listReady();
+    expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE', q: 'FV' });
+    // Seeded into the list's own search and sent, over all time (the search is not a period).
+    expect(screen.getByTestId('portal-search')).toHaveValue('FV');
+    const query = listQueries().at(-1);
+    expect(query.get('q')).toBe('FV');
+    expect(query.has('dateFrom')).toBe(false);
+  });
+
+  it('keeps the list search when a document opened from it is closed', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE&q=FV`);
+    await listReady();
+    expect(screen.getByTestId('portal-search')).toHaveValue('FV');
+
+    await user.click(screen.getAllByTestId('portal-document-open')[0]);
+    await detailReady();
+
+    expect(screen.getByTestId('portal-search')).toHaveValue('FV');
   });
 });
 
@@ -701,6 +1166,33 @@ describe('PortalPage — document list', () => {
     expect(listQueries().length).toBeGreaterThan(0);
     for (const query of listQueries()) {
       expect([query.get('dateFrom'), query.get('dateTo')]).toEqual(['2026-02-28', '2026-03-31']);
+    }
+  });
+
+  it('offers no bulk download and no row checkboxes (PO: out for now)', async () => {
+    renderPortal(listPath('INVOICE'));
+    await listReady();
+
+    expect(screen.queryByTestId('portal-download-selected')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('portal-select-all')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('portal-select-row')).not.toBeInTheDocument();
+  });
+
+  it('sums the shown rows per currency', async () => {
+    LISTS.invoice = {
+      ...LISTS.invoice,
+      documents: [...INVOICES, { ...INVOICES[0], id: 'inv-usd', documentNo: 'US/0001', currency: 'USD', taxBase: 10, grandTotal: 12 }],
+    };
+    try {
+      renderPortal(listPath('INVOICE'));
+      await listReady();
+
+      const totals = screen.getAllByTestId('portal-document-totals');
+      expect(totals).toHaveLength(2);
+      expect(totals[0]).toHaveTextContent(/1\.400,00\s€/);
+      expect(totals[1]).toHaveTextContent(/12,00/);
+    } finally {
+      LISTS.invoice = { documents: INVOICES, totalCount: 3, statuses: ['CO', 'CL'] };
     }
   });
 
@@ -765,22 +1257,147 @@ describe('PortalPage — document list', () => {
     ]);
     expect(states).toEqual([
       ['FV/0001', 'false', 'paid', 'paid'],
-      // The list badge never says overdue (as in the invoice list grid); the due-date dot does.
-      ['FV/0002', 'false', 'pending', 'overdue'],
+      // The row's server `overdue` flag reaches the badge too (QA CP-18): list, home and detail
+      // agree, also inside the "Vencido" tab.
+      ['FV/0002', 'false', 'overdue', 'overdue'],
       // A credit note lives among the invoices, as a rectificative.
       ['AB/0001', 'true', 'credit-available', null],
     ]);
     expect(within(rows[2]).getByTestId('portal-invoice-type').textContent).toBe('rectificativeInvoicesTab');
   });
 
-  it('shows no amount columns for shipments and a dash on the card', async () => {
+  // QA 24/11 f — "87" beside a list of 140 read as a contradiction: the header counts the set
+  // shown (the query's totalCount: 3), never the kind's all-time figure of the home tile (12).
+  it('counts in the header the documents of the query, not the home tile figure', async () => {
+    renderPortal(listPath('INVOICE'));
+    await listReady();
+
+    expect(HOME.tiles.INVOICE.count).not.toBe(LISTS.invoice.totalCount);
+    expect(within(screen.getByTestId('portal-view-header')).getByTestId('portal-view-count').textContent)
+      .toBe(String(LISTS.invoice.totalCount));
+  });
+
+  // QA CP-16 — a tab that stands for one status reads exactly as the app names it (the AD list
+  // translation the badges use); the others keep their portal key.
+  it.each([
+    ['QUOTATION', { awaiting: 'Bajo evaluación', accepted: 'Aceptado', rejected: 'Rechazado' }],
+    ['ORDER', { inprogress: 'statusInProcess', completed: 'Completado', voided: 'Anulada' }],
+  ])('names the %s tabs with the app status labels', async (kind, expected) => {
+    const saved = dictionary.statuses;
+    dictionary.statuses = {
+      UE: { label: 'Bajo evaluación' }, ETGO_AC: { label: 'Aceptado' }, CJ: { label: 'Rechazado' },
+      CO: { label: 'Completado' }, VO: { label: 'Anulada' },
+    };
+    responses.documents = () => jsonResponse({ documents: [{ ...order(1), kind }], totalCount: 1 });
+    try {
+      renderPortal(listPath(kind));
+      await listReady();
+
+      const toolbar = within(screen.getByTestId('portal-list-toolbar'));
+      for (const [code, label] of Object.entries(expected)) {
+        expect(toolbar.getByTestId(`portal-status-tab-${code}`)).toHaveTextContent(label);
+      }
+    } finally {
+      dictionary.statuses = saved;
+    }
+  });
+
+  // ETP-6209: the quick filters are the app list toolbar's own controls (ListFilterBar's buttons,
+  // DistinctValuesList options, active border), fed with the portal's fixed groups and types.
+  it('filters invoices by document type from the toolbar selector, sent as the subtype parameter', async () => {
+    const user = userEvent.setup();
+    renderPortal(listPath('INVOICE'));
+    await listReady();
+    expect(listQueries().some((query) => query.has('subtype'))).toBe(false);
+    expect(screen.getByTestId('portal-filter-type')).toHaveTextContent('allTypes');
+    expect(screen.getByTestId('portal-filter-type').className).not.toContain('border-primary/40');
+
+    await user.click(screen.getByTestId('portal-filter-type'));
+    await user.click(await screen.findByTestId('portal-list-subtype-creditnote'));
+    await waitFor(() => expect(listQueries().at(-1).get('subtype')).toBe('creditNote'));
+    expect(screen.getByTestId('portal-filter-type').className).toContain('border-primary/40');
+
+    await user.click(screen.getByTestId('portal-filter-type'));
+    expect((await screen.findByTestId('portal-list-subtype-creditnote')).closest('[role="option"]'))
+      .toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByTestId('portal-list-subtype-all'));
+    await waitFor(() => expect(listQueries().at(-1).has('subtype')).toBe(false));
+  });
+
+  it('offers no document-type filter on a kind with a single type, and no status selector', async () => {
+    responses.documents = () => jsonResponse({ documents: [order(1)], totalCount: 1 });
+    renderPortal(listPath('ORDER'));
+    await listReady();
+
+    expect(screen.queryByTestId('portal-filter-type')).not.toBeInTheDocument();
+    // The status is the tabs' alone (product: a selector beside them repeated them, as the app's
+    // hideStatusFilter windows avoid).
+    expect(screen.queryByTestId('portal-filter-status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('portal-status-tab-completed')).toBeInTheDocument();
+  });
+
+  // QA CP-47 — a total over several currencies is ONE converted figure; otherwise the backend's
+  // per-currency totals of the whole filtered set; an older backend falls back to the rows loaded.
+  describe('the totals row', () => {
+    const usdOrder = { ...order(2), currency: 'USD', taxBase: 50, grandTotal: 60 };
+    const CONVERTED = { currency: 'EUR', amount: 1234.56, approximate: true };
+    const totalsRows = () => screen.getAllByTestId('portal-document-totals');
+
+    it('shows one approximate converted amount, and no per-currency rows, over several currencies', () => {
+      render(<PortalListTable
+        kind="ORDER"
+        documents={[order(1), usdOrder]}
+        totals={[{ currency: 'EUR', taxBase: 100, grandTotal: 121 }, { currency: 'USD', taxBase: 50, grandTotal: 60 }]}
+        convertedTotal={CONVERTED}
+        onOpen={vi.fn()} />);
+
+      expect(totalsRows()).toHaveLength(1);
+      const converted = screen.getByTestId('portal-document-totals-converted');
+      expect(converted).toHaveAttribute('data-approximate', 'true');
+      expect(converted.textContent).toContain(eur('1.234,56'));
+    });
+
+    it('keeps the backend per-currency total of the whole set when there is one currency', () => {
+      render(<PortalListTable
+        kind="ORDER"
+        documents={[order(1)]}
+        totals={[{ currency: 'EUR', taxBase: 1000, grandTotal: 1210 }]}
+        convertedTotal={{ ...CONVERTED, amount: 1210 }}
+        onOpen={vi.fn()} />);
+
+      expect(totalsRows()).toHaveLength(1);
+      expect(screen.queryByTestId('portal-document-totals-converted')).not.toBeInTheDocument();
+      expect(totalsRows()[0].textContent).toContain(eur('1.210,00'));
+    });
+
+    it('shows one row per currency when the backend sent no converted figure', () => {
+      render(<PortalListTable
+        kind="ORDER"
+        documents={[order(1), usdOrder]}
+        totals={[{ currency: 'EUR', taxBase: 100, grandTotal: 121 }, { currency: 'USD', taxBase: 50, grandTotal: 60 }]}
+        convertedTotal={null}
+        onOpen={vi.fn()} />);
+
+      expect(totalsRows()).toHaveLength(2);
+      expect(screen.queryByTestId('portal-document-totals-converted')).not.toBeInTheDocument();
+    });
+
+    it('sums the rows loaded when an older backend sends no totals', () => {
+      render(<PortalListTable kind="ORDER" documents={[order(1), order(2)]} onOpen={vi.fn()} />);
+
+      expect(totalsRows()).toHaveLength(1);
+      expect(totalsRows()[0].textContent).toContain(eur('242,00'));
+    });
+  });
+
+  it('shows no amount columns for shipments and no total on the card', async () => {
     renderPortal(listPath('SHIPMENT'));
     await listReady();
 
     const table = screen.getByTestId('portal-document-table');
     expect(within(table).queryByText('portalColTaxBase')).not.toBeInTheDocument();
     expect(within(table).queryByText('portalColTotal')).not.toBeInTheDocument();
-    expect(within(screen.getByTestId('portal-document-card')).getByText('—')).toBeInTheDocument();
+    expect(within(screen.getByTestId('portal-document-card')).queryByText('portalSummaryTotal')).not.toBeInTheDocument();
   });
 
   it('shows an empty state when the kind has nothing in range', async () => {
@@ -800,6 +1417,26 @@ describe('PortalPage — document list', () => {
     await detailReady();
     expect(urlView()).toEqual({ view: 'doc', kind: 'INVOICE', id: 'inv-1' });
   });
+
+  it('opens a document once from its number, by click or Enter, with only the row\'s hover', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const row = order(1);
+    render(<PortalListTable kind="ORDER" documents={[row]} onOpen={onOpen} />);
+
+    const number = screen.getByTestId('portal-document-open');
+    // Hover belongs to the row (Figma): the number has no colour of its own, but keeps a focus ring.
+    expect(number.className).not.toMatch(/hover:text-/);
+    expect(number).toHaveClass('focus-visible:ring-2');
+
+    // The row opens the same document: the number's click must not reach it a second time.
+    await user.click(number);
+    expect(onOpen.mock.calls).toEqual([[row]]);
+
+    number.focus();
+    await user.keyboard('{Enter}');
+    expect(onOpen.mock.calls).toEqual([[row], [row]]);
+  });
 });
 
 describe('PortalPage — mobile layout', () => {
@@ -809,7 +1446,10 @@ describe('PortalPage — mobile layout', () => {
     renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
     await listReady();
 
-    expect(screen.getByTestId('portal-document-table').parentElement).toHaveClass('hidden', 'md:block');
+    expect(screen.getByTestId('portal-document-table-scroll')).toHaveClass('hidden', 'md:block');
+    // ETP-6209: the last row's lift shadow keeps its 24px, taken back from the layout (as DataTable).
+    expect(screen.getByTestId('portal-document-table-scroll')).toHaveClass('overflow-x-auto', '!-mb-6');
+    expect(screen.getByTestId('portal-document-table').parentElement).toHaveClass('pb-6', 'pointer-events-none');
     expect(screen.getByTestId('portal-document-cards')).toHaveClass('md:hidden');
     expect(screen.getAllByTestId('portal-document-card'))
       .toHaveLength(screen.getAllByTestId('portal-document-row').length);
@@ -849,9 +1489,11 @@ describe('PortalPage — mobile layout', () => {
     expect(within(bottomNav).queryByTestId('portal-bottom-nav-order')).not.toBeInTheDocument();
 
     await user.click(within(bottomNav).getByTestId('portal-bottom-nav-more'));
-    await user.click(within(bottomNav).getByTestId('portal-bottom-nav-order'));
+    // The sheet is portalled out of the bar.
+    await user.click(await screen.findByTestId('portal-bottom-nav-order'));
 
     await waitFor(() => expect(listKind()).toBe('ORDER'));
+    expect(screen.queryByTestId('portal-more-menu')).not.toBeInTheDocument();
     expect(within(bottomNav).getByTestId('portal-bottom-nav-more')).toHaveAttribute('aria-expanded', 'false');
   });
 });
@@ -888,10 +1530,29 @@ describe('PortalPage — document detail', () => {
     await user.click(screen.getByTestId('portal-download-pdf'));
 
     // `FV/0001` would be saved as `0001.pdf` if the slash reached the download attribute.
-    expect(saveBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'FV-0001.pdf');
+    await waitFor(() => expect(saveBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'FV-0001.pdf'));
     expect(saveBlobAsFile.mock.calls[0][0].type).toBe('application/pdf');
-    // The download reuses the fetched printable: no second request.
-    expect(callsTo('/documents/invoice/inv-1/pdf')).toHaveLength(1);
+    // ETP-6209 KPIs: the preview was not a download, so the button re-requests the printable as one.
+    const pdfCalls = callsTo('/documents/invoice/inv-1/pdf').map(([path]) => path);
+    expect(pdfCalls).toEqual([
+      '/sws/portal/documents/invoice/inv-1/pdf?purpose=preview',
+      '/sws/portal/documents/invoice/inv-1/pdf?purpose=download&origin=detail',
+    ]);
+  });
+
+  it('offers only "Descargar PDF" in the preview toolbar kebab, and it saves the same file', async () => {
+    const user = userEvent.setup();
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+    await pdfReady();
+
+    await user.click(screen.getByTestId('portal-pdf-more'));
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    await user.click(screen.getByTestId('portal-pdf-more-download'));
+
+    await waitFor(() => expect(saveBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'FV-0001.pdf'));
+    expect(callsTo('/documents/invoice/inv-1/pdf').at(-1)[0]).toContain('purpose=download');
   });
 
   for (const [label, pdfAnswer, note] of [
@@ -939,11 +1600,71 @@ describe('PortalPage — document detail', () => {
     renderPortal();
     await detailReady();
 
-    await user.click(screen.getByRole('button', { name: /orderDoc/ }));
+    // The desktop panel's row (the mobile list, hidden here, names it the same way).
+    await user.click(screen.getAllByRole('button', { name: 'portalKindOrder #PV/0001' })[0]);
 
-    await waitFor(() => expect(screen.getByTestId('portal-view-title').textContent).toBe('portalKindOrder PV/0001'));
+    await waitFor(() => expect(screen.getByTestId('portal-panel-title').textContent).toBe('portalKindOrder PV/0001'));
     expect(callsTo('/documents/order/ord-1')).toHaveLength(1);
     expect(urlView()).toEqual({ view: 'doc', kind: 'ORDER', id: 'ord-1' });
+  });
+
+  // QA 24/11 d — one invoice read "Completado" from its shipment and "Pendiente" from its order:
+  // a related row shows the DOCUMENT status for every kind, never an invoice's payment state.
+  it('shows the document status, not the payment state, of related invoices and credit notes', () => {
+    render(
+      <PortalRelatedList
+        related={[
+          { kind: 'INVOICE', id: 'inv-2', documentNo: 'FV/0002', documentStatus: 'CO', grandTotal: 500, outstandingAmount: 500, overdue: true },
+          { kind: 'INVOICE', id: 'inv-3', documentNo: 'AB/0001', documentStatus: 'CO', isCreditNote: true, grandTotal: -100, outstandingAmount: -100 },
+        ]}
+        onRefresh={vi.fn()}
+        onOpen={vi.fn()} />,
+    );
+
+    const items = screen.getAllByTestId('portal-related-item');
+    expect(items.map((item) => within(item).getByTestId('portal-document-status').getAttribute('data-status')))
+      .toEqual(['CO', 'CO']);
+    for (const item of items) expect(within(item).queryByTestId('portal-payment-status')).not.toBeInTheDocument();
+    expect(items.map((item) => item.getAttribute('aria-label')))
+      .toEqual(['portalKindInvoice #FV/0002', 'portalKindCreditNote #AB/0001']);
+  });
+
+  it('refreshes the related documents in place, without the loading screen', async () => {
+    const user = userEvent.setup();
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+    const reads = callsTo('/documents/invoice/inv-1').filter(([path]) => !path.endsWith('/pdf')).length;
+
+    await user.click(screen.getByTestId('portal-related-refresh'));
+
+    await waitFor(() => expect(callsTo('/documents/invoice/inv-1')
+      .filter(([path]) => !path.endsWith('/pdf'))).toHaveLength(reads + 1));
+    expect(screen.queryByTestId('portal-document-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('portal-related-panel')).toBeInTheDocument();
+  });
+
+  it('opens a document from a list tab as a drawer over that list, and Escape returns to the tab', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE&group=pending`);
+    await listReady();
+    const listReads = listQueries().length;
+
+    await user.click(screen.getAllByTestId('portal-document-open')[0]);
+    await detailReady();
+
+    expect(screen.getByTestId('portal-detail-drawer')).toBeInTheDocument();
+    // The list stays underneath, not re-read.
+    expect(screen.getByTestId('portal-document-list')).toBeInTheDocument();
+    expect(urlView()).toEqual({ view: 'doc', kind: 'INVOICE', id: 'inv-1', group: 'pending' });
+    // The open document is not one of its own related documents (user decision).
+    expect(screen.queryByTestId('portal-related-current')).not.toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByTestId('portal-detail-drawer')).not.toBeInTheDocument());
+    expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE', group: 'pending' });
+    expect(listQueries()).toHaveLength(listReads);
   });
 
   it('says the document is not available when it is not found', async () => {
@@ -1053,6 +1774,52 @@ describe('PortalPage — link states', () => {
       renewals: 0,
     },
     {
+      label: 'a partial renewal says the new link went to the customer\'s registered addresses',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'sent', partial: true }),
+      testId: 'portal-renewed',
+      title: 'portalRenewedPartialTitle',
+      description: 'portalRenewedPartialDescription',
+      renewals: 1,
+    },
+    {
+      label: 'a partial renewal that went out recently uses the partial recently-sent copy',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'recentlySent', partial: true }),
+      testId: 'portal-recently-sent',
+      title: 'portalRecentlySentPartialTitle',
+      description: 'portalRecentlySentPartialDescription',
+      renewals: 1,
+    },
+    {
+      // End to end through the real client: a malformed flag must not reach the partial copy.
+      label: 'a renewal whose partial flag is the string "true" keeps the full copy',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'sent', partial: 'true' }),
+      testId: 'portal-renewed',
+      title: 'portalRenewedTitle',
+      description: 'portalRenewedDescription',
+      renewals: 1,
+    },
+    {
+      label: 'a link sent to no registered address is not renewed and names the company',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'notRenewable' }),
+      testId: 'portal-not-renewable',
+      title: 'portalNotRenewableTitle',
+      description: t('portalNotRenewableDescription', { tenantName: 'Acme SA' }),
+      renewals: 1,
+    },
+    {
+      label: 'a link that is not renewable with no tenant name falls back to the generic copy',
+      me: { businessPartnerName: 'Cliente Uno', state: 'expired' },
+      renew: jsonResponse({ state: 'notRenewable' }),
+      testId: 'portal-not-renewable',
+      title: 'portalNotRenewableTitle',
+      description: 'portalNotRenewableDescriptionGeneric',
+      renewals: 1,
+    },
+    {
       label: 'a renewal the server could not send offers a retry',
       me: { ...IDENTITY, state: 'expired' },
       renew: jsonResponse({}, { status: 500 }),
@@ -1077,8 +1844,47 @@ describe('PortalPage — link states', () => {
       expect(callsTo('/renew')).toHaveLength(row.renewals);
       expect(callsTo('/home')).toHaveLength(0);
       expect(screen.queryByTestId('portal-shell')).not.toBeInTheDocument();
+      // Only a failed send can be retried; every other answer is final (notRenewable included).
+      expect(screen.queryAllByTestId('portal-renew-retry'))
+        .toHaveLength(row.testId === 'portal-renew-error' ? 1 : 0);
     });
   }
+
+  it('does not carry a partial renewal of one link over to the next link', async () => {
+    const user = userEvent.setup();
+    const OTHER_TOKEN = 'tok-0123456789fedcba';
+    // Opens another email link in the same tab, as an in-app navigation would.
+    function OpenOtherLink() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" data-testid="open-other-link"
+          onClick={() => navigate(`/portal/${CLIENT}/${OTHER_TOKEN}`)} />
+      );
+    }
+    const page = <><PortalPage /><OpenOtherLink /></>;
+    responses.me = jsonResponse({ ...IDENTITY, state: 'expired' });
+    responses.renew = jsonResponse({ state: 'renewed', renewal: 'sent', partial: true });
+    render(
+      <MemoryRouter initialEntries={[`/portal/${CLIENT}/${TOKEN}`]}>
+        <Routes>
+          <Route path="portal/:segment" element={page} />
+          <Route path="portal/:clientId/:token" element={page} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(within(screen.getByTestId('portal-renewed'))
+      .getByRole('heading', { level: 1 }).textContent).toBe('portalRenewedPartialTitle'));
+
+    responses.renew = jsonResponse({ state: 'renewed', renewal: 'sent' });
+    await user.click(screen.getByTestId('open-other-link'));
+
+    // The second link's own renewal went out, and it answered with no partial flag.
+    await waitFor(() => expect(callsTo('/renew')).toHaveLength(2));
+    expect(callsTo('/renew')[1][1].headers['X-Portal-Token']).toBe(OTHER_TOKEN);
+    await waitFor(() => expect(within(screen.getByTestId('portal-renewed'))
+      .getByRole('heading', { level: 1 }).textContent).toBe('portalRenewedTitle'));
+    expect(screen.getByTestId('portal-renewed-description').textContent).toBe('portalRenewedDescription');
+  });
 
   it('sends one renewal under StrictMode, POSTed with the token in its header', async () => {
     responses.me = jsonResponse({ ...IDENTITY, state: 'expired' });
@@ -1111,46 +1917,586 @@ describe('PortalPage — link states', () => {
   });
 });
 
-describe('PortalPage — the notice of a decision confirmation (router state)', () => {
-  /** The entry the confirmation landing opens: the portal, with the notice in its state. */
-  const arrivalEntry = (notice) => ({ pathname: `/portal/${TOKEN}`, state: { portalNotice: notice } });
-
-  it('shows the notice once, with its reason, and drops it from the history entry so a reload shows nothing', async () => {
-    const { unmount } = renderPortal(arrivalEntry({
-      messageKey: 'portalNoticeRejected', tone: 'success', number: 'PR/0001',
-      reasonCode: 'OTHER', reasonText: 'Ya no lo necesitamos',
-    }));
-    await shellReady();
-
-    expect(screen.getAllByTestId('portal-arrival-notice')).toHaveLength(1);
-    expect(screen.getByTestId('portal-arrival-notice').querySelector('p').textContent)
-      .toBe('portalNoticeRejected {"number":"PR/0001"}');
-    expect(screen.getByTestId('portal-arrival-notice-reason').textContent)
-      .toBe('portalRejectReasonLabel: portalRejectReasonOther — Ya no lo necesitamos');
-    // The entry was replaced without its state, while the notice stays on screen.
-    await waitFor(() => expect(screen.getByTestId('location-probe').dataset.state).toBe('null'));
-    expect(screen.getByTestId('portal-arrival-notice')).toBeInTheDocument();
-
-    // A reload opens the same entry again, which no longer carries the notice.
-    const reloaded = { pathname: `/portal/${TOKEN}`, state: JSON.parse(screen.getByTestId('location-probe').dataset.state) };
-    unmount();
-    renderPortal(reloaded);
-    await shellReady();
-    expect(screen.queryByTestId('portal-arrival-notice')).not.toBeInTheDocument();
+// ─── Mobile redesign (designer's proposal, 2026-11-25) ─────────────────────────────────────────
+describe('PortalPage — mobile redesign', () => {
+  const quotationRow = (overrides) => ({
+    kind: 'QUOTATION', id: 'q-1', documentNo: 'PR/0001', date: '2026-08-01', validUntil: '2999-01-10',
+    documentStatus: 'UE', currency: 'EUR', taxBase: 100, grandTotal: 121, canDecide: true, ...overrides,
   });
 
-  it('closes on dismiss; an acceptance has no reason line', async () => {
-    const user = userEvent.setup();
-    renderPortal(arrivalEntry({
-      messageKey: 'portalNoticeAccepted', tone: 'success', number: 'PR/0001', reasonCode: null, reasonText: null,
-    }));
+  // PO decision (2026-11-25): the home tiles keep their own wording on both viewports; only the
+  // list tabs and badges use the app's status labels (CP-16).
+  it('names the home tiles with the same wording on mobile and desktop', async () => {
+    renderPortal();
     await shellReady();
 
-    expect(screen.getByTestId('portal-arrival-notice').querySelector('p').textContent)
-      .toBe('portalNoticeAccepted {"number":"PR/0001"}');
-    expect(screen.queryByTestId('portal-arrival-notice-reason')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('portal-tile-quotation')).getByTestId('portal-tile-status').textContent)
+      .toBe('portalHighlightAwaitingAnswer');
+    expect(within(screen.getByTestId('portal-tile-invoice')).getByTestId('portal-tile-status').textContent)
+      .toBe('portalHighlightOverdue');
+    expect(screen.queryByTestId('portal-tile-status-mobile')).not.toBeInTheDocument();
+  });
 
-    await user.click(screen.getByTestId('portal-arrival-notice-dismiss'));
-    expect(screen.queryByTestId('portal-arrival-notice')).not.toBeInTheDocument();
+  // Several currencies, converted (CP-47): one total and, when the backend converts the overdue
+  // part too, one "≈ … vencidos" badge with no date (a date would mix currencies).
+  it('shows the converted overdue badge under the converted pending total', async () => {
+    responses.home = jsonResponse({
+      ...HOME,
+      convertedBalance: { amount: 1300.5, currency: 'EUR', approximate: true },
+      convertedOverdue: { amount: 847, currency: 'EUR', approximate: true },
+    });
+    renderPortal();
+    await shellReady();
+
+    const hero = within(screen.getByTestId('portal-pending-hero'));
+    expect(hero.getAllByTestId('portal-pending-hero-total')).toHaveLength(1);
+    expect(hero.getByTestId('portal-pending-hero-converted')).toHaveAttribute('data-approximate', 'true');
+    const badges = hero.getAllByTestId('portal-pending-hero-overdue');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].textContent).toBe(t('portalOverdueAmount', { amount: `≈ ${eur('847,00')}` }));
+    expect(hero.queryByTestId('portal-pending-hero-since')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['is not converted', null],
+    ['is zero', { amount: 0, currency: 'EUR', approximate: true }],
+    ['is negative', { amount: -12, currency: 'EUR', approximate: true }],
+  ])('hides the overdue badge under the converted total when the overdue part %s', async (_label, convertedOverdue) => {
+    responses.home = jsonResponse({
+      ...HOME,
+      convertedBalance: { amount: 1300.5, currency: 'EUR', approximate: true },
+      convertedOverdue,
+    });
+    renderPortal();
+    await shellReady();
+
+    const hero = within(screen.getByTestId('portal-pending-hero'));
+    expect(hero.getByTestId('portal-pending-hero-converted')).toBeInTheDocument();
+    expect(hero.queryByTestId('portal-pending-hero-overdue')).not.toBeInTheDocument();
+  });
+
+  it('shows the recent documents\' status as coloured text on mobile', async () => {
+    renderPortal();
+    await shellReady();
+
+    const rows = screen.getAllByTestId('portal-recent-document-mobile');
+    const status = within(rows[0]).getByTestId('portal-document-status');
+    expect(status).not.toHaveClass('border');
+    expect(status.className).toMatch(/text-\[#/);
+  });
+
+  it('draws the mobile document detail with no lines and no comments', async () => {
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+
+    const panel = within(screen.getByTestId('portal-document-cards-panel'));
+    expect(panel.getByTestId('portal-mobile-summary')).toBeInTheDocument();
+    expect(panel.getByTestId('portal-mobile-summary-taxes')).toHaveTextContent('portalFieldTaxes (IVA 21%)');
+    expect(panel.getByTestId('portal-view-pdf')).toBeInTheDocument();
+    expect(panel.getAllByTestId('portal-related-item-mobile')).toHaveLength(1);
+    // Out of scope (PO decision): neither "Líneas" nor "Comentarios".
+    expect(panel.queryByTestId('portal-document-lines-mobile')).not.toBeInTheDocument();
+    expect(panel.queryByText('portalLines')).not.toBeInTheDocument();
+    expect(panel.queryByText(/portalComments/)).not.toBeInTheDocument();
+    expect(panel.queryByText('Tornillo')).not.toBeInTheDocument();
+  });
+
+  // User decision 2026-12-03: the card's options are only "Descargar PDF", as the Figma draws it,
+  // even on a quotation the customer can answer (Aceptar / Rechazar live in the detail's bar).
+  it('offers only "Descargar PDF" in a card\'s options, even on an answerable quotation', async () => {
+    const user = userEvent.setup();
+    responses.documents = () => jsonResponse({ documents: [quotationRow({})], totalCount: 1 });
+    renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
+    await listReady();
+
+    await user.click(within(screen.getByTestId('portal-document-card')).getByTestId('portal-card-menu'));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.getAttribute('data-testid')))
+      .toEqual(['portal-card-menu-pdf']);
+  });
+
+  it('opens the same quick filters as desktop from the mobile funnel (CP-37)', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await user.click(screen.getByTestId('portal-list-filters-mobile'));
+    const panel = within(await screen.findByTestId('portal-list-filters-mobile-panel'));
+    // ETP-6209: the app toolbar's selector buttons, and the range picker in its compact layout.
+    expect(panel.getByTestId('portal-filter-type-mobile')).toHaveTextContent('allTypes');
+    expect(panel.queryByTestId('portal-filter-status-mobile')).not.toBeInTheDocument();
+    expect(within(panel.getByTestId('portal-list-filters-mobile-range')).getByTestId('date-range-compact'))
+      .toBeInTheDocument();
+
+    await user.click(panel.getByTestId('portal-filter-type-mobile'));
+    await user.click(await screen.findByTestId('portal-list-subtype-creditnote-mobile'));
+    await waitFor(() => expect(listQueries().at(-1).get('subtype')).toBe('creditNote'));
+    expect(panel.getByTestId('portal-filter-type-mobile').className).toContain('border-primary/40');
+  });
+
+  it('keeps the bottom bar\'s active item marked with its dot', async () => {
+    renderPortal();
+    await shellReady();
+
+    const home = screen.getByTestId('portal-bottom-nav-home');
+    expect(home).toHaveAttribute('aria-current', 'page');
+    // Light redesign spec: the active label is #2F55E8, its icon and dot #325CFF.
+    expect(home).toHaveClass('text-[#2F55E8]');
+    expect(within(home).getByTestId('portal-bottom-nav-active-dot')).toBeInTheDocument();
+  });
+});
+
+describe('PortalPage — mobile home summary', () => {
+  it.each([
+    ['one pending invoice in the singular', [{ currency: 'EUR', outstanding: 10, pendingCount: 1, overdue: 0, overdueCount: 0 }],
+      t('portalPendingInvoicesSentence_one', { count: 1 })],
+    ['several, summed over every currency, in the plural', HOME.balances,
+      t('portalPendingInvoicesSentence_plural', { count: 4 })],
+  ])('counts %s', async (_label, balances, sentence) => {
+    responses.home = jsonResponse({ ...HOME, balances });
+    renderPortal();
+    await shellReady();
+
+    expect(screen.getByTestId('portal-mobile-greeting')).toHaveTextContent(sentence);
+  });
+
+  it('opens the invoices on their "pending" tab from «Ver facturas pendientes»', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    await user.click(screen.getByTestId('portal-view-pending-invoices'));
+
+    await waitFor(() => expect(listKind()).toBe('INVOICE'));
+    expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE', group: 'pending' });
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe('pending'));
+  });
+});
+
+describe('PortalPage — mobile document detail', () => {
+  const entry = (kind, id) => jsonResponse({ ...IDENTITY, entryDocument: { kind, id } });
+  const summaryRows = () => within(screen.getByTestId('portal-mobile-summary'))
+    .getAllByTestId(/^portal-mobile-summary-/).map((row) => row.getAttribute('data-testid'));
+
+  it('draws a shipment summary with its status and date, and no amount at all', async () => {
+    responses.me = entry('SHIPMENT', 'shp-1');
+    responses.document = () => jsonResponse({
+      kind: 'SHIPMENT', id: 'shp-1', documentNo: 'AL/0001', date: '2026-08-01', documentStatus: 'CO',
+      lines: [], taxes: [], related: [], hasPdf: false,
+    });
+    renderPortal();
+    await detailReady();
+
+    const summary = within(screen.getByTestId('portal-mobile-summary'));
+    expect(summary.getByTestId('portal-document-status')).toHaveAttribute('data-status', 'CO');
+    expect(summaryRows()).toEqual(['portal-mobile-summary-date']);
+  });
+
+  it.each([
+    ['one tax', [{ tax: 'IVA 21%', taxableAmount: 100, taxAmount: 21 }], 'portalFieldTaxes (IVA 21%)'],
+    ['two taxes', [{ tax: 'IVA 21%', taxableAmount: 100, taxAmount: 21 }, { tax: 'IVA 10%', taxableAmount: 50, taxAmount: 5 }], 'portalFieldTaxes'],
+    ['no tax', [], 'portalFieldTaxes'],
+  ])('names the tax in the taxes row only with exactly one tax: %s', async (_label, taxes, label) => {
+    responses.me = entry('ORDER', 'ord-1');
+    responses.document = () => jsonResponse({ ...DETAILS['order/ord-1'], taxBase: 150, taxes });
+    renderPortal();
+    await detailReady();
+
+    const row = screen.getByTestId('portal-mobile-summary-taxes');
+    expect(row.querySelector('dt').textContent).toBe(label);
+    expect(summaryRows()).toEqual(expect.arrayContaining(['portal-mobile-summary-taxBase', 'portal-mobile-summary-taxes']));
+  });
+
+  // The mobile and desktop related lists coexist in the DOM (the breakpoint hides one): each keeps
+  // its own ids, so a test or an E2E step can never pick the hidden one by mistake.
+  it('gives the mobile related rows their own ids, while desktop keeps portal-related-item', async () => {
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+
+    const mobile = within(screen.getByTestId('portal-document-cards-panel'));
+    const desktop = within(screen.getByTestId('portal-related-panel'));
+    expect(mobile.getAllByTestId('portal-related-item-mobile')).toHaveLength(1);
+    expect(mobile.queryByTestId('portal-related-item')).not.toBeInTheDocument();
+    expect(desktop.getAllByTestId('portal-related-item')).toHaveLength(1);
+    expect(desktop.queryByTestId('portal-related-item-mobile')).not.toBeInTheDocument();
+  });
+
+  it('says there are no related documents with the mobile and desktop ids apart', async () => {
+    responses.me = entry('INVOICE', 'inv-2');
+    renderPortal();
+    await detailReady();
+
+    const mobile = within(screen.getByTestId('portal-document-cards-panel'));
+    const desktop = within(screen.getByTestId('portal-related-panel'));
+    expect(mobile.getByTestId('portal-related-empty-mobile')).toBeInTheDocument();
+    expect(mobile.queryByTestId('portal-related-empty')).not.toBeInTheDocument();
+    expect(desktop.getByTestId('portal-related-empty')).toBeInTheDocument();
+    expect(desktop.queryByTestId('portal-related-empty-mobile')).not.toBeInTheDocument();
+  });
+});
+
+describe('PortalTag palettes', () => {
+  it.each([
+    ['the app badge by default', undefined, 'info', ['border', 'rounded-lg'], []],
+    ['the Figma badge', 'figma', 'info', ['border', 'bg-[#EBEFFF]', 'text-[#2B48BC]'], []],
+    ['coloured text, with no badge', 'text', 'info', ['text-[#2F55E8]'], ['border', 'rounded-lg', 'bg-[#EBEFFF]']],
+    ['neutral text for an unknown tone', 'text', 'nope', ['text-[#6B7280]'], ['border']],
+  ])('draws %s', (_label, palette, tone, present, absent) => {
+    render(<PortalTag palette={palette} tone={tone} testId="tag">x</PortalTag>);
+
+    const tag = screen.getByTestId('tag');
+    expect(tag).toHaveClass(...present);
+    for (const cls of absent) expect(tag).not.toHaveClass(cls);
+  });
+});
+
+describe('PortalPage — mobile list card options and filters', () => {
+  const cardOf = (documentNo) => screen.getAllByTestId('portal-document-card')
+    .find((card) => card.textContent.includes(documentNo));
+
+  async function openCardMenu(user, documentNo) {
+    await user.click(within(cardOf(documentNo)).getByTestId('portal-card-menu'));
+  }
+
+  it('saves the printable under a path-safe name from a card\'s "Descargar PDF"', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await openCardMenu(user, 'FV/0002');
+    await user.click(screen.getByTestId('portal-card-menu-pdf'));
+
+    await waitFor(() => expect(saveBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'FV-0002.pdf'));
+    expect(saveBlobAsFile.mock.calls[0][0].type).toBe('application/pdf');
+    expect(callsTo('/documents/invoice/inv-2/pdf')).toHaveLength(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a missing printable (404)', 404, 'portalPdfUnavailable'],
+    ['a failed download (500)', 500, 'portalDownloadFailed'],
+  ])('says so on a toast for %s, and saves nothing', async (_label, status, key) => {
+    const user = userEvent.setup();
+    responses.pdf = jsonResponse({}, { status });
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await openCardMenu(user, 'FV/0002');
+    await user.click(screen.getByTestId('portal-card-menu-pdf'));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(key));
+    expect(saveBlobAsFile).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('portal-invalid-link')).not.toBeInTheDocument();
+  });
+
+  // A refused read re-runs /me once (see "a read refused after a valid /me"); /me refuses too here.
+  it('hands a card\'s download refused as an invalid link to the page, which ends on the dead-link screen', async () => {
+    const user = userEvent.setup();
+    responses.pdf = jsonResponse({}, { status: 401 });
+    responses.me = sequence(jsonResponse(IDENTITY), jsonResponse({}, { status: 401 }));
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await openCardMenu(user, 'FV/0002');
+    await user.click(screen.getByTestId('portal-card-menu-pdf'));
+
+    await waitFor(() => expect(screen.getByTestId('portal-invalid-link')).toBeInTheDocument());
+    expect(callsTo('/me')).toHaveLength(2);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('filters the status on mobile through the status tabs, not the funnel', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await user.click(screen.getByTestId('portal-list-filters-mobile'));
+    const panel = within(await screen.findByTestId('portal-list-filters-mobile-panel'));
+    expect(panel.queryByTestId('portal-filter-status-mobile')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByTestId('portal-status-tab-pending-mobile'));
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe('pending'));
+    expect(urlView()).toEqual({ view: 'list', kind: 'INVOICE', group: 'pending' });
+    expect(screen.getByTestId('portal-status-tab-pending-mobile')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it.each([
+    ['a preset replaces the default month', 'dateRangeLast12Months', (from, initial) => expect(from).not.toBe(initial)],
+    ['"all time" drops the date bounds', 'dateRangeAllTime', (from) => expect(from).toBeNull()],
+  ])('sends the date range picked in the mobile funnel: %s', async (_label, preset, expectFrom) => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+    const initialFrom = listQueries().at(-1).get('dateFrom');
+    expect(initialFrom).toBeTruthy();
+
+    await user.click(screen.getByTestId('portal-list-filters-mobile'));
+    const range = within(await screen.findByTestId('portal-list-filters-mobile-range'));
+    await user.click(range.getByRole('button', { name: preset }));
+
+    await waitFor(() => expect(listQueries().length).toBeGreaterThan(1));
+    expectFrom(listQueries().at(-1).get('dateFrom'), initialFrom);
+  });
+});
+
+// QA pass 2, CP-18b: the «Vencido» tab was empty while Inicio said «1 Vencida» — the default range
+// (the last month) hid every older overdue invoice. A "state" tab lists everything in its state.
+describe('PortalPage — state tabs list the whole history', () => {
+  // As the server filters: an old overdue invoice only comes back without a date range.
+  const OLD_OVERDUE = {
+    kind: 'INVOICE', id: 'inv-old', documentNo: 'FV/0099', date: '2025-01-10', dueDate: '2025-02-10',
+    documentStatus: 'CO', currency: 'EUR', taxBase: 100, grandTotal: 121, outstandingAmount: 121, overdue: true,
+  };
+  beforeEach(() => {
+    responses.documents = (params) => jsonResponse(params.get('dateFrom')
+      ? LISTS.invoice
+      : { documents: [OLD_OVERDUE], totalCount: 1, statuses: ['CO'] });
+  });
+
+  it('switches «Vencido» to all time, lists the old overdue invoice and says «Todo el tiempo»', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+    expect(listQueries().at(-1).get('dateFrom')).toBeTruthy();
+
+    await user.click(screen.getByTestId('portal-status-tab-overdue'));
+
+    await waitFor(() => {
+      const query = listQueries().at(-1);
+      expect([query.get('group'), query.get('dateFrom'), query.get('dateTo')]).toEqual(['overdue', null, null]);
+    });
+    await waitFor(() => expect(within(screen.getByTestId('portal-document-table')).getByText('FV/0099')).toBeInTheDocument());
+    expect(screen.getByTestId('portal-date-range')).toHaveTextContent('dateRangeAllTime');
+  });
+
+  it.each(['awaiting', 'pending', 'inProgress'])('treats the %s tab as a state tab too', async (group) => {
+    const user = userEvent.setup();
+    const kind = group === 'awaiting' ? 'QUOTATION' : group === 'inProgress' ? 'ORDER' : 'INVOICE';
+    responses.documents = () => jsonResponse({ documents: [order(1)], totalCount: 1 });
+    renderPortal(`/portal/${TOKEN}?view=list&kind=${kind}`);
+    await listReady();
+
+    await user.click(screen.getByTestId(`portal-status-tab-${group.toLowerCase()}`));
+
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe(group));
+    expect(listQueries().at(-1).get('dateFrom')).toBeNull();
+  });
+
+  // «Pagado», «Aceptado» and «Todos» (reached from «Pagado», since it is the tab a list opens on)
+  // keep the range: the request still carries dateFrom/dateTo.
+  it.each([
+    ['«Pagado»', 'INVOICE', ['paid'], 'paid'],
+    ['«Aceptado»', 'QUOTATION', ['accepted'], 'accepted'],
+    ['«Todos»', 'INVOICE', ['paid', 'all'], null],
+  ])('keeps the chosen range on the period tab %s', async (_label, kind, clicks, expectedGroup) => {
+    const user = userEvent.setup();
+    responses.documents = () => jsonResponse({ documents: [order(1)], totalCount: 1 });
+    renderPortal(`/portal/${TOKEN}?view=list&kind=${kind}`);
+    await listReady();
+    const before = listQueries().length;
+
+    for (const tab of clicks) await user.click(screen.getByTestId(`portal-status-tab-${tab}`));
+
+    await waitFor(() => expect(listQueries().length).toBeGreaterThan(before + clicks.length - 1));
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe(expectedGroup));
+    const query = listQueries().at(-1);
+    expect(query.get('dateFrom')).toBeTruthy();
+    expect(query.get('dateTo')).toBeTruthy();
+    expect(screen.getByTestId('portal-date-range')).not.toHaveTextContent('dateRangeAllTime');
+  });
+});
+
+// Marketing's UTM document (2026-11-25): the portal's etendo.ai links carry `portal_ref`, the
+// tenant's AD_Client_ID — only when the portal knows it, and never the token.
+describe('PortalPage — portal_ref on the etendo.ai links', () => {
+  it('adds no portal_ref when the portal does not know its tenant (a pre-CP-43 link)', async () => {
+    renderPortal(`/portal/${TOKEN}`);
+    await shellReady();
+
+    expect(within(screen.getByTestId('portal-sidebar')).getByTestId('portal-promo-cta'))
+      .toHaveAttribute('href', ETENDO_START_FREE_URL);
+    expectEtendoLink(within(screen.getByTestId('portal-view-header')).getByTestId('portal-created-with'), ETENDO_MARKETING_URL);
+  });
+
+  it('takes the tenant from /me when the URL does not name it', async () => {
+    responses.me = jsonResponse({ ...IDENTITY, clientId: OTHER_CLIENT });
+    renderPortal(`/portal/${TOKEN}`);
+    await shellReady();
+
+    await waitFor(() => expect(within(screen.getByTestId('portal-sidebar')).getByTestId('portal-promo-cta'))
+      .toHaveAttribute('href', `${ETENDO_START_FREE_URL}&portal_ref=${OTHER_CLIENT}`));
+  });
+});
+
+
+// ETP-6209 KPIs — the origin of each document open (navigation state → `?origin=`), the PDF's
+// purpose, and the etendo.ai click count. Nothing of it in the page URL.
+describe('PortalPage — KPI origins, PDF purpose and Etendo clicks', () => {
+  // The in-page twin of the boot scrub: a token still in the URL starts a new KPI session.
+  it('drops the tab\'s KPI session when a token arrives in the URL, and keeps it on a token-free reload', async () => {
+    const SESSION = '0123456789abcdef0123456789abcdef';
+    sessionStorage.setItem('etgo.portal.session', SESSION);
+    renderPortal();
+    await shellReady();
+    expect(sessionStorage.getItem('etgo.portal.session')).toBeNull();
+
+    cleanup();
+    sessionStorage.setItem('etgo.portal.session', SESSION);
+    renderPortal(`/portal/${CLIENT}`);
+    await shellReady();
+    expect(sessionStorage.getItem('etgo.portal.session')).toBe(SESSION);
+  });
+
+  const documentCalls = (kind, id) => callsTo(`/documents/${kind}/${id}`).map(([path]) => path);
+  const originOf = (path) => new URL(path, 'http://portal').searchParams.get('origin');
+
+  it('marks the link\'s own document as origin=link', async () => {
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+
+    expect(documentCalls('invoice', 'inv-1').map(originOf)).toEqual(['link']);
+    expect(screen.getByTestId('location-probe').textContent).not.toContain('origin');
+  });
+
+  it('marks an open from Inicio\'s recent documents as origin=home', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    await user.click(screen.getAllByTestId('portal-recent-document')[0]);
+    await detailReady();
+
+    expect(documentCalls('order', 'ord-1').map(originOf)).toEqual(['home']);
+  });
+
+  it('marks an open from the header search as origin=search', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    await user.type(screen.getByTestId('portal-global-search'), 'FV');
+    await user.click(await screen.findByTestId('portal-search-result'));
+    await detailReady();
+
+    expect(documentCalls('invoice', 'inv-2').map(originOf)).toEqual(['search']);
+  });
+
+  it('marks an open from a list row as origin=list', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+
+    await user.click(within(screen.getAllByTestId('portal-document-row')[0]).getByTestId('portal-document-open'));
+    await detailReady();
+
+    expect(documentCalls('invoice', 'inv-1').map(originOf)).toEqual(['list']);
+  });
+
+  it('marks an open from a related document as origin=related, and the related refresh as refresh', async () => {
+    const user = userEvent.setup();
+    responses.me = jsonResponse(WITH_ENTRY);
+    renderPortal();
+    await detailReady();
+
+    await user.click(screen.getByTestId('portal-related-refresh'));
+    await waitFor(() => expect(documentCalls('invoice', 'inv-1').map(originOf)).toEqual(['link', 'refresh']));
+
+    await user.click(screen.getAllByRole('button', { name: 'portalKindOrder #PV/0001' })[0]);
+    await waitFor(() => expect(documentCalls('order', 'ord-1').map(originOf)).toEqual(['related']));
+  });
+
+  it('asks the printable as a preview for the detail and as a download from a card\'s menu', async () => {
+    const user = userEvent.setup();
+    responses.documents = () => jsonResponse({
+      documents: [{
+        kind: 'QUOTATION', id: 'q-1', documentNo: 'PR/0001', date: '2026-08-01', validUntil: '2999-01-10',
+        documentStatus: 'UE', currency: 'EUR', taxBase: 100, grandTotal: 121, canDecide: true,
+      }],
+      totalCount: 1,
+    });
+    renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
+    await listReady();
+
+    await user.click(within(screen.getByTestId('portal-document-card')).getByTestId('portal-card-menu'));
+    await user.click(await screen.findByTestId('portal-card-menu-pdf'));
+    await waitFor(() => expect(callsTo('/documents/quotation/q-1/pdf').map(([path]) => path))
+      .toEqual(['/sws/portal/documents/quotation/q-1/pdf?purpose=download&origin=list']));
+
+  });
+
+  it('counts a click on the etendo.ai links, without holding the link back', async () => {
+    const user = userEvent.setup();
+    renderPortal();
+    await shellReady();
+
+    const banner = within(screen.getByTestId('portal-sidebar')).getByTestId('portal-promo-cta');
+    banner.addEventListener('click', (event) => event.preventDefault());
+    await user.click(banner);
+    const pill = within(screen.getByTestId('portal-view-header')).getByTestId('portal-created-with');
+    pill.addEventListener('click', (event) => event.preventDefault());
+    await user.click(pill);
+
+    const clicks = callsTo('/events/etendo-click');
+    expect(clicks.map(([, options]) => JSON.parse(options.body))).toEqual([
+      { reference: 'startFree', location: 'rail' },
+      { reference: 'learnMore', location: 'header' },
+    ]);
+    expect(clicks[0][1]).toMatchObject({ method: 'POST', keepalive: true });
+    expect(clicks[0][1].headers['X-Portal-Token']).toBe(TOKEN);
+  });
+});
+
+// QA pass 3 — a state tab must send ONE request, and leaving it must restore the period range.
+describe('PortalPage — state tabs and the period range', () => {
+  it('sends one request on entering «Vencido» and restores the month on «Todos»', async () => {
+    const user = userEvent.setup();
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+    // The mount itself sends ONE request: the per-kind reset used to run as an effect after the
+    // first commit and re-request the list with a fresh range object (every list GET went out twice).
+    expect(listQueries()).toHaveLength(1);
+    const monthFrom = listQueries().at(-1).get('dateFrom');
+    const before = listQueries().length;
+
+    await user.click(screen.getByTestId('portal-status-tab-overdue'));
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe('overdue'));
+    const overdueQueries = listQueries().slice(before);
+    expect(overdueQueries).toHaveLength(1);
+    expect(overdueQueries[0].get('dateFrom')).toBeNull();
+    expect(screen.getByTestId('portal-date-range')).toHaveTextContent('dateRangeAllTime');
+
+    await user.click(screen.getByTestId('portal-status-tab-all'));
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBeNull());
+    expect(listQueries().at(-1).get('dateFrom')).toBe(monthFrom);
+    expect(screen.getByTestId('portal-date-range')).not.toHaveTextContent('dateRangeAllTime');
+  });
+
+  // The date button carries the app toolbar's active border only when the range is not the tab's
+  // default: the rolling month on a period tab, all time on a state tab.
+  it('marks the date button active only when the range differs from the tab default', async () => {
+    const user = userEvent.setup();
+    const pickPreset = async (name) => {
+      await user.click(screen.getByTestId('portal-date-range'));
+      await user.click(await screen.findByRole('button', { name }));
+    };
+    const isActive = () => screen.getByTestId('portal-date-range').className.includes('border-primary/40');
+    renderPortal(`/portal/${TOKEN}?view=list&kind=INVOICE`);
+    await listReady();
+    expect(isActive()).toBe(false);
+
+    await pickPreset('dateRangeLast7Days');
+    await waitFor(() => expect(isActive()).toBe(true));
+
+    await user.click(screen.getByTestId('portal-status-tab-overdue'));
+    await waitFor(() => expect(listQueries().at(-1).get('group')).toBe('overdue'));
+    expect(isActive()).toBe(false);
+
+    await pickPreset('dateRangeLast7Days');
+    await waitFor(() => expect(listQueries().at(-1).get('dateFrom')).toBeTruthy());
+    expect(isActive()).toBe(true);
   });
 });

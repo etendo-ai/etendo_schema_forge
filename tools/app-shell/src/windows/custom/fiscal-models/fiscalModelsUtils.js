@@ -7,11 +7,11 @@ import { toast } from 'sonner';
 // fm303Layouts.js (like every other `derivedValue`); `recomputeDerivedBoxes` below is its single
 // authoritative consumer. One-directional dependency only (fm303Layouts.js imports nothing from
 // this file), so no import cycle.
-import { computeBox111 } from './models/303/fm303Layouts.js';
+import { computeBox111, isBox112Unavailable303 } from './models/303/fm303Layouts.js';
 import { getModelOrDefault, DEFAULT_MODEL_ID } from './modelRegistry.js';
 import { isAnnualPeriod } from './fiscalPeriods.js';
 
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 // ── Box computation ──────────────────────────────────────────────────
 // Returns { boxes, summary } from GET /neo/fiscal303/boxes?year=&period=.
 // Falls back to hardcoded GOOrg mock data when token/apiBaseUrl are absent or the request fails.
@@ -173,7 +173,10 @@ export const RECEIPT_ATTACHMENT_CONFIG = Object.freeze({
 // `FmModel303Page.jsx`'s `handleBoxChange` — that clamp runs on the value AFTER this set's
 // floor-at-0 has already applied, so a negative box110 commit floors to 0 first and box78 can
 // never inherit a negative ceiling from it.
-export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110]);
+//
+// ETP-5716 — 112 (pago a cuenta de entregas de gasolinas, gasóleos y biocarburantes, 2026 design)
+// is "Num" (unsigned) too; the backend answers 400 and classic AEAT303Report2026 rejects it.
+export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110, 112]);
 
 // ETP-5456 (AEAT spec audit — "Casillas numéricas: revisar que no superen los caracteres
 // permitidos") — every AMOUNT box this window renders (`fm303Layouts.js`'s `cells` arrays, the
@@ -466,6 +469,8 @@ const BOX_PARAM_MAP = {
   109: 'ReturnsPendingSettlement',   // devoluciones en tramitación (2023+)
   110: 'PreviousPeriodAmt',          // cuotas a compensar pendientes de períodos anteriores
   111: 'RectifyingAmount',           // rectificación. importe (2024+ rectificativa)
+  112: '303FUEL_ADVANCE_PAYMENT',    // pago a cuenta gasolinas/gasóleos/biocarburantes (2026+, ETP-5716;
+                                     // AEAT303Report2026, dropped by the backend for earlier years)
   124: 'OSS_SujetaYAcogida',         // operaciones OSS sujetas y acogidas (2021+)
   127: 'OPSUJETASCONOSS',            // operaciones sujetas y acogidas a la OSS (last period only, ETP-5391)
   128: 'OPINTRAGRUPO',               // operaciones intragrupo, arts. 78/79 LIVA (last period only, ETP-5391)
@@ -583,10 +588,16 @@ export function applyIdentParams(params, identChecks) {
 // them). Interactive unchecking already drops them from `manualOverrides` (FmModel303Page's
 // `handleIdentChange`); this is the defence at the one place both file generation and the AEAT
 // submission build their params.
-export function applyBoxParams(params, manualOverrides, identChecks) {
+//
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`):
+// the screen locks it there, but a declaration saved before the rule may still carry it, and the
+// backend answers 400 INVALID_BOX_INPUT for an amount in that period.
+export function applyBoxParams(params, manualOverrides, identChecks, { period, year } = {}) {
   const skipRectificationBoxes = identChecks != null && !isRectificationAdjustmentActive(identChecks);
+  const skipBox112 = isBox112Unavailable303(period, year);
   for (const [boxNum, paramName] of Object.entries(BOX_PARAM_MAP)) {
     if (skipRectificationBoxes && RECTIFICATION_ONLY_BOXES.includes(Number(boxNum))) continue;
+    if (skipBox112 && Number(boxNum) === 112) continue;
     const v = manualOverrides[Number(boxNum)];
     if (v != null) params.set(paramName, String(v));
   }
@@ -654,7 +665,7 @@ export async function generate303File(decl, { token, apiBaseUrl, identChecks, ma
     const params = new URLSearchParams({ year: decl.year, period: decl.period, tipo });
 
     if (identChecks) applyIdentParams(params, identChecks);
-    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks);
+    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period, year: decl.year });
 
     const url = `${base}/fiscal303/generate?${params}`;
     const res = await apiFetch(url, { baseUrl: '', token });
@@ -1038,8 +1049,13 @@ export function applyOverrides(boxes, overrides) {
 // to `computeBox111`'s explicit `isRectificativa` guard — the formula's own spec requires it
 // ("SI es autoliquidación rectificativa Y..."), same convention as `isBankIbanRequired` elsewhere
 // in this file. A caller that omits it gets box 111 forced blank, never a false positive.
-export function recomputeDerivedBoxes(boxArrRaw, identChecks) {
-  const boxArr = clampNegativeBoxes(toBoxArray(boxArrRaw));
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`,
+// DR303e26v101 Nota 2): a value stored before the rule must neither move casilla 71 nor stay on
+// screen, since it is never sent. A caller that omits it keeps 112 (the pre-rule behaviour).
+// `year` (optional) drops it too for an exercise before 2026, mirroring the backend.
+export function recomputeDerivedBoxes(boxArrRaw, identChecks, { period, year } = {}) {
+  const clamped = clampNegativeBoxes(toBoxArray(boxArrRaw));
+  const boxArr = isBox112Unavailable303(period, year) ? clamped.filter(b => b.num !== 112) : clamped;
   const r2 = v => Math.round(v * 100) / 100;
   // ETP-5456 — `e.value` can be a STRING for a box whose typed value is precise but past
   // float64's exact-decimal range (see `buildValidatedBoxValue`/`buildExactDecimalValue` in this
@@ -1326,6 +1342,9 @@ const COMPLETED_STATUSES = new Set([
  *   August         → no separate rule needed: August's own "following month"
  *   deadline is already September 20, which is where July's extended
  *   deadline lands too — both converge on the same date.
+ *   December       → EXCEPTION: January 30 of the FOLLOWING year, not January
+ *   20. The last period of the year is filed during the first 30 days of
+ *   January (art. 81 RIVA), exactly like the quarterly 4T above (ETP-6598).
  *
  * ── Deliberately NOT modeled: weekend/holiday shifting ──
  *   AEAT shifts a deadline to the next business day when it falls on a

@@ -15,6 +15,7 @@ import { ITEM_REJECTED, ITEM_UNCONFIRMED, useInvoiceInboxUpload } from './useInv
 import { useInvoiceInboxUploadResult, useUploadLogKey } from './useInvoiceInboxUploadResult.js';
 import { discardToast, useInvoiceInboxDiscard } from './useInvoiceInboxDiscard.js';
 import { useInvoiceInboxConfirm } from './useInvoiceInboxConfirm.js';
+import { useInvoiceInboxConfirmPreview } from './useInvoiceInboxConfirmPreview.js';
 import { useProcessingRowsPoll } from './useProcessingRowsPoll.js';
 import { useInvoiceInboxReviewNav } from './useInvoiceInboxReviewNav.js';
 import { useInboxFileDrop } from './useInboxFileDrop.js';
@@ -104,13 +105,20 @@ function useInboxFileIntake(enqueue, ui) {
   }, [enqueue, ui]);
 }
 
+/** Long enough to read a result: success 6 s, warning and error 10 s (the global default is ~4 s), dismissable. */
+const TOAST_SUCCESS_MS = 6000;
+const TOAST_PROBLEM_MS = 10000;
+function toastOptions(tone) {
+  return { duration: tone === 'success' ? TOAST_SUCCESS_MS : TOAST_PROBLEM_MS, closeButton: true };
+}
+
 /** Shows the outcome of a discard batch. `reasonText` is already translated (a network error). */
 function showDiscardToast(result, ui) {
   if (!result.total) return;
   const { tone, key, params, reason } = discardToast(result);
   const reasonParam = reason ? { reason: reason.reasonText ?? ui(reason.reasonKey) } : {};
   // `tone` is a sonner method name: success, warning or error.
-  toast[tone](ui(key, { ...params, ...reasonParam }));
+  toast[tone](ui(key, { ...params, ...reasonParam }), toastOptions(tone));
 }
 
 /**
@@ -137,7 +145,7 @@ function showConfirmToast(result, ui) {
   if (!result.total) return;
   const { tone, text } = confirmToastText(result, ui);
   // `tone` is a sonner method name: success, warning or error.
-  toast[tone](text);
+  toast[tone](text, toastOptions(tone));
 }
 
 /**
@@ -148,18 +156,18 @@ function showConfirmToast(result, ui) {
  */
 function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone }) {
   const { confirm, running, progress } = useInvoiceInboxConfirm(apiFetch);
-  const [targets, setTargets] = useState(null);
-  const close = useCallback(() => setTargets(null), []);
+  const { preview, open, close } = useInvoiceInboxConfirmPreview(apiFetch);
   const run = useCallback(async () => {
-    const result = await confirm(targets ?? []);
+    if (preview?.status !== 'ready') return;
+    const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked));
     if (!result) return;
     // The invoices exist whether or not the page is still here: the app-level toast needs no state.
     showConfirmToast(result, ui);
     if (!mountedRef.current) return;
-    setTargets(null);
+    close();
     onDone(result);
-  }, [confirm, targets, ui, mountedRef, onDone]);
-  return { targets, open: setTargets, close, run, running, progress };
+  }, [confirm, preview, ui, mountedRef, onDone, close]);
+  return { preview, open, close, run, running, progress };
 }
 
 /**
@@ -442,8 +450,10 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         confirming={confirmFlow.running}
         data-testid="InvoiceInboxSelectionBar__3ab259" />
       <InvoiceInboxConfirmDialog
-        open={confirmFlow.targets !== null}
-        rows={confirmFlow.targets ?? []}
+        open={confirmFlow.preview !== null}
+        rows={confirmFlow.preview?.rows ?? []}
+        preview={confirmFlow.preview?.status}
+        onRetryPreview={() => confirmFlow.open(confirmFlow.preview.rows)}
         running={confirmFlow.running}
         progress={confirmFlow.progress}
         onConfirm={confirmFlow.run}

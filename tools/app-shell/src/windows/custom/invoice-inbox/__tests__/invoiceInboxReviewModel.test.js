@@ -5,13 +5,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeTotals, documentTotal, totalMismatch, missingSet, lineKey, unresolvedProductCount, hasMissingTax,
-  pendingCount, vendorView, productView, joinMeta, extractedCountry, isReviewReadOnly, isOpenableRow,
+  pendingCount, vendorView, productView, linkedProductSimilarity, candidateSimilarity, joinMeta, extractedCountry, isReviewReadOnly, isOpenableRow,
   isSettledStatus, reviewBanners, reviewNeighbors, reviewErrorKey, lineAmount, lineRate,
   initialZoom, stepZoom, PAPER_WIDTH, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP,
   lineUnit6, toScaled, divRoundHalfAway, normalizeNumber, sameNumber, buildOp, applyOperationLocally,
   applyPendingToReview, newProductComplete, newProductName, saveErrorKey, isReloadCode, canMarkReviewed,
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
-  canConfirm, isConfirmRetry, confirmBlockers,
+  canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -61,14 +61,22 @@ describe('computeTotals', () => {
 
 describe('documentTotal', () => {
   const totals = { linesTotal: 121 };
-  it('uses the document total when numeric, rounded to the cent', () => {
-    assert.equal(documentTotal({ totalAmount: 130.456 }, totals), 130.46);
+  it('is the lines total, never the printed one (owner decision 2026-11-18)', () => {
+    assert.equal(documentTotal(totals), 121);
+    assert.equal(documentTotal(totals, null), 121);
   });
-  it('falls back to the lines total when missing, empty or not a number', () => {
-    assert.equal(documentTotal({}, totals), 121);
-    assert.equal(documentTotal({ totalAmount: '' }, totals), 121);
-    assert.equal(documentTotal({ totalAmount: 'n/a' }, totals), 121);
-    assert.equal(documentTotal(undefined, totals), 121);
+  it('is the created invoice grand total when given, rounded to the scale', () => {
+    assert.equal(documentTotal(totals, 217.8), 217.8);
+    assert.equal(documentTotal(totals, '217.804'), 217.8);
+    assert.equal(documentTotal(totals, 0), 0);
+  });
+  it('ignores an invoice total that is empty or not a number', () => {
+    assert.equal(documentTotal(totals, ''), 121);
+    assert.equal(documentTotal(totals, 'n/a'), 121);
+    assert.equal(documentTotal(totals, undefined), 121);
+  });
+  it('zero lines give zero', () => {
+    assert.equal(documentTotal({ linesTotal: 0 }), 0);
   });
 });
 
@@ -143,6 +151,39 @@ describe('vendorView / productView / text helpers', () => {
     assert.equal(productView({ product: { state: 'zzz' } }), 'none');
     assert.equal(productView({}), 'none');
     assert.equal(productView(null), 'none');
+  });
+  it('linkedProductSimilarity reads the similarity of the linked candidate (ETP-6051)', () => {
+    const product = (id, candidates) => ({ state: 'linked', id, matchedBy: 'suggested', candidates });
+    assert.equal(linkedProductSimilarity(product('P1', [{ id: 'P1', similarity: '72' }, { id: 'P2', similarity: '90' }])), 72);
+    assert.equal(linkedProductSimilarity(product('P2', [{ id: 'P1', similarity: '72' }, { id: 'P2', similarity: '96.7%' }])), 96.7);
+    assert.equal(linkedProductSimilarity(product('P1', [{ id: 'P1', similarity: '88,5' }])), 88.5);
+  });
+  it('candidateSimilarity parses text, comma decimals, percent signs and numbers', () => {
+    assert.equal(candidateSimilarity({ similarity: '72' }), 72);
+    assert.equal(candidateSimilarity({ similarity: '63,5' }), 63.5);
+    assert.equal(candidateSimilarity({ similarity: '96.7%' }), 96.7);
+    assert.equal(candidateSimilarity({ similarity: ' 40 % ' }), 40);
+    assert.equal(candidateSimilarity({ similarity: 63.4 }), 63.4);
+    assert.equal(candidateSimilarity({ similarity: 0 }), 0);
+  });
+  it('candidateSimilarity returns null when there is nothing usable', () => {
+    assert.equal(candidateSimilarity({ similarity: '' }), null);
+    assert.equal(candidateSimilarity({ similarity: '  ' }), null);
+    assert.equal(candidateSimilarity({ similarity: null }), null);
+    assert.equal(candidateSimilarity({ similarity: undefined }), null);
+    assert.equal(candidateSimilarity({ similarity: NaN }), null);
+    assert.equal(candidateSimilarity({ similarity: 'n/a' }), null);
+    assert.equal(candidateSimilarity({}), null);
+    assert.equal(candidateSimilarity(null), null);
+    assert.equal(candidateSimilarity(undefined), null);
+  });
+  it('linkedProductSimilarity is null when there is no usable number (ETP-6051)', () => {
+    assert.equal(linkedProductSimilarity({ id: 'P1', candidates: [{ id: 'P1' }] }), null);
+    assert.equal(linkedProductSimilarity({ id: 'P1', candidates: [{ id: 'P1', similarity: ' ' }] }), null);
+    assert.equal(linkedProductSimilarity({ id: 'P1', candidates: [{ id: 'P1', similarity: 'n/a' }] }), null);
+    assert.equal(linkedProductSimilarity({ id: 'P1', candidates: [{ id: 'P2', similarity: '80' }] }), null);
+    assert.equal(linkedProductSimilarity({ id: 'P1' }), null);
+    assert.equal(linkedProductSimilarity(null), null);
   });
   it('joinMeta skips empty parts and trims', () => {
     assert.equal(joinMeta(['B1', ' ', null, ' Madrid ', undefined]), 'B1 · Madrid');
@@ -268,10 +309,10 @@ describe('zoom', () => {
   });
 });
 
-// ── ETP-6050 S2: shared totals fixture, number helpers, operations, optimistic copy ────────────
+// ── ETP-6050 S2: totals fixture, number helpers, operations, optimistic copy ────────────
 const FIXTURE = JSON.parse(readFileSync(new URL('../../../../../__tests__/fixtures/invoice-inbox-totals.json', import.meta.url), 'utf8'));
 
-describe('totals shared fixture (same file the backend reads)', () => {
+describe('totals fixture (SPA copy; Java keeps its own, a rounding change updates both)', () => {
   it('carries the 22 agreed cases', () => {
     assert.equal(FIXTURE.cases.length, 22);
   });
@@ -366,6 +407,11 @@ describe('buildOp', () => {
     assert.deepEqual(buildOp.newProduct(3, { categoryId: 'C', uomId: undefined }), { op: 'newProduct', index: 3, categoryId: 'C' });
     assert.deepEqual(buildOp.newProduct(3), { op: 'newProduct', index: 3 });
   });
+  it('setHeader carries newPaymentTermDays alone, and keeps a 0 value', () => {
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45 }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45, paymentTermId: undefined }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 0 }), { op: 'setHeader', newPaymentTermDays: 0 });
+  });
   it('newVendor carries fields only when there are some', () => {
     assert.deepEqual(buildOp.newVendor(), { op: 'newVendor' });
     assert.deepEqual(buildOp.newVendor({}), { op: 'newVendor' });
@@ -394,6 +440,32 @@ describe('applyOperationLocally', () => {
     assert.equal(next.header.documentNo, 'Y');
     assert.equal('invoiceDate' in next.header, false);
     assert.equal(applyOperationLocally(doc(), buildOp.setHeader({ invoiceDate: '2026-02-02' })).header.invoiceDate, '2026-02-02');
+  });
+  it('setHeader: a typed due date is remembered and the previous shift explanation is dropped until the server answers', () => {
+    const d = doc();
+    d.header.dueDateShifted = true;
+    d.header.requestedDueDate = '2026-01-10';
+    const typed = applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header;
+    assert.equal(typed.dueDate, '2026-01-20');
+    assert.equal(typed.requestedDueDate, '2026-01-20');
+    assert.equal(typed.dueDateShifted, false);
+    assert.equal(typed.paymentError, null);
+    const picked = applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header;
+    assert.equal(picked.requestedDueDate, null);
+    assert.equal(picked.dueDateShifted, false);
+    const redated = applyOperationLocally(d, buildOp.setHeader({ invoiceDate: '2026-02-02' })).header;
+    assert.equal(redated.requestedDueDate, null);
+    assert.equal(redated.dueDateShifted, false);
+    const untouched = applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header;
+    assert.equal(untouched.dueDateShifted, true);
+    assert.equal(untouched.requestedDueDate, '2026-01-10');
+  });
+  it('setHeader: an explicit due date or term edit ends the "printed date could not be used" notice (D22)', () => {
+    const d = doc();
+    d.header.printedDueUnreachable = true;
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header.printedDueUnreachable, true);
   });
   it('setLine addresses the line by its stable index, not its position', () => {
     const next = applyOperationLocally(doc(), buildOp.setLine(4, { quantity: 7, description: 'Z', unitPrice: 1 }));
@@ -493,6 +565,66 @@ describe('applyOperationLocally', () => {
   });
 });
 
+describe('currency edit (setCurrency)', () => {
+  it('buildOp.setCurrency builds the operation', () => {
+    assert.deepEqual(buildOp.setCurrency('USD1'), { op: 'setCurrency', currencyId: 'USD1' });
+  });
+  it('localSetCurrency sets the id and the manual source, drops currencyUnavailable and keeps the other header keys', () => {
+    const before = { header: { currencyId: 'EUR1', currencyUnavailable: 'CHF', currencyRaw: 'CHF', documentNo: 'F1' }, lines: [] };
+    const next = applyOperationLocally(before, buildOp.setCurrency('USD1'));
+    assert.equal(next.header.currencyId, 'USD1');
+    assert.equal(next.header.currencySource, 'manual');
+    assert.equal('currencyUnavailable' in next.header, false);
+    assert.equal(next.header.currencyRaw, 'CHF');
+    assert.equal(next.header.documentNo, 'F1');
+    assert.equal(before.header.currencyUnavailable, 'CHF');
+  });
+  it('removes the ambiguous-symbol notice in the string and the {code} forms and keeps the others', () => {
+    const before = {
+      header: {},
+      notices: ['currency_symbol_ambiguous', { code: 'currency_symbol_ambiguous', symbol: '$' }, 'other', { code: 'keep_me' }],
+    };
+    const next = applyOperationLocally(before, buildOp.setCurrency('USD1'));
+    assert.deepEqual(next.notices, ['other', { code: 'keep_me' }]);
+  });
+  it('does not add a notices key when the document had none', () => {
+    const next = applyOperationLocally({ header: {} }, buildOp.setCurrency('USD1'));
+    assert.equal('notices' in next, false);
+  });
+  it('applyPendingToReview: the top-level currency follows the last setCurrency, with its rate hint', () => {
+    const review = { currency: { id: 'EUR1', isoCode: 'EUR', symbol: '€', rate: 1 }, document: { header: {} } };
+    const next = applyPendingToReview(review, [
+      { op: buildOp.setCurrency('GBP1'), hint: { isoCode: 'GBP', rate: 0.85 } },
+      { op: buildOp.setCurrency('USD1'), hint: { isoCode: 'USD', rate: 1.47 } },
+    ]);
+    assert.deepEqual(next.currency, { id: 'USD1', isoCode: 'USD', symbol: '€', source: 'manual', rate: 1.47 });
+    assert.equal(next.document.header.currencyId, 'USD1');
+    assert.equal(review.currency.id, 'EUR1');
+  });
+  it('applyPendingToReview: a null rate hint is kept as null, a missing hint also gives null (no stale rate)', () => {
+    const review = { currency: { id: 'EUR1', isoCode: 'EUR', rate: 1 }, document: { header: {} } };
+    const withNull = applyPendingToReview(review, [{ op: buildOp.setCurrency('CHF1'), hint: { isoCode: 'CHF', rate: null } }]);
+    assert.equal(withNull.currency.rate, null);
+    assert.equal(withNull.currency.isoCode, 'CHF');
+    const noHint = applyPendingToReview(review, [{ op: buildOp.setCurrency('CHF1') }]);
+    assert.equal(noHint.currency.rate, null);
+    assert.equal(noHint.currency.id, 'CHF1');
+    assert.equal(noHint.currency.isoCode, 'EUR');
+  });
+  it('applyPendingToReview leaves currency alone when no setCurrency is pending', () => {
+    const review = { currency: { id: 'EUR1' }, document: { header: {} } };
+    const next = applyPendingToReview(review, [{ op: buildOp.addLine() }]);
+    assert.equal(next.currency, review.currency);
+  });
+  it('invalid_currency maps to its label key, defined in the three locales', () => {
+    assert.equal(saveErrorKey('invalid_currency'), 'invoiceInboxSaveErrorInvalidCurrency');
+    for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+      const labels = JSON.parse(readFileSync(new URL(`../../../../locales/${locale}.json`, import.meta.url), 'utf8')).genericLabels;
+      assert.ok(String(labels.invoiceInboxSaveErrorInvalidCurrency ?? '').trim(), locale);
+    }
+  });
+});
+
 describe('newProductComplete / newProductName', () => {
   it('needs a name, a category and a unit', () => {
     assert.equal(newProductComplete({ description: 'D', product: { new: { categoryId: 'C', uomId: 'U' } } }), true);
@@ -512,6 +644,9 @@ describe('saveErrorKey / isReloadCode / canMarkReviewed', () => {
   it('maps every known code to its label key and falls back to the generic one', () => {
     for (const [code, key] of Object.entries(SAVE_ERROR_LABEL_KEYS)) assert.equal(saveErrorKey(code), key, code);
     assert.equal(saveErrorKey('stale_document'), 'invoiceInboxSaveErrorStale');
+    assert.equal(saveErrorKey('due_date_unreachable'), 'invoiceInboxSaveErrorDueDateUnreachable');
+    assert.equal(saveErrorKey('payment_term_installments'), 'invoiceInboxSaveErrorPaymentTermInstallments');
+    assert.equal(saveErrorKey('payment_term_out_of_org'), 'invoiceInboxSaveErrorPaymentTermOutOfOrg');
     assert.equal(saveErrorKey('request_too_large'), 'invoiceInboxSaveErrorTooLarge');
     assert.equal(saveErrorKey('missing_updated'), 'invoiceInboxSaveErrorGeneric');
     assert.equal(saveErrorKey('something_else'), 'invoiceInboxSaveErrorGeneric');
@@ -675,11 +810,12 @@ describe('ETP-6050 S2 — totals edge cases (any sign, missing sides, discount b
   it('a scale of 3 and of 0 flow through computeTotals, documentTotal and totalMismatch', () => {
     const t3 = computeTotals([{ quantity: 3, unitPrice: 1.2345, taxRate: 10 }], 3);
     assert.equal(t3.linesTotal, 4.074);
-    assert.equal(documentTotal({ totalSource: 'printed', totalAmount: 4.0744 }, t3, 3), 4.074);
+    assert.equal(documentTotal(t3, null, 3), 4.074);
+    assert.equal(documentTotal(t3, 4.0744, 3), 4.074);
     assert.equal(totalMismatch({ totalSource: 'printed', totalAmount: 4.075 }, t3, 3), null);
     assert.deepEqual(totalMismatch({ totalSource: 'printed', totalAmount: 4.076 }, t3, 3), { lines: 4.074, document: 4.076 });
     const t0 = computeTotals([{ quantity: 3, unitPrice: 33.5, taxRate: 21 }], 0);
-    assert.equal(documentTotal({ totalSource: 'printed', totalAmount: 122.4 }, t0, 0), 122);
+    assert.equal(documentTotal(t0, 122.4, 0), 122);
     assert.equal(totalMismatch({ totalSource: 'printed', totalAmount: 123 }, t0, 0), null);
     assert.notEqual(totalMismatch({ totalSource: 'printed', totalAmount: 124 }, t0, 0), null);
   });
@@ -818,10 +954,10 @@ describe('omitKeys', () => {
 });
 
 
-// ── Confirm rules and the shared total-mismatch fixture ───────────────────────────────────────
+// ── Confirm rules and the total-mismatch fixture ───────────────────────────────────────
 const MISMATCH_FIXTURE = JSON.parse(readFileSync(new URL('../../../../../__tests__/fixtures/invoice-inbox-total-mismatch.json', import.meta.url), 'utf8'));
 
-describe('total mismatch shared fixture (same file the backend will read)', () => {
+describe('total mismatch fixture (SPA only; the Java rule has its own tests)', () => {
   it('carries the 18 agreed cases', () => {
     assert.equal(MISMATCH_FIXTURE.cases.length, 18);
   });
@@ -896,8 +1032,15 @@ describe('confirmBlockers', () => {
 
 describe('reviewBanners (confirm)', () => {
   it('a failed confirm shows the confirmFailed banner with the stored detail (null when absent)', () => {
-    assert.deepEqual(reviewBanners({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: 'boom' }), [{ kind: 'confirmFailed', detail: 'boom' }]);
-    assert.deepEqual(reviewBanners({ status: 'ERROR', errorCode: 'CONFIRM_FAILED' }), [{ kind: 'confirmFailed', detail: null }]);
+    assert.deepEqual(reviewBanners({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: 'boom' }), [{ kind: 'confirmFailed', detail: 'boom', info: null }]);
+    assert.deepEqual(reviewBanners({ status: 'ERROR', errorCode: 'CONFIRM_FAILED' }), [{ kind: 'confirmFailed', detail: null, info: null }]);
+  });
+  it('a stored identifier travels as info next to the raw stored detail', () => {
+    const info = { code: 'step_failed', params: { step: 'line', n: 2, reason: 'Tax is required' } };
+    assert.deepEqual(
+      reviewBanners({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: '{"v":1}', errorInfo: info }),
+      [{ kind: 'confirmFailed', detail: '{"v":1}', info }],
+    );
   });
   it('blockers show on an open document, before the duplicates; settled documents show none', () => {
     const document = { validation: { missing: ['exchangeRate', 'vendorAddress'] }, header: { duplicate: { state: 'found', invoices: [{ documentNo: 'F1' }] } } };
@@ -915,5 +1058,62 @@ describe('confirm save errors', () => {
     }
     assert.equal(isReloadCode('not_confirmable'), true);
     for (const code of ['duplicate_invoice', 'missing_exchange_rate', 'QUOTA_EXCEEDED', 'confirm_failed']) assert.equal(isReloadCode(code), false, code);
+  });
+});
+
+describe('manual lines (ETP-6051)', () => {
+  it('addLine marks the optimistic line manual: true, and an OCR line is not manual', () => {
+    const next = applyOperationLocally({ header: {}, lines: [{ index: 0, description: 'OCR' }] }, buildOp.addLine());
+    assert.equal(next.lines[1].manual, true);
+    assert.equal(isManualLine(next.lines[1]), true);
+    assert.equal(isManualLine(next.lines[0]), false);
+  });
+
+  it('isManualLine is true only for the boolean true marker', () => {
+    assert.equal(isManualLine({ manual: true }), true);
+    for (const value of [undefined, null, false, 'true', 1, 0]) assert.equal(isManualLine({ manual: value }), false, String(value));
+    assert.equal(isManualLine(null), false);
+    assert.equal(isManualLine(undefined), false);
+  });
+
+  describe('manualPricingOf', () => {
+    const review = (rate, over = {}) => ({
+      pricing: { priceListId: 'PL1', orgCurrencyId: 'EUR1', orgCurrencyIsoCode: 'EUR', rate: null },
+      currency: { id: 'USD1', isoCode: 'USD', rate },
+      ...over,
+    });
+
+    it('reads the price list, the org and document ISO, the rate and the invoice date', () => {
+      assert.deepEqual(manualPricingOf(review(1.47), { invoiceDate: '2026-08-01' }), {
+        priceListId: 'PL1', orgIso: 'EUR', docIso: 'USD', rate: 1.47, invoiceDate: '2026-08-01',
+      });
+    });
+
+    it('a string rate is parsed to a number', () => {
+      assert.equal(manualPricingOf(review('1.25'), {}).rate, 1.25);
+    });
+
+    it('a rate of exactly 1 (same-currency document) is a real rate', () => {
+      assert.equal(manualPricingOf(review(1), {}).rate, 1);
+    });
+
+    it('a null, undefined, empty or non-numeric rate is null', () => {
+      for (const rate of [null, undefined, '', 'abc', NaN]) assert.equal(manualPricingOf(review(rate), {}).rate, null, String(rate));
+    });
+
+    it('a missing pricing block leaves the price list and org ISO null without throwing', () => {
+      const out = manualPricingOf({ currency: { isoCode: 'EUR', rate: 1 } }, { invoiceDate: '2026-08-01' });
+      assert.deepEqual(out, { priceListId: null, orgIso: null, docIso: 'EUR', rate: 1, invoiceDate: '2026-08-01' });
+    });
+
+    it('a null review and a missing header are all null', () => {
+      assert.deepEqual(manualPricingOf(null, undefined), { priceListId: null, orgIso: null, docIso: null, rate: null, invoiceDate: null });
+    });
+
+    it('a pricing with null price list and org ISO keeps them null', () => {
+      const out = manualPricingOf({ pricing: { priceListId: null, orgCurrencyIsoCode: null }, currency: { isoCode: 'EUR', rate: 1 } }, {});
+      assert.equal(out.priceListId, null);
+      assert.equal(out.orgIso, null);
+    });
   });
 });

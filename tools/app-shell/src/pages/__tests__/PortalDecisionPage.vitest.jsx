@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/pages/PortalDecisionPage.jsx
 // @covers tools/app-shell/src/lib/portal/usePortalApiFetch.js
+// @covers tools/app-shell/src/lib/portal/portalLinkSession.js
+// @covers tools/app-shell/src/pages/portal/portalDecisionArrival.js
 
 // The decision landing is its own public route with its own page; PortalPage's tests cover the
 // portal, not this one. The confirmation call is the real `confirmPortalDecision`; only `apiFetch`
@@ -10,25 +12,47 @@ const apiFetchMock = vi.fn();
 const hookMode = { real: false };
 vi.mock('@/lib/portal/usePortalApiFetch.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { usePortalApiFetch: (base) => (hookMode.real ? actual.usePortalApiFetch(base) : apiFetchMock) };
+  return {
+    usePortalApiFetch: (base, options) => (hookMode.real ? actual.usePortalApiFetch(base, options) : apiFetchMock),
+  };
 });
 
 /** The mocked translation: the key, plus its variables, so the number and tenant show. */
 function t(key, vars) {
   return vars ? `${key} ${JSON.stringify(vars)}` : key;
 }
-vi.mock('@/i18n', () => ({ useUI: () => t }));
+vi.mock('@/i18n', () => ({
+  useUI: () => t,
+  useLocale: () => ({}),
+  useLocaleSwitch: () => ({ locale: 'es_ES' }),
+}));
 
-import { StrictMode } from 'react';
+// Rendering the result is what fails in the trailing-catch test: the summary's amount throws.
+const renderFailure = { armed: false };
+vi.mock('../portal/PortalBits.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    PortalMoney: (props) => {
+      if (renderFailure.armed) throw new Error('the result could not be rendered');
+      return actual.PortalMoney(props);
+    },
+  };
+});
+
+import { Component, StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   MemoryRouter, Route, Routes, useLocation, useNavigationType,
 } from 'react-router-dom';
-import { registerApiSession, resetApiSessionForTests } from '@etendosoftware/app-shell-core/auth';
+import { registerApiSession, resetApiSessionForTests } from '@etendo-ai/app-shell-core/auth';
 import PortalDecisionPage from '../PortalDecisionPage.jsx';
+import { PORTAL_DECISION_STORAGE_KEY, PORTAL_LINK_STORAGE_KEY } from '@/lib/portal/portalLinkSession.js';
 
 const DECISION_TOKEN = 'dec-0123456789abcdef';
+/** The tenant a CP-43 decision link names: `/portal/{CLIENT}/decision/{token}`. */
+const CLIENT = '0123456789ABCDEF0123456789ABCDEF';
 
 function jsonResponse(body, { status = 200 } = {}) {
   return {
@@ -40,19 +64,38 @@ function jsonResponse(body, { status = 200 } = {}) {
 }
 
 /**
- * `resendDelayMs` defaults to 0 so the lost-confirm tests do not each wait the real backoff; the
- * backoff itself has its own test below.
+ * The decision and portal routes exactly as `runtime-routes.jsx` declares them. The default path is
+ * a CP-43 email link the boot scrub never saw: the page moves the token out of the URL itself.
  */
-function renderLanding({ strict = false, path = `/portal/decision/${DECISION_TOKEN}`, resendDelayMs = 0 } = {}) {
-  const tree = (
+function landingRoutes(path, page) {
+  return (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="portal/decision/:token" element={<PortalDecisionPage resendDelayMs={resendDelayMs} />} />
-        <Route path="portal/:token" element={<PortalArrivalProbe />} />
+        <Route path="portal/:clientId/decision" element={<>{page}<DecisionLocationProbe /></>} />
+        <Route path="portal/:clientId/decision/:token" element={<>{page}<DecisionLocationProbe /></>} />
+        <Route path="portal/decision" element={<>{page}<DecisionLocationProbe /></>} />
+        <Route path="portal/decision/:token" element={<>{page}<DecisionLocationProbe /></>} />
+        <Route path="portal/:segment" element={<PortalArrivalProbe />} />
+        <Route path="portal" element={<PortalArrivalProbe />} />
       </Routes>
     </MemoryRouter>
   );
+}
+
+/**
+ * `resendDelayMs` defaults to 0 so the lost-confirm tests do not each wait the real backoff; the
+ * backoff itself has its own test below.
+ */
+function renderLanding({
+  strict = false, path = `/portal/${CLIENT}/decision/${DECISION_TOKEN}`, resendDelayMs = 0,
+} = {}) {
+  const tree = landingRoutes(path, <PortalDecisionPage resendDelayMs={resendDelayMs} />);
   return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+}
+
+/** The landing's own pathname, to see the token leave the address bar. */
+function DecisionLocationProbe() {
+  return <output data-testid="decision-location-probe" data-pathname={useLocation().pathname} />;
 }
 
 /** Stands in for the portal: shows where the landing sent the customer, and how. */
@@ -77,6 +120,8 @@ const APPLIED_REJECT = {
 };
 
 beforeEach(() => {
+  // The token a previous test left in this tab must not open the next one.
+  sessionStorage.clear();
   apiFetchMock.mockReset();
   apiFetchMock.mockResolvedValue(jsonResponse(APPLIED_REJECT));
 });
@@ -158,9 +203,12 @@ describe('PortalDecisionPage — what it says', () => {
 
     await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
     const card = screen.getByTestId('portal-decision-applied');
-    expect(card.querySelector('h1').textContent).toBe('portalDecisionAppliedRejectTitle PR/0001');
+    expect(card.querySelector('h1').textContent).toBe('portalDecisionRejectedTitle');
+    expect(screen.getByTestId('portal-decision-summary-number')).toHaveTextContent('PR/0001');
+    // "Otros": the customer's own words stand in for the reason's label.
     expect(screen.getByTestId('portal-decision-reason').textContent)
-      .toBe('portalRejectReasonLabel: portalRejectReasonOther — Ya no lo necesitamos');
+      .toBe('portalRejectReasonLabelYa no lo necesitamos');
+    expect(screen.getByTestId('portal-decision-notified')).toBeInTheDocument();
   });
 
   it('says an acceptance applied now as an acceptance, with no reason line', async () => {
@@ -169,8 +217,10 @@ describe('PortalDecisionPage — what it says', () => {
 
     await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
     expect(screen.getByTestId('portal-decision-applied').querySelector('h1').textContent)
-      .toBe('portalDecisionAppliedAcceptTitle PR/0001');
+      .toBe('portalDecisionAcceptedTitle');
+    // An acceptance shows the issue date where a rejection shows its reason.
     expect(screen.queryByTestId('portal-decision-reason')).not.toBeInTheDocument();
+    expect(screen.getByTestId('portal-decision-summary-date')).toBeInTheDocument();
   });
 
   for (const [label, body, testId, title] of [
@@ -185,7 +235,8 @@ describe('PortalDecisionPage — what it says', () => {
 
       await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument());
       expect(screen.getByTestId(testId).querySelector('h1').textContent).toBe(title);
-      expect(screen.queryByTestId('portal-decision-reason')).not.toBeInTheDocument();
+      // Only a confirmed rejection names its reason in the summary (a re-opened link does too).
+      if (body.state !== 'confirmed') expect(screen.queryByTestId('portal-decision-reason')).not.toBeInTheDocument();
     });
   }
 
@@ -216,6 +267,7 @@ describe('PortalDecisionPage — what it says', () => {
 
 describe('PortalDecisionPage — a confirm whose answer was lost', () => {
   it('resends the confirmation once and enters the portal on its answer, as already answered', async () => {
+    const user = userEvent.setup();
     apiFetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     apiFetchMock.mockResolvedValueOnce(jsonResponse({
       state: 'confirmed', appliedNow: false, decision: 'REJECT', documentNo: 'PR/0001',
@@ -223,11 +275,14 @@ describe('PortalDecisionPage — a confirm whose answer was lost', () => {
     }));
     renderLanding();
 
+    await waitFor(() => expect(screen.getByTestId('portal-decision-confirmed')).toBeInTheDocument());
+    await user.click(screen.getByTestId('portal-decision-enter'));
     await waitFor(() => expect(screen.getByTestId('portal-arrival-probe')).toBeInTheDocument());
     const probe = screen.getByTestId('portal-arrival-probe');
-    expect(probe.dataset.path).toBe('/portal/tok-new?view=doc&kind=QUOTATION&id=q-1');
+    expect(probe.dataset.path).toBe(`/portal/${CLIENT}?view=doc&kind=QUOTATION&id=q-1`);
     expect(probe.dataset.navigation).toBe('REPLACE');
-    expect(JSON.parse(probe.dataset.state).portalNotice.messageKey).toBe('portalNoticeAlreadyAnswered');
+    // No notice travels with it (the Figma has none): only the KPI origin of the open (ETP-6209).
+    expect(JSON.parse(probe.dataset.state)).toEqual({ portalOrigin: 'link' });
     expect(confirmCalls()).toHaveLength(2);
     expect(confirmCalls()[1][1]).toStrictEqual(confirmCalls()[0][1]);
     expect(viewCalls()).toHaveLength(0);
@@ -377,23 +432,62 @@ describe('PortalDecisionPage — a confirm whose answer was lost', () => {
   });
 });
 
+describe('PortalDecisionPage — a result that cannot be rendered', () => {
+  /** Keeps a render error from tearing the test's root down, and shows that it got this far. */
+  class RenderFailureProbe extends Component {
+    state = { failed: false };
+
+    static getDerivedStateFromError() { return { failed: true }; }
+
+    render() {
+      return this.state.failed ? <output data-testid="render-failure-escaped" /> : this.props.children;
+    }
+  }
+
+  afterEach(() => {
+    renderFailure.armed = false;
+    vi.restoreAllMocks();
+  });
+
+  it('ends on the failure card with its retry, never stuck on "applying"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderFailure.armed = true;
+
+    render(
+      <RenderFailureProbe>
+        {landingRoutes(`/portal/decision/${DECISION_TOKEN}`, <PortalDecisionPage resendDelayMs={0} />)}
+      </RenderFailureProbe>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('portal-decision-failed')).toBeInTheDocument());
+    expect(screen.getByTestId('portal-decision-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('portal-decision-applying')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('render-failure-escaped')).not.toBeInTheDocument();
+  });
+});
+
 describe('PortalDecisionPage — the way into the portal', () => {
-  it('opens the portal on the quotation, replacing the landing, with the notice in router state only', async () => {
+  it('opens the portal on the quotation from "Portal de clientes", replacing the landing, with the notice in router state only', async () => {
+    const user = userEvent.setup();
     apiFetchMock.mockResolvedValue(jsonResponse({ ...APPLIED_REJECT, portalToken: 'tok-new', quotationId: 'q-1' }));
     // StrictMode: the effect runs twice, the confirmation still goes out once.
     renderLanding({ strict: true });
 
+    // The page shows its result first; nothing navigates by itself.
+    await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
+    expect(screen.queryByTestId('portal-arrival-probe')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('portal-decision-enter'));
+
     await waitFor(() => expect(screen.getByTestId('portal-arrival-probe')).toBeInTheDocument());
     const probe = screen.getByTestId('portal-arrival-probe');
-    expect(probe.dataset.path).toBe('/portal/tok-new?view=doc&kind=QUOTATION&id=q-1');
+    // CP-43: the fresh portal token is remembered for this tab and never put in the URL.
+    expect(probe.dataset.path).toBe(`/portal/${CLIENT}?view=doc&kind=QUOTATION&id=q-1`);
+    expect(JSON.parse(sessionStorage.getItem(PORTAL_LINK_STORAGE_KEY))).toEqual({ clientId: CLIENT, token: 'tok-new' });
     // Replace: Back does not return to the landing (which would answer "already applied").
     expect(probe.dataset.navigation).toBe('REPLACE');
-    expect(JSON.parse(probe.dataset.state)).toStrictEqual({
-      portalNotice: {
-        messageKey: 'portalNoticeRejected', tone: 'success', number: 'PR/0001',
-        reasonCode: 'OTHER', reasonText: 'Ya no lo necesitamos',
-      },
-    });
+    // No notice travels with it (the Figma has none): only the KPI origin of the open (ETP-6209),
+    // in router state, never in the URL.
+    expect(JSON.parse(probe.dataset.state)).toEqual({ portalOrigin: 'link' });
     expect(screen.queryByTestId('portal-decision-applied')).not.toBeInTheDocument();
     expect(confirmCalls()).toHaveLength(1);
   });
@@ -403,6 +497,74 @@ describe('PortalDecisionPage — the way into the portal', () => {
     renderLanding();
 
     await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
+    expect(screen.queryByTestId('portal-decision-enter')).not.toBeInTheDocument();
     expect(screen.queryByTestId('portal-arrival-probe')).not.toBeInTheDocument();
+  });
+});
+
+// QA CP-43 — the decision token is a credential too: it leaves the address bar before the POST.
+describe('PortalDecisionPage — the token out of the address bar', () => {
+  const pathname = () => screen.getByTestId('decision-location-probe').getAttribute('data-pathname');
+  const storedDecision = () => JSON.parse(sessionStorage.getItem(PORTAL_DECISION_STORAGE_KEY));
+
+  it.each([
+    ['a CP-43 link', `/portal/${CLIENT}/decision/${DECISION_TOKEN}`, `/portal/${CLIENT}/decision`, CLIENT],
+    ['a pre-CP-43 link', `/portal/decision/${DECISION_TOKEN}`, '/portal/decision', null],
+  ])('moves the token of %s to sessionStorage and POSTs once from the token-free URL', async (_label, path, clean, clientId) => {
+    renderLanding({ path });
+
+    await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
+    expect(pathname()).toBe(clean);
+    expect(storedDecision()).toEqual({ clientId, token: DECISION_TOKEN });
+    expect(confirmCalls()).toHaveLength(1);
+    expect(confirmCalls()[0][1].headers['X-Portal-Decision-Token']).toBe(DECISION_TOKEN);
+  });
+
+  it('reads the token from sessionStorage on a scrubbed URL (the boot scrub already ran)', async () => {
+    sessionStorage.setItem(PORTAL_DECISION_STORAGE_KEY, JSON.stringify({ clientId: CLIENT, token: DECISION_TOKEN }));
+    renderLanding({ path: `/portal/${CLIENT}/decision` });
+
+    await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
+    expect(confirmCalls()).toHaveLength(1);
+    expect(confirmCalls()[0][1].headers['X-Portal-Decision-Token']).toBe(DECISION_TOKEN);
+  });
+
+  it('enters the portal on /portal, with the link remembered, when the link named no tenant', async () => {
+    const user = userEvent.setup();
+    apiFetchMock.mockResolvedValue(jsonResponse({ ...APPLIED_REJECT, portalToken: 'tok-new', quotationId: 'q-1' }));
+    renderLanding({ path: `/portal/decision/${DECISION_TOKEN}` });
+
+    await waitFor(() => expect(screen.getByTestId('portal-decision-enter')).toBeInTheDocument());
+    await user.click(screen.getByTestId('portal-decision-enter'));
+
+    await waitFor(() => expect(screen.getByTestId('portal-arrival-probe')).toBeInTheDocument());
+    expect(screen.getByTestId('portal-arrival-probe').dataset.path).toBe('/portal?view=doc&kind=QUOTATION&id=q-1');
+    expect(JSON.parse(sessionStorage.getItem(PORTAL_LINK_STORAGE_KEY))).toEqual({ clientId: null, token: 'tok-new' });
+  });
+});
+
+// CP-43 — the backend refuses a decision token of another tenant only when the request names one.
+describe('PortalDecisionPage — X-Portal-Client', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    hookMode.real = false;
+    globalThis.fetch = realFetch;
+  });
+
+  it.each([
+    ['names the tenant of a CP-43 link', `/portal/${CLIENT}/decision/${DECISION_TOKEN}`, CLIENT],
+    ['sends no tenant for a pre-CP-43 link', `/portal/decision/${DECISION_TOKEN}`, null],
+  ])('%s', async (_label, path, expected) => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(APPLIED_REJECT), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    }));
+    hookMode.real = true;
+    renderLanding({ path });
+
+    await waitFor(() => expect(screen.getByTestId('portal-decision-applied')).toBeInTheDocument());
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const [, init] = globalThis.fetch.mock.calls[0];
+    expect(new Headers(init.headers).get('X-Portal-Client')).toBe(expected);
+    expect(new Headers(init.headers).get('X-Portal-Decision-Token')).toBe(DECISION_TOKEN);
   });
 });

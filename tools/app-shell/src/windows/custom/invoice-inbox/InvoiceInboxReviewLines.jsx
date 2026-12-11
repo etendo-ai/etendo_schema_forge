@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  CircleAlert, ChevronDown, ChevronUp, Package, PackagePlus, Plus, Search, Trash2,
-} from 'lucide-react';
+  WarningCircleIcon,
+  CaretDownIcon,
+  CaretUpIcon,
+  PackageIcon,
+  PlusIcon,
+  MagnifyingGlassIcon,
+  TrashIcon,
+} from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatGroupedNumber } from '@/lib/formatCurrency.js';
 import { formatMoney } from './invoiceInboxMoney.js';
 import {
-  buildOp, hasMissingLineField, hasMissingTax, joinMeta, lineAmount, lineFieldMissing, lineKey, lineRate, MAX_LINES, MAX_TEXT, missingSet,
+  buildOp, hasMissingLineField, isManualLine, hasMissingTax, joinMeta, lineAmount, lineFieldMissing, lineKey, lineRate, linkedProductSimilarity, candidateSimilarity, MAX_LINES, MAX_TEXT, missingSet,
   newProductName, productView, unresolvedProductCount,
 } from './invoiceInboxReviewModel.js';
 import { AiChip, FieldError, OptionRow, ReviewTag, SectionTitle } from './InvoiceInboxReviewParts.jsx';
 import { CommitInput, NumberCommitInput } from './InvoiceInboxReviewInputs.jsx';
-import { EntityPicker } from './InvoiceInboxReviewPickers.jsx';
+import { EntityPicker, ManualProductPicker } from './InvoiceInboxReviewPickers.jsx';
 import { buildLineSelectorContext } from '@/lib/selectorContext.js';
 import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 
@@ -47,6 +53,7 @@ const PRODUCT_MATCHED_BY_KEYS = Object.freeze({
   exact: 'invoiceInboxReviewProductMatchExact',
   similarity: 'invoiceInboxReviewProductMatchSimilarity',
   manual: 'invoiceInboxReviewProductMatchManual',
+  suggested: 'invoiceInboxReviewProductMatchSuggested',
 });
 
 let opSequence = 0;
@@ -191,8 +198,30 @@ function NewProductForm({ line, lineIndex, position, readOnly, missing, apiBaseU
   );
 }
 
+/**
+ * The product search of the panel. A MANUAL line (ETP-6051) uses the shared product drawer with the
+ * purchase-invoice price context, so it lists and prices like the purchase invoice; an OCR line keeps the
+ * plain selector search it always had.
+ */
+function renderProductPicker({ manual, pricing, apiBaseUrl, product, state, lineIndex, ui, editor }) {
+  const common = {
+    apiBaseUrl,
+    value: state === 'ok' ? product.id : null,
+    label: state === 'ok' ? (product.details?.name ?? product.name ?? '') : '',
+    placeholder: ui('invoiceInboxReviewProductSearchPlaceholder'),
+    fieldKey: `inbox-line-${lineIndex}-product`,
+    onPick: ({ id, name, option }) => {
+      if (state === 'ok' && product.id === id) return;
+      editor.commit(uniqueKey(`product:${lineIndex}`), buildOp.selectProduct(lineIndex, id), { name, searchKey: option?.searchKey });
+    },
+  };
+  return manual
+    ? <ManualProductPicker {...common} pricing={pricing} data-testid="ManualProductPicker__product" />
+    : <EntityPicker kind="product" {...common} data-testid="EntityPicker__product" />;
+}
+
 /** The expandable panel under a product chip: candidates, "none · create new", search, the new-product form. */
-function ProductPanel({ line, position, lineIndex, readOnly, state, missing, apiBaseUrl, onKeepOpen }) {
+function ProductPanel({ line, position, lineIndex, readOnly, state, missing, apiBaseUrl, pricing, onKeepOpen }) {
   const ui = useUI();
   const editor = useReviewEditor();
   const product = line.product ?? {};
@@ -249,6 +278,10 @@ function ProductPanel({ line, position, lineIndex, readOnly, state, missing, api
                 <span className="block truncate font-mono text-[11px] text-muted-foreground">
                   {joinMeta([candidate.searchKey, candidate.category, candidate.uom])}
                 </span>
+                <CandidateSimilarity
+                  candidate={candidate}
+                  position={position}
+                  data-testid="CandidateSimilarity__21702d" />
               </OptionRow>
             ))}
             <OptionRow
@@ -291,22 +324,11 @@ function ProductPanel({ line, position, lineIndex, readOnly, state, missing, api
         </p>
         {editable ? (
           <div data-testid={`invoice-inbox-review-line-${position}-search`}>
-            <EntityPicker
-              kind="product"
-              apiBaseUrl={apiBaseUrl}
-              value={state === 'ok' ? product.id : null}
-              label={state === 'ok' ? (product.details?.name ?? product.name ?? '') : ''}
-              placeholder={ui('invoiceInboxReviewProductSearchPlaceholder')}
-              fieldKey={`inbox-line-${lineIndex}-product`}
-              onPick={({ id, name, option }) => {
-                if (state === 'ok' && product.id === id) return;
-                editor.commit(uniqueKey(`product:${lineIndex}`), buildOp.selectProduct(lineIndex, id), { name, searchKey: option?.searchKey });
-              }}
-              data-testid="EntityPicker__product" />
+            {renderProductPicker({ manual: isManualLine(line) && Boolean(pricing), pricing, apiBaseUrl, product, state, lineIndex, ui, editor })}
           </div>
         ) : (
           <div className="relative">
-            <Search
+            <MagnifyingGlassIcon
               className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
               data-testid={`Search__review-line-${position}`} />
@@ -323,6 +345,33 @@ function ProductPanel({ line, position, lineIndex, readOnly, state, missing, api
   );
 }
 
+/** ETP-6051: the search similarity of a candidate of the opened list ("63 %"), nothing when it has none. */
+function CandidateSimilarity({ candidate, position }) {
+  const ui = useUI();
+  const similarity = candidateSimilarity(candidate);
+  if (similarity == null) return null;
+  return (
+    <span className="block text-[11px] text-muted-foreground" data-testid={`invoice-inbox-review-line-${position}-candidate-${candidate.id}-similarity`}>
+      {ui('invoiceInboxReviewCandidateSimilarity', { similarity: formatGroupedNumber(similarity, { maximumFractionDigits: 0 }) })}
+    </span>
+  );
+}
+
+/**
+ * ETP-6051: the "Chosen by OCR · 72 %" tag of a product the OCR picked among doubtful candidates. The
+ * similarity is the search's, read from the candidate that is linked; without a number it is only the label.
+ */
+function SuggestedChip({ product, position }) {
+  const ui = useUI();
+  const similarity = linkedProductSimilarity(product);
+  const label = similarity == null
+    ? ui('invoiceInboxReviewProductMatchSuggested')
+    : ui('invoiceInboxReviewProductMatchSuggestedSimilarity', {
+      similarity: formatGroupedNumber(similarity, { maximumFractionDigits: 0 }),
+    });
+  return <AiChip label={label} testId={`invoice-inbox-review-line-${position}-product-suggested`} data-testid="AiChip__suggested" />;
+}
+
 /** The chip body per state: linked, ambiguous (pick), new, none. */
 function ChipBody({ line, state, position }) {
   const ui = useUI();
@@ -332,10 +381,18 @@ function ChipBody({ line, state, position }) {
     const matchedKey = PRODUCT_MATCHED_BY_KEYS[product.matchedBy];
     return (
       <>
-        <Package className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden="true" data-testid={`Package__review-line-${position}`} />
-        <span className="min-w-0 truncate text-xs font-medium" data-testid={`invoice-inbox-review-line-${position}-product-name`}>{details.name}</span>
-        {details.searchKey && <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{details.searchKey}</span>}
-        {matchedKey && <span className="whitespace-nowrap text-[11px] text-muted-foreground">· {ui(matchedKey)}</span>}
+        <PackageIcon className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden="true" data-testid={`Package__review-line-${position}`} />
+        {/* The chip is narrow (it shares its row with the tax picker). The name and key stay on one line
+            (the name truncates) and the "Chosen by OCR · 72 %" tag of ETP-6051 goes under them, so the tag
+            can never squeeze the name to nothing. */}
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <span className="flex w-full min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-xs font-medium" data-testid={`invoice-inbox-review-line-${position}-product-name`}>{details.name}</span>
+            {details.searchKey && <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{details.searchKey}</span>}
+            {product.matchedBy !== 'suggested' && matchedKey && <span className="whitespace-nowrap text-[11px] text-muted-foreground">· {ui(matchedKey)}</span>}
+          </span>
+          {product.matchedBy === 'suggested' && <SuggestedChip product={product} position={position} data-testid="SuggestedChip__review" />}
+        </span>
       </>
     );
   }
@@ -360,7 +417,7 @@ function ChipBody({ line, state, position }) {
         <ReviewTag
           tone="info"
           label={ui('invoiceInboxReviewProductNewTag')}
-          icon={PackagePlus}
+          icon={PackageIcon}
           testId={`invoice-inbox-review-line-${position}-product-tag`}
           data-testid="ReviewTag__21702d" />
         <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -371,7 +428,7 @@ function ChipBody({ line, state, position }) {
   }
   return (
     <>
-      <CircleAlert className="h-3.5 w-3.5 flex-none text-destructive" aria-hidden="true" data-testid={`CircleAlert__review-line-${position}`} />
+      <WarningCircleIcon className="h-3.5 w-3.5 flex-none text-destructive" aria-hidden="true" data-testid={`CircleAlert__review-line-${position}`} />
       <span className="text-xs font-medium text-destructive">{ui('invoiceInboxReviewProductNone')}</span>
     </>
   );
@@ -379,7 +436,7 @@ function ChipBody({ line, state, position }) {
 
 /** The product chip as a button that toggles its panel (chevron at the right). */
 function ProductChip({ line, position, state, open, onToggle }) {
-  const Chevron = open ? ChevronUp : ChevronDown;
+  const Chevron = open ? CaretUpIcon : CaretDownIcon;
   return (
     <button
       type="button"
@@ -389,7 +446,7 @@ function ProductChip({ line, position, state, open, onToggle }) {
       data-testid={`invoice-inbox-review-line-${position}-product`}
       data-state={state}>
       <ChipBody line={line} state={state} position={position} data-testid="ChipBody__review" />
-      <span className="flex-1" />
+      {state !== 'ok' && <span className="flex-1" />}
       <Chevron className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden="true" data-testid={`Chevron__review-line-${position}`} />
     </button>
   );
@@ -410,7 +467,7 @@ function DeleteLineButton({ position, onDelete }) {
       title={ui('deleteRowTooltip')}
       className="flex h-8 w-8 items-center justify-center rounded-full text-[hsl(var(--destructive))] opacity-0 transition-all hover:bg-[var(--status-destructive-bg)] focus-visible:opacity-100 group-hover/line:opacity-100"
       data-testid={`invoice-inbox-review-line-delete-${position}`}>
-      <Trash2 className="h-4 w-4" aria-hidden="true" data-testid={`Trash2__review-line-${position}`} />
+      <TrashIcon className="h-4 w-4" aria-hidden="true" data-testid={`Trash2__review-line-${position}`} />
     </button>
   );
 }
@@ -556,7 +613,7 @@ function TaxPicker({ line, position, lineIndex, document, readOnly, invalid, api
   );
 }
 
-function LineRow({ line, position, currency, scale, missing, readOnly, showActions, open, onToggle, onKeepOpen, stacked, apiBaseUrl, focusRequest, onFocused, document }) {
+function LineRow({ line, position, currency, scale, missing, readOnly, showActions, open, onToggle, onKeepOpen, stacked, apiBaseUrl, focusRequest, onFocused, document, pricing }) {
   const ui = useUI();
   const editor = useReviewEditor();
   const lineIndex = lineKey(line, position);
@@ -638,6 +695,7 @@ function LineRow({ line, position, currency, scale, missing, readOnly, showActio
             state={state}
             missing={missing}
             apiBaseUrl={apiBaseUrl}
+            pricing={pricing}
             onKeepOpen={onKeepOpen}
             data-testid="ProductPanel__review" />
         )}
@@ -733,10 +791,10 @@ function useStacked(ref) {
  * `locked` (confirmed / discarded) swaps the table for the compact read-only list.
  *
  * @param {{document: object, currency: string, scale?: number, readOnly?: boolean, showActions?: boolean,
- *   locked?: boolean, apiBaseUrl?: string}} props `showActions` false hides the add / delete affordances
+ *   locked?: boolean, apiBaseUrl?: string, pricing?: object|null}} props `pricing` (`manualPricingOf`) is what a manual line's product drawer prices with; `showActions` false hides the add / delete affordances
  */
 export default function InvoiceInboxReviewLines({
-  document, currency, scale = 2, readOnly = true, showActions = true, locked = false, apiBaseUrl = '',
+  document, currency, scale = 2, readOnly = true, showActions = true, locked = false, apiBaseUrl = '', pricing = null,
 }) {
   const ui = useUI();
   const editor = useReviewEditor();
@@ -806,6 +864,7 @@ export default function InvoiceInboxReviewLines({
                     stacked={stacked}
                     apiBaseUrl={apiBaseUrl}
                     document={document}
+                    pricing={pricing}
                     focusRequest={focusRequest}
                     onFocused={clearFocus}
                     onToggle={() => setToggled((prev) => ({ ...prev, [key]: !open }))}
@@ -831,7 +890,7 @@ export default function InvoiceInboxReviewLines({
               className="mt-1.5"
               onClick={addLine}
               data-testid="invoice-inbox-review-add-line">
-              <Plus className="h-4 w-4" aria-hidden="true" data-testid="Plus__review-add-line" />
+              <PlusIcon className="h-4 w-4" aria-hidden="true" data-testid="Plus__review-add-line" />
               {ui('invoiceInboxReviewAddLine')}
             </Button>
           )}

@@ -38,10 +38,10 @@ This window has no reactive UI behavior — there are no selectors, callouts, de
 ## Manual verification
 Since ETP-5068 there is no UI to verify. What must be checked is the *absence* of the entry and the survival of the API/classic paths:
 
-1. Expand the sidebar, open **Configuración**, and confirm there is no "Registro de descarga de tipos de cambio" / "Conversion Rate Downloader Log" entry (the last Settings item is Fiscal Configuration).
+1. Expand the sidebar, open **Configuración**, and confirm there is no "Registro de descarga de tipos de cambio" / "Conversion Rate Downloader Log" entry (Fiscal Configuration, formerly the last Settings item, moved to the Impuestos group in ETP-6380).
 2. Open the command palette (⌘K) and search "conversion"/"descarga" — only `Conversion Rates` / `Rangos de conversión` may appear.
 3. Navigate directly to `/conversion-rate-downloader-log` and confirm the graceful `Window "conversion-rate-downloader-log" not found` state (no blank page, no console crash).
-4. Confirm `/conversion-rates` is unaffected and still reachable from **Configuración**.
+4. Confirm `/conversion-rates` is unaffected and still reachable from **Finanzas**.
 5. Open **Configuración → Roles** and confirm the window is no longer a row in the window x role matrix; open a user's **Roles** tab and confirm the same.
 6. Etendo classic: with a GO template role, open the "Registro descarga tipos de cambio" window and confirm the log rows are still readable there.
 7. API/MCP: `GET /sws/neo/conversion-rate-downloader-log/header` still answers 200, and `etendo_discover` still reports the entity `readOnly: true`.
@@ -51,6 +51,6 @@ Since ETP-5068 there is no UI to verify. What must be checked is the *absence* o
 - `artifacts/conversion-rate-downloader-log/generated/web/conversion-rate-downloader-log/ConversionRateDownloaderLogTable.jsx` confirms the list columns; `ConversionRateDownloaderLogForm.jsx` confirms the read-only form including the form-only `errorDetail`.
 - `artifacts/conversion-rate-downloader-log/generated/web/conversion-rate-downloader-log/index.jsx` confirms the `settings` category and the standalone generated layout — still generated, simply no longer mounted by the app-shell.
 - `tools/app-shell/src/menu.json` no longer contains the window (ETP-5068); `tools/app-shell/src/windows/registry.js` lists the slug in `apiOnlyWindows` instead of `windowLoaders`.
-- `e2e/tests/flows/window-visibility-etp4249.mocked.spec.js` asserts the menu entry and any `conversion-rate-downloader` sidebar href are absent, that the retired route degrades to WindowLoader's not-found state, and that the companion `conversion-rates` window is untouched. Its precondition test pins that the Settings group is actually rendered, so the absence assertions cannot go green for the wrong reason.
+- `e2e/tests/flows/system/window-visibility.mocked.spec.js` asserts the menu entry and any `conversion-rate-downloader` sidebar href are absent, that the retired route degrades to WindowLoader's not-found state, and that the companion `conversion-rates` window is untouched. Its precondition test pins that the Settings group is actually rendered, so the absence assertions cannot go green for the wrong reason.
 - Backend: `SFRolesOverviewTest.testUiExcludedWindowNeverReachesTheResponse` proves the window is absent from the `matrix`, from a role's `windows[]` and from its `windowCount` even when the role holds a live `AD_Window_Access` grant — which is the real tenant state, since the grant is deliberately kept for Etendo classic.
 - Backend: the rows are written by the downloader job in `com.smf.currency.conversionrate`, which also produces the `Synced` records consumed by `conversion-rates.md`.

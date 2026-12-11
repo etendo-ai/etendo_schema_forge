@@ -1,9 +1,10 @@
 // Shared UI primitives for the Fiscal Monitor.
 import { useState, useRef, useEffect } from 'react';
 import { useUI } from '@/i18n';
-import { TriangleAlert, ArrowUpRight } from 'lucide-react';
+import { WarningIcon, ArrowUpRightIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { neutralizeSpreadsheetCell } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
+import { fetchAllListRows, PAGE_SIZE } from './fmPaging.js';
 
 export const ERROR_STATUSES = new Set([
   'IN', 'EE', 'AE',                            // SII
@@ -42,11 +43,21 @@ const STATUS_CONFIG = {
   vf_pending:         { cls: 'pending', labelKey: 'fiscalMonitor.status.vf.pending' },
 };
 
+/**
+ * The translated label StatusPill shows for a status code (SII code, TBAI estado or a
+ * mapVfStatus key). Unknown codes are returned as-is. Shared with the CSV exports so the
+ * file carries the same text as the screen, never the raw code (ETP-6598).
+ */
+export function statusLabel(ui, estado) {
+  const cfg = STATUS_CONFIG[estado];
+  return cfg ? ui(cfg.labelKey) : estado;
+}
+
 export const StatusPill = ({ estado, onClick, title: titleProp }) => {
   const ui = useUI();
   const cfg = STATUS_CONFIG[estado];
   const cls  = cfg?.cls  ?? 'pending';
-  const text = cfg ? ui(cfg.labelKey) : (estado ?? '—');
+  const text = statusLabel(ui, estado) ?? '—';
   if (onClick) {
     return (
       <button
@@ -74,9 +85,8 @@ export const NumFactura = ({ n, onOpen }) => {
       title={ui('fiscalMonitor.openInvoice')}
     >
       {n}
-      <ArrowUpRight
+      <ArrowUpRightIcon
         size={14}
-        strokeWidth={2}
         className="fm-num-factura-arrow"
         data-testid="ArrowUpRight__29f91c" />
     </a>
@@ -113,16 +123,11 @@ export const RowActionBtn = ({ onClick, title }) => (
   </button>
 );
 
-export const PAGE_SIZE = 20;
+export { PAGE_SIZE };
 
 export { fmtDate } from './fmtDateUtils.js';
 
-export const ExportIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-    <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-  </svg>
-);
+export const ExportIcon = () => <UploadSimpleIcon size={13} data-testid="UploadSimpleIcon__29f91c" />;
 
 /**
  * Shared selection state for fiscal monitor tables.
@@ -151,19 +156,15 @@ export function useFmSelection(rows) {
 }
 
 /**
- * Fetches ALL rows from a NEO list endpoint (no pagination) via the section's
- * own apiFetch, then builds and downloads a CSV client-side using columnDefs.
+ * Fetches ALL rows from a NEO list endpoint via the section's own apiFetch, then builds and
+ * downloads a CSV client-side using columnDefs.
  * columnDefs: Array<{ label: string, get: (row) => string }>
+ *
+ * A read without a range is capped at NEO's default 0..100, so the rows are read chunk by
+ * chunk with fetchAllListRows (ETP-6598: an export of 109 invoices used to carry 101).
  */
 export async function fetchCsvAndDownload(apiFetch, path, params, filename, columnDefs) {
-  const search = new URLSearchParams();
-  Object.entries(params || {}).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') search.append(k, v);
-  });
-  const res = await apiFetch(`${path}?${search}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const rows = json?.response?.data ?? [];
+  const rows = await fetchAllListRows(apiFetch, path, params);
   buildCsvAndDownload(filename, columnDefs, rows);
 }
 
@@ -217,7 +218,7 @@ export const WipBadge = ({ inline = false }) => {
         <Tooltip data-testid="Tooltip__29f91c">
           <TooltipTrigger asChild data-testid="TooltipTrigger__29f91c">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-status-warning text-status-warning-foreground border border-status-warning-border cursor-default select-none">
-              <TriangleAlert size={12} strokeWidth={2} data-testid="TriangleAlert__29f91c" /> {ui('fiscal.wip.badge')}
+              <WarningIcon size={12} data-testid="TriangleAlert__29f91c" /> {ui('fiscal.wip.badge')}
             </span>
           </TooltipTrigger>
           <TooltipContent

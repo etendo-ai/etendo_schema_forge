@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/NewPaymentEntryModal.jsx
 // Mocks must be hoisted before imports (Vitest hoisting)
 // NOTE (ETP-4314): the mock now interpolates params (rather than swallowing them)
 // so fmtCur()'s output (ExcessBand's excess amount, the PIS "dinero"/"credito"
@@ -11,9 +12,14 @@ vi.mock('@/i18n', () => ({
   // the raw-message fallback (translateBackendError ignores a key that translates to itself).
   useUI: () => (key, params) => {
     if (key === 'backendError.periodNotAvailable') return 'Period not open (translated)';
+    if (key === 'backendError.receiptRemittanceMethodManual') return 'Receipt remittance method (translated)';
+    if (key === 'backendError.paymentRemittanceMethodManual') return 'Payment remittance method (translated)';
     return params ? `${key} ${JSON.stringify(params)}` : key;
   },
 }));
+
+// ETP-6247 CP-54 — the remittance-method refusal reads as a toast; the rest of the file never asserted on it.
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 // NOTE: `@/lib/formatCurrency` is intentionally NOT mocked. MoneyAmount now delegates to the
 // real shared util, which formats en-US with a narrowSymbol (USD→"$92.00", EUR→"92.00 €",
@@ -88,7 +94,9 @@ vi.mock('../useConversionRate.js', () => ({
 import { useState } from 'react';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { toast } from 'sonner';
 import NewPaymentEntryModal from '../NewPaymentEntryModal.jsx';
+import { pickPaymentInstallment } from '../invoiceRemittance.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -726,6 +734,28 @@ describe('NewPaymentEntryModal', () => {
       await waitFor(() => expect(screen.getByText('paymentRequestFailed')).toBeInTheDocument());
     });
 
+    it('skips a fully remitted installment and posts to the next one with a free amount', async () => {
+      // The first installment keeps its full outstanding, but it is all in a confirmed remittance
+      // (payableAmount 0): the backend would refuse a payment there (ETGO_InvoiceInRemittance).
+      mockApiFetch = buildApiFetch({
+        plan: [
+          { finPaymentScheduleID: 'sched-remitted', outstandingAmount: '400', remittedAmount: '400', payableAmount: '0' },
+          { finPaymentScheduleID: 'sched-free', outstandingAmount: '300', payableAmount: '300' },
+        ],
+      });
+      renderModal({ scheduleId: undefined });
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+      const confirm = screen.getByTestId('cp-confirm');
+      await waitFor(() => expect(confirm).not.toBeDisabled());
+      fireEvent.click(confirm);
+
+      await waitFor(() => {
+        const call = mockApiFetch.mock.calls.find(c => c[0].includes('registerPayment'));
+        expect(call).toBeTruthy();
+        expect(JSON.parse(call[1].body).scheduleId).toBe('sched-free');
+      });
+    });
+
     it('falls back to plan[0] when no installment has an outstanding amount', async () => {
       mockApiFetch = buildApiFetch({
         plan: [
@@ -798,6 +828,59 @@ describe('NewPaymentEntryModal', () => {
         expect(screen.getByText('cpSaveFailed')).toBeInTheDocument();
       });
       expect(props.onSaved).not.toHaveBeenCalled();
+    });
+
+    // ETP-6247 CP-54 — a manual receipt / payment with a remittance method is refused with a 422. It is
+    // a rule of the flow, not a field to fix: a toast (default duration), the dialog stays open with its
+    // values and no inline error line. Detected by messageKeys, never by the message text.
+    it.each([
+      ['in', 'ETGO_ReceiptRemittanceMethodManual', 'Receipt remittance method (translated)'],
+      ['out', 'ETGO_PaymentRemittanceMethodManual', 'Payment remittance method (translated)'],
+    ])('toasts the translated 422 of a remittance method (dir=%s, %s) and keeps the dialog open', async (dir, messageKey, translated) => {
+      vi.mocked(toast.error).mockClear();
+      mockApiFetch = buildApiFetch({
+        register: { error: { status: 422, message: 'texto del backend', messageKeys: [messageKey] } },
+        registerOk: false,
+      });
+      const { props } = renderModal({ dir });
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+      const confirm = screen.getByText('cpConfirm').closest('button');
+      await waitFor(() => expect(confirm).not.toBeDisabled());
+      fireEvent.click(confirm);
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(translated));
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(translated)).toBeNull();
+      expect(screen.queryByText('texto del backend')).toBeNull();
+      expect(screen.queryByText('cpSaveFailed')).toBeNull();
+      expect(props.onSaved).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+      expect(confirm).not.toBeDisabled();
+    });
+
+    it('also toasts the remittance-method 422 when saving the draft (Guardar)', async () => {
+      vi.mocked(toast.error).mockClear();
+      mockApiFetch = buildApiFetch({
+        register: { error: { status: 422, message: 'x', messageKeys: ['ETGO_ReceiptRemittanceMethodManual'] } },
+        registerOk: false,
+      });
+      renderModal();
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+      fireEvent.click(screen.getByText('save').closest('button'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Receipt remittance method (translated)'));
+    });
+
+    it('keeps any other backend error inline, with no toast', async () => {
+      vi.mocked(toast.error).mockClear();
+      mockApiFetch = buildApiFetch({
+        register: { error: { status: 422, message: 'Otro error del backend', messageKeys: ['ETGO_SomethingElse'] } },
+        registerOk: false,
+      });
+      renderModal();
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+      fireEvent.click(screen.getByText('save').closest('button'));
+      expect(await screen.findByText('Otro error del backend')).toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
     it('shows paymentRequestFailed and does not POST when no scheduleId could be resolved', async () => {
@@ -1825,6 +1908,65 @@ describe('NewPaymentEntryModal', () => {
       // defaultMethodId ("m-unknown") isn't in methList -> falls back to the
       // account's defaultPaymentMethod name match ("Cash").
       expect(await screen.findByTestId('field-paymentMethod-chip')).toHaveTextContent('Cash');
+    });
+  });
+
+  // ETP-6247 CP-54: a manual payment with a remittance method is refused by the backend, so the
+  // dialog never proposes one (the method list flags them with `isRemittance`).
+  describe('remittance methods are never proposed (ETP-6247 CP-54)', () => {
+    function remittanceApiFetch({ defaultMethodId, methods, accountDefault }) {
+      return vi.fn(async (path) => {
+        if (path.includes('invoiceAccounts')) {
+          return jsonRes({
+            items: [{ id: 'acc-1', label: 'Main Account', defaultPaymentMethod: accountDefault }],
+            defaultMethodId,
+          });
+        }
+        if (path.includes('invoicePaymentMethods')) return jsonRes({ items: methods });
+        if (path.includes('invoiceCreditSources')) return jsonRes({ items: [] });
+        if (path.includes('paymentPlan')) return jsonRes({ response: { data: [{ finPaymentScheduleID: 'sched-1', outstandingAmount: '1000' }] } });
+        return jsonRes({});
+      });
+    }
+
+    it('leaves the method empty and shows the note when the invoice method is a remittance one (collection)', async () => {
+      mockApiFetch = remittanceApiFetch({
+        defaultMethodId: 'm-rem',
+        methods: [{ id: 'm-rem', label: 'Remesa de cobro', isRemittance: true }, { id: 'm-wire', label: 'Transfer', isRemittance: false }],
+      });
+      renderModal();
+      expect(await screen.findByTestId('cp-method-remittance-note')).toHaveTextContent('paymentMethodByRemittanceIn');
+      expect(screen.queryByTestId('field-paymentMethod-chip')).toBeNull();
+    });
+
+    it('uses the payment wording for a purchase invoice paid by remittance', async () => {
+      mockApiFetch = remittanceApiFetch({
+        defaultMethodId: 'm-rem',
+        methods: [{ id: 'm-rem', label: 'Remesa de pago', isRemittance: true }, { id: 'm-wire', label: 'Transfer', isRemittance: false }],
+      });
+      renderModal({ dir: 'out' });
+      expect(await screen.findByTestId('cp-method-remittance-note')).toHaveTextContent('paymentMethodByRemittanceOut');
+    });
+
+    it('skips a remittance method in the legacy fallback: the account default is a remittance method', async () => {
+      mockApiFetch = remittanceApiFetch({
+        accountDefault: 'Remesa de cobro',
+        methods: [{ id: 'm-rem', label: 'Remesa de cobro', isRemittance: true }, { id: 'm-wire', label: 'Transfer', isRemittance: false }],
+      });
+      renderModal();
+      expect(await screen.findByTestId('field-paymentMethod-chip')).toHaveTextContent('Transfer');
+      expect(screen.queryByTestId('cp-method-remittance-note')).toBeNull();
+    });
+
+    it('leaves the method empty, with no note, when only remittance methods exist', async () => {
+      mockApiFetch = remittanceApiFetch({
+        methods: [{ id: 'm-rem', label: 'Remesa de cobro', isRemittance: true }],
+      });
+      renderModal();
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByTestId('cp-method-select-skeleton')).toBeNull());
+      expect(screen.queryByTestId('field-paymentMethod-chip')).toBeNull();
+      expect(screen.queryByTestId('cp-method-remittance-note')).toBeNull();
     });
   });
 
@@ -3608,5 +3750,64 @@ describe('NewPaymentEntryModal', () => {
         });
       });
     });
+  });
+});
+
+// The pick lives in invoiceRemittance.js since ETP-6247 (the payments modal and the preview share it
+// to cap a new payment at the chosen installment); the entry modal still calls it for its lookup.
+describe('pickPaymentInstallment', () => {
+  it('picks the first installment with a free (payable) amount, skipping a fully remitted one', () => {
+    const plan = [
+      { id: 'a', outstandingAmount: '400', payableAmount: '0' },
+      { id: 'b', outstandingAmount: '300', payableAmount: '300' },
+    ];
+    expect(pickPaymentInstallment(plan).id).toBe('b');
+  });
+
+  it('takes a partly remitted installment while something is still free on it', () => {
+    const plan = [
+      { id: 'a', outstandingAmount: '400', payableAmount: '100' },
+      { id: 'b', outstandingAmount: '300', payableAmount: '300' },
+    ];
+    expect(pickPaymentInstallment(plan).id).toBe('a');
+  });
+
+  it('falls back to outstandingAmount when the backend sends no payableAmount', () => {
+    const plan = [
+      { id: 'a', outstandingAmount: '0' },
+      { id: 'b', outstandingAmount: '250' },
+    ];
+    expect(pickPaymentInstallment(plan).id).toBe('b');
+  });
+
+  it('falls back to the first outstanding installment when every installment is remitted', () => {
+    const plan = [
+      { id: 'paid', outstandingAmount: '0', payableAmount: '0' },
+      { id: 'remitted', outstandingAmount: '400', payableAmount: '0' },
+    ];
+    expect(pickPaymentInstallment(plan).id).toBe('remitted');
+  });
+
+  it('falls back to plan[0] when nothing is outstanding', () => {
+    const plan = [
+      { id: 'first', outstandingAmount: '0' },
+      { id: 'second', outstandingAmount: '0' },
+    ];
+    expect(pickPaymentInstallment(plan).id).toBe('first');
+  });
+
+  it('returns undefined for an empty plan', () => {
+    expect(pickPaymentInstallment([])).toBeUndefined();
+  });
+
+  it('keeps the outstanding rule when a draft is being edited (its installment reads payable 0)', () => {
+    // payableAmount leaves out what the edited draft already links, so the draft's own installment
+    // would read 0 and be skipped; editing picks by outstanding instead.
+    const plan = [
+      { id: 'draft-holds-this', outstandingAmount: '400', payableAmount: '0' },
+      { id: 'other', outstandingAmount: '300', payableAmount: '300' },
+    ];
+    expect(pickPaymentInstallment(plan, { editing: true }).id).toBe('draft-holds-this');
+    expect(pickPaymentInstallment(plan).id).toBe('other');
   });
 });

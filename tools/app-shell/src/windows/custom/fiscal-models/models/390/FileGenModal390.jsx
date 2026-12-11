@@ -7,12 +7,13 @@
 // rejected or could not validate then shows the result step (same banner as the direct
 // presentation's result); the file is downloaded in every case.
 import React, { useState } from 'react';
-import { OctagonAlert, TriangleAlert } from 'lucide-react';
+import { WarningIcon, WarningOctagonIcon } from '@phosphor-icons/react';
 import { CircularProgress, useSimulatedProgress } from '@/windows/custom/fiscal-config/CircularProgress.jsx';
 import { formatAmount } from '../../fiscalModelsUtils.js';
 import { AeatResultBanner } from '../303/AeatResultBanner.jsx';
 import { FILE_VALIDATION } from './fileValidation390.js';
 import { generatedFileName } from './fm390Api.js';
+import { useModalFocus } from '../../useModalFocus.js';
 
 // The AEAT validator's answer about the file that was just downloaded — the result step, with the
 // banner of the direct presentation's result (AeatResultBanner): the AEAT errors with their codes
@@ -46,7 +47,7 @@ function validationBanner(validation, t) {
     return (
       <AeatResultBanner
         tone="warning"
-        icon={<TriangleAlert size={18} data-testid="TriangleAlert__filegen390Warnings" />}
+        icon={<WarningIcon size={18} data-testid="TriangleAlert__filegen390Warnings" />}
         title={t('fm.m390.file_validation.warnings.title')}
         data-testid="AeatResultBanner__filegen390Warnings">
         <ul style={{ margin: '6px 0 0', paddingLeft: 18 }} data-testid="FileGenModal390__warnings">
@@ -61,7 +62,7 @@ function validationBanner(validation, t) {
       <>
       <AeatResultBanner
         tone="danger"
-        icon={<OctagonAlert size={18} data-testid="OctagonAlert__filegen390" />}
+        icon={<WarningOctagonIcon size={18} data-testid="OctagonAlert__filegen390" />}
         title={t('fm.m390.file_validation.rejected.title')}
         data-testid="AeatResultBanner__filegen390Rejected">
         <ul style={{ margin: '6px 0 0', paddingLeft: 18 }} data-testid="FileGenModal390__errors">
@@ -78,7 +79,7 @@ function validationBanner(validation, t) {
   return (
     <AeatResultBanner
       tone="warning"
-      icon={<TriangleAlert size={18} data-testid="TriangleAlert__filegen390" />}
+      icon={<WarningIcon size={18} data-testid="TriangleAlert__filegen390" />}
       title={t('fm.m390.file_validation.unavailable.title')}
       body={t('fm.m390.file_validation.unavailable.body')}
       data-testid="AeatResultBanner__filegen390Unavailable" />
@@ -97,6 +98,8 @@ export default function FileGenModal390({ decl, summary, typeLabel, resultLabel,
   const [result, setResult] = useState(null);
   const progress = useSimulatedProgress(working);
   const close = () => { if (!working) onClose(); };
+  // GEN-03: focus in, Tab trapped, Escape closes (not while generating), focus back on close.
+  const dialogRef = useModalFocus(close);
   // Stays open (loading, not re-clickable) until the page's generation settles. A file the AEAT
   // rejected, accepted with warnings or could not validate moves to the result step; a clean one
   // (or a failed generation) closes the popup.
@@ -117,7 +120,7 @@ export default function FileGenModal390({ decl, summary, typeLabel, resultLabel,
   // Whatever the AEAT said is also in Incidencias; "could not be validated" stored nothing.
   const hasIncidents = result?.outcome === FILE_VALIDATION.REJECTED || result?.outcome === FILE_VALIDATION.ACCEPTED;
   return (
-    <div className="fm-modal-overlay" role="dialog" aria-modal="true" aria-busy={working} onClick={close}>
+    <div className="fm-modal-overlay" role="dialog" aria-modal="true" aria-busy={working} onClick={close} ref={dialogRef} tabIndex={-1}>
       <div className="fm-config-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()} data-testid="FileGenModal390">
         <div className="fm-config-modal__header">
           <div className="fm-config-modal__titles">

@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -8,10 +9,9 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Layers, Search } from 'lucide-react';
-import { IconicEditIcon, IconicTrashIcon } from '@/components/ui/custom-icons';
+import { StackIcon, MagnifyingGlassIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { QUICK_ACTIONS_PILL_CLASS } from './quickActionsStyle.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { resolveLookupDrawer } from './lookupDrawers.js';
 import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
+import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
 import { committedItemFromRow } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
@@ -44,6 +45,7 @@ import { getContactsTextFieldError } from './contactsFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { formatCalendarDate, parseCalendarDate } from '@/lib/dateOnly.js';
 // ETP-4529 — shared "Dimensiones contables" expand-row UX (extracted from
 // AmortizationLinesTable.jsx). ETP-4610 moved the per-row entry point from a fixed
 // grid column (DimSummary, no longer used here) to a hover action + the existing
@@ -257,8 +259,8 @@ function makeRowClickHandler(onRowClick, row) {
  * hover:z-20` so the shadow spills onto the rows below instead of being covered
  * by them. Unlike a `<tr>`, a flex row never overlaps the row above, so the
  * previous row's `border-b` (this row's top separator) and its own stay visible on
- * hover: document lines keep both separators, whereas DataTable's list rows drop
- * them (ROW_LIFT_HOVER_NO_BORDERS). A read-only (completed)
+ * hover: document lines keep both separators, whereas DataTable's list rows keep only
+ * the top one (ROW_LIFT_HOVER_BORDERS). A read-only (completed)
  * document's lines do not lift: Figma shows no hover there.
  *
  * `isEditing` keeps the row lifted with the same Shadows/lg and a z-index, on top
@@ -386,7 +388,7 @@ function useHorizontalOverflow(ref, enabled, columns, rowCount) {
  *
  * ETP-4610 — `extraActions` is a generic extension slot: any number of extra
  * icon buttons can be rendered ahead of the built-in Edit/Trash pair. Each
- * entry is `{ key, icon: LucideIcon, tooltip, onClick, testId? }` — the same
+ * entry is `{ key, icon: PhosphorIcon, tooltip, onClick, testId? }` — the same
  * shape InlineLinesPanel's own `rowActions` prop accepts (see below), so a
  * caller-provided action and an internally-computed one (e.g. the
  * "Add dimensions" trigger) render through the exact same code path. Defaults
@@ -404,8 +406,8 @@ function useHorizontalOverflow(ref, enabled, columns, rowCount) {
  * ETP-5600 — the buttons are the list quick actions' Figma Icon Button sm (32x32,
  * Round, Tertiary, 20px icon): the same `ROW_ACTION_BUTTON_*` classes from
  * rowVisuals.js that RowQuickActions uses, so a list row and a document line show
- * identical buttons. Edit is the Iconic edit (its testid stays `Pencil__3b7ec2`),
- * Delete the Iconic trash. The pill behind them stays off
+ * identical buttons. Edit is the pencil (its testid stays `Pencil__3b7ec2`),
+ * Delete the trash. The pill behind them stays off
  * (`QUICK_ACTIONS_USE_PILL`). `gap-0.5` (2px, the list band's gap) makes four 32px
  * buttons (Add dimensions + a caller action + Edit + Delete) plus the band's 12px
  * padding exactly the 158px `ACTION_SLOT_WIDTH_PX` slot (the Figma band width), and
@@ -458,7 +460,7 @@ function renderRowActionStrip({
               onClick={onEdit}
               className={isEditing ? `${ROW_ACTION_BUTTON_NEUTRAL} ${ROW_ACTION_BUTTON_ACTIVE}` : ROW_ACTION_BUTTON_NEUTRAL}
             >
-              <IconicEditIcon className="h-5 w-5" data-testid="Pencil__3b7ec2" />
+              <PencilSimpleIcon className="h-5 w-5" data-testid="Pencil__3b7ec2" />
             </button>
           )}
           {canDelete && (
@@ -470,7 +472,7 @@ function renderRowActionStrip({
               disabled={isDeleting}
               className={`${ROW_ACTION_BUTTON_DESTRUCTIVE} disabled:opacity-50`}
             >
-              <IconicTrashIcon className="h-5 w-5" data-testid="IconicTrashIcon__3b7ec2" />
+              <TrashIcon className="h-5 w-5" aria-hidden="true" data-testid="IconicTrashIcon__3b7ec2" />
             </button>
           )}
         </div>
@@ -645,8 +647,17 @@ function computeLineCellStyle({ editable, isNumeric, col, idx }) {
  * edit; a refused value is toasted and stays on screen.
  */
 function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  return <InPlaceAmountCell col={col} row={row} locale={locale} t={t} onCommit={onCommit} data-testid="InPlaceAmountCell__6516" />;
+}
+
+// A component (not a plain function) only so it can read InPlaceAmountOverrideContext: a window route may
+// swap the ↺ of some rows (opt-in, null by default → the normal reset).
+function InPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  const overrideFor = useContext(InPlaceAmountOverrideContext);
   const { resetToField, maxField } = col.editInPlace;
   const currency = col.currencyField ? resolveRowCurrency(row, col, undefined) : undefined;
+  const override = overrideFor?.(row, { currency }) ?? null;
+  // ETP-6247 CP-20 — an `amount` column is money with 2 decimals: a pasted value is rounded to them.
   return (
     <ResettableAmountInput
       value={row[col.key]}
@@ -656,6 +667,10 @@ function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
       onCommit={(value) => onCommit(row, col, String(value))}
       onInvalid={(message) => toast.error(message)}
       ariaLabel={resolveColumnLabel(col, locale, t)}
+      pasteMaxDecimals={col.type === 'amount' ? 2 : null}
+      onResetOverride={override?.onReset}
+      resetLabel={override?.label}
+      tone={override?.tone}
       data-testid={`line-in-place-${col.key}-${row.id}`} />
   );
 }
@@ -779,7 +794,7 @@ function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, se
         onClick={() => setOpen(true)}
         className="w-full flex items-center gap-2 h-7 rounded-md border border-input bg-card px-2 text-sm text-left hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none transition-colors"
       >
-        <Search
+        <MagnifyingGlassIcon
           className="h-3.5 w-3.5 text-muted-foreground shrink-0"
           data-testid={"Search__" + field.id} />
         {displayLabel
@@ -830,18 +845,12 @@ function renderBooleanCell(value, ui) {
   return <span className="text-muted-foreground">—</span>;
 }
 
+// ETP-6247: dd/mm/yyyy (2-digit day and month) through the canonical date-only formatter, so the
+// calendar day never shifts with the host timezone and every inline grid reads the same.
 function renderDateCell(raw, locale) {
   if (!raw) return <span className="text-muted-foreground">—</span>;
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return <span>{String(raw)}</span>;
-  const localeTag = typeof locale === 'string' && locale
-    ? locale.replace(/_/g, '-')
-    : undefined;
-  try {
-    return <span>{parsed.toLocaleDateString(localeTag)}</span>;
-  } catch {
-    return <span>{parsed.toLocaleDateString()}</span>;
-  }
+  if (!parseCalendarDate(raw)) return <span>{String(raw)}</span>;
+  return <span>{formatCalendarDate(raw, locale || undefined)}</span>;
 }
 
 // Line-level `amount` cells show no currency symbol by default — the currency belongs to the
@@ -1246,7 +1255,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   // ETP-4610 — generic per-row hover-action extension slot. Additional actions
   // rendered in the hover strip ahead of the built-in Edit/Delete icons (see
   // `renderRowActionStrip`'s `extraActions`). Each entry:
-  //   { key, icon: LucideIcon, tooltip, onClick(row), show?: boolean | (row) => boolean, testId? }
+  //   { key, icon: PhosphorIcon, tooltip, onClick(row), show?: boolean | (row) => boolean, testId? }
   // `show` defaults to visible; pass a function to condition visibility per row
   // (e.g. only on rows meeting some business condition). Purely additive — no
   // caller passes this today, so omitting it renders identically to before this
@@ -1937,7 +1946,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
               extraActions: [
                 ...(hasDimensionsPanel ? [{
                   key: 'dimensions',
-                  icon: Layers,
+                  icon: StackIcon,
                   tooltip: ui('editDimensionsTooltip'),
                   onClick: () => setExpandedRowId(isRowExpanded ? null : row.id),
                   testId: 'line-action-add-dimensions',

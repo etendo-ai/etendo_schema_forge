@@ -16,8 +16,11 @@ import { SEPA_REMITTANCES_CAPABILITY, isCapabilityVisible } from '@/lib/capabili
 // form already receives the date from DEFAULTS. On any later save of a
 // customer, each mandate field that is empty in the DB and not sent in the
 // body is filled (ID = current tax ID, date = creation date), so old customers
-// get theirs on their next save. A sent value always wins; a field sent empty
-// is cleared for that save only (the next save refills it); a tax-ID change
+// get theirs on their next save. A sent value always wins. A mandate ID sent
+// explicitly empty is refilled from the tax ID on that same save, as on create
+// (ETP-6148 CP-7), and kept empty only when the contact has no tax ID; a
+// signature date sent empty is cleared for that save only (the next save
+// refills it); a tax-ID change
 // never moves a stored ID; non-customers are never filled. So the fields show
 // real stored values, re-read with the record; one muted line under both
 // fields (no placeholder, no per-field hint) says where they come from. The
@@ -78,14 +81,17 @@ export default function SepaMandateSection(props) {
           <div className="text-xs text-text-secondary">{ui('sepaMandateDescription')}</div>
         </div>
         <div className="flex-1 min-w-0">
+          {/* Figma: three equal 20px-gapped columns; ID de mandato and Fecha de firma take the
+              first two, the third stays empty (so each field is one third of the row). */}
           <EntityForm
             {...props}
             fields={buildSepaMandateFields(ui)}
-            cols={2}
+            cols={3}
+            gap={20}
             data-testid="EntityForm__sepa-mandate" />
           {/* One explanation for both fields: a single muted line under the two-column row, on
               the fields' left edge (no placeholder or per-field hint inside the form). */}
-          <p className="mt-1.5 text-xs text-muted-foreground" data-testid="SepaMandateSection-autofill-hint">
+          <p className="mt-1.5 w-[calc((100%-2.5rem)/3)] text-xs leading-5 tracking-[-0.005em] text-muted-foreground" data-testid="SepaMandateSection-autofill-hint">
             {ui('sepaMandateAutofillHint')}
           </p>
         </div>

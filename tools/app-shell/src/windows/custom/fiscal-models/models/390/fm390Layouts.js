@@ -23,11 +23,15 @@
 //   RateGroup { id, type: 'rates', labelKey, rates: [{ rate, cells }], total?: Row }
 //             rate rows whose boxes are all zero are folded ("Sin operaciones").
 //   Cell      a box number (calculated, read-only), or
-//             { box?, input, percent?, nonNegative?, liquidationOnly?, monthlyReturnOnly? } — a
+//             { box?, input, percent?, nonNegative?, liquidationOnly?, territoryOnly?,
+//               monthlyReturnOnly?, disabledTitleKey?, variant? } — a
 //             manual input (`input` = search key); `box` is the AEAT number shown in the cell
-//             (absent for per-month inputs). `liquidationOnly`: disabled in territory mode;
-//             `monthlyReturnOnly`: disabled unless ISMONTHLYRETURN = 'Y' (classic
-//             AEAT390_MonthlyReturn_Check).
+//             (absent for per-month inputs). `liquidationOnly`: disabled (and shown blank) in
+//             territory mode; `territoryOnly`: disabled (and shown blank) outside it — for an
+//             input shown in both result blocks, such as [112]; `monthlyReturnOnly`: disabled
+//             unless ISMONTHLYRETURN = 'Y' (classic AEAT390_MonthlyReturn_Check);
+//             `disabledTitleKey`: the tooltip of the disabled cell; `variant`: suffix of the
+//             cell's test id when the same input is shown twice.
 
 // ── Manual inputs (classic TaxReportParameter search keys) ───────────────────
 export const INPUT = Object.freeze({
@@ -36,6 +40,7 @@ export const INPUT = Object.freeze({
   VAT_IMPORT: 'LIQANUAL_VAT_IMPORT',                     // [659]
   NO_CURRENT_TYPE_BASE: 'LIQANUAL_NoCurrentTypeBASE',    // [660]
   NO_CURRENT_TYPE_AMOUNT: 'LIQANUAL_NoCurrentTypeAMOUNT', // [661]
+  INVESTMENT_REGULARIZATION: '390INVESTMENT_REGULARIZATION', // [63] (never calculated: prorrata)
   COMMON_TERRITORY: 'COMMON_TERRITORY',                  // [87]
   ALAVA: 'ALAVA',                                        // [88]
   GUIPUZCOA: 'GUIPUZCOA',                                // [89]
@@ -51,7 +56,20 @@ export const INPUT = Object.freeze({
   USED_GOODS: '390USED_GOODS',                           // [227] (out of scope, kept for [108])
   TRAVEL_AGENCY: '390TRAVEL_AGENCY',                     // [228] (out of scope, kept for [108])
   OPER_MONTHLY_RETURN: 'OPER_MONTHLYRETURN',             // [111]
+  FUEL_ADVANCE_PAYMENT: '390FUEL_ADVANCE_PAYMENT',       // [112] (2026 design on; modelo 319)
 });
+
+/**
+ * First tax-report design year (`taxReport.layoutYear`) whose 390 has box [112] "Pago a cuenta
+ * ... por entregas de gasolinas, gasóleos y biocarburantes" (DR390e2026). Classic's earlier
+ * report classes never read the input, and the backend drops it for them.
+ */
+export const FUEL_ADVANCE_PAYMENT_FIRST_LAYOUT_YEAR = 2026;
+
+/** True when the design of `layoutYear` has box [112]. */
+export function hasFuelAdvancePayment(layoutYear) {
+  return Number(layoutYear) >= FUEL_ADVANCE_PAYMENT_FIRST_LAYOUT_YEAR;
+}
 
 /**
  * Inputs an older GO version could store but the 2025 model no longer has, dropped on save:
@@ -160,7 +178,7 @@ const BLOCKS = Object.freeze([
         r('2', 773, 774), r('4', 587, 588), r('5', 740, 741), r('7.5', 775, 776), r('10', 635, 636), r('21', 637, 638),
       ], { id: 'adq_intra_servicios_ded_total', labelKey: 'fm.m390.row.group_total', cells: [597, 598], total: true }),
       row('rectif_deducciones', 'fm.m390.row.rectif_deducciones', [639, 62]),
-      row('regul_inversion', 'fm.m390.row.regul_inversion', [null, 63]),
+      row('regul_inversion', 'fm.m390.row.regul_inversion', [null, input(INPUT.INVESTMENT_REGULARIZATION, { box: 63 })]),
       row('no_current_type', 'fm.m390.row.no_current_type', [
         input(INPUT.NO_CURRENT_TYPE_BASE, { box: 660 }),
         input(INPUT.NO_CURRENT_TYPE_AMOUNT, { box: 661 }),
@@ -241,13 +259,47 @@ const BLOCKS = Object.freeze([
   }),
 ]);
 
+// ── 2026 design (DR390e2026): box [112] in blocks 7 and 8 ─────────────────────
+// [112] is entered once (one input key) and shown in both result blocks; classic prints it only
+// in the active one (AEAT390Report2026, page 6 positions 81 / 225) and takes it off that block's
+// result, so each cell is editable only in its mode.
+const BOX112_RESULT_ROWS = Object.freeze({
+  resultado_liquidacion: Object.freeze({
+    before: 'box86',
+    row: row('box112', 'fm.m390.box.112', [input(INPUT.FUEL_ADVANCE_PAYMENT, {
+      box: 112, nonNegative: true, liquidationOnly: true,
+      disabledTitleKey: 'fm.m390.territory.fuel_advance_disabled',
+    })]),
+    result: row('box86', 'fm.m390.box.86', [86], { total: true, formula: '(84 + 659 − 85 − 112)' }),
+  }),
+  territorio: Object.freeze({
+    before: 'box94',
+    row: row('box112_territory', 'fm.m390.box.112', [input(INPUT.FUEL_ADVANCE_PAYMENT, {
+      box: 112, nonNegative: true, territoryOnly: true, variant: 'territory',
+      disabledTitleKey: 'fm.m390.territory.fuel_advance_liquidation',
+    })]),
+    result: row('box94', 'fm.m390.box.94', [94], { total: true, formula: '(92 + 659 − 93 − 112)' }),
+  }),
+});
+
+const BLOCKS_2026 = Object.freeze(BLOCKS.map((block) => {
+  const add = BOX112_RESULT_ROWS[block.id];
+  if (!add) return block;
+  const items = [];
+  for (const item of block.items) {
+    if (item.id === add.before) items.push(add.row, add.result);
+    else items.push(item);
+  }
+  return Object.freeze({ ...block, items: Object.freeze(items) });
+}));
+
 /**
- * The block layout for a tax-report design year (`taxReport.layoutYear` of the boxes payload).
- * One design today (the classic `AEAT390_2025_Y`, which the backend also uses for 2026 through its
- * year fallback); a later design plugs in here, keyed by year, without touching the renderer.
+ * The block layout for a tax-report design year (`taxReport.layoutYear` of the boxes payload):
+ * the 2026 design adds box [112] (see {@link hasFuelAdvancePayment}); earlier designs (and no
+ * payload yet) use the 2025 one.
  */
-export function getLayout390(_layoutYear) {
-  return BLOCKS;
+export function getLayout390(layoutYear) {
+  return hasFuelAdvancePayment(layoutYear) ? BLOCKS_2026 : BLOCKS;
 }
 
 // ── Cell helpers ─────────────────────────────────────────────────────────────
@@ -367,17 +419,22 @@ export function territoryPercentSum(inputs) {
 // inputs, so an edit shows its effect on the totals immediately, before "Calcular". The backend
 // stays authoritative: "Calcular" (and the generated file) recompute everything server-side.
 //
-//   echo boxes  [660] [661] [658] [659] [97] [98] [662] [101] [227] [228] [127] [128] [111]
-//   [64] = deductible cuotas + [661]    [65] = [47] − [64]   (the file adds [661] to [64], page 4)
-//   liquidation [84] = [65] + [658]   [85] = compensation (≥ 0,01)   [86] = [84] + [659] − compensation
+//   echo boxes  [63] [660] [661] [658] [659] [97] [98] [662] [101] [227] [228] [127] [128] [111]
+//   [64] = deductible cuotas + [63] + [661]    [65] = [47] − [64]   (the file adds [661] to [64],
+//               page 4; [63] is already on classic's bean, so it is part of ResRegGeneral)
+//   liquidation [84] = [65] + [658]   [85] = compensation (≥ 0,01)
+//               [86] = [84] + [659] − compensation − [112]
 //   territory   [84] = [65] + [661] + [658]  (classic prints the pre-[661] result here — a quirk of
 //               the file, reproduced so screen = file)
-//               [92] = round2([84] × [87] / 100)   [94] = [92] + [659] − [93]
+//               [92] = round2([84] × [87] / 100)   [94] = [92] + [659] − [93] − [112]
 //               plus the echoed [87]-[91] and [93]
 //   [95] = Σ INGRESAR_xx    [96] = Σ DEVOLVER_xx
 //   [108] = invoice volume + [127] + [128] + [101] + [227] + [228]
+//   [112] (2026 design on only, `layoutYear`): echoed and taken off the active block's result;
+//               ignored for earlier designs, as the backend and classic do
 
 const ECHO_BOXES = Object.freeze({
+  [INPUT.INVESTMENT_REGULARIZATION]: 63,
   [INPUT.NO_CURRENT_TYPE_BASE]: 660,
   [INPUT.NO_CURRENT_TYPE_AMOUNT]: 661,
   [INPUT.REGULARIZATION]: 658,
@@ -420,9 +477,12 @@ export function toBoxMap(boxes) {
  * @param {object} computedBoxes  `boxes` of the last boxes payload (strings or numbers)
  * @param {object} computedInputs `inputs` of that payload (the inputs it was computed with)
  * @param {object} currentInputs  the inputs on screen (saved or not)
+ * @param {object} [options]
+ * @param {number} [options.layoutYear] `taxReport.layoutYear` of the payload: [112] only counts
+ *                                       from the 2026 design on
  * @returns {{ boxes: Object<number, number>, mode: 'liquidation'|'territory' }}
  */
-export function deriveInputBoxes(computedBoxes, computedInputs, currentInputs) {
+export function deriveInputBoxes(computedBoxes, computedInputs, currentInputs, { layoutYear } = {}) {
   const cents = {};
   for (const [k, v] of Object.entries(toBoxMap(computedBoxes))) cents[k] = toCents(v);
   const put = (box, c) => { cents[box] = c; };
@@ -430,15 +490,24 @@ export function deriveInputBoxes(computedBoxes, computedInputs, currentInputs) {
 
   for (const [key, box] of Object.entries(ECHO_BOXES)) putIfNonZero(box, inputCents(currentInputs, key));
 
-  // [64]/[65] carry [661]: back out the one they were computed with, apply the one on screen.
+  // [64]/[65] carry [63] and [661]: back out the ones they were computed with, apply the ones on
+  // screen. [63] is inside classic's ResRegGeneral (so it also reaches the territory [84]); [661]
+  // is not.
   const computedNoCurrentType = inputCents(computedInputs, INPUT.NO_CURRENT_TYPE_AMOUNT);
   const noCurrentType = inputCents(currentInputs, INPUT.NO_CURRENT_TYPE_AMOUNT);
-  const resRegGeneral = (cents[65] ?? 0) + computedNoCurrentType; // classic ResRegGeneral
-  put(64, (cents[64] ?? 0) - computedNoCurrentType + noCurrentType);
+  const computedInvestment = inputCents(computedInputs, INPUT.INVESTMENT_REGULARIZATION);
+  const investment = inputCents(currentInputs, INPUT.INVESTMENT_REGULARIZATION);
+  // classic ResRegGeneral
+  const resRegGeneral = (cents[65] ?? 0) + computedNoCurrentType + computedInvestment - investment;
+  put(64, (cents[64] ?? 0) - computedNoCurrentType + noCurrentType - computedInvestment + investment);
   const box65 = resRegGeneral - noCurrentType;
   put(65, box65);
   const regularization = inputCents(currentInputs, INPUT.REGULARIZATION);
   const vatImport = inputCents(currentInputs, INPUT.VAT_IMPORT);
+  // [112]: echoed and taken off the active block's result (classic AEAT390Report2026, page 6).
+  const fuelAdvancePayment = hasFuelAdvancePayment(layoutYear)
+    ? inputCents(currentInputs, INPUT.FUEL_ADVANCE_PAYMENT) : 0;
+  putIfNonZero(112, fuelAdvancePayment);
   const territory = isTerritoryMode(currentInputs);
   if (territory) {
     for (const [key, box] of Object.entries(TERRITORY_ECHO_BOXES)) putIfNonZero(box, inputCents(currentInputs, key));
@@ -446,7 +515,8 @@ export function deriveInputBoxes(computedBoxes, computedInputs, currentInputs) {
     const box92 = Math.round(box84 * (parseAmount(currentInputs?.[INPUT.COMMON_TERRITORY]) ?? 0) / 100);
     put(84, box84);
     put(92, box92);
-    put(94, box92 + vatImport - inputCents(currentInputs, INPUT.COMMON_TERRITORY_COMPENSATION));
+    put(94, box92 + vatImport - inputCents(currentInputs, INPUT.COMMON_TERRITORY_COMPENSATION)
+      - fuelAdvancePayment);
     delete cents[85];
     delete cents[86];
   } else {
@@ -455,7 +525,7 @@ export function deriveInputBoxes(computedBoxes, computedInputs, currentInputs) {
     const box84 = box65 + regularization;
     put(84, box84);
     if (compensation >= 1) put(85, compensation); else delete cents[85];
-    put(86, box84 + vatImport - compensation);
+    put(86, box84 + vatImport - compensation - fuelAdvancePayment);
     delete cents[92];
     delete cents[94];
   }

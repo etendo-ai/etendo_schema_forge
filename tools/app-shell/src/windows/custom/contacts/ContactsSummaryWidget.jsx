@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
-import { LineChart } from 'lucide-react';
-import { IconicArrowUpIcon, IconicArrowDownIcon } from '@/components/ui/custom-icons';
+import { ChartLineIcon, ArrowUpIcon, ArrowDownIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { StatusTag } from '@/components/ui/status-tag';
 import { BPChartSVGContent } from './BPChartSVGContent';
@@ -83,9 +82,8 @@ function buildKpis(stats) {
 
 // ─── Trend badge ────────────────────────────────────────────────────────────
 
-// Direction icons: the Figma "Iconic" arrows (24-grid, filled, currentColor), so the
-// arrow takes the chip's text colour (#17663A / #D50B3E).
-const TREND_ICONS = { up: IconicArrowUpIcon, down: IconicArrowDownIcon };
+// Direction icons: Phosphor arrows drawn in currentColor, so the arrow takes the chip's text colour (#17663A / #D50B3E).
+const TREND_ICONS = { up: ArrowUpIcon, down: ArrowDownIcon };
 
 /**
  * ETP-5600 (QA pass 2) — the largest variation shown in full: up to |9.999| % the
@@ -125,7 +123,7 @@ function TrendBadge({ trend, period, ui }) {
   const number = `${sign}${formatGroupedNumber(rounded)}%`;
   const text = `${number} ${vsLabel}`;
   const capped = rounded > MAX_FULL_PERCENT;
-  // StatusTag (core) does not spread extra props, so the testid lives on a wrapper.
+  // The wrapper (StatusTag__22ed51) holds the chip's layout box; the chip itself is contacts-trend-chip.
   // ETP-5600 — the chip may shrink to its column (`min-w-0 max-w-full`, no
   // `shrink-0`): when even its own line is too narrow, the " vs últimos N meses"
   // suffix truncates with an ellipsis (the capped number box keeps its width) and
@@ -154,7 +152,7 @@ function TrendBadge({ trend, period, ui }) {
             )}
           </>
         )}
-        data-testid="StatusTag__22ed51" />
+        data-testid="contacts-trend-chip" />
     </span>
   );
 }
@@ -169,12 +167,14 @@ function TrendBadge({ trend, period, ui }) {
  * amount; beside the amount, the row's `gap-x-2` already provides the 8px.
  */
 function NoPreviousTrend({ ui }) {
+  // Same Figma "Badge sm" as the variation chip, neutral tone (#F5F7F9 / #3F3F50).
   return (
-    <span
-      data-testid="contacts-summary-no-trend"
-      className="flex items-center h-6 py-1 max-w-full min-w-0 overflow-hidden whitespace-nowrap text-ellipsis text-xs leading-4 font-normal text-[hsl(var(--muted-foreground))]"
-    >
-      {ui('financialSummaryNoPrevious')}
+    <span className="inline-flex min-w-0 max-w-full" data-testid="contacts-summary-no-trend">
+      <StatusTag
+        tone="neutral"
+        className="h-6 min-w-0 max-w-full overflow-hidden tracking-[-0.005em]"
+        label={<span className="min-w-0 truncate">{ui('financialSummaryNoPrevious')}</span>}
+        data-testid="StatusTag__noprev" />
     </span>
   );
 }
@@ -294,7 +294,7 @@ function ChartDialog({ open, onOpenChange, trend, period, currencyCode, ui }) {
  * trend badges, the period selector (ContactsPeriodButton, ETP-5600 — formerly in
  * the tabs bar) and a "View chart" button that opens the trend chart in a dialog.
  */
-export default function ContactsSummaryWidget({ data, optionalProvider = false }) {
+export default function ContactsSummaryWidget({ data, optionalProvider = false, sticky = false }) {
   const ui = useUI();
   const currencyCode = useCurrency();
   const finance = useContactsFinance({ optional: optionalProvider });
@@ -315,7 +315,9 @@ export default function ContactsSummaryWidget({ data, optionalProvider = false }
   return (
     // ETP-5600 spacing: no top padding (the tabs bar above already has 8px below it) and
     // pb-3 so, with the form card's own 8px padding, the summary sits 20px above the inputs.
-    <div className="px-2 pb-3">
+    // `sticky` (opt-in, Financial tab): the strip stays pinned at the top of the scroll area
+    // and the form scrolls under it, so the content below the fold is visibly there.
+    <div className={sticky ? 'px-2 pb-3 pt-1 sticky top-0 z-10 bg-card' : 'px-2 pb-3'} data-testid="contacts-summary-wrapper">
       <div className="flex flex-row items-center justify-between gap-5 border border-[hsl(var(--border-subtle))] rounded-lg px-3 py-2 min-h-14">
         {loading ? (
           <>
@@ -341,7 +343,7 @@ export default function ContactsSummaryWidget({ data, optionalProvider = false }
             onClick={() => setChartOpen(true)}
             className="shrink-0 flex items-center gap-1 px-2 py-1 h-8 bg-[hsl(var(--muted))] rounded-lg text-sm font-medium text-[hsl(var(--foreground))] hover:brightness-95 transition-all"
           >
-            <LineChart className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="LineChart__22ed51" />
+            <ChartLineIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="LineChart__22ed51" />
             {ui('bpViewChart')}
           </button>
         </div>

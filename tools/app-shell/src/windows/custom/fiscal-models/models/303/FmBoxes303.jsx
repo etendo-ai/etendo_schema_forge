@@ -4,19 +4,17 @@ import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { TrendingUp, TrendingDown, Pencil } from 'lucide-react';
+import { TrendUpIcon, TrendDownIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { getLayout303, matchesVisibility, isFieldRequired, resolveFieldLabelKey, isOptionDisabled, getInvalidSelectedOption, resolveOptionDisabledReasonKey } from './fm303Layouts.js';
 import { formatAmount, formatPercent, exceedsTypedIntegerDigits, exceedsTypedDecimalDigits, isUnparseableDraft } from '../../fiscalModelsUtils.js';
 
 const SECTION_ICON = {
-  iva_devengado: <TrendingUp
+  iva_devengado: <TrendUpIcon
     size={20}
-    strokeWidth={1.75}
     style={{ color: 'hsl(var(--foreground))' }}
     data-testid="TrendingUp__49d327" />,
-  iva_deducible: <TrendingDown
+  iva_deducible: <TrendDownIcon
     size={20}
-    strokeWidth={1.75}
     style={{ color: 'hsl(var(--foreground))' }}
     data-testid="TrendingDown__49d327" />,
 };
@@ -26,6 +24,21 @@ function formatCell(val, colType) {
 }
 
 // Radix Select item value standing for "no value" (Radix forbids '' as an item value).
+/** Pencil button that puts one AEAT box into edit mode; shared by the generic and the compact grids. */
+function CellEditButton({ boxNum, onEdit, t }) {
+  return (
+    <button
+      type="button"
+      className="fm-aeat-cell__edit-btn"
+      aria-label={t('fm.box.edit_aria', { box: String(boxNum).padStart(2, '0') })}
+      onClick={() => onEdit(boxNum)}
+      data-testid={`FmBoxes303__edit_${boxNum}`}
+    >
+      <PencilSimpleIcon size={12} data-testid="Pencil__49d327" />
+    </button>
+  );
+}
+
 const EMPTY_OPTION = '__empty__';
 
 const COMPACT_SECTIONS = new Set(['iva_devengado', 'iva_deducible', 'resultado', 'info_adicional', 'resultado_final']);
@@ -353,17 +366,26 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
     const colType = row.cellTypes?.[ci] ?? section.colTypes?.[ci] ?? 'amount';
     const unit = row.cellUnits?.[ci];
     const isCellEditing = isCellEditable && editingCell === boxNum;
+    // ETP-5716 — a box the layout locks for this period (casilla 112 in a monthly January) says
+    // why on hover instead of just missing its pencil.
+    const disabledTitle = row.disabledTitleKey ? t(row.disabledTitleKey) : undefined;
     return (
-      <div key={ci} className={`fm-aeat-cell${isFixed ? ' fm-aeat-cell--fixed' : ''}${isCellEditable ? ' fm-aeat-cell--editable' : ''}`}>
+      <div
+        key={ci}
+        className={`fm-aeat-cell${isFixed ? ' fm-aeat-cell--fixed' : ''}${isCellEditable ? ' fm-aeat-cell--editable' : ''}${disabledTitle ? ' fm-aeat-cell--disabled' : ''}`}
+        title={disabledTitle}
+        data-testid={`FmBoxes303__cell_${boxNum}`}>
         <span className="fm-aeat-cell__num">{String(boxNum).padStart(2, '0')}</span>
         {isCellEditing ? renderCellInput(boxNum, val, colType) : (
           <>
             <span className="fm-aeat-cell__value">{val != null ? formatCell(val, colType) : ''}</span>
             {unit && <span className="fm-aeat-cell__unit">{unit}</span>}
             {isCellEditable && !readOnly && (
-              <button className="fm-aeat-cell__edit-btn" onClick={() => startEditingCell(boxNum)}>
-                <Pencil size={12} strokeWidth={1.5} data-testid="Pencil__49d327" />
-              </button>
+              <CellEditButton
+                boxNum={boxNum}
+                onEdit={startEditingCell}
+                t={t}
+                data-testid="CellEditButton__49d327" />
             )}
           </>
         )}
@@ -616,9 +638,11 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                                     <>
                                       <span className="fm-aeat-cell__value">{val != null ? formatCell(val, 'amount') : ''}</span>
                                       {isCellEditable && !readOnly && (
-                                        <button className="fm-aeat-cell__edit-btn" onClick={() => startEditingCell(boxNum)}>
-                                          <Pencil size={12} strokeWidth={1.5} data-testid="Pencil__49d327" />
-                                        </button>
+                                        <CellEditButton
+                                          boxNum={boxNum}
+                                          onEdit={startEditingCell}
+                                          t={t}
+                                          data-testid="CellEditButton__49d327" />
                                       )}
                                     </>
                                   )}

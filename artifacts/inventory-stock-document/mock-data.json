@@ -1,0 +1,24 @@
+[
+  {
+    "doc_kind": "M_InOut",
+    "doc_type_name": "Goods Receipt",
+    "document_no": "10000003",
+    "document_date": "2026-01-01",
+    "description": null,
+    "status_code": "CO",
+    "is_sales": false,
+    "bpartner_name": "Acme",
+    "warehouse_name": "Main warehouse",
+    "warehouse_to_name": null,
+    "line_no": 10,
+    "product_id": "P1",
+    "product_value": "SK-001",
+    "product_name": "Water",
+    "qty": 1200,
+    "unit_cost": 6.6,
+    "invoice_no": "10000014",
+    "invoice_doctype": "Purchase Invoice",
+    "has_accounting": true,
+    "status_name": "Completed"
+  }
+]

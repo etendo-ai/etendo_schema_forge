@@ -72,7 +72,7 @@ describe('ReportDrawer — saved list design', () => {
   });
 
   it('puts the logo in the payload only when the design shows it', async () => {
-    config.value = { variant: 'classic', showLogo: 'on', logo: null };
+    config.value = { variant: 'classic', showLogo: 'on', logo: 'data:legacy-logo' };
     render(<ReportDrawer {...PROPS} />);
     await waitFor(() => expect(reportCall()).not.toBeNull());
     expect(reportCall().data.meta.logo).toBe('data:image/png;base64,AAA=');
@@ -102,7 +102,7 @@ describe('ReportDrawer — saved list design', () => {
   });
 
   it('a logo that cannot be read does not keep the exports waiting', async () => {
-    config.value = { variant: 'classic', showLogo: 'on', logo: null };
+    config.value = { variant: 'classic', showLogo: 'on', logo: 'data:legacy-logo' };
     config.logoFails = true;
     render(<ReportDrawer {...PROPS} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'pdf' })).toBeEnabled());

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/FmPrimitives.jsx
 // Tests for FmPrimitives React components: RowActionBtn, ExportIcon, WipBadge, ScrollSentinel.
 // Mock heavy dependencies before importing the module.
 vi.mock('@/i18n', () => ({
@@ -7,9 +8,10 @@ vi.mock('@/i18n', () => ({
   useLocale: () => ({ genericLabels: {}, statuses: {} }),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
 }));
-vi.mock('lucide-react', () => ({
-  TriangleAlert: () => null,
-  ArrowUpRight: () => null,
+vi.mock('@phosphor-icons/react', () => ({
+  WarningIcon: () => null,
+  ArrowUpRightIcon: () => null,
+  UploadSimpleIcon: ({ size }) => <svg width={size} height={size} />,
 }));
 vi.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }) => children,
@@ -21,7 +23,7 @@ vi.mock('@/components/ui/tooltip', () => ({
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RowActionBtn, ExportIcon, WipBadge, ScrollSentinel, StatusPill } from '../FmPrimitives.jsx';
+import { RowActionBtn, ExportIcon, WipBadge, ScrollSentinel, StatusPill, statusLabel } from '../FmPrimitives.jsx';
 
 // RowActionBtn -----------------------------------------------------------------
 
@@ -151,5 +153,22 @@ describe('StatusPill', () => {
     const pill = screen.getByTestId('status-pill');
     expect(pill).toHaveAttribute('data-status', 'success');
     expect(pill).toHaveTextContent('fiscalMonitor.status.vf.accepted');
+  });
+});
+
+// statusLabel — the StatusPill text, shared with the CSV exports (ETP-6598) ------
+
+describe('statusLabel', () => {
+  const ui = (key) => `t:${key}`;
+
+  it('translates SII, TBAI and Verifactu codes with the same keys StatusPill uses', () => {
+    expect(statusLabel(ui, 'CO')).toBe('t:fiscalMonitor.status.sii.CO');
+    expect(statusLabel(ui, 'Rechazado')).toBe('t:fiscalMonitor.tbai.status.Rechazado');
+    expect(statusLabel(ui, 'partiallyAccepted')).toBe('t:fiscalMonitor.status.vf.partiallyAccepted');
+  });
+
+  it('returns unknown codes unchanged and nullish as-is', () => {
+    expect(statusLabel(ui, 'ZZ')).toBe('ZZ');
+    expect(statusLabel(ui, undefined)).toBeUndefined();
   });
 });

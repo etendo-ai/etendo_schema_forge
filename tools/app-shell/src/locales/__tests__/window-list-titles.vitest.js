@@ -32,7 +32,7 @@ function makeTMenu(dictionary) {
 
 // [AD window name (list entityLabel), menu key, expected label per locale]
 const WINDOWS = [
-  ['Simple G/L Journal', 'Manual Journals', { en_US: 'Manual Journals', es_ES: 'Asientos Manuales', es_AR: 'Asientos Manuales' }],
+  ['Simple G/L Journal', 'Manual Journals', { en_US: 'Manual Journals', es_ES: 'Asientos manuales', es_AR: 'Asientos manuales' }],
 ];
 
 describe.each(['en_US', 'es_ES', 'es_AR'])('list titles match the menu (%s)', (locale) => {

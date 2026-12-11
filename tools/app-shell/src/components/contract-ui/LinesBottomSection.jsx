@@ -2,6 +2,7 @@ import { useUI } from '@/i18n';
 import { resolveTotalDiscountPct } from '@/lib/documentTotals';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import DocumentTotalsPanel from './DocumentTotalsPanel.jsx';
+import { isEditableStatus } from '../../lib/docStatus.js';
 
 // `DocumentTotalsPanel`/`BalanceFooterPanel` call their `formatAmount` prop as
 // (value, currency) — keep that signature here and delegate to the shared
@@ -87,10 +88,17 @@ export default function LinesBottomSection({
   // Docs/Notes group — e.g. Sales Invoice's SIF (fiscal) data tabs. Receives
   // `{ data, recordId, token, apiBaseUrl, api }` as props.
   notesExtra: NotesExtraComponent,
+  // Optional tax rows shown apart from the generic tax row of the totals panel — see
+  // DocumentTotalsPanel `splitTaxRows` / `taxLabelWhenSplit` (ETP-6284, purchase-invoice DUA).
+  splitTaxRows = null,
+  taxLabelWhenSplit = null,
+  // Optional informative rows under the grand total (never summed) — see DocumentTotalsPanel
+  // `breakdownRows` (ETP-6284, purchase-invoice "Total DUA").
+  breakdownRows = null,
 }) {
   const ui = useUI();
   const currency = data?.['currency$_identifier'] || '';
-  const isReadOnly = data?.documentStatus !== 'DR' || isDocumentReadOnly;
+  const isReadOnly = !isEditableStatus(data?.documentStatus) || isDocumentReadOnly;
 
   // ETP-4777 — the backend-persisted header total (maintained by the
   // C_ORDERLINE_TRG2/C_INVOICELINE_TRG2 triggers, same value the Grid's
@@ -209,6 +217,9 @@ export default function LinesBottomSection({
                 totalDiscountPct={resolvedTotalDiscountPct}
                 onTotalDiscountChange={onTotalDiscountChange}
                 persistedTotals={persistedTotals}
+                splitTaxRows={splitTaxRows}
+                taxLabelWhenSplit={taxLabelWhenSplit}
+                breakdownRows={breakdownRows}
                 data-testid="DocumentTotalsPanel__751847" />
             </div>
           </>

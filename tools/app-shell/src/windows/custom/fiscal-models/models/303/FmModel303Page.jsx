@@ -3,11 +3,19 @@ import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import {
-  Download, Save,
-  OctagonAlert, TriangleAlert, CircleCheck,
-  Calculator, Loader2, TrendingUp, TrendingDown,
-  ClipboardCheck, ReceiptText, FileCheck,
-} from 'lucide-react';
+  DownloadSimpleIcon,
+  FloppyDiskIcon,
+  WarningOctagonIcon,
+  WarningIcon,
+  CheckCircleIcon,
+  CalculatorIcon,
+  CircleNotchIcon,
+  TrendUpIcon,
+  TrendDownIcon,
+  ClipboardTextIcon,
+  ReceiptIcon,
+  SealCheckIcon,
+} from '@phosphor-icons/react';
 import { Tabs, KpiWidget } from '../../FmCommon.jsx';
 import { FmStatusChip, FmDetailHeader, FmDetailActionBar, FmDetailButton, useFmDetailPageMeta, buildDeclTitle, tabCount, incidentsTabBadge } from '../../FmDetailChrome.jsx';
 import { SourcesTab, IncidentsTab } from '../../FmTabContent.jsx';
@@ -34,6 +42,7 @@ import { AttachmentsTab, useAttachments } from '@/components/attachments';
 import { notifyAttachmentsChanged } from '@/components/attachments/attachmentsBus';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { usePendingEdits, useDeclarationLeaveGuard } from '../../usePendingEdits.js';
 
 // AD table name backing the AEAT justificante attachments store — both the
 // server-side auto-attach on a successful telematic submission and the
@@ -44,11 +53,13 @@ const FISCAL_DECL_TABLE = 'ETGO_Fiscal_Decl';
 // fiscalModelsUtils.js (ETP-5272 pt.6) — shared with FmListPage.jsx so the
 // override-merge + derived-box formula lives in exactly one place.
 
-function applyBoxChange(prev, boxNum, value, fallbackBoxes, identChecks) {
+// `box112Ctx` = the declaration's `{ period, year }` (`recomputeDerivedBoxes` drops casilla 112
+// where it does not exist, ETP-5716).
+function applyBoxChange(prev, boxNum, value, fallbackBoxes, identChecks, box112Ctx) {
   const base = prev != null ? toBoxArray(prev) : toBoxArray(fallbackBoxes);
   const filtered = base.filter(b => b.num !== boxNum);
   const updated = value != null ? [...filtered, { num: boxNum, value }] : filtered;
-  return recomputeDerivedBoxes(updated, identChecks);
+  return recomputeDerivedBoxes(updated, identChecks, box112Ctx);
 }
 
 // ETP-5431 pt.2 — mirrors box 111's freshly-`recomputeDerivedBoxes`-derived value into
@@ -113,10 +124,12 @@ function parseBoxInput(rawValue) {
 // every call site (there is no caller that supplies some but not others), so they are grouped
 // into a single `setters` object rather than five separate parameters. Pure refactor: each
 // setter is destructured immediately below and used exactly as before.
-function applyComputeResult(res, manualOverrides, identChecks, setters) {
+// ETP-5716 — `box112Ctx` (the declaration's `{ period, year }`, last and optional) reaches
+// `recomputeDerivedBoxes`, which drops casilla 112 where it does not exist.
+function applyComputeResult(res, manualOverrides, identChecks, setters, box112Ctx) {
   const { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes } = setters;
   if (!res) return manualOverrides;
-  const mergedBoxes = recomputeDerivedBoxes(applyOverrides(res.boxes, manualOverrides), identChecks);
+  const mergedBoxes = recomputeDerivedBoxes(applyOverrides(res.boxes, manualOverrides), identChecks, box112Ctx);
   setLiveBoxes(mergedBoxes);
   // ETP-5456 — an AUTOCALCULATED box (69, 71, or any other `recomputeDerivedBoxes` formula
   // result) can overflow the AEAT record-length ceiling exactly like a manual value can; the
@@ -344,10 +357,12 @@ export function invoiceCountFor(snapshotServed, snapshot, sources) {
   return snapshotServed ? (Number(snapshot.sourceCount) || 0) : sources.length;
 }
 
-// The "Facturas" tab badge: the snapshot's invoice count, else the live rows' length (`null`
-// while nothing is loaded).
+// The "Facturas" tab badge: the live rows' length (`null` while nothing is loaded). A declaration
+// served from its submission snapshot shows no counter (OBS-11, ETP-5716): the tab only says the
+// per-invoice detail is not kept, so a number there promised rows the tab cannot show.
+// `invoiceCount` stays in the signature for the callers; the snapshot count is not a tab badge.
 export function sourcesTabBadge(snapshotServed, invoiceCount, sources) {
-  return snapshotServed ? invoiceCount : (sources?.length ?? null);
+  return snapshotServed ? null : (sources?.length ?? null);
 }
 
 // ── Main page ─────────────────────────────────────────────────────
@@ -428,7 +443,13 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
    * or box edit happens, so `handleSave` can gate on it without waiting for a render, and
    * `handleCancel` can clear it as part of discarding those edits.
    */
-  const hasPendingManualDataEditRef = useRef(false);
+  // OBS-17 (ETP-5716) — `usePendingEdits`: the same ref, plus whether the USER edited (the leave
+  // guard's question; the layout-fixed `autoValueWhen` values below are silent edits).
+  const {
+    ref: hasPendingManualDataEditRef, userEdited: hasUserManualDataEdits,
+    mark: markManualDataEdit, clear: clearManualDataEdits,
+    version: manualDataEditVersion, clearIfUnchanged: clearManualDataEditsIfUnchanged,
+  } = usePendingEdits();
   // ETP-5431 pt.4 — box 111's formula (`computeBox111` via `recomputeDerivedBoxes`) reads
   // `identChecks.rectificativa` directly, so ANY ident-checks edit (not just a box edit) can
   // change what box 111 should be — most visibly, ticking/unticking "Autoliquidación
@@ -438,8 +459,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   // local first (not read back from `identChecks` state, which `setIdentChecks` won't have
   // applied yet by the time the recompute below runs) and reused for both the state update and
   // the recompute so they agree on the exact same value.
-  const handleIdentChange = (id, value) => {
-    hasPendingManualDataEditRef.current = true;
+  const handleIdentChange = (id, value, { auto = false } = {}) => {
+    markManualDataEdit({ user: !auto });
     const nextIdentChecks = { ...identChecks, [id]: value };
     setIdentChecks(nextIdentChecks);
 
@@ -457,7 +478,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     const baseBoxes = clearedBoxes.length > 0
       ? toBoxArray(currentBoxes).filter(b => !clearedBoxes.includes(b.num))
       : currentBoxes;
-    const recomputed = recomputeDerivedBoxes(baseBoxes, nextIdentChecks);
+    const recomputed = recomputeDerivedBoxes(baseBoxes, nextIdentChecks, { period: decl.period, year: decl.year });
     setManualOverrides(prev => syncBox111Override(prev, recomputed));
     setLiveBoxes(recomputed);
     // ETP-5456 — an ident-checks edit can change box 111's formula inputs (rectificativa/motivo),
@@ -583,7 +604,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   });
 
   function handleBoxChange(boxNum, rawValue) {
-    hasPendingManualDataEditRef.current = true;
+    markManualDataEdit();
     let value = parseBoxInput(rawValue);
     // ETP-5393 Bug C: boxes 111 (Rectificación – Importe) and 77 (IVA a la importación
     // liquidado por la Aduana pendiente de ingreso) can never be negative — the classic
@@ -656,7 +677,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // updater read — nothing else touches `liveBoxes` state between here and that call — so this
     // is not a behavior change for box78/69/71, only a relocation of where the same computation
     // happens.
-    const applied = applyBoxChange(currentBoxes, boxNum, value, fallback, identChecks);
+    const applied = applyBoxChange(currentBoxes, boxNum, value, fallback, identChecks, { period: decl.period, year: decl.year });
     const finalBoxes = !box78WasClamped
       ? applied
       // applyBoxChange already ran recomputeDerivedBoxes once, but it did so against the
@@ -665,7 +686,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       // Splice in the corrected box78 and recompute a SECOND time so 69/71/111 all reflect the
       // final, clamped figure instead of a materially wrong one that would otherwise only
       // self-heal on the next edit.
-      : recomputeDerivedBoxes(applied.map(b => (b.num === 78 ? { ...b, value: nextBox78 } : b)), identChecks);
+      : recomputeDerivedBoxes(applied.map(b => (b.num === 78 ? { ...b, value: nextBox78 } : b)), identChecks, { period: decl.period, year: decl.year });
 
     setManualOverrides(prev => {
       let next = { ...prev, [boxNum]: value };
@@ -766,7 +787,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     setComputing(true);
     try {
       const res = await computeBoxes303(decl, { token, apiBaseUrl });
-      return applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      return applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     } finally {
       setComputing(false);
     }
@@ -790,7 +811,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       if (res?.boxes == null) return;
       setCachedFiscalCompute(declId, res);
       if (isCancelled()) return;
-      applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     } finally {
       if (!isCancelled()) setComputing(false);
     }
@@ -858,7 +879,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // derivation behave exactly as for a live compute), with no compute call and no
     // sessionStorage involvement. Checked first so nothing below can ever recompute it.
     if (isSubmitted && submittedSnapshot?.boxes != null) {
-      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
       return;
     }
     // ETP-5272 pt.6 — `decl._precomputed` is the RAW, override-free auto-compute result
@@ -869,7 +890,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // initial state above and the user's saved manual edits are invisible until they
     // manually re-run "Calcular". No new network call: this reuses the payload we already have.
     if (decl._precomputed?.boxes != null) {
-      applyComputeResult(decl._precomputed, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(decl._precomputed, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
       return;
     }
     if (liveBoxes != null) return;
@@ -888,7 +909,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     if (isSubmitted) {
       const cached = getCachedFiscalCompute(decl.id);
       if (cached?.boxes != null) {
-        applyComputeResult(cached, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setOutOfRangeBoxes });
+        applyComputeResult(cached, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
         return;
       }
       let cancelled = false;
@@ -907,7 +928,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   // payload through the same `applyComputeResult`), so the double application is harmless.
   useEffect(() => {
     if (isSubmitted && submittedSnapshot?.boxes != null) {
-      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submittedSnapshot]);
@@ -1059,6 +1080,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // blocks a save is having nothing pending or no base URL to send it to.
     if (!hasPendingManualDataEditRef.current || !apiBaseUrl) return { ok: true };
     const manualOverridesToPersist = manualOverridesOverride ?? manualOverrides;
+    // QA BUG-2 (ETP-5716): an edit typed while this save is in flight is not in its payload.
+    const savedVersion = manualDataEditVersion();
     setIsSavingManualData(true);
     let ok = true;
     try {
@@ -1091,7 +1114,9 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       // Only clear the pending-edit flag on success — a failed save must still look "pending" so
       // a retry click actually attempts the write again instead of silently no-op'ing.
       if (ok) {
-        hasPendingManualDataEditRef.current = false;
+        // Only an edit-free save clears the pending state (QA BUG-2): a later edit stays dirty
+        // for the next save and keeps the leave prompt armed.
+        clearManualDataEditsIfUnchanged(savedVersion);
         // ETP-5338 Bug A fix — pushes the just-saved manualData into `FmListPage`'s own cached
         // `decls` entry for this declaration, the same way `onStatusChange` already does for
         // status changes. Without this, reopening the declaration from the list (without a full
@@ -1120,7 +1145,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
         'fm.validation.out_of_range_save',
         'El resultado de {subject} {verb} el rango admitido por la AEAT. Se debe corregir el dato de origen antes de guardar.',
       );
-      return;
+      return false;
     }
     // ETP-5725 (reopened QA fix) — "Guardar" PERSISTS `manualData.identification`, so it must be
     // gated by the same corrective/ordinaria consistency rule as "Registrar/Presentar" and
@@ -1131,12 +1156,12 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     if (correctiveWithoutPresentedOrdinaria) {
       toast.error(t('fm.duplicate_period.requires_ordinaria')
         ?? 'No se puede guardar, generar el fichero ni presentar una declaración rectificativa/sustitutiva para este período hasta que exista una declaración ordinaria ya presentada.');
-      return;
+      return false;
     }
     if (ordinariaAlreadyPresented) {
       toast.error(t('fm.duplicate_period.ordinaria_exists')
         ?? 'Ya existe una declaración ordinaria presentada para este período. Solo puede haber una ordinaria por período — marca esta como rectificativa/sustitutiva antes de guardar, generar el fichero o presentar.');
-      return;
+      return false;
     }
     const { ok } = await persistEditableFields();
     if (ok) {
@@ -1150,7 +1175,12 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     } else {
       toast.error(t('fm.action.save_error') ?? 'No se pudo guardar. Inténtalo de nuevo.');
     }
+    return ok;
   }
+
+  // OBS-17 (ETP-5716) — leaving with the user's edits unsaved asks first (side menu, top bar,
+  // reload, the "Modelos Fiscales" crumb); "Guardar y salir" runs Guardar (resolves its `ok`).
+  const guardedBack = useDeclarationLeaveGuard(hasUserManualDataEdits && !isSubmitted, handleSave);
 
   // "Cancelar" (ETP-5338 Bug B fix) — genuinely discards any unsaved edit now, with NO network
   // call: since `identChecks`/`manualOverrides` are pure local state with no background autosave
@@ -1160,7 +1190,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   // `persistEditableFields`'s own bookkeeping, and so it stays correct if this page is ever made
   // to survive its own `onBack` (e.g. a future "confirm discard" prompt reusing this handler).
   function handleCancel() {
-    hasPendingManualDataEditRef.current = false;
+    clearManualDataEdits();
     onBack?.();
   }
 
@@ -1257,7 +1287,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // '' }` on the inner `apiFetch` call. This `apiFetch` (this component's own, bound to
     // `apiBaseUrl` e.g. "/sws/neo/fiscal-models") ALWAYS re-prepends its own base unless
     // told not to (see `createApiFetch`/`resolveApiUrl` in
-    // @etendosoftware/app-shell-core/auth/api.js — a plain string concat with only a
+    // @etendo-ai/app-shell-core/auth/api.js — a plain string concat with only a
     // same-prefix escape hatch, which a `neoBase(apiBaseUrl)`-prefixed path does not hit
     // here since it diverges from `apiBaseUrl` after the shared "/sws/neo" segment). Without
     // the override, the real request went out as
@@ -1319,7 +1349,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // echoes the snapshot), through the same helper a live compute uses, so the page matches
     // what the list and every later reopen will show.
     if (result?.submittedSnapshot?.boxes != null) {
-      applyComputeResult(result.submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(result.submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     }
   }
 
@@ -1401,7 +1431,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   const autoValueKey = autoValueChanges.map(c => `${c.field}=${c.value}`).join('|');
   useEffect(() => {
     if (!autoValueKey) return;
-    for (const { field, value } of autoValueChanges) handleIdentChange(field, value);
+    for (const { field, value } of autoValueChanges) handleIdentChange(field, value, { auto: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the change set changes
   }, [autoValueKey]);
 
@@ -1526,17 +1556,17 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
 
   const tabs = [
     { id: 'boxes',     label: t('fm.tab.boxes') ?? 'Casillas',
-      icon: <ClipboardCheck size={16} strokeWidth={1.75} data-testid="ClipboardCheck__4f6c0d" /> },
+      icon: <ClipboardTextIcon size={16} data-testid="ClipboardCheck__4f6c0d" /> },
     { id: 'sources',   label: t('fm.tab.sources') ?? 'Facturas',
       badge: sourcesTabBadge(snapshotServed, invoiceCount, liveSources ?? decl.sources),
-      icon: <ReceiptText size={16} strokeWidth={1.75} data-testid="ReceiptText__4f6c0d" /> },
+      icon: <ReceiptIcon size={16} data-testid="ReceiptText__4f6c0d" /> },
     // P12 (ETP-5584) — every list tab shows its count, 0 included (FmDetailChrome's rule).
     { id: 'incidents', label: t('fm.tab.incidents') ?? 'Incidencias',
       ...incidentsTabBadge(blocking, warning),
-      icon: <TriangleAlert size={16} strokeWidth={1.75} data-testid="TriangleAlert__4f6c0d" /> },
+      icon: <WarningIcon size={16} data-testid="TriangleAlert__4f6c0d" /> },
     { id: 'receipt',   label: t('fm.tab.receipt') ?? 'Justificante',
       badge: tabCount(receiptCount),
-      icon: <FileCheck size={16} strokeWidth={1.75} data-testid="FileCheck__4f6c0d" /> },
+      icon: <SealCheckIcon size={16} data-testid="FileCheck__4f6c0d" /> },
   ];
 
 
@@ -1552,8 +1582,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // parent crumb of a generated window's detail (TopBar breadcrumb item `{ label, onClick }`);
     // it takes the same path as "Cancelar".
     breadcrumb: [
-      ui('finance'),
-      { label: ui('fm.breadcrumb.section'), onClick: handleCancel },
+      ui('taxes'),
+      { label: ui('fm.breadcrumb.section'), onClick: guardedBack(handleCancel) },
       declTitle,
     ],
     favLabel: ui('fm.breadcrumb.section'),
@@ -1592,8 +1622,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                 data-testid="FmModel303Page__compute"
               >
                 {computing
-                  ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__4f6c0d" />
-                  : <Calculator size={16} strokeWidth={1.75} data-testid="Calculator__4f6c0d" />}
+                  ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__4f6c0d" />
+                  : <CalculatorIcon size={16} data-testid="Calculator__4f6c0d" />}
                 {computing ? (t('fm.action.computing') ?? 'Calculando…') : (t('fm.action.compute') ?? 'Calcular')}
               </FmDetailButton>
               {/* ETP-5438 — hidden once submitted (the whole right group is): a declaration
@@ -1643,9 +1673,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                 disabled={generating}
                 data-testid="FmModel303Page__generate"
               >
-                <Download
+                <DownloadSimpleIcon
                   size={16}
-                  strokeWidth={1.75}
                   style={{ color: fileBlocked ? 'hsl(var(--destructive))' : 'hsl(var(--foreground))' }}
                   data-testid="Download__4f6c0d" />
                 {t('fm.action.gen303') ?? 'Generar fichero 303'}
@@ -1661,8 +1690,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                 data-testid="FmModel303Page__save"
               >
                 {isSavingManualData
-                  ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save" />
-                  : <Save size={16} strokeWidth={1.75} data-testid="Save__save" />}
+                  ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save" />
+                  : <FloppyDiskIcon size={16} data-testid="Save__save" />}
                 {t('fm.action.save') ?? 'Guardar'}
               </FmDetailButton>
               <FmDetailButton
@@ -1717,7 +1746,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                 }}
                 data-testid="FmModel303Page__present"
               >
-                <CircleCheck size={16} strokeWidth={1.75} data-testid="CircleCheck__4f6c0d" />
+                <CheckCircleIcon size={16} data-testid="CircleCheck__4f6c0d" />
                 {t('fm.action.submit') ?? 'Registrar/Presentar'}
               </FmDetailButton>
             </>
@@ -1740,7 +1769,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
             alignItems: 'center',
             gap: 8,
           }}>
-            <TriangleAlert size={14} strokeWidth={1.75} data-testid="TriangleAlert__duplicatePeriod" />
+            <WarningIcon size={14} data-testid="TriangleAlert__duplicatePeriod" />
             {t('fm.duplicate_period.warning') ?? 'Ya existe otra declaración para el mismo período. Marca "Autoliquidación rectificativa" antes de presentar esta declaración.'}
           </div>
         )}
@@ -1760,8 +1789,8 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
           {/* Incidencias */}
           <KpiWidget
             icon={blocking > 0
-              ? <OctagonAlert size={20} strokeWidth={1.75} data-testid="OctagonAlert__4f6c0d" />
-              : <TriangleAlert size={20} strokeWidth={1.75} data-testid="TriangleAlert__4f6c0d" />
+              ? <WarningOctagonIcon size={20} data-testid="OctagonAlert__4f6c0d" />
+              : <WarningIcon size={20} data-testid="TriangleAlert__4f6c0d" />
             }
             iconColor={incidentIconColor}
             label={t('fm.tab.incidents') ?? 'Incidencias'}
@@ -1773,7 +1802,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
 
           {/* IVA Devengado */}
           <KpiWidget
-            icon={<TrendingUp size={20} strokeWidth={1.75} data-testid="TrendingUp__4f6c0d" />}
+            icon={<TrendUpIcon size={20} data-testid="TrendingUp__4f6c0d" />}
             iconColor="hsl(var(--foreground))"
             label={t('fm.m303.summary.accrued') ?? 'IVA Devengado'}
             value={formatAmount(summary.accrued ?? 0)}
@@ -1784,7 +1813,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
 
           {/* IVA Deducible */}
           <KpiWidget
-            icon={<TrendingDown size={20} strokeWidth={1.75} data-testid="TrendingDown__4f6c0d" />}
+            icon={<TrendDownIcon size={20} data-testid="TrendingDown__4f6c0d" />}
             iconColor="hsl(var(--foreground))"
             label={t('fm.m303.summary.deductible') ?? 'IVA Deducible'}
             value={formatAmount(summary.deductible ?? 0)}
@@ -1796,7 +1825,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
           {/* Resultado — color-coded by sign (ETP-5236 / M303-01): green when the org owes
               money ('I'), blue when refundable/offsettable ('V'/'C'), neutral otherwise. */}
           <KpiWidget
-            icon={<Calculator size={20} strokeWidth={1.75} data-testid="Calculator__4f6c0d" />}
+            icon={<CalculatorIcon size={20} data-testid="Calculator__4f6c0d" />}
             iconColor="hsl(var(--foreground))"
             label={t('fm.m303.summary.result') ?? 'Resultado'}
             value={formatAmount(summary.result ?? 0)}

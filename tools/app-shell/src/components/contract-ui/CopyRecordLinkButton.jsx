@@ -1,6 +1,7 @@
-import { Link2 } from 'lucide-react';
+import { LinkSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { useUI } from '@/i18n';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import { useCopyRecordLinkAction } from '@/hooks/useCopyLinkAction';
 
 export default function CopyRecordLinkButton({ recordId, windowName }) {
@@ -9,7 +10,9 @@ export default function CopyRecordLinkButton({ recordId, windowName }) {
 
   if (!visible) return null;
 
+  // ETP-5612: an overflowable secondary of the responsive record toolbar (pass-through elsewhere).
   return (
+    <ToolbarAction id="copyLink" label={ui('copyLink')} icon={LinkSimpleIcon} onSelect={onCopyLink} data-testid="ToolbarAction__copyLink">
     <TooltipProvider data-testid="TooltipProvider__CopyRecordLinkButton">
       <Tooltip delayDuration={150} data-testid="Tooltip__CopyRecordLinkButton">
         <TooltipTrigger asChild data-testid="TooltipTrigger__CopyRecordLinkButton">
@@ -19,11 +22,12 @@ export default function CopyRecordLinkButton({ recordId, windowName }) {
             aria-label={ui('copyLink')}
             data-testid="CopyRecordLinkButton"
             className="h-10 w-10 flex items-center justify-center rounded-lg bg-card border border-[hsl(var(--border-control))] shadow-[0px_1px_2px_0px_hsl(var(--foreground))0D] text-[#828FA3] hover:bg-[hsl(var(--muted))] transition-colors">
-            <Link2 className="h-5 w-5" data-testid="CopyRecordLinkButton__icon" />
+            <LinkSimpleIcon className="h-5 w-5" data-testid="CopyRecordLinkButton__icon" />
           </button>
         </TooltipTrigger>
         <TooltipContent data-testid="TooltipContent__CopyRecordLinkButton">{ui('copyLink')}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
+    </ToolbarAction>
   );
 }

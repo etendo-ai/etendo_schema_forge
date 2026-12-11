@@ -12,10 +12,12 @@ import {
   fetchPortalHome,
   fetchPortalIdentity,
   fetchPortalLogoBlob,
+  groupPortalSearchResults,
   renewPortalLink,
   requestPortalDecision,
   resolvePortalBaseUrl,
   searchPortalDocuments,
+  sendPortalEtendoClick,
 } from '../portalApi.js';
 
 /**
@@ -152,6 +154,7 @@ describe('fetchPortalIdentity', () => {
       state: 'expired',
       entryDocument: { kind: ' invoice ', id: ' inv-9 ' },
       businessPartnerName: '  Cliente Uno  ',
+      email: ' cliente@uno.es ',
       tenantName: 'Acme SA',
       hasLogo: true,
     }));
@@ -161,8 +164,13 @@ describe('fetchPortalIdentity', () => {
       entryDocument: { kind: 'invoice', id: 'inv-9' },
       entryKind: null,
       businessPartnerName: 'Cliente Uno',
+      email: 'cliente@uno.es',
       tenantName: 'Acme SA',
       hasLogo: true,
+      // CP-43: the link's tenant, when the backend names it.
+      clientId: null,
+      // ETP-6209 KPIs: the session the backend minted, when it sends one.
+      sessionId: null,
     });
   });
 
@@ -174,8 +182,11 @@ describe('fetchPortalIdentity', () => {
       entryDocument: null,
       entryKind: null,
       businessPartnerName: null,
+      email: null,
       tenantName: null,
       hasLogo: false,
+      clientId: null,
+      sessionId: null,
     });
   });
 
@@ -187,8 +198,11 @@ describe('fetchPortalIdentity', () => {
       entryDocument: null,
       entryKind: null,
       businessPartnerName: null,
+      email: null,
       tenantName: null,
       hasLogo: false,
+      clientId: null,
+      sessionId: null,
     });
   });
 
@@ -238,14 +252,47 @@ describe('fetchPortalIdentity — entry kind', () => {
 
 describe('renewPortalLink', () => {
   for (const [label, body, expected] of [
-    ['reports a new link sent', { state: 'renewed', renewal: 'sent' }, { state: 'renewed', renewal: 'sent' }],
+    [
+      'reports a new link sent, to every original recipient when no partial flag comes back',
+      { state: 'renewed', renewal: 'sent' },
+      { state: 'renewed', renewal: 'sent', partial: false },
+    ],
     [
       'reports a link sent recently instead of a second email',
       { state: 'renewed', renewal: 'recentlySent' },
-      { state: 'renewed', renewal: 'recentlySent' },
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
     ],
-    ['nulls an unknown renewal value', { state: 'renewed', renewal: 'queued' }, { state: 'renewed', renewal: null }],
-    ['reports an unavailable customer with no renewal', { state: 'unavailable' }, { state: 'unavailable', renewal: null }],
+    [
+      'nulls an unknown renewal value',
+      { state: 'renewed', renewal: 'queued' },
+      { state: 'renewed', renewal: null, partial: false },
+    ],
+    [
+      'reports an unavailable customer with no renewal',
+      { state: 'unavailable' },
+      { state: 'unavailable', renewal: null, partial: false },
+    ],
+    [
+      'passes notRenewable through as its own state, with nothing sent',
+      { state: 'notRenewable' },
+      { state: 'notRenewable', renewal: null, partial: false },
+    ],
+    [
+      'reports a partial renewal when the backend says some recipients were left out',
+      { state: 'renewed', renewal: 'sent', partial: true },
+      { state: 'renewed', renewal: 'sent', partial: true },
+    ],
+    // Only the literal `true` switches the copy: anything else keeps "sent to your email".
+    [
+      'reads an explicit partial false as a full renewal',
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
+    ],
+    [
+      'reads a string "true" partial flag as a full renewal',
+      { state: 'renewed', renewal: 'sent', partial: 'true' },
+      { state: 'renewed', renewal: 'sent', partial: false },
+    ],
   ]) {
     it(label, async () => {
       const { fetchImpl } = recordingFetch(() => jsonResponse(body));
@@ -359,6 +406,10 @@ describe('fetchPortalHome', () => {
       invoicesThisYear: { total: 0, upToDate: 0 },
       // The period asked for, when the backend does not echo one.
       chart: { months: 6, currency: null, bars: [] },
+      // CP-47: no converted figures from an unreadable body.
+      convertedBalance: null,
+      convertedOverdue: null,
+      convertedPaidThisYear: null,
     });
   });
 
@@ -404,19 +455,60 @@ describe('searchPortalDocuments', () => {
     assert.equal(new URL(calls[0].path, 'http://portal').searchParams.get('q'), 'PR/00');
     // A quotation carries its generated order, when there is one in scope.
     assert.deepEqual(
-      found.map((doc) => [doc.kind, doc.id, doc.orderId, doc.orderNo]),
+      found.documents.map((doc) => [doc.kind, doc.id, doc.orderId, doc.orderNo]),
       [['QUOTATION', 'q-1', 'ord-1', 'PV/0007']],
     );
+    // An older backend without `groups`: the flat matches are grouped by kind here.
+    assert.deepEqual(found.groups.map((g) => [g.kind, g.count, g.documents.length]), [['QUOTATION', null, 1]]);
   });
 
   for (const query of ['', '   ', null]) {
     it(`resolves ${JSON.stringify(query)} to no matches without a request`, async () => {
       const { fetchImpl, calls } = recordingFetch(() => jsonResponse({}));
 
-      assert.deepEqual(await searchPortalDocuments(fetchImpl, TOKEN, query), []);
+      assert.deepEqual(await searchPortalDocuments(fetchImpl, TOKEN, query), { documents: [], groups: [] });
       assert.equal(calls.length, 0);
     });
   }
+});
+
+// ETP-6209 — the search grouped by document kind: the server's `groups` win (their order, their
+// per-kind `count`); without them the flat `documents` are grouped in first-appearance order.
+describe('groupPortalSearchResults', () => {
+  it('takes the server groups as sent, normalising kind, count and rows, dropping empty ones', () => {
+    const groups = groupPortalSearchResults({
+      documents: [{ kind: 'INVOICE', id: 'i-1' }],
+      groups: [
+        { kind: 'invoice', count: '12', documents: [{ kind: 'INVOICE', id: 'i-1', documentNo: 'FV/1' }] },
+        { kind: 'ORDER', count: 0, documents: [] },
+        { kind: 'QUOTATION', documents: [{ kind: 'QUOTATION', id: 'q-1' }] },
+      ],
+    });
+
+    assert.deepEqual(
+      groups.map((g) => [g.kind, g.count, g.documents.map((d) => d.id)]),
+      [['INVOICE', 12, ['i-1']], ['QUOTATION', null, ['q-1']]],
+    );
+    assert.equal(groups[0].documents[0].documentNo, 'FV/1');
+  });
+
+  it('groups the flat documents by kind, newest-first order kept, when no groups are sent', () => {
+    const groups = groupPortalSearchResults({
+      documents: [
+        { kind: 'INVOICE', id: 'i-2' }, { kind: 'QUOTATION', id: 'q-1' }, { kind: 'INVOICE', id: 'i-1' },
+      ],
+    });
+
+    assert.deepEqual(
+      groups.map((g) => [g.kind, g.count, g.documents.map((d) => d.id)]),
+      [['INVOICE', null, ['i-2', 'i-1']], ['QUOTATION', null, ['q-1']]],
+    );
+  });
+
+  it('answers no groups for an empty or malformed body', () => {
+    assert.deepEqual(groupPortalSearchResults({}), []);
+    assert.deepEqual(groupPortalSearchResults(null), []);
+  });
 });
 
 describe('fetchPortalDocument', () => {
@@ -445,12 +537,18 @@ describe('fetchPortalDocument', () => {
     const { fetchImpl } = recordingFetch(() => jsonResponse({
       kind: 'QUOTATION',
       id: 'q-1',
-      decision: { canDecide: 'true', blockedReason: ' expired ', acceptAvailable: true },
+      decision: {
+        canDecide: 'true', blockedReason: ' expired ', acceptAvailable: true, email: ' contact@acme.com ',
+      },
     }));
 
     const document = await fetchPortalDocument(fetchImpl, TOKEN, 'QUOTATION', 'q-1');
 
-    assert.deepEqual(document.decision, { canDecide: false, blockedReason: 'expired', acceptAvailable: true });
+    assert.deepEqual(document.decision, {
+      canDecide: false, blockedReason: 'expired', acceptAvailable: true, email: 'contact@acme.com',
+      // CP-45: falls back to the one address when the backend lists no recipients.
+      confirmationRecipients: ['contact@acme.com'],
+    });
   });
 });
 
@@ -541,11 +639,11 @@ describe('error mapping of the home, list, detail and printable calls', () => {
 
 describe('requestPortalDecision', () => {
   it('POSTs the decision with the portal token in its header, never in the URL', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => jsonResponse({ maskedEmail: 'c***@acme.com' }));
+    const { fetchImpl, calls } = recordingFetch(() => jsonResponse({ email: 'contact@acme.com' }));
 
     const result = await requestPortalDecision(fetchImpl, TOKEN, 'q/1', { decision: 'ACCEPT' });
 
-    assert.deepEqual(result, { ok: true, maskedEmail: 'c***@acme.com' });
+    assert.deepEqual(result, { ok: true, email: 'contact@acme.com', recipients: ['contact@acme.com'] });
     assert.equal(calls[0].path, '/sws/portal/quotations/q%2F1/decision');
     assert.deepEqual(calls[0].options, {
       method: 'POST',
@@ -626,6 +724,20 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
     ]);
   });
 
+  it('reads the summary the confirmation page shows', async () => {
+    const { fetchImpl } = recordingFetch(() => jsonResponse({
+      state: 'confirmed', appliedNow: true, decision: 'ACCEPT', date: '2026-10-01',
+      grandTotal: '2450.00', currency: 'EUR', documentStatus: 'ETGO_AC',
+    }));
+
+    const result = await confirmPortalDecision(fetchImpl, DECISION_TOKEN);
+
+    assert.deepEqual(
+      [result.date, result.grandTotal, result.currency, result.documentStatus],
+      ['2026-10-01', 2450, 'EUR', 'ETGO_AC'],
+    );
+  });
+
   for (const [label, body, expected] of [
     [
       'reads the applied decision, appliedNow included',
@@ -637,6 +749,7 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
         state: 'confirmed', appliedNow: true, decision: 'REJECT', reasonCode: 'OTHER',
         reasonText: 'Ya no', documentNo: 'PR/0001', tenantName: 'Acme SA',
         portalToken: null, quotationId: null,
+        date: null, grandTotal: null, currency: null, documentStatus: null, clientId: null,
       },
     ],
     [
@@ -645,6 +758,7 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
       {
         state: 'confirmed', appliedNow: true, decision: 'ACCEPT', reasonCode: null, reasonText: null,
         documentNo: null, tenantName: null, portalToken: 'tok-new', quotationId: 'q-1',
+        date: null, grandTotal: null, currency: null, documentStatus: null, clientId: null,
       },
     ],
     [
@@ -653,6 +767,7 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
       {
         state: 'confirmed', appliedNow: false, decision: null, reasonCode: null, reasonText: null,
         documentNo: null, tenantName: null, portalToken: null, quotationId: null,
+        date: null, grandTotal: null, currency: null, documentStatus: null, clientId: null,
       },
     ],
     [
@@ -661,6 +776,7 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
       {
         state: 'not_pending', appliedNow: false, decision: null, reasonCode: null, reasonText: null,
         documentNo: null, tenantName: null, portalToken: null, quotationId: null,
+        date: null, grandTotal: null, currency: null, documentStatus: null, clientId: null,
       },
     ],
   ]) {
@@ -697,3 +813,58 @@ describe('fetchPortalDecision / confirmPortalDecision', () => {
     });
   }
 });
+
+// ETP-6209 KPIs — fixed vocabularies in the query string, never anything about the customer.
+describe('KPI wiring', () => {
+  const blobResponse = () => ({ ...jsonResponse({}), blob: async () => new Blob(['%PDF']) });
+
+  it('sends where a document open came from, and nothing for an unknown origin', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => jsonResponse({}));
+    await fetchPortalDocument(fetchImpl, TOKEN, 'INVOICE', 'inv-1', { origin: 'home' });
+    await fetchPortalDocument(fetchImpl, TOKEN, 'INVOICE', 'inv-1', { origin: 'tracking-pixel' });
+    await fetchPortalDocument(fetchImpl, TOKEN, 'INVOICE', 'inv-1');
+
+    assert.deepEqual(calls.map((c) => c.path), [
+      '/sws/portal/documents/invoice/inv-1?origin=home',
+      '/sws/portal/documents/invoice/inv-1',
+      '/sws/portal/documents/invoice/inv-1',
+    ]);
+  });
+
+  it('says why the printable is asked for', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => blobResponse());
+    await fetchPortalDocumentPdf(fetchImpl, TOKEN, 'INVOICE', 'inv-1', { purpose: 'preview' });
+    await fetchPortalDocumentPdf(fetchImpl, TOKEN, 'INVOICE', 'inv-1', { purpose: 'download', origin: 'list' });
+    await fetchPortalDocumentPdf(fetchImpl, TOKEN, 'INVOICE', 'inv-1');
+
+    assert.deepEqual(calls.map((c) => c.path), [
+      '/sws/portal/documents/invoice/inv-1/pdf?purpose=preview',
+      '/sws/portal/documents/invoice/inv-1/pdf?purpose=download&origin=list',
+      '/sws/portal/documents/invoice/inv-1/pdf',
+    ]);
+  });
+
+  it('counts an etendo.ai click with keepalive and the token in its header, swallowing failures', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => { throw new TypeError('Failed to fetch'); });
+
+    assert.doesNotThrow(() => sendPortalEtendoClick(fetchImpl, TOKEN, { reference: 'startFree', location: 'rail' }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].path, '/sws/portal/events/etendo-click');
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.keepalive, true);
+    assert.equal(calls[0].options.headers['X-Portal-Token'], TOKEN);
+    assert.deepEqual(JSON.parse(calls[0].options.body), { reference: 'startFree', location: 'rail' });
+    assert.ok(!calls[0].path.includes(TOKEN));
+  });
+
+  it('sends nothing for an unknown reference or location, or without a token', () => {
+    const { fetchImpl, calls } = recordingFetch(() => jsonResponse({}));
+    sendPortalEtendoClick(fetchImpl, TOKEN, { reference: 'other', location: 'rail' });
+    sendPortalEtendoClick(fetchImpl, TOKEN, { reference: 'learnMore', location: 'footer' });
+    sendPortalEtendoClick(fetchImpl, '', { reference: 'learnMore', location: 'header' });
+    assert.equal(calls.length, 0);
+  });
+});
+

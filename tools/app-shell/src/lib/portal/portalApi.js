@@ -1,4 +1,4 @@
-import { detectBaseUrl } from '@etendosoftware/app-shell-core/auth/api';
+import { detectBaseUrl } from '@etendo-ai/app-shell-core/auth/api';
 
 /**
  * Read-only client for the Business Partner self-service portal (ETP-5267).
@@ -8,10 +8,14 @@ import { detectBaseUrl } from '@etendosoftware/app-shell-core/auth/api';
  * Three consequences shape this module.
  *
  * **1. The token is the whole credential, and it travels in its own header.** It arrives once,
- * as a path segment of `/portal/<token>` (that is what makes the link mailable and
- * bookmarkable), and every request made afterwards sends it as {@link PORTAL_TOKEN_HEADER}. It
- * must NEVER be appended to a query string — that is the one place it would be recorded in
- * access logs and proxy logs (plan §5.4).
+ * as the last path segment of the emailed link `/portal/{AD_Client_ID}/{token}` (an email cannot
+ * carry a header). Before anything else runs, the boot scrub (`scrubPortalUrl.boot.js`, ETP-6209
+ * CP-43) moves it into this tab's sessionStorage and rewrites the address bar to the token-free
+ * `/portal/{AD_Client_ID}`, so third-party tags never see it; the token-free URL is therefore
+ * not a bookmark (see `docs/customer-portal-link-token.md`). Every request then sends the token
+ * as {@link PORTAL_TOKEN_HEADER}, and the tenant as `X-Portal-Client` when known
+ * (`usePortalApiFetch`). It must NEVER be appended to a query string — that is the one place it
+ * would be recorded in access logs and proxy logs (plan §5.4).
  *
  * Not as `Authorization`, and that is load-bearing (ETP-6209 live test). `Authorization` belongs
  * to the app's session credential scheme: in a browser that holds an Etendo GO session the
@@ -37,7 +41,9 @@ import { detectBaseUrl } from '@etendosoftware/app-shell-core/auth/api';
  * ({@link PORTAL_LINK_STATE}) instead of a 401, and only for a link that was really sent: an
  * expired link is renewed with {@link renewPortalLink}, which emails a new one to the original
  * recipients. The "unavailable" state never says why (customer blocked, inactive, or the
- * issuing company's plan expired).
+ * issuing company's plan expired). A link that went only to addresses that are not the
+ * customer's registered email or contact persons is never renewed (`notRenewable`); when the
+ * original send mixed both, the renewal goes to the registered ones alone (`partial`).
  *
  * Endpoints live under `/sws/portal/*`, never `/sws/neo/*`: the portal is a separate bounded
  * context and must not be reachable through the generic CRUD engine every window shares.
@@ -83,6 +89,8 @@ export const PORTAL_LINK_STATE = Object.freeze({
   expired: 'expired',
   unavailable: 'unavailable',
   renewed: 'renewed',
+  // `/renew` only: the link went to no registered address of the customer, so nothing was sent.
+  notRenewable: 'notRenewable',
 });
 
 /** What `/renew` did, when it answered {@link PORTAL_LINK_STATE.renewed}. */
@@ -133,6 +141,39 @@ function readableAmount(value) {
 }
 
 /**
+ * A list of e-mail addresses, trimmed and without duplicates (case-insensitive), in the order
+ * given; `fallback` alone when the list is absent or empty (a backend that only names one).
+ */
+function readRecipients(list, fallback = null) {
+  const seen = new Set();
+  const recipients = [];
+  for (const value of Array.isArray(list) ? list : []) {
+    const address = readableText(value);
+    if (address && !seen.has(address.toLowerCase())) {
+      seen.add(address.toLowerCase());
+      recipients.push(address);
+    }
+  }
+  if (recipients.length) return recipients;
+  const single = readableText(fallback);
+  return single ? [single] : [];
+}
+
+/**
+ * A total converted to the company currency (ETP-6209, QA CP-47): `{ amount, currency,
+ * approximate }`, the backend's figure over every currency of the set. `null` when absent or
+ * unusable (an older backend, or a missing exchange rate): the caller then falls back to the
+ * per-currency figures.
+ */
+export function readConvertedAmount(value) {
+  if (!value || typeof value !== 'object') return null;
+  const amount = readableAmount(value.amount);
+  const currency = readableText(value.currency);
+  if (amount == null || !currency) return null;
+  return { amount, currency, approximate: value.approximate === true };
+}
+
+/**
  * One GET against the portal servlet, with the token in the header and the status mapping
  * described in this module's docstring.
  *
@@ -180,9 +221,10 @@ async function portalGet(fetchImpl, token, path, {
  * error state. `state` defaults to `valid`: a backend that predates ETP-6209 answered 200 only
  * for a valid link.
  *
- * @returns {Promise<{ state: string, businessPartnerName: string|null, tenantName: string|null,
+ * @returns {Promise<{ state: string, businessPartnerName: string|null, email: string|null,
+ *   tenantName: string|null,
  *   hasLogo: boolean, entryDocument: { kind: string, id: string }|null,
- *   entryKind: string|null }>}
+ *   entryKind: string|null, clientId: string|null }>}
  *
  * `entryKind` is set only when the link's own document is no longer visible (`entryDocument`
  * null on a valid link): the kind of list to open instead, with a notice (plan §A.8.8).
@@ -197,11 +239,18 @@ export async function fetchPortalIdentity(fetchImpl, token) {
     entryDocument: entryKind && entryId ? { kind: entryKind, id: entryId } : null,
     entryKind: entryKind && entryId ? null : readableText(data?.entryKind),
     businessPartnerName: readableText(data?.businessPartnerName),
+    // The customer's address the portal uses (the root send's To), shown in the user menu.
+    email: readableText(data?.email),
     tenantName: readableText(data?.tenantName),
     // The backend says whether there is a logo, so the page never requests one that does not
     // exist and never has to hide a broken image. Defaults to false: a backend that predates
     // this field shows no logo rather than a placeholder.
     hasLogo: data?.hasLogo === true,
+    // ETP-6209 CP-43: the link's tenant (`AD_Client_ID`), so a pre-CP-43 `/portal/{token}` link
+    // is normalized to the token-free `/portal/{clientId}`. `null` from an older backend.
+    clientId: readableText(data?.clientId),
+    // ETP-6209 KPIs: the session the backend minted for this tab (also in `X-Portal-Session`).
+    sessionId: readableText(data?.sessionId),
   };
 }
 
@@ -212,7 +261,11 @@ export async function fetchPortalIdentity(fetchImpl, token) {
  * at this page — so nothing about the new link comes back here: only whether one went out.
  * A 5xx means the email could not be sent and is worth retrying ({@link PORTAL_ERROR.loadFailed}).
  *
- * @returns {Promise<{ state: string, renewal: string|null }>}
+ * Only the customer's registered addresses (its email and its contact persons) get a renewal:
+ * `notRenewable` means the original recipients held none of them and nothing was sent, and
+ * `partial` means some original recipients were left out of the new email.
+ *
+ * @returns {Promise<{ state: string, renewal: string|null, partial: boolean }>}
  */
 export async function renewPortalLink(fetchImpl, token) {
   const response = await portalGet(fetchImpl, token, '/renew', {
@@ -225,6 +278,8 @@ export async function renewPortalLink(fetchImpl, token) {
     state: readLinkState(data?.state),
     // Only a known answer is passed on; anything else reads as "no renewal".
     renewal: [PORTAL_RENEWAL.recentlySent, PORTAL_RENEWAL.sent].includes(renewal) ? renewal : null,
+    // Strictly `true`: a missing or malformed flag keeps the original "sent to your email" copy.
+    partial: data?.partial === true,
   };
 }
 
@@ -283,6 +338,12 @@ export async function fetchPortalHome(fetchImpl, token, { months = 12 } = {}) {
       overdueCount: Number.isFinite(b?.overdueCount) ? b.overdueCount : 0,
       overdueSince: readableText(b?.overdueSince),
     })) : [],
+    // CP-47: the outstanding balance over every currency, in the company currency.
+    convertedBalance: readConvertedAmount(data?.convertedBalance),
+    // CP-47: what was paid this year over every currency, in the company currency.
+    convertedPaidThisYear: readConvertedAmount(data?.convertedPaidThisYear),
+    // The overdue part of the balance over every currency, in the company currency (mobile summary).
+    convertedOverdue: readConvertedAmount(data?.convertedOverdue),
     tiles: data?.tiles && typeof data.tiles === 'object' ? data.tiles : {},
     recent: Array.isArray(data?.recent) ? data.recent.map(normalizePortalDocument) : [],
     paidThisYear: Array.isArray(data?.paidThisYear) ? data.paidThisYear.map((p) => ({
@@ -307,17 +368,51 @@ export async function fetchPortalHome(fetchImpl, token, { months = 12 } = {}) {
 }
 
 /**
- * The header search across every kind: newest matches first, a handful at most. A blank query
- * resolves to an empty list without a request.
+ * The search's results by document kind (ETP-6209), in the order the server gives them, each
+ * `{ kind, count, documents }`. The server's `groups` (`count`: every match of that kind, the
+ * `documents` a handful of them) when it sends them; otherwise the flat `documents` grouped here,
+ * in first-appearance order (newest first), `count` then `null` — only a sample was received.
+ */
+export function groupPortalSearchResults(data) {
+  if (Array.isArray(data?.groups)) {
+    return data.groups
+      .map((group) => ({
+        kind: String(group?.kind ?? '').toUpperCase(),
+        count: Number.isFinite(Number(group?.count)) ? Number(group.count) : null,
+        documents: Array.isArray(group?.documents) ? group.documents.map(normalizePortalDocument) : [],
+      }))
+      .filter((group) => group.kind && group.documents.length > 0);
+  }
+  const groups = new Map();
+  for (const row of Array.isArray(data?.documents) ? data.documents : []) {
+    const document = normalizePortalDocument(row);
+    const kind = String(document.kind ?? '').toUpperCase();
+    if (!kind) continue;
+    if (!groups.has(kind)) groups.set(kind, { kind, count: null, documents: [] });
+    groups.get(kind).documents.push(document);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The header search across every kind: `documents`, newest matches first and a handful at most,
+ * and the same results by kind (`groups`, see {@link groupPortalSearchResults}). A blank query
+ * resolves to empty results without a request.
+ *
+ * @returns {Promise<{ documents: object[], groups: Array<{kind: string, count: number|null,
+ *   documents: object[]}> }>}
  */
 export async function searchPortalDocuments(fetchImpl, token, query) {
   const trimmed = String(query ?? '').trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { documents: [], groups: [] };
   const response = await portalGet(fetchImpl, token, `/search?q=${encodeURIComponent(trimmed)}`, {
     invalidOn: INVALID_TOKEN_STATUSES_PDF,
   });
   const data = await response.json().catch(() => ({}));
-  return Array.isArray(data?.documents) ? data.documents.map(normalizePortalDocument) : [];
+  return {
+    documents: Array.isArray(data?.documents) ? data.documents.map(normalizePortalDocument) : [],
+    groups: groupPortalSearchResults(data),
+  };
 }
 
 /**
@@ -325,12 +420,14 @@ export async function searchPortalDocuments(fetchImpl, token, query) {
  * header). Dates are calendar days (`yyyy-MM-dd`), inclusive on both ends.
  */
 export async function fetchPortalDocuments(fetchImpl, token, {
-  kind, group = null, statuses = [], dateFrom = null, dateTo = null, search = '', offset = 0,
-  limit = PORTAL_PAGE_SIZE,
+  kind, group = null, subtype = null, statuses = [], dateFrom = null, dateTo = null, search = '',
+  offset = 0, limit = PORTAL_PAGE_SIZE,
 } = {}) {
   const params = new URLSearchParams();
   params.set('type', String(kind || '').toLowerCase());
   if (group) params.set('group', group);
+  // CP-16: a document type inside the kind (`invoice` | `creditNote` for invoices).
+  if (subtype) params.set('subtype', subtype);
   if (statuses.length) params.set('status', statuses.join(','));
   if (dateFrom) params.set('dateFrom', dateFrom);
   if (dateTo) params.set('dateTo', dateTo);
@@ -355,18 +452,72 @@ export async function fetchPortalDocuments(fetchImpl, token, {
       taxBase: readableAmount(t?.taxBase),
       grandTotal: readableAmount(t?.grandTotal),
     })) : [],
+    // CP-47: the grand total over every currency of the filtered set, in the company currency.
+    convertedTotal: readConvertedAmount(data?.convertedTotal),
   };
+}
+
+// ─── KPI wiring (ETP-6209): where an open came from, why a PDF was asked for, Etendo clicks ──────
+
+/**
+ * Where a document open came from, sent as `?origin=` so the backend can count a value interaction
+ * (`PortalServlet#handleDocument`): `link` the entry landing, `home` Inicio's recents, `search`
+ * the header search, `list` a list row or card, `related` a related document; `refresh` and
+ * `action` are re-reads that are not a customer's open (the related refresh, the card menu's
+ * accept / reject pre-read). Anything else is not sent. Fixed vocabulary, nothing about the user.
+ */
+export const PORTAL_DOCUMENT_ORIGINS = Object.freeze(['link', 'home', 'search', 'list', 'related', 'refresh', 'action']);
+
+/** Why the printable is requested: the detail's automatic `preview`, or a customer's `download`. */
+export const PORTAL_PDF_PURPOSES = Object.freeze(['preview', 'download']);
+
+/** Where a download was asked from: the detail's button, or a list card's menu. */
+export const PORTAL_PDF_ORIGINS = Object.freeze(['detail', 'list']);
+
+function originQuery(origin) {
+  return PORTAL_DOCUMENT_ORIGINS.includes(origin) ? `?origin=${origin}` : '';
+}
+
+/** The etendo.ai links the portal counts clicks on, and where each one sits. */
+export const PORTAL_ETENDO_CLICK_REFERENCES = Object.freeze(['learnMore', 'startFree']);
+export const PORTAL_ETENDO_CLICK_LOCATIONS = Object.freeze(['header', 'mobile', 'rail']);
+
+/**
+ * Counts a click on an etendo.ai link (Isa: clicks only, no navigation tracking). Fire-and-forget:
+ * `keepalive` lets the request outlive the page if the link replaces it, nothing is awaited before
+ * the navigation, and every failure (400, 401, 429, offline) is swallowed — the link must always
+ * open. It goes to the portal's own servlet only: no third party is involved.
+ *
+ * @param {Function} fetchImpl the portal's `apiFetch`
+ * @param {string} token the portal token
+ * @param {{ reference: string, location: string }} click
+ */
+export function sendPortalEtendoClick(fetchImpl, token, { reference, location }) {
+  if (!token || !PORTAL_ETENDO_CLICK_REFERENCES.includes(reference)
+    || !PORTAL_ETENDO_CLICK_LOCATIONS.includes(location)) return;
+  try {
+    Promise.resolve(fetchImpl(`${PORTAL_API_PREFIX}/events/etendo-click`, {
+      method: 'POST',
+      token,
+      headers: { [PORTAL_TOKEN_HEADER]: token, 'Content-Type': 'application/json' },
+      on401: 'ignore',
+      keepalive: true,
+      body: JSON.stringify({ reference, location }),
+    })).catch(() => {});
+  } catch {
+    // A click count must never get in the way of the link.
+  }
 }
 
 /**
  * One document's read-only detail. A 404 means this one document is not available (hidden,
  * another customer's, or never existed) — not that the link died.
  */
-export async function fetchPortalDocument(fetchImpl, token, kind, id) {
+export async function fetchPortalDocument(fetchImpl, token, kind, id, { origin = null } = {}) {
   const response = await portalGet(
     fetchImpl,
     token,
-    `/documents/${encodeURIComponent(String(kind).toLowerCase())}/${encodeURIComponent(id)}`,
+    `/documents/${encodeURIComponent(String(kind).toLowerCase())}/${encodeURIComponent(id)}${originQuery(origin)}`,
     { invalidOn: INVALID_TOKEN_STATUSES_PDF },
   );
   const data = await response.json().catch(() => ({}));
@@ -410,6 +561,10 @@ export async function fetchPortalDocument(fetchImpl, token, kind, id) {
       canDecide: data.decision.canDecide === true,
       blockedReason: readableText(data.decision.blockedReason),
       acceptAvailable: data.decision.acceptAvailable === true,
+      // Where the confirmation will go, in full; named by the accept / reject popups.
+      email: readableText(data.decision.email),
+      // CP-45: the To recipients of the original send (never the CC) — the confirmation goes to all.
+      confirmationRecipients: readRecipients(data.decision.confirmationRecipients, data.decision.email),
     } : null,
   };
 }
@@ -418,11 +573,16 @@ export async function fetchPortalDocument(fetchImpl, token, kind, id) {
  * The document's printable as a `Blob` — the same file the email's download link serves.
  * A 404 is one missing printable, not a dead link.
  */
-export async function fetchPortalDocumentPdf(fetchImpl, token, kind, id) {
+export async function fetchPortalDocumentPdf(fetchImpl, token, kind, id, { purpose = null, origin = null } = {}) {
+  const params = new URLSearchParams();
+  if (PORTAL_PDF_PURPOSES.includes(purpose)) params.set('purpose', purpose);
+  if (PORTAL_PDF_ORIGINS.includes(origin)) params.set('origin', origin);
+  const query = params.toString();
+  const search = query ? `?${query}` : '';
   const response = await portalGet(
     fetchImpl,
     token,
-    `/documents/${encodeURIComponent(String(kind).toLowerCase())}/${encodeURIComponent(id)}/pdf`,
+    `/documents/${encodeURIComponent(String(kind).toLowerCase())}/${encodeURIComponent(id)}/pdf${search}`,
     { invalidOn: INVALID_TOKEN_STATUSES_PDF, failure: PORTAL_ERROR.downloadFailed },
   );
   return response.blob();
@@ -448,6 +608,9 @@ export function normalizePortalDocument(row) {
     // A quotation's generated order, when there is one in scope (the mobile card's "Pedido …").
     orderId: readableText(row?.orderId),
     orderNo: readableText(row?.orderNo),
+    // ETP-6209 CP-49: quotations only — the customer may accept / reject it now (pending, not
+    // expired, AND sent to the address this link was emailed to). `false` when absent.
+    canDecide: row?.canDecide === true,
   };
 }
 
@@ -464,6 +627,8 @@ export const PORTAL_DECISION_ERROR = Object.freeze({
   notPending: 'not_pending',
   expired: 'expired',
   noRecipient: 'no_recipient',
+  // CP-49: the quotation was not emailed to the address this link was sent to.
+  notRecipient: 'not_recipient',
   acceptUnavailable: 'accept_unavailable',
   invalidReason: 'invalid_reason',
   cooldown: 'cooldown',
@@ -487,8 +652,10 @@ async function decisionErrorOf(response) {
 }
 
 /**
- * Asks to accept or reject a quotation; the confirmation goes by email to the main recipient.
- * Resolves `{ ok: true, maskedEmail }` or `{ ok: false, error }` ({@link PORTAL_DECISION_ERROR});
+ * Asks to accept or reject a quotation; the confirmation goes as a separate email to the To
+ * recipients of the original send (never the CC).
+ * Resolves `{ ok: true, email, recipients }` (`recipients`: every address the confirmation went
+ * to, the original send's To — CP-45) or `{ ok: false, error }` ({@link PORTAL_DECISION_ERROR});
  * a dead link throws {@link PORTAL_ERROR.invalidLink} like every other read.
  */
 export async function requestPortalDecision(fetchImpl, token, quotationId, {
@@ -519,7 +686,9 @@ export async function requestPortalDecision(fetchImpl, token, quotationId, {
   }
   if (response.ok) {
     const data = await response.json().catch(() => ({}));
-    return { ok: true, maskedEmail: readableText(data?.maskedEmail) };
+    const email = readableText(data?.email);
+    // CP-45: the confirmation goes to every To recipient of the original send (never the CC).
+    return { ok: true, email, recipients: readRecipients(data?.confirmationRecipients, email) };
   }
   return { ok: false, error: await decisionErrorOf(response) };
 }
@@ -539,6 +708,13 @@ function normalizeDecision(data) {
     // token and the quotation it opens on. Absent when the customer cannot enter.
     portalToken: readableText(data?.portalToken),
     quotationId: readableText(data?.quotationId),
+    // CP-43: the tenant of that portal link, so the landing opens `/portal/{clientId}` (token-free).
+    clientId: readableText(data?.clientId),
+    // The confirmation page's summary (ETP-6209 redesign).
+    date: readableText(data?.date),
+    grandTotal: readableAmount(data?.grandTotal),
+    currency: readableText(data?.currency),
+    documentStatus: readableText(data?.documentStatus),
   };
 }
 

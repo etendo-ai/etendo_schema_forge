@@ -30,11 +30,16 @@ Every command below is a `make` target run from the **repository root**.
    The file holds values, never secrets: for every credential it stores only the **name** of the
    environment variable that holds it. It wins over the environment; the only overrides are the
    visible flags `MODEL=` and `--max-steps`.
+
+   **Model:** keep `gemini/gemini-3.8-flash`, the example's value. It is the model of every OKR
+   measurement (KR2.1, KR2.2); a run with another model is not comparable, and etendo-kpis'
+   `kr21:load` refuses it. Pilot with it too. `openai/gpt-5.2` cannot run Holded (the gateway
+   refuses more than 128 tools; Holded exposes ~388).
 3. **Tokens, through environment variables:**
 
    | Variable (as named in `config.example.toml`) | For |
    |---|---|
-   | `OPENAI_API_KEY` (`[provider] api_key_env`) | The LLM gateway. Without it nothing runs (exit 2). |
+   | `ETENDO_PROXY_API_KEY` (`[provider] api_key_env`) | The LLM gateway (`llm.etendo.software`). Without it nothing runs (exit 2). |
 
    Every target uses `auth = "oauth"`, Holded included: the first run opens a browser, and the
    token is cached in `mcp-tests/.auth/<target>.json` (0600, gitignored). `make mcp-login TARGET=<t>`
@@ -158,6 +163,34 @@ harness-marker rows, a half-finished earlier seed) and only warns about what it 
 `mcp-stability` exits 2 (the agreement is printed but does not count) when any pin differs (model,
 suite sha, rule version, catalogue sha, fixture hash…), when either run is unofficial, or when run B
 reuses run A's `seedId` on any target. Concurrency may differ; it is shown, not compared.
+
+### The weekly CI comparison (ETP-6649)
+
+`.github/workflows/mcp-kpis.yml` runs `SUITE=okr REPEAT=3` every Monday (and on demand) with
+`config.ci.toml`: a tenant in production (app.etendo.ai) dedicated to the CI (`ci-prod`) against a Holded account
+dedicated to the CI. Neither is re-initialized per run — Holded offers no reset and a new Etendo
+tenant per run is not free — so the run passes **`--accept-reused`** (`make mcp-compare
+ACCEPT_REUSED=1`): a `clean` target (only harness-marker leftovers) counts as official besides
+`fresh`, the headline reads `OFFICIAL (reused environment)`, and `summary.json` carries
+`freshnessPolicy: "reused"`. `dirty` and `unverified` stay unofficial, and an unofficial run is not
+sent anywhere. A reused run never pairs with a fresh one in `mcp-stability` (the policy is a pin).
+
+The OAuth caches and seed manifests of both targets live in the `MCP_KPIS_STATE` secret and are
+written back after every run (a refresh may rotate the token). Set it up once, by hand:
+
+```bash
+make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # the CI tenant's user
+make mcp-login TARGET=holded          MCP_CONFIG=config.ci.toml   # the CI Holded account, Operator role
+make mcp-seed  TARGET=ci-prod MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
+make mcp-seed  TARGET=holded          MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
+scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_schema_forge
+```
+
+The workflow uploads `summary.{json,md}` as the artifact `mcp-kr21-<compareId>` and notifies
+etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and MARI + ACE (`agentic:load`, from
+the same `summary.json`, which carries each target's exact catalogue size in `catalogues`) and opens a PR. A failed scheduled
+run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
+commands above: a refused refresh token needs a browser, so that step stays human.
 
 ### Files handed to the agent (ETP-5850)
 

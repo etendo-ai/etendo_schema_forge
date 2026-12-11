@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPayment.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewDrawer.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewHeader.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewForm.jsx
@@ -12,6 +13,8 @@
 // table and only drives the page flows (it gets the open/close/discard integration cases instead).
 // The sections are rendered together through the drawer, the way a user sees them.
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { FileTextIcon, ImageIcon } from '@phosphor-icons/react';
+import { findIcon } from '@/test/iconGlyph.js';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -168,11 +171,11 @@ describe('review drawer — shell, loading and the header', () => {
 
   it('header: the file icon follows the file type (PDF document, image picture)', async () => {
     const pdf = await renderLoaded(makeReview());
-    expect(tid('FileIcon__review-header').getAttribute('class')).toMatch(/file-text/);
+    expect(findIcon(tid('invoice-inbox-review-header'), FileTextIcon)).toBe(tid('FileIcon__review-header'));
     pdf.unmount();
     answers = {};
     await renderLoaded(makeReview({ fileName: 'scan.PNG' }));
-    expect(tid('FileIcon__review-header').getAttribute('class')).toMatch(/lucide-image/);
+    expect(findIcon(tid('invoice-inbox-review-header'), ImageIcon)).toBe(tid('FileIcon__review-header'));
   });
 
   it('header: "{n} de {total}" never wraps, and prev / next call the nav', async () => {
@@ -353,6 +356,58 @@ describe('review drawer — lines and products', () => {
     expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('Coincidencia exacta');
   });
 
+  it('shows a product linked by invoice history as a resolved line', async () => {
+    await renderLoaded(withProduct({
+      state: 'linked',
+      matchedBy: 'history',
+      details: { name: 'Remembered product', searchKey: 'H-1' },
+    }, { description: 'Original OCR line' }));
+
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveTextContent('Remembered product');
+    expect(chip).toHaveTextContent('H-1');
+    expect(chip).not.toHaveTextContent('Coincidencia exacta');
+    expect(chip).not.toHaveTextContent('Elegido por OCR');
+  });
+
+  const suggestedProduct = (similarity) => ({
+    state: 'linked', id: 'p0', matchedBy: 'suggested', details: { name: 'Prod 0', searchKey: 'K0' },
+    candidates: [
+      { id: 'p0', name: 'Prod 0', searchKey: 'K0', category: 'Cat', uom: 'Ud', ...(similarity === undefined ? {} : { similarity }) },
+      { id: 'p1', name: 'Prod 1', searchKey: 'K1', category: 'Cat', uom: 'Ud', similarity: '70' },
+    ],
+  });
+
+  it('ETP-6051: chosen by OCR shows the name, key and the similarity tag, closed by default and not pending', async () => {
+    await renderLoaded(withProduct(suggestedProduct('72')));
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveAttribute('aria-expanded', 'false');
+    expect(tid('invoice-inbox-review-line-0-product-name')).toHaveTextContent('Prod 0');
+    expect(chip).toHaveTextContent('K0');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 72 %');
+    expect(chip).not.toHaveTextContent('Elige uno');
+    expect(maybe('invoice-inbox-review-line-0-panel')).toBeNull();
+  });
+
+  it('ETP-6051: chosen by OCR with a text similarity ("96.7%") rounds it, and without one shows only the label', async () => {
+    const { unmount } = await renderLoaded(withProduct(suggestedProduct('96.7%')));
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 97 %');
+    unmount();
+    await renderLoaded(withProduct(suggestedProduct()));
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent(/^Elegido por OCR$/);
+  });
+
+  it('ETP-6051: opening a chosen-by-OCR line lists the candidates with the chosen one checked and "Más probable" on the first', async () => {
+    await renderLoaded(withProduct(suggestedProduct('72')));
+    fireEvent.click(tid('invoice-inbox-review-line-0-product'));
+    expect(tid('invoice-inbox-review-line-0-candidate-p0')).toHaveAttribute('aria-checked', 'true');
+    expect(tid('invoice-inbox-review-line-0-candidate-p1')).toHaveAttribute('aria-checked', 'false');
+    expect(tid('invoice-inbox-review-line-0-likely')).toHaveTextContent('Más probable');
+    expect(tid('invoice-inbox-review-line-0-panel')).toHaveTextContent('Cambiar por otro producto');
+  });
+
   it('clicking the chip toggles its panel (with the "change product" prompt for a linked one)', async () => {
     await renderLoaded(withProduct({ state: 'linked', matchedBy: 'exact', details: { name: 'Widget A' } }));
     fireEvent.click(tid('invoice-inbox-review-line-0-product'));
@@ -489,8 +544,8 @@ describe('review drawer — header section, currency and totals', () => {
     expect(maybe('invoice-inbox-review-invoice-date-tag')).toBeNull();
   });
 
-  it('the currency shows through the read-only CurrencyRatePicker as "EUR — 1,00" and fetches nothing itself', async () => {
-    await renderLoaded(makeReview());
+  it('a settled document shows the currency through the read-only CurrencyRatePicker as "EUR — 1,00" and fetches nothing itself', async () => {
+    await renderLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { documentNo: 'F-1' } }));
     const picker = tid('currency-rate-readonly');
     expect(picker).toHaveTextContent(/^EUR\s*—\s*1,00$/);
     expect(picker).toHaveAttribute('aria-disabled', 'true');
@@ -500,7 +555,7 @@ describe('review drawer — header section, currency and totals', () => {
   it('totals: base, one IVA row per rate (ascending) and "Total *" with the document total', async () => {
     await renderLoaded(makeReview({}, {
       lines: [line({ index: 0, quantity: 1, unitPrice: 100, taxRate: 21 }), line({ index: 1, quantity: 2, unitPrice: 50, taxRate: 10 }), line({ index: 2, quantity: 1, unitPrice: 100, taxRate: 21 })],
-      header: { totalAmount: 352, totalSource: 'printed' },
+      header: { totalAmount: 400, totalSource: 'printed' },
     }));
     expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(300));
     const rows = screen.getAllByTestId(/^invoice-inbox-review-total-tax-\d+$/);
@@ -508,7 +563,24 @@ describe('review drawer — header section, currency and totals', () => {
     expect(tid('invoice-inbox-review-total-tax-21')).toHaveTextContent(M(42));
     expect(tid('invoice-inbox-review-total-tax-21-label')).toHaveTextContent(`IVA 21% s/ ${M(200)}`);
     expect(tid('invoice-inbox-review-total-label')).toHaveTextContent('Total*');
+    // The printed 400 never reaches the big Total: it is the lines total (the banner carries the printed one).
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(352));
+  });
+
+  it('a confirmed row shows the grand total of the created invoice as its Total', async () => {
+    await renderLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { id: 'I1', documentNo: 'FC1', identifier: 'FC1', grandTotal: 217.8 } }, {
+      lines: [line({ index: 0, quantity: 1, unitPrice: 180, taxRate: 21 })],
+      header: { totalAmount: 257.8, totalSource: 'printed' },
+    }));
+    expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(217.8));
+  });
+
+  it('a confirmed row without an invoice total falls back to the lines total', async () => {
+    await renderLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { id: 'I1', documentNo: 'FC1', identifier: 'FC1' } }, {
+      lines: [line({ index: 0, quantity: 1, unitPrice: 180, taxRate: 21 })],
+      header: { totalAmount: 257.8, totalSource: 'printed' },
+    }));
+    expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(217.8));
   });
 
   it('the totals card is always shown, also on a settled document', async () => {
@@ -762,6 +834,12 @@ describe('review drawer — confirm', () => {
     return { ...out, onConfirmed };
   };
   const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+  const acceptConfirm = async () => {
+    fireEvent.click(confirmBtn());
+    const accept = await screen.findByTestId('invoice-inbox-confirm-confirm');
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(accept);
+  };
 
   it('is enabled on a valid PENDING_REVIEW and on a READY document (reviewed or not)', async () => {
     const first = await withConfirm(makeReview({ updated: 'T0' }));
@@ -797,6 +875,14 @@ describe('review drawer — confirm', () => {
     expect(tid('invoice-inbox-review-banner-confirm-failed')).toHaveTextContent('No hay un período contable abierto');
   });
 
+  it('a failed confirm with a stored identifier shows it translated, from errorInfo, not the raw JSON', async () => {
+    const info = { code: 'step_failed', params: { step: 'line', n: 2, reason: 'Tax is required' } };
+    await withConfirm(makeReview({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: '{"v":1,"code":"step_failed"}', errorInfo: info, updated: 'T0' }));
+    const banner = tid('invoice-inbox-review-banner-confirm-failed');
+    expect(banner).toHaveTextContent('Línea 2: Tax is required');
+    expect(banner).not.toHaveTextContent('"v":1');
+  });
+
   it('a failed confirm without a stored reason shows the no-detail text', async () => {
     await withConfirm(makeReview({ status: 'ERROR', errorCode: 'CONFIRM_FAILED' }));
     expect(tid('invoice-inbox-review-banner-confirm-failed')).toHaveTextContent(L('invoiceInboxConfirmFailedNoDetail'));
@@ -810,10 +896,45 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
+  it('says the individual confirmation reactivates an inactive term instead of creating one (D24)', async () => {
+    await withConfirm(makeReview({}, { header: {
+      dueDate: '2026-08-31',
+      proposedPaymentTerms: { name: '45 Días', days: 45, scopeKey: 'ORG1', reactivate: true },
+    } }));
+    fireEvent.click(confirmBtn());
+    expect(await screen.findByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toHaveTextContent(
+      L('invoiceInboxConfirmReactivatePaymentTermOne', { count: 1 }),
+    );
+    expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
+  });
+
+  it('shows the deferred payment term in the individual confirmation before sending the request', async () => {
+    await withConfirm(makeReview({}, { header: {
+      mixedPaymentSchedule: true,
+      printedDueDate: '2026-08-30',
+      dueDate: '2026-08-31',
+      proposedPaymentTerms: { name: '30 days', days: 30, scopeKey: 'ORG1' },
+    } }));
+    expect(tid('invoice-inbox-review-mixed-schedule')).toHaveTextContent(
+      L('invoiceInboxReviewMixedSchedule', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
+    );
+    expect(tid('invoice-inbox-review-printed-due-date')).toHaveTextContent(
+      L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
+    );
+    fireEvent.click(confirmBtn());
+    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent(
+      L('invoiceInboxConfirmNewPaymentTermOne', { count: 1 }),
+    );
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(tid('invoice-inbox-confirm-cancel'));
+    expect(maybe('invoice-inbox-confirm-confirm')).toBeNull();
+    expect(confirmCalls()).toHaveLength(0);
+  });
+
   it('clicking sends the confirm with the document token and hands the answer and the review to onConfirmed', async () => {
     confirmAnswer = { status: 200, body: CONFIRMED_BODY };
     const { onConfirmed } = await withConfirm(makeReview({ updated: 'TOK-9' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(confirmCalls()).toHaveLength(1);
     expect(JSON.parse(confirmCalls()[0][1].body)).toEqual({ updated: 'TOK-9' });
@@ -826,7 +947,7 @@ describe('review drawer — confirm', () => {
     let release;
     confirmAnswer = () => new Promise((resolve) => { release = () => resolve({ status: 200, body: CONFIRMED_BODY }); });
     const { nav, onClose, onDiscard } = await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await waitFor(() => expect(confirmBtn()).toBeDisabled());
     expect(tid('Loader2__review-confirming')).toBeInTheDocument();
     expect(tid('invoice-inbox-review-next')).toBeDisabled();
@@ -873,7 +994,7 @@ describe('review drawer — confirm', () => {
   ])('%s shows a full-width dismissible refusal banner with its complete text and NO retry link', async (code, key, status) => {
     confirmAnswer = { status, body: { error: { code } } };
     const { onConfirmed } = await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     const banner = await screen.findByTestId('invoice-inbox-review-refusal');
     expect(banner).toHaveTextContent(L(key));
     expect(banner).toHaveTextContent(L('invoiceInboxConfirmRefusedTitle'));
@@ -894,7 +1015,7 @@ describe('review drawer — confirm', () => {
     confirmAnswer = { status: 409, body: { error: { code: 'duplicate_invoice' } } };
     answers = { D1: { body: makeReview({ updated: 'T0' }) } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await screen.findByTestId('invoice-inbox-review-refusal');
     fireEvent.change(tid('invoice-inbox-review-invoice-no'), { target: { value: 'F-101' } });
     await waitFor(() => expect(maybe('invoice-inbox-review-refusal')).toBeNull());
@@ -904,7 +1025,7 @@ describe('review drawer — confirm', () => {
     confirmAnswer = { status: 500, body: { error: { code: 'confirm_failed', detail: 'Período cerrado' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
     answers = { D1: { body: makeReview({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: 'Período cerrado', updated: 'T1' }) } };
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-banner-confirm-failed')).toHaveTextContent('Período cerrado');
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();
     await waitFor(() => expect(confirmBtn()).toHaveTextContent(L('invoiceInboxReviewRetryConfirm')));
@@ -916,7 +1037,7 @@ describe('review drawer — confirm', () => {
   ])('%s reloads the document and shows the notice', async (code, key) => {
     confirmAnswer = { status: 409, body: { error: { code, documentStatus: 'CONFIRMED' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-notice')).toHaveTextContent(L(key));
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();
   });
@@ -924,7 +1045,7 @@ describe('review drawer — confirm', () => {
   it('not_valid shows the missing counter and the save error, no refusal banner', async () => {
     confirmAnswer = { status: 422, body: { error: { code: 'not_valid', missing: ['vendor'], documentStatus: 'ERROR', updated: 'T9' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-save-error')).toHaveTextContent(L('invoiceInboxSaveErrorNotValid'));
     expect(tid('invoice-inbox-review-pending')).toHaveTextContent('1 obligatorio pendiente');
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();

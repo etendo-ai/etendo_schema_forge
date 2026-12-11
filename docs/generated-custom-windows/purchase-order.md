@@ -161,6 +161,7 @@ See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#
 
 ## Automated evidence
 
+- **ETP-6528 — mocked Playwright coverage:** The purchase case in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` covers confirmation of an order with two tax buckets and a 66% total discount. It checks the exact confirmed amounts and that Subtotal + Tax equals Total.
 - `tools/app-shell/src/components/contract-ui/BulkDocumentAction.jsx` provides the generic bulk action component. Since ETP-5302 it is mounted **exactly once** for purchase-order, through `artifacts/purchase-order/custom/PurchaseOrderReactivateBulkAction.jsx`, with `labelKey="process"` ("Procesar" / "Process") and a `rowFilter` only — no `buildActions` override, so the component's default builder supplies `CO` ("Confirmar" / "Confirm") for draft rows and `RE` ("Reactivar" / "Reactivate") for completed ones. The second mount ETP-5315 had added (`buildActions={buildInOutActions}`, `labelKey="reactivateBulk"`) and its local `buildReactivateActions` are gone, as is the `reactivateBulk` locale key. Coverage:
   - `tools/app-shell/src/windows/custom/purchase-order/__tests__/PurchaseOrderBulkActions.singleProcessButton.vitest.jsx` (replaces the deleted `PurchaseOrderBulkActions.labelCollision.vitest.jsx`) renders the real selection bar and asserts what the user sees: a completed-only selection shows "Procesar" — never "Reactivar" — and offers Reactivar inside the dropdown; a mixed draft + completed selection shows exactly ONE button, still "Procesar", whose dropdown offers BOTH Confirmar and Reactivar. The old label-collision assertions were deleted rather than adapted, because two buttons can no longer carry the same name when there is only one button.
   - `tools/app-shell/src/windows/custom/purchase-order/__tests__/PurchaseOrderReactivateBulkAction.mixedSelection.vitest.jsx` covers the mixed-selection dropdown contents at the wrapper level.
@@ -605,7 +606,7 @@ A confirm that creates no document still shows the `poConfirmedTitle` toast inst
 «Cerrar» + «Ver factura».
 
 **Automated evidence.** `artifacts/purchase-order/custom/__tests__/PurchaseOrderActions.test.js`,
-`e2e/tests/flows/purchases/purchase-order-confirm-idempotency.mocked.spec.js`.
+`e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`.
 
 ## Related documents — form and list preview share one definition — ETP-5539
 
@@ -796,3 +797,15 @@ warehouse. Document-state validation remains with the runtime, as in the app.
 
 How the step itself works — the backend `sifDefaults` preview, when it appears, the
 `sifFields` it sends and the fail-open rule — is described once in [sales-order.md → Fiscal data step before the invoice is created](sales-order.md#fiscal-data-step-before-the-invoice-is-created--etp-6179).
+
+## Public API — exchange rate and line currency — ETP-6177
+
+The `purchase-order` window exposes `header.eTGOCurrencyRate` as numeric `currency_rate`
+through `entities.header.publicApi.inputFields` in `decisions.json` (`form: false`).
+
+See [Document currency, exchange rate and line prices](../public-api.md#412-document-currency-exchange-rate-and-line-prices)
+for the shared rate rules, completed-document lock, line conversion and pricing exceptions.
+
+## Rate and cost fields are numeric — ETP-6342
+
+Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) and the payment-details **Exchange Rate** (`finaccTxnConvertRate`, `Finacc_Txn_Convert_Rate`, read-only) are now `decimal` in the contract (`tsType: number`); the latter renders as a number field, without the former 12-character `maxLength`.

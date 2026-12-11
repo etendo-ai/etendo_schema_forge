@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { CheckIcon } from '@phosphor-icons/react';
 import { DataTable } from '@/components/contract-ui';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useLocale, useLocaleSwitch, useUI } from '@/i18n';
@@ -13,8 +13,9 @@ import {
   getDueDateTextStyle,
 } from '@/lib/invoiceDueDate';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import { getInvoiceFiscalTargets, isSifEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from '@/windows/custom/shared/fiscalTargets.js';
-import { FiscalStatusBadge, normalizeVerifactuStatus } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+import { getInvoiceFiscalTargets } from '@/windows/custom/shared/fiscalTargets.js';
+import { FiscalStatusBadge } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+import { siiBadgeStatus, tbaiBadgeStatus, verifactuBadgeStatus } from '@/windows/custom/shared/fiscalBadgeStatus.js';
 import InvoicePaymentHistoryModal from '@/windows/custom/shared/InvoicePaymentHistoryModal.jsx';
 import { resolveInvoicePaymentBadge } from '@/windows/custom/shared/invoicePaymentBadge.js';
 import { renderPercentCell } from '@/components/contract-ui/DataTable.cellRenderers.jsx';
@@ -107,9 +108,7 @@ export default function InvoiceHeaderTable(props) {
       fiscalCols.push({
         key: '_siiStatus', type: 'custom', label: siiColLabel,
         render: (row) => (
-          <FiscalStatusBadge
-            status={isSifEligibleByDate(row.accountingDate, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
-          />
+          <FiscalStatusBadge status={siiBadgeStatus(row, earliestSiiCutoverDate)} />
         ),
       });
     }
@@ -156,20 +155,18 @@ export default function InvoiceHeaderTable(props) {
         // TBAI adoption date (or the organization never joined): it is not
         // pending anything and never will be, so it gets a dash instead of a
         // badge.
-        render: (row) => (
-          isTbaiStatusNotApplicable(row.eTGOTbaiStatus)
+        render: (row) => {
+          const status = tbaiBadgeStatus(row);
+          return status == null
             ? <span className="text-muted-foreground">—</span>
-            : <FiscalStatusBadge status={row.eTGOTbaiStatus ?? 'Pendiente'} />
-        ),
+            : <FiscalStatusBadge status={status} />;
+        },
       });
     }
     if (targets.showVerifactu) {
       fiscalCols.push({
         key: '_vfStatus', type: 'custom', label: vfColLabel,
-        render: (row) => {
-          const eligible = isVerifactuEligibleByDate(row.created, earliestVerifactuCutoverDate);
-          return <FiscalStatusBadge status={eligible ? normalizeVerifactuStatus(row.etvfacInvoiceStatus ?? 'PE') : null} />;
-        },
+        render: (row) => <FiscalStatusBadge status={verifactuBadgeStatus(row, earliestVerifactuCutoverDate)} />,
       });
     }
 
@@ -225,10 +222,14 @@ export default function InvoiceHeaderTable(props) {
           // A credit instrument has no meaningful due date — no colour, no dot.
           // Sign-based (ETP-4841), so a POSITIVE rectificativa keeps its due-date
           // state like any other payable invoice.
-          if (resolveInvoicePaymentBadge(row).isCredit) {
+          const dueBadge = resolveInvoicePaymentBadge(row);
+          if (dueBadge.isCredit) {
             return <span className="text-muted-foreground">{formatCalendarDate(d, locale)}</span>;
           }
-          const state = getDueDateState(d, row.outstandingAmount);
+          // ETP-6247 — a due fully in a confirmed remittance is the bank's to collect, not overdue
+          // for the user: neutral dot, never the red one. A partial remittance keeps the date state,
+          // since the free part is still owed by the customer.
+          const state = dueBadge.kind === 'remitted' ? 'ok' : getDueDateState(d, row.outstandingAmount);
           return (
             <span className="inline-flex items-center gap-1.5" style={getDueDateTextStyle(state)}>
               <span className="inline-block h-2 w-2 rounded-full shrink-0" style={getDueDateDotStyle(state)} />
@@ -275,7 +276,7 @@ export default function InvoiceHeaderTable(props) {
           if (badge.kind === 'credit-applied') {
             return (
               <span style={{...NOWRAP_FLEX,display:'inline-flex',alignItems:'center',gap:5,font:'500 12px/18px Inter',padding:'3px 10px',borderRadius:999,background:'var(--status-success-bg)',color:'var(--status-success-fg)'}}>
-                <Check size={12}/>{ui('cpCreditFullyApplied')}
+                <CheckIcon size={12}/>{ui('cpCreditFullyApplied')}
               </span>
             );
           }
@@ -298,13 +299,31 @@ export default function InvoiceHeaderTable(props) {
               </button>
             );
           }
+          // ETP-6247 — the whole outstanding is in a CONFIRMED remittance: the bank collects it, so
+          // no amount to register is offered. The chip opens the payments modal, where the remitted
+          // collection and its remittance live. Same pattern as purchase-invoice's transfer chip.
+          if (badge.kind === 'remitted') {
+            return (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setPaymentRow(row); }}
+                data-testid="invoice-remitted"
+                style={{...NOWRAP_FLEX,display:'inline-flex',alignItems:'center',gap:7,font:'500 12px/18px Inter',padding:'3px 10px',borderRadius:999,background:'var(--status-warning-bg)',border:'none',color:'var(--status-warning-fg)',cursor:'pointer'}}
+              >
+                <span style={{width:8,height:8,borderRadius:'50%',background:'var(--status-warning-fg)',flexShrink:0,display:'inline-block'}}/>
+                {ui('remittanceInvoiceChip')}
+              </button>
+            );
+          }
           if (badge.kind === 'paid') {
             return (
               <span style={{...NOWRAP_FLEX,display:'inline-flex',alignItems:'center',gap:5,font:'500 12px/18px Inter',padding:'3px 10px',borderRadius:999,background:'var(--status-success-bg)',color:'var(--status-success-fg)'}}>
-                <Check size={12}/>{t('cobrada')}
+                <CheckIcon size={12}/>{t('cobrada')}
               </span>
             );
           }
+          // `pending` / `partial` show what is still owed; `partially-remitted` (ETP-6247) shows only
+          // the FREE part, like any pending invoice — the remitted part is in the payments modal.
           return (
             <button
               type="button"

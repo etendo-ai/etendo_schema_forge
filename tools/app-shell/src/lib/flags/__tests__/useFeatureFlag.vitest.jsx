@@ -21,7 +21,7 @@ const authState = vi.hoisted(() => ({ current: {} }));
 const sessionFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/auth/AuthContext.jsx', () => ({ useAuth: () => authState.current }));
 vi.mock('@/hooks/useNeoResource.js', () => ({ getApiBase: () => '' }));
-vi.mock('@etendosoftware/app-shell-core/auth/api', () => ({
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
   apiFetch: sessionFetch,
   authHeaders: token => token ? { Authorization: `Bearer ${token}` } : {},
 }));
@@ -51,8 +51,7 @@ import {
   clearAccountIdentity,
 } from '../bootstrap.js';
 import {
-  PROOF_OF_CONCEPT_MENU,
-  WEBMCP_AGENT_CHAT,
+  PAGE_HELP_SUGGESTIONS,
   IMPORT_BATCH_SIZE,
   GRID_COLUMN_VIEWS,
   FLAG_DEFAULTS,
@@ -61,7 +60,7 @@ import {
 import { createFlagExposureHook, resetExposureCache } from '../flag-exposure.js';
 import { clearSessionIdentity, setSessionIdentity } from '../../sessionIdentity.js';
 
-const FLAG_ON = JSON.stringify({ [PROOF_OF_CONCEPT_MENU]: true });
+const FLAG_ON = JSON.stringify({ [PAGE_HELP_SUGGESTIONS]: true });
 const silentLogger = { warn: vi.fn(), error: vi.fn() };
 
 async function resetOpenFeature() {
@@ -87,12 +86,8 @@ afterEach(async () => {
 });
 
 describe('flag-keys — declared defaults', () => {
-  it('declares proof-of-concept-menu as off, hiding internal tooling by default', () => {
-    expect(FLAG_DEFAULTS[PROOF_OF_CONCEPT_MENU]).toBe(false);
-  });
-
-  it('declares webmcp-agent-chat as off by default', () => {
-    expect(FLAG_DEFAULTS[WEBMCP_AGENT_CHAT]).toBe(false);
+  it('declares page-help-suggestions as off by default', () => {
+    expect(FLAG_DEFAULTS[PAGE_HELP_SUGGESTIONS]).toBe(false);
   });
 
   it('resolves an unknown key to false so a typo hides the feature', () => {
@@ -102,7 +97,7 @@ describe('flag-keys — declared defaults', () => {
 
 describe('useFeatureFlag — GATE 1: default with the flag unset', () => {
   it('returns false when no provider has been registered', () => {
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
   });
 
@@ -110,7 +105,7 @@ describe('useFeatureFlag — GATE 1: default with the flag unset', () => {
     await act(async () => {
       await initFeatureFlags({ env: {}, logger: silentLogger });
     });
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
   });
 
@@ -125,7 +120,7 @@ describe('useFeatureFlag — GATE 2: flag on via VITE_FEATURE_FLAGS', () => {
     await act(async () => {
       await initFeatureFlags({ env: { VITE_FEATURE_FLAGS: FLAG_ON }, logger: silentLogger });
     });
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(true);
   });
 
@@ -140,7 +135,7 @@ describe('useFeatureFlag — GATE 2: flag on via VITE_FEATURE_FLAGS', () => {
    * would not catch a regression.
    */
   it('re-renders an already-mounted component when the provider becomes ready', async () => {
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
 
     await act(async () => {
@@ -158,7 +153,7 @@ describe('useFeatureFlag — GATE 2: flag on via VITE_FEATURE_FLAGS', () => {
     await act(async () => {
       await initFeatureFlags({ env: { VITE_FEATURE_FLAGS: FLAG_ON }, logger: silentLogger });
     });
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(true);
   });
 
@@ -178,7 +173,7 @@ describe('useFeatureFlag — GATE 3: provider down or unconfigured', () => {
     expect(name).toBe('none');
     expect(logger.warn).toHaveBeenCalled();
 
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
   });
 
@@ -191,7 +186,7 @@ describe('useFeatureFlag — GATE 3: provider down or unconfigured', () => {
     const name = await initFeatureFlags({ env: {}, logger: silentLogger, storage: hostileStorage });
     expect(name).toBe('in-memory');
 
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
   });
 
@@ -202,7 +197,7 @@ describe('useFeatureFlag — GATE 3: provider down or unconfigured', () => {
     });
     expect(logger.warn).toHaveBeenCalled();
 
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(false);
   });
 
@@ -210,7 +205,7 @@ describe('useFeatureFlag — GATE 3: provider down or unconfigured', () => {
     await act(async () => {
       await initFeatureFlags({ env: { VITE_FEATURE_FLAGS: FLAG_ON }, logger: silentLogger });
     });
-    const { result, unmount } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result, unmount } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     expect(result.current).toBe(true);
     expect(() => unmount()).not.toThrow();
   });
@@ -251,7 +246,7 @@ describe('refreshAccountIdentity — stale telemetry guard', () => {
   it('allows the same flag value to be reported again for a new tenant', () => {
     const hook = createFlagExposureHook();
     const context = {
-      flagKey: PROOF_OF_CONCEPT_MENU,
+      flagKey: PAGE_HELP_SUGGESTIONS,
       providerMetadata: { name: 'ConfigCatWebProvider' },
       context: { targetingKey: 'account-1' },
     };
@@ -289,7 +284,7 @@ describe('parseFlagConfig', () => {
 describe('buildInMemoryConfiguration', () => {
   it('seeds every declared flag even when the env names none', () => {
     const config = buildInMemoryConfiguration();
-    expect(config[PROOF_OF_CONCEPT_MENU]).toEqual({
+    expect(config[PAGE_HELP_SUGGESTIONS]).toEqual({
       variants: { on: true, off: false },
       defaultVariant: 'off',
       disabled: false,
@@ -297,14 +292,14 @@ describe('buildInMemoryConfiguration', () => {
   });
 
   it('lets an override flip the declared default', () => {
-    const config = buildInMemoryConfiguration({ [PROOF_OF_CONCEPT_MENU]: true });
-    expect(config[PROOF_OF_CONCEPT_MENU].defaultVariant).toBe('on');
+    const config = buildInMemoryConfiguration({ [PAGE_HELP_SUGGESTIONS]: true });
+    expect(config[PAGE_HELP_SUGGESTIONS].defaultVariant).toBe('on');
   });
 
   it('adds flags present only in the override', () => {
     const config = buildInMemoryConfiguration({ 'future-flag': true });
     expect(config['future-flag'].defaultVariant).toBe('on');
-    expect(config[PROOF_OF_CONCEPT_MENU].defaultVariant).toBe('off');
+    expect(config[PAGE_HELP_SUGGESTIONS].defaultVariant).toBe('off');
   });
 });
 
@@ -369,15 +364,15 @@ describe('numeric flags', () => {
 
   it('parseFlagConfig keeps finite numbers next to booleans and still drops everything else', () => {
     const raw = JSON.stringify({
-      [IMPORT_BATCH_SIZE]: 7, [PROOF_OF_CONCEPT_MENU]: true, text: 'x', nothing: null, list: [1],
+      [IMPORT_BATCH_SIZE]: 7, [PAGE_HELP_SUGGESTIONS]: true, text: 'x', nothing: null, list: [1],
     });
-    expect(parseFlagConfig(raw, silentLogger)).toEqual({ [IMPORT_BATCH_SIZE]: 7, [PROOF_OF_CONCEPT_MENU]: true });
+    expect(parseFlagConfig(raw, silentLogger)).toEqual({ [IMPORT_BATCH_SIZE]: 7, [PAGE_HELP_SUGGESTIONS]: true });
   });
 
   it('buildInMemoryConfiguration emits a numeric variant and leaves booleans on/off', () => {
-    const config = buildInMemoryConfiguration({ [IMPORT_BATCH_SIZE]: 12, [PROOF_OF_CONCEPT_MENU]: true });
+    const config = buildInMemoryConfiguration({ [IMPORT_BATCH_SIZE]: 12, [PAGE_HELP_SUGGESTIONS]: true });
     expect(config[IMPORT_BATCH_SIZE].variants[config[IMPORT_BATCH_SIZE].defaultVariant]).toBe(12);
-    expect(config[PROOF_OF_CONCEPT_MENU].defaultVariant).toBe('on');
+    expect(config[PAGE_HELP_SUGGESTIONS].defaultVariant).toBe('on');
     expect(buildInMemoryConfiguration()[IMPORT_BATCH_SIZE].variants.value).toBe(0);
   });
 
@@ -463,7 +458,7 @@ describe('assignment requests follow identity changes', () => {
     await OpenFeature.setProviderAndWait(provider);
     await setFeatureFlagContext(identity);
     provider.onContextChange.mockClear();
-    const { result, rerender } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result, rerender } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     rerender();
     rerender();
     expect(result.current).toBe(true);
@@ -499,12 +494,12 @@ describe('account lookup across company changes', () => {
     localStorage.setItem('sf_account_id', 'account-a');
     localStorage.setItem('sf_account_email', 'a@example.com');
     await setFeatureFlagContext({ username: 'admin', clientId: 'company-a', accountId: 'account-a', accountEmail: 'a@example.com' });
-    expect(OpenFeature.getClient().getBooleanValue(PROOF_OF_CONCEPT_MENU, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
     await clearAccountIdentity();
     setSessionIdentity({ username: 'admin', clientId: 'company-b' });
     await refreshAccountIdentity({ fetchImpl: async () => ({ ok: false }), logger: silentLogger });
     expect(OpenFeature.getContext()).toEqual({});
-    expect(OpenFeature.getClient().getBooleanValue(PROOF_OF_CONCEPT_MENU, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
     expect(localStorage.getItem('sf_account_id')).toBeNull();
     expect(identifyMock).not.toHaveBeenCalled();
   });
@@ -515,7 +510,7 @@ describe('provider availability changes', () => {
     const provider = contextRecordingProvider();
     provider.events = new OpenFeatureEventEmitter();
     await OpenFeature.setProviderAndWait(provider);
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     await act(async () => { await Promise.resolve(); });
     expect(result.current).toBe(true);
     await act(async () => {
@@ -523,7 +518,7 @@ describe('provider availability changes', () => {
       provider.events.emit(ProviderEvents.Error, { message: 'assignments unavailable' });
       await Promise.resolve();
     });
-    expect(OpenFeature.getClient().getBooleanValue(PROOF_OF_CONCEPT_MENU, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
     expect(result.current).toBe(false);
   });
 
@@ -531,13 +526,13 @@ describe('provider availability changes', () => {
     const provider = contextRecordingProvider();
     provider.events = new OpenFeatureEventEmitter();
     await OpenFeature.setProviderAndWait(provider);
-    const { result } = renderHook(() => useFeatureFlag(PROOF_OF_CONCEPT_MENU));
+    const { result } = renderHook(() => useFeatureFlag(PAGE_HELP_SUGGESTIONS));
     await act(async () => {
       provider.events.emit(ProviderEvents.Stale);
       await Promise.resolve();
     });
     expect(result.current).toBe(true);
-    expect(OpenFeature.getClient().getBooleanValue(PROOF_OF_CONCEPT_MENU, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
   });
 });
 

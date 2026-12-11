@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/windows/custom/shared/InvoicePreview.jsx
+// @covers artifacts/sales-invoice/custom/invoiceSubtype.js
 // Mocks must come before imports (Vitest hoisting).
 // Mirrors OrderPreview.vitest.jsx's isolated-mock approach so we can assert
 // directly on the dual-currency props passed to SummaryCard (ETP-4029).
@@ -1110,6 +1111,23 @@ describe('InvoicePreview — email history wiring (ETP-5069)', () => {
 
     expect(lastEmailsCardProps().refreshSignal).toBe(before);
   });
+
+  // A sales credit note is sent as «Factura rectificativa», like an MCP send; a regular sales
+  // invoice and every purchase invoice (even one whose subtype reads rectificative) keep the
+  // window label.
+  it.each([
+    ['a sales credit note', 'sales-invoice', { arInvoiceSubtype: 'RECTIFICATIVA' }, 'sendDocumentTypeCreditNote'],
+    ['a regular sales invoice', 'sales-invoice', { arInvoiceSubtype: 'FAC' }, 'Sales Invoice'],
+    ['a purchase invoice', 'purchase-invoice', { arInvoiceSubtype: 'RECTIFICATIVA' }, 'Purchase Invoice'],
+  ])('names %s in the send modal', (_label, specName, overrides, expected) => {
+    useInvoicePreview.mockReturnValue(baseInvoicePreviewHook({
+      isSalesInvoice: specName === 'sales-invoice',
+      showSendModal: true,
+      displayInvoice: { ...defaultInvoice, ...overrides },
+    }));
+    renderInvoicePreview({ specName, windowName: specName, apiBaseUrl: `/api/${specName}` });
+    expect(screen.getByTestId('send-modal')).toHaveAttribute('data-document-type', expected);
+  });
 });
 
 // ── ETP-5205 (QA pasada 1): Solo-Lectura tier ─────────────────────────────────
@@ -1169,6 +1187,35 @@ describe('InvoicePreview — Solo-Lectura tier (ETP-5205)', () => {
     expect(screen.getByText('invoicePreviewSend')).toBeInTheDocument();
     expect(screen.getByText('invoicePreviewAddCollection')).toBeInTheDocument();
     expect(lastAttachmentConfig().readOnly).toBe(false);
+  });
+});
+
+// ── ETP-6516: the last header action is «Editar» unless a host renames it ─────
+// The remittance preview drawer opens the invoice somewhere else than the edit form and asks for
+// «Abrir factura» (`editAction`); every other caller passes nothing and keeps «Editar».
+describe('InvoicePreview — editAction (ETP-6516)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useDocumentCurrency.mockReturnValue({ orgCurrencyCode: 'EUR', isSameCurrency: true, exchangeRate: null });
+    useInvoicePreview.mockReturnValue(baseInvoicePreviewHook({ isSalesInvoice: true }));
+  });
+
+  it('by default the last action is «Editar» with the pencil', () => {
+    renderInvoicePreview({ specName: 'sales-invoice', windowName: 'sales-invoice', apiBaseUrl: '/api/sales-invoice' });
+    expect(screen.getByText('invoicePreviewEdit')).toBeInTheDocument();
+    expect(screen.queryByText('invoicePreviewOpen')).not.toBeInTheDocument();
+  });
+
+  it('a host can rename it, and the same button still calls onEdit', () => {
+    const onEdit = vi.fn();
+    vi.mocked(GenericPreviewModal).mockClear();
+    renderInvoicePreview({
+      specName: 'sales-invoice', windowName: 'sales-invoice', apiBaseUrl: '/api/sales-invoice',
+      editAction: { labelKey: 'invoicePreviewOpen' }, onEdit,
+    });
+    expect(screen.getByText('invoicePreviewOpen')).toBeInTheDocument();
+    expect(screen.queryByText('invoicePreviewEdit')).not.toBeInTheDocument();
+    expect(vi.mocked(GenericPreviewModal).mock.calls.at(-1)[0].onEdit).toBeTypeOf('function');
   });
 });
 

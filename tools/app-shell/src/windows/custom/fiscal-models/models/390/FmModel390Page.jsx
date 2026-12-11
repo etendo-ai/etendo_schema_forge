@@ -40,9 +40,22 @@ import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import {
-  Calculator, CalendarDays, CircleAlert, CircleCheck, ClipboardCheck, Download, FileCheck, Loader2, OctagonAlert, RefreshCw, Save,
-  TrendingDown, TrendingUp, TriangleAlert, ReceiptText,
-} from 'lucide-react';
+  CalculatorIcon,
+  CalendarBlankIcon,
+  WarningCircleIcon,
+  CheckCircleIcon,
+  ClipboardTextIcon,
+  DownloadSimpleIcon,
+  SealCheckIcon,
+  CircleNotchIcon,
+  WarningOctagonIcon,
+  ArrowsClockwiseIcon,
+  FloppyDiskIcon,
+  TrendDownIcon,
+  TrendUpIcon,
+  WarningIcon,
+  ReceiptIcon,
+} from '@phosphor-icons/react';
 import { KpiWidget, Tabs } from '../../FmCommon.jsx';
 import {
   FmStatusChip, FmDetailHeader, FmDetailActionBar, FmDetailButton, useFmDetailPageMeta, buildDeclTitle,
@@ -65,6 +78,7 @@ import { FORMER_STATEMENT_LENGTH, isValidFormerStatement, sanitizeFormerStatemen
 import { invalidateFiscalComputeCache } from '../../useFiscalAutoCompute.js';
 import { useAuthOptional } from '@/auth/AuthContext.jsx';
 import { AttachmentsTab, useAttachments } from '@/components/attachments';
+import { notifyAttachmentsChanged } from '@/components/attachments/attachmentsBus';
 import FmBoxes390 from './FmBoxes390.jsx';
 import FmSources390 from './FmSources390.jsx';
 import { emptySourcesFilter, sourcesFilterForBox } from './sources390.js';
@@ -88,6 +102,7 @@ import {
   resultKind390, RESULT_LABEL_KEY_390, sanitizeAeatInputs390, conflictingInput390, isConcurso,
   isMonthlyReturn,
 } from './fm390Layouts.js';
+import { usePendingEdits, useDeclarationLeaveGuard } from '../../usePendingEdits.js';
 import '../../fiscal-models.css';
 
 const MODEL_ID = '390';
@@ -171,7 +186,7 @@ function SubstitutiveBanner({ identification, concurso, onChange, disabled, show
     <div style={{ padding: '8px 20px', flexShrink: 0 }}>
       <div className="fm-349-substitutive-banner fm-substitutive-banner" data-testid="FmModel390Page__substitutiveBanner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 300px', minWidth: 0 }}>
-          <RefreshCw size={18} strokeWidth={1.75} style={{ color: 'var(--status-warning-fg)', flexShrink: 0 }} data-testid="RefreshCw__fm390" />
+          <ArrowsClockwiseIcon size={18} style={{ color: 'var(--status-warning-fg)', flexShrink: 0 }} data-testid="RefreshCw__fm390" />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: 'hsl(var(--foreground))' }}>{t('fm.m349.substitutive_banner.title')}</div>
             <div style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', marginTop: 2 }}>{t('fm.m390.substitutive.sub')}</div>
@@ -247,16 +262,16 @@ function DetailActions390({
   return isSubmitted ? (
     <FmDetailButton onClick={onCreateSubstitute} disabled={busy} data-testid="FmModel390Page__createSubstitute">
       {pending.creatingSubstitute
-        ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__substitute390" />
-        : <RefreshCw size={16} strokeWidth={1.75} data-testid="RefreshCw__substitute390" />}
+        ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__substitute390" />
+        : <ArrowsClockwiseIcon size={16} data-testid="RefreshCw__substitute390" />}
       {t('fm.m390.substitute.action')}
     </FmDetailButton>
   ) : (
     <>
       <FmDetailButton onClick={onCompute} disabled={busy} data-testid="FmModel390Page__compute">
         {pending.computing
-          ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__compute390" />
-          : <Calculator size={16} strokeWidth={1.75} data-testid="Calculator__compute390" />}
+          ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__compute390" />
+          : <CalculatorIcon size={16} data-testid="Calculator__compute390" />}
         {pending.computing ? t('fm.action.computing') : t('fm.action.compute')}
       </FmDetailButton>
       {/* Like the 303: a blocked Generar / Presentar stays clickable and says why in a
@@ -268,11 +283,10 @@ function DetailActions390({
         data-testid="FmModel390Page__generate"
       >
         {pending.generating
-          ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__generate390" />
+          ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__generate390" />
           : (
-            <Download
+            <DownloadSimpleIcon
               size={16}
-              strokeWidth={1.75}
               style={{ color: ruleBlocking > 0 ? 'hsl(var(--destructive))' : 'hsl(var(--foreground))' }}
               data-testid="Download__generate390" />
           )}
@@ -280,8 +294,8 @@ function DetailActions390({
       </FmDetailButton>
       <FmDetailButton onClick={onSave} disabled={busy} aria-label={t('fm.action.save')} data-testid="FmModel390Page__save">
         {pending.saving
-          ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save390" />
-          : <Save size={16} strokeWidth={1.75} data-testid="Save__save390" />}
+          ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save390" />
+          : <FloppyDiskIcon size={16} data-testid="Save__save390" />}
         {t('fm.action.save')}
       </FmDetailButton>
       <FmDetailButton
@@ -290,7 +304,7 @@ function DetailActions390({
         disabled={busy || !hasBoxes}
         data-testid="FmModel390Page__present"
       >
-        <CircleCheck size={16} strokeWidth={1.75} data-testid="CircleCheck__present390" />
+        <CheckCircleIcon size={16} data-testid="CircleCheck__present390" />
         {t('fm.action.submit')}
       </FmDetailButton>
     </>
@@ -310,7 +324,7 @@ function BoxesTabBody390({
     <>
       {!hasBoxes && computing && (
         <FmEmptyState
-          icon={<Loader2 size={20} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__empty390" />}
+          icon={<CircleNotchIcon size={20} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__empty390" />}
           title={t('fm.m390.empty.computing_title', { year })}
           sub={t('fm.m390.empty.sub')}
           data-testid="FmModel390Page__computing" />
@@ -321,13 +335,13 @@ function BoxesTabBody390({
         <div className="fm-390-notices fm-390-notices--gutter">
           <InfoBanner
             tone={incompleteYear ? 'warning' : 'danger'}
-            icon={incompleteYear ? TriangleAlert : CircleAlert}
+            icon={incompleteYear ? WarningIcon : WarningCircleIcon}
             dismissible={false}
             role="alert"
             data-testid="FmModel390Page__computeError"
             action={incompleteYear && (
               <button type="button" className="fm-btn fm-btn--cancel-pill fm-390-reconcile__btn" onClick={onGoToFiscalCalendar} data-testid="FmModel390Page__goToFiscalCalendar">
-                <CalendarDays size={14} strokeWidth={1.75} data-testid="CalendarDays__empty390" />
+                <CalendarBlankIcon size={14} data-testid="CalendarDays__empty390" />
                 {t(GO_TO_FISCAL_CALENDAR_KEY)}
               </button>
             )}
@@ -338,12 +352,12 @@ function BoxesTabBody390({
       )}
       {!hasBoxes && !computing && (
         <FmEmptyState
-          icon={<Calculator size={20} strokeWidth={1.75} data-testid="Calculator__empty390" />}
+          icon={<CalculatorIcon size={20} data-testid="Calculator__empty390" />}
           title={t('fm.m390.empty.title', { year })}
           sub={t('fm.m390.empty.sub')}
           cta={!isSubmitted && (
             <FmDetailButton onClick={onCompute} disabled={busy} data-testid="FmModel390Page__emptyCompute">
-              <Calculator size={16} strokeWidth={1.75} data-testid="Calculator__emptyCta390" />
+              <CalculatorIcon size={16} data-testid="Calculator__emptyCta390" />
               {t('fm.action.compute')}
             </FmDetailButton>
           )}
@@ -357,8 +371,8 @@ function BoxesTabBody390({
 /** The Incidencias card icon: an octagon while something blocks, a triangle otherwise. */
 function IncidentsKpiIcon({ blocking }) {
   return blocking > 0
-    ? <OctagonAlert size={20} strokeWidth={1.75} data-testid="OctagonAlert__fm390" />
-    : <TriangleAlert size={20} strokeWidth={1.75} data-testid="TriangleAlert__fm390kpi" />;
+    ? <WarningOctagonIcon size={20} data-testid="OctagonAlert__fm390" />
+    : <WarningIcon size={20} data-testid="TriangleAlert__fm390kpi" />;
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────
@@ -429,15 +443,26 @@ export default function FmModel390Page({
   const [incidents, setIncidents] = useState(decl.incidents?.items ? decl.incidents : EMPTY_INCIDENTS);
   // Facturas tab badge: the unfiltered line count, known once the tab has loaded it (FmSources390).
   const [sourcesCount, setSourcesCount] = useState(null);
-  // Edits since the last successful save — a ref so a handler can read it synchronously.
-  const dirtyRef = useRef(false);
+  // Edits since the last successful save — a ref so a handler can read it synchronously — plus
+  // whether the USER made one (the leave guard's question, OBS-17; the 303 preload is automatic).
+  const {
+    ref: dirtyRef, userEdited, mark: markEdit, clear: clearEdits,
+    version: editVersion, clearIfUnchanged: clearEditsIfUnchanged,
+  } = usePendingEdits();
   const lastSavedManualData = useRef(decl.manualData ?? {});
   const busy = computing || saving || generating || presenting || creatingSubstitute;
   const layout = useMemo(() => getLayout390(payload?.taxReport?.layoutYear), [payload?.taxReport?.layoutYear]);
 
-  const { count: receiptCount = null, upload: uploadReceipt, list: listReceipts } = useAttachments({
+  const { count: receiptCount = null, upload: uploadReceipt } = useAttachments({
     tableName: FISCAL_DECL_TABLE, recordId: decl.id, token, apiBaseUrl, isActive: false, prefetchCount: true,
   });
+  // A justificante attached SERVER-side (the file validation's VALIDACION-…, the AEAT flow's
+  // justificante or TEST-justificante-…) is seen by no attachments view of this page on its own.
+  // Announced on the shared attachments bus, every view of the record reloads: this hook (the tab
+  // counter) and, when mounted, the Justificante tab's own list — both after invalidating the
+  // shared cache. Refreshing only this hook updated the counter and left the list stale until the
+  // declaration was reopened (DIR-05). Same mechanism as the 303 page's handleAeatAttached.
+  const announceReceiptAttached = () => notifyAttachmentsChanged({ tableName: FISCAL_DECL_TABLE, recordId: decl.id });
 
   // ── Data ──────────────────────────────────────────────────────────────────
   async function compute(inputsForRequest) {
@@ -515,13 +540,14 @@ export default function FmModel390Page({
   const display = useMemo(() => {
     if (!payload?.boxes) return { boxes: {}, mode: 'liquidation' };
     if (isSubmitted) return { boxes: toBoxMap(payload.boxes), mode: payload.mode ?? 'liquidation' };
-    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs);
+    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs,
+      { layoutYear: payload.taxReport?.layoutYear });
   }, [payload, aeatInputs, isSubmitted]);
   const summary = summaryOf(display.boxes, display.mode);
   const { resultColors, resultLabel, reconciliation } = resultView390(payload, summary, preload, t);
 
   // ── Edits ─────────────────────────────────────────────────────────────────
-  function markDirty() { dirtyRef.current = true; }
+  function markDirty({ user = true } = {}) { markEdit({ user }); }
 
   function handleInputChange(key, raw, spec) {
     const normalized = normalizeInputValue(raw);
@@ -570,7 +596,7 @@ export default function FmModel390Page({
     aeatInputsRef.current = result.inputs;
     setPreloaded(result.preloaded);
     setAeatInputs(result.inputs);
-    if (result.applied.length > 0 || before !== JSON.stringify(result.preloaded)) markDirty();
+    if (result.applied.length > 0 || before !== JSON.stringify(result.preloaded)) markDirty({ user: false });
     return result;
   }
 
@@ -609,11 +635,13 @@ export default function FmModel390Page({
     if (!force && !dirtyRef.current) return { ok: true };
     if (!apiBaseUrl) return { ok: true };
     const manualData = currentManualData();
+    const savedVersion = editVersion();
     setSaving(true);
     try {
       const result = await persistManualData(decl.id, manualData, { token, apiBaseUrl });
       if (result.ok) {
-        dirtyRef.current = false;
+        // QA BUG-2: an edit typed during the PUT is not in `manualData` — it stays pending.
+        clearEditsIfUnchanged(savedVersion);
         lastSavedManualData.current = manualData;
         invalidateFiscalComputeCache(decl.id);
         onManualDataSaved?.(decl.id, manualData);
@@ -629,7 +657,12 @@ export default function FmModel390Page({
     const { ok } = await persistIfDirty({ force: true });
     if (ok) toast.success(t('recordSaved'));
     else toast.error(t('fm.action.save_error'));
+    return ok;
   }
+
+  // OBS-17 (ETP-5716) — leaving with the user's edits unsaved asks first (side menu, top bar,
+  // reload, the "Modelos Fiscales" crumb); "Guardar y salir" runs Guardar (resolves its `ok`).
+  const guardedBack = useDeclarationLeaveGuard(userEdited && !isSubmitted, handleSave);
 
   // Calcular re-reads the 303s first and applies them to the inputs the user has not changed, so
   // the boxes are computed (and saved) with them.
@@ -704,7 +737,7 @@ export default function FmModel390Page({
         const answered = [FILE_VALIDATION.ACCEPTED, FILE_VALIDATION.REJECTED].includes(result.validation?.outcome);
         if (answered) setIncidentsVersion(v => v + 1);
         // An accepted file leaves the validator's PDF (VALIDACION-…) in the Justificante tab.
-        if (result.validation?.outcome === FILE_VALIDATION.ACCEPTED) listReceipts?.();
+        if (result.validation?.outcome === FILE_VALIDATION.ACCEPTED) announceReceiptAttached();
         return result.validation ?? null;
       }
       return null;
@@ -775,7 +808,7 @@ export default function FmModel390Page({
         toast.error(t('fm.action.save_error'));
         return;
       }
-      dirtyRef.current = false;
+      clearEdits();
       lastSavedManualData.current = manualData;
       invalidateFiscalComputeCache(decl.id);
       onManualDataSaved?.(decl.id, manualData);
@@ -821,7 +854,12 @@ export default function FmModel390Page({
   useFmDetailPageMeta({
     model: MODEL_ID,
     title: declTitle,
-    breadcrumb: `${t('finance')} / ${t('fm.breadcrumb.section')} / ${declTitle}`,
+    // Same shape as the 303/349: the "Modelos Fiscales" level goes back to the list (ETP-6380).
+    breadcrumb: [
+      t('taxes'),
+      { label: t('fm.breadcrumb.section'), onClick: guardedBack(onBack) },
+      declTitle,
+    ],
     favLabel: t('fm.breadcrumb.section'),
   });
 
@@ -832,10 +870,10 @@ export default function FmModel390Page({
   const blockedTitle = ruleBlocking > 0 ? t('fm.m390.blocked_by_incidents') : undefined;
 
   const tabs = [
-    { id: 'boxes', label: t('fm.tab.boxes'), icon: <ClipboardCheck size={16} strokeWidth={1.75} data-testid="ClipboardCheck__fm390" /> },
-    { id: 'sources', label: t('fm.tab.sources'), badge: isSubmitted ? null : tabCount(sourcesCount), icon: <ReceiptText size={16} strokeWidth={1.75} data-testid="ReceiptText__fm390tab" /> },
-    { id: 'incidents', label: t('fm.tab.incidents'), ...incidentsTabBadge(blocking, warning), icon: <TriangleAlert size={16} strokeWidth={1.75} data-testid="TriangleAlert__fm390tab" /> },
-    { id: 'receipt', label: t('fm.tab.receipt'), badge: tabCount(receiptCount), icon: <FileCheck size={16} strokeWidth={1.75} data-testid="FileCheck__fm390" /> },
+    { id: 'boxes', label: t('fm.tab.boxes'), icon: <ClipboardTextIcon size={16} data-testid="ClipboardCheck__fm390" /> },
+    { id: 'sources', label: t('fm.tab.sources'), badge: isSubmitted ? null : tabCount(sourcesCount), icon: <ReceiptIcon size={16} data-testid="ReceiptText__fm390tab" /> },
+    { id: 'incidents', label: t('fm.tab.incidents'), ...incidentsTabBadge(blocking, warning), icon: <WarningIcon size={16} data-testid="TriangleAlert__fm390tab" /> },
+    { id: 'receipt', label: t('fm.tab.receipt'), badge: tabCount(receiptCount), icon: <SealCheckIcon size={16} data-testid="FileCheck__fm390" /> },
   ];
 
   const hasBoxes = payload?.boxes != null;
@@ -935,48 +973,50 @@ export default function FmModel390Page({
           t={t}
           data-testid="SubstitutiveBanner__74d2aa" />
 
-        <div className="fm-390-kpis">
-          {/* Incidencias — the 303 card: total + severity badge; a click opens the tab. */}
-          <KpiWidget
-            icon={<IncidentsKpiIcon blocking={blocking} data-testid="IncidentsKpiIcon__74d2aa" />}
-            iconColor={incidentVariants.iconColor}
-            label={t('fm.tab.incidents')}
-            onClick={() => setActiveTab('incidents')}
-            value={<span data-testid="FmModel390Page__incidentsCount">{String(blocking + warning)}</span>}
-            badge={incidentVariants.badge}
-            badgeBg={incidentVariants.badgeBg}
-            badgeColor={incidentVariants.badgeColor}
-            data-testid="KpiWidget__74d2aa" />
-          <KpiWidget
-            icon={<TrendingUp size={20} strokeWidth={1.75} data-testid="TrendingUp__fm390kpi" />}
-            iconColor="hsl(var(--foreground))"
-            label={t('fm.m390.kpi.accrued')}
-            value={formatAmount(summary.accrued)}
-            badge={t('fm.m303.summary.accrued_sub')}
-            badgeBg="hsl(var(--muted))"
-            badgeColor="hsl(var(--muted-foreground))"
-            data-testid="KpiWidget__74d2aa" />
-          <KpiWidget
-            icon={<TrendingDown size={20} strokeWidth={1.75} data-testid="TrendingDown__fm390kpi" />}
-            iconColor="hsl(var(--foreground))"
-            label={t('fm.m390.kpi.deductible')}
-            value={formatAmount(summary.deductible)}
-            badge={t('fm.m303.summary.deductible_sub')}
-            badgeBg="hsl(var(--muted))"
-            badgeColor="hsl(var(--muted-foreground))"
-            data-testid="KpiWidget__74d2aa" />
-          {/* Resultado — [86], or [94] when filing to several administrations. The "cuadre con
-              los 303" banner (Reconciliation390) goes right under the cards. */}
-          <KpiWidget
-            icon={<Calculator size={20} strokeWidth={1.75} data-testid="Calculator__fm390kpi" />}
-            iconColor="hsl(var(--foreground))"
-            label={t(display.mode === 'territory' ? 'fm.m390.kpi.result_territory' : 'fm.m390.kpi.result')}
-            value={formatAmount(summary.result)}
-            valueColor={resultColors.valueColor}
-            badge={resultLabel}
-            badgeBg={resultColors.badgeBg}
-            badgeColor={resultColors.badgeColor}
-            data-testid="KpiWidget__74d2aa" />
+        <div className="fm-390-kpis-wrap">
+          <div className="fm-390-kpis">
+            {/* Incidencias — the 303 card: total + severity badge; a click opens the tab. */}
+            <KpiWidget
+              icon={<IncidentsKpiIcon blocking={blocking} data-testid="IncidentsKpiIcon__74d2aa" />}
+              iconColor={incidentVariants.iconColor}
+              label={t('fm.tab.incidents')}
+              onClick={() => setActiveTab('incidents')}
+              value={<span data-testid="FmModel390Page__incidentsCount">{String(blocking + warning)}</span>}
+              badge={incidentVariants.badge}
+              badgeBg={incidentVariants.badgeBg}
+              badgeColor={incidentVariants.badgeColor}
+              data-testid="KpiWidget__74d2aa" />
+            <KpiWidget
+              icon={<TrendUpIcon size={20} data-testid="TrendingUp__fm390kpi" />}
+              iconColor="hsl(var(--foreground))"
+              label={t('fm.m390.kpi.accrued')}
+              value={formatAmount(summary.accrued)}
+              badge={t('fm.m303.summary.accrued_sub')}
+              badgeBg="hsl(var(--muted))"
+              badgeColor="hsl(var(--muted-foreground))"
+              data-testid="KpiWidget__74d2aa" />
+            <KpiWidget
+              icon={<TrendDownIcon size={20} data-testid="TrendingDown__fm390kpi" />}
+              iconColor="hsl(var(--foreground))"
+              label={t('fm.m390.kpi.deductible')}
+              value={formatAmount(summary.deductible)}
+              badge={t('fm.m303.summary.deductible_sub')}
+              badgeBg="hsl(var(--muted))"
+              badgeColor="hsl(var(--muted-foreground))"
+              data-testid="KpiWidget__74d2aa" />
+            {/* Resultado — [86], or [94] when filing to several administrations. The "cuadre con
+                los 303" banner (Reconciliation390) goes right under the cards. */}
+            <KpiWidget
+              icon={<CalculatorIcon size={20} data-testid="Calculator__fm390kpi" />}
+              iconColor="hsl(var(--foreground))"
+              label={t(display.mode === 'territory' ? 'fm.m390.kpi.result_territory' : 'fm.m390.kpi.result')}
+              value={formatAmount(summary.result)}
+              valueColor={resultColors.valueColor}
+              badge={resultLabel}
+              badgeBg={resultColors.badgeBg}
+              badgeColor={resultColors.badgeColor}
+              data-testid="KpiWidget__74d2aa" />
+          </div>
         </div>
         {/* The cuadre with the year's 303s: a full-width banner between the cards and the tabs. */}
         {hasBoxes && (
@@ -1116,7 +1156,7 @@ export default function FmModel390Page({
           token={token}
           apiBaseUrl={apiBaseUrl}
           onResult={handleTelematicResult}
-          onAttached={() => listReceipts?.()}
+          onAttached={announceReceiptAttached}
           onIncidentsChanged={() => setIncidentsVersion(v => v + 1)}
           onClose={() => setShowAeatFlow(false)}
           data-testid="AeatSubmitFlow__74d2aa" />

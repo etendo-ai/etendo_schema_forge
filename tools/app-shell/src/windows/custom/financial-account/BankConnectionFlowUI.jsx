@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Landmark } from 'lucide-react';
+import { CircleNotchIcon, BankIcon } from '@phosphor-icons/react';
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import {
   importSettingsIncomplete,
 } from './BankImportSettingsFields.jsx';
 import { DEFAULT_STATEMENT_GROUPING } from './bankImportSettingsShared.js';
+import { chunkIban } from '@/lib/validateIban.js';
 
 /**
  * Renders the two native surfaces of the bank connect flow driven by {@code useBankConnectionFlow}:
@@ -46,7 +47,7 @@ export function BankConnectionFlowUI({ flow }) {
         >
           <DialogHeader data-testid="DialogHeader__bankconnflow">
             <DialogTitle className="flex items-center justify-center gap-2 text-center" data-testid="DialogTitle__bankconnflow">
-              <Loader2 className="h-5 w-5 animate-spin text-[var(--status-info-fg)]" data-testid="Loader2__bankconnflow" />
+              <CircleNotchIcon className="h-5 w-5 animate-spin text-[var(--status-info-fg)]" data-testid="Loader2__bankconnflow" />
               {ui('financeAccountsBankConnectionConnecting')}
             </DialogTitle>
           </DialogHeader>
@@ -60,6 +61,13 @@ export function BankConnectionFlowUI({ flow }) {
         data-testid="BankConnectionAccountSelectModal__5f0f32" />
     </>
   );
+}
+
+/** Colour/cursor classes of an account row: linked (muted, inert), selected, or idle. */
+function accountOptionStateClass(isLinked, isSelected) {
+  if (isLinked) return 'cursor-not-allowed border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] opacity-60';
+  if (isSelected) return 'border-[var(--status-info-fg)] bg-[var(--status-info-bg)]';
+  return 'border-[hsl(var(--border-subtle))] hover:bg-[hsl(var(--muted))]';
 }
 
 function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
@@ -86,14 +94,20 @@ function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
   const accounts = selection?.accounts ?? [];
   const providerName = selection?.providerName;
   const providerLogoUrl = selection?.providerLogoUrl;
-  const canConfirm = !!selected && !(importSettingsEnabled && importSettingsIncomplete(importSettings));
+  // ETP-6517 — accounts already linked to a financial account come back flagged `linked`; they are
+  // shown but never selectable, so a duplicate financial account cannot be created from here.
+  const allLinked = accounts.length > 0 && accounts.every((acc) => acc.linked);
+  const selectedAccount = accounts.find((acc) => acc.saltEdgeAccountId === selected);
+  const canConfirm = !!selectedAccount && !selectedAccount.linked && !(importSettingsEnabled && importSettingsIncomplete(importSettings));
 
   return (
     <Dialog
       open={open}
       onOpenChange={(value) => { if (!value) onCancel?.(); }}
       data-testid="Dialog__bankconnselect">
-      <DialogContent className="bg-card" data-testid="bank-connection-account-select-modal">
+      {/* The base DialogContent is a one-column grid whose implicit track is `auto` (min-content), so a
+            long unbreakable row would widen the whole dialog; `minmax(0,1fr)` lets children shrink. */}
+      <DialogContent className="bg-card grid-cols-[minmax(0,1fr)]" data-testid="bank-connection-account-select-modal">
         <DialogHeader data-testid="DialogHeader__bankconnselect">
           <DialogTitle className="flex items-center gap-2" data-testid="DialogTitle__bankconnselect">
             {providerLogoUrl ? (
@@ -111,37 +125,71 @@ function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm text-[hsl(var(--muted-foreground))]">{ui('financeAccountsBankConnectionSelectHint')}</p>
-        <div className="mt-2 flex flex-col gap-2">
+        <div className="mt-2 flex w-full min-w-0 flex-col gap-2">
           {accounts.map((acc) => {
-            const isSelected = selected === acc.saltEdgeAccountId;
+            const isLinked = !!acc.linked;
+            const isSelected = !isLinked && selected === acc.saltEdgeAccountId;
+            const compact = (v) => String(v ?? '').replace(/\s+/g, '').toUpperCase();
+            // Sandbox names already embed the IBAN; only a name that adds information is shown.
+            const secondaryName = acc.iban && acc.name && !compact(acc.name).includes(compact(acc.iban))
+              ? acc.name : '';
+            const subtitle = [secondaryName, acc.currency].filter(Boolean).join(' · ');
+            const title = acc.iban ? chunkIban(acc.iban) : (acc.name || acc.saltEdgeAccountId);
             return (
               <button
                 type="button"
                 key={acc.saltEdgeAccountId}
-                onClick={() => setSelected(acc.saltEdgeAccountId)}
+                disabled={isLinked}
+                aria-disabled={isLinked}
+                onClick={() => { if (!isLinked) setSelected(acc.saltEdgeAccountId); }}
                 data-testid={`bank-connection-account-option-${acc.saltEdgeAccountId}`}
-                className={`flex items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
-                  isSelected
-                    ? 'border-[var(--status-info-fg)] bg-[var(--status-info-bg)]'
-                    : 'border-[hsl(var(--border-subtle))] hover:bg-[hsl(var(--muted))]'
-                }`}
+                className={`flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-lg border p-3 text-left transition-colors ${accountOptionStateClass(isLinked, isSelected)}`}
               >
-                <Landmark
+                <BankIcon
                   className="h-5 w-5 flex-none text-[hsl(var(--muted-foreground))]"
                   data-testid="Landmark__5f0f32" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-[hsl(var(--foreground))]">
-                    {acc.name || acc.iban || acc.saltEdgeAccountId}
+                    {title}
                   </span>
-                  <span className="block truncate text-xs text-[hsl(var(--muted-foreground))]">
-                    {[acc.iban, acc.currency].filter(Boolean).join(' · ')}
-                  </span>
+                  {subtitle ? (
+                    <span className="block truncate text-xs text-[hsl(var(--muted-foreground))]">
+                      {subtitle}
+                    </span>
+                  ) : null}
+                  {isLinked ? (
+                    <span
+                      className="flex min-w-0 items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]"
+                      data-testid={`bank-connection-account-linked-${acc.saltEdgeAccountId}`}
+                    >
+                      <span className="shrink-0 rounded bg-[hsl(var(--border-subtle))] px-1.5 py-0.5 font-medium">
+                        {ui('financeAccountsBankConnectionAlreadyLinked')}
+                      </span>
+                      {acc.linkedAccountName ? (
+                        <span
+                          className="min-w-0 truncate"
+                          title={acc.linkedAccountName}
+                          data-testid={`bank-connection-account-linked-name-${acc.saltEdgeAccountId}`}
+                        >
+                          {acc.linkedAccountName}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </span>
               </button>
             );
           })}
         </div>
-        {importSettingsEnabled && (
+        {allLinked && (
+          <p
+            className="text-xs text-[hsl(var(--muted-foreground))]"
+            data-testid="bank-connection-all-linked-hint"
+          >
+            {ui('financeAccountsBankConnectionAllLinked')}
+          </p>
+        )}
+        {importSettingsEnabled && !allLinked && (
         <div className="mt-2 flex flex-col gap-3 border-t border-[hsl(var(--border-subtle))] pt-4">
           {/* Keyed by connection so a new flow also drops the "touched" state behind the required
               errors, not just the values. */}

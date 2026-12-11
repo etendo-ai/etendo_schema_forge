@@ -456,15 +456,34 @@ describe('opt-in fixes — runner behavior (fake pool)', () => {
 describe('opt-in fixes — the real catalog', () => {
   // Every opt-in fix, by fix_id. Adding one is a deliberate act: update this list with it.
   const OPT_IN_FIXES = ['20261005T180000Z__R37-tenant-subscription-backfill'];
+  // Opt-in fixes that were later retired. A retired file is immutable, so it keeps its
+  // `@optIn: true` header: these are the only fixes allowed to be both. R37 was superseded by the
+  // chain fix R60-tenant-subscription-backfill (ETP-6515).
+  const RETIRED_OPT_IN_FIXES = ['20261005T180000Z__R37-tenant-subscription-backfill'];
 
   it('flags exactly the expected fixes as opt-in', async () => {
     const catalog = await loadCatalogWithRetirement();
     assert.deepEqual(catalog.filter(f => f.optIn).map(f => f.fixId).sort(), [...OPT_IN_FIXES].sort());
   });
 
-  it('never marks a fix both retired and opt-in', async () => {
+  it('marks a fix both retired and opt-in only when it is listed as a retired opt-in fix', async () => {
     const catalog = await loadCatalogWithRetirement();
-    assert.deepEqual(catalog.filter(f => f.optIn && f.retired).map(f => f.fixId), []);
+    assert.deepEqual(catalog.filter(f => f.optIn && f.retired).map(f => f.fixId).sort(),
+      [...RETIRED_OPT_IN_FIXES].sort());
+  });
+
+  it('leaves no active opt-in fix since R37 was retired: a full run reaches every fix', async () => {
+    const catalog = await loadCatalogWithRetirement();
+    assert.deepEqual(catalog.filter(f => f.optIn && !f.retired).map(f => f.fixId), []);
+  });
+
+  it('refuses --fix on the retired R37', async () => {
+    const catalog = await loadCatalogWithRetirement();
+    const r37 = catalog.find(f => f.fixId === '20261005T180000Z__R37-tenant-subscription-backfill');
+    await assert.rejects(
+      () => cmdTargetedFix(fakePool(), catalog, { client: CLIENT, fix: r37.fixId, dryRun: true }),
+      /is retired/,
+    );
   });
 });
 
@@ -526,6 +545,12 @@ function tenantDbPool(tenants, { checkMatches = 0 } = {}) {
   };
 }
 
+// The opt-in machinery is exercised with R37 as the opt-in fix. R37 is retired in the real
+// catalog since ETP-6515 (superseded by the chain fix R60-tenant-subscription-backfill), and a
+// retired fix is skipped and can never be forced, so these tests run the CLI against the real
+// catalog with R37 put back as an ACTIVE opt-in fix in memory (`runMain`'s `catalog` seam). What
+// they guard is the runner's opt-in behaviour, which no longer has a live user in the catalog but
+// must keep working for the next opt-in fix.
 describe('runMain — opt-in fixes through the CLI entry point', () => {
   let logDir;
   let priorLogDir;
@@ -535,7 +560,8 @@ describe('runMain — opt-in fixes through the CLI entry point', () => {
 
   beforeEach(async () => {
     setCacheMode({ mode: 'off' });
-    catalog = await loadCatalogWithRetirement();
+    catalog = (await loadCatalogWithRetirement())
+      .map(f => (f.fixId === R37_FIX_ID ? { ...f, retired: false } : f));
     r37 = catalog.find(f => f.fixId === R37_FIX_ID);
     priorLogDir = process.env.SF_DATA_FIX_LOG_DIR;
     logDir = mkdtempSync(join(tmpdir(), 'data-fixes-run-test-'));
@@ -551,10 +577,10 @@ describe('runMain — opt-in fixes through the CLI entry point', () => {
     rmSync(logDir, { recursive: true, force: true });
   });
 
-  /** Run the CLI with every `new pg.Pool(...)` answered by `pool`. */
+  /** Run the CLI with every `new pg.Pool(...)` answered by `pool`, on the catalog above. */
   function runCli(pool, argv) {
     mock.method(pg, 'Pool', function FakePgPool() { return pool; });
-    return runMain({ dbConfig: FAKE_DB, argv });
+    return runMain({ dbConfig: FAKE_DB, argv, catalog });
   }
 
   /** Text of the execution logs written so far (one file per run second). */

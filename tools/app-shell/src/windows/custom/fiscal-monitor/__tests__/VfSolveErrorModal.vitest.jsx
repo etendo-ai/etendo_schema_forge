@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/VfSolveErrorModal.jsx
 // Vitest render tests for VfSolveErrorModal
 
 const mockApiFetch = vi.fn();
@@ -7,12 +8,12 @@ const mockToastError   = vi.fn();
 vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: (...a) => mockToastSuccess(...a), error: (...a) => mockToastError(...a) } }));
-vi.mock('lucide-react', () => ({
-  X: () => <span data-testid="icon-x">X</span>,
-  Loader2: () => <span data-testid="icon-loader">L</span>,
-  AlertTriangle: () => <span data-testid="icon-alert">!</span>,
-  ChevronDown: () => <span>▼</span>,
-  ChevronUp: () => <span>▲</span>,
+vi.mock('@phosphor-icons/react', () => ({
+  XIcon: () => <span data-testid="icon-x">X</span>,
+  CircleNotchIcon: () => <span data-testid="icon-loader">L</span>,
+  WarningIcon: () => <span data-testid="icon-alert">!</span>,
+  CaretDownIcon: () => <span>▼</span>,
+  CaretUpIcon: () => <span>▲</span>,
 }));
 vi.mock('../FmPrimitives.jsx', () => ({
   StatusPill: ({ estado }) => <span data-testid="status-pill">{estado}</span>,
@@ -190,6 +191,22 @@ describe('VfSolveErrorModal — multi-row', () => {
     render(<VfSolveErrorModal {...baseProps} rows={rows} />);
     expect(screen.getByText('FV-001')).toBeInTheDocument();
     expect(screen.getByText('FV-002')).toBeInTheDocument();
+  });
+
+  it('renders multi title for partial', () => {
+    const partialRows = rows.map(r => ({ ...r, verifactuSendingStatus: 'AE' }));
+    render(<VfSolveErrorModal {...baseProps} rows={partialRows} />);
+    expect(screen.getByText('vfSolveError.partial.titleMulti')).toBeInTheDocument();
+  });
+
+  it('renders the rejected multi title and no action for rejected rows', () => {
+    const rejectedRows = rows.map(r => ({ ...r, verifactuSendingStatus: 'ER' }));
+    render(<VfSolveErrorModal {...baseProps} rows={rejectedRows} />);
+    expect(screen.getByText('vfSolveError.rejected.titleMulti')).toBeInTheDocument();
+    expect(screen.queryByText('vfSolveError.partial.titleMulti')).toBeNull();
+    expect(screen.getByText('vfSolveError.rejected.description')).toBeInTheDocument();
+    expect(screen.queryByText('vfSolveError.invalid.action')).toBeNull();
+    expect(screen.queryByText('vfSolveError.partial.action')).toBeNull();
   });
 });
 

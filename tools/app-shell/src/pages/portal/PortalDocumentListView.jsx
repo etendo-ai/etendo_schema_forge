@@ -1,23 +1,145 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import { useUI } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { DateRangePopover } from '@/components/ui/date-range-popover';
 import { getDateBounds } from '@/lib/dateRangeBounds.js';
 import { PORTAL_ERROR, fetchPortalDocuments } from '@/lib/portal/portalApi.js';
-import { PortalCustomer, PortalLanguageSwitch } from './PortalShell.jsx';
+import { PortalListToolbar as DesktopToolbar, PortalListTable as DesktopTable } from './PortalListDesktop.jsx';
 import {
-  PortalCountChip, PortalDate, PortalDesktopHeader, PortalDocumentStatus, PortalDueDate, PortalMain,
-  PortalMoney, PortalPaymentStatus, PortalRowBadge, PortalSearchPill, PortalValidUntil,
-  PORTAL_ROW_FOCUS, PortalInvoiceTypeBadge, portalRowActivation,
+  PortalDesktopHeader, PortalMain, PortalSearchPill, usePortalTabLabel,
 } from './PortalBits.jsx';
+import { PortalMobileCard, PortalMobileFilters, usePortalCardActions } from './PortalListMobile.jsx';
 import {
-  PORTAL_KIND_GROUPS, PORTAL_KIND_META, documentLabelKey, initialPortalRange, quotationValidity,
+  PORTAL_KIND_GROUPS, PORTAL_KIND_META, defaultPortalRange, isAllTimeGroup, isPortalSubtype,
   toCalendarParam,
 } from './portalPresentation.js';
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** The opening range: all time on a search from the URL, else the rolling last month (D-2). */
+function initialRange(search) {
+  return search ? null : defaultPortalRange();
+}
+
+/** Whether two picker values name the same calendar days (presets and `null` compare as is). */
+function sameCalendarRange(a, b) {
+  if (!a || !b || !('from' in a) || !('from' in b)) return a === b;
+  return toCalendarParam(a.from) === toCalendarParam(b.from) && toCalendarParam(a.to) === toCalendarParam(b.to);
+}
+
+/**
+ * What a new `kind` / `search` prop does to the list's own state. `changed`: either prop differs
+ * from the one last rendered. `reset`: start over from the defaults — a new kind, or a new search
+ * from the URL; a search that went away (a document opened over the list, then closed) keeps the
+ * customer's search and filters.
+ */
+function listPropsChange(shown, kind, search) {
+  const kindChanged = shown.kind !== kind;
+  return {
+    changed: kindChanged || shown.search !== search,
+    reset: kindChanged || Boolean(search),
+  };
+}
+
+/**
+ * The range the list asks for and whether the date button is "active". A state tab (CP-18b) shows
+ * all time unless the customer picked a range on that very tab; the others show `range`. Active,
+ * as in the app's toolbar, when the range is not the tab's default (all time on a state tab, the
+ * rolling last month on the others).
+ */
+function listDateState({ group, range, stateRange }) {
+  if (isAllTimeGroup(group)) {
+    const effectiveRange = stateRange.group === group ? stateRange.range : null;
+    return { effectiveRange, dateActive: effectiveRange != null };
+  }
+  return { effectiveRange: range, dateActive: !sameCalendarRange(range, defaultPortalRange()) };
+}
+
+/** Mobile tab (light redesign, 2026-12-03): 32px, padding 8px 16px (12 + the label's 4), 14/24. */
+const MOBILE_TAB = 'h-8 px-4 py-1 text-sm font-normal leading-6 text-[#40465C]';
+/** The selected mobile tab: white with the Figma's shadow-sm, label 500 #1B1A1F. */
+const MOBILE_TAB_ACTIVE = 'bg-white font-medium text-[#1B1A1F] shadow-[0_1px_3px_rgba(27,26,31,0.1),0_1px_2px_rgba(27,26,31,0.06)]';
+/** The mobile list's search input (Figma): 40px, white, 1px #C7CBD3, shadow-xs, radius 8, 14/24. */
+const MOBILE_SEARCH_BAR = 'h-10 rounded-lg border-[#C7CBD3] bg-white px-3 leading-6 shadow-[0_1px_2px_rgba(27,26,31,0.05)] hover:bg-white [&>svg]:text-[#81848F] [&_input::placeholder]:text-[#6B7280]';
+
+/** The segmented status tabs: the kind's customer-facing groups, the selected one from the URL. */
+function PortalStatusTabs({ tabs, group, onSelect, mobile }) {
+  const ui = useUI();
+  const tabLabel = usePortalTabLabel();
+  return (
+    <div
+      role="tablist"
+      aria-label={ui('portalColStatus')}
+      // Never wraps (M1): on a narrow phone the segmented control scrolls sideways with no visible
+      // scrollbar, as the app's horizontal rails do (`PendingTasksRail`).
+      className={cn('flex overflow-x-auto', mobile ? 'gap-1 rounded-xl bg-[#F3F5F9] px-4 py-1' : 'gap-0.5 rounded-lg bg-muted p-1')}
+      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+    >
+      {tabs.map((tab) => {
+        const selected = (group ?? null) === tab.code;
+        return (
+          <button
+            key={tab.code ?? 'all'}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onSelect(tab.code)}
+            className={cn(
+              'shrink-0 whitespace-nowrap rounded-lg',
+              mobile ? MOBILE_TAB : 'h-8 px-3 font-medium text-foreground',
+              mobile && selected ? MOBILE_TAB_ACTIVE : '',
+              !mobile && selected ? 'bg-card shadow-sm' : '',
+            )}
+            data-testid={`portal-status-tab-${(tab.code ?? 'all').toLowerCase()}${mobile ? '-mobile' : ''}`}
+          >
+            {tabLabel(tab)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** "Mostrando X de Y" + "Cargar más", or "Todos los registros cargados"; nothing on an empty list. */
+function ListFooter({ shown, total, onLoadMore, loadingMore }) {
+  const ui = useUI();
+  if (shown === 0) return null;
+  const hasMore = shown < total;
+  return (
+    <div className="flex flex-col items-center gap-2" data-testid="portal-pagination">
+      {/* Desktop shows nothing once everything is loaded, as the Figma's table ends on its totals. */}
+      <p className={cn('text-sm text-muted-foreground md:text-xs', hasMore ? '' : 'md:hidden')}>
+        {hasMore
+          ? ui('portalShowingDocuments', { shown, total })
+          : ui('portalAllLoaded')}
+      </p>
+      {hasMore ? (
+        <Button variant="outline" onClick={onLoadMore} disabled={loadingMore} data-testid="portal-load-more">
+          {ui('portalLoadMore')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The list's error, or its empty state once loaded; nothing otherwise. */
+function ListState({ failed, empty }) {
+  const ui = useUI();
+  if (failed) {
+    return (
+      <p className="text-sm text-destructive" role="alert" data-testid="portal-list-error">
+        {ui('portalLoadErrorDescription')}
+      </p>
+    );
+  }
+  if (!empty) return null;
+  return (
+    <div className="flex flex-col items-center px-6 py-12 text-center" data-testid="portal-list-empty">
+      <p className="font-medium">{ui('portalListEmpty')}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{ui('portalListEmptyHint')}</p>
+    </div>
+  );
+}
 
 /**
  * One document kind's list (design Listado / Movil-Listado).
@@ -28,31 +150,74 @@ const SEARCH_DEBOUNCE_MS = 300;
  * rolling last month by default, D-2; all time when the link named a group) and refresh. Columns follow the design,
  * adapted per kind: quotations show "Válido hasta" with its dot, invoices their due date,
  * payment state and outstanding; shipments carry no amounts. A totals row closes the table and
- * "Todos los registros cargados" the list. Checkboxes, "Descargar seleccionados" and the advanced
- * "Filtros" are agreed OUT items.
+ * "Todos los registros cargados" the list. Checkboxes and "Descargar seleccionados" are out (PO
+ * answer: bulk download is a performance risk; a document downloads from its detail), and so are
+ * the advanced "Filtros". The status is filtered by the tabs alone; the other quick filters —
+ * document type (CP-16) and date range — are the app list toolbar's own controls
+ * (`PortalListFilters.jsx`, ETP-6209), in the funnel's panel on mobile. A `search` from the URL
+ * (`q`) opens the list on that search, all time.
+ *
+ * **Every figure refers to the set shown** (QA 24/11 f): the header's count chip, "Mostrando X de
+ * Y" and the totals row all come from the current query (kind, tab, type, range, search). The
+ * rail's chips are a different figure on purpose — what needs attention (quotations to answer,
+ * overdue invoices) — and say so in their tooltip.
  */
 export default function PortalDocumentListView({
-  apiFetch, token, kind, group = null, identity = null, onNavigate, onInvalid,
+  apiFetch, token, kind, group = null, search: initialSearch = null,
+  onNavigate, onInvalid,
 }) {
   const ui = useUI();
-  const [range, setRange] = useState(() => initialPortalRange(group));
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  // The range of the period tabs (Todos, Pagado, Aceptado…): the rolling last month by default —
+  // all time when the list opens on a search ("Ver todos en …" of Inicio's search, ETP-6209),
+  // whose hits are not limited to a period, so the list shows what the search found.
+  const [range, setRange] = useState(() => initialRange(initialSearch));
+  // A range the customer picked while on a state tab, for that tab only (QA pass 3).
+  const [stateRange, setStateRange] = useState({ group: null, range: null });
+  // CP-16: the document type inside the kind (invoice / credit note), from the type selector.
+  const [subtype, setSubtype] = useState(null);
+  const [searchInput, setSearchInput] = useState(initialSearch ?? '');
+  const [search, setSearch] = useState(initialSearch ?? '');
   const [page, setPage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reload, setReload] = useState(0);
+  // Mobile card options (2026-12-03): only the PDF download.
+  const cardActions = usePortalCardActions({ apiFetch, token, onInvalid });
 
-  // A new kind starts from the defaults: the rolling last month, or all time when the link named a
-  // status group (`initialPortalRange`). Switching tabs inside the list keeps the chosen range.
-  useEffect(() => {
-    setRange(initialPortalRange(group));
-    setSearchInput('');
-    setSearch('');
-    // Only a new kind resets the range: a tab (group) change keeps what the customer chose.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind]);
+  // A new kind starts from the defaults: the rolling last month on the period tabs. Reset DURING
+  // render (React's "adjust state when a prop changes"), not in an effect: an effect ran after the
+  // first commit — on mount too — and its fresh `defaultPortalRange()` object changed the query, so
+  // every list was requested twice (QA pass 3: each GET /documents went out twice). Now the first
+  // commit already holds the final state, and a mount or a kind change sends one request.
+  // The same for a new search from the URL (`q`, ETP-6209): "Ver todos en …" of Inicio's search
+  // opens the list on that search even when this kind's list is already mounted. A `q` that goes
+  // away (a document opened over the list, then closed) changes nothing: the customer's own search
+  // and filters stay as they were.
+  const [shown, setShown] = useState({ kind, search: initialSearch });
+  const change = listPropsChange(shown, kind, initialSearch);
+  if (change.changed) {
+    setShown({ kind, search: initialSearch });
+    if (change.reset) {
+      setRange(initialRange(initialSearch));
+      setStateRange({ group: null, range: null });
+      setSubtype(null);
+      setSearchInput(initialSearch ?? '');
+      setSearch(initialSearch ?? '');
+    }
+  }
+
+  // CP-18b + QA pass 3: a "state" tab (Vencido, Pendiente, Bajo evaluación, En proceso) lists
+  // everything in that state, so it shows all time (the date button shows the all-time label), as an
+  // Inicio tile does — unless the customer picks a range on that very tab. It is DERIVED, not set
+  // by an effect: entering the tab sends one request, and going back to a period tab restores the
+  // range the customer had there.
+  const allTimeTab = isAllTimeGroup(group);
+  const { effectiveRange, dateActive } = listDateState({ group, range, stateRange });
+  const changeRange = useCallback((next) => {
+    if (allTimeTab) setStateRange({ group, range: next });
+    else setRange(next);
+  }, [allTimeTab, group]);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchInput), SEARCH_DEBOUNCE_MS);
@@ -60,15 +225,16 @@ export default function PortalDocumentListView({
   }, [searchInput]);
 
   const query = useMemo(() => {
-    const { from, to } = getDateBounds(range);
+    const { from, to } = getDateBounds(effectiveRange);
     return {
       kind,
       group,
+      subtype: isPortalSubtype(kind, subtype) ? subtype : null,
       dateFrom: toCalendarParam(from),
       dateTo: toCalendarParam(to),
       search,
     };
-  }, [kind, group, range, search]);
+  }, [kind, group, subtype, effectiveRange, search]);
 
   useEffect(() => {
     let active = true;
@@ -108,45 +274,14 @@ export default function PortalDocumentListView({
 
   const documents = page?.documents ?? [];
   const totalCount = page?.totalCount ?? 0;
-  const hasMore = documents.length < totalCount;
   const plural = ui(PORTAL_KIND_META[kind].pluralKey);
-  const open = (document) => onNavigate({ view: 'doc', kind: document.kind || kind, id: document.id });
+  // The document keeps this list's tab, so closing it returns here as it was.
+  const open = (document) => onNavigate({
+    view: 'doc', kind: document.kind || kind, id: document.id, ...(group ? { group } : {}),
+  }, 'list');
   const selectGroup = (code) => onNavigate(code ? { view: 'list', kind, group: code } : { view: 'list', kind });
 
   const tabs = [{ code: null, labelKey: 'portalStatusAll' }, ...(PORTAL_KIND_GROUPS[kind] ?? [])];
-  const renderTabs = (mobile) => (
-    <div
-      role="tablist"
-      aria-label={ui('portalColStatus')}
-      // Never wraps (M1): on a narrow phone the segmented control scrolls sideways with no visible
-      // scrollbar, as the app's horizontal rails do (`PendingTasksRail`).
-      className={cn('flex overflow-x-auto rounded-[10px] bg-muted p-1 md:rounded-lg', mobile ? 'gap-1' : 'gap-0.5')}
-      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-    >
-      {tabs.map((tab) => {
-        const selected = (group ?? null) === tab.code;
-        return (
-          <button
-            key={tab.code ?? 'all'}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => selectGroup(tab.code)}
-            className={cn(
-              'rounded-lg font-medium text-foreground',
-              'shrink-0 whitespace-nowrap',
-              mobile ? 'h-11 flex-1 px-3 text-[15px]' : 'h-8 px-3',
-              selected ? 'bg-card shadow-sm' : '',
-            )}
-            data-testid={`portal-status-tab-${(tab.code ?? 'all').toLowerCase()}${mobile ? '-mobile' : ''}`}
-          >
-            {ui(tab.labelKey)}
-          </button>
-        );
-      })}
-    </div>
-  );
-
   const searchPill = (mobile) => (
     <PortalSearchPill
       value={searchInput}
@@ -154,321 +289,104 @@ export default function PortalDocumentListView({
       placeholder={ui('portalSearchPlaceholder')}
       testId={mobile ? 'portal-search-mobile' : 'portal-search'}
       className={mobile ? 'flex-1' : undefined}
+      barClassName={mobile ? MOBILE_SEARCH_BAR : undefined}
       data-testid="PortalSearchPill__c7f7d2" />
   );
 
-  const footer = documents.length > 0 ? (
-    <div className="flex flex-col items-center gap-2" data-testid="portal-pagination">
-      <p className="text-sm text-muted-foreground md:text-xs">
-        {hasMore
-          ? ui('portalShowingDocuments', { shown: documents.length, total: totalCount })
-          : ui('portalAllLoaded')}
-      </p>
-      {hasMore ? (
-        <Button variant="outline" onClick={loadMore} disabled={loadingMore} data-testid="portal-load-more">
-          {ui('portalLoadMore')}
-        </Button>
-      ) : null}
-    </div>
-  ) : null;
-
-  let state = null;
-  if (failed) {
-    state = (
-      <p className="text-sm text-destructive" role="alert" data-testid="portal-list-error">
-        {ui('portalLoadErrorDescription')}
-      </p>
-    );
-  } else if (!loading && documents.length === 0) {
-    state = (
-      <div className="flex flex-col items-center px-6 py-12 text-center" data-testid="portal-list-empty">
-        <p className="font-medium">{ui('portalListEmpty')}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{ui('portalListEmptyHint')}</p>
-      </div>
-    );
-  }
-
   return (
     <>
-      {/* Mobile header (design Movil-Listado) */}
-      <header className="flex shrink-0 flex-col gap-3.5 border-b border-border bg-card px-4 py-4 sm:px-6 md:hidden">
-        <div className="flex items-center justify-between gap-3">
-          {/* At 360 px the title steps down to 24 px so it, the count, the language and the avatar
-              share one line; the board's 28 px from 640 up. */}
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-2xl font-bold leading-9 sm:text-[28px]">{plural}</h1>
-            <PortalCountChip count={totalCount} data-testid="PortalCountChip__c7f7d2" />
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <PortalLanguageSwitch
-              align="end"
-              side="bottom"
-              compact
-              data-testid="PortalLanguageSwitch__c7f7d2" />
-            <PortalCustomer identity={identity} variant="avatar" data-testid="PortalCustomer__c7f7d2" />
+      {/* Mobile header (light redesign 2026-12-03): the title with its count, then the search with
+          the funnel (the quick filters, CP-37). No company logo (user decision 2026-12-03, over CP-46
+          for the list) and no search circle (invisible in the design); the Etendo link is the
+          shell's band above. The status tabs follow on the grey body, below the white header. */}
+      <header className="flex shrink-0 flex-col gap-3 border-b border-[#E3E7EC] bg-white px-4 pb-5 pt-4 md:hidden">
+        <div className="flex h-10 min-w-0 items-center">
+          <div className="flex min-w-0 items-end gap-2">
+            <h1 className="truncate text-2xl font-medium leading-9 tracking-[-0.01em] text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif]">{plural}</h1>
+            <span className="mb-1 flex h-6 shrink-0 items-center rounded-lg bg-[#F3F5F9] px-2.5 text-xs leading-4 tracking-[-0.005em] text-[#40465C] tabular-nums" data-testid="portal-count-chip">
+              {totalCount}
+            </span>
           </div>
         </div>
-        <div className="flex gap-2.5">{searchPill(true)}</div>
-        {renderTabs(true)}
+        <div className="flex items-center gap-3">
+          {searchPill(true)}
+          <PortalMobileFilters
+            kind={kind}
+            subtype={subtype}
+            onSubtype={setSubtype}
+            range={effectiveRange}
+            onRange={changeRange}
+            data-testid="PortalMobileFilters__c7f7d2" />
+        </div>
       </header>
+      <div className="shrink-0 bg-[#F3F5F9] py-1 md:hidden">
+        <PortalStatusTabs tabs={tabs} group={group} onSelect={selectGroup} mobile data-testid="PortalStatusTabs__c7f7d2" />
+      </div>
 
       <PortalDesktopHeader
         title={plural}
+        // The set shown (QA 24/11 f): the same figure as "Mostrando X de Y" and the mobile chip.
+        // It was the kind's all-time total (the home tile), which disagreed with both.
         count={totalCount}
-        breadcrumb={`${ui('portalNavMyDocuments')} / ${plural}`}
+        breadcrumb={<>{ui('portalNavMyDocuments')} / <span className="text-[#1B1A1F]">{plural}</span></>}
         search={searchPill(false)}
+        size="lg"
         data-testid="PortalDesktopHeader__c7f7d2" />
 
       <PortalMain
-        className="overflow-y-auto px-6 pb-28 pt-5 md:pb-3 md:pt-3"
+        className="overflow-y-auto bg-[#F3F5F9] px-4 pb-28 pt-2 md:gap-0 md:rounded-xl md:bg-card md:p-0"
         testId="portal-document-list"
         data-testid="PortalMain__c7f7d2">
-        <div className="hidden flex-wrap items-center gap-2 md:flex" data-kind={kind}>
-          {renderTabs(false)}
-          <DateRangePopover
-            value={range}
-            onChange={setRange}
-            testId="portal-date-range"
-            data-testid="DateRangePopover__c7f7d2" />
-          <div className="flex-1" />
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-10 w-10"
-            aria-label={ui('portalRefresh')}
-            onClick={() => setReload((value) => value + 1)}
-            data-testid="portal-refresh"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" data-testid="RefreshCw__c7f7d2" />
-          </Button>
-        </div>
+        <DesktopToolbar
+          kind={kind}
+          tabs={tabs}
+          group={group}
+          onGroup={selectGroup}
+          range={effectiveRange}
+          onRange={changeRange}
+          subtype={subtype}
+          onSubtype={setSubtype}
+          dateActive={dateActive}
+          onRefresh={() => setReload((value) => value + 1)}
+          data-testid="DesktopToolbar__c7f7d2" />
 
-        {state}
+        <div className="md:px-3">
+          <ListState failed={failed} empty={!loading && documents.length === 0} data-testid="ListState__c7f7d2" />
+        </div>
 
         {documents.length > 0 ? (
           <>
             <DesktopTable
               kind={kind}
-              page={page}
               documents={documents}
+              totals={page?.totals}
+              convertedTotal={page?.convertedTotal}
               onOpen={open}
               data-testid="DesktopTable__c7f7d2" />
-            <ul className="flex flex-col gap-3 md:hidden" data-testid="portal-document-cards">
+            <ul className="flex flex-col gap-4 md:hidden" data-testid="portal-document-cards">
               {documents.map((document) => (
                 <li key={document.id}>
-                  <MobileCard
+                  <PortalMobileCard
                     document={document}
                     kind={kind}
                     onOpen={open}
-                    data-testid="MobileCard__c7f7d2" />
+                    onDownload={cardActions.download}
+                    data-testid="PortalMobileCard__c7f7d2" />
                 </li>
               ))}
             </ul>
           </>
         ) : null}
 
-        {footer}
+        <div className="md:py-3">
+          <ListFooter
+            shown={documents.length}
+            total={totalCount}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            data-testid="ListFooter__c7f7d2" />
+        </div>
       </PortalMain>
     </>
-  );
-}
-
-function DesktopTable({ kind, page, documents, onOpen }) {
-  const ui = useUI();
-  const isInvoice = kind === 'INVOICE';
-  const isQuotation = kind === 'QUOTATION';
-  const hasAmounts = kind !== 'SHIPMENT';
-  const singleTotal = (page?.totals ?? []).length === 1 ? page.totals[0] : null;
-  // Columns before the amounts: date, number, reference, status, plus validity / due date, and
-  // for invoices the document type and the payment state.
-  const leadingColumns = 4 + (isQuotation || isInvoice ? 1 : 0) + (isInvoice ? 2 : 0);
-  // Headers stay on one line, as the design's (L2): the table scrolls sideways before it wraps.
-  const th = 'whitespace-nowrap px-2 py-3 font-semibold';
-  // Every column keeps its content width on one line; "Referencia" alone takes what is left and
-  // truncates (full text as a tooltip), so the amounts at the right always fit at 1280 px.
-  const td = 'whitespace-nowrap px-2 py-2.5';
-  // Invoices carry three more columns than the design's quotation list (due date, payment state,
-  // outstanding). Up to and including a 1280 px screen the tax base gives way (shown from 2xl,
-  // 1536 px), so "Imp. total" and "Pendiente" always fit and "Referencia" keeps a usable width;
-  // the tax base is still in the detail's summary. Tailwind's xl starts AT 1280, so it would not
-  // hide the column at 1280.
-  const taxBaseVisibility = isInvoice ? 'hidden 2xl:table-cell' : '';
-  return (
-    <div className="hidden overflow-x-auto md:block">
-      <table className="w-full border-collapse" data-testid="portal-document-table">
-        <thead>
-          <tr className="border-b border-border text-left text-xs leading-4">
-            <th className={`${th} pl-3`}>{ui(PORTAL_KIND_META[kind].dateColumnKey)}</th>
-            {/* The app's sales-invoice list: date, document type, number (`InvoiceHeaderTable`). */}
-            {isInvoice ? <th className={th}>{ui('documentType')}</th> : null}
-            <th className={th}>{ui('portalColDocumentNo')}</th>
-            <th className={`${th} w-full`}>{ui('portalColReference')}</th>
-            {isQuotation ? <th className={th}>{ui('portalColValidUntil')}</th> : null}
-            {isInvoice ? <th className={th}>{ui('portalColDueDate')}</th> : null}
-            <th className={th}>{ui('portalColStatus')}</th>
-            {isInvoice ? <th className={th}>{ui('portalColPaymentStatus')}</th> : null}
-            {hasAmounts ? <th className={`${th} ${taxBaseVisibility} text-right`}>{ui('portalColTaxBase')}</th> : null}
-            {hasAmounts ? <th className={`${th} pr-3 text-right`}>{ui('portalColTotal')}</th> : null}
-            {isInvoice ? <th className={`${th} pr-3 text-right`}>{ui('portalColOutstanding')}</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {documents.map((document) => (
-            <tr
-              key={document.id}
-              className={`cursor-pointer border-b border-border hover:bg-muted ${PORTAL_ROW_FOCUS}`}
-              {...portalRowActivation(() => onOpen(document), `${ui(documentLabelKey(document))} ${document.documentNo ?? ''}`.trim())}
-              data-testid="portal-document-row"
-            >
-              <td className={`${td} pl-3 tabular-nums`}><PortalDate value={document.date} data-testid="PortalDate__c7f7d2" /></td>
-              {isInvoice ? <td className={td}><PortalInvoiceTypeBadge document={document} data-testid="PortalInvoiceTypeBadge__c7f7d2" /></td> : null}
-              <td className={`${td} whitespace-nowrap`}>
-                {/* The number stays its own link-like control; the row opens the same document. */}
-                <button
-                  type="button"
-                  onClick={(event) => { event.stopPropagation(); onOpen(document); }}
-                  className="hover:text-primary"
-                  data-testid="portal-document-open"
-                >
-                  {document.documentNo}
-                </button>
-              </td>
-              <td className={`${td} w-full max-w-0 truncate text-muted-foreground`} title={document.reference || undefined}>{document.reference || '—'}</td>
-              {isQuotation ? <td className={`${td} tabular-nums`}><PortalValidUntil document={document} data-testid="PortalValidUntil__c7f7d2" /></td> : null}
-              {isInvoice ? <td className={`${td} tabular-nums`}><PortalDueDate document={document} data-testid="PortalDueDate__c7f7d2" /></td> : null}
-              <td className={td}><PortalDocumentStatus
-                status={document.documentStatus}
-                data-testid="PortalDocumentStatus__c7f7d2" /></td>
-              {isInvoice ? <td className={td}><PortalPaymentStatus document={document} data-testid="PortalPaymentStatus__c7f7d2" /></td> : null}
-              {hasAmounts ? (
-                <td className={`${td} ${taxBaseVisibility} text-right tabular-nums`}>
-                  <PortalMoney
-                    currency={document.currency}
-                    value={document.taxBase}
-                    data-testid="PortalMoney__c7f7d2" />
-                </td>
-              ) : null}
-              {hasAmounts ? (
-                <td className={`${td} pr-3 text-right tabular-nums`}>
-                  <PortalMoney
-                    currency={document.currency}
-                    value={document.grandTotal}
-                    data-testid="PortalMoney__c7f7d2" />
-                </td>
-              ) : null}
-              {isInvoice ? (
-                <td className={`${td} pr-3 text-right tabular-nums`}>
-                  <PortalMoney
-                    currency={document.currency}
-                    value={document.outstandingAmount}
-                    data-testid="PortalMoney__c7f7d2" />
-                </td>
-              ) : null}
-            </tr>
-          ))}
-          {singleTotal && hasAmounts ? (
-            <tr className="font-semibold" data-testid="portal-document-totals">
-              <td colSpan={leadingColumns} />
-              <td className={`px-2 py-3 ${taxBaseVisibility} text-right tabular-nums`}>
-                <PortalMoney
-                  currency={singleTotal.currency}
-                  value={singleTotal.taxBase}
-                  data-testid="PortalMoney__c7f7d2" />
-              </td>
-              <td className="px-2 py-3 pr-3 text-right tabular-nums">
-                <PortalMoney
-                  currency={singleTotal.currency}
-                  value={singleTotal.grandTotal}
-                  data-testid="PortalMoney__c7f7d2" />
-              </td>
-              {isInvoice ? <td /> : null}
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** The line under a mobile card's date: validity, the generated order, or the due date. */
-function CardSecondaryLine({ document }) {
-  const ui = useUI();
-  if (document.kind === 'QUOTATION') {
-    if (document.orderNo) return <span>{ui('portalKindOrder')} {document.orderNo}</span>;
-    const validity = quotationValidity(document);
-    if (validity?.state === 'expired') {
-      return (
-        <span className="text-destructive">
-          {ui('portalExpiredOnPrefix')} <PortalDate value={document.validUntil} data-testid="PortalDate__c7f7d2" />
-        </span>
-      );
-    }
-    if (document.validUntil) {
-      return <span>{ui('portalColValidUntil')} <PortalDate value={document.validUntil} data-testid="PortalDate__c7f7d2" /></span>;
-    }
-    return null;
-  }
-  if (document.kind === 'INVOICE' && document.dueDate) {
-    return <span>{ui('portalDueOnPrefix')} <PortalDate value={document.dueDate} data-testid="PortalDate__c7f7d2" /></span>;
-  }
-  return null;
-}
-
-/** One mobile card (design Movil-Listado). */
-function MobileCard({ document, kind, onOpen }) {
-  const ui = useUI();
-  const isInvoice = kind === 'INVOICE';
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(document)}
-      className={`flex w-full cursor-pointer flex-col gap-3 rounded-xl border border-border bg-card p-[18px] text-left ${PORTAL_ROW_FOCUS}`}
-      data-testid="portal-document-card"
-    >
-      <span className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="font-semibold">{document.documentNo}</span>
-          {isInvoice ? <PortalInvoiceTypeBadge document={document} data-testid="PortalInvoiceTypeBadge__c7f7d2" /> : null}
-        </span>
-        {/* An invoice shows its payment state; its document status too when it is not the plain
-            "completed" every listed invoice shares (closed, voided), like the table. */}
-        <span className="flex flex-wrap items-center justify-end gap-1">
-          {isInvoice && document.documentStatus !== 'CO'
-            ? <PortalDocumentStatus
-            status={document.documentStatus}
-            className="text-[13px] leading-[18px]"
-            data-testid="PortalDocumentStatus__c7f7d2" />
-            : null}
-          <PortalRowBadge
-            document={document}
-            className="text-[13px] leading-[18px]"
-            data-testid="PortalRowBadge__c7f7d2" />
-        </span>
-      </span>
-      {document.reference ? <span className="truncate text-muted-foreground">{document.reference}</span> : null}
-      <span className="flex items-end justify-between border-t border-border pt-3">
-        <span className="flex flex-col text-sm">
-          <span className="text-muted-foreground"><PortalDate value={document.date} data-testid="PortalDate__c7f7d2" /></span>
-          <CardSecondaryLine document={document} data-testid="CardSecondaryLine__c7f7d2" />
-        </span>
-        <span className="flex flex-col items-end">
-          <PortalMoney
-            currency={document.currency}
-            value={document.grandTotal}
-            className="text-xl font-semibold leading-7 tabular-nums"
-            data-testid="PortalMoney__c7f7d2" />
-          {isInvoice ? (
-            <span className="text-sm text-muted-foreground" data-testid="portal-card-outstanding">
-              {ui('portalColOutstanding')}{' '}
-              <PortalMoney
-                currency={document.currency}
-                value={document.outstandingAmount}
-                className="tabular-nums"
-                data-testid="PortalMoney__c7f7d2" />
-            </span>
-          ) : null}
-        </span>
-      </span>
-    </button>
   );
 }

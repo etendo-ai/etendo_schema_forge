@@ -32,6 +32,11 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import reportApiPlugin from '../vite-plugins/report-api.js';
+import { loadReportCli } from '../vite-plugins/report-cli.js';
+
+// ETP-6417: the groups render needs a core that carries `report-groups.js` (LOCAL_CORE=1 until it is published).
+const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() => ({}))).buildRenderGroupsTree !== 'function'
+  && 'core without the groups tree (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -546,6 +551,25 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.ok(poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
     });
 
+    it('a NEO report that also declares SQL (ETP-6417) keeps the NEO path and runs no org check for the old viewer', async () => {
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
+      assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
+      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO.
+      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' });
+      assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
+      assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
+    });
+
+    it('the interactive view\'s export of that report (expandedNodeIds) does run the org check, before its SQL (ETP-6417)', { skip: GROUPS_CORE_SKIP }, async () => {
+      globalThis.fetch = originalFetch;
+      stubFetch({ roleOrgs: ['O1'] });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN', dateTo: '2026-11-30', expandedNodeIds: 'none' });
+      assert.equal(res.statusCode, 403, String(res.body).slice(0, 300));
+      assert.equal(JSON.parse(res.body).code, 'ORG_ACCESS_DENIED');
+      assert.ok(poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
+    });
+
     it('runs no org check for a NEO report (nothing reads __ORGID__ there)', async () => {
       const res = await render(NEO_REPORT_ID, { orgId: 'FOREIGN' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
@@ -556,15 +580,27 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
 
   describe('report-api.js source — wiring', () => {
     it('resolves the /query route and the org check from the shared core modules (ETP-6080)', () => {
-      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql \} = await loadReportCli\('report-query'\)/);
+      // ETP-6417: isGroupsTreeRender / reportAccessId default off / to the requested id until the published core carries them.
+      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)? \} = await loadReportCli\('report-query'\)/);
       assert.match(PLUGIN_SRC, /assertReportOrgAccess, assertReportAccess \} = await loadReportCli\('report-auth'\)/);
       const render = PLUGIN_SRC.indexOf("path.match(/^\\/api\\/reports\\/([\\w-]+)\\/render$/)");
       assert.ok(render > 0, 'render route not found');
       const check = PLUGIN_SRC.indexOf('await checkRenderOrgAccess(reportId, session, params)', render);
       const fetch = PLUGIN_SRC.indexOf('await fetchReportData(reportId', render);
       assert.ok(check > 0 && check < fetch, 'the org check must run before fetchReportData on /render');
-      const access = PLUGIN_SRC.indexOf('await assertReportAccess(session, reportId, { etendoBase: etendoUrl })', render);
+      const access = PLUGIN_SRC.indexOf('await assertReportAccess(session, reportAccessId(ARTIFACTS_DIR, reportId), { etendoBase: etendoUrl })', render);
       assert.ok(access > 0 && access < check, 'the report access check must run before the org check on /render');
+    });
+
+    it('wires the groups render like the report-server: SQL instead of NEO, no cap, its own templates (ETP-6417)', () => {
+      assert.match(PLUGIN_SRC, /if \(contract\.neo\?\.endpoint && !isGroupsTreeRender\(contract, params\)\) \{/);
+      assert.match(PLUGIN_SRC, /if \(limit && !isGroupsTreeRender\(contract, params\)\) sql = /);
+      assert.match(PLUGIN_SRC, /if \(contract\.neo\?\.endpoint && !isGroupsTreeRender\(contract, params\)\) return;/);
+      assert.match(PLUGIN_SRC, /isGroupsTreeRender\(contract, params\) && Array\.isArray\(rows\)/);
+      assert.match(PLUGIN_SRC, /buildRenderGroupsTree\(rows, params, contract, locale\)/);
+      assert.match(PLUGIN_SRC, /isGroupsTreeRender\(contract, params\)\s*\? groupsTemplateFile\(format\)/);
+      // The descriptor forwards `tree: 'groups'` only when the loaded core can build it.
+      assert.match(PLUGIN_SRC, /contract\.tree !== 'groups' \|\| GROUPS_TREE_SUPPORTED/);
     });
 
     it('runs the render SQL through core runReportSql, not a copy of it (ETP-6080 W4)', () => {
@@ -693,10 +729,10 @@ describe('vite.config.js — core Radix deps are deduped and pre-bundled togethe
     // The package does not export ./package.json, so walk up node_modules like Node would.
     let pkgPath;
     for (let dir = dirname(VITE_CONFIG_PATH); !pkgPath; dir = dirname(dir)) {
-      const candidate = join(dir, 'node_modules/@etendosoftware/app-shell-core/package.json');
+      const candidate = join(dir, 'node_modules/@etendo-ai/app-shell-core/package.json');
       if (existsSync(candidate)) pkgPath = candidate;
       else if (dirname(dir) === dir) {
-        assert.fail('cannot find node_modules/@etendosoftware/app-shell-core/package.json; run npm install');
+        assert.fail('cannot find node_modules/@etendo-ai/app-shell-core/package.json; run npm install');
       }
     }
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
@@ -754,10 +790,10 @@ describe('report-api.js — warehouse selector org scoping (mirrors ReportSelect
     assert.doesNotMatch(warehouseEntry, /ad_org_warehouse/);
   });
 
-  it('adds no org predicate when neither selectedOrgId nor roleOrgIds is given', () => {
+  it('adds the selectedOrgId predicate only when one is given, and always the session role-org scope (ETP-6417: derived server-side, never lifted)', () => {
     assert.match(warehouseBlock, /if \(selectedOrgId\) \{/);
-    assert.match(warehouseBlock, /if \(roleOrgIds\.length > 0\) \{/);
-    assert.doesNotMatch(warehouseBlock.replace(/if \(selectedOrgId\) \{[\s\S]*$/, ''), /whereFragments/);
+    assert.doesNotMatch(warehouseBlock, /if \(roleOrgIds\.length > 0\) \{/);
+    assert.doesNotMatch(warehouseBlock.replace(/if \(selectedOrgId\) \{[\s\S]*?\n\s{16}\}\n/, ''), /selectedOrgId/);
   });
 
   it('scopes selectedOrgId by the warehouse own org, including System org 0', () => {

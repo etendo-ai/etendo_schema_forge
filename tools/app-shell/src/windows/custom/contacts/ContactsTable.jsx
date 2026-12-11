@@ -9,7 +9,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog.jsx';
 import { extractApiErrorMessage } from '@/lib/apiError';
-import { Link2 } from 'lucide-react';
+import { LinkSimpleIcon } from '@phosphor-icons/react';
 import { useContactsCacheInvalidation } from './contactsCacheInvalidation';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { stripUrlScheme, toWebsiteHref } from './contactsWebUrl.js';
@@ -21,6 +21,27 @@ const filters = ['searchKey', 'name', 'etgoFirstname', 'etgoLastname'];
 const INPUT_CLS = 'w-full h-7 px-2 text-sm rounded border border-border-control bg-card text-text-primary focus:outline-none focus:ring-1 focus:ring-focus-ring focus:border-transparent';
 
 const HIDDEN_COLS = ['__contactType'];
+
+const CONTACT_TYPE_FIELDS = new Set(['customer', 'vendor']);
+
+/**
+ * Advanced-filter criteria for the virtual "Tipo" column (`__contactType`).
+ *
+ * The enum picker stores an ARRAY of codes ("Es" with several values = "is any of"); a
+ * scalar is still accepted for presets saved before multi-select. Each code maps to its
+ * real boolean column: "Es" -> `= true` OR-composed, "No es" -> `= false` AND-composed.
+ * One clause is returned flat; several get their own AdvancedCriteria junction, like the
+ * core multi-value path, so an outer OR between filter rows cannot turn the AND into an OR.
+ */
+function buildContactTypeCriteria({ operator, value }) {
+  if (operator !== 'equals' && operator !== 'notEqual') return null;
+  const codes = (Array.isArray(value) ? value : [value]).filter((v) => CONTACT_TYPE_FIELDS.has(v));
+  if (codes.length === 0) return null;
+  const positive = operator === 'equals';
+  const clauses = [...new Set(codes)].map((code) => ({ fieldName: code, operator: 'equals', value: positive }));
+  if (clauses.length === 1) return clauses;
+  return [{ _constructor: 'AdvancedCriteria', operator: positive ? 'or' : 'and', criteria: clauses }];
+}
 
 function isPersonRow(row) {
   return row.etgoIsperson === true || row.etgoIsperson === 'Y';
@@ -91,7 +112,7 @@ function WebsiteCell({ value }) {
         variant="neutral"
         className="gap-1 max-w-full !rounded-md transition-shadow duration-300 ease-out group-hover/web:shadow-[inset_0_0_0_999px_rgba(18,18,23,0.05)]"
         data-testid="Tag__5c74a8">
-        <Link2 className="h-4 w-4 shrink-0 text-[#828FA3]" aria-hidden="true" data-testid="Link2__5c74a8" />
+        <LinkSimpleIcon className="h-4 w-4 shrink-0 text-[#828FA3]" aria-hidden="true" data-testid="Link2__5c74a8" />
         <span className="min-w-0 truncate">{label}</span>
       </Tag>
     </a>
@@ -271,18 +292,7 @@ export default function ContactsTable({ data = [], apiBaseUrl, token, onDataMuta
         key: '__contactType', type: 'enum', label: t('typeColumn'),
         filterable: true, sortable: false, render: () => null,
         enumLabels: { customer: t('Customer'), vendor: t('Vendor') },
-        buildCriteria: (condition) => {
-          const { operator, value } = condition;
-          if (operator === 'equals') {
-            if (value === 'customer') return [{ fieldName: 'customer', operator: 'equals', value: true }];
-            if (value === 'vendor')   return [{ fieldName: 'vendor',   operator: 'equals', value: true }];
-          }
-          if (operator === 'notEqual') {
-            if (value === 'customer') return [{ fieldName: 'customer', operator: 'equals', value: false }];
-            if (value === 'vendor')   return [{ fieldName: 'vendor',   operator: 'equals', value: false }];
-          }
-          return null;
-        },
+        buildCriteria: buildContactTypeCriteria,
       },
     ];
   // editingRow in deps so renders update when editing state changes

@@ -1,17 +1,20 @@
-import { Clock, Check, X, AlertTriangle } from 'lucide-react';
+import { ClockIcon, CheckIcon, XIcon, WarningIcon } from '@phosphor-icons/react';
 import { useLocale } from '@/i18n';
-import { getStatusTone, statusLabel } from '@/lib/statusBadge.js';
+import { statusLabel } from '@/lib/statusBadge.js';
+import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
+import { ToolbarBadge } from './record-toolbar/ToolbarItem.jsx';
+import { useRecordToolbar } from './record-toolbar/RecordToolbarContext.js';
 
 const TONE_ICON = {
-  success: Check,
-  warning: Clock,
-  destructive: X,
-  caution: AlertTriangle,
+  success: CheckIcon,
+  warning: ClockIcon,
+  destructive: XIcon,
+  caution: WarningIcon,
   neutral: null,
 };
 
-const TONE_ICON_COLOR = {
+export const TONE_ICON_COLOR = {
   success: 'var(--status-success-fg)',
   warning: 'var(--status-warning-fg)',
   destructive: 'hsl(var(--destructive))',
@@ -32,6 +35,9 @@ const PILL_STYLE = {
   letterSpacing: '-0.01em',
 };
 
+// Opt-in full pill (ETP-5612): 28px tall, fully rounded, 2px gap. Default shape unchanged.
+const ROUND_PILL_STYLE = { height: '28px', borderRadius: '9999px', gap: '2px' };
+
 const LABEL_STYLE = { padding: '0 4px' };
 
 /**
@@ -41,7 +47,9 @@ const LABEL_STYLE = { padding: '0 4px' };
  * - status: raw status value; nothing renders when null/undefined.
  * - label: explicit text; otherwise resolved via statusLabel(status, dictionary, null, enumLabels).
  * - enumLabels: optional enum-to-label map passed to statusLabel.
- * - tone: overrides getStatusTone(status); one of success | warning | destructive | caution | neutral.
+ * - enumVariants: optional per-code tones (the status field's `enumVariants`, same map the grid chip uses);
+ *   a code it does not declare falls back to the global catalog. Without it the tone is unchanged.
+ * - tone: overrides the resolved tone; one of success | warning | destructive | caution | neutral.
  * - prefix: optional bold "prefix:" rendered before the text.
  * - hint: tooltip (title attribute).
  * - testId (default "document-status-pill"): overrides data-testid for callers that must keep a legacy id.
@@ -55,12 +63,29 @@ const LABEL_STYLE = { padding: '0 4px' };
  * data-has-icon="true". data-show-icon keeps reporting the `showIcon` prop alone (the TONE icon
  * switch), so existing consumers/tests that assert it are unaffected; data-has-icon flags the
  * custom icon separately.
+ *
+ * ETP-5612 — inside the badge group of an opted-in record toolbar (`window.recordToolbarOverflow`)
+ * the pill registers itself as a toolbar badge (ToolbarBadge) so it can collapse into "+N".
+ * Anywhere else ToolbarBadge is a pass-through and the markup is exactly the pill's.
  */
-export default function DocumentStatusPill({ status, label, enumLabels, tone: toneProp, prefix, hint, showIcon = true, icon, testId = 'document-status-pill' }) {
+export default function DocumentStatusPill(props) {
+  if (props.status == null) return null;
+  return (
+    <ToolbarBadge data-testid="ToolbarBadge__documentStatusPill">
+      <DocumentStatusPillBody {...props} data-testid="DocumentStatusPillBody__1e4f01" />
+    </ToolbarBadge>
+  );
+}
+
+function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, round: roundProp, testId = 'document-status-pill' }) {
   const dictionary = useLocale();
+  // Inside the responsive record toolbar (ETP-5612) every pill is a full pill, left group and
+  // "Other statuses" panel alike; elsewhere the default 8px shape stays unless `round` is passed.
+  const inRecordToolbar = useRecordToolbar() != null;
+  const round = roundProp ?? inRecordToolbar;
   if (status == null) return null;
 
-  const tone = toneProp ?? getStatusTone(status);
+  const tone = toneProp ?? resolveStatusTone(status, enumVariants);
   const Icon = TONE_ICON[tone];
   const text = label ?? statusLabel(status, dictionary, null, enumLabels);
   const palette = TONE_STYLES[tone] ?? TONE_STYLES.neutral;
@@ -74,7 +99,7 @@ export default function DocumentStatusPill({ status, label, enumLabels, tone: to
       data-show-icon={showIcon ? 'true' : 'false'}
       data-has-icon={hasIcon ? 'true' : undefined}
       title={hint || undefined}
-      style={{ ...PILL_STYLE, background: palette.background, color: palette.color }}
+      style={{ ...PILL_STYLE, ...(round ? ROUND_PILL_STYLE : null), background: palette.background, color: palette.color }}
     >
       {hasIcon ? icon : null}
       {!hasIcon && showIcon && Icon ? <Icon

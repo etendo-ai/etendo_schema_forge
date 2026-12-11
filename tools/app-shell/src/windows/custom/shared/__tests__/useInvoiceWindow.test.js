@@ -715,6 +715,35 @@ describe('useInvoiceWindow', () => {
       assert.match(result, /FR-0001, FR-0002/);
     });
 
+    // ETP-6247 CP-43: a remittance block reads as the status sentence, per row, with no link.
+    it('returns the remittance sentence for a remittance-blocked record, naming every remittance', async () => {
+      stubFetch(() => jsonResponse({
+        response: {
+          data: [{
+            id: 'inv-1',
+            reactivationBlocked: true,
+            reactivationBlockedReason: 'remittance',
+            reactivationBlockedRemittances: [
+              { id: 'R1', documentNo: '1000028', status: 'PR' },
+              { id: 'R2', documentNo: '1000029', status: 'PR' },
+            ],
+          }],
+        },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      const result = await rowFilter({ id: 'inv-1' }, 'RE', paramUi);
+      assert.match(result, /^backendError\.invoiceReactivateInRemittance\.multiple:/);
+      assert.match(result, /1000028 \(PR\) listConjunctionAnd 1000029 \(PR\)/);
+    });
+
+    it('falls back to a generic failure text when the remittance list is missing', async () => {
+      stubFetch(() => jsonResponse({
+        response: { data: [{ id: 'inv-1', reactivationBlocked: true, reactivationBlockedReason: 'remittance' }] },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      assert.equal(await rowFilter({ id: 'inv-1' }, 'RE', paramUi), 'actionFailed');
+    });
+
     it('passes a non-array (bare) reactivationBlockedRectificativas value through unchanged', async () => {
       stubFetch(() => jsonResponse({
         response: {
@@ -797,5 +826,29 @@ describe('useInvoiceWindow', () => {
       assert.match(src, /location\.state\?\.savedRecord/);
       assert.match(src, /replace: true/);
     });
+  });
+});
+
+// ETP-6232 — status gating of the standalone invoice unpost, over every lifecycle status.
+describe('invoice unpost status gating (ETP-6232)', () => {
+  const STATUSES = ['DR', 'CO', 'VO', 'UE', 'XX', undefined];
+  const row = (documentStatus, posted = 'Y') => ({ id: 'r', documentStatus, posted });
+
+  it('offers Unpost only when some row is completed AND posted', () => {
+    for (const st of STATUSES) {
+      assert.equal(buildInvoiceUnpostActions([row(st)]).length, st === 'CO' ? 1 : 0, String(st));
+    }
+    assert.equal(buildInvoiceUnpostActions([row('CO', 'N')]).length, 0);
+  });
+
+  it('falls back to docStatus when documentStatus is absent', () => {
+    assert.equal(buildInvoiceUnpostActions([{ docStatus: 'CO', posted: 'Y' }]).length, 1);
+  });
+
+  it('row filter lets a posted completed row through and explains every other status', () => {
+    for (const st of STATUSES) {
+      const res = invoiceUnpostRowFilter(row(st), 'unpost', fakeUi);
+      assert.equal(res, st === 'CO' ? true : '__bulkRowNotCompleted__', String(st));
+    }
   });
 });

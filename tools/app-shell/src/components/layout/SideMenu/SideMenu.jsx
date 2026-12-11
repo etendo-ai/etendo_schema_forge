@@ -38,27 +38,29 @@ import { Button } from '@/components/ui/button.jsx';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { UserAvatarButton } from '@/components/UserAvatarButton.jsx';
 import {
-  PanelLeftOpen,
-  PanelLeftClose,
-  ChevronRight,
-  ChevronDown,
-  Headphones,
-  FileJson,
-  HelpCircle,
-  MessageCircle,
-  ExternalLink,
-  Loader2,
-  Check,
-} from 'lucide-react';
-import {
+  ArrowLineLeft,
+  ArrowLineRight,
+  ShoppingCart,
+  CaretRightIcon,
+  CaretDownIcon,
+  HeadsetIcon,
+  FileCodeIcon,
+  QuestionIcon,
+  ChatCircleIcon,
+  ArrowSquareOutIcon,
+  CircleNotchIcon,
+  CheckIcon,
+  SparkleIcon,
+  BookOpenIcon,
   ClipboardText as ClipboardCheck,
   House,
   Star,
   IdentificationCard,
   ShareNetwork,
-  ChartLineUp,
   Receipt,
   Bank,
+  Wallet,
+  SealPercent,
   Package,
   Briefcase,
   Users,
@@ -74,8 +76,9 @@ import {
 import { cn } from '@/lib/utils.js';
 import { useMenuLabel, useUI, useLocaleSwitch } from '@/i18n';
 import { useFavorites } from '@/components/layout/FavoritesContext';
-import { useFeatureFlag, PROOF_OF_CONCEPT_MENU, ACCT_PROCESS_MONITOR, PUBLIC_API_KEYS, UNIFIED_CALENDAR_POC, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
+import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
+import { getApiBase } from '@/hooks/useNeoResource.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { isSupportRestrictedMenuItem } from '@/lib/supportSession.js';
 import {
@@ -84,8 +87,22 @@ import {
   environmentRelationshipLabel,
   isProductiveEnvironment,
 } from '@/lib/environmentPresentation.js';
+import { DOCS_BASE_URL } from '@/components/support/helpDocs.js';
 import menuConfig from '@/menu.json';
+import { isHiddenByCapability } from '@/lib/capabilityVisibility.js';
 import { useFirstStepsProgressOptional } from '@/pages/first-steps/FirstStepsContext.jsx';
+
+// Thin-line stroke for every rail icon, active or not (Figma Navigation Rail).
+const RAIL_ICON_WEIGHT = 'light';
+
+// Active option card shared by sub-items, popover items and direct links: normal weight, white
+// card with a border and rounded corners. Inactive entries keep a transparent border so the
+// layout and hit targets do not shift.
+function getActiveOptionClass(isActive) {
+  return isActive
+    ? 'rounded-md border bg-card text-foreground border-border-control'
+    : 'rounded-md border border-transparent hover:bg-muted/50';
+}
 
 const ICON_MAP = {
   ClipboardCheck,
@@ -93,9 +110,12 @@ const ICON_MAP = {
   Star,
   Contact2:       IdentificationCard,
   Share2:         ShareNetwork,
-  TrendingUp:     ChartLineUp,
+  ShoppingCart,
   Receipt,
   Building2:      Bank,
+  Wallet,
+  // Lucide `BadgePercent`: Phosphor's equivalent is SealPercent (ETP-6380).
+  BadgePercent:   SealPercent,
   Package,
   Briefcase,
   Users,
@@ -108,6 +128,11 @@ const ICON_MAP = {
   FileJson:       FileCode,
   Store:          Storefront,
 };
+
+/** Capabilities some menu item is the `hideWhenCapability` alternate of (ETP-6365). */
+const ALTERNATE_CAPABILITIES = new Set(
+  menuConfig.menu.flatMap(group => group.items || []).map(item => item.hideWhenCapability).filter(Boolean),
+);
 
 /** `menu.json` group that carries the onboarding checklist. */
 const FIRST_STEPS_GROUP = 'First Steps';
@@ -122,6 +147,9 @@ const MENU_ITEM_FEATURE_FLAGS = Object.freeze(
       .map(item => [item.name, item.featureFlag])
   )
 );
+
+// Saved favorites can outlive the retired menu entries. Keep those links hidden.
+const RETIRED_FAVORITE_NAMES = new Set(['quick-sales-order', 'quick-purchase-order']);
 
 function CollapsedGroupPopover({
   group,
@@ -172,7 +200,7 @@ function CollapsedGroupPopover({
           )}
         >
           <GroupIcon
-            weight={isGroupActive ? 'fill' : 'regular'}
+            weight={RAIL_ICON_WEIGHT}
             className="h-5 w-5"
             data-testid="GroupIcon__247c75" />
         </button>
@@ -202,10 +230,9 @@ function CollapsedGroupPopover({
                 key={item.name}
                 to={`/${itemPath}`}
                 className={cn(
-                  'flex w-full items-center px-3 py-2 text-sm transition-colors',
-                  isItemActive
-                    ? 'bg-card text-foreground font-semibold shadow-sm ring-1 ring-border-control'
-                    : 'text-foreground hover:bg-muted/50'
+                  'mx-2 flex w-[calc(100%-1rem)] items-center px-3 py-2 text-sm transition-colors',
+                  getActiveOptionClass(isItemActive),
+                  !isItemActive && 'text-foreground'
                 )}
                 data-testid={`menu-item-${item.slug || item.name?.replace(/\s+/g, '-').toLowerCase()}`}>
                 {tMenu(item.label)}
@@ -218,10 +245,30 @@ function CollapsedGroupPopover({
   );
 }
 
+/**
+ * Whether the current location belongs to a menu item.
+ *
+ * A plain target (`payment-in`) matches its own path and anything below it
+ * (`payment-in/<id>`). A target with a query string (`report-viewer?category=treasury`)
+ * matches when the pathname is the same and every query param of the target is present in
+ * the current URL with the same value — extra params are allowed, so an open report
+ * (`report-viewer?category=treasury&report=aging-payable`) still highlights its Informes
+ * entry (ETP-6389).
+ */
 function matchesItem(item, currentPath, currentFull) {
   const target = item.path || item.name;
-  if (target.includes('?')) {
-    return currentFull === target;
+  const queryIdx = target.indexOf('?');
+  if (queryIdx !== -1) {
+    const targetPath = target.slice(0, queryIdx);
+    const currentQueryIdx = currentFull.indexOf('?');
+    const fullPath = currentQueryIdx === -1 ? currentFull : currentFull.slice(0, currentQueryIdx);
+    if (fullPath !== targetPath) return false;
+    const targetParams = new URLSearchParams(target.slice(queryIdx + 1));
+    const currentParams = new URLSearchParams(currentQueryIdx === -1 ? '' : currentFull.slice(currentQueryIdx + 1));
+    for (const [key, value] of targetParams) {
+      if (currentParams.get(key) !== value) return false;
+    }
+    return true;
   }
   return currentPath === target || currentPath.startsWith(target + '/');
 }
@@ -233,6 +280,39 @@ export function findActiveGroup(menuGroups, pathname, search) {
     g.group !== 'Favorites' &&
     g.items.some((item) => matchesItem(item, currentPath, currentFull))
   ) || null;
+}
+
+/**
+ * The company's own logo as a same-origin URL, from the relative `logoUrl` that
+ * `GET /sws/go/environments` reports (ETP-6610). Anything that is not a plain relative path is
+ * ignored so the payload can never point the sidebar at an arbitrary origin.
+ */
+function companyLogoUrl(env) {
+  const logoUrl = env?.logoUrl;
+  if (typeof logoUrl !== 'string' || !logoUrl.startsWith('/') || logoUrl.startsWith('//')) {
+    return null;
+  }
+  return `${getApiBase()}${logoUrl}`;
+}
+
+/**
+ * A company logo that falls back to `fallbackSrc` (the Etendo icon) when there is none or the
+ * image fails to load, so the switcher never shows a broken image. `failed` resets when `src`
+ * changes (a different current company). A shown company logo has an empty `alt`: the company
+ * name is written right next to it, so a name alt would be read twice.
+ */
+function CompanyLogo({ src, fallbackSrc, alt, className, ...rest }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  const showCompany = Boolean(src) && !failed;
+  return (
+    <img
+      src={showCompany ? src : fallbackSrc}
+      alt={showCompany ? '' : alt}
+      className={cn(className, 'object-contain')}
+      onError={showCompany ? () => setFailed(true) : undefined}
+      {...rest} />
+  );
 }
 
 /**
@@ -258,7 +338,8 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
       )}
       data-testid={`company-option-${env.clientId}`}
     >
-      <img src={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg" />
+      <CompanyLogo src={companyLogoUrl(env)} fallbackSrc={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg"
+        data-testid={`company-option-logo-${env.clientId}`} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           className={cn(
@@ -284,11 +365,11 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
         </span>
       </span>
       {switching === env.clientId && (
-        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" data-testid="Loader2__247c75" />
+        <CircleNotchIcon className="mt-0.5 h-4 w-4 shrink-0 animate-spin" data-testid="Loader2__247c75" />
       )}
       {isCurrent && switching !== env.clientId && (
         <span className="mt-0.5 flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-          <Check className="h-4 w-4" aria-hidden="true" data-testid="Check__247c75" />
+          <CheckIcon className="h-4 w-4" aria-hidden="true" data-testid="Check__247c75" />
           {ui('currentCompany')}
         </span>
       )}
@@ -324,14 +405,12 @@ function ExpandedDirectLink({ group, singleItem, Icon, showSectionLabel, section
         <GuardedNavLink
           to={`/${itemPath}`}
           className={cn(
-            'flex w-full items-center gap-2.5 px-3 py-1.5 text-sm transition-colors border-l-[3px] border-transparent',
-            isActive
-              ? 'bg-card text-foreground font-medium shadow-sm ring-1 ring-border-control'
-              : 'hover:bg-muted/50'
+            'flex w-full items-center gap-2.5 px-3 py-1.5 text-sm transition-colors',
+            getActiveOptionClass(isActive)
           )}
           data-testid={`menu-item-${singleItem.slug || singleItem.name?.replace(/\s+/g, '-').toLowerCase()}`}>
           <Icon
-            weight={isActive ? 'fill' : 'regular'}
+            weight={RAIL_ICON_WEIGHT}
             className={cn('h-5 w-5 shrink-0', !isActive && 'text-muted-foreground')}
             data-testid="Icon__247c75" />
           <span className={cn('flex-1 text-left truncate', !isActive && 'text-text-primary')}>
@@ -344,17 +423,10 @@ function ExpandedDirectLink({ group, singleItem, Icon, showSectionLabel, section
   );
 }
 
-function getGroupHeaderClass(isGroupActive, isOpen) {
-  if (isGroupActive && !isOpen) {
-    return 'bg-card text-foreground font-medium border-border-control shadow-sm';
-  } else {
-    if (isGroupActive) {
-      return 'bg-card font-medium hover:bg-muted/50 border-border-control';
-    } else {
-      return 'hover:bg-muted/50 border-transparent';
-    }
-  }
-}
+// The parent group is never highlighted in the expanded rail; only the open
+// state (see `openGroups`) and the active item mark where the user is. Same 1px
+// transparent border as the option cards so every top-level row lines up.
+const GROUP_HEADER_CLASS = 'border border-transparent hover:bg-muted/50';
 
 function ExpandedGroupSection({
   group,
@@ -363,7 +435,6 @@ function ExpandedGroupSection({
   sectionLabel,
   groupLabel,
   isOpen,
-  isGroupActive,
   onToggle,
   emptyFavoritesLabel,
   visibleItems,
@@ -389,18 +460,18 @@ function ExpandedGroupSection({
           aria-expanded={!!isOpen}
           data-testid={`menu-group-${group.group.replace(/\s+/g, '-').toLowerCase()}`}
           className={cn(
-            'flex w-full items-center gap-2.5 px-3 py-1.5 text-sm transition-colors border-l-[3px]',
-            getGroupHeaderClass(isGroupActive, isOpen)
+            'flex w-full items-center gap-2.5 px-3 py-1.5 text-sm transition-colors',
+            GROUP_HEADER_CLASS
           )}
         >
           <Icon
-            weight={isGroupActive ? 'fill' : 'regular'}
-            className={cn('h-5 w-5 shrink-0', !isGroupActive && 'text-muted-foreground')}
+            weight={RAIL_ICON_WEIGHT}
+            className="h-5 w-5 shrink-0 text-muted-foreground"
             data-testid="Icon__247c75" />
-          <span className={cn('flex-1 text-left truncate', !(isGroupActive && !isOpen) && 'text-text-primary')}>
+          <span className="flex-1 text-left truncate text-text-primary">
             {groupLabel}
           </span>
-          <ChevronDown
+          <CaretDownIcon
             className={cn(
               'h-3.5 w-3.5 shrink-0 transition-transform duration-200 text-muted-foreground',
               isOpen && 'rotate-180'
@@ -423,11 +494,10 @@ function ExpandedGroupSection({
                 <button
                   type="button"
                   onClick={onShowMoreFavorites}
-                  className="relative flex w-full items-center pl-[52px] pr-4 py-1.5 text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
+                  className="flex w-full items-center pl-[52px] pr-4 py-1.5 text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
                 >
-                  <span className="absolute left-[33px] top-0 bottom-0 w-px bg-[hsl(var(--border-subtle))]" />
                   <span className="flex-1 text-left">{andNMoreLabel}</span>
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0" data-testid="ChevronDown__247c75" />
+                  <CaretDownIcon className="h-3.5 w-3.5 shrink-0" data-testid="ChevronDown__247c75" />
                 </button>
               )
           )}
@@ -483,14 +553,16 @@ function FirstStepsCountBadge({ groupName, collapsed = false }) {
   );
 }
 
+// Unread support messages. Brand lime + ink (the skin's highlight pair), not the action blue:
+// blue with dark text read as a loud, low-contrast blob next to the muted menu items.
 function UnreadBadge({ unreadCount, expanded }) {
   if (unreadCount <= 0) return null;
   const label = unreadCount > 9 ? '9+' : unreadCount;
   if (expanded) {
     return (
       <span
-        className="flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-none"
-        style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+        className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums"
+        style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
       >
         {label}
       </span>
@@ -498,8 +570,8 @@ function UnreadBadge({ unreadCount, expanded }) {
   }
   return (
     <span
-      className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold leading-none ring-2 ring-background"
-      style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+      className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums ring-2 ring-background"
+      style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
     >
       {label}
     </span>
@@ -510,7 +582,10 @@ function UnreadBadge({ unreadCount, expanded }) {
 // a separate, more formal channel from the conversational support flow.
 const REPORT_BUG_URL = 'https://etendoproject.atlassian.net/servicedesk/customer/portals';
 
-function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
+// Epic ETP-3504 (11-30): with the unified help & support flag ON (`direct`), "Ayuda y soporte" opens
+// a menu with three options: ValerIA (opens the Copilot), the Support panel and the Documentation.
+// With the flag OFF the legacy menu (report bug + open chat) is kept.
+function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui, direct = false }) {
   const trigger = !expanded ? (
     <button
       type="button"
@@ -518,7 +593,7 @@ function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
       title={ui('helpAndSupport')}
       className="relative flex h-10 w-10 items-center justify-center rounded-lg bg-page-bg text-muted-foreground hover:text-foreground transition-colors"
     >
-      <Headphones className="h-5 w-5" data-testid="Headphones__247c75" />
+      <HeadsetIcon className="h-5 w-5" data-testid="Headphones__247c75" />
       <UnreadBadge
         unreadCount={unreadCount}
         expanded={false}
@@ -530,17 +605,56 @@ function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
       className="flex w-full items-center gap-2.5 px-3 py-2 text-sm rounded-md text-foreground hover:bg-muted/50 transition-colors"
     >
       <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Headphones className="h-4 w-4" data-testid="Headphones__247c75" />
+        <HeadsetIcon className="h-4 w-4" data-testid="Headphones__247c75" />
       </span>
       <span className="flex-1 text-left truncate">{ui('helpAndSupport')}</span>
       <UnreadBadge unreadCount={unreadCount} expanded data-testid="UnreadBadge__247c75" />
       {unreadCount === 0 && (
-        <ChevronRight
+        <CaretRightIcon
           className="h-4 w-4 shrink-0 text-muted-foreground"
           data-testid="ChevronRight__247c75" />
       )}
     </button>
   );
+
+  if (direct) {
+    return (
+      <DropdownMenu data-testid="HelpMenu__247c75">
+        <DropdownMenuTrigger asChild data-testid="HelpMenuTrigger__247c75">
+          {expanded ? <div className="w-full">{trigger}</div> : trigger}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side="right"
+          align="end"
+          sideOffset={12}
+          className="w-80"
+          data-testid="HelpMenuContent__247c75"
+        >
+          <DropdownMenuItem onClick={onOpenChat} className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-open-copilot">
+            <SparkleIcon className="h-[18px] w-[18px] mr-2" data-testid="Sparkles__247c75" />
+            {ui('helpValeria')}
+            <span className="ml-auto flex items-center">
+              <UnreadBadge unreadCount={unreadCount} expanded data-testid="UnreadBadge__247c75" />
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-report-bug">
+            <a href={REPORT_BUG_URL} target="_blank" rel="noopener noreferrer">
+              <QuestionIcon className="h-[18px] w-[18px] mr-2" data-testid="HelpCircle__247c75" />
+              {ui('helpSupportPanel')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-docs">
+            <a href={DOCS_BASE_URL} target="_blank" rel="noopener noreferrer">
+              <BookOpenIcon className="h-[18px] w-[18px] mr-2" data-testid="BookOpen__247c75" />
+              {ui('helpDocs')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   return (
     <DropdownMenu data-testid="HelpMenu__247c75">
@@ -556,13 +670,13 @@ function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
       >
         <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px]" data-testid="help-menu-report-bug">
           <a href={REPORT_BUG_URL} target="_blank" rel="noopener noreferrer">
-            <HelpCircle className="h-[18px] w-[18px] mr-2" data-testid="HelpCircle__247c75" />
+            <QuestionIcon className="h-[18px] w-[18px] mr-2" data-testid="HelpCircle__247c75" />
             {ui('helpReportBug')}
-            <ExternalLink className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onOpenChat} className="py-2.5 px-3 text-[15px]" data-testid="help-menu-open-chat">
-          <MessageCircle className="h-[18px] w-[18px] mr-2" data-testid="MessageCircle__247c75" />
+          <ChatCircleIcon className="h-[18px] w-[18px] mr-2" data-testid="MessageCircle__247c75" />
           {ui('helpOpenChat')}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -582,7 +696,7 @@ function ArtifactsLink({ expanded, isActive, tMenu }) {
               isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
             data-testid="NavLink__247c75">
-            <FileJson className="h-5 w-5" data-testid="FileJson__247c75" />
+            <FileCodeIcon className="h-5 w-5" data-testid="FileJson__247c75" />
           </GuardedNavLink>
         </TooltipTrigger>
         <TooltipContent side="right" data-testid="TooltipContent__247c75">{tMenu('Artifacts')}</TooltipContent>
@@ -597,13 +711,13 @@ function ArtifactsLink({ expanded, isActive, tMenu }) {
         isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
       )}
       data-testid="NavLink__247c75">
-      <FileJson className="h-4 w-4" data-testid="FileJson__247c75" />
+      <FileCodeIcon className="h-4 w-4" data-testid="FileJson__247c75" />
       <span>{tMenu('Artifacts')}</span>
     </GuardedNavLink>
   );
 }
 
-function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true }) {
+function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true, helpOpensDirectly = false }) {
   return (
     <div className={cn(
       'flex flex-col shrink-0 pb-2',
@@ -616,6 +730,7 @@ function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsAct
           onOpenChat={onHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          direct={helpOpensDirectly}
           data-testid="HelpEntryPoint__247c75" />
       )}
       <div className={cn('flex items-center', expanded ? '' : 'justify-center')}>
@@ -639,20 +754,14 @@ export default function SideMenu({
   onHelpClick,
   unreadCount = 0,
   logoSrc = '/logo-etendo-ai.png',
+  helpOpensDirectly = false,
 }) {
-  const { selectedOrg } = useAuth();
+  const { selectedOrg, capabilities } = useAuth();
   const location = useLocation();
   const currentPath = location.pathname.replace(/^\//, '');
   const { favorites } = useFavorites();
-  // This is visual gating only. The windows remain protected by normal AD role
-  // filtering; the flag merely stops offering this internal menu section.
-  const showProofOfConceptMenu = useFeatureFlag(PROOF_OF_CONCEPT_MENU);
-  // ETP-5269. Item-level flag gating, where Proof of Concept above gates a whole group. Visual
-  // only: the route is registered unconditionally and SFAcctProcessMonitor enforces admin access.
-  const showAcctProcessMonitor = useFeatureFlag(ACCT_PROCESS_MONITOR);
   const showPublicApiKeys = useFeatureFlag(PUBLIC_API_KEYS);
   const showDocTemplateSelection = useFeatureFlag(DOC_TEMPLATE_SELECTION);
-  const showUnifiedCalendarPoc = useFeatureFlag(UNIFIED_CALENDAR_POC);
   // Unconditional since ETP-4966: owning more than one environment is a shipped
   // capability, so the switcher is always available. The hook already returns an
   // empty list for a session that cannot list environments, which is what keeps
@@ -664,31 +773,26 @@ export default function SideMenu({
   // hides the help entry point (see SideMenuFooter below).
   const { isSupportMode } = useSupportSession();
 
+  // ETP-6365 — two entries can share one route when they are alternates of a capability
+  // (`capability: K` / `hideWhenCapability: K`, e.g. Currency Conversion / Conversion Rates): a
+  // favorite of that route takes the label of the member visible now, never the other's.
   const favNameMap = useMemo(() => {
     const map = {};
     for (const g of menuConfig.menu) {
       if (g.group === 'Favorites') continue;
       for (const item of g.items || []) {
+        const alternate = item.hideWhenCapability || ALTERNATE_CAPABILITIES.has(item.capability);
+        if (alternate && isHiddenByCapability(item, capabilities)) continue;
         map[item.path || item.name] = item.favname || item.label;
       }
     }
     return map;
-  }, []);
+  }, [capabilities]);
 
   const featureFlagValues = useMemo(() => ({
-    [ACCT_PROCESS_MONITOR]: showAcctProcessMonitor,
     [PUBLIC_API_KEYS]: showPublicApiKeys,
     [DOC_TEMPLATE_SELECTION]: showDocTemplateSelection,
-    // ETP-5436 — an item can now ALSO declare featureFlag: PROOF_OF_CONCEPT_MENU (e.g.
-    // quick-sales-order/quick-purchase-order in menu.json), so CommandPalette's generic
-    // item-level filter hides them from search when the flag is off. This map must agree
-    // with showProofOfConceptMenu's group-level gate above, or an item inside an unlocked
-    // group would still be filtered out here as if the flag were unset.
-    [PROOF_OF_CONCEPT_MENU]: showProofOfConceptMenu,
-    // Unified Calendar PoC — item-level flag. It sits inside the Proof of Concept group, so it is
-    // visible only when BOTH proof-of-concept-menu (group gate above) and this flag are on.
-    [UNIFIED_CALENDAR_POC]: showUnifiedCalendarPoc,
-  }), [showAcctProcessMonitor, showPublicApiKeys, showProofOfConceptMenu, showUnifiedCalendarPoc]);
+  }), [showPublicApiKeys, showDocTemplateSelection]);
 
   // Applied to Favorites TOO. Favorites are rebuilt from the user's own saved list rather than
   // from menuGroups, so returning early for that group let a favourited flag-gated item stay
@@ -696,7 +800,6 @@ export default function SideMenu({
   // An explicitly declared but unknown flag fails closed; ordinary entries with no featureFlag
   // remain visible.
   const resolvedMenuGroups = useMemo(() => menuGroups
-    .filter(g => g.group !== 'Proof of Concept' || showProofOfConceptMenu)
     .map((g) => {
       const items = g.group === 'Favorites' ? favorites : (g.items || []);
       return {
@@ -705,11 +808,12 @@ export default function SideMenu({
           // ETP-5351 — Favorites again: AppLayout drops these entries from menuGroups, not from
           // the saved favorites list.
           if (isSupportMode && isSupportRestrictedMenuItem(item)) return false;
+          if (g.group === 'Favorites' && RETIRED_FAVORITE_NAMES.has(item.name)) return false;
           const flag = item.featureFlag || MENU_ITEM_FEATURE_FLAGS[item.name];
           return flag == null || featureFlagValues[flag] === true;
         }),
       };
-    }), [menuGroups, favorites, showProofOfConceptMenu, featureFlagValues, isSupportMode]);
+    }), [menuGroups, favorites, featureFlagValues, isSupportMode]);
 
   const activeGroup = findActiveGroup(resolvedMenuGroups, location.pathname, location.search);
   const tMenu = useMenuLabel();
@@ -776,11 +880,12 @@ export default function SideMenu({
                   data-testid="company-switcher"
                   className="flex flex-1 min-w-0 items-center gap-2 h-10 pl-1 pr-2 rounded-full hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
                 >
-                  <img
-                    src={logoSrc}
+                  <CompanyLogo
+                    src={companyLogoUrl(currentEnvironment)}
+                    fallbackSrc={logoSrc}
                     alt="Etendo"
                     className="h-8 w-8 shrink-0 rounded-lg"
-                  />
+                    data-testid="company-switcher-logo" />
                   {/* Two lines so the name gets the whole width: the plan and commercial badges
                       used to sit beside it and left a few characters of a 240px sidebar. The
                       company is the client the session is in; the organization name is only the
@@ -808,7 +913,7 @@ export default function SideMenu({
                     )}
                   </span>
                   {!isSupportMode && (
-                    <ChevronDown
+                    <CaretDownIcon
                       className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                       data-testid="ChevronDown__247c75" />
                   )}
@@ -860,9 +965,9 @@ export default function SideMenu({
               onClick={onToggle}
               aria-label={ui('collapseMenu')}
               data-testid="sidebar-collapse"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
             >
-              <PanelLeftClose className="h-4 w-4" data-testid="PanelLeftClose__247c75" />
+              <ArrowLineLeft className="h-4 w-4" data-testid="PanelLeftClose__247c75" />
             </button>
             <div className="absolute bottom-0 left-3 right-3 border-t border-border/50" />
           </div>
@@ -880,9 +985,9 @@ export default function SideMenu({
                   onClick={onToggle}
                   aria-label={ui('expandMenu')}
                   data-testid="sidebar-expand"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
                 >
-                  <PanelLeftOpen className="h-5 w-5" data-testid="PanelLeftOpen__247c75" />
+                  <ArrowLineRight className="h-5 w-5" data-testid="PanelLeftOpen__247c75" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right" data-testid="TooltipContent__247c75">{ui('expandMenu')}</TooltipContent>
@@ -925,7 +1030,7 @@ export default function SideMenu({
                           )}
                           data-testid={`menu-item-${singleItem.slug || singleItem.name?.replace(/\s+/g, '-').toLowerCase()}`}>
                           <Icon
-                            weight={isItemActive || isGroupActive ? 'fill' : 'regular'}
+                            weight={RAIL_ICON_WEIGHT}
                             className="h-5 w-5"
                             data-testid="Icon__247c75" />
                           <FirstStepsCountBadge
@@ -990,20 +1095,12 @@ export default function SideMenu({
                   key={item.name}
                   to={`/${itemPath}`}
                   className={cn(
-                    'relative flex w-full items-center pl-[52px] pr-4 py-1.5 text-sm transition-colors',
-                    isItemActive
-                      ? 'bg-card text-foreground font-semibold shadow-sm ring-1 ring-border-control'
-                      : 'text-text-primary hover:bg-muted/50'
+                    'mx-2 flex w-[calc(100%-1rem)] items-center pl-[44px] pr-3 py-1.5 text-sm transition-colors',
+                    getActiveOptionClass(isItemActive),
+                    !isItemActive && 'text-text-primary'
                   )}
                   data-testid={`menu-item-${item.slug || item.name?.replace(/\s+/g, '-').toLowerCase()}`}>
-                  <span className={cn(
-                    'absolute left-[33px] top-0 bottom-0 w-px',
-                    isItemActive ? 'bg-card/40' : 'bg-[hsl(var(--border-subtle))]'
-                  )} />
-                  {isItemActive && (
-                    <span className="absolute left-[33px] right-2 top-0 bottom-0 bg-card" />
-                  )}
-                  <span className="relative z-10">
+                  <span>
                     {isFavorites
                       ? (item.labels?.[locale] || tMenu(favNameMap[item.path || item.name] || item.label))
                       : tMenu(item.label)}
@@ -1017,10 +1114,9 @@ export default function SideMenu({
                 <GuardedNavLink
                   key={item.name}
                   to={`/${itemPath}`}
-                  className="relative flex w-full items-center pl-[52px] pr-4 py-1.5 text-sm text-text-primary hover:bg-muted/50 transition-colors"
+                  className="mx-2 flex w-[calc(100%-1rem)] items-center rounded-md border border-transparent pl-[44px] pr-3 py-1.5 text-sm text-text-primary hover:bg-muted/50 transition-colors"
                   data-testid="NavLink__247c75">
-                  <span className="absolute left-[33px] top-0 bottom-0 w-px bg-[hsl(var(--border-subtle))]" />
-                  <span className="relative z-10">
+                  <span>
                     {item.labels?.[locale] || tMenu(favNameMap[itemPath] || item.label)}
                   </span>
                 </GuardedNavLink>
@@ -1037,7 +1133,6 @@ export default function SideMenu({
                 sectionLabel={tMenu(g.section)}
                 groupLabel={tMenu(g.group)}
                 isOpen={isOpen}
-                isGroupActive={isGroupActive}
                 onToggle={() => toggleGroup(g.group)}
                 emptyFavoritesLabel={ui('noFavoritesYet')}
                 visibleItems={visibleSubItems}
@@ -1058,6 +1153,7 @@ export default function SideMenu({
           onHelpClick={handleHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          helpOpensDirectly={helpOpensDirectly}
           isArtifactsActive={location.pathname.startsWith('/artifacts')}
           tMenu={tMenu}
           // ETP-5351 — the operator in a support session IS support: no help chat, no

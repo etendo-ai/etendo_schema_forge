@@ -25,6 +25,18 @@ function fmtRate(rate) {
   return rate.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 }
 
+// [collection key, payment-out key] per display state. ETP-6247: `remitted` = the bank has not
+// collected yet (nothing deposited); `awaitingExecution` (CP-54) = confirmed but the execution
+// that moves the money has not happened; `voided` = undone by a remittance return.
+const CONFIRMED_LABEL_KEYS = {
+  error: ['cobroConfirmadoRechazado', 'pagoConfirmadoRechazado'],
+  inProgress: ['cobroConfirmadoEnProgreso', 'pagoConfirmadoEnProgreso'],
+  remitted: ['cobroConfirmadoEnRemesa', 'pagoConfirmadoEnRemesa'],
+  awaitingExecution: ['cobroConfirmadoAEjecutar', 'pagoConfirmadoAEjecutar'],
+  voided: ['cobroConfirmadoAnulado', 'pagoConfirmadoAnulado'],
+  default: ['cobroConfirmado', 'pagoConfirmado'],
+};
+
 /**
  * The confirmed-event label, which has to agree with the header pill (ETP-4895).
  *
@@ -37,9 +49,8 @@ function fmtRate(rate) {
  * @param state the payment's display state from `paymentDisplayState`
  */
 function confirmedLabelKey(isIn, state) {
-  if (state === 'error') return isIn ? 'cobroConfirmadoRechazado' : 'pagoConfirmadoRechazado';
-  if (state === 'inProgress') return isIn ? 'cobroConfirmadoEnProgreso' : 'pagoConfirmadoEnProgreso';
-  return isIn ? 'cobroConfirmado' : 'pagoConfirmado';
+  const [inKey, outKey] = CONFIRMED_LABEL_KEYS[state] || CONFIRMED_LABEL_KEYS.default;
+  return isIn ? inKey : outKey;
 }
 
 /**
@@ -231,14 +242,11 @@ export default function PaymentDetailSidebarBase({ dir, specName, data, token, a
   // Shared with the grid, the invoice modal and the invoice preview so the four cannot disagree
   // about the same payment (ETP-4895).
   const paymentState = paymentDisplayState(data);
-  // The shared rule also folds in RPAE, which this file's own copy of the status list was missing:
-  // an "Awaiting Execution" payment read as a draft here while every other surface already counted
-  // it as confirmed. That correction is taken on the payments-out side only — ETP-4895 is scoped to
-  // purchase invoices and Payment Out — so collections keep the old reading until it is looked at
-  // on its own.
-  const isDraft = paymentState === 'draft' || (isIn && data?.status === 'RPAE');
-  const isInProgress = paymentState === 'inProgress';
-  const isError = paymentState === 'error';
+  const isDraft = paymentState === 'draft';
+  // A remitted (ETP-6247) or awaiting-execution payment waits like one in progress, so it takes the same tone.
+  const isInProgress = paymentState === 'inProgress' || paymentState === 'remitted' || paymentState === 'awaitingExecution';
+  // A voided payment (ETP-6247) takes the destructive tone, like its "Anulado" header badge.
+  const isError = paymentState === 'error' || paymentState === 'voided';
   const totalAmount = parseFloat(data?.amount ?? 0);
   const currency = data?.['currency$_identifier'];
   // Multi-currency readout (ETP-4841). When the money moved through a financial account whose

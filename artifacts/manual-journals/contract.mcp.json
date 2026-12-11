@@ -1,8 +1,8 @@
 {
-  "version": "0.33.0",
+  "version": "0.35.0",
   "generatedAt": "2026-06-16T16:34:09.049Z",
   "updatedAt": "2026-10-23T13:30:59.065Z",
-  "contractChecksum": "53564fab8c003bbb",
+  "contractChecksum": "1717f3e6ceb94202",
   "apiPrediction": {
     "specName": "manual-journals",
     "baseUrl": "/sws/neo/manual-journals",

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/AcctProcessMonitorPage.jsx
 // ETP-5269 — render tests for the admin-only accounting-process monitor page.
 //
 // The page is presentational: `useAcctProcessMonitor()` owns every piece of state, so it is mocked
@@ -39,12 +40,12 @@ vi.mock('../acct-process-monitor/useAcctProcessMonitor.js', async (importOrigina
   useAcctProcessMonitor: () => mockUseAcctProcessMonitor(),
 }));
 
-vi.mock('lucide-react', () => ({
-  Loader2: (p) => <span data-testid={p['data-testid']} />,
-  Play: (p) => <span data-testid={p['data-testid']} />,
-  RefreshCw: (p) => <span data-testid={p['data-testid']} />,
-  ShieldAlert: (p) => <span data-testid={p['data-testid']} />,
-  TriangleAlert: (p) => <span data-testid={p['data-testid']} />,
+vi.mock('@phosphor-icons/react', () => ({
+  CircleNotchIcon: (p) => <span data-testid={p['data-testid']} />,
+  PlayIcon: (p) => <span data-testid={p['data-testid']} />,
+  ArrowsClockwiseIcon: (p) => <span data-testid={p['data-testid']} />,
+  ShieldWarningIcon: (p) => <span data-testid={p['data-testid']} />,
+  WarningIcon: (p) => <span data-testid={p['data-testid']} />,
 }));
 
 vi.mock('@/components/ui/card', () => ({
@@ -76,6 +77,7 @@ vi.mock('@/components/ui/table', () => ({
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AcctProcessMonitorPage from '../AcctProcessMonitorPage.jsx';
+import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 
 /** The sentinel a regressed backend would put in `log`; must never be rendered. */
 const LOG_SENTINEL = 'SECRET-PROCESS-OUTPUT-DO-NOT-LEAK';
@@ -153,6 +155,15 @@ describe('AcctProcessMonitorPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localeState.value = 'en_US';
+  });
+
+  // ETP-6388 — the page lives under Finance in the sidebar, so its breadcrumb starts there.
+  it('sets a breadcrumb that starts with the Finance menu label', () => {
+    mockUseAcctProcessMonitor.mockReturnValue(hookState({ data: LOADED }));
+    render(<AcctProcessMonitorPage />);
+    expect(useSetPageMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ breadcrumb: 'Finance / acctProcessPageTitle' }),
+    );
   });
 
   // ── shells ─────────────────────────────────────────────────────────────────

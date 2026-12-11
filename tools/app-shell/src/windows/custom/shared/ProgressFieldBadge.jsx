@@ -1,6 +1,8 @@
 import { getProgressTone } from '@/lib/progressTone';
 import DocumentStatusPill from '@/components/contract-ui/DocumentStatusPill';
 import ProgressRing from '@/components/contract-ui/ProgressRing';
+import { useRecordToolbar } from '@/components/contract-ui/record-toolbar/RecordToolbarContext.js';
+import { isCompletedStatus } from '../../../lib/docStatus.js';
 
 /**
  * Header progress badge backed by a 0..100 percentage field (delivered, received,
@@ -11,11 +13,13 @@ import ProgressRing from '@/components/contract-ui/ProgressRing';
  * goods receipt / shipment windows); default false. Shared by the per-window topbarExtra wrappers.
  */
 export default function ProgressFieldBadge({ value, label, testId, documentStatus, showWhenPositive = false }) {
+  // Figma: badge icons are 14px inside the record toolbar (ETP-5612).
+  const ringSize = useRecordToolbar() != null ? 14 : 16;
   if (value == null || value === '') return null;
   const raw = Number(value);
   if (!Number.isFinite(raw)) return null;
   const percent = Math.round(Math.max(0, Math.min(100, raw)));
-  if (documentStatus !== 'CO' && !(showWhenPositive && percent > 0)) return null;
+  if (!isCompletedStatus(documentStatus) && !(showWhenPositive && percent > 0)) return null;
 
   return (
     <DocumentStatusPill
@@ -24,7 +28,7 @@ export default function ProgressFieldBadge({ value, label, testId, documentStatu
       showIcon={false}
       icon={<ProgressRing
         value={percent}
-        size={16}
+        size={ringSize}
         variant="current"
         ringTestId={`${testId}-ring`}
         data-testid="ProgressRing__2c9a76" />}

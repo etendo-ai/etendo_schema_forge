@@ -2,11 +2,23 @@ import React, { useState, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import {
-  Download, CircleCheck, Search,
-  Loader2, Globe, ChevronDown, Users, FileEdit,
-  TriangleAlert, ReceiptText, Calculator, PenLine, ShieldAlert, FileCheck,
-  X, Save, RefreshCw,
-} from 'lucide-react';
+  DownloadSimpleIcon,
+  CheckCircleIcon,
+  MagnifyingGlassIcon,
+  CircleNotchIcon,
+  GlobeIcon,
+  CaretDownIcon,
+  UsersIcon,
+  WarningIcon,
+  ReceiptIcon,
+  CalculatorIcon,
+  PencilSimpleIcon,
+  ShieldWarningIcon,
+  SealCheckIcon,
+  XIcon,
+  FloppyDiskIcon,
+  ArrowsClockwiseIcon,
+} from '@phosphor-icons/react';
 import { KpiWidget, Tabs, FmInfoTooltip } from '../../FmCommon.jsx';
 import { FmStatusChip, FmDetailHeader, FmDetailActionBar, FmDetailButton, useFmDetailPageMeta, buildDeclTitle, tabCount, incidentsTabBadge, FmEmptyState } from '../../FmDetailChrome.jsx';
 import { SourcesTab, IncidentsTab } from '../../FmTabContent.jsx';
@@ -17,6 +29,7 @@ import { isRectificativeOp, sum349OperationsBase, rectifiedBaseByKey } from './o
 import { FORMER_STATEMENT_LENGTH, isValidFormerStatement, sanitizeFormerStatementInput } from '../../formerStatement.js';
 import { invalidateFiscalComputeCache, getCachedFiscalCompute, setCachedFiscalCompute } from '../../useFiscalAutoCompute.js';
 import { AttachmentsTab, useAttachments } from '@/components/attachments';
+import { usePendingEdits, useDeclarationLeaveGuard } from '../../usePendingEdits.js';
 import '../../fiscal-models.css';
 
 // AD table name backing the AEAT justificante attachments store — this is the
@@ -310,9 +323,8 @@ function KeyFilterDropdown({ value, onChange, t }) {
         aria-haspopup="listbox"
       >
         {selectedLabel}
-        <ChevronDown
+        <CaretDownIcon
           size={12}
-          strokeWidth={1.75}
           style={{ opacity: .6 }}
           data-testid="ChevronDown__346dd5" />
       </button>
@@ -421,9 +433,8 @@ function ViesBanner({ viesPending, dismissed, onDismiss, onValidate, validating,
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '10px 12px', borderRadius: 8, background: 'var(--status-info-bg)',
       }}>
-        <Globe
+        <GlobeIcon
           size={14}
-          strokeWidth={1.75}
           style={{ color: 'var(--status-info-fg)', flexShrink: 0 }}
           data-testid="Globe__346dd5" />
         <span style={{ fontSize: 14, flex: 1 }}>
@@ -501,7 +512,7 @@ function OriginFilterChip({ nif, count, onClear, t, testId }) {
       >
         {t('fm.m349.origin_filter.operator', { nif })}
         <span className="fm-toolbar__count-badge">{count}</span>
-        <X size={11} strokeWidth={2} data-testid="X__346dd5" />
+        <XIcon size={11} data-testid="X__346dd5" />
       </button>
     </div>
   );
@@ -514,7 +525,7 @@ function OriginFilterEmpty({ message, testId }) {
   // ETP-5584 (P11) — the window's one empty state; the message is the filter-specific title.
   return (
     <FmEmptyState
-      icon={<Search size={28} strokeWidth={1.5} data-testid="Search__originFilterEmpty" />}
+      icon={<MagnifyingGlassIcon size={28} data-testid="Search__originFilterEmpty" />}
       title={message}
       data-testid={testId} />
   );
@@ -592,7 +603,7 @@ function RectificationsTabContent({ rows, t, originFilter, onClearOriginFilter }
     // ETP-5584 (P11) — the window's one empty state (icon + title + text).
     return (
       <FmEmptyState
-        icon={<FileEdit size={28} strokeWidth={1.5} data-testid="FileEdit__rectifEmpty" />}
+        icon={<PencilSimpleIcon size={28} data-testid="FileEdit__rectifEmpty" />}
         title={t('fm.m349.rectif.empty_title') ?? 'Sin rectificaciones'}
         sub={t('fm.m349.rectif.empty')}
         data-testid="fm349-rectif-empty" />
@@ -784,9 +795,8 @@ function SubstitutiveBanner({ identChecks, onChange, isSubmitted, isBusy = false
         data-testid="FmModel349Page__substitutiveBanner"
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 320px', minWidth: 0 }}>
-          <RefreshCw
+          <ArrowsClockwiseIcon
             size={18}
-            strokeWidth={1.75}
             style={{ color: 'var(--status-warning-fg)', flexShrink: 0 }}
             data-testid="RefreshCw__substitutiveBanner" />
           <div style={{ minWidth: 0 }}>
@@ -848,10 +858,11 @@ export function rectificationCountFor(snapshotServed, snapshot, rows) {
   return Array.isArray(rows) ? rows.length : 0;
 }
 
-// The "Facturas origen" tab badge: the snapshot's invoice count, else the live rows' length
-// (`null` while nothing is loaded).
+// The "Facturas origen" tab badge: the live rows' length (`null` while nothing is loaded). A
+// declaration served from its submission snapshot shows no counter (OBS-11, ETP-5716): the tab
+// only says the per-invoice detail is not kept, so a number there promised rows it cannot show.
 export function invoicesTabBadge(snapshotServed, snapshot, liveInvoices) {
-  if (snapshotServed) return Number(snapshot.invoiceCount) || 0;
+  if (snapshotServed) return null;
   return liveInvoices?.length ?? null;
 }
 
@@ -935,7 +946,9 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
     }
     return persisted;
   });
-  const hasPendingEditRef = useRef(false);
+  // OBS-17 (ETP-5716) — `usePendingEdits`: the same ref, plus whether the user edited (the leave
+  // guard's question).
+  const { ref: hasPendingEditRef, userEdited: hasUserEdits, mark: markEdit, clear: clearEdits } = usePendingEdits();
   // ETP-5597 (W4) — bumped on every edit. A save only clears `hasPendingEditRef` when no edit
   // happened after it started (same version on success), so an edit racing an in-flight save
   // is never silently marked as persisted.
@@ -1027,7 +1040,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
   // there is no need for 303's `useRecordWriteQueue`/`waitUntilManualDataIdle` machinery — a
   // single explicit PUT per click is enough.
   function handleIdentChange(id, value) {
-    hasPendingEditRef.current = true;
+    markEdit();
     editVersionRef.current += 1;
     setIdentChecks(prev => ({ ...prev, [id]: value }));
   }
@@ -1056,7 +1069,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
         const result = await persistManualData(decl.id, payload, { token, apiBaseUrl });
         if (result.ok) {
           // Only an edit-free save clears the pending flag — see editVersionRef.
-          if (editVersionRef.current === startVersion) hasPendingEditRef.current = false;
+          if (editVersionRef.current === startVersion) clearEdits();
           // ETP-5338 Bug A precedent (303) — push the just-saved manualData into FmListPage's own
           // cached `decls` entry so the "Tipo" column and a re-opened declaration both see it
           // without a full page reload. ETP-5597 (W4) — the payload actually SENT, never a
@@ -1092,12 +1105,12 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
     if (isSustitutivaChecked(identChecks) && !Boolean(decl._duplicatePeriodPresented) && !isSubmitted) {
       toast.error(t('fm.duplicate_period.requires_ordinaria')
         ?? 'No se puede guardar, generar el fichero ni presentar una declaración rectificativa/sustitutiva para este período hasta que exista una declaración ordinaria ya presentada.');
-      return;
+      return false;
     }
     if (!isSustitutivaChecked(identChecks) && Boolean(decl._duplicatePeriodPresented) && !isSubmitted) {
       toast.error(t('fm.duplicate_period.ordinaria_exists')
         ?? 'Ya existe una declaración ordinaria presentada para este período. Solo puede haber una ordinaria por período — marca esta como rectificativa/sustitutiva antes de guardar, generar el fichero o presentar.');
-      return;
+      return false;
     }
     const pending = persistIdentChecks();
     const { ok } = pending ? await pending : { ok: true };
@@ -1106,7 +1119,12 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
     } else {
       toast.error(t('fm.action.save_error') ?? 'No se pudo guardar. Inténtalo de nuevo.');
     }
+    return ok;
   }
+
+  // OBS-17 (ETP-5716) — leaving with the user's edits unsaved asks first (side menu, top bar,
+  // reload, the "Modelos Fiscales" crumb); "Guardar y salir" runs Guardar (resolves its `ok`).
+  const guardedBack = useDeclarationLeaveGuard(hasUserEdits && !isSubmitted, handleSave);
 
   // Manual "Presentación con Acuse de recibo" path: persist the uploaded
   // receipt to the same attachments store the "Justificante" tab reads
@@ -1470,11 +1488,13 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
   const TABS = [
     // P12 (ETP-5584) — every list tab shows its count, 0 included, with the same counter and
     // the same incident rule as 303 (FmDetailChrome's tabCount / incidentsTabBadge).
-    { id:'operators', label: t('fm.m349.tab.operators'), badge: tabCount(operators.length), icon: <Users size={16} strokeWidth={1.75} data-testid="Users__346dd5" /> },
-    { id:'rectif',    label: t('fm.m349.tab.rectif'),    badge: tabCount(rectifications),   icon: <FileEdit size={16} strokeWidth={1.75} data-testid="FileEdit__346dd5" /> },
-    { id:'invoices',  label: t('fm.m349.tab.invoices'),  badge: tabCount(invoicesTabBadge(snapshotServed, submittedSnapshot, liveInvoices)), icon: <ReceiptText size={16} strokeWidth={1.75} data-testid="ReceiptText__346dd5" /> },
-    { id:'incidents', label: t('fm.m349.tab.incidents'), ...incidentsTabBadge(blocking, warning), icon: <TriangleAlert size={16} strokeWidth={1.75} data-testid="TriangleAlert__346dd5" /> },
-    { id:'receipt',   label: t('fm.tab.receipt') ?? 'Justificante', badge: tabCount(receiptCount), icon: <FileCheck size={16} strokeWidth={1.75} data-testid="FileCheck__346dd5" /> },
+    // OBS-11 (ETP-5716) — the two per-invoice tabs of a snapshot-served declaration only hold
+    // the "not kept" note, so they show no counter.
+    { id:'operators', label: t('fm.m349.tab.operators'), badge: tabCount(operators.length), icon: <UsersIcon size={16} data-testid="Users__346dd5" /> },
+    { id:'rectif',    label: t('fm.m349.tab.rectif'),    badge: snapshotServed ? null : tabCount(rectifications), icon: <PencilSimpleIcon size={16} data-testid="FileEdit__346dd5" /> },
+    { id:'invoices',  label: t('fm.m349.tab.invoices'),  badge: tabCount(invoicesTabBadge(snapshotServed, submittedSnapshot, liveInvoices)), icon: <ReceiptIcon size={16} data-testid="ReceiptText__346dd5" /> },
+    { id:'incidents', label: t('fm.m349.tab.incidents'), ...incidentsTabBadge(blocking, warning), icon: <WarningIcon size={16} data-testid="TriangleAlert__346dd5" /> },
+    { id:'receipt',   label: t('fm.tab.receipt') ?? 'Justificante', badge: tabCount(receiptCount), icon: <SealCheckIcon size={16} data-testid="FileCheck__346dd5" /> },
   ];
 
   // ETP-5584 — the declaration title lives in the app top bar (title, breadcrumb subtitle,
@@ -1489,8 +1509,8 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
     // parent crumb of a generated window's detail (TopBar breadcrumb item `{ label, onClick }`);
     // it takes the same path as "Cancelar".
     breadcrumb: [
-      ui('finance'),
-      { label: ui('fm.breadcrumb.section'), onClick: onBack },
+      ui('taxes'),
+      { label: ui('fm.breadcrumb.section'), onClick: guardedBack(onBack) },
       declTitle,
     ],
     favLabel: ui('fm.breadcrumb.section'),
@@ -1544,8 +1564,8 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
             <>
               <FmDetailButton onClick={handleCompute} disabled={computing} data-testid="FmModel349Page__compute">
                 {computing
-                  ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__346dd5" />
-                  : <Calculator size={16} strokeWidth={1.75} data-testid="Calculator__346dd5" />}
+                  ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__346dd5" />
+                  : <CalculatorIcon size={16} data-testid="Calculator__346dd5" />}
                 {computing ? (t('fm.action.computing') ?? 'Calculando…') : (t('fm.action.compute') ?? 'Calcular')}
               </FmDetailButton>
               {/* ETP-5597 (W4) — Generar / Guardar / Registrar are locked while any of them is in
@@ -1570,7 +1590,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
                 }}
                 disabled={actionBusy}
                 data-testid="FmModel349Page__generate">
-                <Download size={16} strokeWidth={1.75} data-testid="Download__346dd5" />
+                <DownloadSimpleIcon size={16} data-testid="Download__346dd5" />
                 {t('fm.action.gen349') ?? 'Generar fichero 349'}
               </FmDetailButton>
               {/* "Guardar" (see `handleSave`, ETP-5456): PUTs the pending identification edits
@@ -1584,8 +1604,8 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
                 data-testid="FmModel349Page__save"
               >
                 {isSavingManualData
-                  ? <Loader2 size={16} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save" />
-                  : <Save size={16} strokeWidth={1.75} data-testid="Save__save" />}
+                  ? <CircleNotchIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__save" />
+                  : <FloppyDiskIcon size={16} data-testid="Save__save" />}
                 {t('fm.action.save') ?? 'Guardar'}
               </FmDetailButton>
               <FmDetailButton
@@ -1617,7 +1637,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
                   : undefined}
                 data-testid="FmModel349Page__present"
               >
-                <CircleCheck size={16} strokeWidth={1.75} data-testid="CircleCheck__346dd5" />
+                <CheckCircleIcon size={16} data-testid="CircleCheck__346dd5" />
                 {t('fm.action.present') ?? 'Registrar/Presentar'}
               </FmDetailButton>
             </>
@@ -1652,7 +1672,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
           flexShrink: 0,
         }}>
           <KpiWidget
-            icon={<Users size={20} strokeWidth={1.75} data-testid="Users__346dd5" />}
+            icon={<UsersIcon size={20} data-testid="Users__346dd5" />}
             iconColor="hsl(var(--text-disabled))"
             label={t('fm.m349.kpi.operators') ?? 'Operadores'}
             value={String(operatorCount)}
@@ -1661,7 +1681,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
             badgeColor="hsl(var(--text-disabled))"
             data-testid="KpiWidget__346dd5" />
           <KpiWidget
-            icon={<Calculator size={20} strokeWidth={1.75} data-testid="Calculator__346dd5" />}
+            icon={<CalculatorIcon size={20} data-testid="Calculator__346dd5" />}
             iconColor="hsl(var(--text-disabled))"
             label={t('fm.m349.kpi.total_ops') ?? 'Total operaciones'}
             value={formatAmount(totalBase)}
@@ -1670,7 +1690,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
             badgeColor="hsl(var(--text-disabled))"
             data-testid="KpiWidget__346dd5" />
           <KpiWidget
-            icon={<PenLine size={20} strokeWidth={1.75} data-testid="PenLine__346dd5" />}
+            icon={<PencilSimpleIcon size={20} data-testid="PenLine__346dd5" />}
             iconColor="hsl(var(--text-disabled))"
             label={t('fm.m349.kpi.rectif') ?? 'Rectificaciones'}
             value={String(rectifications)}
@@ -1684,7 +1704,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
               SAME --status-info-* pair as that banner. The genuinely-invalid VIES
               state stays red — that lives in ViesBadge (.fm-vies--invalid). */}
           <KpiWidget
-            icon={<ShieldAlert size={20} strokeWidth={1.75} data-testid="ShieldAlert__346dd5" />}
+            icon={<ShieldWarningIcon size={20} data-testid="ShieldAlert__346dd5" />}
             iconColor="hsl(var(--text-disabled))"
             label={t('fm.m349.kpi.vies_pending') ?? 'Pendientes VIES'}
             value={String(viesPending)}
@@ -1735,9 +1755,8 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
                   data-testid="KeyFilterDropdown__346dd5" />
                 <div style={{ flex: 1 }} />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', border: `1px solid ${searchQuery ? 'hsl(var(--focus-ring))' : 'hsl(var(--border-subtle))'}`, borderRadius: 8, fontSize: 14, color: 'hsl(var(--muted-foreground))', background: 'hsl(var(--card))', minWidth: 240 }}>
-                  <Search
+                  <MagnifyingGlassIcon
                     size={15}
-                    strokeWidth={1.75}
                     style={{ flexShrink: 0, color: 'hsl(var(--muted-foreground))' }}
                     data-testid="Search__346dd5" />
                   <input
@@ -1859,7 +1878,7 @@ export default function FmModel349Page({ decl, onBack, onStatusChange, onManualD
                     {/* ETP-5584 (P11) — the window's one empty state, under the column header. */}
                     {filteredOps.length === 0 && (
                       <FmEmptyState
-                        icon={<Users size={28} strokeWidth={1.5} data-testid="Users__operatorsEmpty" />}
+                        icon={<UsersIcon size={28} data-testid="Users__operatorsEmpty" />}
                         title={operators.length === 0
                           ? (t('fm.m349.operators.empty') ?? 'Sin operadores')
                           : (t('fm.m349.operators.no_match') ?? 'Ningún operador coincide con el filtro')}

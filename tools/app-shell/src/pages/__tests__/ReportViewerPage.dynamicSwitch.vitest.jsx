@@ -1,11 +1,13 @@
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/dynamicReports.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportBadge.jsx
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { DYNAMIC_REPORT_IDS, opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
+// @covers tools/app-shell/src/components/reports/dynamic/reportTelemetry.js
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DYNAMIC_REPORT_IDS, classicRenderParams, opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
 
 let mockSearchParams = new URLSearchParams();
 let lastView = null;
+let lastLedgerView = null;
 const setSearchParamsSpy = vi.fn();
 // Stateful, so picking a report from the list re-renders the page like the router would.
 vi.mock('react-router-dom', async () => {
@@ -17,19 +19,45 @@ vi.mock('react-router-dom', async () => {
     },
   };
 });
+// The Journal's view (ETP-6513) is covered in its own suite; here only that the page picks it for a `body: 'entries'` report.
+vi.mock('@/components/reports/dynamic/DynamicJournalView.jsx', () => ({
+  default: ({ report }) => <div data-testid="DynamicJournalView">{report.title.en_US}</div>,
+}));
+// The General Ledger's view (ETP-6512) is covered in its own suite too.
+vi.mock('@/components/reports/dynamic/DynamicLedgerView.jsx', async () => {
+  const { useContext } = await import('react');
+  const { ReportOpeningContext } = await import('@/components/reports/dynamic/reportTelemetry.js');
+  return { default: (props) => {
+    lastLedgerView = props;
+    const opening = useContext(ReportOpeningContext);
+    return (
+      <div data-testid="DynamicLedgerView" data-source={props.source} data-session={opening?.sessionId} data-sent={String(opening?.sent)} data-opening-source={opening?.source} data-opening-report={opening?.reportId}>
+        {props.report.title.en_US}
+        <button type="button" data-testid="DynamicLedgerView__back" onClick={props.onBack}>back</button>
+      </div>
+    );
+  } };
+});
+// The aging view (ETP-6631) is covered in its own suite.
+vi.mock('@/components/reports/dynamic/DynamicAgingView.jsx', () => ({
+  default: ({ report }) => <div data-testid="DynamicAgingView">{report.title.en_US}</div>,
+}));
 // The view itself is covered in its own suite; here only what the page hands it.
-vi.mock('@/components/reports/dynamic/DynamicReportView.jsx', () => ({
-  default: (props) => {
+vi.mock('@/components/reports/dynamic/DynamicReportView.jsx', async () => {
+  const { useContext } = await import('react');
+  const { ReportOpeningContext } = await import('@/components/reports/dynamic/reportTelemetry.js');
+  return { default: (props) => {
     lastView = props;
     const { report, source, search, onBack } = props;
+    const opening = useContext(ReportOpeningContext);
     return (
-    <div data-testid="DynamicReportView" data-source={source} data-search={search}>
+    <div data-testid="DynamicReportView" data-source={source} data-search={search} data-session={opening?.sessionId} data-sent={String(opening?.sent)}>
       <h2 data-testid="DynamicReportView__title">{report.title.en_US}</h2>
       <button type="button" data-testid="DynamicReportView__back" onClick={onBack}>back</button>
     </div>
     );
-  },
-}));
+  } };
+});
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
   useMenuLabel: () => (key) => key,
@@ -43,19 +71,28 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 vi.mock('@/components/layout/FavoritesContext', () => ({ useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }) }));
 vi.mock('@/lib/rolesApi.js', () => ({
-  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'balance-sheet': 'full' } }),
+  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'sales-report': 'full', 'report-trial-balance': 'full', 'report-journal-entries': 'full', 'report-general-ledger': 'full', 'aging-receivable': 'full', 'aging-payable': 'full' } }),
 }));
 let mockFlagOn = false;
+let mockAgingOn = false;
 vi.mock('@/lib/flags', async (importOriginal) => ({
   ...(await importOriginal()),
-  useFeatureFlag: (key) => (key === 'dynamic-reports' ? mockFlagOn : false),
+  useFeatureFlag: (key) => {
+    if (key === 'treasury-aging-reports') return mockAgingOn;
+    return key === 'dynamic-reports' || key === 'dynamic-balance-reports' ? mockFlagOn : false;
+  },
 }));
 
 import ReportViewerPage from '../ReportViewerPage.jsx';
 
 const REPORTS = [
   { id: 'profit-loss', title: { en_US: 'Profit & Loss' }, type: 'grouped', category: 'finance', outputs: ['pdf'], parameters: [] },
-  { id: 'balance-sheet', title: { en_US: 'Balance Sheet' }, type: 'grouped', category: 'finance', outputs: ['pdf'], parameters: [] },
+  { id: 'sales-report', title: { en_US: 'Sales Report' }, type: 'grouped', category: 'finance', outputs: ['pdf'], parameters: [] },
+  { id: 'report-trial-balance', title: { en_US: 'Trial Balance' }, type: 'listing', category: 'finance', outputs: ['pdf'], parameters: [] },
+  { id: 'report-journal-entries', title: { en_US: 'Journal Entries' }, type: 'grouped-listing', category: 'finance', outputs: ['pdf'], parameters: [], body: 'entries' },
+  { id: 'report-general-ledger', title: { en_US: 'General Ledger' }, type: 'grouped-listing', category: 'finance', outputs: ['pdf'], parameters: [], body: 'ledger' },
+  { id: 'aging-receivable', title: { en_US: 'Aging of Receivables' }, type: 'listing', category: 'treasury', outputs: ['pdf'], parameters: [], body: 'aging' },
+  { id: 'aging-payable', title: { en_US: 'Aging of Payables' }, type: 'listing', category: 'treasury', outputs: ['pdf'], parameters: [], body: 'aging' },
 ];
 
 function open(reportId) {
@@ -83,9 +120,70 @@ describe('ReportViewerPage — dynamic-reports switch (ETP-6080)', () => {
     expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
   });
 
+  it('flag on: the Trial Balance opens the dynamic view only when its descriptor carries tree "chart"; otherwise (or flag off) the old viewer (ETP-6084)', async () => {
+    const chart = { ...REPORTS[2], tree: 'chart' };
+    mockFlagOn = true;
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([REPORTS[0], REPORTS[1], chart, REPORTS[3]]) });
+    open('report-trial-balance');
+    expect(await screen.findByTestId('DynamicReportView')).toBeInTheDocument();
+    cleanup();
+    // An older core: no `tree` in the descriptor, so the old viewer.
+    open('report-trial-balance');
+    cleanup();
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORTS) });
+    open('report-trial-balance');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+    cleanup();
+    mockFlagOn = false;
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([REPORTS[0], REPORTS[1], chart, REPORTS[3]]) });
+    open('report-trial-balance');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+  });
+
+  it('flag on: a report whose descriptor body is "entries" opens the Journal view, not the account-tree one (ETP-6513)', async () => {
+    mockFlagOn = true;
+    open('report-journal-entries');
+    expect(await screen.findByTestId('DynamicJournalView')).toHaveTextContent('Journal Entries');
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+  });
+
+  it('flag on: a Journal descriptor without body "entries" (older core) keeps the old viewer (ETP-6513)', async () => {
+    mockFlagOn = true;
+    const { body, ...older } = REPORTS[3];
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([REPORTS[0], REPORTS[1], REPORTS[2], older]) });
+    open('report-journal-entries');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicJournalView')).not.toBeInTheDocument();
+  });
+
+  it('flag on: a descriptor with body "ledger" opens the General Ledger view, not the account-tree one (ETP-6512)', async () => {
+    mockFlagOn = true;
+    open('report-general-ledger');
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveTextContent('General Ledger');
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicJournalView')).not.toBeInTheDocument();
+  });
+
+  it('a General Ledger descriptor without body "ledger" (older core), or with the flag off, keeps the old viewer (ETP-6512)', async () => {
+    const { body, ...older } = REPORTS[4];
+    mockFlagOn = true;
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([...REPORTS.slice(0, 4), older]) });
+    open('report-general-ledger');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicLedgerView')).not.toBeInTheDocument();
+    cleanup();
+    mockFlagOn = false;
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORTS) });
+    open('report-general-ledger');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicLedgerView')).not.toBeInTheDocument();
+  });
+
   it('flag on: a report without a dynamic view keeps the old viewer', async () => {
     mockFlagOn = true;
-    open('balance-sheet');
+    open('sales-report');
     await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
     expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
   });
@@ -103,6 +201,92 @@ describe('ReportViewerPage — how the dynamic view was opened (F10 source)', ()
     expect(await screen.findByTestId('DynamicReportView')).toHaveAttribute('data-source', 'deep_link');
   });
 
+  it('a link a drill-down opened (src=drilldown) reports drilldown, not deep_link (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+  });
+
+  it('a link with any other src value is still a deep link (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=other');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'deep_link');
+  });
+
+  it('the source is read once when the report opens: it stays drilldown after the view rewrites the URL without src (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    await act(async () => { lastLedgerView.onSearchChange('report=report-general-ledger&category=finance'); });
+    expect(screen.getByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+  });
+
+  // CP-16: a remount of the view after it dropped `src` (here: the flag reads false for a moment, as a remote
+  // flag provider can while the session context settles) must not turn the drill-down into a deep link.
+  it('a remount of the view after the URL lost src keeps drilldown (ETP-6512 CP-16)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    const { rerender } = render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    await act(async () => { lastLedgerView.onSearchChange('report=report-general-ledger&category=finance'); });
+    mockFlagOn = false;
+    rerender(<ReportViewerPage />);
+    await waitFor(() => expect(screen.queryByTestId('DynamicLedgerView')).toBeNull());
+    mockFlagOn = true;
+    rerender(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+  });
+
+  it('a remount of the view keeps the same opening session (ETP-6512 CP-16)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    const { rerender } = render(<ReportViewerPage />);
+    const first = (await screen.findByTestId('DynamicLedgerView')).dataset.session;
+    expect(first).toBeTruthy();
+    mockFlagOn = false;
+    rerender(<ReportViewerPage />);
+    await waitFor(() => expect(screen.queryByTestId('DynamicLedgerView')).toBeNull());
+    mockFlagOn = true;
+    rerender(<ReportViewerPage />);
+    const again = await screen.findByTestId('DynamicLedgerView');
+    expect(again.dataset.session).toBe(first);
+    expect(again.dataset.sent).toBe('false');
+  });
+
+  it('going back and picking the same report again starts a new opening: new session, source menu, not sent (ETP-6512 CP-16)', async () => {
+    mockSearchParams = new URLSearchParams('report=profit-loss&category=finance');
+    render(<ReportViewerPage />);
+    const first = (await screen.findByTestId('DynamicReportView')).dataset.session;
+    expect(first).toBeTruthy();
+    fireEvent.click(screen.getByTestId('DynamicReportView__back'));
+    fireEvent.click(await screen.findByText('Profit & Loss'));
+    const again = await screen.findByTestId('DynamicReportView');
+    expect(again.dataset.session).toBeTruthy();
+    expect(again.dataset.session).not.toBe(first);
+    expect(again.dataset.source).toBe('menu');
+    expect(again.dataset.sent).toBe('false');
+  });
+
+  it('opening another report gives it its own session and reportId (ETP-6512 CP-16)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    const ledger = (await screen.findByTestId('DynamicLedgerView')).dataset;
+    const ledgerSession = ledger.session;
+    expect(ledger.openingReport).toBe('report-general-ledger');
+    fireEvent.click(screen.getByTestId('DynamicLedgerView__back'));
+    fireEvent.click(await screen.findByText('Profit & Loss'));
+    const other = (await screen.findByTestId('DynamicReportView')).dataset;
+    expect(other.session).toBeTruthy();
+    expect(other.session).not.toBe(ledgerSession);
+  });
+
+  it('a different report opened later gets its own source (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    fireEvent.click(screen.getByTestId('DynamicLedgerView__back'));
+    fireEvent.click(await screen.findByText('Profit & Loss'));
+    expect(await screen.findByTestId('DynamicReportView')).toHaveAttribute('data-source', 'menu');
+  });
+
   it('a report picked from the list was opened from the menu', async () => {
     mockSearchParams = new URLSearchParams('category=finance');
     render(<ReportViewerPage />);
@@ -118,20 +302,20 @@ describe('ReportViewerPage — the catalog marks interactive reports', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('flag on: only the report with an interactive view carries the tag', async () => {
+  it('flag on: only the reports with an interactive view carry the tag', async () => {
     mockFlagOn = true;
     render(<ReportViewerPage />);
-    await screen.findByText('Balance Sheet');
+    await screen.findByText('Sales Report');
     const tags = screen.getAllByTestId('DynamicReportBadge');
-    expect(tags).toHaveLength(1);
-    expect(tags[0].closest('button')).toHaveTextContent('Profit & Loss');
+    expect(tags).toHaveLength(3); // the Trial Balance's descriptor here has no `tree`: not interactive
+    expect(tags.map((t) => t.closest('button').textContent)).toEqual([expect.stringContaining('Profit & Loss'), expect.stringContaining('Journal Entries'), expect.stringContaining('General Ledger')]);
     expect(tags[0]).toHaveAttribute('aria-label', 'dynamicReportBadge: dynamicReportBadgeHint');
   });
 
   it('flag off: no report carries the tag', async () => {
     mockFlagOn = false;
     render(<ReportViewerPage />);
-    await screen.findByText('Balance Sheet');
+    await screen.findByText('Sales Report');
     expect(screen.queryByTestId('DynamicReportBadge')).toBeNull();
   });
 });
@@ -180,12 +364,88 @@ describe('ReportViewerPage — URL selections do not leak between reports (ETP-6
   });
 });
 
+describe.each([
+  ['aging-receivable', 'Aging of Receivables'],
+  ['aging-payable', 'Aging of Payables'],
+])('ReportViewerPage — aging report switch: %s (ETP-6631, ETP-6632)', (id, title) => {
+  beforeEach(() => {
+    mockFlagOn = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORTS) });
+  });
+  afterEach(() => { mockAgingOn = false; vi.restoreAllMocks(); });
+
+  it('treasury-aging-reports on: opens the aging view, not the account tree', async () => {
+    mockAgingOn = true;
+    open(id);
+    expect(await screen.findByTestId('DynamicAgingView')).toHaveTextContent(title);
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+  });
+
+  it('flag off: the old viewer, even with the other dynamic flags on', async () => {
+    mockFlagOn = true;
+    open(id);
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicAgingView')).not.toBeInTheDocument();
+  });
+});
+
 describe('opensDynamicView', () => {
+  it.each(['aging-receivable', 'aging-payable'])('%s needs its own flag and a descriptor with body "aging"', (id) => {
+    const ON = { 'treasury-aging-reports': true };
+    expect(opensDynamicView(id, ON, { body: 'aging' })).toBe(true);
+    expect(opensDynamicView(id, ON)).toBe(false);
+    expect(opensDynamicView(id, ON, { body: 'entries' })).toBe(false);
+    expect(opensDynamicView(id, { 'treasury-aging-reports': false }, { body: 'aging' })).toBe(false);
+    expect(opensDynamicView(id, { 'dynamic-reports': true, 'dynamic-balance-reports': true }, { body: 'aging' })).toBe(false);
+  });
+
   it('needs both the flag and a listed report', () => {
-    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss']);
-    expect(opensDynamicView('profit-loss', true)).toBe(true);
-    expect(opensDynamicView('profit-loss', false)).toBe(false);
-    expect(opensDynamicView('balance-sheet', true)).toBe(false);
-    expect(opensDynamicView(null, true)).toBe(false);
+    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report', 'report-journal-entries', 'report-general-ledger', 'tax-report', 'aging-receivable', 'aging-payable']);
+    expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true })).toBe(false); // needs body 'ledger'
+    expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'entries' })).toBe(false);
+    expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'ledger' })).toBe(true);
+    expect(opensDynamicView('report-general-ledger', {}, { body: 'ledger' })).toBe(false);
+    expect(opensDynamicView('report-journal-entries', { 'dynamic-reports': true })).toBe(false); // needs body 'entries'
+    expect(opensDynamicView('report-journal-entries', { 'dynamic-reports': true }, { body: 'entries' })).toBe(true);
+    expect(opensDynamicView('report-journal-entries', {}, { body: 'entries' })).toBe(false);
+    const ALL = { 'dynamic-reports': true, 'dynamic-balance-reports': true };
+    expect(opensDynamicView('report-trial-balance', ALL)).toBe(false); // needs tree: 'chart'
+    expect(opensDynamicView('report-trial-balance', ALL, { tree: 'chart' })).toBe(true);
+    expect(opensDynamicView('report-trial-balance', {}, { tree: 'chart' })).toBe(false);
+    expect(opensDynamicView('profit-loss', ALL)).toBe(true);
+    expect(opensDynamicView('profit-loss', {})).toBe(false);
+    // ETP-6417: the Stock report needs a descriptor that carries tree: 'groups' (a core that forwards it) and `dynamic-reports`.
+    expect(opensDynamicView('inventory-stock-report', ALL)).toBe(false);
+    expect(opensDynamicView('inventory-stock-report', ALL, { tree: 'groups' })).toBe(true);
+    expect(opensDynamicView('inventory-stock-report', { 'dynamic-balance-reports': true }, { tree: 'groups' })).toBe(false);
+    expect(opensDynamicView('sales-report', ALL)).toBe(false);
+    expect(opensDynamicView(null, ALL)).toBe(false);
+  });
+
+  it('the P&L follows dynamic-reports, the Balance Sheet and the Trial Balance follow dynamic-balance-reports (ETP-6083)', () => {
+    const pnlOnly = { 'dynamic-reports': true };
+    const balancesOnly = { 'dynamic-balance-reports': true };
+    expect(opensDynamicView('profit-loss', pnlOnly)).toBe(true);
+    expect(opensDynamicView('profit-loss', balancesOnly)).toBe(false);
+    expect(opensDynamicView('balance-sheet', pnlOnly)).toBe(false);
+    expect(opensDynamicView('balance-sheet', balancesOnly)).toBe(true);
+    expect(opensDynamicView('report-trial-balance', pnlOnly, { tree: 'chart' })).toBe(false);
+    expect(opensDynamicView('report-trial-balance', balancesOnly, { tree: 'chart' })).toBe(true);
+  });
+});
+
+// ETP-6618: the classic viewer's render params carry the Tax view's default fold, so a Tax Report answered with the
+// dynamic view alone still prints; a fold already chosen and every other report pass through untouched.
+describe('classicRenderParams', () => {
+  it.each([
+    ['a body "taxes" report gets the default fold', { body: 'taxes' }, { dateFrom: '2026-01-01' }, { dateFrom: '2026-01-01', expandedGroups: 'default' }],
+    ['a fold already chosen is kept', { body: 'taxes' }, { expandedGroups: 'all' }, { expandedGroups: 'all' }],
+    ['a report with another body is unchanged', { body: 'ledger' }, { dateFrom: '2026-01-01' }, { dateFrom: '2026-01-01' }],
+    ['a report without body is unchanged', { id: 'report-trial-balance' }, { groupBy: '' }, { groupBy: '' }],
+    ['no report descriptor is unchanged', undefined, { groupBy: '' }, { groupBy: '' }],
+  ])('%s', (_name, report, params, expected) => {
+    const before = { ...params };
+    expect(classicRenderParams(report, params)).toEqual(expected);
+    expect(params).toEqual(before); // never mutates the caller's params
   });
 });

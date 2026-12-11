@@ -1,17 +1,17 @@
 {
   "version": 1,
   "reportId": "tax-report",
-  "category": "finance",
+  "category": "taxes",
   "type": "listing",
   "source": "neo",
   "title": { "en_US": "Tax Report", "es_ES": "Informe de Impuestos" },
   "orientation": "landscape",
+  "body": "taxes",
   "neo": {
     "endpoint": "/sws/neo/tax-report",
     "method": "POST",
     "body": {},
-    "dataPath": "response.data",
-    "handler": "taxReportHandler"
+    "dataPath": "response.data"
   },
   "columns": [
     { "field": "taxName",    "label": { "en_US": "Tax Name",    "es_ES": "Impuesto"          }, "type": "string", "width": "22%" },
@@ -25,17 +25,20 @@
   "sections": [
     { "id": "periodo", "label": { "en_US": "Period", "es_ES": "Periodo" } },
     { "id": "dimensiones", "label": { "en_US": "Dimensions", "es_ES": "Dimensiones" } },
-    { "id": "alcance", "label": { "en_US": "Scope", "es_ES": "Alcance" } }
+    { "id": "alcance", "label": { "en_US": "Scope", "es_ES": "Alcance" } },
+    { "id": "agrupacion", "label": { "en_US": "Grouping", "es_ES": "Agrupación" }, "dynamicOnly": true }
   ],
   "parameters": [
     { "name": "orgId",           "label": { "en_US": "Organization",       "es_ES": "Organización"        }, "type": "search",  "selector": "org",       "inputStyle": "popup-single", "required": true,  "hidden": true, "autoDefault": true },
-    { "name": "dateFrom",        "label": { "en_US": "From Date",          "es_ES": "Desde Fecha"         }, "type": "date",    "required": true,  "section": "periodo" },
-    { "name": "dateTo",          "label": { "en_US": "To Date",            "es_ES": "Hasta Fecha"         }, "type": "date",    "required": true,  "section": "periodo" },
+    { "name": "dateFrom",        "label": { "en_US": "From Date",          "es_ES": "Desde Fecha"         }, "dynamicLabel": { "en_US": "From", "es_ES": "Desde" }, "type": "date",    "required": true,  "section": "periodo" },
+    { "name": "dateTo",          "label": { "en_US": "To Date",            "es_ES": "Hasta Fecha"         }, "dynamicLabel": { "en_US": "To", "es_ES": "Hasta" }, "type": "date",    "required": true,  "section": "periodo" },
     { "name": "dateType",        "label": { "en_US": "Date Type",          "es_ES": "Tipo de Fecha"       }, "type": "select",  "options": [
       { "value": "acct",      "label": { "en_US": "Accounting Date", "es_ES": "Fecha Contable"      } },
       { "value": "operation", "label": { "en_US": "Operation Date",  "es_ES": "Fecha de Operación"  } }
     ], "default": "acct", "section": "periodo" },
     { "name": "bPartnerId",      "label": { "en_US": "Contact",            "es_ES": "Contacto"            }, "type": "search",  "selector": "bpartner",  "inputStyle": "popup",        "section": "dimensiones" },
+    { "name": "taxIds",          "label": { "en_US": "Tax",                "es_ES": "Impuesto"            }, "type": "search",  "selector": "tax",          "inputStyle": "popup", "multi": true, "dynamicOnly": true, "section": "dimensiones" },
+    { "name": "taxCategoryIds",  "label": { "en_US": "Tax Category",       "es_ES": "Categoría de Impuesto" }, "type": "search", "selector": "tax-category", "inputStyle": "popup", "multi": true, "dynamicOnly": true, "section": "dimensiones" },
     { "name": "transactionType", "label": { "en_US": "Transaction Type",   "es_ES": "Tipo de Transacción" }, "type": "select",  "options": [
       { "value": "S", "label": { "en_US": "Sales / Receipts",       "es_ES": "Ventas / Cobros"    } },
       { "value": "P", "label": { "en_US": "Purchases / Payments",   "es_ES": "Compras / Pagos"    } },
@@ -51,6 +54,10 @@
     ], "default": "commercial", "section": "alcance" },
     { "name": "currencyId",      "label": { "en_US": "Currency",           "es_ES": "Moneda"              }, "type": "search",  "selector": "currency",  "inputStyle": "popup-single", "required": true, "autoDefault": true, "section": "alcance" },
     { "name": "showDetails",     "label": { "en_US": "Show Details",       "es_ES": "Mostrar Detalle"     }, "type": "toggle", "default": true, "hidden": true, "section": "opciones" },
+    { "name": "expandedGroups",  "label": { "en_US": "Expanded groups",    "es_ES": "Grupos desplegados"  }, "type": "string", "hidden": true },
+    { "name": "search",          "label": { "en_US": "Search",             "es_ES": "Búsqueda"            }, "type": "string", "hidden": true },
+    { "name": "sort",            "label": { "en_US": "Sort",               "es_ES": "Orden"               }, "type": "string", "hidden": true },
+    { "name": "sortDirection",   "label": { "en_US": "Sort direction",     "es_ES": "Dirección del orden" }, "type": "string", "hidden": true },
     { "name": "groupByBp",       "label": { "en_US": "Group by Contact", "es_ES": "Agrupar por Contacto" }, "type": "toggle", "default": false, "hidden": true, "section": "opciones" }
   ],
   "defaultSort": { "field": "taxName", "direction": "asc" },
@@ -71,7 +78,37 @@
     "summaryByTaxRate": { "en_US": "Summary by Tax Rate", "es_ES": "Resumen por Tasa de Impuesto" },
     "totalByTaxCategory": { "en_US": "Total by Tax Category", "es_ES": "Total por Categoría de Impuesto" },
     "salesReceipts": { "en_US": "Sales / Receipts", "es_ES": "Ventas / Cobros" },
-    "purchasesPayments": { "en_US": "Purchases / Payments", "es_ES": "Compras / Pagos" }
+    "purchasesPayments": { "en_US": "Purchases / Payments", "es_ES": "Compras / Pagos" },
+    "groupedByTax": { "en_US": "Grouped by tax", "es_ES": "Agrupado por impuesto" },
+    "groupedByCategory": { "en_US": "Grouped by tax category", "es_ES": "Agrupado por categoría de impuesto" },
+    "groupedByRateContact": { "en_US": "Grouped by rate and contact", "es_ES": "Agrupado por tasa y contacto" },
+    "invoices": { "en_US": "Invoices", "es_ES": "Facturas" },
+    "contacts": { "en_US": "Contacts", "es_ES": "Contactos" },
+    "contact": { "en_US": "Contact", "es_ES": "Contacto" },
+    "total": { "en_US": "Total", "es_ES": "Total" },
+    "kpi_taxBase": { "en_US": "Tax base", "es_ES": "Base imponible" },
+    "kpi_outputTax": { "en_US": "Output tax", "es_ES": "IVA repercutido" },
+    "kpi_inputTax": { "en_US": "Input tax", "es_ES": "IVA soportado" },
+    "kpi_difference": { "en_US": "Difference", "es_ES": "Diferencia" },
+    "kpi_invoiceCount": { "en_US": "No. invoices", "es_ES": "Nº facturas" },
+    "kpi_contactCount": { "en_US": "No. contacts", "es_ES": "Nº contactos" },
+    "kpi_outputTax_withholding": { "en_US": "Withholdings charged", "es_ES": "Retenciones practicadas" },
+    "kpi_inputTax_withholding": { "en_US": "Withholdings borne", "es_ES": "Retenciones soportadas" },
+    "noData": { "en_US": "No data for the selected filters.", "es_ES": "No hay datos para los filtros seleccionados." },
+    "grouping": { "en_US": "Grouping", "es_ES": "Agrupación" },
+    "rowKind": { "en_US": "Row", "es_ES": "Fila" },
+    "rowSide": { "en_US": "Section total", "es_ES": "Total de la sección" },
+    "rowGroup": { "en_US": "Group total", "es_ES": "Total del grupo" },
+    "rowInvoice": { "en_US": "Invoice", "es_ES": "Factura" },
+    "kpi": { "en_US": "Indicator", "es_ES": "Indicador" },
+    "value": { "en_US": "Value", "es_ES": "Valor" },
+    "invoiceCountOne": { "en_US": "1 invoice", "es_ES": "1 factura" },
+    "invoiceCountMany": { "en_US": "invoices", "es_ES": "facturas" },
+    "contactCountOne": { "en_US": "1 contact", "es_ES": "1 contacto" },
+    "contactCountMany": { "en_US": "contacts", "es_ES": "contactos" },
+    "sheetReport": { "en_US": "Tax report", "es_ES": "Informe de impuestos" },
+    "sheetKpis": { "en_US": "Indicators", "es_ES": "Indicadores" },
+    "differenceDisclaimer": { "en_US": "Indicative figure: it does not replace form 303.", "es_ES": "Cifra orientativa: no sustituye al modelo 303." }
   },
   "mockDataFile": "mock-data.json"
 }

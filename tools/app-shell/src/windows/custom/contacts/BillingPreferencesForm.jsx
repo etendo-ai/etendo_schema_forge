@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { EntityForm } from '@/components/contract-ui';
 import { PillToggle } from '@/components/PillToggle';
 import { SquareCheckbox } from '../shared/SquareCheckbox';
-import { ChevronDown, Tag } from 'lucide-react';
+import { CaretDownIcon, TagIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useFeatureFlag, CONTACT_CATEGORY_TYPE } from '@/lib/flags';
 import { useContactsCacheInvalidation } from './contactsCacheInvalidation';
@@ -21,6 +21,7 @@ const PRE_SAVE_BILLING_PREF_FIELDS = [
   'pOPaymentMethod',
   'pOPaymentTerms',
   'pOFinancialAccount',
+  'taxCategory',
   'vendorBlocking',
 ];
 
@@ -34,16 +35,14 @@ function resolveId(value) {
 }
 
 // ─── Blocking toggle (canonical PillToggle switch — ON = true = blocked) ─────
-// Same switch as the Assets "Depreciar" toggle, laid out as `[switch] Bloquear` (ETP-5519
-// design): the product's form-switch pattern (EntityForm's `toggle` renderer — switch first,
-// clickable label to its right). `pt-7` skips the label line of the neighbouring selector
-// cells (their input starts 28px below the cell top) and the `h-9` row (= FIELD_HEIGHT)
-// centres the switch on that input line, level with the Condiciones de pago selector.
+// `[switch] Bloquear modificaciones` + helper line below the label (ETP-6516 Figma). It sits at
+// the top of its grid cell, level with the neighbouring selectors' label line (Figma), with the
+// label row h-6 so the switch centres on it.
 
-function BlockingToggle({ id, label, value, onCheckedChange, disabled = false, 'data-testid': testId }) {
+function BlockingToggle({ id, label, helper, value, onCheckedChange, disabled = false, 'data-testid': testId }) {
   return (
-    <div className="pt-7">
-      <div className="flex items-center gap-2 h-9">
+    <div className="flex items-start gap-2">
+      <div className="flex items-center h-6">
         <PillToggle
           id={id}
           checked={value}
@@ -51,9 +50,14 @@ function BlockingToggle({ id, label, value, onCheckedChange, disabled = false, '
           disabled={disabled}
           aria-label={label}
           data-testid={testId ?? 'PillToggle__7f0756'} />
-        <label htmlFor={id} className="text-sm font-medium text-[hsl(var(--foreground))] cursor-pointer">
+      </div>
+      <div className="flex flex-col min-w-0">
+        <label htmlFor={id} className="flex items-center h-6 text-sm font-medium text-[hsl(var(--foreground))] cursor-pointer">
           {label}
         </label>
+        {helper && (
+          <span className="text-xs leading-4 text-[hsl(var(--muted-foreground))]" data-testid="contacts-blocking-helper">{helper}</span>
+        )}
       </div>
     </div>
   );
@@ -64,7 +68,7 @@ function DiscountSelect({ value, options, onChange, loading, disabled = false })
   return (
     <div className="relative">
       <div className="flex items-center gap-1.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10">
-        <Tag size={13} className="text-muted-foreground" data-testid="Tag__7f0756" />
+        <TagIcon size={13} className="text-muted-foreground" data-testid="Tag__7f0756" />
       </div>
       <select
         className="h-10 w-full rounded-lg border border-[hsl(var(--border-control))] bg-card pl-8 pr-3 text-sm appearance-none cursor-pointer shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] transition-colors disabled:cursor-not-allowed"
@@ -77,7 +81,7 @@ function DiscountSelect({ value, options, onChange, loading, disabled = false })
           <option key={o.id} value={o.id}>{o._identifier}</option>
         ))}
       </select>
-      <ChevronDown
+      <CaretDownIcon
         size={13}
         className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground"
         data-testid="ChevronDown__7f0756" />
@@ -343,6 +347,9 @@ export default function BillingPreferencesForm(props) {
       inputMode: 'selector',
       ...PAYMENT_TERM_CREATE_FIELD_PROPS,
     },
+    // ETP-6428: vendor BP tax category — C_GETTAX reads it to propose the purchase withholding
+    // tax. Label comes from `window.labelOverrides.PO_BP_TaxCategory_ID` in decisions.json.
+    { key: 'taxCategory', column: 'PO_BP_TaxCategory_ID', type: 'selector', section: 'principal', inputMode: 'selector' },
   ];
 
   return (
@@ -385,6 +392,7 @@ export default function BillingPreferencesForm(props) {
                     <BlockingToggle
                       id="contacts-customer-blocking"
                       label={ui('customerBlockField')}
+                      helper={ui('billingBlockHelper')}
                       value={data?.customerBlocking}
                       onCheckedChange={(next) => onChange?.('customerBlocking', next, 'Customer_Blocking')}
                       disabled={readOnly}
@@ -418,6 +426,7 @@ export default function BillingPreferencesForm(props) {
                     <BlockingToggle
                       id="contacts-vendor-blocking"
                       label={ui('vendorBlockField')}
+                      helper={ui('billingBlockHelper')}
                       value={data?.vendorBlocking}
                       onCheckedChange={(next) => onChange?.('vendorBlocking', next, 'Vendor_Blocking')}
                       disabled={readOnly}

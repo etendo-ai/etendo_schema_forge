@@ -1,13 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Maximize2, Box, Calendar, ChevronDown } from 'lucide-react';
+import { ArrowsOutIcon, CubeIcon, CalendarBlankIcon, CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { SIDEBAR_PERIOD_OPTIONS, DEFAULT_SIDEBAR_PERIOD, formatPeriodRange } from './productSidebarPeriod';
 import { niceScale } from '@/lib/dashboardNumberFormat';
-import { formatStockQuantity } from './stockQuantityFormat';
-import { buildXAxisLabels, buildTooltipModel } from './stockChartAxis';
+import { formatStockQuantity, formatStockQuantityWithUnit, stockUnitSymbol } from './stockQuantityFormat';
+import { buildXAxisLabels, buildTooltipModel, yAxisPadding } from './stockChartAxis';
 import { buildChartModel, dayFraction, fractionToDay, valueAtDay } from './stockSeries';
 import { useStockHistory } from './useStockHistory';
 import StockChartTooltip from './StockChartTooltip';
@@ -17,7 +17,8 @@ import { resolveVisible, isolate, activeHighlight, dimmedOpacity, filterVisibleS
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ProductSidebarCollapsed from './ProductSidebarCollapsed';
 import ViewMovementsLink from './ViewMovementsLink';
-import ProductSidebarDividerToggle, { SIDEBAR_PANEL_ID } from './ProductSidebarDividerToggle';
+import ProductSidebarFrame from './ProductSidebarFrame';
+import { SIDEBAR_PANEL_ID } from './ProductSidebarDividerToggle';
 import { useSidebarCollapsed } from './useSidebarCollapsed';
 import { chartSeriesColor, CHART_AREA_OPACITY_VAR } from '@/lib/chartPalette';
 
@@ -36,6 +37,18 @@ function PeriodRangeLabel({ period, className = '' }) {
   );
 }
 
+// Layout of the period selector (ETP-5908 PS-72.2 / PS-72.3). QA expects the button to hug its content, not to
+// fill the 271 px of the panel; the exact Figma width may still change, so it lives in this one class (`self-start`
+// = content width; swap for e.g. `w-[160px]` to pin it). The gap is the one between the selector and the date range.
+// Title of the panel chart ("Movimiento de stock"): main text colour, weight 500 (the design's .ch-h is 14px/500).
+const PANEL_CHART_TITLE_CLASS = 'text-sm font-medium text-foreground';
+const PERIOD_SELECTOR_WIDTH_CLASS = 'self-start';
+const PERIOD_SELECTOR_RANGE_GAP_CLASS = 'gap-2';
+// Active period option (ETP-5908 PS-03 / RF-04), in the dropdown and in the modal: text is the brand blue
+// (#325CFF, what the `primary` token maps to), background `--info-label-bg` (#EBEFFF, the "N ubicaciones" label;
+// the token also has a dark-theme value) and a check icon on the right.
+const ACTIVE_PERIOD_OPTION_CLASS = 'bg-[var(--info-label-bg)] text-primary';
+
 function SidebarPeriodSelector({ period, onChangePeriod, ui, disabled = false }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -50,37 +63,51 @@ function SidebarPeriodSelector({ period, onChangePeriod, ui, disabled = false })
   const current = SIDEBAR_PERIOD_OPTIONS.find(o => o.value === period) ?? SIDEBAR_PERIOD_OPTIONS[0];
 
   return (
-    <div ref={ref} className="relative flex flex-col gap-1">
+    <div ref={ref} className={`flex flex-col ${PERIOD_SELECTOR_RANGE_GAP_CLASS}`}>
+      <div className={`relative ${PERIOD_SELECTOR_WIDTH_CLASS}`}>
       <button
         type="button"
         disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => !disabled && setOpen(o => !o)}
         className={`h-10 flex items-center gap-1 px-3 border border-border-control rounded-lg shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] text-sm font-medium transition-colors
           ${disabled ? 'bg-muted text-disabled cursor-not-allowed' : 'bg-card text-foreground'}`}
       >
-        <Calendar
+        <CalendarBlankIcon
           className={`h-5 w-5 shrink-0 ${disabled ? 'text-disabled' : 'text-muted-foreground'}`}
           data-testid="Calendar__59b33d" />
         <span className="flex-1 text-left mx-1">{ui(current.key)}</span>
-        <ChevronDown
+        <CaretDownIcon
           className={`h-5 w-5 shrink-0 ${disabled ? 'text-disabled' : 'text-muted-foreground'}`}
           data-testid="ChevronDown__59b33d" />
       </button>
-      <PeriodRangeLabel period={period} data-testid="PeriodRangeLabel__59b33d" />
       {open && (
-        <div className="absolute top-11 left-0 z-50 min-w-full bg-card border border-border-control rounded-lg shadow-md overflow-hidden">
-          {SIDEBAR_PERIOD_OPTIONS.map(opt => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => { onChangePeriod(opt.value); setOpen(false); }}
-              className={`w-full px-4 py-2.5 text-left text-sm hover:bg-muted text-foreground whitespace-nowrap ${period === opt.value ? 'font-medium' : 'font-normal'}`}
-            >
-              {ui(opt.key)}
-            </button>
-          ))}
+        // committed-selection-ok: three fixed options, all visible; the committed one is marked with aria-selected and a check.
+        <div role="listbox" aria-label={ui(current.key)} className="absolute top-11 left-0 z-50 min-w-full bg-card border border-border-control rounded-lg shadow-md overflow-hidden">
+          {SIDEBAR_PERIOD_OPTIONS.map(opt => {
+            const active = period === opt.value;
+            const activeClass = `font-medium ${ACTIVE_PERIOD_OPTION_CLASS}`;
+            const optionClass = active ? activeClass : 'font-normal text-foreground hover:bg-muted';
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => { onChangePeriod(opt.value); setOpen(false); }}
+                className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm whitespace-nowrap ${optionClass}`}
+                data-testid="SidebarPeriodOption"
+              >
+                {ui(opt.key)}
+                {active ? <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" data-testid="SidebarPeriodOptionCheck" /> : null}
+              </button>
+            );
+          })}
         </div>
       )}
+      </div>
+      <PeriodRangeLabel period={period} data-testid="PeriodRangeLabel__59b33d" />
     </div>
   );
 }
@@ -119,7 +146,7 @@ function AvailabilityWidget({ label, value, badge, badgeIsName = false, onClick,
   return (
     <Root {...rootProps} data-testid={onClick ? 'AvailabilityCardButton' : 'AvailabilityCard'}>
       <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-card border border-border-control rounded-lg shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)]">
-        <Box className="w-6 h-6 text-disabled" data-testid="Box__59b33d" />
+        <CubeIcon className="w-6 h-6 text-disabled" data-testid="Box__59b33d" />
       </div>
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0" data-testid="AvailabilityLabelRow">
@@ -146,7 +173,7 @@ function smoothPath(xs, ys) {
   return d.join(' ');
 }
 
-function ChartSVG({ range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PAD_X, highlight = null, onClick, className = 'cursor-crosshair', preserveAspectRatio = 'xMidYMid meet' }) {
+function ChartSVG({ unitSymbol = null, range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PAD_X, highlight = null, onClick, className = 'cursor-crosshair', preserveAspectRatio = 'xMidYMid meet' }) {
   const [hoveredDay, setHoveredDay] = useState(null);
   const ui = useUI();
   const { locale } = useLocaleSwitch();
@@ -160,10 +187,13 @@ function ChartSVG({ range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PA
   const maxVal = Math.max(...allVals, 0);
   const { niceMax, ticks: yTicks } = niceScale(maxVal);
 
-  const plotW = W - PAD_X - PAD_R;
+  const yLabels = yTicks.map(t => ({ v: t, label: formatStockQuantity(t) }));
+  // PAD_X is the minimum left column; it grows when a y label (e.g. "2.500") needs more so none is clipped.
+  const padX = yAxisPadding(yLabels.map(yl => yl.label), fontSize, PAD_X);
+  const plotW = W - padX - PAD_R;
   const toY = v => PAD_Y + (H - PAD_Y * 2) * (1 - Math.max(v, 0) / niceMax);
   // Points sit on a date scale: window start .. today, proportional to their day.
-  const toX = day => PAD_X + dayFraction(day, range) * plotW;
+  const toX = day => padX + dayFraction(day, range) * plotW;
 
   const paths = series.map((s, idx) => {
     const xs = s.points.map(p => toX(p.day));
@@ -173,20 +203,18 @@ function ChartSVG({ range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PA
     return { fill: s.fill, line: s.line, idx, linePath, areaPath, opacity: dimmedOpacity(s.name, highlight), emphasis: highlight != null && s.name === highlight };
   });
 
-  const yLabels = yTicks.map(t => ({ v: t, label: formatStockQuantity(t) }));
-
-  const xLabels = buildXAxisLabels(range, locale);
+  const xLabels = buildXAxisLabels(range, locale, { plotWidth: plotW, fontSize });
   const ANCHOR = { start: 'start', middle: 'middle', end: 'end' };
 
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const viewX = ((e.clientX - rect.left) / rect.width) * W;
-    setHoveredDay(fractionToDay((viewX - PAD_X) / plotW, range));
+    setHoveredDay(fractionToDay((viewX - padX) / plotW, range));
   };
 
   const hx = hoveredDay !== null ? toX(hoveredDay) : null;
   const tooltipModel = hoveredDay !== null
-    ? buildTooltipModel({ series, day: hoveredDay, locale, totalLabel: ui('total'), unitLabel: ui('stockUnitAbbr') })
+    ? buildTooltipModel({ series, day: hoveredDay, locale, totalLabel: ui('total'), unitLabel: unitSymbol })
     : null;
 
   return (
@@ -194,10 +222,10 @@ function ChartSVG({ range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PA
       onClick={onClick}
       onMouseMove={handleMouseMove} onMouseLeave={() => setHoveredDay(null)}>
       {yLabels.map((yl) => (
-        <line key={yl.v} x1={PAD_X} y1={toY(yl.v)} x2={W - PAD_R} y2={toY(yl.v)} stroke="hsl(var(--border-subtle))" strokeWidth="1" strokeDasharray="4,3" />
+        <line key={yl.v} x1={padX} y1={toY(yl.v)} x2={W - PAD_R} y2={toY(yl.v)} stroke="hsl(var(--border-subtle))" strokeWidth="1" strokeDasharray="4,3" />
       ))}
       {yLabels.map((yl) => (
-        <text key={yl.label} x={PAD_X - 5} y={toY(yl.v) + 4} textAnchor="end" fontSize={fontSize} fill="hsl(var(--text-disabled))">{yl.label}</text>
+        <text key={yl.label} x={padX - 5} y={toY(yl.v) + 4} textAnchor="end" fontSize={fontSize} fill="hsl(var(--text-disabled))">{yl.label}</text>
       ))}
       {paths.map((p) => (
         <path key={`area-${p.idx}`} d={p.areaPath} fill={p.fill} style={{ fillOpacity: CHART_AREA_OPACITY_VAR }} opacity={p.opacity} data-testid="StockChartArea" />
@@ -212,7 +240,7 @@ function ChartSVG({ range, series, W, H, PAD_X, PAD_Y, fontSize = 10, PAD_R = PA
           {series.map((s) => (
             <circle key={s.name ?? 'single'} cx={hx} cy={toY(valueAtDay(s.points, hoveredDay))} r={multi ? 4 : 5} fill="white" stroke={s.line} strokeWidth="2" />
           ))}
-          <StockChartTooltip model={tooltipModel} hx={hx} W={W} PAD_X={PAD_X} PAD_R={PAD_R} PAD_Y={PAD_Y} fontSize={fontSize} data-testid="StockChartTooltip__59b33d" />
+          <StockChartTooltip model={tooltipModel} hx={hx} W={W} PAD_X={padX} PAD_R={PAD_R} PAD_Y={PAD_Y} fontSize={fontSize} data-testid="StockChartTooltip__59b33d" />
         </>
       )}
       {xLabels.map((l) => (
@@ -271,6 +299,30 @@ function PartialHistoryNote({ partial }) {
   return <span className="text-xs text-muted-foreground" data-testid="StockChartPartialNote">{ui('stockHistoryPartial')}</span>;
 }
 
+// Panel chart canvas (design: lienzo drawn at its real width, never stretched): a 28 px column for the y labels,
+// a 4 px right margin and 176 px of height including the month / year axis labels (H + 20 + fontSize + 2 = 176).
+const PANEL_CHART = { PAD_X: 28, PAD_R: 4, PAD_Y: 10, H: 144, HEIGHT: 176, FALLBACK_W: 268 };
+
+/** Real pixel width of the element behind `ref`, kept current with a ResizeObserver (`fallback` until measured). */
+function useMeasuredWidth(fallback) {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth((prev) => (prev === w ? prev : w));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
 function StockChart({
   transactions, partial = false, currentStock, locationRows = [], locatorToWarehouse = {},
   // Inline chart time window (driven by the sidebar period selector). Modal keeps its own period.
@@ -281,8 +333,11 @@ function StockChart({
   externalOpen, externalWarehouse, onExternalClose,
   // Series visible in the panel (Set of warehouse names) + its toggle handler; owned by ProductSidebar.
   panelVisible, onTogglePanelSeries,
+  // Unit symbol of the product's UOM ("kg"), printed after each quantity; null when the backend sent none.
+  unitSymbol = null,
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [panelChartRef, panelChartWidth] = useMeasuredWidth(PANEL_CHART.FALLBACK_W);
   const [period, setPeriod] = useState(panelPeriod);
   // Modal visibility: a copy of the panel's set taken on every open; never written back to the panel.
   const [modalVisibleRaw, setModalVisibleRaw] = useState(null);
@@ -336,7 +391,7 @@ function StockChart({
       <div className="px-4 pt-2 pb-3 flex flex-col gap-2">
         {/* Title + icon-only expand button */}
         <div className="flex items-center justify-between gap-1.5">
-          <span className="text-sm font-normal text-muted-foreground flex-1">{ui('stockMovement')}</span>
+          <span className={`${PANEL_CHART_TITLE_CLASS} flex-1`} data-testid="StockChartPanelTitle">{ui('stockMovement')}</span>
           <button
             type="button"
             onClick={() => setInternalOpen(true)}
@@ -345,22 +400,22 @@ function StockChart({
             className="inline-flex items-center justify-center w-6 h-6 rounded-sm text-muted-foreground hover:text-foreground shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             data-testid="StockChartExpandButton"
           >
-            <Maximize2 size={16} aria-hidden="true" data-testid="Maximize2__59b33d" />
+            <ArrowsOutIcon size={16} aria-hidden="true" data-testid="Maximize2__59b33d" />
           </button>
         </div>
         <StockChartLegend items={legendItems} visible={panelShown} highlight={panelHighlight} onToggle={onTogglePanelSeries} onHover={setPanelHover} data-testid="StockChartLegend__59b33d" />
-        <div style={{ height: 170 }}>
+        <div ref={panelChartRef} style={{ height: PANEL_CHART.HEIGHT }} data-testid="StockChartPanelCanvas">
           <ChartSVG
+            unitSymbol={unitSymbol}
             range={chart.range}
             series={filterVisibleSeries(chart.series, panelShown)}
             highlight={panelHighlight}
-            W={340}
-            H={100}
-            PAD_X={46}
-            PAD_R={8}
-            PAD_Y={12}
+            W={panelChartWidth}
+            H={PANEL_CHART.H}
+            PAD_X={PANEL_CHART.PAD_X}
+            PAD_R={PANEL_CHART.PAD_R}
+            PAD_Y={PANEL_CHART.PAD_Y}
             fontSize={10}
-            preserveAspectRatio="none"
             onClick={() => setInternalOpen(true)}
             className="cursor-pointer"
             data-testid="ChartSVG__59b33d" />
@@ -383,9 +438,11 @@ function StockChart({
                 </div>
                 <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
                   {SIDEBAR_PERIOD_OPTIONS.map(opt => (
-                    <button key={opt.value} onClick={() => setPeriod(opt.value)}
-                      className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${period === opt.value ? 'bg-card text-status-info-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                    <button key={opt.value} type="button" onClick={() => setPeriod(opt.value)} aria-pressed={period === opt.value}
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-md text-sm font-medium transition-colors ${period === opt.value ? ACTIVE_PERIOD_OPTION_CLASS : 'text-muted-foreground hover:text-foreground'}`}
+                      data-testid="ModalPeriodOption">
                       {ui(opt.key)}
+                      {period === opt.value ? <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" data-testid="ModalPeriodOptionCheck" /> : null}
                     </button>
                   ))}
                 </div>
@@ -397,6 +454,7 @@ function StockChart({
           <div className="flex gap-6 pt-2">
             <div className="flex-1 min-w-0" style={{ height: 300 }}>
               <ChartSVG
+            unitSymbol={unitSymbol}
                 range={large.range}
                 series={filterVisibleSeries(large.series, modalShown)}
                 highlight={modalHighlight}
@@ -408,7 +466,7 @@ function StockChart({
                 data-testid="ChartSVG__59b33d" />
             </div>
             {sortedRows.length > 0 && (
-              <StockWarehouseList rows={sortedRows} colors={sortedRows.map((_, i) => seriesFill(i))} visible={modalShown} onSelect={handleModalSelect} total={currentStock} data-testid="StockWarehouseList__59b33d" />
+              <StockWarehouseList rows={sortedRows} colors={sortedRows.map((_, i) => seriesFill(i))} visible={modalShown} onSelect={handleModalSelect} total={currentStock} unitSymbol={unitSymbol} data-testid="StockWarehouseList__59b33d" />
             )}
           </div>
         </DialogContent>
@@ -420,7 +478,7 @@ function StockChart({
 
 // One card per warehouse: series-coloured dot + name + "Available" left / "N u" right (ETP-5908 RF-08/RF-09).
 // No reserved data: Etendo does not manage reservations.
-function WarehouseCards({ rows, ui, fmt }) {
+function WarehouseCards({ rows, ui, unitSymbol }) {
   if (rows.length === 0) return null;
   return (
     <div className="flex flex-col gap-[10px]" data-testid="WarehouseCards">
@@ -438,7 +496,7 @@ function WarehouseCards({ rows, ui, fmt }) {
           </div>
           <div className="flex items-center justify-between gap-2 pl-1 text-sm" data-testid="WarehouseCardAvailability">
             <span className="text-muted-foreground">{ui('stockAvailableLabel')}</span>
-            <span className="font-semibold text-foreground">{fmt(b.quantityOnHand)} u</span>
+            <span className="font-semibold text-foreground">{formatStockQuantityWithUnit(b.quantityOnHand, unitSymbol)}</span>
           </div>
         </div>
       ))}
@@ -490,7 +548,11 @@ function StockFallback({ stockFailed, historyFailed, historyLoaded, ui, navigate
 export default function ProductSidebar({ recordId, data, token, apiBaseUrl }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
-  const { stockRows, transactions, partial, stockFailed, historyFailed } = useStockHistory(recordId, apiFetch);
+  // DetailView first mounts this panel with an empty record (`data` = {}) and mounts it again, a fraction of a second later,
+  // once the record arrives. Reading on the first mount fired the stock and history requests twice (the first pair
+  // aborted by the remount), so the reads wait for the loaded record and happen once per product.
+  const recordLoaded = data != null && Object.keys(data).length > 0;
+  const { stockRows, transactions, partial, stockFailed, historyFailed } = useStockHistory(recordLoaded ? recordId : null, apiFetch);
   const [activeTab, setActiveTab] = useState('summary');
   // RF-16: collapsed is only different markup; every hook above/below stays mounted, so period, hidden series and history survive.
   const [collapsed, setCollapsed] = useSidebarCollapsed();
@@ -511,7 +573,8 @@ export default function ProductSidebar({ recordId, data, token, apiBaseUrl }) {
   const locatorToWarehouse = buildLocatorToWarehouse(stockRows);
   const locationRows = buildLocationRows(stockRows);
 
-  const fmt = v => (v === null ? null : formatStockQuantity(v));
+  const unitSymbol = stockUnitSymbol(stockRows);
+  const fmt = v => (v === null ? null : formatStockQuantityWithUnit(v, unitSymbol));
 
   const onHandSubtitle = resolveOnHandSubtitle(locationRows, ui);
 
@@ -545,116 +608,115 @@ export default function ProductSidebar({ recordId, data, token, apiBaseUrl }) {
     externalOpen: chartTrigger.open,
     externalWarehouse: chartTrigger.warehouse,
     onExternalClose: () => setChartTrigger({ open: false, warehouse: null }),
+    unitSymbol,
   };
 
   // Service/Expense/Resource products are not stockable — no stock section to
   // show (ETP-4606, extended to Expense/Resource in ETP-5091).
   if (['S', 'E', 'R'].includes(data?.productType)) return null;
 
-  // ONE button on the divider in both states (a sibling of the content, portalled out of the scroll column).
-  const dividerToggle = <ProductSidebarDividerToggle collapsed={collapsed} onToggle={() => toggle(!collapsed, null)} data-testid="ProductSidebarDividerToggle__d1v7e2" />;
+  // ONE divider button in both states, owned by the frame (CSS-anchored to the column, see ProductSidebarFrame).
+  const frameProps = { collapsed, onToggle: () => toggle(!collapsed, null) };
 
   if (collapsed) {
     return (
-      <>
-        {dividerToggle}
+      <ProductSidebarFrame {...frameProps} data-testid="ProductSidebarFrame__59b33d">
         <ProductSidebarCollapsed
           onSelectTab={(tab) => { setActiveTab(tab); toggle(false, `ProductSidebarTab-${tab}`); }}
           data-testid="ProductSidebarCollapsed__59b33d" />
-      </>
+      </ProductSidebarFrame>
     );
   }
 
   return (
-    <>
-    {dividerToggle}
-    <div id={SIDEBAR_PANEL_ID} className="flex flex-col gap-3" data-product-sidebar-collapsed="false">
-      {/* ── Inventory overview ── */}
-      <div>
+    <ProductSidebarFrame {...frameProps} data-testid="ProductSidebarFrame__59b33d">
+      <div id={SIDEBAR_PANEL_ID} className="flex flex-col gap-3" data-product-sidebar-collapsed="false">
+        {/* ── Inventory overview ── */}
+        <div>
 
-        {/* Segmented tabs (pill) — full width, no title */}
-        <div className="px-4 pt-2 flex items-center gap-2">
-          <div className="flex-1 min-w-0 flex items-center gap-1 p-1 h-10 rounded-xl" style={{ background: 'hsl(var(--muted))' }}>
-            {['summary', 'warehouses'].map(tab => (
-              <button
-                key={tab}
-                data-testid={`ProductSidebarTab-${tab}`}
-                onClick={() => setActiveTab(tab)}
-                className="flex-1 h-8 px-3 text-sm rounded-lg transition-all"
-                style={
-                  activeTab === tab
-                    ? { background: 'hsl(var(--card))', color: 'hsl(var(--foreground))', fontWeight: 500,
-                        boxShadow: '0px 1px 3px rgba(18,18,23,0.10), 0px 1px 2px rgba(18,18,23,0.06)' }
-                    : { color: 'hsl(var(--foreground))', fontWeight: 400 }
-                }
-              >
-                {tab === 'summary' ? ui('summary') : ui('warehouses')}
-              </button>
-            ))}
+          {/* Segmented tabs (pill) — full width, no title */}
+          <div className="px-4 pt-2 flex items-center gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-1 p-1 h-10 rounded-xl" style={{ background: 'hsl(var(--muted))' }}>
+              {['summary', 'warehouses'].map(tab => (
+                <button
+                  key={tab}
+                  data-testid={`ProductSidebarTab-${tab}`}
+                  onClick={() => setActiveTab(tab)}
+                  className="flex-1 h-8 px-3 text-sm rounded-lg transition-all"
+                  style={
+                    activeTab === tab
+                      ? { background: 'hsl(var(--card))', color: 'hsl(var(--foreground))', fontWeight: 500,
+                          boxShadow: '0px 1px 3px rgba(18,18,23,0.10), 0px 1px 2px rgba(18,18,23,0.06)' }
+                      : { color: 'hsl(var(--foreground))', fontWeight: 400 }
+                  }
+                >
+                  {tab === 'summary' ? ui('summary') : ui('warehouses')}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Summary tab content */}
-        {activeTab === 'summary' && (
-          <div className="px-4 pt-3 pb-4 flex flex-col gap-3">
-            <SidebarPeriodSelector
-              period={period}
-              onChangePeriod={setPeriod}
-              ui={ui}
-              disabled={!hasChart}
-              data-testid="SidebarPeriodSelector__59b33d" />
-            {showAvailability && <AvailabilityWidget
-              label={ui('productSidebarStockAvailable')}
-              value={stockLoading ? null : fmt(onHand)}
-              loading={stockLoading}
-              unavailable={stockFailed}
-              badge={onHandSubtitle}
-              badgeIsName={locationRows.length === 1}
-              onClick={stockLoading || stockFailed ? undefined : () => setActiveTab('warehouses')}
-              data-testid="AvailabilityWidget__59b33d" />}
+          {/* Summary tab content */}
+          {activeTab === 'summary' && (
+            <div className="px-4 pt-3 pb-4 flex flex-col gap-3">
+              <SidebarPeriodSelector
+                period={period}
+                onChangePeriod={setPeriod}
+                ui={ui}
+                disabled={!hasChart}
+                data-testid="SidebarPeriodSelector__59b33d" />
+              {showAvailability && <AvailabilityWidget
+                label={ui('productSidebarStockAvailable')}
+                value={stockLoading ? null : fmt(onHand)}
+                loading={stockLoading}
+                unavailable={stockFailed}
+                badge={onHandSubtitle}
+                badgeIsName={locationRows.length === 1}
+                onClick={stockLoading || stockFailed ? undefined : () => setActiveTab('warehouses')}
+                data-testid="AvailabilityWidget__59b33d" />}
+            </div>
+          )}
+
+          {/* Warehouses tab content */}
+          {activeTab === 'warehouses' && (
+            <div className="px-4 pt-3 pb-4 flex flex-col gap-3">
+              <SidebarPeriodSelector
+                period={period}
+                onChangePeriod={setPeriod}
+                ui={ui}
+                disabled={!hasChart}
+                data-testid="SidebarPeriodSelector__59b33d" />
+              {stockFailed && <StockUnavailableNote message={ui('stockUnavailableDesc')} data-testid="StockUnavailableNote__59b33d" />}
+              <WarehouseCards rows={sortedRows} ui={ui} unitSymbol={unitSymbol} data-testid="WarehouseCards__59b33d" />
+            </div>
+          )}
+        </div>
+        {/* ── Divider ── */}
+        {(hasChart || transactions !== null) && (
+          <div className="px-4">
+            <div className="border-t border-border-subtle" />
           </div>
         )}
-
-        {/* Warehouses tab content */}
-        {activeTab === 'warehouses' && (
-          <div className="px-4 pt-3 pb-4 flex flex-col gap-3">
-            <SidebarPeriodSelector
-              period={period}
-              onChangePeriod={setPeriod}
-              ui={ui}
-              disabled={!hasChart}
-              data-testid="SidebarPeriodSelector__59b33d" />
-            {stockFailed && <StockUnavailableNote message={ui('stockUnavailableDesc')} data-testid="StockUnavailableNote__59b33d" />}
-            <WarehouseCards rows={sortedRows} ui={ui} fmt={fmt} data-testid="WarehouseCards__59b33d" />
+        {/* ── Stock movement or empty state ── */}
+        {hasChart
+          ? <StockChart {...stockChartProps} data-testid="StockChart__59b33d" />
+          : <StockFallback
+            stockFailed={stockFailed}
+            historyFailed={historyFailed}
+            historyLoaded={transactions !== null}
+            ui={ui}
+            navigate={navigate}
+            data-testid="StockFallback__59b33d" />
+        }
+        {/* ETP-5908: under the chart, in both tabs (once: the hidden chart below is only a modal host) */}
+        {hasChart && <ViewMovementsLink period={period} data-testid="ViewMovementsLink__59b33d" />}
+        {/* Hidden StockChart for warehouse tab modal trigger */}
+        {activeTab === 'warehouses' && hasChart && (
+          <div className="hidden">
+            <StockChart {...stockChartProps} data-testid="StockChart__59b33d" />
           </div>
         )}
       </div>
-      {/* ── Divider ── */}
-      {(hasChart || transactions !== null) && (
-        <div className="px-4">
-          <div className="border-t border-border-subtle" />
-        </div>
-      )}
-      {/* ── Stock movement or empty state ── */}
-      {hasChart
-        ? <StockChart {...stockChartProps} data-testid="StockChart__59b33d" />
-        : <StockFallback
-          stockFailed={stockFailed}
-          historyFailed={historyFailed}
-          historyLoaded={transactions !== null}
-          ui={ui}
-          navigate={navigate}
-          data-testid="StockFallback__59b33d" />
-      }
-      {/* ETP-5908: under the chart, in both tabs (once: the hidden chart below is only a modal host) */}
-      {hasChart && <ViewMovementsLink period={period} data-testid="ViewMovementsLink__59b33d" />}
-      {/* Hidden StockChart for warehouse tab modal trigger */}
-      {activeTab === 'warehouses' && hasChart && (
-        <div className="hidden">
-          <StockChart {...stockChartProps} data-testid="StockChart__59b33d" />
-        </div>
-      )}
-    </div>
-    </>
+    </ProductSidebarFrame>
   );
 }

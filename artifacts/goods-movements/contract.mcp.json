@@ -1,8 +1,8 @@
 {
-  "version": "0.24.0",
+  "version": "0.25.0",
   "generatedAt": "2026-07-29T14:51:09.206Z",
-  "updatedAt": "2026-10-16T15:28:49.025Z",
-  "contractChecksum": "2740915c9071702f",
+  "updatedAt": "2026-12-03T13:58:01.101Z",
+  "contractChecksum": "9d0d93d1152cb1b3",
   "apiPrediction": {
     "specName": "goods-movements",
     "baseUrl": "/sws/neo/goods-movements",
@@ -219,6 +219,13 @@
         "M_LocatorTo_ID": "Almacén destino",
         "MovementQty": "Cantidad",
         "C_UOM_ID": "Unidad"
+      },
+      "es_AR": {
+        "Processed": "Estado",
+        "M_Locator_ID": "Almacén origen",
+        "M_LocatorTo_ID": "Almacén destino",
+        "MovementQty": "Cantidad",
+        "C_UOM_ID": "Unidad"
       }
     }
   },
@@ -370,5 +377,5 @@
     "knownLimitations": [],
     "dangerousOperations": []
   },
-  "checksum": "ddfb4620319cbeb1"
+  "checksum": "bac0c4f7751a0eb3"
 }

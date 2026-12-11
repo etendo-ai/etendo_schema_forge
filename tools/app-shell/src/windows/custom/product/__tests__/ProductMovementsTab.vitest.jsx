@@ -1,13 +1,17 @@
 // @covers tools/app-shell/src/windows/custom/product/ProductMovementsTab.jsx
 // ETP-5889 — the Product "Movements" tab: server-side filters, sorting and paging over the product's
 // transactions, with the source document and the resulting stock the backend adds to each row.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createContext, useContext } from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   tracking: vi.fn(),
+  trackFiltered: vi.fn(),
+  trackSorted: vi.fn(),
   // The per-account flag, published by the backend as `capabilities.productMovements`.
   capabilities: { productMovements: true },
   navigate: vi.fn(),
@@ -31,7 +35,17 @@ vi.mock('@/i18n', () => ({
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mocks.apiFetch }));
 vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: () => mocks.capabilities }));
 vi.mock('@/hooks/useCurrency', () => ({ useCurrency: () => 'EUR' }));
-vi.mock('../useProductMovementsTabTracking', () => ({ useProductMovementsTabTracking: (args) => mocks.tracking(args) }));
+// The opening hook is a spy; the change-tracking hook is the real one, over a mocked telemetry module.
+vi.mock('../useProductMovementsTabTracking', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useProductMovementsTabTracking: (args) => mocks.tracking(args),
+}));
+vi.mock('@/lib/productUsageTelemetry.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  trackProductMovementsTabOpened: vi.fn(),
+  trackProductMovementsFiltered: (args) => mocks.trackFiltered(args),
+  trackProductMovementsSorted: (args) => mocks.trackSorted(args),
+}));
 vi.mock('@/components/ui/date-range-popover.jsx', () => ({
   DateRangePopover: ({ onChange, extraPresets }) => (
     <>
@@ -55,17 +69,34 @@ vi.mock('@/components/ui/select', () => {
     },
   };
 });
-vi.mock('lucide-react', () => new Proxy({}, {
+vi.mock('@phosphor-icons/react', () => new Proxy({}, {
   has: (_t, prop) => typeof prop === 'string' && prop !== 'then',
   get: (_t, prop) => (typeof prop === 'string' && prop !== 'then' ? (props) => <span {...props} /> : undefined),
 }));
 
+// Passthrough spy: the real hook still runs, the tests read the options the tab hands it.
+vi.mock('../useRemainingHeight', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, useRemainingHeight: vi.fn(actual.useRemainingHeight) };
+});
+
 import ProductMovementsTab from '../ProductMovementsTab';
-import { MOVEMENTS_TABLE_MIN_HEIGHT } from '../productMovements';
+import { useRemainingHeight } from '../useRemainingHeight';
+import {
+  MOVEMENTS_TABLE_MIN_HEIGHT,
+  MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT,
+  MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX,
+} from '../productMovements';
 import { computePeriodRange } from '../productSidebarPeriod.js';
 import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 import esAR from '@/locales/es_AR.json';
+
+// A row's time and day are the process instant in the browser's zone, and the period criteria carry the client's
+// offset (ETP-6620), so the file runs in a fixed zone: Cordoba, UTC-3, no DST.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
 
 const storable = { id: 'p1', productType: 'I', stocked: true };
 
@@ -104,6 +135,8 @@ describe('ProductMovementsTab (ETP-5889)', () => {
   beforeEach(() => {
     mocks.apiFetch.mockReset();
     mocks.tracking.mockReset();
+    mocks.trackFiltered.mockReset();
+    mocks.trackSorted.mockReset();
     mocks.navigate.mockReset();
     mocks.location = { pathname: '/product/p1', search: '?a=1', hash: '', state: null };
     mocks.capabilities = { productMovements: true };
@@ -231,14 +264,16 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     await waitFor(() => expect(pageRequests()).toHaveLength(1));
     const params = query(pageRequests()[0]);
     expect(params.get('parentId')).toBe('p1');
-    expect(params.get('_sortBy')).toBe('-movementDate,-transactionProcessDate,-id');
+    expect(params.get('_sortBy')).toBe('-transactionProcessDate,-id');
     expect(params.get('_startRow')).toBe('0');
     expect(params.get('_endRow')).toBe('49');
     const criteria = JSON.parse(params.get('criteria'));
     // 7 calendar days, both ends included: from = today - 6 days
     const [from, to] = criteria.map((c) => new Date(`${c.value}T00:00:00`));
     expect(Math.round((to - from) / 86400000)).toBe(6);
-    expect(criteria.map((c) => `${c.fieldName}:${c.operator}`)).toEqual(['movementDate:greaterOrEqual', 'movementDate:lessOrEqual']);
+    expect(criteria.map((c) => `${c.fieldName}:${c.operator}`)).toEqual(['transactionProcessDate:greaterOrEqual', 'transactionProcessDate:lessOrEqual']);
+    // The days are the user's: core reads them in the client's zone through the offset (Cordoba is -180).
+    expect(criteria.map((c) => c.minutesTimezoneOffset)).toEqual([-180, -180]);
   });
 
   it('tells the tracking hook it is active only while it is shown for a stocked product', async () => {
@@ -326,10 +361,10 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     expect(lines[1]).toHaveTextContent('productMovementsTypeTransfer');
   });
 
-  it('shows the time of day next to the date on the same line, straight from etgoProcessTime', async () => {
+  it('shows the time of day next to the date on the same line, from etgoProcessTime in the local zone', async () => {
     route({ pages: [[
-      row({ etgoProcessTime: '2026-11-03T09:05:07' }),
-      row({ etgoProcessTime: '2026-11-03T16:21:43' }),
+      row({ etgoProcessTime: '2026-11-03T12:05:07+00:00' }),
+      row({ etgoProcessTime: '2026-11-03T19:21:43+00:00' }),
     ]], total: 2 });
     render(<ProductMovementsTab data={storable} isActive />);
 
@@ -340,7 +375,57 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     expect(timeEl.className).toContain('text-muted-foreground');
     // one line: date and time are siblings of the same inline row, not stacked in a column
     expect(timeEl.parentElement.className).not.toContain('flex-col');
-    expect(timeEl.parentElement).toHaveTextContent('20/10/2026');
+    // The day comes from the same timestamp as the time (TrxProcessDate), not from the row's movementDate (20/10/2026).
+    expect(timeEl.parentElement).toHaveTextContent('03/11/2026');
+    expect(timeEl.parentElement).not.toHaveTextContent('20/10/2026');
+  });
+
+  // ETP-6620: the instant is converted to the browser's zone, so the day moves with the time.
+  it('shows 04/12/2026 22:30 for a movement processed at 2026-12-05T01:30:00+00:00 (Cordoba, UTC-3)', async () => {
+    route({ pages: [[row({ movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T01:30:00+00:00' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+
+    const time = await screen.findByTestId('product-movements-time');
+    expect(time).toHaveTextContent('22:30');
+    expect(time.parentElement).toHaveTextContent('04/12/2026');
+    expect(time.parentElement).not.toHaveTextContent('05/12/2026');
+  });
+
+  it('reads a process time with no zone (an older backend) as UTC, like the rest of the app', async () => {
+    route({ pages: [[row({ etgoProcessTime: '2026-12-05T01:30:00' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+
+    const time = await screen.findByTestId('product-movements-time');
+    expect(time).toHaveTextContent('22:30');
+    expect(time.parentElement).toHaveTextContent('04/12/2026');
+  });
+
+  it('gives the type pill priority: it never shrinks, the document link compacts (min 40 px, truncated label, full name in title)', async () => {
+    route({ pages: [[row({ etgoDocLabel: 'QA ETP-5908 inv Principal' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+    const pill = await screen.findByTestId('product-movements-type');
+    const link = screen.getByTestId('product-movements-doc-link');
+    const cell = pill.parentElement;
+    expect(pill.className).toContain('shrink-0');
+    expect(pill.className).not.toContain('truncate');
+    expect(link.className).not.toContain('shrink-0');
+    expect(link.className).toContain('min-w-[40px]');
+    expect(link.className).toContain('max-w-full');
+    expect(link.getAttribute('title')).toBe('QA ETP-5908 inv Principal');
+    expect(link.querySelector('svg, [data-testid="FileText__763719"]').getAttribute('class')).toContain('shrink-0');
+    const label = [...link.querySelectorAll('span')].find((el) => el.textContent === 'QA ETP-5908 inv Principal');
+    expect(label.className).toContain('truncate');
+    expect(label.className).toContain('min-w-0');
+    // Nothing paints over the next column.
+    expect(cell.className).toContain('overflow-hidden');
+    expect(cell.className).toContain('min-w-0');
+  });
+
+  it('shows the movement date as the day when the row has no process timestamp', async () => {
+    route({ pages: [[row({ movementDate: '2026-10-20' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+    const [first] = await screen.findAllByTestId('product-movements-row');
+    expect(first.querySelector('[role="cell"]')).toHaveTextContent('20/10/2026');
   });
 
   it('renders only the date, with no time element, when etgoProcessTime is absent or malformed', async () => {
@@ -361,7 +446,7 @@ describe('ProductMovementsTab (ETP-5889)', () => {
 
     await waitFor(() => expect(pageRequests()).toHaveLength(2));
     const params = query(pageRequests()[1]);
-    expect(params.get('_sortBy')).toBe('etgoWarehouse$_identifier,-movementDate,-transactionProcessDate,-id');
+    expect(params.get('_sortBy')).toBe('etgoWarehouse$_identifier,-transactionProcessDate,-id');
     expect(params.get('_startRow')).toBe('0');
   });
 
@@ -372,7 +457,7 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     await userEvent.click(screen.getByText('date'));
 
     await waitFor(() => expect(pageRequests()).toHaveLength(2));
-    expect(query(pageRequests()[1]).get('_sortBy')).toBe('movementDate,transactionProcessDate,id');
+    expect(query(pageRequests()[1]).get('_sortBy')).toBe('transactionProcessDate,id');
   });
 
   describe('Type column sorts by the visible label', () => {
@@ -387,14 +472,14 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       await userEvent.click(screen.getByText(esES.genericLabels.typeColumn));
       await waitFor(() => expect(pageRequests()).toHaveLength(2));
       const asc = query(pageRequests()[1]);
-      expect(asc.get('_sortBy')).toBe('etgoDocKind,-movementDate,-transactionProcessDate,-id');
+      expect(asc.get('_sortBy')).toBe('etgoDocKind,-transactionProcessDate,-id');
       expect(asc.get('typeLabelOrder')).toBe(
         'vendor-receipt,customer-shipment,internal-consumption,vendor-return,customer-return,inventory-in,inventory-out,transfer');
 
       await userEvent.click(screen.getByText(esES.genericLabels.typeColumn));
       await waitFor(() => expect(pageRequests()).toHaveLength(3));
       const desc = query(pageRequests()[2]);
-      expect(desc.get('_sortBy')).toBe('-etgoDocKind,-movementDate,-transactionProcessDate,-id');
+      expect(desc.get('_sortBy')).toBe('-etgoDocKind,-transactionProcessDate,-id');
       expect(desc.get('typeLabelOrder')).toBe(asc.get('typeLabelOrder'));
 
       await userEvent.click(screen.getByText(esES.genericLabels.productMovementsQuantity));
@@ -478,8 +563,8 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     const criteria = JSON.parse(query(pageRequests()[1]).get('criteria'));
     const { start, end } = computePeriodRange(6, new Date());
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    expect(criteria).toContainEqual({ fieldName: 'movementDate', operator: 'greaterOrEqual', value: iso(start) });
-    expect(criteria).toContainEqual({ fieldName: 'movementDate', operator: 'lessOrEqual', value: iso(end) });
+    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: iso(start), minutesTimezoneOffset: -180 });
+    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: iso(end), minutesTimezoneOffset: -180 });
   });
 
   it('makes the scroll box a containing block so sr-only rows cannot grow the page scroll', async () => {
@@ -491,19 +576,91 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     expect(box.className).toContain('overflow-y-auto');
   });
 
-  it('keeps the table at least 340 px high (inline floor from the shared constant) and drops the card border', async () => {
+  it('bleeds the block (table + total) to the card edges (-ml-2 / -mr-4) and leaves the scroll box itself without bleed margins', async () => {
     route({ pages: [[row({ id: 'a-0' })]], total: 1 });
     render(<ProductMovementsTab data={storable} isActive />);
     await waitFor(() => expect(screen.getAllByTestId('product-movements-row')).toHaveLength(1));
+    const tokens = screen.getByTestId('product-movements-block').className.split(/\s+/);
+    expect(tokens).toContain('-ml-2');
+    expect(tokens).toContain('-mr-4');
+    const boxTokens = screen.getByTestId('product-movements-scroll').className.split(/\s+/);
+    expect(boxTokens).not.toContain('-ml-2');
+    expect(boxTokens).not.toContain('-mr-4');
+  });
+
+  it('keeps a 340 px floor while loading and a compact floor (200 px) once rows are loaded; drops the card border', async () => {
+    let release;
+    mocks.apiFetch.mockImplementation(async (path) => {
+      if (path.startsWith('/stock')) return respond([]);
+      await new Promise((resolveFetch) => { release = resolveFetch; });
+      return respond([row({ id: 'a-0' })], 1);
+    });
+    render(<ProductMovementsTab data={storable} isActive />);
     const box = screen.getByTestId('product-movements-scroll');
+    // Skeleton (loading): the box keeps the full floor so the placeholder does not collapse.
     expect(box.style.minHeight).toBe(`${MOVEMENTS_TABLE_MIN_HEIGHT}px`);
     expect(MOVEMENTS_TABLE_MIN_HEIGHT).toBe(340);
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.getAllByTestId('product-movements-row')).toHaveLength(1));
+    expect(MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT).toBe(200);
+    await waitFor(() => expect(Number.parseFloat(box.style.minHeight)).toBeLessThanOrEqual(MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT));
+    expect(box.style.minHeight).not.toBe(`${MOVEMENTS_TABLE_MIN_HEIGHT}px`);
+    // fill: the box takes the whole remaining room (height), not only a cap, so the total sits at the card bottom.
+    expect(readFileSync(resolve(__dirname, '../ProductMovementsTab.jsx'), 'utf8')).toMatch(/useRemainingHeight\(\{[^}]*fill: true/);
     expect(box.className).not.toMatch(/\bmin-h-\[/);
     expect(box.className).not.toContain('border');
     expect(box.className).not.toContain('rounded');
   });
 
-  it('pushes the total row to the bottom of the box when there are few rows (flex column + mt-auto, still sticky)', async () => {
+  describe('options handed to useRemainingHeight (compact floor and scroll tolerance)', () => {
+    const lastOptions = () => useRemainingHeight.mock.calls.at(-1)[0];
+
+    it('keeps the full floor and no content fit while loading', async () => {
+      mocks.apiFetch.mockImplementation(async (path) => (path.startsWith('/stock') ? respond([]) : new Promise(() => {})));
+      render(<ProductMovementsTab data={storable} isActive />);
+      await waitFor(() => expect(pageRequests()).toHaveLength(1));
+      expect(lastOptions()).toMatchObject({ fitContent: false, minHeight: MOVEMENTS_TABLE_MIN_HEIGHT, fill: true });
+    });
+
+    it('keeps the full floor and no content fit when the request fails', async () => {
+      mocks.apiFetch.mockImplementation(async (path) => {
+        if (path.startsWith('/stock')) return respond([]);
+        throw new Error('boom');
+      });
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-error');
+      expect(lastOptions()).toMatchObject({ fitContent: false, minHeight: MOVEMENTS_TABLE_MIN_HEIGHT });
+    });
+
+    it('fits the content with the compact floor for loaded rows, with the scroll tolerance when no more pages exist', async () => {
+      route({ pages: [[row({ id: 'a-0' }), row({ id: 'a-1' })]], total: 2 });
+      render(<ProductMovementsTab data={storable} isActive />);
+      await waitFor(() => expect(screen.getAllByTestId('product-movements-row')).toHaveLength(2));
+      expect(lastOptions()).toMatchObject({
+        fitContent: true,
+        minHeight: MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT,
+        scrollTolerance: MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX,
+      });
+      expect(MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX).toBe(4);
+    });
+
+    it('never hides the scrollbar while more pages can load (tolerance 0 when hasMore)', async () => {
+      const full = Array.from({ length: 50 }, (_, i) => row({ id: `p-${i}` }));
+      route({ pages: [full], total: 120 });
+      render(<ProductMovementsTab data={storable} isActive />);
+      await waitFor(() => expect(screen.getAllByTestId('product-movements-row')).toHaveLength(50));
+      expect(lastOptions()).toMatchObject({ fitContent: true, scrollTolerance: 0 });
+    });
+
+    it('fits the content with the compact floor in the empty states too (none at all and filtered)', async () => {
+      route({ pages: [[]], total: 0 });
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-empty');
+      expect(lastOptions()).toMatchObject({ fitContent: true, minHeight: MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT });
+    });
+  });
+
+  it('renders the total as a sticky sibling of the scroll box (not inside it, no mt-auto), offset -bottom-2', async () => {
     mocks.apiFetch.mockImplementation(async (path) => (path.startsWith('/stock')
       ? respond([])
       : respond([row()], 1, { totals: { netQuantity: 4, count: 1 } })));
@@ -511,10 +668,29 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     const total = await screen.findByTestId('product-movements-total');
     const box = screen.getByTestId('product-movements-scroll');
     expect(box.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-col', 'overflow-y-auto']));
-    expect(total.className.split(' ')).toEqual(expect.arrayContaining(['mt-auto', 'sticky', 'bottom-0', 'shrink-0', 'min-w-[900px]']));
-    expect(box.lastElementChild).toBe(total);
+    expect(box.className).not.toContain('scrollbar-gutter');
+    const tokens = total.className.split(' ');
+    expect(tokens).toEqual(expect.arrayContaining(['sticky', '-bottom-2', '-mb-4', 'z-40', 'overflow-hidden']));
+    expect(tokens).not.toContain('mt-auto');
+    expect(box.contains(total)).toBe(false);
     // Rows must not shrink inside the flex column.
     expect(screen.getByTestId('product-movements-row').className).toContain('shrink-0');
+  });
+
+  it('stacks the total row above the sticky table header (compares the z tokens, not a literal)', async () => {
+    mocks.apiFetch.mockImplementation(async (path) => (path.startsWith('/stock')
+      ? respond([])
+      : respond([row()], 1, { totals: { netQuantity: 4, count: 1 } })));
+    render(<ProductMovementsTab data={storable} isActive />);
+    const total = await screen.findByTestId('product-movements-total');
+    const header = screen.getAllByRole('row')[0];
+    const z = (el) => Number(el.className.split(/\s+/).find((t) => /^z-\d+$/.test(t))?.slice(2));
+    expect(Number.isFinite(z(header)), 'the sticky header row must carry a z-N token').toBe(true);
+    expect(Number.isFinite(z(total)), 'the Total row must carry a z-N token').toBe(true);
+    expect(
+      z(total),
+      'at 1280x720 the table header sits in the Total band until the page scrolls: the Total must paint above it or its label and value are hidden',
+    ).toBeGreaterThan(z(header));
   });
 
   it('keeps the header white and sticky, and every row as wide as the columns for sideways scroll', async () => {
@@ -525,8 +701,74 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     expect(header.className).toContain('sticky');
     expect(header.className).toContain('top-0');
     expect(header.className).toContain('bg-card');
-    expect(header.className).toContain('min-w-[900px]');
-    expect(line.className).toContain('min-w-[900px]');
+    expect(header.className).toContain('min-w-[1014px]');
+    expect(line.className).toContain('min-w-[1014px]');
+  });
+
+  it('derives the row minimum width from its own columns: min-w equals track minimums + gaps + horizontal padding', async () => {
+    route({ pages: [[row({ id: 'a-0' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+    await screen.findByTestId('product-movements-row');
+    const header = screen.getAllByRole('row')[0];
+    const cls = header.className;
+    const tracks = cls.match(/grid-cols-\[([^\]]+)\]/)?.[1].split('_');
+    expect(tracks, 'the header row lost its grid-cols-[...] template').toBeTruthy();
+    // A track's minimum: `150px` -> 150, `minmax(220px,1.6fr)` -> 220.
+    const minimum = (t) => Number(t.match(/^(?:minmax\()?(\d+)px/)?.[1]);
+    const tracksSum = tracks.reduce((sum, t) => sum + minimum(t), 0);
+    expect(Number.isFinite(tracksSum), `unparsable track in ${tracks.join(' ')}`).toBe(true);
+    const gap = Number(cls.match(/gap-x-(\d+)/)?.[1]) * 4;
+    const pad = Number(cls.match(/(?:^|\s)px-(\d+)(?:\s|$)/)?.[1]) * 4;
+    const declared = Number(cls.match(/min-w-\[(\d+)px\]/)?.[1]);
+    expect(
+      declared,
+      'the row minimum width must equal what the columns need (track minimums + gaps + horizontal padding) or cells overflow the row',
+    ).toBe(tracksSum + (tracks.length - 1) * gap + 2 * pad);
+  });
+
+  it('shares the same horizontal padding and gap across header, data row, skeleton row and the Total inner grid', async () => {
+    const tokensOf = (el) => {
+      const cls = el.className;
+      return { px: cls.match(/(?:^|\s)px-(\d+)(?:\s|$)/)?.[1], gap: cls.match(/(?:^|\s)gap-x-(\d+)(?:\s|$)/)?.[1], minW: cls.match(/min-w-\[(\d+)px\]/)?.[1] };
+    };
+    const MESSAGE = 'header, rows, skeleton rows and the Total must share the same horizontal padding and gap or their columns drift';
+    // Loading: header + skeleton rows + the Total (its value is a placeholder while the totals are pending).
+    mocks.apiFetch.mockImplementation((path) => (path.startsWith('/stock') ? Promise.resolve(respond([])) : new Promise(() => {})));
+    const loading = render(<ProductMovementsTab data={storable} isActive />);
+    const skeleton = (await screen.findAllByTestId('product-movements-skeleton'))[0];
+    const header = screen.getAllByRole('row')[0];
+    const loadingTotal = await screen.findByTestId('product-movements-total');
+    const reference = tokensOf(header);
+    expect(reference.px, 'header row lost its px-N').toBeTruthy();
+    expect(reference.gap, 'header row lost its gap-x-N').toBeTruthy();
+    expect(tokensOf(skeleton), MESSAGE).toEqual(reference);
+    expect(tokensOf(loadingTotal.firstElementChild), MESSAGE).toEqual(reference);
+    loading.unmount();
+    // Loaded: the data row.
+    mocks.apiFetch.mockImplementation(async (path) => (path.startsWith('/stock') ? respond([]) : respond([row()], 1, { totals: { netQuantity: 4, count: 1 } })));
+    render(<ProductMovementsTab data={storable} isActive />);
+    const dataRow = await screen.findByTestId('product-movements-row');
+    expect(tokensOf(dataRow), MESSAGE).toEqual(reference);
+    expect(tokensOf((await screen.findByTestId('product-movements-total')).firstElementChild), MESSAGE).toEqual(reference);
+  });
+
+  const classOfTag = (src, testid) => {
+    const tag = src.match(new RegExp(`<[A-Za-z][^<>]*?data-testid="${testid}"[^<>]*>`, 's'))?.[0];
+    expect(tag, `no element with data-testid="${testid}" in ProductMovementsTab.jsx`).toBeTruthy();
+    return tag.match(/className="([^"]*)"/)?.[1] ?? '';
+  };
+
+  it('keeps the Total on the same horizontal bleed as the block and cancels the tab root gap so it touches the table (from source)', () => {
+    const src = readFileSync(resolve(__dirname, '../ProductMovementsTab.jsx'), 'utf8');
+    const total = classOfTag(src, 'product-movements-total').split(/\s+/);
+    const block = classOfTag(src, 'product-movements-block').split(/\s+/);
+    for (const t of ['-ml-2', '-mr-4']) {
+      expect(total, `the Total must carry ${t} like the block`).toContain(t);
+      expect(block).toContain(t);
+    }
+    const rootGap = Number(classOfTag(src, 'product-movements-tab').match(/(?:^|\s)gap-(\d+)(?:\s|$)/)?.[1]);
+    const mt = Number(total.join(' ').match(/(?:^|\s)-mt-(\d+)(?:\s|$)/)?.[1]);
+    expect(mt, 'the Total must cancel the root gap so it touches the table').toBe(rootGap);
   });
 
   it('loads the next 50 rows when the list is scrolled to the end', async () => {
@@ -590,7 +832,7 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       const empty = await screen.findByTestId('product-movements-empty');
       expect(empty).toHaveTextContent('noStockMovements');
       expect(empty).toHaveTextContent('productMovementsEmptyText');
-      // same icon as the side panel's "Ver movimientos" link (lucide ArrowLeftRight)
+      // same icon as the side panel's "Ver movimientos" link (Phosphor ArrowsLeftRightIcon)
       expect(empty.querySelector('[data-testid="ArrowLeftRight__763719"]')).not.toBeNull();
       expect(empty.querySelector('[data-testid^="PackageOpen"]')).toBeNull();
       expect(screen.queryByTestId('product-movements-no-results')).toBeNull();
@@ -1201,12 +1443,13 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       expect(time.parentElement.className).toContain('whitespace-nowrap');
     });
 
-    it('renders the type label truncated with the full text in a title, never wrapping', async () => {
+    it('renders the type label with the full text in a title, never wrapping and never shrinking (the document link gives way)', async () => {
       route({ pages: [[row({ etgoDocKind: 'goods-movements' })]] });
       render(<ProductMovementsTab data={storable} isActive />);
       const type = await screen.findByTestId('product-movements-type');
       expect(type).toHaveAttribute('title', 'productMovementsTypeTransfer');
-      expect(type.className).toContain('truncate');
+      expect(type.className).toContain('shrink-0');
+      expect(type.parentElement.className).toContain('whitespace-nowrap');
     });
 
     it('styles the document link as an underlined text link with a document icon, no pill and no arrow', async () => {
@@ -1228,6 +1471,20 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     };
     const withLabels = () => { mocks.dictionary = { ...esES.genericLabels }; };
 
+    it('asks for the totals with the selected warehouse as an equals criterion and still renders the Total', async () => {
+      withLabels();
+      mocks.apiFetch.mockImplementation(async (path) => (path.startsWith('/stock')
+        ? respond([{ warehouse: 'wh-9', 'warehouse$_identifier': 'Almacén Sur' }])
+        : respond([row()], 1, totalsOf(5, 1))));
+      render(<ProductMovementsTab data={storable} isActive />);
+      await userEvent.click(await screen.findByTestId('warehouse-wh-9'));
+      await waitFor(() => expect(pageRequests().some((p) => query(p).get('etgoTotals') === 'true'
+        && JSON.parse(query(p).get('criteria')).some((c) => c.fieldName === 'etgoWarehouse' && c.value === 'wh-9'))).toBe(true));
+      const total = await screen.findByTestId('product-movements-total');
+      expect(total).toHaveTextContent('Total del período');
+      expect(screen.getByTestId('product-movements-total-value')).toHaveTextContent('+5');
+    });
+
     it('shows the server net sum with a real minus sign, red, and the pluralised count', async () => {
       withLabels();
       routeWithTotals([row({ movementQuantity: -7 })], totalsOf(-7, 3));
@@ -1242,7 +1499,7 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       expect(value.className).toContain('text-[15px]');
       expect(value.className).toContain('font-bold');
       expect(total.className).toContain('sticky');
-      expect(total.className).toContain('bottom-0');
+      expect(total.className).toContain('-bottom-2');
       expect(total.className).toContain('bg-[var(--surface-subtle)]');
     });
 
@@ -1321,13 +1578,145 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       expect(screen.queryByTestId('product-movements-total')).toBeNull();
     });
 
-    it('is the last row of the box and not one of the data rows', async () => {
+    it('is a labelled group outside the block, a direct child of the tab right after the block, and not one of the data rows', async () => {
+      withLabels();
       routeWithTotals([row(), row()], totalsOf(8, 2));
       render(<ProductMovementsTab data={storable} isActive />);
 
       const total = await screen.findByTestId('product-movements-total');
       expect(screen.getAllByTestId('product-movements-row')).toHaveLength(2);
-      expect(screen.getByTestId('product-movements-scroll').lastElementChild).toBe(total);
+      const box = screen.getByTestId('product-movements-scroll');
+      expect(total.getAttribute('role')).toBe('group');
+      expect(total.getAttribute('aria-label')).toBe('Total del período');
+      expect(box.contains(total)).toBe(false);
+      const block = screen.getByTestId('product-movements-block');
+      expect(block.contains(total)).toBe(false);
+      expect(total.parentElement).toBe(screen.getByTestId('product-movements-tab'));
+      expect(block.nextElementSibling).toBe(total);
+      expect(within(total).queryAllByRole('cell')).toHaveLength(0);
+    });
+
+    describe('alignment with the table box (jsdom has no layout: sizes are stubbed)', () => {
+      const sizes = { offsetWidth: 1000, clientWidth: 985, scrollWidth: 1200 };
+      let observers;
+      const spies = [];
+      beforeEach(() => {
+        observers = [];
+        vi.stubGlobal('ResizeObserver', class {
+          constructor(cb) { this.cb = cb; observers.push(this); }
+          observe() {}
+          disconnect() {}
+        });
+        for (const prop of Object.keys(sizes)) {
+          const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+          Object.defineProperty(HTMLElement.prototype, prop, {
+            configurable: true,
+            get() { return this.getAttribute?.('data-testid') === 'product-movements-scroll' ? sizes[prop] : (desc?.get ? desc.get.call(this) : 0); },
+          });
+          spies.push([prop, desc]);
+        }
+      });
+      afterEach(() => {
+        spies.splice(0).forEach(([prop, desc]) => {
+          if (desc) Object.defineProperty(HTMLElement.prototype, prop, desc); else delete HTMLElement.prototype[prop];
+        });
+        vi.unstubAllGlobals();
+        Object.assign(sizes, { offsetWidth: 1000, clientWidth: 985, scrollWidth: 1200 });
+      });
+
+      const grid = (total) => total.firstElementChild;
+
+      it('reserves the table scrollbar width on the right and gives the inner grid the table content width', async () => {
+        routeWithTotals([row()], totalsOf(4, 1));
+        render(<ProductMovementsTab data={storable} isActive />);
+        const total = await screen.findByTestId('product-movements-total');
+        expect(total.style.paddingRight).toBe('15px');
+        expect(grid(total).style.minWidth).toBe('1200px');
+      });
+
+      it('re-measures when the box is resized (ResizeObserver) and when the rows change', async () => {
+        routeWithTotals([row()], totalsOf(4, 1));
+        const { rerender } = render(<ProductMovementsTab data={storable} isActive />);
+        const total = await screen.findByTestId('product-movements-total');
+        expect(observers.length).toBeGreaterThan(0);
+        Object.assign(sizes, { clientWidth: 1000, scrollWidth: 1000 }); // overlay scrollbar / no overflow
+        act(() => observers.forEach((o) => o.cb()));
+        expect(total.style.paddingRight).toBe('0px');
+        expect(grid(total).style.minWidth).toBe('1000px');
+        Object.assign(sizes, { clientWidth: 980, scrollWidth: 1500 }); // rows loaded: wider content, scrollbar back
+        rerender(<ProductMovementsTab data={{ ...storable }} isActive />);
+        expect(total.style.paddingRight).toBe('20px');
+        expect(grid(total).style.minWidth).toBe('1500px');
+      });
+
+      // jsdom ignores scrollLeft writes: back it with a store so the tab's reads and writes are observable.
+      async function withScrollStore(fn) {
+        const store = new WeakMap();
+        const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft');
+        Object.defineProperty(Element.prototype, 'scrollLeft', {
+          configurable: true,
+          get() { return store.get(this) ?? 0; },
+          set(v) { store.set(this, v); },
+        });
+        try {
+          await fn();
+        } finally {
+          if (original) Object.defineProperty(Element.prototype, 'scrollLeft', original); else delete Element.prototype.scrollLeft;
+        }
+      }
+
+      it('mirrors the table horizontal scroll onto the total row on every scroll event', () => withScrollStore(mirrorsHorizontalScroll));
+
+      // The browser clamps the Total's scrollLeft when its grid narrows, with NO scroll event. The layout effect keyed on
+      // gridWidth/scrollbarWidth must re-copy the box position after the new width is committed (drop those
+      // dependencies and these two tests fail: the Total stays at the clamped 0).
+      it('re-syncs the total scrollLeft to the box after a ResizeObserver re-measure, without any scroll event', () => withScrollStore(async () => {
+        routeWithTotals([row()], totalsOf(4, 1));
+        render(<ProductMovementsTab data={storable} isActive />);
+        const box = await screen.findByTestId('product-movements-scroll');
+        const total = await screen.findByTestId('product-movements-total');
+        box.scrollLeft = 120;
+        total.scrollLeft = 0; // what the browser did when the grid narrowed
+        Object.assign(sizes, { scrollWidth: 900, clientWidth: 970 });
+        act(() => observers.forEach((o) => o.cb()));
+        expect(grid(total).style.minWidth).toBe('900px');
+        expect(total.scrollLeft).toBe(120);
+      }));
+
+      it('re-syncs on the late path too: stale width at render, new width on the next render, still no scroll event', () => withScrollStore(async () => {
+        routeWithTotals([row()], totalsOf(4, 1));
+        const { rerender } = render(<ProductMovementsTab data={storable} isActive />);
+        const box = await screen.findByTestId('product-movements-scroll');
+        const total = await screen.findByTestId('product-movements-total');
+        box.scrollLeft = 120;
+        total.scrollLeft = 0;
+        Object.assign(sizes, { scrollWidth: 1600 });
+        rerender(<ProductMovementsTab data={{ ...storable }} isActive />);
+        expect(grid(total).style.minWidth).toBe('1600px');
+        expect(total.scrollLeft).toBe(120);
+      }));
+
+      // TOTAL_ROW_RESERVE_PX is not exported (module-private), so the literal 48 is asserted: it must stay equal to the
+      // bottomGap reserve so keyboard focus / scrolling clears the sticky Total.
+      it('keeps scroll-padding-bottom on the table scroller equal to the Total reserve so focus clears the sticky row', async () => {
+        routeWithTotals([row()], totalsOf(4, 1));
+        render(<ProductMovementsTab data={storable} isActive />);
+        const box = await screen.findByTestId('product-movements-scroll');
+        expect(box.style.scrollPaddingBottom).toBe('48px');
+      });
+
+      async function mirrorsHorizontalScroll() {
+        routeWithTotals([row()], totalsOf(4, 1));
+        render(<ProductMovementsTab data={storable} isActive />);
+        const box = await screen.findByTestId('product-movements-scroll');
+        const total = await screen.findByTestId('product-movements-total');
+        box.scrollLeft = 120;
+        fireEvent.scroll(box);
+        expect(total.scrollLeft).toBe(120);
+        box.scrollLeft = 300;
+        fireEvent.scroll(box);
+        expect(total.scrollLeft).toBe(300);
+      }
     });
 
     it('asks for the totals on the first page only: not on later pages, not on the probe', async () => {
@@ -1407,6 +1796,99 @@ describe('ProductMovementsTab (ETP-5889)', () => {
       resolvers.pB();
       await waitFor(() => expect(screen.getByTestId('product-movements-total-value')).toHaveTextContent('+222'));
       expect(screen.queryByText('+111')).toBeNull();
+    });
+  });
+
+  // ETP-5889 (MV-59 / MV-60): one event per change the user makes, none for the load or the side panel link.
+  describe('filter and sort telemetry', () => {
+    const FILTER_BASE = { entity: 'product', specName: 'product' };
+
+    it('sends nothing on the initial load', async () => {
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      expect(mocks.trackFiltered).not.toHaveBeenCalled();
+      expect(mocks.trackSorted).not.toHaveBeenCalled();
+    });
+
+    it('sends one filtered event per direction change, and none when the active value is picked again', async () => {
+      const user = userEvent.setup();
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      await user.click(screen.getByRole('button', { name: 'productMovementsOut' }));
+      await user.click(screen.getByRole('button', { name: 'productMovementsOut' }));
+      await user.click(screen.getByRole('button', { name: 'productMovementsIn' }));
+      await user.click(screen.getByRole('button', { name: 'all' }));
+
+      expect(mocks.trackFiltered.mock.calls.map(([args]) => args)).toEqual([
+        { ...FILTER_BASE, filterType: 'direction', filterValue: 'salidas' },
+        { ...FILTER_BASE, filterType: 'direction', filterValue: 'entradas' },
+        { ...FILTER_BASE, filterType: 'direction', filterValue: 'todos' },
+      ]);
+    });
+
+    it('sends the period key, and none when the same period is chosen again', async () => {
+      const user = userEvent.setup();
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      await user.click(screen.getByTestId('period'));
+      await user.click(screen.getByTestId('period'));
+
+      expect(mocks.trackFiltered).toHaveBeenCalledTimes(1);
+      expect(mocks.trackFiltered).toHaveBeenCalledWith({ ...FILTER_BASE, filterType: 'period', filterValue: 'last30' });
+    });
+
+    it('sends "specific" (never the warehouse id), and "all" when the filter is cleared', async () => {
+      route({ stock: [{ warehouse: 'wh-1', 'warehouse$_identifier': 'Norte' }] });
+      const user = userEvent.setup();
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      await user.click(await screen.findByTestId('warehouse-wh-1'));
+      await user.click(screen.getByTestId('warehouse-all'));
+
+      expect(mocks.trackFiltered.mock.calls.map(([args]) => args)).toEqual([
+        { ...FILTER_BASE, filterType: 'warehouse', filterValue: 'specific' },
+        { ...FILTER_BASE, filterType: 'warehouse', filterValue: 'all' },
+      ]);
+    });
+
+    it('does not count the period applied by the side panel link', async () => {
+      const { rerender } = render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      mocks.location = { ...mocks.location, state: { openSecondaryTab: 'custom:movements', movementsPeriod: 'last6m' } };
+      rerender(<ProductMovementsTab data={storable} isActive />);
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalled());
+      expect(mocks.trackFiltered).not.toHaveBeenCalled();
+    });
+
+    it('sends one sorted event per click with the column and the new direction', async () => {
+      const user = userEvent.setup();
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      await user.click(screen.getByText('productMovementsWarehouse'));
+      await user.click(screen.getByText('productMovementsWarehouse'));
+      await user.click(screen.getByText('date'));
+
+      expect(mocks.trackSorted.mock.calls.map(([args]) => args)).toEqual([
+        { ...FILTER_BASE, sortColumn: 'warehouse', sortDirection: 'asc' },
+        { ...FILTER_BASE, sortColumn: 'warehouse', sortDirection: 'desc' },
+        { ...FILTER_BASE, sortColumn: 'date', sortDirection: 'asc' },
+      ]);
+    });
+
+    it('does not send a sorted event for the non-sortable resulting-stock column', async () => {
+      render(<ProductMovementsTab data={storable} isActive />);
+      await screen.findByTestId('product-movements-row');
+
+      await userEvent.click(screen.getByText('productMovementsStockAfter'));
+
+      expect(mocks.trackSorted).not.toHaveBeenCalled();
     });
   });
 

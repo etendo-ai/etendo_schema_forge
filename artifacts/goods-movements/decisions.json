@@ -52,7 +52,7 @@
       "title": "goodsMovementsLockedTitle",
       "message": "goodsMovementsLockedMessage",
       "actionLabel": "goodsMovementsLockedAction",
-      "navigateTo": "/physical-inventory/new"
+      "navigateTo": "/goods-movements/new"
     },
     "whiteFormBackground": true,
     "tablePaddingX": "px-2",
@@ -70,6 +70,13 @@
         "C_UOM_ID": "Unit"
       },
       "es_ES": {
+        "Processed": "Estado",
+        "M_Locator_ID": "Almacén origen",
+        "M_LocatorTo_ID": "Almacén destino",
+        "MovementQty": "Cantidad",
+        "C_UOM_ID": "Unidad"
+      },
+      "es_AR": {
         "Processed": "Estado",
         "M_Locator_ID": "Almacén origen",
         "M_LocatorTo_ID": "Almacén destino",
@@ -94,6 +101,7 @@
   },
   "entities": {
     "header": {
+      "agentPrompt": "Movements between warehouses or bins only. For everything that moved for one product (receipts, shipments, inventories, consumptions and these movements together), list spec product, entity transactions, with parentId = the product id.",
       "name": "movement",
       "javaQualifier": "goodsMovementsHeaderHandler",
       "fields": {

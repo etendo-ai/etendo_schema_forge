@@ -887,4 +887,45 @@ describe('InvoiceSifStepModal', () => {
     renderModal({ error: 'Boom' });
     expect(screen.getByTestId('invoice-sif-step-modal-error')).toHaveTextContent('Boom');
   });
+
+  // ETP-6575 — the step is a dialog of its own, so it owns the keyboard: focus moves in on open,
+  // Tab cannot leave it, Esc closes (not while loading), and focus goes back to the opener.
+  describe('keyboard', () => {
+    it('moves the focus to the first field of the step on open, and back to the opener on unmount', () => {
+      const opener = document.createElement('button');
+      document.body.appendChild(opener);
+      opener.focus();
+      const step = editableStep(preview());
+      const { unmount } = render(<InvoiceSifStepModal sif={step} confirmLabel="Confirmar" onConfirm={vi.fn()} onClose={vi.fn()} />);
+
+      const focused = document.activeElement;
+      expect(screen.getByTestId('invoice-sif-step').contains(focused)).toBe(true);
+      expect(focused.matches('input, textarea, select, [role="combobox"], [role="checkbox"]')).toBe(true);
+
+      unmount();
+      expect(opener).toHaveFocus();
+      opener.remove();
+    });
+
+    it('Tab from the last button wraps to the first; Shift+Tab from the first wraps to the last', () => {
+      renderModal();
+      const close = screen.getByTestId('invoice-sif-step-modal-close');
+      const confirm = screen.getByTestId('invoice-sif-step-modal-confirm');
+      confirm.focus();
+      fireEvent.keyDown(confirm, { key: 'Tab' });
+      expect(close).toHaveFocus();
+      fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+      expect(confirm).toHaveFocus();
+    });
+
+    it.each([
+      [false, 1],
+      [true, 0],
+    ])('Esc with loading=%s closes %i time(s)', (loading, calls) => {
+      const { onClose } = renderModal({ loading });
+      expect(document.activeElement).not.toBe(document.body);
+      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(calls);
+    });
+  });
 });

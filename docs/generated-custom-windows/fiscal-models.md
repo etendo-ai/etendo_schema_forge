@@ -30,9 +30,9 @@ debug contracts.
 
 - Route: `/fiscal-models` (list, `FmListPage`); model detail pages render inline within the same route (no separate URL) via `FmModel303Page`/`FmModel349Page`.
 - Implementation type: `layoutType: "custom"` — loaded from `customLoaders` in `tools/app-shell/src/windows/registry.js`.
-- Breadcrumb — list page: `Finanzas / Modelos Fiscales` (`` `${ui('finance')} / ${ui('fm.breadcrumb.section')}` ``, `FmListPage.jsx`), shown as the TopBar subtitle (ETP-5584).
+- Breadcrumb — list page: `Impuestos / Modelos Fiscales` (`` `${ui('taxes')} / ${ui('fm.breadcrumb.section')}` ``, `FmListPage.jsx`), shown as the TopBar subtitle (ETP-5584).
 - Page title — list page: **"Modelos Fiscales"** / "Fiscal Models", the window's menu name, resolved from the same `ui('fm.breadcrumb.section')` key as the breadcrumb's last segment so the title and the breadcrumb can never disagree (ETP-5584 — it used to read "Declaraciones", `fm.list.title`, while the menu and the breadcrumb said "Modelos Fiscales"). It is published to the app TopBar via `useSetPageMeta` — see "List page header (app TopBar) and declarations toolbar" below.
-- Breadcrumb — Modelo 303/349 detail pages: `Finanzas / Modelos Fiscales / Modelo 303 - {periodLabel}` (es_ES) / `Finance / Fiscal Models / Form 303 - {periodLabel}` (en_US) (`FmModel303Page.jsx`), and the equivalent for 349 (`FmModel349Page.jsx`) — 3 segments, consistent between both models. ETP-4945 replaced 3 independently hardcoded, mutually inconsistent breadcrumbs (a raw Spanish literal `Tesorería` on all three pages, with 303 at 2 segments and 349 at 3), and introduced the shared `ui('finance')` / `ui('fm.breadcrumb.section')` keys reused across all three surfaces so the "Modelos Fiscales" segment can't drift between the list and its two detail pages again. ETP-5338 fixed a follow-on bug ETP-4945 left in place: the "Modelo 303"/"Modelo 349" segment itself (and the matching page-title text) was still a raw hardcoded Spanish literal even under `en_US` — now resolved via the shared `fm.config.m303.title` / `fm.config.m349.title` keys (already used by the catalog config section header), which is also why the English segment reads "Form 303", not "Model 303" — "Form" is this codebase's established translation of AEAT's "Modelo" (see `fm.catalog.303.name` / `fm.config.m303.title`). Since ETP-5584 it is the TopBar subtitle, published by `useFmDetailPageMeta`, not in-page text. **Title format (P9, ETP-5584):** both models build the title with one helper, `buildDeclTitle` in `FmDetailChrome.jsx`, so the format is `<model title> - <year>/<period>`. A quarter reads "Modelo 349 - 2026/T4" (349 used to read "2026 T4"). A monthly period shows its month name in the UI locale: "Modelo 303 - 2024/octubre" or "Form 303 - 2024/October". 303 used to show "10M", and 349 used "2026 / octubre". The locale is passed explicitly (`useLocaleSwitch`), never left to the runtime default.
+- Breadcrumb — Modelo 303/349 detail pages: `Impuestos / Modelos Fiscales / Modelo 303 - {periodLabel}` (es_ES) / `Taxes / Fiscal Models / Form 303 - {periodLabel}` (en_US) (`FmModel303Page.jsx`), and the equivalent for 349 (`FmModel349Page.jsx`) — 3 segments, consistent between both models. ETP-4945 replaced 3 independently hardcoded, mutually inconsistent breadcrumbs (a raw Spanish literal `Tesorería` on all three pages, with 303 at 2 segments and 349 at 3), and introduced the shared `ui('finance')` / `ui('fm.breadcrumb.section')` keys reused across all three surfaces so the "Modelos Fiscales" segment can't drift between the list and its two detail pages again. ETP-5338 fixed a follow-on bug ETP-4945 left in place: the "Modelo 303"/"Modelo 349" segment itself (and the matching page-title text) was still a raw hardcoded Spanish literal even under `en_US` — now resolved via the shared `fm.config.m303.title` / `fm.config.m349.title` keys (already used by the catalog config section header), which is also why the English segment reads "Form 303", not "Model 303" — "Form" is this codebase's established translation of AEAT's "Modelo" (see `fm.catalog.303.name` / `fm.config.m303.title`). Since ETP-5584 it is the TopBar subtitle, published by `useFmDetailPageMeta`, not in-page text. **Title format (P9, ETP-5584):** both models build the title with one helper, `buildDeclTitle` in `FmDetailChrome.jsx`, so the format is `<model title> - <year>/<period>`. A quarter reads "Modelo 349 - 2026/T4" (349 used to read "2026 T4"). A monthly period shows its month name in the UI locale: "Modelo 303 - 2024/octubre" or "Form 303 - 2024/October". 303 used to show "10M", and 349 used "2026 / octubre". The locale is passed explicitly (`useLocaleSwitch`), never left to the runtime default.
 
 ## Model registry (ETP-5716)
 
@@ -63,7 +63,7 @@ Two call sites keep their pre-registry fallback for an unknown model id on purpo
 computed-map lookup and row result (an unknown model reads the 303 maps and derivation). Every
 other surface ignores an unknown model (no detail page, no "computing" spinner, not in the catalog).
 
-**Adding a model** (done for 390 in ETP-5716 — see "Modelo 390 detail page" below):
+**Adding a model** (done for 390 in ETP-5716 — see [fiscal-models-390.md](fiscal-models-390.md)):
 
 1. Add its entry to `modelRegistry.js`, in display order.
 2. Create `models/<id>/` with its detail page, `deadline<id>.js` (monthly and/or annual rule),
@@ -127,6 +127,10 @@ FmListPage → useDeclarationsAutoCompute
   buckets above so a presented declaration gets its one bootstrap compute and is then **frozen**:
   see "Freeze once presented — recalculation/re-presentation guard (ETP-5438)" below for the full
   rationale (`neverModifiedFn`, `getCachedFiscalCompute`, and the backend defense-in-depth).
+  Like the draft and other buckets, it is enabled by `apiBaseUrl` alone: a cookie session has no
+  `token` (the request helper authenticates by itself), and the former `token && apiBaseUrl` gate
+  left every legacy submitted declaration on the "…" computing indicator forever (ETP-5716
+  OBS-5/OBS-18, ETP-6037 problem 1).
 - `computeFn` = `computeBoxes303Real(decl, { token, apiBaseUrl })` (`models/303/listBehavior303.js`)
   → `GET /fiscal303/boxes?year=&period=` (303) or `compute349Operators(decl, { token, apiBaseUrl })`
   (`models/349/listBehavior349.js`) → `GET /fiscal349/operators?year=&period=` (349).
@@ -265,8 +269,11 @@ that already carries it is just as frozen as one presented through either curren
   resultado" distinction of a 0.00 result reads `sourceCount` when the snapshot has no `sources`.
   **Hidden for snapshot-served declarations:** the 303 detail's "Facturas" tab and the 349 detail's
   "Facturas origen"/"Rectificaciones" tabs show `fm.snapshot.invoice_detail_not_kept` ("El detalle
-  por factura no se conserva en las declaraciones presentadas.") instead of a list, with the kept
-  counts as tab badges; nothing recomputes to fill them. The 349 operators' "Origen" column reads
+  por factura no se conserva en las declaraciones presentadas.") instead of a list, and those
+  tabs show **no counter** (OBS-11, ETP-5716 — a number there promised rows the tab cannot show;
+  `sourcesTabBadge` / `invoicesTabBadge` return `null` when snapshot-served, as the 390's Facturas
+  tab already did); nothing recomputes to fill them. The kept counts still feed the figures that
+  use them (the "resultado cero" distinction, the 349 operators' "Origen"). The 349 operators' "Origen" column reads
   the folded `originPurchases`/`originSales` (`formatOrigin` falls back to them when the invoice
   rows are absent) and renders them as plain text, not the link to "Facturas origen"/"Rectificaciones"
   (which would only land on the note). Legacy submitted, draft and ready
@@ -590,14 +597,39 @@ reference:
 The 303 and 349 detail pages publish their breadcrumb to the app TopBar through
 `useFmDetailPageMeta` (ETP-5584, see "Detail page header, action bar…" below). It is published as
 the TopBar's structured item list (`components/layout/TopBar/breadcrumb.js`):
-`[ui('finance'), { label: ui('fm.breadcrumb.section'), onClick }, declTitle]`. Like the parent
+`[ui('taxes'), { label: ui('fm.breadcrumb.section'), onClick }, declTitle]`. Like the parent
 crumb of a generated window's detail (e.g. *Facturas de compra* back to its list), the TopBar
 renders the **Modelos Fiscales** level as a link that returns to the declarations list. Its
 `onClick` is the page's own back path — 303's `handleCancel` (discards unsaved edits exactly like
-**Cancelar**), 349's `onBack` — because these detail pages are a view state of `FiscalModelsPage`,
-not a route. *Finanzas* and the current page stay plain text, and the visible text is unchanged
-("Finanzas / Modelos Fiscales / Modelo 303 - 2026/T4"). The list page keeps its plain
-*Finanzas / Modelos Fiscales* subtitle (it is already the list). (Before ETP-5584 moved the header
+**Cancelar**), 349's and 390's `onBack` (390 joined this shape in ETP-6380) — because these detail pages are a view state of `FiscalModelsPage`,
+not a route. Since OBS-17 (ETP-5716) that back path runs through the unsaved-changes prompt
+(`guardedBack`, see "Unsaved changes guard" below): with the user's edits unsaved, the crumb asks
+first. **Cancelar** stays an explicit discard and does not ask.
+
+### Unsaved changes guard (OBS-17, ETP-5716)
+
+Leaving a 303 / 349 / 390 declaration with unsaved edits used to drop them silently (side menu,
+top bar). Each page now tracks its edits with `usePendingEdits()` (`usePendingEdits.js`) and
+registers them with `useDeclarationLeaveGuard(dirty && !isSubmitted, handleSave)`, a thin wrapper
+over the app's `useUnsavedChangesGuard` — so the side menu (`GuardedNavLink`), the top bar and a
+reload ask first through the shared `UnsavedChangesNavigationDialog` ("Tienes cambios sin
+guardar": Cancelar / Descartar y salir / Guardar y salir). "Guardar y salir" runs the page's own
+**Guardar** (`handleSave` now resolves its `ok`; a refused or failed save keeps the user on the
+page). `guardedBack(onBack)` routes the "Modelos Fiscales" crumb through the same prompt.
+
+`usePendingEdits` keeps two answers apart: `ref` ("something must be saved", read by Guardar and
+by the save Generar / Presentar run first) is set by every change, while `userEdited` (what the
+guard asks) is set only by the user's. The page's automatic changes — the 390's 303 preload
+(`applyFreshPreload`) and the 303's layout-fixed `autoValueWhen` values — are still saved with the
+next save, but alone they raise no prompt. A successful save (or Registrar) clears both — but a
+303 / 390 save clears them only when nothing was edited while its `PUT` was in flight
+(`version()` taken before the `PUT`, `clearIfUnchanged(v)` after it; QA BUG-2, ETP-5716): an edit
+typed during the save is not in its payload, so it stays pending for the next save and keeps the
+leave prompt armed (the 349's `editVersionRef` is the same rule, see below).
+
+*Impuestos* (the menu group since ETP-6380, formerly *Finanzas*) and the current page stay plain text, and the visible text is unchanged
+("Impuestos / Modelos Fiscales / Modelo 303 - 2026/T4"). The list page keeps its plain
+*Impuestos / Modelos Fiscales* subtitle (it is already the list). (Before ETP-5584 moved the header
 into the TopBar, ETP-5597 had shipped an in-page `FmBreadcrumb` renderer for this; it was removed
 when the header moved.)
 
@@ -704,9 +736,9 @@ does not change anything about an already-in-flight write or a same-component qu
 
 Fix, in `FmModel303Page.jsx`'s `handlePresent` (now `async`): it `await`s `persistEditableFields()` immediately after the required-field pre-flight check and BEFORE any status transition — for both the 2 manual paths (`submitted`/`submitted_ack`) and the `'aeat_telematic'` sentinel (opening `AeatSubmitFlow`). If the flush fails, the transition is aborted (toast, early return) rather than proceeding and losing the edit permanently — `persistEditableFields` only clears the pending-edit flag on success, so the user can retry via "Guardar" or by clicking "Registrar/Presentar" again. `AeatSubmitFlow`'s own AEAT submission params are read live off the `identChecks` prop regardless (via `applyIdentParams`, see "Identification checkboxes → AEAT params" above), so what actually gets filed with AEAT was never affected by this bug — only the persisted `manualData` copy was; the flush keeps that copy in sync with what is about to be (or was just) filed.
 
-**"Autoliquidación Rectificativa" LOOKS unchecked on an already-submitted declaration, even though the persisted value is `true` (ETP-5338, second, unrelated bug — pure rendering, not data).** Follow-up report after the pt.4 fix above: on a submitted declaration whose `manualData.identification.rectificativa` really is `true` (confirmed — the adjacent "Nº de justificante" text field on the same identification section showed its correct saved value), the checkbox itself still rendered visually unchecked in read-only mode. This is NOT a recurrence of pt.4 and NOT a hydration bug — `identChecks` is seeded correctly from `decl.manualData?.identification` on mount (`FmModel303Page.jsx` line ~220), `identification={{ ...orgIdent, ...identChecks }}` is passed straight through to `FmBoxes303`, and the native `<input type="checkbox">` really did have `checked={true}`/`aria-checked="true"` the whole time — verified with a source-level trace, not just the report. The bug was generic to the shared `Checkbox` component (`@etendosoftware/app-shell-core/components/ui/checkbox.jsx`, consumed here via `tools/app-shell/src/components/ui/checkbox.jsx`), not specific to this window or this field: the checked+disabled visual state used the identical `bg-muted` box class as unchecked+disabled, and the checkmark's `stroke` was hardcoded to `"white"` — invisible against the near-white `--muted` token (96% lightness in the light theme). Every other read-only checkbox in this window (`sin_actividad`, `baja_domiciliacion`, `redeme`, `concurso`, …) shared the exact same risk since they all rendered through the same component.
+**"Autoliquidación Rectificativa" LOOKS unchecked on an already-submitted declaration, even though the persisted value is `true` (ETP-5338, second, unrelated bug — pure rendering, not data).** Follow-up report after the pt.4 fix above: on a submitted declaration whose `manualData.identification.rectificativa` really is `true` (confirmed — the adjacent "Nº de justificante" text field on the same identification section showed its correct saved value), the checkbox itself still rendered visually unchecked in read-only mode. This is NOT a recurrence of pt.4 and NOT a hydration bug — `identChecks` is seeded correctly from `decl.manualData?.identification` on mount (`FmModel303Page.jsx` line ~220), `identification={{ ...orgIdent, ...identChecks }}` is passed straight through to `FmBoxes303`, and the native `<input type="checkbox">` really did have `checked={true}`/`aria-checked="true"` the whole time — verified with a source-level trace, not just the report. The bug was generic to the shared `Checkbox` component (`@etendo-ai/app-shell-core/components/ui/checkbox.jsx`, consumed here via `tools/app-shell/src/components/ui/checkbox.jsx`), not specific to this window or this field: the checked+disabled visual state used the identical `bg-muted` box class as unchecked+disabled, and the checkmark's `stroke` was hardcoded to `"white"` — invisible against the near-white `--muted` token (96% lightness in the light theme). Every other read-only checkbox in this window (`sin_actividad`, `baja_domiciliacion`, `redeme`, `concurso`, …) shared the exact same risk since they all rendered through the same component.
 
-A component-level fix for this exists in `schema_forge_core` (`packages/app-shell-core/src/components/ui/checkbox.jsx`, commit `a8b8384a0`: checkmark stroke changed to `currentColor` plus a `border-text-disabled` accent on the checked+disabled box class). **That fix is not what fiscal-models ships on.** Publishing it would require bumping `@etendosoftware/app-shell-core` in this repo (see `docs/repo-topology.md`), affects every OTHER consumer of the shared `Checkbox` too, and — critically — would have left fiscal-models with two coexisting checkbox implementations: the (now-fixed) shared `Checkbox` here, and the already-correct hand-rolled checkbox the Sales Invoice SIF tab (`SifTab.jsx`) used all along, which never had this bug because it dims the whole control via `disabled:opacity-50` instead of swapping the box/checkmark colors. The product decision was instead to **consolidate fiscal-models on the SIF tab's implementation**: it was extracted into `tools/app-shell/src/windows/custom/shared/CheckboxField.jsx` (a `<button role="checkbox">`, exported for reuse — `SifTab.jsx` now imports it too, replacing its former inline copy) and every checkbox in both Modelo 303 and Modelo 349 (`FmOverlays.jsx`, `FmListPage.jsx`, `FmModel349Page.jsx`, `FmBoxes303.jsx`, `AeatSubmitFlow.jsx`) was switched from `@/components/ui/checkbox`'s `Checkbox` (or, for `AeatSubmitFlow`'s `testMode` toggle, a raw `<input type="checkbox">`) to `CheckboxField`. Fiscal-models now has exactly one checkbox implementation, and it does not depend on a cross-repo publish to stay correct. The `schema_forge_core` fix (`a8b8384a0`) remains valid for other consumers of the shared `Checkbox`; whether to pursue publishing it is a separate, still-open decision. Two small pre-existing spots were deliberately left alone as out of scope: `FmOverlays.jsx`'s `CfgSection303` (dead code, never rendered — since deleted, ETP-5584) and the "keys" checkboxes in `CfgSection349` (since ETP-5716 `models/349/ConfigSection349.jsx`; uncontrolled `defaultChecked` placeholders with no `onChange`/state at all) — converting either to `CheckboxField` would mean inventing controlled state that doesn't exist today, which is a behavior change, not the pure visual swap this fix is scoped to.
+A component-level fix for this exists in `schema_forge_core` (`packages/app-shell-core/src/components/ui/checkbox.jsx`, commit `a8b8384a0`: checkmark stroke changed to `currentColor` plus a `border-text-disabled` accent on the checked+disabled box class). **That fix is not what fiscal-models ships on.** Publishing it would require bumping `@etendo-ai/app-shell-core` in this repo (see `docs/repo-topology.md`), affects every OTHER consumer of the shared `Checkbox` too, and — critically — would have left fiscal-models with two coexisting checkbox implementations: the (now-fixed) shared `Checkbox` here, and the already-correct hand-rolled checkbox the Sales Invoice SIF tab (`SifTab.jsx`) used all along, which never had this bug because it dims the whole control via `disabled:opacity-50` instead of swapping the box/checkmark colors. The product decision was instead to **consolidate fiscal-models on the SIF tab's implementation**: it was extracted into `tools/app-shell/src/windows/custom/shared/CheckboxField.jsx` (a `<button role="checkbox">`, exported for reuse — `SifTab.jsx` now imports it too, replacing its former inline copy) and every checkbox in both Modelo 303 and Modelo 349 (`FmOverlays.jsx`, `FmListPage.jsx`, `FmModel349Page.jsx`, `FmBoxes303.jsx`, `AeatSubmitFlow.jsx`) was switched from `@/components/ui/checkbox`'s `Checkbox` (or, for `AeatSubmitFlow`'s `testMode` toggle, a raw `<input type="checkbox">`) to `CheckboxField`. Fiscal-models now has exactly one checkbox implementation, and it does not depend on a cross-repo publish to stay correct. The `schema_forge_core` fix (`a8b8384a0`) remains valid for other consumers of the shared `Checkbox`; whether to pursue publishing it is a separate, still-open decision. Two small pre-existing spots were deliberately left alone as out of scope: `FmOverlays.jsx`'s `CfgSection303` (dead code, never rendered — since deleted, ETP-5584) and the "keys" checkboxes in `CfgSection349` (since ETP-5716 `models/349/ConfigSection349.jsx`; uncontrolled `defaultChecked` placeholders with no `onChange`/state at all) — converting either to `CheckboxField` would mean inventing controlled state that doesn't exist today, which is a behavior change, not the pure visual swap this fix is scoped to.
 
 This also closes a narrower, related gap: `handlePresent` calling `persistEditableFields()` can now race an already-in-flight Calcular/Guardar flush queued behind an earlier one (e.g. Guardar's PUT still open when the user immediately clicks Calcular, then immediately Registrar/Presentar). Both concurrent callers proceed independently — neither is deduped — and `useRecordWriteQueue`'s own single-flight `persist()` (`tools/app-shell/src/hooks/useRecordWriteQueue.js`) correctly serializes them: the second caller's write is coalesced into `queuedRef` and replayed once the first settles, rather than overlapping on the wire. In this specific interleaving that can mean one extra, content-identical PUT (the queued replay) beyond the minimum — harmless (same content, single-flight, no data loss) but a known follow-on effect, not eliminated here; see `FmModel303Page.explicitSaveSingleFlight.vitest.jsx`'s "flushes a queued save before filing the declaration, instead of dropping it" test, which drains every PUT this path can produce rather than asserting an exact count.
 
@@ -871,7 +903,7 @@ page opens, alongside the existing `_precomputed` field.
 - A warning banner (`TriangleAlert`, warning colors, positioned like the `genError` banner) tells
   the user another declaration already exists for this period and that "Autoliquidación
   rectificativa" must be checked — `fm.duplicate_period.warning` in all 3 locale files.
-- Clicking **"Marcar como 'Presentado'"** does not open `PresentModal` — instead it shows the same
+- Clicking **"Registrar/Presentar"** does not open `PresentModal` — instead it shows the same
   message as a toast (`sonner`) and returns early. This is the only gate: the checkbox itself is
   never auto-checked for the user, and once it's genuinely checked (or the declaration reaches a
   submitted status), the banner disappears and the button opens `PresentModal` as normal.
@@ -1232,7 +1264,7 @@ the cause — surface it":
 `sectionVisibleWhen` matches — tipo `U`/`D`/`X`, or `rectificativa` checked). Before this fix
 `required` was purely decorative — it only drove the red asterisk in `FmBoxes303.jsx` (3 call
 sites: `{f.required && <span className="fm-aeat-required-mark">`) — nothing checked whether a
-required field was actually filled before "Generar fichero 303"/"Marcar como 'Presentado'" hit the
+required field was actually filled before "Generar fichero 303"/"Registrar/Presentar" hit the
 backend. You could leave "Tipo de declaración" on the placeholder and still generate + present.
 
 **Generic gate, not a hardcoded field check:** `fm303Layouts.js` exports `matchesVisibility(svw,
@@ -1257,7 +1289,7 @@ a computed array + inline warning + toast-and-return-early on the actions:
   opens) and again at the top of `handleGenerate` (so a future direct call is still covered) —
   `fm.validation.missing_required_generate`: *"Completá {fields} antes de generar el fichero."*
   ("Complete {fields} before generating the file." in `en_US`).
-- **"Marcar como 'Presentado'"** — same double-check pattern on the button `onClick` (before the
+- **"Registrar/Presentar"** — same double-check pattern on the button `onClick` (before the
   existing `requiresRectificativa` check) and at the top of `handlePresent`, which also covers the
   `'aeat_telematic'` sentinel path (opens `AeatSubmitFlow` instead of changing status directly) —
   `fm.validation.missing_required_present`: *"Completá {fields} antes de marcar la declaración como
@@ -1471,8 +1503,10 @@ real Classic source (evidence retained below for the historical record):
   biocarburantes…") — no reference to this concept (`gasolina`/`gasoleo`/`biocarburante`/
   `deposito`) exists anywhere in the AEAT303 Java source across any year override as a checkbox
   input. It corresponds conceptually to the real AEAT record position **box 112**, which Classic
-  hardcodes to `0` unconditionally (see "Manual box overrides" above) — there was never a live
-  input to wire this checkbox to.
+  hardcoded to `0` unconditionally at the time — there was no live input to wire this checkbox
+  to. Superseded since ETP-5716: the 2026 design reads box 112 as a manual amount (monthly
+  periods 02–12 only) and derives the page 1 position 130 flag from it, so the checkbox stays
+  removed — see "Casilla 112" below.
 - **`dep_foral`** ("tributa exclusivamente a una Administración tributaria Foral…") — a real
   param, `IVA_IMPORT_ADUANA_HFORAL`, existed and was read from input params in
   `AEAT303Report2018`. Starting with `AEAT303Report2019` (and unchanged through
@@ -1544,6 +1578,48 @@ box69 = box66 + box77 - box78 + box68 + box108
 box71 = box69 - box70 + box109 - box112        // Resultado de la liquidación (final result)
 ```
 
+#### Casilla 112 — pago a cuenta de gasolinas, gasóleos y biocarburantes (2026 design, ETP-5716)
+
+The 2026 record design (DR303e26v101, page 3 position 391) adds casilla 112, *pago a cuenta de
+entregas de gasolinas, gasóleos y biocarburantes posteriores a la ultimación del régimen de
+depósito distinto del aduanero atribuible a la Administración del Estado* — the sum of box 36 of
+the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manual** box:
+
+- **Screen:** an editable row (`pago_cuenta_hidrocarburos`, `fm.box.row.pago_cuenta_hidrocarburos`)
+  in the Resultado bicolumn, right before casilla 71, whose label reads
+  `Resultado (69 - 70 + 109 - 112)`. Only the 2026 design (BASE layout, years ≥ 2026) has it:
+  `PATCHES['2025']` removes the row (`_RESULTADO_ROWS_PRE2026`) and 2024/2025 label casilla 71
+  `fm.box.row.resultado_declaracion_pre2026` (`Resultado (69 - 70 + 109)`).
+- **Unsigned:** member of `NEGATIVE_NOT_ALLOWED_BOXES` (clamp to 0 + toast on typing,
+  `clampNegativeOverrides` at hydration, `recomputeDerivedBoxes` floors it before the formula).
+- **Derivation:** `recomputeDerivedBoxes` takes it off casilla 71 (formula above), so the preview,
+  "Calcular", the list's Resultado column and the tipo-de-declaración restrictions all see the
+  result after it. `GET /fiscal303/boxes` does not compute it (like 70/109 it lives in
+  `manualOverrides`).
+- **File:** sent as `303FUEL_ADVANCE_PAYMENT` (`BOX_PARAM_MAP[112]`) to `/fiscal303/generate` and
+  `/fiscal303/submit`. The backend drops it before 2026 and answers 400 for a negative or
+  non-numeric value (`Fiscal303SubmissionSupport.normalizeFuelAdvancePayment`); classic
+  `AEAT303Report2026` writes it at position 391, rewrites [71] at 408 and sets the page 1 flag at
+  position 130 to `1` when it is greater than zero (`aeat-303-submit-endpoint.md`, "Box [112]").
+- **Modelo 390:** the 390 preloads the year's Σ [112] into its own [112] and block 9 carries each
+  303 after its [112], so both sides of PAR016 match (see `fiscal-models-390.md`).
+- **Only monthly 02–12:** the record design makes [112] available only to MONTHLY declarations
+  from period 02 on (DR303e26v101 page 3 [112] Nota 2 "Sólo para periodo 02 y siguientes"; page 1
+  position 130 Nota 8 "0 = Para los periodos 1T, 2T, 3T, 4T y 01"). For a quarter (`T1`–`T4`) or a
+  monthly `01`, one rule, `isBox112Unavailable303(period)` in `fm303Layouts.js`, drives every
+  layer: `getLayout303` keeps the row but locks it (`editable: false`, no pencil, muted cell) with
+  the reason as its tooltip (`disabledTitleKey` →
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_period`, "Solo en declaraciones mensuales a partir
+  del periodo 02 (febrero)", es_ES/en_US/es_AR); `recomputeDerivedBoxes(boxes, identChecks,
+  { period })` drops a stored [112] so it neither moves casilla 71 nor stays on screen;
+  `applyBoxParams(..., { period })` does not send it. Behind that, the backend answers 400
+  `INVALID_BOX_INPUT` for an amount (a zero is dropped), classic `AEAT303Report2026` throws and
+  writes the page 1 flag as `0`, and the 390 preload (`effectiveBoxes`) drops a [112] stored on
+  those periods, so it adds nothing to Σ [112]. `recomputeDerivedBoxes` and `applyBoxParams` also take the
+  declaration's `year` and drop a stored [112] for an exercise before 2026
+  (`isBox112Unavailable303(period, year)`), as the backend and the 390 preload do.
+
+
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
 `liveBoxes` from `decl._precomputed` (the raw, override-free payload `FmListPage`'s
 `useFiscalAutoCompute` already fetched before this page mounted — see "Auto-compute architecture"
@@ -1586,25 +1662,24 @@ source directly and that suite was out of scope for this consolidated fix. If `R
 reactivated, it must receive the identical override-merge treatment described here — it currently
 does not.
 
-**Boxes 111 and 112 — investigated and confirmed correct, not touched.** Both were suspected of a
+**Boxes 111 and 112 — investigated (box 112 since superseded, see below).** Both were suspected of a
 similar wiring gap during this audit; neither needed a fix, but the investigation is recorded here
 so it is not silently reopened later:
 - **Box 112** ("Pago a cuenta de entregas de gasolinas… régimen de depósito distinto del
-  aduanero") IS a real position in the AEAT `.303` record — confirmed directly in
-  `AEAT303Report2026.java` (`org.openbravo.module.aeat303.es`) — but Classic hardcodes it to
-  `NumericAmount303(BigDecimal.ZERO)` unconditionally; there is no regime implementation behind it
-  in Classic at all, for any year. `recomputeDerivedBoxes` above already treats it as `get(112)`
-  (defaults to 0 when absent, exactly matching Classic's own hardcoded zero) in the box 71 formula
-  — there is nothing more to wire, because there is no real computation on the other end to wire
-  it TO. This is the same underlying AEAT concept the removed `dep_aduanero` checkbox referred to
-  (see "Identification checkboxes" above, ETP-5272 pt.7) — both trace back to the same
-  never-implemented Classic regime.
+  aduanero") — superseded by ETP-5716: it is no longer a hardcoded zero. Classic
+  `AEAT303Report2026` now reads it as a manual input, and the screen, the file, the backend and
+  the 390 preload all handle it; see "Casilla 112" above for the full contract.
 - **Box 111** ("Rectificación de cuotas" — used on a rectificativa) is filed **independently** of
   the ordinary box 71 chain — confirmed against `AEAT303Report2014.java`'s
   `checkBox111MandatoryParams`/`checkIsDeclarationRMandatoryParams`, unchanged through the override
   chain to `AEAT303Report2025` (see "Identification section" above, which already documents its
   bank-data visibility gating) — it does not feed into `recomputeDerivedBoxes`'s formula at all,
   by design, matching Classic's own handling. This is expected behavior, not a gap.
+
+**Pencil buttons are named (ETP-5716).** Every 303 edit pencil — grid cells and the infobox
+cells of the bicolumn rows — is a `type="button"` with `aria-label` `fm.box.edit_aria` ("Editar
+casilla [43]") and `data-testid="FmBoxes303__edit_<box>"`, as the 390 ones are (their label is
+"[box] concept"). The 349 has no editable boxes.
 
 ### Six bugs found during live QA of a corrective-invoice period (ETP-5393)
 
@@ -1706,7 +1781,7 @@ EDID065) — that part was correct and is unchanged. But for a rectificativa fil
 tipo (e.g. `I`), Classic's `checkBox111MandatoryParams` only requires the bank fields
 (IBAN/BIC/bank/address/city/country/SEPA) when box 111 (Rectificación – Importe) is non-zero — a
 rectificativa with box 111 == 0 does not need bank data at all. The static flag ignored box 111
-entirely, blocking "Generar fichero"/"Marcar como Presentado" on IBAN even when AEAT itself
+entirely, blocking "Generar fichero"/"Registrar/Presentar" on IBAN even when AEAT itself
 wouldn't require it.
 
 Fixed by making `required` conditional:
@@ -2023,7 +2098,7 @@ the mark blank — a file stating the opposite of what it does).
   `D`/`X` devolución left on the placeholder is blocked by the required-field gate.
 - Nothing validates that a non-zero box 111 implies a negative box 71 (or vice versa); the two
   boxes remain independently editable/computed, as they were before this ticket.
-- No `@etendosoftware` module version bump accompanied this change in either repo.
+- No `@etendo-ai` module version bump accompanied this change in either repo.
 
 ### Box 111 autocompletion + boxes 109/70 non-negative (ETP-5431 pt.2)
 
@@ -2168,7 +2243,7 @@ param straight off that map, bypassing `liveBoxes`/`recomputeDerivedBoxes` entir
 
 **Rule B — boxes 109 (`devoluciones_at`) and 70 (`a_deducir`) can never be negative.** Same
 existing mechanism boxes 111/77 already used (`NEGATIVE_NOT_ALLOWED_BOXES` in
-`fiscalModelsUtils.js`, now `{111, 77, 109, 70}`) — clamp to 0 + `fm.box.error.negative_not_allowed`
+`fiscalModelsUtils.js`, then `{111, 77, 109, 70}`; today also 78/110 and, since ETP-5716, 112) — clamp to 0 + `fm.box.error.negative_not_allowed`
 toast in `FmModel303Page.jsx`'s `handleBoxChange` (the `min="0"` hint `FmBoxes303.jsx` used to put on
 the input is gone since ETP-5597 CP-18 — the editor is a text `MaskedAmountInput`, see "Cell editor
 and decimal separators"). No new mechanism was needed; adding the two box numbers to the Set was
@@ -2613,7 +2688,7 @@ same `useSetPageMeta` the list uses:
 | TopBar slot | Value |
 |---|---|
 | `title` | "Modelo 303 - 2026/T1", "Modelo 349 - 2026/T4" — `buildDeclTitle(modelTitle, decl, bcpLocale)`, the one format every model uses: `<model title> - <year>/<period>` via `formatDeclPeriod` (a monthly period shows its month name in the UI locale, e.g. "2024/octubre") |
-| `breadcrumb` (subtitle) | "Finanzas / Modelos Fiscales / Modelo 303 - 2026/T1" — published as items; "Modelos Fiscales" is a link back to the list (see "Header breadcrumb (ETP-5597)") |
+| `breadcrumb` (subtitle) | "Impuestos / Modelos Fiscales / Modelo 303 - 2026/T1" — published as items; "Modelos Fiscales" is a link back to the list (see "Header breadcrumb (ETP-5597)") |
 | `titleExtra` (next to the title) | the model badge: the same `.fm-model-badge fm-model-badge--303` / `--349` element the list's model column renders |
 | kebab (⋮) | `onAddToFavorites` + `isFavorite` (favourite `fiscal-models`) and `onPageHelp` (support chat "Ayuda" tab) — the same two items the old in-page kebab had (that component, `MoreOptionsMenu`, is deleted) |
 
@@ -2994,9 +3069,11 @@ resurfaced the stale path-selection screen instead of returning to the main page
 3. **Result screen**, branching on `response.status`:
    - `SUCCESS` — CSV, presentation date, registry/justificante numbers; a PDF download button decodes `pdfBase64` client-side (`triggerBase64Download`, new export in `fiscalModelsUtils.js`) and triggers a browser download. If `pdfDownloadFailed` is true, a distinct message is shown instead ("submitted OK, PDF fetch failed") — never implying the submission itself failed. Also calls `onSuccess('submitted_ack')`, handled by `FmModel303Page#handleTelematicSuccess` — **not** by `handleStatusChange` (ETP-5438): the backend already persisted `submitted_ack`, `submissionMethod: 'aeat_telematic'` and the submission snapshot, and the old extra PUT re-asserting the status became a submitted → submitted transition that `rejectRepresentation` answers with `409`, so the list never learned about the filing. The page updates its own `status`/`submissionMethod` and calls `onSubmittedRemotely(id, 'submitted_ack')`; `FiscalModelsPage#handleSubmittedRemotely` patches the detail view and the list (`declStatusPatch`) immediately, then re-reads the declaration (`fetchDeclaration` → `GET /fiscal303/declarations`, filtered by id) and patches both again with `status`, `submissionMethod` and `submittedSnapshot`, so the list's "Resultado" freezes on the snapshot without a manual reload. No PUT is sent on this path.
    - `TEST_SUCCESS` — prominent "Envío de prueba — declaración NO presentada" banner; still offers the draft PDF if present. Declaration status is **not** changed.
-   - `ERROR` — renders `errors[]` as a list, except for three `errorCode` values that get a specific, actionable message instead (`resolveErrorCodeKey` in `AeatSubmitFlow.jsx`):
-     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — production submission missing presenter NIF/name.
+   - `ERROR` — renders `errors[]` as a list, except for the `errorCode` values that get a specific, actionable message instead (`resolveErrorCodeKey` in `AeatSubmitFlow.jsx`):
+     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — presenter NIF/name missing, production or test mode (DIR-04, ETP-5716). The confirm screen already keeps the submit button disabled while either is blank, so this is the server-side backstop.
      - `NO_CERTIFICATE` (`fm.aeat.error.noCertificate`) — the only one of the three that also renders a shortcut button to `/fiscal-config` (via `useNavigate`).
+     - `AEAT_UNAVAILABLE` (`fm.aeat.error.aeatUnavailable`, ETP-5716) — a real presentation the AEAT filing service could not take: it answered with its own outage (`EV0` with a service-failure marker such as "jdbc/… no disponible", "Error al generar el PDF") or could not be connected to (refused, unknown host, "Connect timed out"; `502`). Shown in an **amber** banner ("La declaración no se ha presentado: el servicio de la AEAT no está disponible en este momento… sigue en borrador y no se ha registrado ninguna incidencia. Vuelve a intentarlo más tarde."), never the red AEAT error list; the declaration stays a draft and the previous AEAT incidents are kept. A genuine rejection (real error codes) is unchanged: red list, incidents stored. 303 and 390 share it.
+     - `AEAT_UNCONFIRMED` (`fm.aeat.error.aeatUnconfirmed`, ETP-5716 review W1) — a real presentation that was SENT but got no answer (read timeout, reset after sending; `502`). The AEAT may have registered it, so it is never "try again": an **amber** banner titled `fm.aeat.result.unconfirmed.title` ("Presentación sin confirmar") tells the user to check the AEAT Sede and, if it appears as filed, record it with «Registrar presentación» (the `{action}` placeholder is filled from `fm.present.register_section.title`), otherwise send it again. Draft, no incident stored. A connect-phase failure (refused, unknown host, "Connect timed out") is `AEAT_UNAVAILABLE` instead.
      - `ALREADY_SUBMITTED` (`fm.aeat.error.alreadySubmitted`) — **added with the QA BUG-1 fix**: the declaration was already accepted by the AEAT in a prior production submission; the backend now blocks a silent resubmission (`409`, see the backend doc linked above for the full guard semantics — test-mode resubmission is still allowed and does not hit this branch). No "go to fiscal-config" button here — a certificate is not what's missing.
 
 **Gap (not addressed, flagged rather than guessed):** the response's own `declarationData` (server-parsed NIF/businessName/etc.) is returned but not re-displayed on the result screen — the confirm screen already shows the equivalent client-known data, so this was a deliberate scope trim, not an oversight.
@@ -3031,7 +3108,11 @@ redesigned modal's root, so the modal had double padding on top of the `.fm-conf
 **AEAT fields.** "NIF del presentador", "Nombre del presentador" and "NRC" are full-width,
 stacked (`.fm-aeat-fields` / `.fm-aeat-field`), each with its `<label htmlFor>`. The inputs are
 the shared `Input` (`@/components/ui/input`), so text and placeholder use the app's standard
-typography. They used to be fixed at 376px, and the NRC placeholder was monospace.
+typography. They used to be fixed at 376px, and the NRC placeholder was monospace. The presenter NIF
+and name are required in every mode (asterisk; `aria-invalid` plus an inline `.fm-aeat-field__error`
+with `fm.aeat.presenter.nif_required` / `fm.aeat.presenter.name_required` while blank); "Enviar a la
+AEAT" stays disabled with `fm.aeat.submit_hint.presenter` as its `title` until both are filled
+(DIR-04, ETP-5716).
 
 **Viewport (1280×720).** `.fm-config-modal` is capped at `calc(100dvh - 32px)` (16px gutter top and
 bottom; `100vh` is the fallback). Its header and footer have `flex-shrink: 0`, so only the body
@@ -3042,6 +3123,34 @@ browser: `PresentModal` is 436px tall in every state and at 1680×1000, 1280×72
 `AeatSubmitFlow` is 690px tall at 1680×1000 in both states. At 1280×720 it reaches the cap
 (688px), and its body scrolls by a couple of pixels — more once the declarant's NIF and IBAN rows
 are filled. The footer stays fully visible in every case.
+
+**Keyboard (GEN-03, ETP-5716).** `PresentModal`, `FileGenModal`, `FileGenModal303`,
+`FileGenModal390` and `AeatSubmitFlow` follow the WAI-ARIA modal dialog pattern through
+`useModalFocus` (`useModalFocus.js`): on open, focus moves into the popup (a `[data-autofocus]`
+control, else the first control that is not the header ✕, else the overlay, which is the
+`role="dialog"` element with `tabIndex={-1}`); Tab / Shift+Tab cycle inside it (the shared
+`useDialogFocusTrap` of `ActionChoiceModal`); Escape calls the popup's own close — so
+`FileGenModal390` while it generates and `AeatSubmitFlow` while it submits ignore it, as they ignore
+the ✕ (disabled), Cancelar (disabled) and an overlay click — every way out goes through the popup's
+guarded `close` (BUG-1, ETP-5716: `AeatSubmitFlow` used to guard only Escape, so closing mid-request
+let the result and attach callbacks land on an unmounted flow); on close, focus returns to the control that opened it. An Escape already consumed by an inner
+layer (a select) or pressed in a dialog nested inside the popup is not the popup's. `NewDeclModal`
+is not wired yet: its model/year menus have no Escape of their own, so Escape would close the whole
+popup.
+
+**`PresentModal` options are a radiogroup (GEN-03 retest, ETP-5716).** The option cards (Con acuse
+de recibo, Sin acuse de recibo, Presentación directa AEAT) used to be plain clickable `div`s: Tab
+reached only ✕ and Cancelar, so a keyboard user could not pick a path. The two columns now form ONE
+`role="radiogroup"` (labelled with the modal title); each card's choice part is a `role="radio"`
+(`aria-checked`, named by its title, described by its description, `data-testid=
+"PresentModal__option_<path>"`) with a roving tabindex — the checked option is the Tab stop, or the
+first one while none is checked. Arrow keys move and select across both columns in reading order
+(wrapping; Home / End; the shared `nextOptionId` of `ActionChoiceModal`), Space / Enter select.
+The acuse upload row sits outside the radio, in the same bordered card, so it is its own Tab stop
+(no control nested in another). The card draws the focus ring
+(`.fm-present-card:has(.fm-present-option:focus-visible)`). Then Tab reaches Cancelar and the
+confirm button. `AeatSubmitFlow`'s controls were already native buttons / `CheckboxField`
+(`role="checkbox"` buttons), so they needed no change.
 
 **No native selects.** The `ConfigDrawer` pickers (Prorrata on the 303 tab; Periodicidad and
 "Preferencia VIES" on the 349 tab) use the app's `Select` through a local `CfgSelect` helper. Its
@@ -3137,6 +3246,11 @@ presentado"/"Marcar como presentada" to **"Registrar/Presentar"** ("Register/Sub
 short-lived standalone-button key `fm.action.aeat_telematic` (added, then removed, in the same
 item's split-and-revert) was deleted from both locale files rather than left dangling.
 
+The `es_AR` locale had kept the old values ("Marcar presentado" / "Marcar como presentada") for
+`fm.action.submit` and `fm.present.title`; ETP-5716 aligned both with `es_ES`
+(**"Registrar/Presentar"**), so the amber "Presentación sin confirmar" hint pointing to the
+"Registrar presentación" section reads consistently in every Spanish locale.
+
 ### "Justificante" tab — AEAT receipt storage (ETP-4456)
 
 A tab (`receipt`, labeled via `fm.tab.receipt`) is the last tab on both models and shows a
@@ -3198,8 +3312,8 @@ detail-page mount, on top of the tab's own GET.
 **Refresh decoupled from `status` for test-mode successes.**
 - `AeatSubmitFlow` calls `onAttached` whenever the backend response carries `pdfBase64`, for both
   `SUCCESS` and `TEST_SUCCESS`.
-- 303's `handleAeatAttached` responds by announcing the attach on the attachments bus
-  (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
+- 303's `handleAeatAttached` (and the 390's `announceReceiptAttached`, DIR-05) responds by
+  announcing the attach on the attachments bus (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
   status change, so test mode still never alters `status`.
 - The tab also remounts on a status change (`key={status}`). The bus replaced a remount-key tick
   (ETP-5584); see "Modelo 349 detail page › Tabs › Tab counters".
@@ -3323,7 +3437,7 @@ array won't fire and the banner stays dismissed — judged an acceptable simplif
 
 **Shared with the 390 (ETP-5716).** `IncidentsTab` is the Incidencias table of every model. It
 takes three optional resolvers — `getMessage`, `getOrigin`, `renderAction` — that the 390 passes
-(see "Modelo 390 detail page › Incidents"); without them it shows `inc.message` / `inc.origin` and
+(see [fiscal-models-390.md](fiscal-models-390.md) › "Incidents"); without them it shows `inc.message` / `inc.origin` and
 the casilla → Facturas action above, exactly as before (the 303 and 349 pass none). Each row also
 carries `data-testid="IncidentsTab__row_<origin>"`. The 303 KPI card's `buildIncidentVariants` now
 delegates to `incidentKpiVariants` (`incidentSeverity.js`), the same body, so the 390 card reuses it.
@@ -3773,7 +3887,10 @@ field in the app (EntityForm / DataTable / InlineLinesPanel for `TWO_DECIMAL_FIE
   refused keystroke or full-value paste leaves the field unchanged and `onChange` silent. Absent,
   other callers are unaffected.
 - A full-value paste goes through `parseAmountInput` (MaskedAmountInput's own paste path), so
-  `1.234,56` and `1,234.56` both paste as 1234.56.
+  `1.234,56` and `1,234.56` both paste as 1234.56. Since ETP-6247 (CP-20) the paste path passes the
+  instance's decimal separator: a lone configured one is the decimal (`1,500` on a comma-decimal
+  instance pastes as 1,5, not 1.500). No decimal is dropped: rounding a paste is opt-in
+  (`MaskedAmountInput`'s `pasteMaxDecimals`), and the fiscal-model boxes do not pass it.
 
 Modelo 349 has no editable amount inputs (its only numeric input is the 13-digit identifier).
 
@@ -3902,593 +4019,11 @@ when an invoice shows up in the "wrong" tab.
 
 ## Modelo 390 detail page (`FmModel390Page`)
 
-ETP-5716, phase "skeleton + boxes". The annual VAT summary, built on the classic module through
-`/fiscal390/*` (backend contract: `{etendo_root}/modules/com.etendoerp.go/docs/aeat-390-endpoints.md`).
-Everything 390-specific lives in `models/390/`; the shared surfaces only read the registry.
-The invoices (Facturas) tab, the preload from the 303s with the cuadre, the presentation
-(telematic filing, manual registration, substitute) and the incidents are described below.
-
-### Registry entry and shared surfaces
-
-| Surface | 390 behaviour | Driven by |
-|---|---|---|
-| Catalog | Card "390" with the single chip "Anual"; SII warning on activation (see "Model catalog") | `periodicities: ['annual']`, `siiWarningOnActivate` |
-| Every surface | Hidden while the backend-only flag `fiscal-model-390` is off for the current user (the default; targeted per account email and per tenant): the catalog answer drops 390 and marks it `_unavailable` (see "Model catalog › Modelo 390 behind the backend-only flag") | `FiscalModel390Flag` (backend), `catalogAvailability.js` |
-| Nueva declaración | Subtitle "Elige el modelo y el ejercicio que quieres declarar." (`fm.new_decl.subtitle_annual`; the others keep the "período" one). Year only (no Frecuencia / Período), the Año field full width (`.fm-newdecl-row--single`): under Año a grey "Anual" pill + "El Modelo 390 no tiene frecuencia ni periodo: se declara el ejercicio completo." (`fm.new_decl.annual_hint`); footer "Se creará como Modelo 390 · Anual <año>" (`fm.new_decl.preview_annual`); period sent is `'0A'` | `isAnnualOnlyModel` (`fiscalPeriods.js`) |
-| Nueva declaración | An ordinary 390 of the selected year already in the list → inline notice "Ya existe el Modelo 390 de <año>" + **Abrir declaración** (`onOpenExisting`) and "Crear declaración" disabled. A substitute (`type: 'com'`) does not block | `singleOrdinaryPerYear` |
-| Nueva declaración | Amber, non-blocking notice with a `TriangleAlert`: bold "Faltan Modelos 303 de <año> (T4)." (`fm.m390.new_decl.missing_303_lead`, the hook's `key`) + "El 390 se calculará igualmente, pero el resultado podría no cuadrar." (`…_body`, the hook's optional `bodyKey`) when 303s of the year are not in the list. The duplicate-ordinary notice has the same icon with its sentence in bold. Quarterly filer by default (T1-T4); once the year has a monthly 303, every month 01-12 is expected; any status counts | `newDeclWarning` → `newDeclWarning390.js` |
-| Nueva declaración | Año offers **2026 and 2025** (most recent first; the current year pre-selected): the previous exercise's 390 is filed in January of the next one. 2025 is the exact `AEAT390_2025_Y` design (no layout fallback); the one-ordinary check and the missing-303 notice follow the selected year. 303/349 keep the shared `SELECTABLE_YEARS`; switching to a model that does not offer the selected year resets it to that model's default | `selectableYears` → `selectableYears390.js` |
-| List | Period column "Anual" (`fm.period.annual`); sorts after December/T4; "Resultado" = `summary.annualResult` ([86], or [94] in territory mode) with the signed amount and the 390's own informative badge (`resultKind390`: "Resultado positivo" / "Resultado negativo" / "Resultado cero" / "Sin resultado", neutral colours — never the 303's "A ingresar" / "A compensar/devolver"; activity = [47] or [64] ≠ 0). The badge text travels as `labelKey`, which `ResultText` prefers over `fm.result.<kind>`; 303/349 send none and are unchanged. Draft polling through `/fiscal390/modified` | `listBehavior390.js` |
-| List | A `POST` answered `409 DUPLICATE_ORDINARY` (e.g. the list was stale) shows a toast "Ya existe el Modelo 390 de <año>" with **Abrir declaración**, which opens `existingId` (from the list, or re-read with `fetchDeclaration`) | `duplicateOrdinaryId` in `FmListPage.jsx` |
-| "Por vencer" | January 30 of year+1 | `annualDeadline` → `deadline390.js` |
-| Detail title | "Modelo 390 - 2026" (no period) | `formatDeclPeriod` |
-| Config drawer | No 390 section (nothing to configure) | optional `modelRegistryConfig.js` binding |
-| Detail page | Receives `onSubmittedRemotely` (a telematic filing is persisted server-side) | `telematicFiling: true` |
-
-### Header, cards and tabs
-
-- **Action bar** (same chrome as 303/349): left Cancelar, status chip and **Tipo: Normal | Sustitutiva**;
-  right **Calcular**, **Generar fichero 390**, **Guardar** and **Registrar/Presentar** (primary). Once
-  presented, the right group is only **Crear declaración sustitutiva**. Like the 303, a blocked
-  Generar stays clickable: with blocking RULE incidents a click shows the toast
-  `fm.m390.blocked_by_incidents` and opens nothing, and the Generar download icon is red (see
-  "Incidents"). Registrar/Presentar always opens the picker: there, the AEAT path is refused with
-  the same toast, while **manual registration is deliberately ungated: the declaration was filed
-  outside Etendo** ("Con / Sin acuse de recibo" always register, as in the 303). Both buttons are
-  disabled only while nothing is computed or the page is busy.
-- **Registrar/Presentar** opens the shared `PresentModal` exactly as the 303: the AEAT path and,
-  as its left column, **Con acuse de recibo** (`submitted_ack`, the acuse PDF picked in the modal)
-  / **Sin acuse de recibo** (`submitted`) — see "Presentation" below.
-- **Sustitutiva** shows the amber banner (shared `.fm-substitutive-banner`, same as 349) with
-  **Identificador declaración anterior** (digits only, `sanitizeFormerStatementInput`; inline error
-  `fm.m390.substitutive.id_invalid` until it has exactly 13 digits, the shared
-  `isValidFormerStatement` rule) and the checkbox **Sustitutiva por rectificación de cuotas** —
-  shown only while "Declarado en concurso de acreedores" (`ConcursoAcr`) is marked: AEAT defines that
-  case only for insolvency proceedings (art. 80.Tres LIVA). Unmarking `ConcursoAcr` clears
-  `ConcursoUltPer` and `rectificacionCuotas`, and `substitutiveFlags` ignores
-  `rectificacionCuotas` without `ConcursoAcr = 'Y'` (`isRectificationByQuotas`).
-  Generar and Registrar/Presentar refuse an invalid identifier with a toast. Persisted as
-  `manualData.identification.{sustitutiva, formerStatement, rectificacionCuotas}` — the list "Tipo"
-  column reads `sustitutiva` like 349's. `rectificacionCuotas` is deliberately not named
-  `rectificativa` (that one means "Rectificativa" in the list).
-- **Cards:** Incidencias (the 303 card: total + severity badge, click opens the tab — see
-  "Incidents"), IVA devengado [47], IVA deducible [64], Resultado [86] — or [94] when filing to
-  several administrations — with an informative badge: **Resultado positivo / negativo** (or
-  "Resultado cero" / "Sin resultado"), neutral colours (`resultKind390` in `fm390Layouts.js`, NOT the
-  shared `deriveResultKind`). AEAT writes [86]/[94] "con el signo que corresponda" and classic only
-  signs them; the payment, offset or refund was settled by the last 303, repeated in [97]/[98].
-  Between the cards and the tabs, a full-width banner with the "cuadre con los 303"
-  (`Reconciliation390`, see "Preload from the 303s and cuadre"); its subtitle carries that
-  "informative" note. Cards go 2×2 below 1100 px (`.fm-390-kpis`).
-- **Tabs:** Casillas, Facturas (`FmSources390.jsx`, see below; its badge is the unfiltered line
-  count, known once the tab has loaded it — `onCountChange`; no badge on a presented declaration),
-  Incidencias (`Incidents390Tab.jsx`,
-  see "Incidents"), Justificante (shared `AttachmentsTab`).
-
-### Notices of the 390 screen — the system `InfoBanner` (ETP-5716)
-
-Every message of the 390 screen is the **system notice banner**, `InfoBanner`
-(`tools/app-shell/src/components/InfoBanner.jsx` — the one fiscal-config, product, contacts,
-`BlockingBpBanner`, `ListModalWindow`, `CloneOrderModal`, the OCR popups and payment entry use):
-Tailwind `status-*` tokens (`bg-status-<tone>`, `border-status-<tone>-border`,
-`text-status-<tone>-foreground`, i.e. the core `--status-*-bg/-fg/-border` variables, dark mode
-included), a 2px left accent, the icon and the text in the tone's foreground. Tones: `info`,
-`warning`, `success`, `danger`; the 390 passes `dismissible={false}` (the notices reflect state).
-`InfoBanner` takes an optional `action` node (added for the 390, generic, absent for every older
-caller). Consecutive banners are grouped in `.fm-390-notices` (8px apart; `--gutter` for the
-tabs' 20px side gutter); a bold lead is `.fm-390-notice__lead`, a second line `.fm-390-notice__line`.
-
-| Where | Notice | Tone |
-|---|---|---|
-| Under the KPI cards | cuadre with the 303s (match / difference / no 303 of the year) | success / warning / info |
-| Casillas, before computing | why it could not be computed (incomplete fiscal year with "Ir a Calendario fiscal"; other errors) | warning / danger |
-| Casillas, above the block | backend calculator warnings (`UNSUPPORTED_RATE`, `NO_BOX`), one banner each | warning |
-| Identificación / Representante | names the file will cut, one banner each | warning |
-| Tributación por territorio | percentages do not add up to 100 % | danger |
-| Resultado de las liquidaciones | cross-input checks (DEVOLVER_12 with [97] → danger; [98] with [96]/[97] → warning) | danger / warning |
-| Year's 303s (block 9) | "No hay Modelos 303 de <año>"; load error; territory preloaded; missing 303s (bold lead "Faltan Modelos 303 de <año> (…)." + rest); preload warnings | info; danger; info; warning; warning |
-| Facturas | load error; box total matches / does not match the box | danger; success / warning |
-
-Muted text is kept only for explanatory hints (block notes, the 303 table intro, empty cards)
-and field-level validation under an input (`.fm-390-inline-error`). The fiscal-models
-`FmCommon` `Banner` (`.fm-banner*`) uses the same `--status-*` palette (through `--fm-*` aliases)
-but a different shape — full 1px border, 10px radius, the sub-line in muted grey — so it is not
-used on the 390 screen.
-
-### "Casillas" tab (`FmBoxes390.jsx` + `fm390Layouts.js`)
-
-Declarative layout, one block at a time with a sticky index of the 11 blocks (folded into the
-app `Select` below 1200 px — no native select, the ETP-5584 rule) and Anterior / Siguiente at the
-bottom. The index items use the 303 section-nav metrics (8px 12px, 14/20, radius 8); it is 280 px
-wide so every block name stays on one line at 1280×720. The block content has the 303 24px gutter;
-the in-block tables (IAE activities, representatives, the year's 303s) are `.fm-dtable--plain`
-like the 303 Facturas / Incidencias tables (header not sticky), and the block warnings have the 303
-warning-banner metrics.
-
-**Organization-sourced blocks (Identificación, Datos estadísticos, Representante)** share one card,
-`OrgSyncedCard` in `FmBoxes390.jsx` (a flush `.fm-section-card` + `.fm-390-org-card*`): a bold title,
-a muted subtitle "… · sincronizado con Organización" and, on the right, an outlined pill with a
-pencil "Editar en Organización" (`FmBoxes390__editOrganization`, `onEditOrganization` →
-`/organization`). The read-only org data goes inside; the user's own marks (devolución mensual,
-concurso, operaciones con terceros) stay below the card, outside it, and the name-truncation
-notices stay inside it, under the data.
-
-- **Identificación** — "Sujeto pasivo" / "sincronizado con Organización": NIF (monospace) and
-  "Apellidos y Nombre o Razón Social" as label-over-value data (`FmBoxes390__taxpayerCard`).
-- **Datos estadísticos** — "Actividades declaradas" / "N actividad(es) · sincronizada(s) con
-  Organización" (`fm.m390.org_card.activities_one|_many`): uppercase muted headers A · Actividad,
-  B · Código de actividad, C · Epígrafe IAE, Tipo (right-aligned); the name semibold, the code a
-  small blue-tinted monospace badge plus its description muted, the epigraph bold monospace, Tipo a
-  dark pill with a star "Principal" for the main activity, an outlined pill "2ª"…"6ª" for the
-  others, and a muted outlined "No se declara (…)" for one past the limit
-  (`FmBoxes390__activitiesCard`).
-- **Representante** — "Representantes legales" (legal entity) or "Representante" (natural person)
-  / "N representante(s) · sincronizado(s) con Organización": table NIF (monospace) / Nombre /
-  Fecha de poder / Notario — the natural person's table has NIF / Nombre only
-  (`FmBoxes390__repNif` / `__repName`); the empty state is inside the card
-  (`FmBoxes390__representativesCard`).
-
-| # | Block | Content | Origin |
-|---|---|---|---|
-| 1 | Identificación | NIF and the name the file carries (legal entity: `AD_Org.socialName`, or `name` when empty; natural person `aeat390Isperson`: `aeat390Surname1` + `aeat390Surname2` + `aeat390Firstname` of the Organization information); marks "Inscrito en el registro de devolución mensual" (`ISMONTHLYRETURN`), "Declarado en concurso de acreedores en el ejercicio" (`ConcursoAcr`) and, under it, "… en el último periodo" (`ConcursoUltPer`) | NIF from `/session`, name from `organization/organization` + `organization/information`, read-only; marks manual |
-| 2 | Devengo | Ejercicio, tipo, identificador anterior, "por rectificación de cuotas" | read-only reflection of the header Tipo |
-| 3 | Datos estadísticos | IAE activities with the form's columns: **A · Actividad** (epigraph description), **B · Código de actividad** (e.g. `A03`, its description as secondary text/tooltip), **C · Epígrafe IAE** (AEAT format: the file's `6732` shown as `673.2` — `formatIaeEpigraph390`), **Tipo** ("Principal" first, then the others by line as `2ª…6ª` — the 1st…5th other activity, as classic `AEAT390Utility.getEpigraphOrgInfo` writes them; one past the 5th is listed as "No se declara"). The IAE type ("Actividades empresariales sujetas al IAE") is not a 2025 form column — only the epígrafe cell tooltip. Values are the raw epigraph / code fields, requested with `_extraProperties=epgrafeIAE.epigraph,epgrafeIAE.description,epiaeCode.code,epiaeCode.description` (`IAE_EXTRA_PROPERTIES`; NEO allowlists them, `neo-headless.md` §4.3.5) — no backend or decisions change; the selector identifiers are only split as a fallback when a field is missing (`toActivities` in `useOrg390Identity.js`). Mark "operaciones con terceras personas" (`YEARLY_BP_DECLARATION`) | `organization/actividadesDelIae`, read-only + "Editar en Organización" |
-| 4 | Representante | Natural person: `information.aeat390RepNif/RepName`; otherwise the first 3 active `representanteLegal` rows by line, as classic reads them (OBCriteria filters on active) (NIF, name, power date, notary) | Organization, read-only + "Editar en Organización" |
-| 5 | IVA devengado | Régimen ordinario and intra-EU goods/services by rate (0, 2, 4, 5, 7.5, 10, 21 %), [27]/[28], [29]/[30], [31]/[32], totals [33]/[34] and [47] | calculated |
-| 6 | IVA deducible | Interior corrientes / bienes de inversión, importaciones, intra-EU (per rate + group totals [48]…[59], [597]/[598]), [639]/[62], [63]; manual [660]/[661]; total [64] (deductible cuotas + [661], as the classic file writes it) | calculated; [660]/[661] manual |
-| 7 | Resultado liquidación anual | [65] total (= [47] − [64]), [658] manual, [84] total (= [65] + [658]), [659] manual, [85] manual (disabled AND cleared in territory mode; refused while [93] has a value), [86] total | |
-| 8 | Tributación por territorio | Toggle "Tributo a varias Administraciones"; % [87]–[91] (each 0–99), [92] total, [93] manual (refused while [85] has a value), [94] total; inline error when the percentages do not add up to 100 % | turning the toggle off clears the territory inputs |
-| 9 | Resultado de las liquidaciones | Per month "A ingresar" / "A devolver" (`INGRESAR_xx` / `DEVOLVER_xx`; the "A devolver" column is disabled unless `ISMONTHLYRETURN = 'Y'`), totals [95] / [96], [97], [98], [662] manual; inline error when DEVOLVER_12 and [97] are both filled, amber warning when [98] is filled with [96] or [97] | preloaded from the 303s (see "Preload from the 303s and cuadre"); the year's 303s are listed under the block |
-| 10 | Volumen de operaciones | [99] [103] [104] [105] [110] [125] [126] calculated, [127] [128] manual, [106] [107] (subtracted), total [108] | [112] is not shown: it is not in the 2025 model (AEAT DR390e2025) and classic never writes it from 2021 on; an old draft's `390OTHER_UEMENBER` is dropped on save |
-| 11 | Operaciones específicas | [230] [109] [231] [232] [113] [523] calculated, [111] manual | |
-
-Out of scope and not shown (the backend may still return them): criterio de caja, recargo de
-equivalencia, régimen simplificado, REAGYP, bienes usados, agencias de viajes, grupo de entidades,
-prorrata. A layout for another design year plugs in through `getLayout390(layoutYear)`.
-
-- **Cells:** calculated = grey, read-only; totals in bold with the formula. **Manual cells behave
-  exactly as the 303's editable boxes** (ETP-5716, `InputCell` mirrors `FmBoxes303`
-  `renderBoxCell` / `renderCellInput`): the value is shown formatted with a pencil button
-  (`FmBoxes390__edit_<key>`, reached with Tab, Enter / Space or a click opens it); the editor is
-  the 303's canonical `MaskedAmountInput` (instance separators, grouping on amounts and off on
-  percentages, the clean value reported outward; amounts get the 303's keystroke hard stop — 15
-  integer digits, 14 when negative, 2 decimals — percentages are exempt), autofocused, starting
-  from the stored value; blur or Enter commits, Escape
-  discards, an editor closed without typing commits nothing. Nothing is saved on commit: the
-  change waits for Guardar / Calcular / Generar / Presentar, as the 303's overrides do (no
-  autosave). Kept from the 390: the origin styles (calculado / manual / modificado) and ↺
-  Restaurar beside the pencil, percent cells, and locked cells (no pencil, with the reason as
-  title). Amounts with `formatAmount`, percentages with `formatPercent`; stored normalised
-  (`"40.50"`); a negative [85]/[93] or a percentage outside 0–99 (`TERRITORY_PERCENT_MAX`) is
-  refused with a toast. As in the 303, the masked input takes no non-numeric text (the page's
-  "invalid number" toast stays as a guard). A draft with no number in it (a lone "-" or decimal
-  separator — `isUnparseableDraft`, fiscalModelsUtils.js) is dropped on commit instead of clearing
-  the stored value, in the 390 and the 303 cell alike (review W3); an emptied cell still clears it.
-- **Classic consistency checks (ETP-5716 verification against Classic).** The classic generator
-  rejects some input combinations at "Generar" with a raw error; the page prevents them first:
-
-  | Rule | Classic | GO |
-  |---|---|---|
-  | Each % [87]–[91] ≤ 99, sum = 100 | `AEAT390Report` | toast above 99; inline sum error |
-  | [85] with any territory % | `BothTerritoryAndLiqAnual` | a territory % > 0 removes [85] from `aeatInputs` (not just disables the cell) |
-  | [85] with [93] | `BothAmtPrevious` | typing one while the other has a value is refused (`fm.m390.input.compensation_conflict`) |
-  | DEVOLVER_xx without ISMONTHLYRETURN | `AEAT390_MonthlyReturn_Check` | "A devolver" cells disabled (`monthlyReturnOnly`); unmarking the flag clears them |
-  | DEVOLVER_12 with [97] | `AEAT390_TotalLastPeriod_Check` | inline error in block 9 (`inputMessages390`) and the blocking incident `LAST_PERIOD_REFUND_CONFLICT` (disables Generar / Presentar) |
-  | [98] with [96] or [97] | AEAT instructions ("no cumplimente la 98") | amber, non-blocking warning in block 9 |
-  | ConcursoUltPer without ConcursoAcr | rejected | unmarking ConcursoAcr sets ConcursoUltPer to `N` |
-
-  All the "drop" rules live in one place, `sanitizeAeatInputs390`, applied after every edit and on
-  every save (`buildManualData390`), so stored data never carries the rejected combinations. The
-  backend checks every one of them again as a blocking incident (see "Incidents"), so a value that
-  reached the stored inputs another way still blocks the file.
-- **Known gap — [63] (regularización de inversiones):** read-only and always 0, exactly like
-  Classic, which has no parameter for it (nor for [522]) and always writes 0. A declarant with an
-  investment-goods regularization cannot declare it in either system; adding it needs a GO-side input
-  that post-patches the classic file (page 3, position 149).
-- **Rates without operations** are folded behind "Sin operaciones (N tipos) · Mostrar".
-- **Live derivation:** the input-dependent boxes ([64]/[65] through [661], [84]–[86], [92]–[94],
-  [95]/[96], echoed inputs, [108]) are recomputed on screen by `deriveInputBoxes`, a mirror of the
-  backend's `Fiscal390DerivedBoxes` (same formulas, cents arithmetic). The backend stays
-  authoritative: Calcular and the generated file recompute server-side.
-- **[661] and screen = file.** Classic adds [661] to [64] and takes it off [65] only while writing
-  the TXT (page 4), so the screen does the same; in liquidation mode [84] = [65] + [658] (no second
-  [661]). In territory mode the classic file prints the territory [84] (and so [92]/[94]) WITHOUT
-  taking [661] off — [84] = [65] + [661] + [658] — a classic inconsistency the screen reproduces so
-  every box shown equals the file. Detail: `com.etendoerp.go/docs/aeat-390-endpoints.md`.
-- **Name truncation notice.** Classic cuts the identity texts in the file (`AEAT390String`): razón
-  social 37 characters; a natural person's first name and each surname 15; the natural-person
-  representative name 37; each legal representative name 36. Lengths are measured on what the file
-  keeps (upper case, accents folded, characters outside `[A-Z0-9. ]` — Ñ included — dropped). The
-  backend reports a longer text as the warning `NAME_TRUNCATED` (moved server-side in the incidents
-  phase so the rule lives once); the page shows those incidents as a non-blocking amber notice in
-  Identificación / Representante ("La razón social se recortará a 37 caracteres en el fichero.",
-  `nameWarningsFromIncidents390`) and in the Incidencias tab; Generar is not blocked.
-- **Box search:** "Buscar casilla" + Enter — a number (`86`, `[86]`, `086`) or a concept fragment
-  (accent/case-insensitive) — opens the block, scrolls to the cell, focuses its pencil if editable and
-  highlights it for 2.5 s; "No se encontró la casilla" otherwise. A box that is not on screen is
-  revealed first: a rate folded behind "Sin operaciones (N tipos) · Mostrar" unfolds its group
-  (and the group stays unfolded once the highlight fades — e.g. [21] in "Adquisiciones
-  intracomunitarias de bienes" with no operations), and a box of the territory block opens the
-  "Tributo a varias Administraciones" toggle (only shown; no input is written). "Ir a la casilla"
-  of an incident goes through the same path.
-- **Box origin styling** (no legend in the toolbar): calculated cells grey,
-  manual or preloaded inputs white with a pencil, totals in bold; "Modificado" (amber border +
-  ↺ "Restaurar valor calculado") applies to an input whose value differs from
-  `manualData.aeatPreloaded[key]` (the value the 303 preload put in); an input with no preloaded
-  value reads "Manual o precargado". Restaurar puts the preloaded value back (a preloaded zero
-  empties the input — `restorePreloaded390`).
-- **No design-year note:** `taxReport.fallback` / `layoutYear` stay in the boxes payload (the
-  layout is picked from `layoutYear`), but the toolbar no longer shows a "Diseño de registro
-  <year>" note.
-- **Backend warnings** (`UNSUPPORTED_RATE`, `NO_BOX`) are listed as warning banners above the block
-  (they make the classic file fail or differ) and are also incidents: `UNSUPPORTED_RATE` blocking,
-  `NO_BOX` a warning.
-- **"Ver facturas":** a calculated cell whose box is in the payload's `invoiceBoxes` (the boxes
-  filled from invoices — never a derived total like [47]/[64]/[86]/[108]) carries a small receipt
-  button that opens the Facturas tab filtered by that box. It overlays the right edge of the cell
-  only on hover or keyboard focus (always visible on touch screens, `hover: none`), so at rest the
-  value shows whole like any 303 cell — it used to take 32 px for good and truncate the amounts
-  at 1280 px. Not shown on a presented declaration
-  nor for a payload without `invoiceBoxes` (snapshot taken before the field existed).
-
-### "Facturas" tab (`FmSources390.jsx` + `sources390.js`)
-
-The invoice-tax lines behind the invoice boxes, from `GET /fiscal390/sources`
-(`fetchSources390`). The backend builds them from the same box computation, so **for each box
-the sum of the lines filtered by it equals the box value** (contract and inclusion rules in
-`aeat-390-endpoints.md`, "GET /fiscal390/sources"). Differences from the shared 303 `SourcesTab`
-(not reused: the 303 tab is client-side over an inline `sources` array, the 390 one is server-side
-filtered and paged):
-
-- **Columns:** the 303 ones (Fecha factura, Fecha contable, N° documento, Tipo, Contacto, Base,
-  Cuota, Total, Casillas) plus **Impuesto**; **Tipo** is, as in the 303, the side of the
-  declaration the row's boxes belong to — "IVA Devengado" / "IVA Deducible" (the 303 keys
-  `fm.sources.type.accrued|deductible`, from the row's backend `sides`; an intra-EU acquisition
-  feeds both and shows "IVA Devengado · IVA Deducible" in one row; `rowSides` / `rowTypeLabel` of
-  `sources390.js`, falling back to the invoice side when `sides` is absent). The Tipo filter uses
-  the same values (`accrued` / `deductible`, matched server-side against `sides`). With a
-  box filter a last column "Importe casilla [nn]" shows each line's contribution to that box (the
-  base for a base box, the cuota for a cuota box).
-- **Filters:** Tipo and Impuesto selects (Impuesto options from the payload's unfiltered
-  `taxes`), search (document number, contact or tax; debounced 300 ms, Enter sends at once), "Limpiar filtros". All filtering
-  and paging is done by the backend (25 rows per page).
-- **Box filter:** there is no Casilla select nor box chips. The only way in is "Ver facturas" (a
-  box of the Casillas tab, or an incident's `sources` action). While it is set, the toolbar shows a
-  removable tag "Casilla [nn] ×" (`fm.m390.sources.box_tag`, `FmSources390__boxTag`) that clears
-  only the box (Tipo / Impuesto / search stay); "Limpiar filtros" clears everything.
-- **Totals:** a sticky footer with base/cuota/total of every filtered line (not just the page) and,
-  with a box filter, the box total plus a "Cuadra con la casilla [nn]" check against the box value
-  (amber "No cuadra" otherwise — should never happen).
-- **Exportar CSV:** re-requests every filtered row (`pageSize=0`) and downloads
-  `facturas_390_<year>[_casilla_<nn>].csv` (`buildSources390Csv`): UTF-8 BOM, comma separator,
-  ISO dates, plain 2-decimal amounts, every header and cell through the canonical `csvField`
-  (formula neutralization — a negative amount comes out as `'-100.00`, per the CSV policy).
-- **Filter ownership:** `FmModel390Page` holds the filter, so "Ver facturas" (Casillas tab, and an
-  incident with a `sources` action) opens the tab pre-filtered with `sourcesFilterForBox(box)` from
-  `sources390.js`.
-- **Presented declaration:** like the 303, the per-invoice detail is not kept — the tab shows
-  `fm.snapshot.invoice_detail_not_kept` and makes no request (the backend answers
-  `submitted: true` with no rows anyway).
-- Rows reload after a recompute (`refreshKey` = the boxes payload).
-
-### Preload from the 303s and cuadre (`preload390.js`, ETP-5716)
-
-Data: `GET /fiscal390/preload` (`fetchPreload390`, hook `usePreload390`). The backend contract —
-which 303 counts per period (latest submitted, else latest draft), the boxes it uses (snapshot or
-live + `manualOverrides`, period figure = [69]) and the full **303 → 390 mapping table with its
-AEAT justification** — is in `com.etendoerp.go/docs/aeat-390-endpoints.md`, "GET
-/fiscal390/preload". In short: [69] > 0 → `INGRESAR_<closing month>` ([95]); refunds →
-`DEVOLVER_xx` ([96], monthly register only) or, last period, [98]; last-period credit → [97];
-prior-year credits applied (Σ[78], oldest first against the first 303's [110]) → [85] (or [93] in
-territory mode); in-year credits never applied → [662]; last 303 [65]/[89]–[92] → [87]–[91] when it
-files to several administrations.
-
-- **When it applies:** on opening a draft whose `manualData.aeatPreloaded` is absent or empty
-  (never preloaded — `hasPreloadedValues`; an empty `{}` is what a save records while the year had
-  no 303 yet, so it does not count; nothing happens while the year has no 303) and on every
-  **Calcular**, which re-reads
-  the 303s first, applies them and then computes the boxes with the result. Never on a presented
-  declaration (the 303 table and the cuadre are still shown).
-- **Only unmodified inputs** (`applyPreload390` / `isUnmodified`): an input takes the new value when
-  it is absent / blank or still equals the previously preloaded one; an explicit value — a zero
-  included — with no preloaded entry is the user's edit (same rule as the backend). A value the
-  user changed is kept and shows "Modificado" against the new preloaded value. A preloaded zero
-  empties the input. A key the 303s no longer determine (e.g. the last 303 was deleted) keeps its
-  input and leaves `aeatPreloaded`. The on-screen `ISMONTHLYRETURN` is sent (`monthlyReturn`),
-  so refunds land in the right box.
-- **Persistence:** `aeatPreloaded` is saved with the inputs (`buildManualData390(previous,
-  identification, aeatInputs, aeatPreloaded)`); a preload applied on opening marks the page
-  dirty and goes out with the next Guardar / Calcular / Generar / Presentar. Reloading keeps the
-  manual values and the origin marks (acceptance criterion).
-- **Server-side too (ETP-5716, AEAT PAR016):** the backend applies the same rule to everything it
-  computes — the boxes (screen and the list's auto-compute), the file, the submission and the
-  incidents — so the 390 never depends on the user having pressed Calcular or saved, as the 303 /
-  349 compute from live data (`aeat-390-endpoints.md`, "Server-side 303 preload"). Precedent: a
-  draft saved before the 303s existed kept an empty block 9, and the AEAT rejected the filing with
-  PAR016 (block 9 ≠ [86]/[94]).
-- **Safety net:** block 9 of the stored inputs that does not add up to [86] / [94] is the blocking
-  incident `BLOCK9_MISMATCH`, and an empty block 9 while the year has 303s is `BLOCK9_NOT_PRELOADED`
-  ("pulsa Calcular para precargar los 303"); both offer **Ver detalle por trimestre** (block 9 and
-  the year's 303s, `onViewSettlements`) and stop Generar / Presentar before the AEAT does.
-- **303 table** (`Settlements303Table390`, under block 9 through the `blockExtras` slot of
-  `FmBoxes390`): period, status chip, result [71], result type (A ingresar / A compensar / A
-  devolver / Sin resultado), "calculado ahora" for a draft computed live, "sustituye a N" when a
-  later declaration replaced others, and **Abrir**, which saves pending changes and opens that 303
-  (`fetchDeclaration` → `onOpenDeclaration` → FiscalModelsPage's one-shot `declAdded`). Below it:
-  the territory note, the non-blocking "Faltan Modelos 303 de <año> (…)" (same key as the
-  Nueva declaración notice's full sentence, `fm.m390.new_decl.missing_303`) and the preload warnings (draft 303s,
-  unknown [110] carry, refund without monthly register, compute failed, last period missing).
-- **Cuadre** (`Reconciliation390`, a full-width banner between the KPI cards and the tabs, with
-  the cards' 20px gutter — the system notice banner `InfoBanner`, see "Notices of the 390 screen"):
-  `reconcile390(result on screen,
-  preload)` — the result shown on the Resultado card ([86], or [94] in territory mode) against
-  `expectedResult` = [95] − [96] − [97] − [98] − [662] of the 303s.
-  - Equal at cent precision (both sides rounded to cents — **no tolerance**: the AEAT publishes
-    none, ETP-5716 decision; the backend `reconcile` and the `BLOCK9_MISMATCH` / `DIFF_303`
-    incidents compare the same way): `InfoBanner tone="success"` with `CircleCheck`, "El resultado coincide
-    con la suma de tus Modelos 303" and the muted "Es informativo: el ingreso o la devolución ya se
-    gestionaron en el último 303 (casillas 97 y 98)." (`Reconciliation390__ok`).
-  - Any difference, even a cent: non-blocking `InfoBanner tone="warning"` with `TriangleAlert`,
-    "El resultado no coincide con la suma de tus Modelos 303" and "Diferencia con los 303: ±D
-    (según los 303: X)" (`Reconciliation390__difference`).
-  - Both: the missing-303 notice as a second subtitle line when periods are missing, and the
-    outlined pill "Ver detalle por trimestre →" in the banner's `action` slot
-    (`Reconciliation390__viewDetail`), which opens the
-    Casillas tab at block 9 and scrolls to / highlights the year's 303s for 2.5 s (`FmBoxes390`
-    `goToBlock` → `FmBoxes390__extra_<blockId>`, `.fm-390-block-extra--highlight`).
-  - No 303 of the year (preload loaded, `reconcile390` → `no303`):
-    `InfoBanner tone="info"` "Sin Modelos 303 de <año> con los que cuadrar"
-    (`Reconciliation390__no303`), without the action. Nothing is rendered while the preload
-    loads or before the boxes are computed. Neither state blocks Generar nor Presentar. Why these boxes: backend doc,
-    "Cuadre".
-- **Incidents:** the backend raises the same two findings as the warnings `MISSING_303` and
-  `DIFF_303` (from the stored inputs, `Fiscal390PreloadAggregator.reconcile`); the page does not
-  compute them (`preloadIncidents390` is the same comparison on the live screen, kept for the
-  cuadre banner).
-
-### Save flow
-
-`manualData` = previous manualData (unknown keys kept) + `identification` + `aeatInputs` + `aeatPreloaded`
-(`buildManualData390`). The classic substitute flags are written into `aeatInputs` on every save so
-the backend forwards them to the classic generator: ordinary → `ISSUPPLEMENTARY: 'N'`,
-`ISRECTIFICATION: 'N'`; substitute → `ISSUPPLEMENTARY: 'Y'` (or `ISRECTIFICATION: 'Y'` with
-"por rectificación de cuotas" and `ConcursoAcr = 'Y'` — classic treats them as exclusive) and
-`SUPPLEMENTARYNO` = identifier. The inputs are passed through `sanitizeAeatInputs390` first (see
-"Classic consistency checks").
-
-| Action | Requests |
-|---|---|
-| Guardar | `PUT manualData` |
-| Calcular | `GET /fiscal390/preload` (applied to the unmodified inputs), then `GET /fiscal390/boxes` with the on-screen inputs as query params (the backend overrides the stored ones with them), then `PUT manualData` when dirty |
-| Generar fichero 390 | `PUT manualData` when dirty (a failed save aborts) → `POST /fiscal390/generate-validated` (reads the STORED inputs; the file comes as base64 of its ISO-8859-1 bytes and becomes a Blob untouched; default name `390_0A_<año>.txt`, editable in `FileGenModal390`). The backend has the AEAT validator check the file first; the file downloads whatever it says — see "390 file validated before download" |
-| Presentar a la AEAT | `PUT manualData` when dirty (a failed save aborts) → `AeatSubmitFlow` → `POST /fiscal390/submit` (the backend files the STORED inputs and freezes the snapshot from them) |
-| Con / Sin acuse de recibo | `PUT manualData` with `submission` (and the pending inputs) → upload of the acuse (con acuse) → a SEPARATE `PUT status` (`submitted_ack`/`manual_ack` con acuse, `submitted`/`manual_no_receipt` sin acuse) — never the same PUT: the backend freezes the submission snapshot from the stored inputs before applying a same-request manualData |
-
-**390 file validated before download (ETP-5716).** "Generar fichero 390" sends the generated file
-to the AEAT validation service (ServValiDos — the one "Validar sin presentar" uses; no
-certificate) and downloads it in every case. The validation is a warning, never a block:
-
-| Validator | What the user gets |
-|---|---|
-| no errors, no warnings (`accepted`) | the file; the popup closes and the system success toast says "Fichero validado por la AEAT sin errores." |
-| accepted with AEAT warnings (`avisos`) | the file; the popup moves to its result step: amber banner "Fichero validado por la AEAT con advertencias" listing each warning, "Ver incidencias" and "Cerrar". The warnings are stored as warning-severity AEAT incidents |
-| errors (`rejected`) | the file; result step with the red banner of the direct presentation listing each error with its AEAT code, a line saying the file was downloaded anyway and the errors are in Incidencias, any AEAT warning below, "Ver incidencias" and "Cerrar". The errors are stored as blocking-severity AEAT incidents (`AEAT-<code>`), like after a direct presentation, and the page re-reads them |
-| no answer (`connection_failure` / `not_validated`) | the file; result step with an amber banner saying it could not be validated and was downloaded without validation; the stored incidents are left as they were |
-
-An accepted validation (with or without warnings) also attaches the validator's draft PDF to the
-declaration as `VALIDACION-390-<año>-0A.pdf`: it shows in the Justificante tab (the
-page refreshes its list and counter) as proof that the file was validated, and each accepted
-validation replaces the previous one. It is not a filing receipt: the declaration stays a draft
-and nothing reads attachments to decide a status.
-
-The result step reuses the banner of the direct presentation's result (`models/303/AeatResultBanner.jsx`,
-extracted from `AeatSubmitFlow`); there is no page banner (the former `FileValidationNotice390`
-was removed).
-
-**Incidencias banner (shared `IncidentsTab`).** Its colour follows the severity of the rows: red
-when at least one row is blocking-severity (a model rule or an AEAT error), amber when there are
-only warnings. Only the red TEXT depends on what really gates the file: `gatingBlocking` (default:
-every blocking row) > 0 keeps "Resuélvelas antes de generar el fichero"; when the blocking rows gate
-nothing (390 passes `ruleBlockingCount`, so AEAT errors alone) it reads "Revísalas antes de presentar
-la declaración." (`fm.incidents.review_sub`). 303 and 349 do not pass the prop and are unchanged. The
-Incidencias card chip and tab badge use the same severity counts.
-
-While the file is generated and validated, `FileGenModal390` stays open on the loading state of
-the fiscal certificate upload (`fiscal-config/CircularProgress.jsx`, shared with `CertModal`) with
-"Validando fichero con la AEAT…"; its buttons, close and overlay are disabled until the request
-settles. The backend bounds the wait (10 s to connect + 30 s to read). An AEAT answer REPLACES the
-declaration's previous AEAT incidents (same rule as every AEAT attempt); these never gate Generar
-or Presentar (`ruleBlockingCount` counts the model's own rules only). Pieces:
-`fileValidation390.js` (outcomes + `fileValidationOf`), `fm390Api.generate390File`,
-`FileGenModal390.jsx` (loading + result step), `FmModel390Page.handleGenerate` (resolves the
-validation to the popup). 303 and 349 generate exactly as
-before. Contract: `{etendo_root}/modules/com.etendoerp.go/docs/aeat-390-endpoints.md`.
-
-**Validation before a real presentation (ETP-5716, 303 and 390).** When the user presents WITHOUT
-"Validar sin presentar", the server first has the AEAT validator check the very file it is about to
-send, in the same request (`FiscalAeatSubmissionSupport.validateBeforeSubmission`, after every
-guard): no errors (warnings allowed) → the presentation goes ahead as before; errors → nothing is
-presented, the declaration stays a draft, the errors go to Incidencias and `AeatSubmitFlow` shows its
-error result titled "Declaración no presentada: la AEAT ha detectado errores al validarla"
-(`stage: "validation"` in the answer); no answer from the validator → the presentation goes ahead
-(server constant `PRESENT_WHEN_VALIDATOR_UNANSWERED`; when false, `VALIDATION_UNAVAILABLE`). While it
-runs the button reads "Validando y presentando en la AEAT…" (one request, so one text). The check
-"Validar sin presentar" itself is unchanged. No PDF is attached for this implicit validation.
-
-**AEAT attempt log (ETP-5716).** Every attempt against the AEAT — a direct presentation, a
-"Validar sin presentar" and this pre-download validation, for 303 and 390 — leaves a row in the
-backend's append-only `ETGO_Fiscal_AEAT_Attempt` table, whatever happens to the incidents
-(which each attempt still replaces). It has no UI: it is read by SQL. Reference:
-`{etendo_root}/modules/com.etendoerp.go/docs/aeat-attempt-log.md`.
-
-**Manual test.** The stub-based procedure for every validator outcome (download, pre-presentation
-validation, attempt rows) — never against the real AEAT, never a real presentation — is in
-"Manual test against a stub" of `{etendo_root}/modules/com.etendoerp.go/docs/aeat-390-endpoints.md`.
-
-Every successful save invalidates the list's session cache for the declaration
-(`invalidateFiscalComputeCache`), patches the list (`onManualDataSaved`) and recomputes the
-incidents (`POST /fiscal390/validate`, see "Incidents"); Calcular with nothing to save recomputes
-them too (the invoices may have changed).
-
-### Presentation (`submission390.js`, `SubmissionCard390.jsx`)
-
-Backend contract: `aeat-390-endpoints.md`, "POST /fiscal390/submit". Both paths start from
-`PresentModal` (opened only without blocking RULE incidents and with a valid substitute identifier),
-save pending changes first (a failed save stops) and require the check **"Declaro que los datos de
-esta declaración son conformes"** (`fm.present.conformity`).
-
-- **Presentar a la AEAT** — `AeatSubmitFlow` with the 390 adapter `AEAT_SUBMIT_390`
-  (`submission390.js`): `POST /fiscal390/submit?year&period=0A&id` with only the presenter data
-  (pre-filled from the organization: NIF and the file's taxpayer name), no NRC, the conformity
-  check required, "Validar sin presentar" available (ServValiDos). The flow itself is shared with
-  303 (see "AeatSubmitFlow model adapters" below). On `SUCCESS` the backend has already stored
-  `submitted_ack`, `aeat_telematic`, the snapshot, `manualData.submission` and the justificante
-  PDF; the page mirrors them (`onResult` → `submissionFromResponse`, `onManualDataSaved`) and calls
-  `onSubmittedRemotely`, which re-reads the declaration — no status `PUT` (it would be a 409). On
-  `ERROR` the AEAT messages (with their code) are listed in the flow and the declaration stays a
-  draft. `BLOCKING_INCIDENTS` has its own text.
-- **AEAT incidents.** Like 303, every attempt that reaches the AEAT (validation or filing) replaces
-  the declaration's AEAT incidents with the answer's errors / warnings (backend, `AEAT-<code>`
-  codes); the page re-reads the incidents after each attempt (`onIncidentsChanged`). They show in
-  the Incidencias tab and on the card, but **never gate Generar / Presentar**: the gate is
-  `ruleBlockingCount` (`submission390.js`, the model's own blocking rules only), and the backend
-  `BLOCKING_INCIDENTS` guard evaluates the rules, not the stored rows — so a stored AEAT error never
-  blocks the retry that fixes it, as in 303 (which does not gate its filing on stored incidents at
-  all).
-- **Con / Sin acuse de recibo** (ETP-5716: aligned to the 303, the former 390-only "Registrar
-  como presentada" step with justificante number / date / conformity was removed) — the shared
-  `PresentModal` paths; "Con acuse" requires the acuse PDF in the modal. Then `PUT manualData` with
-  `submission = { method: 'manual', justificante: '', presentationDate: <today>, user,
-  submittedAt }`, upload of the acuse, and the SAME status and method as the 303/349
-  (`manualRegistrationStatus(path)`): `submitted_ack` + `manual_ack` / `submitted` +
-  `manual_no_receipt` — chip "Presentado" with the method sub-label; both reactivatable (only a
-  telematic filing is not). A failed status PUT rolls the chip back. No justificante number is
-  asked any more, so a substitute created from a manual registration asks for the former
-  identifier itself (`formerStatementFrom` leaves it empty).
-
-### Presented declaration
-
-Read-only, like 303/349: the boxes come from `decl.submittedSnapshot` (the backend also answers
-`/fiscal390/boxes` from it and refuses `generate` with 409), Tipo and every input are disabled,
-and no compute runs on mount. Above the cards, the **Presentación en la AEAT** card
-(`SubmissionCard390`) shows date and time, justificante number, CSV and user from
-`manualData.submission` (`method: 'aeat_telematic' | 'manual'`; a date-only value is formatted with `formatCalendarDate`, the AEAT's own
-timestamp text is shown verbatim; a declaration presented before this data existed shows "—").
-
-**Crear declaración sustitutiva** (`createSubstitute390`): `POST /declarations` with
-`type: 'com'` (allowed next to the ordinary — the single-ordinary rule only counts ordinaries),
-then `PUT manualData` = the same inputs and 303 preload, `identification = { sustitutiva: true,
-formerStatement: <justificante> }` (prefilled only when the justificante has 13 digits) and the
-classic flags already applied (`buildManualData390`, so the file can be generated without a first
-Guardar), without `submission`. The new declaration is pushed to the list and opened
-(`onDeclarationCreated` → `FiscalModelsPage` `declAdded` → `FmListPage`, which inserts and selects
-it; the detail page is keyed by declaration id so it remounts). A draft of the exercise already
-existing answers 409 → toast `fm.m390.substitute.draft_exists`.
-
-Reactivation follows the shared rule: a manually registered 390 (`submitted`/`submitted_ack`,
-manual method) can be reactivated from the list ("Reactivar declaración"); a telematic one
-(`aeat_telematic`) cannot (`canReactivate` + backend `rejectTelematicReactivation`).
-
-### Incidents (`incidents390.js`, `Incidents390Tab.jsx`, ETP-5716)
-
-The rules are computed by the **backend** (`Fiscal390IncidentRules` in com.etendoerp.go — the
-rule table with each rule's classic source, severity and action is in
-`com.etendoerp.go/docs/aeat-390-endpoints.md`, "Incidents"). Anything classic rejects while
-generating the file is blocking; the rest are warnings. The page never decides a rule; it shows
-what the backend stored.
-
-- **When they are recomputed:** `POST /fiscal390/validate` (`validate390`, fm390Api.js) on
-  opening a draft (the organization or the invoices may have changed since the last save) and
-  after every successful save — Guardar, Calcular (also with nothing to save), and the saves
-  before Generar / Presentar / leaving the page. It answers every incident of the declaration
-  (rule + AEAT ones). A presented declaration's incidents are frozen: the page only reads them
-  (`GET /fiscal390/incidents`), and the backend refuses to recompute them. When `validate` fails
-  the page falls back to the stored incidents.
-- **Gate:** Generar and the AEAT telematic filing are refused while a blocking RULE incident
-  exists (`ruleBlockingCount`; `AEAT-…` rows never gate): like the 303 gates, the buttons stay
-  clickable, a click shows the toast `fm.m390.blocked_by_incidents`, and the Generar icon is red.
-  **Manual registration ("Con / Sin acuse de recibo") is deliberately ungated: the declaration was
-  filed outside Etendo** (review W1, user decision; the 303 does not gate it either). The backend enforces the same server-side with
-  a fresh evaluation: `GET /fiscal390/generate` answers `409 BLOCKING_INCIDENTS` with the
-  incidents (`generate390File` → `{ error: 'blocking_incidents' }`: toast
-  `fm.m390.blocked_by_incidents`, recompute, Incidencias tab opened) and `POST /fiscal390/submit`
-  its `BLOCKING_INCIDENTS` failure.
-- **Legal representative (AEAT PAR012):** a legal entity whose representatives the file carries
-  (first 3 active by line) have no NIF raises the **blocking** `NO_LEGAL_REPRESENTATIVE` ("Editar
-  en Organización" → `org-section-390`): the AEAT rejects such a declaration, so Generar /
-  Presentar are blocked until one is added. A natural person is unaffected.
-- **Card:** the 303 Incidencias card — the total and the severity badge ("Requiere revisión" with
-  any blocking, "Advertencia" with warnings only), from `incidentKpiVariants` (`incidentSeverity.js`,
-  the 303 page's `buildIncidentVariants` body, now shared). A click opens the tab.
-- **Tab** (`Incidents390Tab`): the shared 303 table (`IncidentsTab`, `FmTabContent.jsx`) — severity
-  banner (destructive "Resuélvelas antes de generar el fichero" with any blocking, amber
-  `fm.incidents.warn_sub` otherwise, dismissible) and the columns Severidad · Origen · Mensaje ·
-  Acción, blocking first. `IncidentsTab` takes three optional resolvers the 390 passes and the
-  303/349 do not (so they are unchanged): `getMessage` (`incidentText390`), `getOrigin`
-  (`incidentOrigin390`: "Casilla 87" for a `box`/`sources` action, "Organización", "Facturas",
-  "Declaración" for a rule with no action, the `AEAT-<code>` of an AEAT answer —
-  `fm.m390.incidents.origin.*`) and `renderAction` (the action links below, 303 link style
-  `.fm-incident-action`). `normalizeIncidents390` maps every item to `block` / `warn` (anything not
-  `warn` blocks) and recounts them. Empty: "Sin incidencias".
-- **Text:** translated by code, `fm.m390.incident.<CODE>` with the incident's params
-  (`incidentText390`: amounts with `formatAmount`, rates with `formatPercent`, `NAME_TRUNCATED`'s
-  field with `fm.m390.ident.field.*`); a code with no translation shows the backend's English
-  fallback. Keys exist in es_ES, en_US and es_AR (guarded by `incidents390.vitest.js`).
-- **Actions** (`incidentActions390`):
-
-  | `action.type` | Button | Does |
-  |---|---|---|
-  | `box` | Ir a la casilla N | Casillas tab, opens the block and highlights the box (`FmBoxes390` `goToBox`, same jump as the box search) |
-  | `sources` | Ver facturas | Facturas tab filtered by the box (`sourcesFilterForBox`); not on a presented declaration |
-  | `organization` | Editar en Organización | saves pending changes, then `/organization#<section>` — `org-section-fiscal` (NIF, razón social), `org-section-iae`, `org-section-390`; the Organization page scrolls to it (see `organization.md`) |
-  | `invoices` | Ver facturas de venta / de compra | saves pending changes, then the Sales / Purchase invoice list (one link per side with unposted invoices) |
-
-- **Tests:** `incidents390.vitest.js` (grouping, text, actions, origin, normalisation, i18n of every
-  code, the two requests), `FmModel390Page.vitest.jsx` "incidents" (recompute on open / save /
-  Calcular, frozen when presented, gate toast, shared table, actions, 409 on Generar).
-
-### Exercise without fiscal-calendar periods (`incompleteYear390.js`, ETP-5716)
-
-An annual 390 needs one calendar period per month of the exercise. When some are missing the
-backend answers `422 INCOMPLETE_FISCAL_YEAR` `{ error: { code, year, missingPeriods } }` on
-`boxes` / `sources` / `generate`, stores the blocking incident `INCOMPLETE_FISCAL_YEAR` (action
-`fiscalCalendar`) and, on `submit`, `errorCode = INCOMPLETE_FISCAL_YEAR` (contract:
-`com.etendoerp.go/docs/aeat-390-endpoints.md`, "Annual period"). The page **never shows the
-backend text** for it (that text names the organization id):
-
-- `fm390Api.js` carries `code` / `year` / `missingPeriods` on the thrown error (`requestError`);
-  `generate390File` resolves `{ ok: false, error: 'incomplete_fiscal_year', year, missingPeriods }`.
-- `incompleteFiscalYearText` explains it in the UI language: "El ejercicio 2025 no tiene creados sus
-  periodos en el calendario fiscal (faltan: Noviembre, Diciembre). Créalos antes de calcular el
-  Modelo 390." (`fm.m390.incomplete_year.months`, month names from `fm.m390.month.NN`), or
-  "… (faltan todos los meses) …" (`fm.m390.incomplete_year.all`) when the 12 are missing.
-- **Casillas empty state:** that text in a warning `InfoBanner` above the empty state
-  (`FmModel390Page__computeError`; any other compute error is a danger one) with **Ir a
-  Calendario fiscal** (`FmModel390Page__goToFiscalCalendar`) in its action slot. **Calcular / Generar:** the same text
-  as an error toast with the "Ir a Calendario fiscal" action. **Facturas tab:** the same text as
-  its error. **Incidencias:** the incident reads the same text and offers the same action.
-  **Presentar** (AEAT flow): `fm.aeat.error.incompleteFiscalYear` (`resolveErrorCodeKey`).
-- The link goes to `/calendar` (`FISCAL_CALENDAR_ROUTE`): the `fiscal-calendar` artifact was merged
-  into the unified Calendar window (ETP-4478) and its own route only redirects there.
-- "Nueva declaración" does not warn about it beforehand: no existing endpoint returns the periods
-  of a fiscal year (`/fiscal-calendar/year` lists years only), so it would need a new one.
-
-### AeatSubmitFlow model adapters (ETP-5716)
-
-`AeatSubmitFlow` (in `models/303/`) takes an optional `adapter` prop with the per-model rules:
-`buildLocalData`, `showNrc`, `declTypeLabel`, `preflight`, `submitPath`, `pdfName` and
-`requireConformity`. The default `AEAT_SUBMIT_303` holds exactly the logic the flow always had
-inline (IAE / IBAN / NRC pre-flight guards, identification + box-override params, `303_*` file
-names, no conformity check), so the 303 page passes nothing and is unchanged. A new optional
-`onResult(data)` callback receives every structured response. **"Enviar a la AEAT"** looks
-disabled whenever it is (`submitDisabled`: submitting, or the conformity check unticked — the
-`fm-btn--save-pill--active` modifier only when enabled, as "Crear declaración") and its `title`
-says what is missing (`fm.aeat.submit_hint.conformity`, "Marca la declaración de conformidad para
-enviar"); same component and look for the 303. With `requireConformity` (390) the conformity
-check comes first, right after the presenter fields, then "Validar sin presentar" and its warning,
-whose slot collapses while unchecked (`.fm-aeat-testmode-slot--collapsible`); the 303 keeps the
-reserved slot (ETP-5584 P7). `PresentModal` has the same two manual paths for
-every model; the AEAT path confirms with "Continuar".
+The annual VAT summary (ETP-5716), built on the classic module through `/fiscal390/*`: the
+registry entry and shared surfaces, header, cards and tabs, the boxes, the invoices (Facturas)
+tab, the preload from the 303s with the cuadre, file generation validated by the AEAT, the
+presentation (telematic filing, manual registration, substitute) and the incidents.
+Documented in its own guide: [fiscal-models-390.md](fiscal-models-390.md).
 
 ## List page toolbar (`FmListPage`)
 
@@ -4503,7 +4038,7 @@ block is rendered. The published meta is:
 |---|---|
 | `title` | `ui('fm.breadcrumb.section')` — the window's menu name, "Modelos Fiscales" / "Fiscal Models" |
 | `recordCount` (badge next to the title) | `decls.length` — the declarations count |
-| `breadcrumb` (subtitle line) | `` `${ui('finance')} / ${ui('fm.breadcrumb.section')}` `` — "Finanzas / Modelos Fiscales" |
+| `breadcrumb` (subtitle line) | `` `${ui('taxes')} / ${ui('fm.breadcrumb.section')}` `` — "Impuestos / Modelos Fiscales" |
 | kebab (⋮ next to the title) | `onAddToFavorites` → `toggleFavorite('fiscal-models', <window name>)` + `isFavorite`, and `onPageHelp` → the support chat "Ayuda" tab (`useSupportChatSafe`), the same two items the detail pages publish through `useFmDetailPageMeta` |
 
 **Hidden list, no meta.** `FiscalModelsPage` keeps `FmListPage` mounted (hidden with
@@ -4567,7 +4102,7 @@ became dead code and was deleted (with its `.fm-more-options-trigger` CSS).
 
 ### Model color tags — centralized as CSS custom properties (ETP-4755)
 
-The 303/349 color pairs (background/foreground/border) are defined once, in `fiscal-models.css`, as CSS custom properties (`--fm-model-303-{bg,fg,border}`, `--fm-model-349-{bg,fg,border}`) instead of being hardcoded per usage site. Every place a model tag renders consumes the same pair: list-row model badges (`.fm-model-badge--303/349`), the "Todos los modelos" filter dropdown options, and the model catalog cards (`.fm-catalog-card__badge--303/349`). (The `.fm-upcoming*` rules in `fiscal-models.css`, including `.fm-upcoming__badge--303/349`, belong to an upcoming-deadlines widget that is **not rendered anywhere** — no JSX references those classes; they are orphaned CSS, corrected here in ETP-5597.) Retinting a model now means editing one variable pair, not hunting down every class that duplicated the same hex values.
+The 303/349/390 color pairs (background/foreground/border) are defined once, in `fiscal-models.css`, as CSS custom properties (`--fm-model-303-{bg,fg,border}`, `--fm-model-349-{bg,fg,border}`, `--fm-model-390-{bg,fg,border}`) instead of being hardcoded per usage site. The 349 tag is the design-system tag palette (`VARIANT_STYLES.purple`). The 303 and 390 have their own colours outside the palette — lime for the 303 (`#F7FEE7` / `#3F6212` / `#D9F99D`), emerald for the 390 — sharing the green family on purpose: both are VAT (IVA) models, so they read as one group while staying distinguishable (the palette's own `green` was too close to the 390's emerald). `fiscal-models.css.keyColors.test.js` asserts the 349 palette pair, the 303 lime and that the 303 and 390 differ (ETP-5716). Every place a model tag renders consumes the same pair: list-row model badges (`.fm-model-badge--303/349/390`), the "Todos los modelos" filter dropdown options, and the model catalog cards (`.fm-catalog-card__badge--303/349/390`). (The `.fm-upcoming*` rules in `fiscal-models.css`, including `.fm-upcoming__badge--303/349`, belong to an upcoming-deadlines widget that is **not rendered anywhere** — no JSX references those classes; they are orphaned CSS, corrected here in ETP-5597.) Retinting a model now means editing one variable pair, not hunting down every class that duplicated the same hex values.
 
 ### Resultado sign-coloring — KPI and list column (`resolveResultColors`, ETP-5236)
 
@@ -4622,12 +4157,13 @@ from a `Date`. There was no locale leak to fix on 303.
 
 `.fm-table` is a hand-built table, not `DataTable`, but its hovered row matches the shared list row
 (`docs/ui-customization.md` §13 → *List row visuals*): white cells, Shadows/lg
-(`0 4px 6px -2px rgba(18,18,23,.05), 0 10px 15px -3px rgba(18,18,23,.08)`), no transition. The
-raised row (`position: relative; z-index: 2`) used to paint over the line above it (the previous
-row's `border-bottom` in the collapsed-border grid); `.fm-table tbody tr:hover td` now redraws it as
-`box-shadow: inset 0 1px 0 var(--fm-border-1)`. `.fm-table__row--selected` keeps its own inset
-borders: both rules have the same specificity (0,2,3), so it wins by source order (it is declared
-after the hover rule in `fiscal-models.css`).
+(`0 4px 6px -2px rgba(18,18,23,.05), 0 10px 15px -3px rgba(18,18,23,.08)`), no transition. Like
+the shared list row since ETP-6209, the hovered row keeps **one grey line on top** — the previous
+row's own `border-bottom` in the collapsed-border grid, left visible — and hides only its own
+`border-bottom` (`.fm-table tbody tr:hover td`), under the shadow. The ETP-5600 QA-pass-2 rule that
+also hid the line above (`.fm-table tbody tr:has(+ tr:hover) td`) is gone, and no inset line is
+painted. `.fm-table__row--selected` keeps its own inset borders: both rules have the same specificity
+(0,2,3), so it wins by source order (it is declared after the hover rule in `fiscal-models.css`).
 
 ### Row hover actions — Edit/Delete/Reactivar (`FmRowActions`, ETP-5187, ETP-5338)
 
@@ -4838,7 +4374,13 @@ deadlines differ by model and frequency, verified against the official
 | 303 | Trimestral | 20 abril / 20 julio / 20 octubre; **T4 → 30 enero** del año siguiente (not day 20) |
 | 303 | Mensual | **Día 30** del mes siguiente; **enero se extiende hasta el último día de febrero** (leap-year aware, not a fixed day) |
 | 349 | Trimestral | Idéntico a 303 trimestral: 20 abril / 20 julio / 20 octubre / 30 enero |
-| 349 | Mensual | Primeros 20 días del mes siguiente; **excepción julio** — se consolida con agosto y su plazo pasa a ser el 20 de septiembre (month+2, not month+1) |
+| 349 | Mensual | Primeros 20 días del mes siguiente; **excepción julio** — se consolida con agosto y su plazo pasa a ser el 20 de septiembre (month+2, not month+1); **excepción diciembre** — el último periodo del año se presenta en los primeros 30 días de enero, como el 4T: **30 enero** del año siguiente (art. 81 RIVA, ETP-6598; not January 20) |
+
+The 349 monthly rule lives in `models/349/deadline349.js` (`monthlyDeadline` of the registry
+entry); `getDeadlineDate` reads it through `getModelOrDefault(model).monthlyDeadline`, so the December exception reaches the
+"Por vencer" KPI without a second copy. Guarded by `modelRegistry.vitest.js` (November → 20 December,
+December → 30 January) and the `computeUpcomingDeadlines` cases in `fiscalModelsUtils.test.js` /
+`fiscalModelsUtils.vitest.js`.
 
 Deliberately **not** modeled: AEAT's weekend/public-holiday deadline shift (a real rule, but
 "Por vencer" is a planning-aid KPI, not a compliance calculator — see the code comment above
@@ -5030,7 +4572,7 @@ confuse that 349 `genError` with the 303 hard guard, they belong to different pa
 guards; the 303 guard's own `genError`/`missingIaeGuard` React state, in particular, was **removed
 outright** by ETP-5432 pt.10 (see below), so it no longer exists to be confused with anything. The
 ETP-4975 guard is authoritative: it runs a real `GET /sws/neo/organization/actividadesDelIae` check
-right before "Generar fichero"/"Marcar como Presentado"/the two manual "Registrar/Presentar" paths
+right before "Generar fichero", the AEAT path and the two manual paths of "Registrar/Presentar"
 for the actual last-period declaration, and blocks the action when nothing qualifies. This reminder
 never blocks anything and never checks the backend — it is purely an earlier, informational nudge so
 the user isn't surprised later by the hard guard.
@@ -5076,7 +4618,7 @@ This in-modal guard is now **defense in depth**: `FmListPage`'s "+ Nueva declara
 - **Modelo** is now a button that opens a searchable dropdown (`ModelSelectMenu`, a private helper in `FmOverlays.jsx`) — one row per active model, each showing the model-number badge, its catalog name and description (reusing the same `fm.catalog.{id}.name` / `.desc` keys `FmCatalogPage.jsx` already relies on, so the row content stays in sync with the catalog automatically), and a search input that filters by number or name. The trigger itself shows, under the model name, the same description as a second muted line (`fm.catalog.{id}.desc`, only when the key is translated — `optionalLabel`), for every model. It closes on outside-click via the same ref+`mousedown`-listener idiom used elsewhere in this file.
 - **Año** is now a button-triggered dropdown (`YearSelectMenu`, another private helper in `FmOverlays.jsx`) instead of a `<select>` — mechanically a simplified sibling of the Modelo dropdown: same button + outside-click-closing panel + checkmark on the selected row. It skips the parts that don't apply to a short flat list of year numbers — no search input, no chip, no subtitle — just the year label and, on the selected row, a checkmark. **Restricted to a single selectable year (ETP-5391):** this dropdown is backed by `SELECTABLE_YEARS` (currently `[2026]`), sorted most-recent-first — not by the broader `SUPPORTED_YEARS`. `SUPPORTED_YEARS` (2021-2026) is a separate, wider list that `getLayout303` still uses to resolve the correct historical layout for an EXISTING declaration created in a past year, so those keep opening and rendering correctly; `SELECTABLE_YEARS` only narrows what a user may pick when creating a brand-new one, since AEAT only accepts filings for the current campaign year. **Per-model override (ETP-5716):** a registry entry may declare `selectableYears()`; the modal then uses it instead (`newDeclYearOptions` / `defaultNewDeclYear` in `FmOverlays.jsx`) — the 390 offers 2026 and 2025, and so does the **303** (one inline line in its registry entry, so 2025 303s can be created to test the 390 2025 preload / cuadre; set it back to `null` to return to the current-year-only rule). The 349 keeps `SELECTABLE_YEARS`. A 303 of 2025 needs nothing else: `getLayout303` resolves 2025 through `PATCHES['2025'] = []` (structurally the 2026 layout), quarterly and monthly periods and the T4 / 12 IAE reminder are year-agnostic, and the backend reads the classic `AEAT303_Q_2025` / `AEAT303_M_2025` (+ `_UltimoPeriodo`) tax reports (`AEAT303Report2025`). `SELECTABLE_YEARS` is intentionally not derived from `SUPPORTED_YEARS` and must be updated by hand (append the new year, `fm303Layouts.js`) whenever a new filing year opens up — past years remain in `SUPPORTED_YEARS` so old declarations never break.
 - **Frecuencia** is a new segmented pill control (Trimestral/Mensual) that drives which **Período** grid is shown: 4 quarter buttons (`T1`–`T4`) or a 6×2 grid of month buttons (`01`–`12`). Switching frequency resets the selected period to the first value of the new list.
-- **Duplicate-declaration awareness — informational only for any non-draft status, no longer disabled (ETP-5187)**: `NewDeclModal` accepts an optional `existingDeclarations` prop — `FmListPage` passes its own `decls` state. Any period button that already has a declaration for the currently selected model+year still renders with a small dot badge (`.fm-newdecl-period-btn--existing` + `.fm-newdecl-period-btn__dot`, plus a `title` hint, `fm.new_decl.period_existing_hint`) but **is no longer disabled** — the user can select it and create a new declaration for that period. This is the rectificativa flow (filed early, more invoices arrived later for the same period), and blocking it outright was wrong. The previous rationale for disabling it (a duplicate submission 500'd server-side on `ETGO_FISCAL_DECL_UQ`) is fixed on the backend side, with no cap on how many declarations a period can have: `FiscalDeclCrudHandler#resolveNextDeclSeq` (`com.etendoerp.go`) assigns each new declaration the next `DECL_SEQ` ordinal (`MAX(DECL_SEQ) + 1` for the same client/org/model/year/period, or `0` for the first one) — a dedicated, unbounded sequence column, not a repurposing of the `DECL_TYPE` ordinaria/complementaria business field, so a 3rd, 4th or Nth declaration for the same period succeeds exactly like the 2nd (matching the real AEAT/legal rule that there is no limit on rectificativas per period) — see "NEO Headless endpoints" below. The real warning ("you're filing a 2nd declaration for this period, check Autoliquidación rectificativa") lives on the newly created declaration's own detail page instead — see "Duplicate-period warning and rectificativa gate" under "Modelo 303 detail page" above. The `useEffect` that used to jump the selection off a disabled period, and the `allPeriodsTaken`-driven disabling of the "Crear declaración" CTA, were both removed along with the disabling itself. `existingDeclarations` is still optional and defaults to "no existing declarations" when omitted, so every caller that predates this feature is unaffected.
+- **Duplicate-declaration awareness — informational only for any non-draft status, no longer disabled (ETP-5187)**: `NewDeclModal` accepts an optional `existingDeclarations` prop — `FmListPage` passes its own `decls` state. Any period button that already has a declaration for the currently selected model+year still renders with a small dot badge (`.fm-newdecl-period-btn--existing` + `.fm-newdecl-period-btn__dot`, plus a `title` hint naming the type the new declaration must be filed as, chosen by the model's registry entry `duplicatePeriodType` (ETP-6598): `fm.new_decl.period_existing_hint` — "Autoliquidación rectificativa" — for the 303 (`'rectificative'`, and any model without `'substitutive'`), `fm.new_decl.period_existing_hint_substitutive` — the "Sustitutiva" type — for the 349 (`'substitutive'`). Before ETP-6598 the 349 showed the 303's rectificativa hint, which names a checkbox the 349 does not have) but **is no longer disabled** — the user can select it and create a new declaration for that period. This is the rectificativa flow (filed early, more invoices arrived later for the same period), and blocking it outright was wrong. The previous rationale for disabling it (a duplicate submission 500'd server-side on `ETGO_FISCAL_DECL_UQ`) is fixed on the backend side, with no cap on how many declarations a period can have: `FiscalDeclCrudHandler#resolveNextDeclSeq` (`com.etendoerp.go`) assigns each new declaration the next `DECL_SEQ` ordinal (`MAX(DECL_SEQ) + 1` for the same client/org/model/year/period, or `0` for the first one) — a dedicated, unbounded sequence column, not a repurposing of the `DECL_TYPE` ordinaria/complementaria business field, so a 3rd, 4th or Nth declaration for the same period succeeds exactly like the 2nd (matching the real AEAT/legal rule that there is no limit on rectificativas per period) — see "NEO Headless endpoints" below. The real warning ("you're filing a 2nd declaration for this period, check Autoliquidación rectificativa") lives on the newly created declaration's own detail page instead — see "Duplicate-period warning and rectificativa gate" under "Modelo 303 detail page" above. The `useEffect` that used to jump the selection off a disabled period, and the `allPeriodsTaken`-driven disabling of the "Crear declaración" CTA, were both removed along with the disabling itself. `existingDeclarations` is still optional and defaults to "no existing declarations" when omitted, so every caller that predates this feature is unaffected.
 - **Draft periods ARE disabled again — a narrower, status-scoped reversal (ETP-5272 pt.5).** ETP-5187 (above) removed period-disabling entirely; ETP-5272 reintroduces it, but only for a period that already carries a declaration whose `status === 'draft'` — a draft is unfinished, in-progress work, and spawning a 2nd declaration for the exact same period just fragments it instead of the user completing (or deleting) the existing draft first. `NewDeclModal` computes a separate `draftPeriods` set (distinct from the purely-informational `existingPeriods` above, scoped to the same selected `model`+`year`) and, for a period in that set: the button gets `disabled`, its `onClick` returns early, and its `title` hint switches to the distinct `fm.new_decl.period_draft_blocked_hint` ("There's already a draft declaration for this period. Finish or delete it before creating a new one.") instead of the informational `period_existing_hint` — so the user understands *why* this one specific period can't be picked, rather than seeing the same dot-badge hint as a non-draft duplicate. **Any other existing status** (ready/submitted/submitted_ext/submitted_ack) is still the intended rectificativa case from ETP-5187 above and stays exactly as selectable/informational as before — this reversal is scoped to `draft` only, it does not restore the old blanket disabling.
   - **Backend mirror (`com.etendoerp.go`, `FiscalDeclCrudHandler#handleDeclPost`):** a new `hasDraftDeclaration(clientId, orgId, model, year, period)` pre-check runs before `resolveNextDeclSeq`, and answers `409 Conflict` ("A draft declaration already exists for this period — complete or delete it before creating a new one.") when one exists — this is real enforcement, not just a UI nicety: a direct/malformed POST bypassing the frontend gate is still rejected. Deliberately a separate query, not folded into `resolveNextDeclSeq` — that method's own `MAX(DECL_SEQ) + 1` contract is untouched by this feature. Mirrors the existing draft-only guard `handleDeclDelete` already enforces (see "Row hover actions — Edit/Delete" under "List page toolbar" above), but in the opposite direction: delete allows *only* a draft to be removed, creation blocks *only* while a draft already exists.
   - **Frontend error surfacing:** `FmListPage.handleNewDecl`'s create-declaration `.catch()` used to silently swallow the backend's response (a `409`, or any other failure) — the modal just closed with no created row and no explanation. It now shows `toast.error(t('fm.list.new_decl_failed'))` ("The declaration could not be created." / "No se pudo crear la declaración."), mirroring the exact toast pattern already used for delete failures (`fm.list.delete_failed`, see "Row hover actions — Edit/Delete" under "List page toolbar" above).
@@ -5089,7 +4631,7 @@ This in-modal guard is now **defense in depth**: `FmListPage`'s "+ Nueva declara
 - **"+ Nueva declaración" toolbar button is not rendered at all** (not just disabled) when `activeCount === 0` — there is nothing productive to create until a model is enabled.
 - **Table region shows a dedicated empty state** — `EmptyState` with only `title = fm.list.empty_no_active_models` ("No hay modelos activos. Configúralos desde el Catálogo de modelos."). It no longer renders a `cta` button: the always-visible "Catálogo de modelos (N)" toolbar button (see above) already covers that action, so a second, redundant "open catalog" entry point inside the empty state was removed. The `fm.list.empty_no_active_models_cta` locale key still exists in `en_US.json`/`es_ES.json` — it is simply unused in source now. This message takes priority over the generic `fm.list.empty` state even when `filtered` still holds stale rows from before all models were deactivated — the check is `activeCount === 0`, evaluated before `filtered.length === 0`.
 
-The full precedence in the table region is: `!catalogLoaded` (the "Cargando…" loading state — see Persistence above) → `activeCount === 0` (this empty state) → `filtered.length === 0` (generic `fm.list.empty`) → the real table.
+The full precedence in the table region is: `!catalogLoaded || !declsLoaded` (the "Cargando…" loading state — see Persistence above; `declsLoaded` flips in the declarations `GET`'s `.finally()`, failure included, and only the first load gates it — OBS-4, ETP-5716: the list used to show "No se encontraron declaraciones" while the declarations were still loading) → `activeCount === 0` (this empty state) → `filtered.length === 0` (generic `fm.list.empty`) → the real table.
 
 ### Active catalog gates the declarations list, not just the create flow
 

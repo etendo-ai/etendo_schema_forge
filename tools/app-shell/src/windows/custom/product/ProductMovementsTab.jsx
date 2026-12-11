@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, FileText, Loader2 } from 'lucide-react';
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowsLeftRightIcon, FileTextIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useCurrency } from '@/hooks/useCurrency';
@@ -7,7 +7,6 @@ import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { PRODUCT_MOVEMENTS_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatStockQuantity } from './stockQuantityFormat';
-import { formatCalendarDate } from '@/lib/dateOnly';
 import { getRouterBase } from '@/lib/deploymentBasePath';
 import { DateRangePopover } from '@/components/ui/date-range-popover.jsx';
 import { Tag } from '@/components/ui/tag';
@@ -15,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortableHeaderLabel } from '@/components/financial-accounts/SortableHeaderLabel.jsx';
-import { useProductMovementsTabTracking } from './useProductMovementsTabTracking';
+import { useProductMovementsChangeTracking, useProductMovementsTabTracking } from './useProductMovementsTabTracking';
 import { useMovementsPeriodRequest } from './useMovementsPeriodRequest';
 import { useRemainingHeight } from './useRemainingHeight';
 import {
@@ -23,11 +22,13 @@ import {
   MOVEMENTS_DEFAULT_SORT,
   MOVEMENTS_PAGE_SIZE,
   MOVEMENTS_TABLE_MIN_HEIGHT,
+  MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT,
+  MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX,
   buildAnyMovementQuery,
   buildMovementsQuery,
   buildTypeLabelOrder,
   extractMovementTotals,
-  formatProcessTime,
+  formatMovementDateTime,
   isMovementsSortKey,
   isStorableProduct,
   isUnfilteredMovements,
@@ -46,9 +47,16 @@ import {
 // Opt-in presets of the period filter: they map 1:1 to the side panel's 3M / 6M (12M is a default one).
 const MOVEMENTS_EXTRA_PRESETS = ['last3m', 'last6m'];
 
-// `min-w-[900px]` (sum of the column minimums + gaps + padding) makes every row, the sticky header and the
-// sticky total row as wide as the columns, so their backgrounds and cells stay aligned when the box scrolls sideways.
-const GRID = 'grid shrink-0 min-w-[900px] grid-cols-[150px_minmax(220px,1.6fr)_minmax(140px,1fr)_100px_150px_130px] items-center gap-x-4';
+// `min-w-[1014px]` is the real width of the grid: the column minimums (150 + 220 + 140 + 100 + 170 + 130 = 910)
+// + 5 gaps of `gap-x-4` (80) + the `px-3` of each row (24). It must stay equal to that sum: a smaller literal
+// lets the cells overflow the row box, so backgrounds and borders stop before the last column. Every row, the
+// sticky header and the period total use it, so they have the same width and align when the box scrolls sideways.
+// The cost column is 170, not 150: its sortable header (label 136 + arrow 12 + gap 2 = 150) overflowed a 150
+// column by a sub-pixel fraction and `truncate` showed an ellipsis.
+const GRID = 'grid shrink-0 min-w-[1014px] grid-cols-[150px_minmax(220px,1.6fr)_minmax(140px,1fr)_100px_170px_130px] items-center gap-x-4';
+// Column titles (ETP-5908 PS-72.1), Figma: Inter 600 / 12px / -0.5% tracking / #1B1A1F (= the foreground token).
+// One class string so the exact value is easy to change (500 if 600 ever clips a sortable title at 1014px).
+const HEADER_TEXT_CLASS = 'font-semibold tracking-[-0.005em] text-foreground';
 const NEAR_BOTTOM_PX = 80;
 const SKELETON_ROWS = 6;
 
@@ -72,6 +80,9 @@ const SEGMENT_IDLE = { color: 'hsl(var(--foreground))', fontWeight: 400 };
 const rowsOf = (json) => json?.response?.data ?? json?.data ?? [];
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' };
 
+// The document link is the one that compacts when the Type cell is narrow (the type pill never does): it keeps at
+// least the file icon (14 px), the gap (4 px) and about two letters of the name (the Tailwind `min-w-[40px]` below).
+// Its full name is in `title`.
 function DocumentLink({ row, label, openInNewTab }) {
   const open = () => {
     window.open(`${window.location.origin}${getRouterBase()}/${row.etgoDocWindow}/${row.etgoDocHeaderId}`, '_blank', 'noopener,noreferrer');
@@ -81,13 +92,14 @@ function DocumentLink({ row, label, openInNewTab }) {
       type="button"
       onClick={open}
       data-testid="product-movements-doc-link"
-      className="inline-flex shrink-0 items-center gap-1 rounded-sm text-xs text-[hsl(var(--foreground))] underline underline-offset-2 transition-colors hover:text-primary"
+      title={label}
+      className="inline-flex min-w-[40px] max-w-full items-center gap-1 rounded-sm text-xs text-[hsl(var(--foreground))] underline underline-offset-2 transition-colors hover:text-primary"
     >
-      <FileText
-        className="h-3.5 w-3.5 text-muted-foreground"
+      <FileTextIcon
+        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
         aria-hidden="true"
         data-testid="FileText__763719" />
-      <span>{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
       <span className="sr-only">{openInNewTab}</span>
     </button>
   );
@@ -96,17 +108,17 @@ function DocumentLink({ row, label, openInNewTab }) {
 function MovementRow({ row, ui, currency }) {
   const { labelKey, tone } = resolveMovementType(row);
   const typeLabel = labelKey ? ui(labelKey) : (row['movementType$_identifier'] ?? row.movementType ?? '—');
-  const time = formatProcessTime(row.etgoProcessTime);
+  const { date, time } = formatMovementDateTime(row);
   const hasDocument = row.etgoDocWindow && row.etgoDocHeaderId && row.etgoDocLabel;
 
   return (
     <div role="row" className={`${GRID} border-b border-border/50 px-3 py-2 text-sm`} data-testid="product-movements-row">
       <div role="cell" className="flex items-baseline gap-2 whitespace-nowrap">
-        <span className="font-medium tabular-nums">{formatCalendarDate(row.movementDate)}</span>
+        <span className="font-medium tabular-nums">{date}</span>
         {time ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="product-movements-time">{time}</span> : null}
       </div>
-      <div role="cell" className="flex min-w-0 flex-nowrap items-center gap-2 whitespace-nowrap">
-        <span className="min-w-0 truncate" title={typeLabel} data-testid="product-movements-type">
+      <div role="cell" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
+        <span className="shrink-0" title={typeLabel} data-testid="product-movements-type">
           <Tag variant={TAG_VARIANT[tone]} data-testid="Tag__763719">{typeLabel}</Tag>
         </span>
         {hasDocument ? <DocumentLink
@@ -134,28 +146,80 @@ function totalColor(netQuantity) {
   return tone === 'out' ? TOTAL_NEGATIVE_FG : SIGN_COLOR.neutral;
 }
 
+// Height the period total takes below the table box (py-2.5 + one 15px line + border), taken off the room the
+// box may use so the table and its total fit together in the column. Measured at about 41px; the extra 7px
+// is deliberate headroom for font scaling. It is also the scroll padding the box keeps at its bottom, so
+// keyboard focus and scrollIntoView clear the sticky total that overlays the box's lower edge.
+const TOTAL_ROW_RESERVE_PX = 48;
+// Room kept below the table box so that box + Total end exactly at the bottom of the content column: the Total's
+// own height (41 px; its `-mb-4` cancels the 8 px `p-2` of the custom-tab wrapper and the 8 px `pb-2` of Product's
+// content column). Measured live: Total bottom == column bottom with no outer scroll above ~980 px of viewport.
+const TOTAL_ROW_BOTTOM_GAP_PX = 41;
+
 /**
- * Last row of the table, sticky at the bottom of the scroll box: the net quantity of ALL the movements the
- * filters match (server side), under the Quantity column. `row` is what `resolveTotalRow` answers: hidden, or the totals (null while loading, a skeleton).
+ * Period total, OUTSIDE the table's scroll box and sticky at the bottom of the content column's scroller, so it
+ * is always on screen while the product page scrolls. It is the net quantity of ALL the movements the filters
+ * match (server side), under the Quantity column. `row` is what `resolveTotalRow` answers: hidden, or the
+ * totals (null while loading, a skeleton).
+ *
+ * Alignment with the table, which scrolls on its own: the box has no reserved scrollbar gutter, and this row
+ * takes the live width of its vertical scrollbar (`scrollbarWidth`, 0 with overlay scrollbars or no overflow) on
+ * its right, so both grids have the same width with or without rows overflowing. The inner grid is as wide as
+ * the table's content (`gridWidth` = the box's `scrollWidth`,
+ * NOT a literal: it also covers a window wider than the grid), so both have the same horizontal scroll
+ * range; sideways, the table box drives this row's `scrollLeft` (this row is `overflow-hidden`).
+ *
+ * Stacking: `z-40` puts it above the table's sticky header (`z-30`). At 1280x720 the table starts with less
+ * than one row of card left below it, so until the page is scrolled the header sits inside this row's band
+ * and a lower z-index would paint the total under it. Still below modals, drawers and popups (`z-50`+).
+ *
+ * Placement: a direct child of the tab root (after the table block), so its sticky range starts above the
+ * table. `-ml-2 -mr-4` is the same edge-to-edge bleed as the table block (coupled to Product's `pr-2` and
+ * DetailView's `p-2`, see index.jsx) and `-mt-3` cancels the root's `gap-3`, so at the end of the scroll the
+ * row sits directly under the table box.
+ *
+ * Bottom: `-bottom-2` is coupled to the `pb-2` of Product's content column (index.jsx). Sticky `bottom`
+ * is measured against the scroller's content box, so without the negative offset that padding would leave an
+ * 8px strip under this row through which the table rows show.
  */
-function MovementsTotalRow({ ui, row }) {
+const MovementsTotalRow = forwardRef(function MovementsTotalRow({ ui, row, scrollbarWidth, gridWidth, boxRef }, ref) {
+  const own = useRef(null);
+  const setRef = (node) => {
+    own.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  };
+  // Follow the table's `scrollLeft` once the inner min-width of THIS commit is applied (measure -> commit
+  // width -> sync): on mount (the totals arrive after the rows) and whenever the grid or the scrollbar width
+  // changes, since a narrower grid makes the browser clamp this row's `scrollLeft` with no scroll event.
+  useLayoutEffect(() => {
+    if (own.current && boxRef?.current) own.current.scrollLeft = boxRef.current.scrollLeft;
+  }, [row.show, boxRef, gridWidth, scrollbarWidth]);
   if (!row.show) return null;
   const { totals } = row;
   const count = totals?.count ?? 0;
   const countLabel = ui(count === 1 ? 'productMovementsTotalCountOne' : 'productMovementsTotalCountOther', { count });
   return (
-    <div role="row" className={`${GRID} sticky bottom-0 z-20 mt-auto border-t border-border bg-[var(--surface-subtle)] px-3 py-2.5 text-sm`} data-testid="product-movements-total">
-      <span role="cell" className="col-span-3 flex items-baseline gap-2 whitespace-nowrap">
-        <span className="text-xs font-semibold">{ui('productMovementsTotalLabel')}</span>
-        {totals ? <span className="text-xs text-muted-foreground" data-testid="product-movements-total-count">{countLabel}</span> : null}
-      </span>
-      <span role="cell" className="text-right text-[15px] font-bold tabular-nums" style={totals ? { color: totalColor(totals.netQuantity) } : undefined} aria-busy={!totals} data-testid="product-movements-total-value">
-        {totals ? signedQuantity(totals.netQuantity, formatStockQuantity) : <Skeleton className="ml-auto h-4 w-12" data-testid="Skeleton__763719" />}
-      </span>
-      <span role="cell" className="col-span-2" aria-hidden="true" />
+    <div
+      ref={setRef}
+      role="group"
+      aria-label={ui('productMovementsTotalLabel')}
+      className="sticky -bottom-2 z-40 -ml-2 -mr-4 -mb-4 -mt-3 overflow-hidden border-t border-border bg-[var(--surface-subtle)]"
+      style={{ paddingRight: scrollbarWidth }}
+      data-testid="product-movements-total">
+      <div className={`${GRID} px-3 py-2.5 text-sm`} style={gridWidth ? { minWidth: gridWidth } : undefined}>
+        <span className="col-span-3 flex items-baseline gap-2 whitespace-nowrap">
+          <span className="text-xs font-semibold">{ui('productMovementsTotalLabel')}</span>
+          {totals ? <span className="text-xs text-muted-foreground" data-testid="product-movements-total-count">{countLabel}</span> : null}
+        </span>
+        <span className="text-right text-[15px] font-bold tabular-nums" style={totals ? { color: totalColor(totals.netQuantity) } : undefined} aria-busy={!totals} data-testid="product-movements-total-value">
+          {totals ? signedQuantity(totals.netQuantity, formatStockQuantity) : <Skeleton className="ml-auto h-4 w-12" data-testid="Skeleton__763719" />}
+        </span>
+        <span className="col-span-2" aria-hidden="true" />
+      </div>
     </div>
   );
-}
+});
 
 /** GET of one page; a non-2xx answer throws so the caller shows the error block. */
 async function fetchMovementsJson(apiFetch, path) {
@@ -194,7 +258,7 @@ function resolveTotalRow({ entry, state, pageEmpty }) {
 function NoMovementsYet({ ui }) {
   return (
     <div className="flex flex-col items-center gap-2 p-10 text-center" data-testid="product-movements-empty">
-      <ArrowLeftRight className="h-8 w-8 text-muted-foreground" aria-hidden="true" data-testid="ArrowLeftRight__763719" />
+      <ArrowsLeftRightIcon className="h-8 w-8 text-muted-foreground" aria-hidden="true" data-testid="ArrowLeftRight__763719" />
       <p className="text-base font-semibold">{ui('noStockMovements')}</p>
       <p className="max-w-md text-sm text-muted-foreground">{ui('productMovementsEmptyText')}</p>
     </div>
@@ -298,11 +362,6 @@ function nextMovementsSort(prev, key) {
   return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
 }
 
-/** Sorts by `key` unless it is not a sortable column. */
-function requestMovementsSort(setSort, key) {
-  if (isMovementsSortKey(key)) setSort((prev) => nextMovementsSort(prev, key));
-}
-
 /** `aria-sort` of a header cell: a direction on the sorted column, 'none' on the others. */
 function ariaSortFor(sort, key) {
   return sort.key === key ? ARIA_SORT[sort.direction] : 'none';
@@ -391,6 +450,44 @@ function MovementsFilterBar({ ui, direction, onDirectionChange, dateRange, onDat
   );
 }
 
+/**
+ * The tab survives a change of record, so nothing of the previous product may outlive it: its warehouses and its
+ * warehouse filter (an option the new product may not have). The state is reset while rendering, so the effects of
+ * this same commit already see the clean filters; resetting it in an effect would let the first page of the new
+ * product go out with the warehouse of the old one.
+ */
+function useResetOnProductChange(productId, activeAndStorable, setters) {
+  const [stateProductId, setStateProductId] = useState(productId);
+  if (stateProductId !== productId) {
+    setStateProductId(productId);
+    setters.setWarehouseId(null);
+    setters.setWarehouses([]);
+    setters.setEverActive(activeAndStorable);
+    setters.setProbe(null);
+    setters.setTotals(null);
+    setters.setState({ rows: [], loading: true, loadingMore: false, error: null, hasMore: false });
+  }
+}
+
+/**
+ * Sizing of the table's scroll box. It is bounded by the room left in the content column (inline maxHeight wins
+ * over the class, which only stays as the pre-measure fallback), so the page itself never scrolls. `fill` also sets
+ * the height to that room, so the total row sits at the card bottom whether there are few rows or many. With the
+ * hook's measured floor (min of 200 px and the natural height of header + rows) a short table does not keep 340 px
+ * of empty box; before it is measured, and in the skeleton / error states, the floor stays 340. The scroll tolerance
+ * is off while more pages can load, so the scrollbar is never hidden then.
+ */
+function useMovementsScrollBox({ isActive, state }) {
+  const fitContent = !state.loading && !state.error;
+  const minHeight = fitContent ? MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT : MOVEMENTS_TABLE_MIN_HEIGHT;
+  const scrollTolerance = state.hasMore ? 0 : MOVEMENTS_TABLE_SCROLL_TOLERANCE_PX;
+  const remaining = useRemainingHeight({
+    active: Boolean(isActive), minHeight, bottomGap: TOTAL_ROW_BOTTOM_GAP_PX, fill: true, fitContent, scrollTolerance,
+  });
+  const scrollBoxStyle = { minHeight: MOVEMENTS_TABLE_MIN_HEIGHT, ...remaining.style, scrollPaddingBottom: TOTAL_ROW_RESERVE_PX };
+  return { remaining, scrollBoxStyle };
+}
+
 export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisibilityChange }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
@@ -419,25 +516,11 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
   // Period totals of the first page: { key, value }, `key` ties them to the product + filters they were
   // computed for (a sort does not change it), `value` is null when the backend sent none.
   const [totals, setTotals] = useState(null);
-  // The tab's own scroll box is bounded by the room left in the content column (inline maxHeight wins
-  // over the class, which only stays as the pre-measure fallback), so the page itself never scrolls.
-  const remaining = useRemainingHeight({ active: Boolean(isActive), minHeight: MOVEMENTS_TABLE_MIN_HEIGHT });
-  const scrollBoxStyle = { ...remaining.style, minHeight: MOVEMENTS_TABLE_MIN_HEIGHT };
+  const { remaining, scrollBoxStyle } = useMovementsScrollBox({ isActive, state });
 
-  // The tab survives a change of record, so nothing of the previous product may outlive it: its
-  // warehouses and its warehouse filter (an option the new product may not have). The state is reset
-  // while rendering, so the effects of this same commit already see the clean filters; resetting it in an
-  // effect would let the first page of the new product go out with the warehouse of the old one.
-  const [stateProductId, setStateProductId] = useState(productId);
-  if (stateProductId !== productId) {
-    setStateProductId(productId);
-    setWarehouseId(null);
-    setWarehouses([]);
-    setEverActive(activeAndStorable);
-    setProbe(null);
-    setTotals(null);
-    setState({ rows: [], loading: true, loadingMore: false, error: null, hasMore: false });
-  }
+  useResetOnProductChange(productId, activeAndStorable, {
+    setWarehouseId, setWarehouses, setEverActive, setProbe, setTotals, setState,
+  });
 
   // Side effects of that change cannot run while rendering: the pages of the old product still in flight
   // are dropped by bumping the generation.
@@ -457,6 +540,11 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
   // "Ver movimientos" (side panel): prefilters the period once, and tells the telemetry how the tab was opened.
   const source = useMovementsPeriodRequest({ enabled: storable, isActive: activeAndStorable, onPeriod: setDateRange });
   useProductMovementsTabTracking({ isActive: activeAndStorable, source });
+  // ETP-5889 (MV-59/60): one event per change the user makes (the handlers below), none for programmatic ones.
+  const trackChange = useProductMovementsChangeTracking({ current: { direction, dateRange, warehouseId } });
+  const changeDirection = (next) => { trackChange.direction(next); setDirection(next); };
+  const changePeriod = (next) => { trackChange.period(next); setDateRange(next); };
+  const changeWarehouse = (next) => { trackChange.warehouse(next); setWarehouseId(next); };
 
   // Warehouses of the filter: the ones the product has stock in (the same source as the side panel).
   useWarehouseFilterOptions({ productId, storable, everActive, apiFetch, setWarehouses });
@@ -499,12 +587,40 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
   const needsProbe = storable && Boolean(productId) && pageEmpty && shouldProbe(filters, probeAnswer);
   useAnyMovementProbe({ needsProbe, productId, sort, apiFetch, setProbe });
 
+  // The total row's DOM node: the table box's onScroll copies its `scrollLeft` here.
+  const totalRef = useRef(null);
+  // What the total row copies from the table box so both grids line up: the width of its vertical scrollbar
+  // (0 with overlay scrollbars), which the total row reserves, and the width of its content grid
+  // (`scrollWidth`). Re-measured after every render (rows loaded, filters) and whenever the box is resized
+  // (window, panel collapse).
+  const [boxMetrics, setBoxMetrics] = useState({ scrollbarWidth: 0, gridWidth: 0 });
+  const measureBox = useCallback(() => {
+    const el = remaining.ref.current;
+    if (!el) return;
+    const next = { scrollbarWidth: el.offsetWidth - el.clientWidth, gridWidth: el.scrollWidth };
+    setBoxMetrics((prev) => (prev.scrollbarWidth === next.scrollbarWidth && prev.gridWidth === next.gridWidth ? prev : next));
+  }, [remaining.ref]);
+  useLayoutEffect(measureBox);
+  useEffect(() => {
+    const el = remaining.ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measureBox);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible, storable, measureBox, remaining.ref]);
+
   const onScroll = (event) => {
     const el = event.currentTarget;
+    if (totalRef.current) totalRef.current.scrollLeft = el.scrollLeft;
     if (shouldLoadNextPage(el, state)) loadPage(state.rows.length);
   };
 
-  const toggleSort = (key) => requestMovementsSort(setSort, key);
+  const toggleSort = (key) => {
+    if (!isMovementsSortKey(key)) return;
+    const next = nextMovementsSort(sort, key);
+    trackChange.sorted(next.key, next.direction);
+    setSort(next);
+  };
 
   // Nothing to show while the product is unsaved (DetailView disables the tab, but a route state can
   // still open it) or not stocked.
@@ -532,14 +648,16 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
       <MovementsFilterBar
         ui={ui}
         direction={direction}
-        onDirectionChange={setDirection}
+        onDirectionChange={changeDirection}
         dateRange={dateRange}
-        onDateRangeChange={setDateRange}
+        onDateRangeChange={changePeriod}
         warehouseId={warehouseId}
-        onWarehouseChange={setWarehouseId}
+        onWarehouseChange={changeWarehouse}
         warehouses={warehouses}
         data-testid="MovementsFilterBar__763719" />
 
+      {/* The table block bleeds edge to edge (same classes as the total row below). */}
+      <div className="-ml-2 -mr-4 flex flex-col" data-testid="product-movements-block">
       {/* A keyboard user must be able to focus the scrollable list to scroll it and load the next page. */}
       <div
         role="table"
@@ -551,10 +669,15 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
         // `relative` is load-bearing: the rows hold `sr-only` (position:absolute) spans, and an absolute box whose
         // containing block is OUTSIDE this scroll container is not clipped by it, so every loaded row kept adding
         // its static position to the content column's scrollable height (blank page after scrolling).
+        // ETP-5889: the block that wraps this box bleeds to the card edges like the document lines of a standard
+        // window (`-ml-2 -mr-4`: DetailView wraps a custom tab in `p-2` and Product's content column adds `pr-2`,
+        // index.jsx); the filter bar above keeps the 8px inset. There is no `scrollbar-gutter`: the total row below
+        // measures the live scrollbar width (`boxMetrics`) and reserves it, so it matches the grid either way, and
+        // without overflow the rows run to the box edge.
         className="relative flex max-h-[calc(100vh-420px)] flex-col overflow-y-auto"
         onScroll={onScroll}
         data-testid="product-movements-scroll">
-        <div role="row" className={`${GRID} sticky top-0 z-30 border-b border-border bg-card px-3 py-2 text-xs font-medium text-muted-foreground`}>
+        <div role="row" className={`${GRID} sticky top-0 z-30 border-b border-border bg-card px-3 py-2 text-xs ${HEADER_TEXT_CLASS}`}>
           <span role="columnheader" aria-sort={ariaSort('date')}>{header('date', 'date')}</span>
           <span role="columnheader" aria-sort={ariaSort('type')}>{header('type', 'typeColumn')}</span>
           <span role="columnheader" aria-sort={ariaSort('warehouse')}>{header('warehouse', 'productMovementsWarehouse')}</span>
@@ -588,11 +711,22 @@ export default function ProductMovementsTab({ data, apiBaseUrl, isActive, onVisi
           data-testid="MovementRow__763719" />)}
 
         {state.loadingMore ? (
-          <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin" data-testid="Loader2__763719" /></div>
+          <div className="flex justify-center py-3"><CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__763719" /></div>
         ) : null}
-
-        <MovementsTotalRow ui={ui} row={totalRow} data-testid="MovementsTotalRow__763719" />
+        </div>
       </div>
+
+      {/* A sibling of the block, not a child: a sticky element cannot leave its containing block, so inside the
+          block (whose top is the table's) it overflowed the card bottom whenever the table started within a
+          row's height of it. Here its range is the whole tab, filter bar included. */}
+      <MovementsTotalRow
+        ref={totalRef}
+        boxRef={remaining.ref}
+        ui={ui}
+        row={totalRow}
+        scrollbarWidth={boxMetrics.scrollbarWidth}
+        gridWidth={boxMetrics.gridWidth}
+        data-testid="MovementsTotalRow__763719" />
     </div>
   );
 }

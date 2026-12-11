@@ -1,4 +1,4 @@
-import { createTelemetryGateway } from '@etendosoftware/app-shell-core/observability/gateway';
+import { createTelemetryGateway } from '@etendo-ai/app-shell-core/observability/gateway';
 import { buildEventPayload, SAFE_EVENT_PROPERTY_KEYS, sanitizeEventProperties } from './payload.js';
 
 /**
@@ -96,7 +96,11 @@ export function createObservability(options = {}) {
     async initObservability(config = {}) {
       logger = config.logger ?? logger;
       providers = (config.providers ?? []).filter(isProviderEnabled);
-      context = { ...(config.context ?? {}) };
+      // ETP-6578 — merge, never replace: telemetry starts after a bounded wait for the flags, and
+      // with a restored session the shell's hooks have already written the identity, role groups
+      // and internal-user flag by then. Their effects do not run again, so replacing the context
+      // here sent every event of that page load without them. The page config wins its own keys.
+      context = { ...context, ...(config.context ?? {}) };
       metadata = { ...(config.metadata ?? {}) };
       gateway = createTelemetryGateway({
         adapters: providers,

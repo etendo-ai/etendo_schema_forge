@@ -29,6 +29,8 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'internal_user',
   'action',
   'accuracy',
+  'ad_client_id',
+  'ad_user_id',
   'app',
   'attempt',
   'auto_opened',
@@ -37,6 +39,8 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'channel',
   'client',
   'component',
+  // ETP-6557: the copilot conversation's external id, a random UUID.
+  'conversationId',
   'correctCount',
   'count',
   'critical',
@@ -48,10 +52,14 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'environment',
   'errorClass',
   'errorCode',
+  'etgo_account_id',
   'event',
+  'filter_type',
+  'filter_value',
   'hasComment',
   'flagKey',
   'flow',
+  'featureKey',
   'flowId',
   'functional_area',
   'hostname',
@@ -90,6 +98,8 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'routePattern',
   'score',
   'specName',
+  'sort_column',
+  'sort_direction',
   'source',
   'status',
   'step',
@@ -97,6 +107,7 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'supportRequested',
   'support_session',
   'tags',
+  'target',
   'tenant_type',
   'timestamp',
   'total',
@@ -168,6 +179,8 @@ const LIST_EVENT_PROPERTY_VALUES = new Map([
 // String keys with a closed set of values (ETP-6072): any other value, or a non-string, is dropped.
 export const ENUM_EVENT_PROPERTY_VALUES = new Map([
   ['tenant_type', TENANT_TYPE_VALUES],
+  // ETP-6557: the copilot surface of a copilot event.
+  ['target', new Set(['agent-chat', 'page-help'])],
 ]);
 
 const SKIP_PROPERTY = Symbol('skip-property');

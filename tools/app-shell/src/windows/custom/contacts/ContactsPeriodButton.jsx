@@ -1,4 +1,4 @@
-import { ChevronDown, Calendar, Check } from 'lucide-react';
+import { CaretDownIcon, CalendarBlankIcon, CheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import {
   DropdownMenu,
@@ -8,6 +8,7 @@ import {
   DropdownMenuRadioItem,
 } from '@/components/ui/dropdown-menu';
 import { useContactsFinance } from './ContactsFinanceContext';
+import { useChromelessEmbed } from '@/lib/embeddedWindow.js';
 
 const PERIOD_OPTIONS = [
   { value: '3M', labelKey: 'bpLast3Months' },
@@ -40,11 +41,11 @@ export default function ContactsPeriodButton() {
   return (
     <DropdownMenu modal={false} data-testid="DropdownMenu__28b84a">
       <DropdownMenuTrigger className={TRIGGER_CLS} data-testid="ContactsPeriodButton__trigger">
-        <Calendar
+        <CalendarBlankIcon
           className="h-4 w-4 text-icon-secondary shrink-0"
           data-testid="Calendar__28b84a" />
         <span className="flex-1 text-left mx-1">{ui(selected.labelKey)}</span>
-        <ChevronDown
+        <CaretDownIcon
           className="h-4 w-4 text-icon-secondary shrink-0"
           data-testid="ChevronDown__28b84a" />
       </DropdownMenuTrigger>
@@ -65,7 +66,7 @@ export default function ContactsPeriodButton() {
               data-testid="DropdownMenuRadioItem__28b84a">
               <span>{ui(opt.labelKey)}</span>
               {opt.value === selected.value && (
-                <Check
+                <CheckIcon
                   className="h-4 w-4 text-text-primary shrink-0"
                   data-testid="Check__28b84a" />
               )}
@@ -74,5 +75,21 @@ export default function ContactsPeriodButton() {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * Same selector placed in the tabs bar (DetailView `tabsBarAfter`), next to General / Financiero
+ * (Figma). Bound to the same ContactsFinanceContext period as the one inside the summary strip.
+ * Hidden until the record is saved (no stats for a draft, like the strip) and in the chromeless
+ * quick-create popup.
+ */
+export function ContactsTabsBarPeriod({ data }) {
+  const chromeless = useChromelessEmbed();
+  if (chromeless || !data?.id) return null;
+  return (
+    <div data-testid="contacts-tabsbar-period">
+      <ContactsPeriodButton data-testid="ContactsPeriodButton__tabsbar" />
+    </div>
   );
 }

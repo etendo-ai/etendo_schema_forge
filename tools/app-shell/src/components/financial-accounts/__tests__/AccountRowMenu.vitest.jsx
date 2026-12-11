@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/components/financial-accounts/AccountRowMenu.jsx
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { ArrowsClockwiseIcon } from '@phosphor-icons/react';
+import { findIcon } from '@/test/iconGlyph.js';
 
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
@@ -448,6 +450,23 @@ describe('AccountRowMenu — "Sincronizar ahora" and the shared bank-sync state'
     expect(item.className).toMatch(/data-\[disabled\]:pointer-events-none/);
   });
 
+  it('disables disconnect and delete-connection while a sync of the account runs, and re-enables them after', async () => {
+    renderInWindow();
+    await act(async () => { sibling.bankSync.startSync('acc-1'); });
+    openMenu();
+
+    expect(await screen.findByTestId('account-row-menu-disconnect-acc-1')).toHaveAttribute('data-disabled');
+    expect(screen.getByTestId('account-row-menu-delete-connection-acc-1')).toHaveAttribute('data-disabled');
+  });
+
+  it('keeps disconnect and delete-connection enabled while idle', async () => {
+    renderInWindow();
+    openMenu();
+
+    expect(await screen.findByTestId('account-row-menu-disconnect-acc-1')).not.toHaveAttribute('data-disabled');
+    expect(screen.getByTestId('account-row-menu-delete-connection-acc-1')).not.toHaveAttribute('data-disabled');
+  });
+
   it('is offered again once the sync finishes', async () => {
     renderInWindow();
     await act(async () => { sibling.bankSync.startSync('acc-1'); });
@@ -464,7 +483,7 @@ describe('AccountRowMenu — "Sincronizar ahora" and the shared bank-sync state'
     openMenu();
     const sync = await screen.findByTestId('account-row-menu-sync-acc-1');
     expect(sync).toContainElement(screen.getByTestId('account-row-menu-sync-icon-acc-1'));
-    expect(sync.querySelector('.lucide-refresh-cw')).toBeNull();
+    expect(findIcon(sync, ArrowsClockwiseIcon)).toBeNull();
     unmount();
 
     render(<AccountRowMenu account={{ ...baseAccount, bankConnected: false, bankReconnectable: true }} />);

@@ -3,7 +3,13 @@
 // with a link that opens each 303. Data: `GET /fiscal390/preload` (preload390.js). The amounts it
 // preloads into block 9 are the period results [69] (the full result of a rectificativa too).
 import React from 'react';
-import { CircleAlert, ExternalLink, Info, Loader2, TriangleAlert } from 'lucide-react';
+import {
+  WarningCircleIcon,
+  ArrowSquareOutIcon,
+  InfoIcon,
+  CircleNotchIcon,
+  WarningIcon,
+} from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { FmStatusChip, formatDeclPeriod } from '../../FmDetailChrome.jsx';
 import { formatAmount, formatPercent } from '../../fiscalModelsUtils.js';
@@ -14,6 +20,8 @@ import { SETTLEMENT_KIND_KEY_390, missingPeriodsLabel } from './preload390.js';
 // system notice banner (`@/components/InfoBanner.jsx`); only the intro hint stays muted text.
 const WARNING_KEY = Object.freeze({
   DRAFT_303: 'fm.m390.preload.warning.draft',
+  // ETP-5716 — a draft left out because a submitted 303 already covers its months.
+  DRAFT_303_IGNORED: 'fm.m390.preload.warning.draft_ignored',
   PRIOR_CARRY_UNKNOWN: 'fm.m390.preload.warning.prior_carry_unknown',
   REFUND_WITHOUT_MONTHLY_REGISTER: 'fm.m390.preload.warning.refund_without_register',
   COMPUTE_FAILED: 'fm.m390.preload.warning.compute_failed',
@@ -22,8 +30,23 @@ const WARNING_KEY = Object.freeze({
 
 const MUTED = { fontSize: 12, color: 'hsl(var(--muted-foreground))' };
 
-const periodsLabel = (periods) => String(periods ?? '').split(',').filter(Boolean)
-  .map(p => (/^\d{2}$/.test(p) ? String(Number(p)) : p)).join(', ');
+// ETP-5716 (live QA) — a warning names its 303 periods: a month by its name (same
+// Intl.DateTimeFormat rule as `formatDeclPeriod`), a quarter as "1T" / "Q1"
+// (`fm.period.quarter_short`), joined naturally ("enero y febrero", "enero, febrero y marzo").
+// "1, 2" read like a count.
+const periodName = (p, bcpLocale, t) => {
+  if (/^\d{2}$/.test(p)) {
+    return new Intl.DateTimeFormat(bcpLocale, { month: 'long' }).format(new Date(2000, Number(p) - 1, 1));
+  }
+  const quarter = /^T([1-4])$/.exec(p);
+  return quarter ? t('fm.period.quarter_short', { n: quarter[1] }) : p;
+};
+
+const periodsLabel = (periods, bcpLocale, t) => {
+  const names = String(periods ?? '').split(',').filter(Boolean).map(p => periodName(p, bcpLocale, t));
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} ${t('fm.period.list_and')} ${names[names.length - 1]}`;
+};
 
 /**
  * @param {object}   [props.preload]   `GET /fiscal390/preload` payload, `null` while not loaded
@@ -42,19 +65,19 @@ export default function Settlements303Table390({ preload, loading, error, year, 
       <p className="fm-390-hint">{t('fm.m390.preload.table_hint')}</p>
       {loading && rows.length === 0 && (
         <p className="fm-390-hint" data-testid="Settlements303Table390__loading">
-          <Loader2 size={14} strokeWidth={1.75} style={{ animation: 'spin 1s linear infinite', verticalAlign: 'middle', marginRight: 6 }} data-testid="Loader2__settlements390" />
+          <CircleNotchIcon size={14} style={{ animation: 'spin 1s linear infinite', verticalAlign: 'middle', marginRight: 6 }} data-testid="Loader2__settlements390" />
           {t('fm.m390.preload.loading')}
         </p>
       )}
       {(error || (!loading && rows.length === 0)) && (
         <div className="fm-390-notices">
           {error && (
-            <InfoBanner tone="danger" icon={CircleAlert} dismissible={false} role="alert" data-testid="Settlements303Table390__error">
+            <InfoBanner tone="danger" icon={WarningCircleIcon} dismissible={false} role="alert" data-testid="Settlements303Table390__error">
               {t('fm.m390.preload.error', { message: error })}
             </InfoBanner>
           )}
           {!loading && !error && rows.length === 0 && (
-            <InfoBanner tone="info" icon={Info} dismissible={false} data-testid="Settlements303Table390__empty">
+            <InfoBanner tone="info" icon={InfoIcon} dismissible={false} data-testid="Settlements303Table390__empty">
               {t('fm.m390.preload.empty', { year })}
             </InfoBanner>
           )}
@@ -96,7 +119,7 @@ export default function Settlements303Table390({ preload, loading, error, year, 
                         aria-label={t('fm.m390.preload.open_period', { period: formatDeclPeriod({ year, period: r.period }, bcpLocale) })}
                         data-testid={`Settlements303Table390__open_${r.period}`}
                       >
-                        <ExternalLink size={13} strokeWidth={1.75} style={{ verticalAlign: 'middle', marginRight: 4 }} data-testid="ExternalLink__settlements390" />
+                        <ArrowSquareOutIcon size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} data-testid="ExternalLink__settlements390" />
                         {t('fm.m390.preload.open')}
                       </button>
                     )}
@@ -110,12 +133,12 @@ export default function Settlements303Table390({ preload, loading, error, year, 
       {(preload?.territory || missing || warnings.length > 0) && (
         <div className="fm-390-notices">
           {preload?.territory && (
-            <InfoBanner tone="info" icon={Info} dismissible={false} data-testid="Settlements303Table390__territory">
+            <InfoBanner tone="info" icon={InfoIcon} dismissible={false} data-testid="Settlements303Table390__territory">
               {t('fm.m390.preload.territory_hint', { period: preload.lastPeriod ?? '', common: formatPercent(Number(preload.inputs?.COMMON_TERRITORY ?? 0)) })}
             </InfoBanner>
           )}
           {missing && (
-            <InfoBanner tone="warning" icon={TriangleAlert} dismissible={false} role="status" data-testid="Settlements303Table390__missing">
+            <InfoBanner tone="warning" icon={WarningIcon} dismissible={false} role="status" data-testid="Settlements303Table390__missing">
               <strong className="fm-390-notice__lead">{t('fm.m390.new_decl.missing_303_lead', { year, periods: missing })}</strong>
               {' '}
               {t('fm.m390.new_decl.missing_303_body', { year, periods: missing })}
@@ -125,12 +148,12 @@ export default function Settlements303Table390({ preload, loading, error, year, 
             <InfoBanner
               key={`${w.code}-${i}`}
               tone="warning"
-              icon={TriangleAlert}
+              icon={WarningIcon}
               dismissible={false}
               role="status"
               data-testid={`Settlements303Table390__warning_${w.code}`}
             >
-              {t(WARNING_KEY[w.code], { periods: periodsLabel(w.periods) })}
+              {t(WARNING_KEY[w.code], { periods: periodsLabel(w.periods, bcpLocale, t) })}
             </InfoBanner>
           ))}
         </div>

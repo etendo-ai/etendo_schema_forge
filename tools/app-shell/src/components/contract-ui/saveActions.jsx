@@ -14,12 +14,13 @@
 import React, { useState } from 'react';
 import { notifySaveGateAttempt } from './saveGateAttempts.js';
 import { Button } from '@/components/ui/button.jsx';
-import { Check, Loader2, Save } from 'lucide-react';
+import { CheckIcon, CircleNotchIcon, FloppyDiskIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { maybeSaveBeforeConfirm } from './detailViewHelpers.jsx';
 import { showSaveSuccessToast } from '@/hooks/useEntity';
 import { useFormPendingWork } from '@/hooks/useFormPendingWork.js';
 import { isCalculating } from '@/lib/formPendingWork.js';
+import { ToolbarAction } from './record-toolbar/ToolbarItem.jsx';
 
 /**
  * The required-field gate shared by every primary persist button. ETP-4839 layers a
@@ -232,6 +233,36 @@ function GateTooltip({ title, children }) {
 }
 
 /**
+ * `draftMode.disableWhenEmpty`: Confirm stays disabled while the document has no lines (and they
+ * are not still loading). ETP-6284 — `draftMode.allowEmptyWhen(record)` is an optional escape
+ * hatch for a document that is legitimately complete without lines: when it returns true for the
+ * current header record, Confirm is enabled anyway (purchase invoice: an import invoice with only
+ * manual tax lines). Absent → exactly the previous rule.
+ *
+ * @param {object} draftMode
+ * @param {{ childrenLoading?: boolean, children: object[], editing?: object, selected?: object }} hook
+ * @returns {boolean}
+ */
+export function isConfirmBlockedWhenEmpty(draftMode, hook) {
+  if (draftMode?.disableWhenEmpty !== true) return false;
+  if (hook.childrenLoading || (hook.children?.length ?? 0) > 0) return false;
+  const record = hook.editing ?? hook.selected ?? null;
+  return !(typeof draftMode.allowEmptyWhen === 'function' && draftMode.allowEmptyWhen(record) === true);
+}
+
+/**
+ * Tooltip of the Confirm button while it is blocked for lack of lines: the opt-in
+ * `draftMode.disabledEmptyTitleKey` (ETP-6247), only when `isConfirmBlockedWhenEmpty` blocks it —
+ * so an `allowEmptyWhen` that unblocks it (ETP-6284) shows no "no lines" tooltip either.
+ *
+ * @returns {string|null}
+ */
+export function emptyConfirmTitle(draftMode, hook, ui) {
+  if (!draftMode?.disabledEmptyTitleKey || !isConfirmBlockedWhenEmpty(draftMode, hook)) return null;
+  return ui(draftMode.disabledEmptyTitleKey);
+}
+
+/**
  * ETP-5265 QA follow-up — the draftMode "Confirm" button, lifted out of
  * `renderDraftModeSaveActions` VERBATIM (same DOM, same testids, same gate expressions)
  * for exactly one reason: it now needs a piece of local state.
@@ -257,11 +288,25 @@ function GateTooltip({ title, children }) {
 function DraftModeConfirmButton({ confirmParams, hook, ui, draftMode, saveBtnCls, saveGate, blockCompleteForBalance, calculating = false }) {
   const [customConfirmBusy, setCustomConfirmBusy] = useState(false);
   const busy = hook.isSaving || customConfirmBusy || calculating;
+  // One source for the empty-lines block (`allowEmptyWhen` included), so the button and its
+  // opt-in `draftMode.disabledEmptyTitleKey` tooltip never disagree.
+  const blockedWhenEmpty = isConfirmBlockedWhenEmpty(draftMode, hook);
+  const emptyTitle = emptyConfirmTitle(draftMode, hook, ui);
+  // Opt-in `draftMode.useConfirmBlock(record)` (a stable hook per window, so safe to call unconditionally on
+  // that opt-in): returns a tooltip string when the window's own state blocks Confirm (remittance readiness).
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const externalBlockTitle = draftMode.useConfirmBlock ? draftMode.useConfirmBlock(hook.editing ?? hook.selected ?? null, ui) : null;
+  const confirm = () => runDraftModeConfirm({ ...confirmParams, setCustomConfirmBusy });
+  const disabled = hook.isSaving || blockCompleteForBalance || customConfirmBusy || blockedWhenEmpty || saveGate.blocked || Boolean(externalBlockTitle);
+  const title = blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : (saveGate.title || externalBlockTitle || emptyTitle);
+  const label = ui(draftMode.label) || draftMode.label || ui('process');
   return (
-    <GateTooltip data-testid="GateTooltip__3b2291" title={blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title}><Button data-missing-required={saveGate.missingAttr} size="default" className={saveBtnCls} data-testid="action-save" disabled={hook.isSaving || blockCompleteForBalance || customConfirmBusy || (draftMode.disableWhenEmpty === true && !hook.childrenLoading && hook.children.length === 0) || saveGate.blocked} title={blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title} onClick={() => runDraftModeConfirm({ ...confirmParams, setCustomConfirmBusy })}>
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <Check className="h-3.5 w-3.5" data-testid="Check__fa3275" />}
-      {ui(draftMode.label) || draftMode.label || ui('process')}
+    <ToolbarAction id="confirm" kind="primary" label={label} icon={CheckIcon} onSelect={confirm} disabled={disabled} title={title} data-testid="ToolbarAction__confirm">
+    <GateTooltip data-testid="GateTooltip__3b2291" title={title}><Button data-missing-required={saveGate.missingAttr} size="default" className={saveBtnCls} data-testid="action-save" disabled={disabled} title={title} onClick={confirm}>
+      {busy ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <CheckIcon className="h-3.5 w-3.5" data-testid="Check__fa3275" />}
+      {label}
     </Button></GateTooltip>
+    </ToolbarAction>
   );
 }
 
@@ -276,9 +321,7 @@ function renderDraftModeSaveActions({
   draftMode, blockSaveForBalance, blockCompleteForBalance, setShowProcessingModal, saveGate = {},
   onlySaveButton = false, calculating = false,
 }) {
-  return (
-    <>
-      <GateTooltip data-testid="GateTooltip__3b2291" title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title}><Button data-missing-required={saveGate.missingAttr} variant="outline" size="default" className={`${saveBtnCls} ${SECONDARY_SAVE_CLS}`} data-testid="action-save-draft" disabled={hook.isSaving || !isDirty || blockSaveForBalance || saveGate.blocked} title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title} onClick={async () => {
+  const saveDraft = async () => {
         if (!(await flushPendingLines())) return;
         const saved = await hook.handleSave(data);
         if (saved?.id && isNew) {
@@ -287,10 +330,17 @@ function renderDraftModeSaveActions({
         } else {
           reportUnnavigableSave({ saved, isNew, windowName, ui });
         }
-      }}>
-        {hook.isSaving || calculating ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <Save className="h-3.5 w-3.5" color="hsl(var(--muted-foreground))" data-testid="Save__fa3275" />}
+      };
+  const saveDisabled = hook.isSaving || !isDirty || blockSaveForBalance || saveGate.blocked;
+  const saveTitle = blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title;
+  return (
+    <>
+      <ToolbarAction id="save" label={ui('save')} icon={FloppyDiskIcon} onSelect={saveDraft} disabled={saveDisabled} title={saveTitle} data-testid="ToolbarAction__saveDraft">
+      <GateTooltip data-testid="GateTooltip__3b2291" title={saveTitle}><Button data-missing-required={saveGate.missingAttr} variant="outline" size="default" className={`${saveBtnCls} ${SECONDARY_SAVE_CLS}`} data-testid="action-save-draft" disabled={saveDisabled} title={saveTitle} onClick={saveDraft}>
+        {hook.isSaving || calculating ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <FloppyDiskIcon className="h-3.5 w-3.5" color="hsl(var(--muted-foreground))" data-testid="Save__fa3275" />}
         {ui('save')}
       </Button></GateTooltip>
+      </ToolbarAction>
       {/* ETP-4839: `draftMode.keepSaveWhenCompletedFields` keeps Save visible once
          the document is completed (isDraftModeCompleted, see DetailView.jsx) while
          the process/"Confirm" button below stays hidden UNCONDITIONALLY — its
@@ -457,9 +507,7 @@ function renderNewRecordSaveActions({
   // renderer already gives Save Draft. Named for the reason, not the window: any
   // window that grows a competing primary action wants the same thing.
   const saveCls = hasExternalPrimaryAction ? `${saveBtnCls} ${SECONDARY_SAVE_CLS}` : saveBtnCls;
-  return (
-    <>
-      <GateTooltip data-testid="GateTooltip__3b2291" title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title}><Button data-missing-required={saveGate.missingAttr} {...(hasExternalPrimaryAction ? { variant: 'outline' } : {})} size="default" className={saveCls} data-testid="action-save" disabled={isDocumentReadOnly || hook.isSaving || blockSaveForBalance || saveGate.blocked} title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title} onClick={async () => {
+  const saveNew = async () => {
         if (!(await flushPendingLines())) return;
         const saved = await hook.handleSave(data);
         if (saved?.id && isNew) {
@@ -469,19 +517,35 @@ function renderNewRecordSaveActions({
         } else {
           reportUnnavigableSave({ saved, isNew, windowName, ui });
         }
-      }}>
-        {hook.isSaving || calculating ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <Save className="h-3.5 w-3.5" data-testid="Save__fa3275" />}
-        {ui('save')}
-      </Button></GateTooltip>
-      {!isProcessed && hook.children.length > 0 && (
-        <GateTooltip data-testid="GateTooltip__3b2291" title={blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title}><Button data-missing-required={saveGate.missingAttr} size="default" className={saveBtnCls} data-testid="action-complete" disabled={hook.isSaving || blockCompleteForBalance || saveGate.blocked} title={blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title} onClick={async () => {
+      };
+  const saveDisabled = isDocumentReadOnly || hook.isSaving || blockSaveForBalance || saveGate.blocked;
+  const saveTitle = blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title;
+  const complete = async () => {
           if (!(await flushPendingLines())) return;
           const saved = await hook.handleSaveAndProcess(draftMode);
           await handlePostSaveNavigation(saved, { isNew, onAfterCreate, onAfterSave, navigate, windowName, token, apiBaseUrl, hook, ui });
-        }}>
-          {hook.isSaving || calculating ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <Check className="h-3.5 w-3.5" data-testid="Check__fa3275" />}
-          {ui(draftMode.label) || tMenu(draftMode.label) || ui('process')}
+        };
+  const completeDisabled = hook.isSaving || blockCompleteForBalance || saveGate.blocked;
+  const completeTitle = blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title;
+  // Only evaluated when Complete is rendered: a new record without draftMode has no
+  // `draftMode` object, and reading `.label` eagerly would crash the whole toolbar.
+  const showComplete = !isProcessed && hook.children.length > 0;
+  const completeLabel = showComplete ? (ui(draftMode.label) || tMenu(draftMode.label) || ui('process')) : null;
+  return (
+    <>
+      <ToolbarAction id="save" kind={hasExternalPrimaryAction ? 'secondary' : 'primary'} label={ui('save')} icon={FloppyDiskIcon} onSelect={saveNew} disabled={saveDisabled} title={saveTitle} data-testid="ToolbarAction__saveNew">
+      <GateTooltip data-testid="GateTooltip__3b2291" title={saveTitle}><Button data-missing-required={saveGate.missingAttr} {...(hasExternalPrimaryAction ? { variant: 'outline' } : {})} size="default" className={saveCls} data-testid="action-save" disabled={saveDisabled} title={saveTitle} onClick={saveNew}>
+        {hook.isSaving || calculating ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <FloppyDiskIcon className="h-3.5 w-3.5" data-testid="Save__fa3275" />}
+        {ui('save')}
+      </Button></GateTooltip>
+      </ToolbarAction>
+      {showComplete && (
+        <ToolbarAction id="complete" kind="primary" label={completeLabel} icon={CheckIcon} onSelect={complete} disabled={completeDisabled} title={completeTitle} data-testid="ToolbarAction__complete">
+        <GateTooltip data-testid="GateTooltip__3b2291" title={completeTitle}><Button data-missing-required={saveGate.missingAttr} size="default" className={saveBtnCls} data-testid="action-complete" disabled={completeDisabled} title={completeTitle} onClick={complete}>
+          {hook.isSaving || calculating ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <CheckIcon className="h-3.5 w-3.5" data-testid="Check__fa3275" />}
+          {completeLabel}
         </Button></GateTooltip>
+        </ToolbarAction>
       )}
     </>
   );
@@ -495,7 +559,7 @@ function renderNewRecordSaveActions({
 function renderExistingRecordSaveAction({
   hook, isDirty, flushPendingLines, data, isNew, navigate, windowName,
   ui, onAfterCreate, onAfterExistingSave, onAfterSave, token, apiBaseUrl, saveBtnCls, isDocumentReadOnly, blockSaveForBalance, saveGate = {},
-  saveBusy = false, primarySave = false,
+  saveBusy = false, primarySave = false, processRunning = false,
 }) {
   // ETP-5278 — `saveBusy`: the window reports a save-related operation still in flight outside
   // `hook` (e.g. the Users role assignment run by `onAfterExistingSave`, or promote/demote).
@@ -510,15 +574,20 @@ function renderExistingRecordSaveAction({
   const saveLook = primarySave
     ? { className: `${saveBtnCls}${isStrongPrimary(primarySave) ? ' hover:!bg-[var(--primary-hover-strong)]' : ''}`, iconColor: undefined }
     : { variant: 'outline', className: `${saveBtnCls} ${SECONDARY_SAVE_CLS}`, iconColor: 'hsl(var(--muted-foreground))' };
-  return (
-    <GateTooltip data-testid="GateTooltip__3b2291" title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title}><Button data-missing-required={saveGate.missingAttr} {...(saveLook.variant ? { variant: saveLook.variant } : {})} size="default" className={saveLook.className} data-testid="action-save" disabled={isDocumentReadOnly || busy || !isDirty || blockSaveForBalance || saveGate.blocked} title={blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title} onClick={async () => {
+  const save = async () => {
       if (!(await flushPendingLines())) return;
       const saved = await hook.handleSave({ silent: deferSaveToast });
       await handlePostSaveNavigation(saved, { isNew, onAfterCreate, onAfterExistingSave, onAfterSave, navigate, windowName, token, apiBaseUrl, hook, ui, deferSaveToast });
-    }}>
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <Save className="h-3.5 w-3.5" color={saveLook.iconColor} data-testid="Save__fa3275" />}
+    };
+  const disabled = isDocumentReadOnly || busy || processRunning || !isDirty || blockSaveForBalance || saveGate.blocked;
+  const title = blockSaveForBalance ? ui('journalUnbalancedSaveBlocked') : saveGate.title;
+  return (
+    <ToolbarAction id="save" kind={primarySave ? 'primary' : 'secondary'} label={ui('save')} icon={FloppyDiskIcon} onSelect={save} disabled={disabled} title={title} data-testid="ToolbarAction__save">
+    <GateTooltip data-testid="GateTooltip__3b2291" title={title}><Button data-missing-required={saveGate.missingAttr} {...(saveLook.variant ? { variant: saveLook.variant } : {})} size="default" className={saveLook.className} data-testid="action-save" disabled={disabled} title={title} onClick={save}>
+      {busy ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <FloppyDiskIcon className="h-3.5 w-3.5" color={saveLook.iconColor} data-testid="Save__fa3275" />}
       {ui('save')}
     </Button></GateTooltip>
+    </ToolbarAction>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle } from 'lucide-react';
+import { WarningIcon } from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { DateField } from '@/components/ui/date-field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,7 +12,8 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useUI } from '@/i18n';
 import { isValidIban, normalizeIban } from '@/lib/validateIban.js';
-import { extractBackendMessageKeys, translateBackendError } from '@/lib/backendErrors.js';
+import { extractBackendMessageKeys, extractBackendMessageParams, translateBackendError } from '@/lib/backendErrors.js';
+import { pickPaymentInstallment } from './invoiceRemittance.js';
 import { openCenteredPopup } from '@/lib/popupWindow.js';
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
 import { usePaymentBalance, formatPlain, parseMaskedAmount, round2 } from './usePaymentBalance.js';
@@ -364,6 +365,9 @@ function mapMethods(json) {
     // backend, which is why every read goes through isTransferMethod() below rather than reading
     // the field directly — the name heuristic stays as the fallback for those deployments only.
     isBankTransfer: m.isBankTransfer,
+    // ETP-6247 CP-54: a remittance method (Remesa de cobro/pago). The backend refuses a manual
+    // payment registered with it, so the dialog never proposes one. `false` on an older backend.
+    isRemittance: m.isRemittance === true,
   }));
 }
 
@@ -378,15 +382,28 @@ function mapSources(json) {
 
 /** Default method id: the first account's default (by name) if present, else the first method. */
 function pickMethodId(accList, methList) {
+  // ETP-6247 CP-54: a remittance method is never proposed — a manual payment with it is refused.
+  const usable = methList.filter(m => !m.isRemittance);
   const def = accList[0]?.defaultMethod;
-  const match = def ? methList.find(m => m.name === def) : null;
-  return (match || methList[0])?.id || '';
+  const match = def ? usable.find(m => m.name === def) : null;
+  return (match || usable[0])?.id || '';
 }
 
-/** Default method id: the invoice's own method (if valid), else the legacy per-account heuristic. */
-function pickDefaultMethodId(accJson, accList, methList) {
+/** True when the invoice's own method is a remittance one: it is collected/paid by remittance. */
+function invoiceIsByRemittance(accJson, methList) {
   const invoiceMethodId = accJson?.defaultMethodId;
-  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId)) return invoiceMethodId;
+  return !!invoiceMethodId && methList.some(m => m.id === invoiceMethodId && m.isRemittance);
+}
+
+/**
+ * Default method id: the invoice's own method (if valid and not a remittance one), else the legacy
+ * per-account heuristic. An invoice by remittance leaves the method empty (ETP-6247 CP-54): the
+ * user picks the real method, or adds the invoice to a remittance instead.
+ */
+function pickDefaultMethodId(accJson, accList, methList) {
+  if (invoiceIsByRemittance(accJson, methList)) return '';
+  const invoiceMethodId = accJson?.defaultMethodId;
+  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId && !m.isRemittance)) return invoiceMethodId;
   return pickMethodId(accList, methList);
 }
 
@@ -415,13 +432,17 @@ function pickDefaultAccountId(accList, methodId, bpPreferredAccountId) {
   return firstSupporting?.id || '';
 }
 
-/** Resolves the first pending installment's schedule id from the payment plan. */
-async function fetchPendingSchedule(apiFetch, specName, invoiceId) {
+/**
+ * Resolves the schedule id of the installment a new payment goes to, from the payment plan. The
+ * pick is `pickPaymentInstallment` (invoiceRemittance.js, ETP-6247): the first installment with
+ * something FREE to register. Only used when the caller did not hand the schedule id over.
+ */
+async function fetchPendingSchedule(apiFetch, specName, invoiceId, options) {
   const res = await apiFetch(
     `/${specName}/paymentPlan?parentId=${invoiceId}&_startRow=0&_endRow=50`).catch(() => null);
   if (!res?.ok) return '';
   const plan = (await res.json())?.response?.data || [];
-  const pending = plan.find(p => parseFloat(p.outstandingAmount) > 0) || plan[0];
+  const pending = pickPaymentInstallment(plan, options);
   return pending ? (pending.finPaymentScheduleID || pending.id || '') : '';
 }
 
@@ -447,7 +468,62 @@ function extractSaveError(json, ui) {
   if (!raw || typeof raw !== 'string') return ui('cpSaveFailed');
   // ETP-5577 — the identity too: a payment dated in a period that is not open is keyed
   // `PeriodNotAvailable` and must read like every other "period not open" refusal.
-  return translateBackendError(raw, ui, { messageKeys: extractBackendMessageKeys(json) }) || raw;
+  // ETP-6247 — the params too: a remittance refusal (ETGO_InvoiceInRemittance) renders in the UI
+  // language with the remittance number and the payable amount formatted (extractBackendMessageParams).
+  return translateBackendError(raw, ui, {
+    messageKeys: extractBackendMessageKeys(json),
+    messageParams: extractBackendMessageParams(json),
+  }) || raw;
+}
+
+// ETP-6247 CP-54: the 422 of a manual receipt / payment confirmed with a remittance payment method.
+// It is not a field to fix in the dialog but a rule of the flow, so it reads as a toast (the dialog
+// stays open with its values) instead of the inline error line. Detected by messageKeys, never by text.
+const REMITTANCE_METHOD_REFUSAL_KEYS = ['ETGO_ReceiptRemittanceMethodManual', 'ETGO_PaymentRemittanceMethodManual'];
+
+function isRemittanceMethodRefusal(json) {
+  const keys = extractBackendMessageKeys(json);
+  return Array.isArray(keys) && keys.some((key) => REMITTANCE_METHOD_REFUSAL_KEYS.includes(key));
+}
+
+/** The failed register request as an Error, flagged when it must be toasted instead of shown inline. */
+function buildSaveError(json, ui) {
+  const err = new Error(extractSaveError(json, ui));
+  err.showAsToast = isRemittanceMethodRefusal(json);
+  return err;
+}
+
+/** First missing-input problem blocking a save, as `{ messageKey, dateInvalid }`, or null. */
+function findSubmitInputError({ date, scheduleId, accountId }) {
+  if (!date) return { messageKey: 'paymentDateRequired', dateInvalid: true };
+  if (!scheduleId) return { messageKey: 'paymentRequestFailed', dateInvalid: false };
+  if (!accountId) return { messageKey: 'paymentAccountRequired', dateInvalid: false };
+  return null;
+}
+
+/** The registerPayment request body (without the PIS creditor fields, added by the caller). */
+function buildRegisterPaymentBody(f) {
+  const { balance, process, payment, writeoff, writeoffInfo } = f;
+  return {
+    scheduleId: f.scheduleId,
+    actual_payment: String(balance.amount),
+    payment_date: f.date,
+    fin_financial_account_id: f.accountId,
+    fin_paymentmethod_id: f.methodId || undefined,
+    process, // 'draft' | 'confirm'
+    creditSources: balance.consumedSources,
+    overpaymentAction: overpaymentActionFor(balance),
+    // Conversion rate when the invoice and account currencies differ (ETP-4504); the
+    // backend recomputes the account-currency amount authoritatively from this rate.
+    conversionRate: (f.isForeign && f.rate != null) ? String(f.rate) : undefined,
+    // Edit mode: update this existing draft instead of creating a new one.
+    paymentId: payment?.id || undefined,
+    // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
+    // anyway, since a disabled switch is a convenience rather than a boundary.
+    writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
+      ? true
+      : undefined,
+  };
 }
 
 /**
@@ -812,7 +888,7 @@ function Psd2InactiveWarning({ ui, accountId }) {
   return (
     <InfoBanner
       tone="warning"
-      icon={AlertTriangle}
+      icon={WarningIcon}
       // ETP-5245 — the documented exception to banners being dismissible by default: this one
       // does not accompany the form, it REPLACES it (`{psd2Blocked && <Psd2InactiveWarning/>}`
       // against `{!psd2Blocked && (<>…form…</>)}` below). Dismissing it would leave the modal
@@ -1143,6 +1219,8 @@ export default function NewPaymentEntryModal({
   const [accountId, setAccountId] = useState('');
   const [methods, setMethods] = useState([]);
   const [methodId, setMethodId] = useState('');
+  // ETP-6247 CP-54: the invoice's own method is a remittance one, so the method starts empty.
+  const [invoiceByRemittance, setInvoiceByRemittance] = useState(false);
   const [sources, setSources] = useState([]);
   const [scheduleId, setScheduleId] = useState(scheduleIdProp || '');
   // ETP-5434 — the modal's wait is split in TWO, because the two things it used to gate together
@@ -1269,6 +1347,7 @@ export default function NewPaymentEntryModal({
         if (cancelled) return;
         setAccounts(accList);
         setMethods(methList);
+        setInvoiceByRemittance(invoiceIsByRemittance(accJson, methList));
         bpPreferredAccountIdRef.current = accJson?.bpPreferredAccountId || '';
         // Edit mode prefills from the draft instead of picking defaults. It needs only these two
         // responses (accJson/accList/methList) — never the credit sources — which is why it can run
@@ -1297,7 +1376,7 @@ export default function NewPaymentEntryModal({
     (async () => {
       if (scheduleIdProp) return;
       try {
-        const sched = await fetchPendingSchedule(apiFetch, specName, invoiceId);
+        const sched = await fetchPendingSchedule(apiFetch, specName, invoiceId, { editing: !!payment });
         if (sched && !cancelled) setScheduleId(sched);
       } catch { /* silent — submit's own !scheduleId guard reports it in the UI language */ }
       // Resolved means "the lookup finished", NOT "we got an id": an invoice with no pending
@@ -1717,33 +1796,20 @@ export default function NewPaymentEntryModal({
     // alone: it would hand a payment to a bank channel that is switched off (ETP-4891). A draft
     // stays allowed — it moves no money.
     if (blocksPsd2Confirm(psd2Blocked, process)) return;
-    if (!date) { setDateInvalid(true); setError(ui('paymentDateRequired')); return; }
-    if (!scheduleId) { setError(ui('paymentRequestFailed')); return; }
-    if (!accountId) { setError(ui('paymentAccountRequired')); return; }
+    const inputError = findSubmitInputError({ date, scheduleId, accountId });
+    if (inputError) {
+      if (inputError.dateInvalid) setDateInvalid(true);
+      setError(ui(inputError.messageKey));
+      return;
+    }
     setDateInvalid(false);
     setSaving(true);
     setError(null);
     try {
-      const body = {
-        scheduleId,
-        actual_payment: String(balance.amount),
-        payment_date: date,
-        fin_financial_account_id: accountId,
-        fin_paymentmethod_id: methodId || undefined,
-        process, // 'draft' | 'confirm'
-        creditSources: balance.consumedSources,
-        overpaymentAction: overpaymentActionFor(balance),
-        // Conversion rate when the invoice and account currencies differ (ETP-4504); the
-        // backend recomputes the account-currency amount authoritatively from this rate.
-        conversionRate: (isForeign && rate != null) ? String(rate) : undefined,
-        // Edit mode: update this existing draft instead of creating a new one.
-        paymentId: payment?.id || undefined,
-        // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
-        // anyway, since a disabled switch is a convenience rather than a boundary.
-        writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
-          ? true
-          : undefined,
-      };
+      const body = buildRegisterPaymentBody({
+        scheduleId, balance, date, accountId, methodId, process, isForeign, rate, payment,
+        writeoff, writeoffInfo,
+      });
       // PIS only ever accompanies the primary "confirm" action — Guardar
       // borrador keeps recording a plain manual payment, byte-for-byte
       // unchanged, even when the PIS block is showing. Only the creditor fields
@@ -1760,7 +1826,7 @@ export default function NewPaymentEntryModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.response?.error || json?.response?.status === -1) {
-        throw new Error(extractSaveError(json, ui));
+        throw buildSaveError(json, ui);
       }
       const data = json?.response?.data || {};
       if (body.pis && data.pisPaymentUrl && data.pisPaymentId) {
@@ -1776,7 +1842,8 @@ export default function NewPaymentEntryModal({
       }
       onSaved?.(data, process === 'confirm' ? 'deposited' : 'draft');
     } catch (err) {
-      setError(err.message || ui('cpSaveFailed'));
+      if (err.showAsToast) toast.error(err.message);
+      else setError(err.message || ui('cpSaveFailed'));
     } finally {
       setSaving(false);
     }
@@ -1953,6 +2020,11 @@ export default function NewPaymentEntryModal({
                   resolvedLabel={ui('cpPaymentMethod')}
                   staticOptions={methods}
                   data-testid="cp-method-select" />
+              )}
+              {!fieldsLoading && invoiceByRemittance && !methodId && (
+                <p data-testid="cp-method-remittance-note" style={{ margin: 0, font: '400 12px/16px Inter', color: 'hsl(var(--muted-foreground))' }}>
+                  {ui(dir === 'in' ? 'paymentMethodByRemittanceIn' : 'paymentMethodByRemittanceOut')}
+                </p>
               )}
             </Field>
             <Field label={ui('account')} required data-testid="Field__7727b3">

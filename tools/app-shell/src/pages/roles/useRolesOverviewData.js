@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Settings, TrendingUp, FileText, Landmark, Package } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { GearIcon, TrendUpIcon, FileTextIcon, BankIcon, PackageIcon } from '@phosphor-icons/react';
 import { fetchRolesOverview } from '@/lib/rolesApi.js';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
+import { isHiddenByCapability } from '../../lib/capabilityVisibility.js';
 import menuConfig from '../../menu.json' with { type: 'json' };
 
 /**
@@ -78,7 +80,7 @@ export const ROLE_ORDER = ['admin', 'sales', 'purchasing', 'finance', 'inventory
 /**
  * Role icon per role "kind" (see `resolveRoleKind`), used by both the summary
  * cards and the matrix's column headers. `sales`/`purchasing`/`finance`/
- * `inventory` intentionally reuse the exact same 4 lucide icons
+ * `inventory` intentionally reuse the exact same 4 icons
  * (`TrendingUp`/`FileText`/`Landmark`/`Package`) chosen on the sibling
  * `feature/ETP-4906` branch for the User window's own role-preview matrix
  * (`UserRolesTab.jsx`'s `ROLE_ICONS`) — kept consistent across both screens
@@ -88,11 +90,11 @@ export const ROLE_ORDER = ['admin', 'sales', 'purchasing', 'finance', 'inventory
  * `ROLE_ICONS` map, since that map is keyed by the 4 fixed template names.
  */
 export const ROLE_ICONS = {
-  admin: Settings,
-  sales: TrendingUp,
-  purchasing: FileText,
-  finance: Landmark,
-  inventory: Package,
+  admin: GearIcon,
+  sales: TrendUpIcon,
+  purchasing: FileTextIcon,
+  finance: BankIcon,
+  inventory: PackageIcon,
 };
 
 const FIXED_ROLE_KIND_BY_NAME = {
@@ -237,26 +239,54 @@ function adaptCards(roles) {
  * id (no collision risk with the other 3 branches) and is always unique per Informes row, so
  * one shared `Map` keeps working unchanged for both id-spaces.
  */
-export function buildMenuWindowIndex() {
+export function buildMenuWindowIndex(capabilities = null) {
   const index = new Map();
   const groups = menuConfig?.menu ?? [];
+  const alternateCapabilities = new Set(
+    groups.flatMap((g) => g.items ?? []).map((item) => item.hideWhenCapability).filter(Boolean),
+  );
   groups.forEach((group, groupOrder) => {
     group.items?.forEach((item, itemOrder) => {
-      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId;
+      // ETP-6388: with the live capabilities known, an alternate pair resolves to the entry the
+      // sidebar shows (window 116: Finance "Conversion Rates" while currencyConversionV2 is off).
+      const isAlternate = item.hideWhenCapability || alternateCapabilities.has(item.capability);
+      if (capabilities && isAlternate && isHiddenByCapability(item, capabilities)) return;
+      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId
+        ?? accessWindowIdentity(item);
       if (rawId == null) return;
       const windowId = String(rawId);
-      const candidate = { group: group.group, label: item.label, groupOrder, itemOrder, hidden: !!item.hidden };
+      const candidate = {
+        group: group.group, label: item.label, groupOrder, itemOrder, hidden: !!item.hidden,
+        ...(item.hideWhenCapability ? { alternate: true } : {}),
+      };
       const existing = index.get(windowId);
       // Prefer this candidate when there's no existing entry yet, or when the
       // first-seen entry for this id was hidden but this one isn't. Any other
       // combination (existing already visible, or both hidden) keeps the
-      // first-encountered entry.
-      if (!existing || (existing.hidden && !candidate.hidden)) {
+      // first-encountered entry. ETP-6365: a `hideWhenCapability` alternate (the legacy
+      // "Conversion Rates" entry of window 116) yields to the visible entry it alternates with,
+      // so the matrix keeps one row for the window, under its current group and label.
+      const replacesAlternate = existing?.alternate && !candidate.alternate && !candidate.hidden;
+      if (!existing || (existing.hidden && !candidate.hidden) || replacesAlternate) {
         index.set(windowId, candidate);
       }
     });
   });
   return index;
+}
+
+/**
+ * ETP-6247 (CP-27) — an item whose window is gated through `accessWindowId` (Remittance) declares
+ * no `windowId`, so without this fallback its backend row fell into the raw AD category
+ * ("Gestión Financiera") instead of its sidebar group. Used only as the LAST identity key, and only
+ * for an item that is a window entry of its own: a `path` item (the report viewers) points at a
+ * shared anchor window already handled by the reports matrix, and a sidebar-hidden item must not
+ * drop its window from the matrix through the hidden-exclusion rule. The sidebar access check
+ * (`filterMenuGroupsByAccess` in `windows/registry.js`) is untouched.
+ */
+function accessWindowIdentity(item) {
+  if (!item?.accessWindowId || item.path || item.hidden) return null;
+  return item.accessWindowId;
 }
 
 const MENU_WINDOW_INDEX = buildMenuWindowIndex();
@@ -441,13 +471,24 @@ export function adaptReportsMatrix(reportsMatrix, menuIndex = MENU_WINDOW_INDEX)
 }
 
 /**
+ * ETP-6388 — the menu index for the signed-in account: resolves capability alternates (window 116)
+ * the way the sidebar does. Falls back to the static index outside an AuthProvider or before the
+ * capabilities load. Exported for `UserRolesTab.jsx`, so both screens place rows identically.
+ */
+export function useMenuWindowIndex() {
+  const capabilities = useAuthOptional()?.capabilities ?? null;
+  return useMemo(() => (capabilities ? buildMenuWindowIndex(capabilities) : MENU_WINDOW_INDEX), [capabilities]);
+}
+
+/**
  * Fetches + exposes the Roles-overview cards, window access matrix, and
  * (ETP-5402) the Informes `reportsMatrix`, with loading/error state and a
  * `reload()` escape hatch. `cards` is always returned pre-sorted into
  * `ROLE_ORDER`.
  */
 export function useRolesOverviewData() {
-  const [state, setState] = useState({ loading: true, error: null, cards: [], matrix: [], reportsMatrix: [] });
+  const menuIndex = useMenuWindowIndex();
+  const [state, setState] = useState({ loading: true, error: null, cards: [], data: null });
 
   const load = useCallback(() => {
     setState((s) => ({ ...s, loading: true, error: null }));
@@ -457,8 +498,7 @@ export function useRolesOverviewData() {
           loading: false,
           error: null,
           cards: sortByRoleOrder(adaptCards(data?.roles)),
-          matrix: adaptMatrix(data?.matrix, MENU_WINDOW_INDEX),
-          reportsMatrix: adaptReportsMatrix(data?.reportsMatrix, MENU_WINDOW_INDEX),
+          data,
         });
       })
       .catch((err) => {
@@ -470,5 +510,11 @@ export function useRolesOverviewData() {
     load();
   }, [load]);
 
-  return { ...state, reload: load };
+  const { data, ...rest } = state;
+  const matrix = useMemo(() => (data ? adaptMatrix(data.matrix, menuIndex) : []), [data, menuIndex]);
+  const reportsMatrix = useMemo(
+    () => (data ? adaptReportsMatrix(data.reportsMatrix, menuIndex) : []),
+    [data, menuIndex],
+  );
+  return { ...rest, matrix, reportsMatrix, reload: load };
 }

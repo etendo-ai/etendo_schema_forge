@@ -141,13 +141,16 @@ keep every spec single-window, and let the custom frontend do the aggregation.
    - Both tabs show their row count in the tab label ("Períodos 12"), like every other secondary tab.
 - The year's **Año cerrado / Año no cerrado** tag sits on the left of the detail toolbar, next to
   **Cancelar**, where every document shows its status (`topbarExtra` slot, ETP-5592).
-- Trigger **Cerrar Año** (Close Year) from the kebab ("more") menu once every period is
-  Closed or Permanently Closed, and **Deshacer Cierre de Año** (Undo Close Year) to reverse it.
+- Trigger **Cerrar Año** (Close Year) from the kebab ("more") menu at any time (ETP-6065): it no longer
+  requires every period to be closed. It closes every not-yet-closed period of the year (Open, and
+  never-opened) and then runs the year-end accounting; Permanently Closed periods are left alone.
+  **Deshacer Cierre de Año** (Undo Close Year) reverses it as Classic does, with no guard.
 - **New productive tenants start with every period never-opened (ETP-5577).** Which periods to
   open is the owner's decision: the "Revisar calendario contable" First Steps row (confirm the
   calendar, or regenerate it with another fiscal-year start while nothing depends on it — see
   `com.etendoerp.go/docs/onboarding-flow.md`, "Accounting calendar review") ends here, on
-  `/calendar`. Opening any period also completes that row. Demos keep their periods open through
+  `/calendar`. Opening any period also completes that row. The MCP cannot regenerate the calendar: the `fiscal-calendar` `year` agent prompt tells
+  the agent to send the user to that First Steps row for a fiscal-year start change (ETP-5850). Demos keep their periods open through
   the end of the trial. Ships unflagged by decision (2026-10-14): the initial state, the review step and the
   refusal recovery land in one release, so a flag would guard nothing. A document dated in a period that is not open is refused with
   `PeriodNotAvailable`; the refusal toast offers **Ir al calendario** (or, while the review is
@@ -324,7 +327,9 @@ ever changes, this needs revisiting.
   generator emits one `import` per `menuActions[].component` with no dedup; pointing two actions at
   the same component name would produce a duplicate-import syntax error). The modal fetches
   `periodControl` (from `open-close-period-control`, via its own base-URL rewrite) for the year and
-  disables its confirm button until every period is `C` (Closed) or `P` (Permanently Closed).
+  counts the periods that are not yet `C`/`P` and warns "Periods not yet closed that will be
+  closed: N" (ETP-6065); the confirm button is never blocked by open periods, and a backend error is
+  shown in the modal.
   - **Server-side, the real button fields are `year.createRegFactAcct`/`year.dropRegFactAcct`**
     (raw AD column names `Create_Reg_Fact_Acct`/`Drop_Reg_Fact_Acct`, labels "Close Year"/"Undo
     Close Year", `processId` 800036/800038) — both stay `visibility: discarded` in
@@ -332,13 +337,17 @@ ever changes, this needs revisiting.
     was tried and rejected during review — see Gap assessment). Field name and menuAction/action-URL
     name are decoupled: NEO routes any `/action/<name>` on an entity to its `javaQualifier` handler
     regardless of whether a field with that exact name exists. `YearCloseHandler`
-    (`JAVA_QUALIFIER = 'year-close'`, on `fiscal-calendar`'s `year` entity) dispatches on the
-    `closeYear`/`undoCloseYear` action names, re-validates every period is Closed/Permanently
-    Closed server-side (defense in depth — the client-side check must not be trusted alone), then
-    invokes the legacy `CreateRegFactAcct`/`DropRegFactAcct` `ad_actionButton` servlets'
+    (`@NeoExtension(spec = "fiscal-calendar", entity = "year")`; the `year-close` `Java_Qualifier` was
+    removed, ETP-6065) dispatches on the `closeYear`/`undoCloseYear` action names. `closeYear`
+    closes every not-yet-closed period of the year (O and never-opened N; P untouched) through
+    Classic's `C_PERIOD_PROCESS`, commits, then invokes the legacy `CreateRegFactAcct`/`DropRegFactAcct` `ad_actionButton` servlets'
     `processButton(...)` method directly via reflection — **`CallProcess` does not work for these
     two processes** (confirmed: `AD_Process.procedurename = NULL` for both; `CallProcess` has no
-    code path for `classname`-based processes at all). See the class javadoc in
+    code path for `classname`-based processes at all). If Classic fails, each period is restored to
+    its previous status (O to O, N to N) and Classic's message is returned. `undoCloseYear` has no
+    guard (P periods become C, as in Classic) and then resyncs `OpenClose`. Inside `etendo_batch` the
+    commits are not rolled back by a later failing operation (declared divergence, `neo-headless.md`
+    §4.12.9). See the class javadoc in
     `YearCloseHandler.java` for the full reflection/`VariablesSecureApp`/`DalConnectionProvider`
     rationale.
 - **Accounting** (`accounting` entity on `end-year-close`, `JAVA_QUALIFIER = 'year-accounting'`) is
@@ -576,10 +585,10 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 10. Switch to the **Accounting** tab and confirm the year's closing rows render (account as
    "code - name", debit and credit formatted with the currency symbol, description). On a year
    with no periods, the Periods tab shows the "Aún no hay períodos" empty state.
-11. Open the kebab menu with at least one period still Open and confirm **Cerrar Año** is present
-   but its confirm button is disabled.
-12. Close/Permanently-close every period, reopen the kebab menu, confirm **Cerrar Año**'s confirm
-   button is now enabled, and confirm it posts to `/sws/neo/fiscal-calendar/year/{id}/action/closeYear`
+11. Open the kebab menu with at least one period still Open and confirm **Cerrar Año** is present,
+   its confirm button is enabled, and the modal warns "Periods not yet closed that will be closed: N".
+12. Confirm and check the periods are now Closed (a Permanently Closed one is untouched). Confirm the
+   request posts to `/sws/neo/fiscal-calendar/year/{id}/action/closeYear`
    (note the `fiscal-calendar` spec base, not `/calendar/...`).
 13. Force the `accounting` request to fail (e.g. block the network request in devtools) and
    confirm the Accounting tab shows the error message, not a blank panel or a false "no entries".
@@ -687,7 +696,7 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
   retired merged spec, since `menuActions[].component` resolution has no cross-spec-name option.
 - `e2e/tests/flows/calendar.mocked.spec.js` — mocked E2E coverage across all three spec URLs:
   Finance menu shows only Calendar, Accounting/Periods tabs render, a period's hover **Cerrar**
-  link hits the mocked action endpoint after confirming, Cerrar Año stays disabled until all periods are closed. The earlier
+  link hits the mocked action endpoint after confirming, Cerrar Año is enabled with open periods and the modal warns how many will be closed (ETP-6065). The earlier
   "expanding a period reveals its documents" test and its `installDocumentsMock` helper were
   removed (ETP-4948 — per-document-type breakdown retired from the UI).
   ETP-5682 adds a "bulk open periods" flow (select-all, one POST per period in date order, the

@@ -38,11 +38,16 @@ Or list internal field names at entity level (use it when the field has no entry
 "businessPartner": { "publicApi": { "readOnlyFields": ["searchKey"] } }
 ```
 
-Entity: only `GET`/`LIST`, every field `out`:
+Entity: only `GET`/`LIST`, every field `out` (as `artifacts/tax-category/decisions.json` declares it):
 
 ```json
-"costing": { "publicApi": { "readOnly": true }, "fields": { } }
+"taxCategory": { "publicApi": { "readOnly": true }, "fields": { } }
 ```
+
+The entity is the one under that key in `decisions.json`. When `decisions.json` keys the entity
+under another name and renames it with `name` (for example `conversion-rates`, whose
+`entities.header` declares `"name": "conversionRate"`), declare the entity-level keys on that entry:
+the generator finds it by its contract name.
 
 ## 2b. Mark a writable field as required
 
@@ -51,6 +56,9 @@ Declare it on the field; the OpenAPI POST and PUT bodies then list it under `req
 ```json
 "searchKey": { "visibility": "editable", "publicApi": { "exposed": true, "required": true } }
 ```
+
+Real example: `artifacts/business-partner-category/decisions.json` declares it on `searchKey` and
+`name` (`contact-category`).
 
 Declare only fields the API really refuses to create without. The contract's own `required`
 is not used: it also covers fields NEO fills by itself (an order's address, price list or
@@ -62,8 +70,12 @@ Values the API accepts that are not contract fields. `readable: true` also retur
 (`inout`); otherwise they are `in`. Ignored on a resource without write endpoints.
 
 `writable: false` declares a read-only value instead (`out`, never `required`): one the entity's
-handler adds to every read, published even on a resource without write endpoints (`readable` and `required` are ignored). The handler
+handler adds to every read, or a column the window keeps as `system` (the contract leaves system fields
+out, so this is how one is published read-only). It is published even on a resource without write endpoints (`readable` and `required` are ignored). NEO
 must really return it under `internalPath`, or the attribute never appears.
+
+`description` (optional, any input field) is published as the field's OpenAPI description, with the
+same rules as a field's `publicApi.description`.
 
 ```json
 "locationAddress": {
@@ -76,7 +88,19 @@ must really return it under `internalPath`, or the attribute never appears.
 }
 ```
 
+An input field whose `internalPath` is not a field of the entity's `schema-raw.json` is generated with
+`queryable: false`: it is not a column of the entity, so the gateway
+answers `400 invalid_query_parameter` to a `filter` or `sort` on it and the OpenAPI document lists no
+`filter` parameter for it. One backed by a real column (`currency_rate`, internal `eTGOCurrencyRate`) stays queryable.
+
 A name that collides with a published field fails the generation.
+
+Real example: the headers of `sales-quotation`, `sales-order` and `purchase-order` publish the
+exchange rate, a field the form does not show (`form: false`, the rate picker edits it), as
+`{ "name": "currency_rate", "internalPath": "eTGOCurrencyRate", "dataType": "number", "readable": true }`.
+The `costing` entity of `product` publishes three system columns read-only (`is_manual`, `cost_type`,
+`currency`) with `writable: false` and a `description`, so an integrator can tell the manual rows it may
+change from the ones the costing engine generated.
 
 ## 4. Enable or disable an action
 
@@ -115,7 +139,9 @@ beforehand (a payment method). Declare it on the field:
   (a foreign key). Lookups exist on top-level resources only, never on a child. Anything else, or
   any other shape, fails the generation.
 - The values carry the JSON:API `type` of the reference in kebab-case (`PaymentMethod` gives
-  `payment-method`).
+  `payment-method`). When the reference is itself a published resource, the field is a
+  relationship and the values carry that resource's public name instead (`BusinessPartnerCategory`
+  gives `contact-category`), so an id from the lookup is sent back as the relationship as is.
 - Declare a lookup only for a field an integrator really has to fill and cannot know the id of; a
   value that is a published resource (a contact, a product) is found by listing that resource.
 
@@ -152,12 +178,18 @@ These live in the generator and win over any decision:
   `grantPortalAccess`, bank identifiers (`accountNo`, `bankName`, `displayedAccount`, `iBAN`,
   `swiftCode`) and the accounting bulk-posting fields. `exposed: true` does not publish them.
 - The V1 allowlist (`publicApiV1Entities`, `policy.allowedResources` in the manifest): only
-  `contacts`, `product`, `product-category`, `sales-quotation`, `sales-order` and `purchase-order`,
-  with the child entities listed there, are published. A window outside it stays out whatever its
-  `decisions.json` says; adding one is a change to the generator, not a decision.
-- Conservative defaults: `system`/`discarded` fields are never published, excluded categories,
-  windows and child tabs stay out, no action without opt-in, a resource with no writable field is
-  read-only.
+  `contacts`, `product`, `product-category`, `sales-quotation`, `sales-order`, `purchase-order`,
+  `business-partner-category` (published as `contact-category`), `tax`, `tax-category` and
+  `conversion-rates`, with the entities listed there, are published. A window outside it stays out
+  whatever its `decisions.json` says; adding one is a change to the generator, not a decision.
+  Listing a window is its scope decision, so it overrides the category exclusion: an allowlisted
+  window is published even when its category (`settings`, `configuration`, `finance`, ...) is
+  excluded.
+- Public resource names (`publicResourceNames`, `policy.publicResourceNames` in the manifest): a
+  window is published under its artifact name unless the generator renames it there
+  (`business-partner-category` is `contact-category`). The NEO spec does not change.
+- Conservative defaults: `system`/`discarded` fields are never published, excluded windows and
+  child tabs stay out, no action without opt-in, a resource with no writable field is read-only.
 
 ## 6. Regenerate, verify, commit
 

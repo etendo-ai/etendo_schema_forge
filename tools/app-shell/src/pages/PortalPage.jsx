@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { AlertCircle, Ban, FileText, Loader2, MailCheck } from 'lucide-react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CircleNotchIcon, ClockIcon, EnvelopeSimpleOpenIcon, FileTextIcon, ProhibitIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
 import { usePortalApiFetch } from '@/lib/portal/usePortalApiFetch.js';
+import {
+  clearPortalSession, portalPath, rememberPortalLink, rememberPortalSession, resolvePortalRoute,
+} from '@/lib/portal/portalLinkSession.js';
+import { usePortalFavicon } from './portal/usePortalFavicon.js';
 import {
   PORTAL_ERROR,
   PORTAL_LINK_STATE,
@@ -13,9 +17,10 @@ import {
   fetchPortalLogoBlob,
   renewPortalLink,
   resolvePortalBaseUrl,
+  sendPortalEtendoClick,
 } from '@/lib/portal/portalApi.js';
 import PortalShell from './portal/PortalShell.jsx';
-import PortalArrivalNotice, { usePortalArrivalNotice } from './portal/PortalArrivalNotice.jsx';
+import { PortalClientContext, PortalEtendoClickContext } from './portal/PortalBits.jsx';
 import PortalHomeView from './portal/PortalHomeView.jsx';
 import PortalDocumentListView from './portal/PortalDocumentListView.jsx';
 import PortalDocumentDetailView from './portal/PortalDocumentDetailView.jsx';
@@ -50,12 +55,20 @@ import {
  * asks for a new one once, on its own, and the backend emails it to the address the document was
  * sent to — never to whoever is looking at this page. The page then says a new link was sent (or
  * was sent recently). A customer who is blocked or inactive, or whose supplier's plan expired,
- * gets "contact the company" and no reason.
+ * gets "contact the company" and no reason. Only the customer's registered addresses (its email
+ * and contact persons) are renewed: a link sent to none of them is never renewed and the page asks
+ * the reader to request the document again from the company (`notRenewable`); a send that mixed
+ * both renews to the registered ones only, and the page says so (`partial`).
  *
- * The token is deliberately left in the address bar. The link is meant to be bookmarkable
- * (plan §1/§4.6), and scrubbing it would break the bookmark; what §5.4 forbids is the token
- * appearing in a *query string* on the wire, which is why every request sends it in the
- * `X-Portal-Token` header instead — see `lib/portal/portalApi.js`.
+ * **The token never stays in the address bar (ETP-6209, QA CP-43).** Third-party tags (GTM,
+ * Google Analytics, HubSpot) read `location`, and the token is a password. Links are
+ * `/portal/{adClientId}/{token}`; `main.jsx`'s first import (`lib/portal/scrubPortalUrl.boot.js`)
+ * moves the token into this tab's sessionStorage and rewrites the URL to `/portal/{adClientId}`
+ * before anything else runs, so a reload keeps working for the session. A pre-CP-43
+ * `/portal/{token}` link becomes `/portal`, then `/portal/{adClientId}` once `/me` names the
+ * tenant. The price: the token-free URL is not a bookmark — a new tab needs the email link again.
+ * On the wire the token rides the `X-Portal-Token` header, never a query string (§5.4) — see
+ * `lib/portal/portalApi.js`.
  */
 
 /** The screens this page can be on. */
@@ -68,7 +81,20 @@ const VIEW = {
   renewed: 'renewed',
   recentlySent: 'recently-sent',
   unavailable: 'unavailable',
+  notRenewable: 'not-renewable',
   renewFailed: 'renew-failed',
+};
+
+/** The renewed / recently-sent copy keys, by whether the renewal left some recipients out. */
+const RENEWED_COPY = {
+  renewed: {
+    full: ['portalRenewedTitle', 'portalRenewedDescription'],
+    partial: ['portalRenewedPartialTitle', 'portalRenewedPartialDescription'],
+  },
+  recentlySent: {
+    full: ['portalRecentlySentTitle', 'portalRecentlySentDescription'],
+    partial: ['portalRecentlySentPartialTitle', 'portalRecentlySentPartialDescription'],
+  },
 };
 
 /** Full-page frame shared by every state, so the portal looks like one surface throughout. */
@@ -99,17 +125,78 @@ function PortalNotice({ testId, icon, title, description, children }) {
   );
 }
 
+/** The renewed / recently-sent screen; `partialRenewal` picks the "registered addresses" copy. */
+function renewedScreen(ui, recently, partialRenewal) {
+  const [titleKey, descriptionKey] = RENEWED_COPY[recently ? 'recentlySent' : 'renewed'][
+    partialRenewal ? 'partial' : 'full'];
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <EnvelopeSimpleOpenIcon className="h-6 w-6" data-testid="MailCheck__3db5f6" />
+          </span>
+        )}
+        title={ui(titleKey)}
+        description={ui(descriptionKey)}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The "no access" screen for blocked, inactive and plan-expired alike. */
+function unavailableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-unavailable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ProhibitIcon className="h-6 w-6" data-testid="Ban__3db5f6" />
+          </span>
+        )}
+        title={ui('portalUnavailableTitle')}
+        description={tenantName
+          ? ui('portalUnavailableDescription', { tenantName })
+          : ui('portalUnavailableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The expired link that is never renewed: ask the issuing company to resend the document. */
+function notRenewableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-not-renewable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ClockIcon className="h-6 w-6" data-testid="Clock__3db5f6" />
+          </span>
+        )}
+        title={ui('portalNotRenewableTitle')}
+        description={tenantName
+          ? ui('portalNotRenewableDescription', { tenantName })
+          : ui('portalNotRenewableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
 /**
  * The full-page screen of every state but "ready" (loading, dead link, renewal, unavailable,
- * failures), or {@code null} when the portal itself is shown.
+ * failures), or {@code null} when the portal itself is shown. `partialRenewal` switches the
+ * renewed / recently-sent copy to "sent to the customer's registered addresses".
  */
-function portalStatusScreen(view, ui, tenantName, onRetry) {
+function portalStatusScreen(view, ui, tenantName, onRetry, partialRenewal = false) {
   if (view === VIEW.loading) {
     return (
       <PortalFrame data-testid="PortalFrame__3db5f6">
         <PortalNotice
           testId="portal-loading"
-          icon={<Loader2
+          icon={<CircleNotchIcon
             className="h-8 w-8 animate-spin text-primary"
             data-testid="Loader2__3db5f6" />}
           title={ui('portalLoading')}
@@ -127,7 +214,7 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
           testId="portal-invalid-link"
           icon={(
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <FileText className="h-6 w-6" data-testid="FileText__3db5f6" />
+              <FileTextIcon className="h-6 w-6" data-testid="FileText__3db5f6" />
             </span>
           )}
           title={ui('portalInvalidLinkTitle')}
@@ -142,7 +229,7 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
       <PortalFrame data-testid="PortalFrame__3db5f6">
         <PortalNotice
           testId="portal-renewing"
-          icon={<Loader2
+          icon={<CircleNotchIcon
             className="h-8 w-8 animate-spin text-primary"
             data-testid="Loader2__3db5f6" />}
           title={ui('portalRenewingTitle')}
@@ -153,42 +240,19 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
   }
 
   if (view === VIEW.renewed || view === VIEW.recentlySent) {
-    const recently = view === VIEW.recentlySent;
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <MailCheck className="h-6 w-6" data-testid="MailCheck__3db5f6" />
-            </span>
-          )}
-          title={ui(recently ? 'portalRecentlySentTitle' : 'portalRenewedTitle')}
-          description={ui(recently ? 'portalRecentlySentDescription' : 'portalRenewedDescription')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return renewedScreen(ui, view === VIEW.recentlySent, partialRenewal);
   }
 
   // One message for blocked, inactive and plan-expired alike: the reason is the company's
   // business, not the customer's.
   if (view === VIEW.unavailable) {
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId="portal-unavailable"
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Ban className="h-6 w-6" data-testid="Ban__3db5f6" />
-            </span>
-          )}
-          title={ui('portalUnavailableTitle')}
-          description={tenantName
-            ? ui('portalUnavailableDescription', { tenantName })
-            : ui('portalUnavailableDescriptionGeneric')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return unavailableScreen(ui, tenantName);
+  }
+
+  // The link went only to addresses the customer never registered: it is not renewed, so the
+  // reader has to ask the issuing company to send the document again.
+  if (view === VIEW.notRenewable) {
+    return notRenewableScreen(ui, tenantName);
   }
 
   if (view === VIEW.renewFailed) {
@@ -198,7 +262,7 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
           testId="portal-renew-error"
           icon={(
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-              <AlertCircle className="h-6 w-6" data-testid="AlertCircle__3db5f6" />
+              <WarningCircleIcon className="h-6 w-6" data-testid="AlertCircle__3db5f6" />
             </span>
           )}
           title={ui('portalRenewErrorTitle')}
@@ -224,7 +288,7 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
           testId="portal-load-error"
           icon={(
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-              <AlertCircle className="h-6 w-6" data-testid="AlertCircle__3db5f6" />
+              <WarningCircleIcon className="h-6 w-6" data-testid="AlertCircle__3db5f6" />
             </span>
           )}
           title={ui('portalLoadErrorTitle')}
@@ -246,15 +310,146 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
   return null;
 }
 
+/** The portal's mobile breakpoint, Tailwind's `md` (the layout switches there). */
+const PORTAL_MD_QUERY = '(min-width: 768px)';
+
+/**
+ * Whether the viewport is below `md`, following resizes. Portal-local rather than the core's
+ * `useIsMobile`: that hook needs `window.matchMedia`, which jsdom lacks, and this one falls back to
+ * `innerWidth` so the page also renders where it is missing.
+ */
+function usePortalIsMobile() {
+  const read = () => (typeof window.matchMedia === 'function'
+    ? !window.matchMedia(PORTAL_MD_QUERY).matches
+    : window.innerWidth < 768);
+  const [isMobile, setIsMobile] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(PORTAL_MD_QUERY);
+    const onChange = () => setIsMobile(!query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return isMobile;
+}
+
+/**
+ * Where the page is: the view the URL asks for, else the document the link was sent with.
+ *
+ * An entry document of a kind this page does not know (a backend newer than the bundle) falls
+ * back to home rather than indexing PORTAL_KIND_META with it, as readPortalView does for the URL.
+ * A link whose own document is no longer visible (entryDocument null, entryKind set) opens that
+ * kind's list, or home when the kind is unknown, with a notice (plan §A.8.8).
+ * Only when the backend said so (entryKind): a valid link with neither field just opens home.
+ */
+function resolvePortalLocation(requested, identity) {
+  const entry = identity?.entryDocument;
+  const entryHidden = !requested && identity?.state === PORTAL_LINK_STATE.valid && !entry
+    && Boolean(identity?.entryKind);
+  const fallbackKind = PORTAL_KIND_META[identity?.entryKind] ? identity.entryKind : null;
+  let current = { view: 'home' };
+  if (requested) {
+    current = requested;
+  } else if (entry?.id && PORTAL_KIND_META[entry.kind]) {
+    current = { view: 'doc', kind: entry.kind, id: entry.id };
+  } else if (entryHidden && fallbackKind) {
+    current = { view: 'list', kind: fallbackKind };
+  }
+  return { current, entryHidden };
+}
+
+/**
+ * The current view's content. Each view draws its own headers (desktop and mobile) and content
+ * card, as the design does: they differ per screen (search pill, count chip, back button, mobile
+ * top bars).
+ */
+function portalViewBody({
+  current, isMobile, apiFetch, token, identity, logoUrl, home, months, onMonthsChange, onNavigate,
+  onInvalid, origin = null,
+}) {
+  if (current.view !== 'list' && current.view !== 'doc') {
+    return (
+      <PortalHomeView
+        apiFetch={apiFetch}
+        token={token}
+        identity={identity}
+        logoUrl={logoUrl}
+        home={home}
+        months={months}
+        onMonthsChange={onMonthsChange}
+        onNavigate={onNavigate}
+        onInvalid={onInvalid}
+        data-testid="PortalHomeView__3db5f6" />
+    );
+  }
+  // Desktop (Figma prototype): a document opens as a drawer OVER its kind's list, which stays
+  // mounted underneath — closing returns to it with its tab, range and scroll as they were. A
+  // deep link to a document (the email's) renders that kind's list behind it too. Mobile keeps
+  // the full-page detail, so its list is hidden (still mounted) while a document is open.
+  const showDoc = current.view === 'doc';
+  return (
+    <>
+      <div className={showDoc && isMobile ? 'hidden' : 'contents'}>
+        <PortalDocumentListView
+          apiFetch={apiFetch}
+          token={token}
+          kind={current.kind}
+          group={current.group ?? null}
+          search={current.q ?? null}
+          identity={identity}
+          logoUrl={logoUrl}
+          onNavigate={onNavigate}
+          onInvalid={onInvalid}
+          data-testid="PortalDocumentListView__3db5f6" />
+      </div>
+      {showDoc ? (
+        <PortalDocumentDetailView
+          key={`${current.kind}:${current.id}`}
+          apiFetch={apiFetch}
+          token={token}
+          kind={current.kind}
+          id={current.id}
+          listGroup={current.group ?? null}
+          presentation={isMobile ? 'page' : 'drawer'}
+          identity={identity}
+          logoUrl={logoUrl}
+          origin={origin}
+          onNavigate={onNavigate}
+          onInvalid={onInvalid}
+          data-testid="PortalDocumentDetailView__3db5f6" />
+      ) : null}
+    </>
+  );
+}
+
 export default function PortalPage() {
-  // The token arrives as a path segment because an email link cannot carry a header.
-  const { token = '' } = useParams();
+  // The token arrives as a path segment because an email link cannot carry a header; the boot
+  // scrub has already moved it into sessionStorage (CP-43), so it is normally read from there.
+  const params = useParams();
+  const route = resolvePortalRoute(params);
+  const { token } = route;
+  // A token still in the address bar is a new email click: a new KPI session (ETP-6209). The real
+  // guard is the boot scrub (`scrubPortalTokenFromLocation`, first import of main.jsx), which
+  // clears it on every page load with a token. This is its in-page twin, like the inUrl effect
+  // below: a token the boot scrub never saw (an in-app navigation to a token URL). Cleared during
+  // render, so before the first request reads it, and once per token.
+  const sessionClearedFor = useRef(null);
+  if (route.inUrl && route.token && sessionClearedFor.current !== route.token) {
+    sessionClearedFor.current = route.token;
+    clearPortalSession();
+  }
+  const routerNavigate = useNavigate();
+  const location = useLocation();
   const ui = useUI();
+  // Desktop opens a document as a drawer over its list; mobile keeps the full-page detail.
+  const isMobile = usePortalIsMobile();
+  // The tab icon: index.html's relative favicon does not resolve under /portal/<token>.
+  usePortalFavicon();
   // `/sws/portal/*` is its own bounded context, so this is NOT the router's `apiBaseUrl`
   // (which already points at `/sws/neo`). Memoized because `apiFetch` is memoized on it.
   // Outside the app's session scope: see `usePortalApiFetch` for why (ETP-6209).
   const baseUrl = useMemo(() => resolvePortalBaseUrl(), []);
-  const apiFetch = usePortalApiFetch(baseUrl);
+  const apiFetch = usePortalApiFetch(baseUrl, { clientId: route.clientId });
 
   const [view, setView] = useState(VIEW.loading);
   const [identity, setIdentity] = useState(null);
@@ -262,14 +457,14 @@ export default function PortalPage() {
   const [attempt, setAttempt] = useState(0);
   const [logoUrl, setLogoUrl] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  // ETP-6209: the one-off notice of a decision confirmation that led here (router state only).
-  const [arrivalNotice, dismissArrivalNotice] = usePortalArrivalNotice();
   // The home chart's period ("Últimos 12 meses"); a change refetches only the home aggregates.
   const [months, setMonths] = useState(12);
   const monthsRef = useRef(months);
   monthsRef.current = months;
   // The renewal already requested in this page's life, `{ token, request }` (see renewOnce).
   const renewalRef = useRef(null);
+  // Whether the last renewal went to the customer's registered addresses only (`partial`).
+  const [partialRenewal, setPartialRenewal] = useState(false);
 
   useEffect(() => {
     const trimmed = token.trim();
@@ -282,6 +477,8 @@ export default function PortalPage() {
 
     let active = true;
     setView(VIEW.loading);
+    // A renewal's `partial` belongs to the token it answered for; never carry it to another one.
+    setPartialRenewal(false);
 
     const showError = (error) => {
       if (!active) return;
@@ -302,7 +499,10 @@ export default function PortalPage() {
         if (!active) return;
         if (result.state === PORTAL_LINK_STATE.unavailable) {
           setView(VIEW.unavailable);
+        } else if (result.state === PORTAL_LINK_STATE.notRenewable) {
+          setView(VIEW.notRenewable);
         } else if (result.state === PORTAL_LINK_STATE.renewed) {
+          setPartialRenewal(result.partial === true);
           setView(result.renewal === PORTAL_RENEWAL.recentlySent ? VIEW.recentlySent : VIEW.renewed);
         } else {
           // The link had not expired after all (clock skew): load the portal normally.
@@ -324,6 +524,7 @@ export default function PortalPage() {
     fetchPortalIdentity(apiFetch, trimmed).then((loadedIdentity) => {
       if (!active) return null;
       setIdentity(loadedIdentity);
+      rememberPortalSession(loadedIdentity.sessionId);
       if (loadedIdentity.state === PORTAL_LINK_STATE.expired) {
         renewOnce();
         return null;
@@ -365,6 +566,20 @@ export default function PortalPage() {
 
   const trimmedToken = token.trim();
 
+  // CP-43 — a token still in the address bar (an in-app navigation the boot scrub never saw) is
+  // moved to sessionStorage and the URL rewritten without it; and a pre-CP-43 link, which names no
+  // tenant, is completed with the one `/me` reports. Both replace the history entry, so neither
+  // back nor forward ever lands on a URL with the token.
+  const tenantId = identity?.clientId ?? null;
+  useEffect(() => {
+    if (!trimmedToken) return;
+    const clientId = route.clientId ?? tenantId;
+    const missingTenant = !route.clientId && Boolean(tenantId);
+    if (!route.inUrl && !missingTenant) return;
+    rememberPortalLink({ clientId, token: trimmedToken });
+    routerNavigate(portalPath(clientId, location.search.replace(/^\?/, '')), { replace: true });
+  }, [route.inUrl, route.clientId, tenantId, trimmedToken, location.search, routerNavigate]);
+
   // A data read answering 401 after /me said "valid" means the link changed state mid-session
   // (expired, or the customer was blocked): re-run /me once, so the expired path renews and the
   // unavailable path shows its own screen. Only a token that is still refused after that re-check
@@ -391,79 +606,45 @@ export default function PortalPage() {
   // The view lives in the search string (`?view=list&kind=INVOICE`), never the token: back and
   // forward work, and the link the customer bookmarks still opens the document it was sent with.
   const requested = readPortalView(searchParams);
-  const entry = identity?.entryDocument;
-  // An entry document of a kind this page does not know (a backend newer than the bundle) falls
-  // back to home rather than indexing PORTAL_KIND_META with it, as readPortalView does for the URL.
-  // A link whose own document is no longer visible (entryDocument null, entryKind set) opens that
-  // kind's list, or home when the kind is unknown, with a notice (plan §A.8.8).
-  // Only when the backend said so (entryKind): a valid link with neither field just opens home.
-  const entryHidden = !requested && identity?.state === PORTAL_LINK_STATE.valid && !entry
-    && Boolean(identity?.entryKind);
-  const fallbackKind = PORTAL_KIND_META[identity?.entryKind] ? identity.entryKind : null;
-  let current = { view: 'home' };
-  if (requested) {
-    current = requested;
-  } else if (entry?.id && PORTAL_KIND_META[entry.kind]) {
-    current = { view: 'doc', kind: entry.kind, id: entry.id };
-  } else if (entryHidden && fallbackKind) {
-    current = { view: 'list', kind: fallbackKind };
-  }
+  const { current, entryHidden } = resolvePortalLocation(requested, identity);
 
-  const navigate = useCallback((target) => {
+  // ETP-6209 KPIs: a document open says where it came from (`origin`: home, search, list,
+  // related…) in the router's navigation STATE, never in the URL; the detail sends it as
+  // `?origin=`. Back / forward / reload replay the state; the backend dedupes per session.
+  const navigate = useCallback((target, origin = null) => {
     recheckedRef.current = false;
-    setSearchParams(writePortalView(target));
+    setSearchParams(writePortalView(target), origin ? { state: { portalOrigin: origin } } : undefined);
   }, [setSearchParams]);
+  // The open's origin: the navigation's, else `link` when the page landed on the link's own document.
+  const openOrigin = location.state?.portalOrigin ?? (requested ? null : 'link');
+  // Clicks on the etendo.ai links (Isa: count clicks only): fire-and-forget, see sendPortalEtendoClick.
+  const onEtendoClick = useCallback((reference, where) => {
+    sendPortalEtendoClick(apiFetch, trimmedToken, { reference, location: where });
+  }, [apiFetch, trimmedToken]);
 
   const statusScreen = portalStatusScreen(view, ui, identity?.tenantName,
-    () => setAttempt((value) => value + 1));
+    () => setAttempt((value) => value + 1), partialRenewal);
   if (statusScreen) return statusScreen;
 
-  // Each view draws its own headers (desktop and mobile) and content card, as the design does:
-  // they differ per screen (search pill, count chip, back button, mobile top bars).
-  let body;
-  if (current.view === 'list') {
-    body = (
-      <PortalDocumentListView
-        apiFetch={apiFetch}
-        token={trimmedToken}
-        kind={current.kind}
-        group={current.group ?? null}
-        identity={identity}
-        onNavigate={navigate}
-        onInvalid={showInvalid}
-        data-testid="PortalDocumentListView__3db5f6" />
-    );
-  } else if (current.view === 'doc') {
-    body = (
-      <PortalDocumentDetailView
-        key={`${current.kind}:${current.id}`}
-        apiFetch={apiFetch}
-        token={trimmedToken}
-        kind={current.kind}
-        id={current.id}
-        identity={identity}
-        logoUrl={logoUrl}
-        onNavigate={navigate}
-        onInvalid={showInvalid}
-        data-testid="PortalDocumentDetailView__3db5f6" />
-    );
-  } else {
-    body = (
-      <PortalHomeView
-        apiFetch={apiFetch}
-        token={trimmedToken}
-        identity={identity}
-        logoUrl={logoUrl}
-        home={home}
-        months={months}
-        onMonthsChange={changeMonths}
-        onNavigate={navigate}
-        onInvalid={showInvalid}
-        data-testid="PortalHomeView__3db5f6" />
-    );
-  }
+  const body = portalViewBody({
+    current,
+    isMobile,
+    apiFetch,
+    token: trimmedToken,
+    identity,
+    logoUrl,
+    home,
+    months,
+    onMonthsChange: changeMonths,
+    onNavigate: navigate,
+    onInvalid: showInvalid,
+    origin: openOrigin,
+  });
 
+  // The portal's tenant id for the etendo.ai links' `portal_ref` (never the token).
   return (
+    <PortalClientContext.Provider value={route.clientId ?? tenantId}>
+    <PortalEtendoClickContext.Provider value={onEtendoClick}>
     <PortalShell
       identity={identity}
       logoUrl={logoUrl}
@@ -471,10 +652,6 @@ export default function PortalPage() {
       tiles={home?.tiles}
       onNavigate={navigate}
       data-testid="PortalShell__3db5f6">
-      <PortalArrivalNotice
-        notice={arrivalNotice}
-        onDismiss={dismissArrivalNotice}
-        data-testid="PortalArrivalNotice__3db5f6" />
       {entryHidden && (
         <p
           role="status"
@@ -486,5 +663,7 @@ export default function PortalPage() {
       )}
       {body}
     </PortalShell>
+    </PortalEtendoClickContext.Provider>
+    </PortalClientContext.Provider>
   );
 }

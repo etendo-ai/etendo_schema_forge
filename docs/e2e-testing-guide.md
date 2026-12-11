@@ -78,28 +78,26 @@ fails otherwise.
 
 ---
 
-## Copilot Agent Navigation (`webmcp-agent-chat`)
+## Copilot Agent Navigation
 
-`e2e/tests/flows/copilot-agent-navigation.mocked.spec.js` covers the browser
-half of the AI Copilot loop: a fabricated AI SDK UI-message stream stands in for
-the BFF, so the spec asserts that a `navigate_to` / `open_form` tool call lands
-in the router and that the three failure messages stay distinct (external URL →
-security error, unresolved name → recoverable, ambiguous name → candidates).
-Whether the model *chooses* to call the tool is not testable here.
+The Etendo AI chat and its WebMCP tools are always on (ETP-6424): there is no
+feature flag and no override to set. Current coverage is unit-level:
 
-Two environment constraints, both fixed when Vite starts:
+- `tools/app-shell/src/components/__tests__/CopilotContext.vitest.jsx` — history,
+  conversation ids, agent actions and attachment cleanup when the panel closes.
+- `tools/app-shell/src/components/webmcp/__tests__/WebMcpEtendoGoTools.vitest.jsx` —
+  session token, endpoint, and that the chat tool opens the panel and sends the message.
 
-```bash
-# NOTE: no VITE_MOCK — see below
-VITE_FEATURE_FLAGS='{"webmcp-agent-chat":true}' npx vite --port 3104
-E2E_USE_MOCK=1 BASE_URL=http://localhost:3104 E2E_WEBMCP_AGENT_CHAT_FLAG=on \
-  npx playwright test tests/flows/copilot-agent-navigation.mocked.spec.js --project=mocked
-```
+The former `copilot-agent-navigation.mocked.spec.js` is not in the tree; a
+Playwright spec for the browser half of the loop (a fabricated AI SDK UI-message
+stream standing in for the BFF, asserting a `navigate_to` / `open_form` call
+lands in the router) would have to be written anew. Whether the model *chooses*
+to call a tool is not testable there.
 
-- **The flag must be on at server start.** `webmcp-agent-chat` defaults to
-  `false`, and there is no runtime override — same constraint as
-  `proof-of-concept-menu.mocked.spec.js`. The spec skips itself without
-  `E2E_WEBMCP_AGENT_CHAT_FLAG=on` rather than failing on an absent feature.
+If such a spec intercepts `/api/ai/chat`, keep two things apart: the test's
+network mock (`page.route`) and the app's mock mode. `page.route` intercepts at the
+network layer, so it only works when the server runs without `VITE_MOCK`.
+
 - **The server must NOT run in mock mode.** ⚠️ In mock mode `App.jsx` patches
   `window.fetch` and sets the API base to `/api`, and `mockFetch.js` claims
   every URL starting with that prefix. The Copilot's endpoint is `/api/ai/chat`,
@@ -492,7 +490,7 @@ What they protect:
 
 - **Bug 1 — 400 `missing_updated`.** ETP-5073 made the backend require the record's `updated`
   optimistic-locking token. Only `useEntity` remembered it, so panels reading with `apiFetch`
-  directly patched without one. Fixed centrally in `@etendosoftware/app-shell-core`
+  directly patched without one. Fixed centrally in `@etendo-ai/app-shell-core`
   (`auth/api.js` harvests the token on every GET).
 - **Bug 1b — the token cache must be keyed by `(entity, id)`, not by `id`.** Because `AD_Org`
   and `AD_OrgInfo` share the id, an id-only cache let the second GET clobber the first record's
@@ -540,14 +538,16 @@ Etendo's optimistic lock is per RECORD: a write must echo the `updated` token it
 overlapping writes to one record therefore both carry the token the first is about to consume, and
 the server refuses the second with a 409 `stale_record` against a record nobody else touched.
 
-Four mocked specs guard it, one per panel:
+One mocked spec guards it, `e2e/tests/flows/platform/single-flight-writes.mocked.spec.js`, with one
+case per panel (a `CASES` entry each; to guard a fifth panel add an entry, do not copy the mock and
+journal):
 
-| Spec | Panel | The two triggers on one record |
+| Case | Panel | The two triggers on one record |
 |---|---|---|
-| `amortization-lines-single-flight.mocked.spec.js` | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
-| `product-price-single-flight.mocked.spec.js` | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
-| `contacts-credit-limit-single-flight.mocked.spec.js` | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
-| `fiscal-303-manual-data-single-flight.mocked.spec.js` | `FmModel303Page` | two identification edits inside the 800ms autosave debounce |
+| Amortization — lines | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
+| Product — tariff prices | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
+| Contacts — credit limit | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
+| Modelo 303 — manual data | `FmModel303Page` | an explicit Guardar, then Calcular while its PUT is still open (there is no autosave since ETP-5338) |
 
 ### Assert non-overlap, never arrival order
 
@@ -600,7 +600,7 @@ There are two layers, and they were fixed in that order:
 1. **The panel:** `tools/app-shell/src/hooks/useRecordWriteQueue.js` serialises per record and
    coalesces a mid-flight edit (last value wins per field, edits to different fields all survive,
    a refusal discards what was queued behind it).
-2. **The transport:** `@etendosoftware/app-shell-core` (`auth/api.js`) serialises versioned writes
+2. **The transport:** `@etendo-ai/app-shell-core` (`auth/api.js`) serialises versioned writes
    per `(canonical entity, id)` and awaits the version harvest before releasing the next write.
    Layer 1 alone did NOT close the defect — it stopped the overlap but the replay still went out
    with the consumed token, because the harvest (`res.clone().json().then(remember)`) was a
@@ -628,8 +628,9 @@ mistake that produced this whole class of bugs (class D of
 None of these were patched from a spec (tests do not edit production code), so they are still
 worth fixing at the component level:
 
-- `AmortizationLinesTable`: the percentage/amount `<input type="number">` and the row's edit
-  pencil have none — located by input type scoped to `[data-row-id]`, and by `aria-label`.
+- `AmortizationLinesTable`: the percentage/amount inputs share the non-unique `field-number` testid
+  and the row's edit pencil has none — located by that testid in DOM order scoped to
+  `[data-row-id]`, and by `aria-label`.
 - `ProductPriceBar`: both `PriceStepper`s of a row share one codemod-generated testid and their
   `−`/`+` buttons have none — reached by XPath sibling from the numeric input, with the row
   anchored on `price-delete-{row.id}`.
@@ -639,9 +640,65 @@ worth fixing at the component level:
   label.
 - 303 identification checkboxes share one testid. Note the shared `Checkbox` renders its `<input>`
   `sr-only`, so **click the `<label>`, not the input** — clicking the input fails actionability
-  with "…intercepts pointer events" until it times out.
+  with "…intercepts pointer events" until it times out. `.check()` / `toBeChecked()` on that label
+  testid work (Playwright retargets a label to its control), so the dynamic reports' checkbox testids
+  (`DynamicReportPanel__toggle-*`, `__list-*`) are driven that way.
+- **Dynamic report selects** (`ReportSelect`, ETP-6594) are Radix selects, not `<select>`: pick with
+  `chooseReportOption(page, testId, value)` from `e2e/tests/helpers/selectors.js` (opens the trigger, clicks
+  `<testId>-option-<value>`; `''` is `__empty__`) and assert with `toHaveAttribute('data-value', value)` on the
+  trigger, never `selectOption` / `toHaveValue`. Vitest mocks `@/components/ui/select` with
+  `src/test/nativeSelectMock.jsx` and keeps `fireEvent.change`.
 
 ---
+
+## Report Adjust Benchmark (`benchmark` project, ETP-6490)
+
+Not a test: a manual measurement for idea #20 (KPIs `eng_report_adjust_time_reduction` and
+`eng_report_adjust_clicks_saved` in etendo-kpis). `e2e/tests/benchmarks/report-adjust.bench.spec.js` opens
+and adjusts Profit & Loss, Balance Sheet and Trial Balance in the old viewer (parameters + "Generar") and in
+the interactive view, against a real backend and a seeded tenant, and appends one NDJSON line per run. The
+`benchmark` project matches only `*.bench.spec.js`, and `integration` ignores them, so no CI run picks it up.
+Without its `BENCH_*` env the spec skips itself.
+
+```bash
+# 1. One seeded demo tenant per company (a fresh `onboarding-setup` tenant, its credentials copied to
+#    e2e/.auth-credentials-bench-<company>.json, then restore the shared e2e/.auth-credentials.json)
+node scripts/bench/seed-accounting.mjs --credentials e2e/.auth-credentials-bench-large.json --target-rows 5900
+node scripts/bench/seed-accounting.mjs --credentials e2e/.auth-credentials-bench-small.json \
+  --target-rows 150 --sales-invoices 20 --purchase-invoices 10
+# 2. Measure: old viewer for every company, then the new view (~1 h with 10 reps)
+scripts/bench/report-adjust.sh --company large=e2e/.auth-credentials-bench-large.json \
+  --company small=e2e/.auth-credentials-bench-small.json
+# 3. Load the result in etendo-kpis
+npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-<date>.ndjson
+```
+
+- **Seeder** (`scripts/bench/seed-accounting.mjs`, API only through NEO): creates the previous fiscal year
+  and opens its periods, then customers, vendors, products, sales and purchase invoices and GL journals,
+  completed and posted, until about `--target-rows` `fact_acct` rows. Deterministic (`--seed`). Journals
+  carry no business partner: NEO refuses one on `gLJournal`/`gLJournalLine` (`REFERENCE_NOT_ALLOWED`).
+- **Runner** (`scripts/bench/report-adjust.sh`): starts its own Vite on **:5173** (the backend's CORS
+  allowlist only admits 3000/3100/4173/5173 locally; another port fails the login with *Origin not
+  allowed*) with its own dependency cache (`scripts/bench/vite.bench.config.mjs`), so a running
+  `make dev` on :3100 is not disturbed. The dynamic-report flags are fixed at Vite start, so it runs the
+  old phase with both flags off and the new phase with both on. Output: `e2e/.bench/report-adjust-<date>.ndjson`
+  (gitignored; a Vite log goes next to it). Options: `--company <name>=<credentials.json>` (repeatable,
+  required), `--reps N` (default 10, must be a positive integer or the script exits before starting Vite) and
+  `--out <file>`. `BENCH_REPORTS` / `BENCH_SCENARIOS` (comma lists) narrow a run of the spec.
+- **Rules:** a click, an option pick, a select change or a committing key press is one action;
+  a Radix select change (`a.choose`, open + pick = 2 clicks) still counts as **one** logical action;
+  typing is free. Time runs from the first action to the data on screen (the old viewer's `/render` answer
+  plus iframe rows; the new view's `DynamicReportView__loading` indicator hidden again and rows on screen, or the table's own change for account level
+  and comparison, which send no query). 10 measured runs plus a discarded warm-up per cell. It is machine
+  time: a person's reading and deciding is not in it.
+- **Scenarios:** opening, period, business partner, account level, comparison. No organization scenario
+  (one org per GO tenant, so the new view hides it) and no comparison on the Trial Balance (only the
+  interactive view offers it).
+- The old viewer's sidebar has `data-testid`s for this: `ReportSidebar__param-<name>`,
+  `ReportSidebar__section-<id>`, `ReportSidebar__run`, and `PopupMultiSelector__open|option|confirm`
+  (shared with the new view's `DynamicReportPanel__picker-<name>`, which wraps the picker). The new view is
+  driven through `DynamicReportPanel__year|shortcut-quarter|level|compare` and read through
+  `DynamicReportView`, `DynamicReportView__loading`, `DynamicReportTable` and `DynamicReportTable__row|variation`.
 
 ## Deployed MCP OAuth2 Smoke
 
@@ -1383,24 +1440,21 @@ click fires that callback. `loadGoogleIdentityScript()` short-circuits on an exi
 `window.google.accounts.id`, so Google's CDN is never contacted. Example:
 `e2e/tests/flows/system/user-invitation.mocked.spec.js`.
 
-### Gotcha: a route pattern ending in a bare `word**` does NOT match a sub-path after `word`
+### Gotcha: route patterns ending in `word**` cross `/`, match `wordX`, and overlap with `word/**`
 
-Playwright's glob matcher treats `**` as "any characters" only where it is written — `**` glued directly onto a literal (no `/` immediately before it) does **not** cross path separators the way you'd expect. `page.route('**/sws/neo/<entity>/header**', ...)` matches `/header` bare and `/header?query=...` (query string is still "more characters" after the literal), but **not** `/header/{id}`, `/header/defaults`, or `/header/action/...` — any URL with an actual `/` after the literal falls through to whatever more-generic route was registered before it (commonly the catch-all `**/sws/**` installed by `login()`), which silently returns an empty/default payload. The failure this produces looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked" — because the specific route handler is just never invoked for that request.
+On the pinned Playwright (1.58.2, `e2e/package.json`), `page.route('**/sws/neo/<spec>/header**', h)` matches `/header`, `/header?x=1`, `/header/{id}` and `/header/{id}/action/x` — a bare `word**` crosses `/` — **and also `/headerX`**. `.../header/**` matches only sub-paths (`/header/{id}`, `/header/{id}/action/x`), not the bare `/header`. The brace form `header{/**,}**` behaves like the bare `header**`.
 
-**Fix — register TWO separate routes, do not use a brace pattern:**
+Consequence of registering both globs (the old recommendation): every sub-path request matches BOTH routes. When the first handler calls `route.fallback()`, Playwright offers the request to the next matching route, which is the same handler, so the handler body runs twice. A counter or journal written inside it (e.g. a `headerReads` count) double-counts, and `headerX`-style URLs are wrongly caught.
+
+**Prefer one route**: `mockNeoEntity` (see "Mock builders") registers a single RegExp for `/sws/neo/<spec>/<entity>` followed by `/`, `?` or end of URL. Hand-written routes can do the same, escaping the spec/entity text first:
 
 ```js
-await page.route('**/sws/neo/<entity>/header/**', handler); // any sub-path: /header/{id}, /header/action/post
-await page.route('**/sws/neo/<entity>/header**', handler);  // bare /header and /header?query=...
+await page.route(/\/sws\/neo\/sales-order\/header(?:[/?]|$)/, handler);
 ```
 
-`word/**` (with the `/` written explicitly before the trailing `**`) correctly crosses path separators for a sub-path of **any depth**, including multi-segment ones like `/header/{id}/action/invoiceAccounts`. `word**` (glued, no `/`) still covers the bare/query-string case as before. Register both under the same handler function if the logic is identical.
+If you keep two globs, make the handler idempotent (no counting, no side effects before a fallback). Other specs still register both globs; migrating them is out of scope for this note.
 
-**Do NOT use the brace-alternation form `word{/**,}**`** that an earlier version of this note recommended — it looks like it should behave the same, but doesn't: Playwright's `globToRegex` (`playwright-core/lib/utils/isomorphic/urlMatch.js`) only treats `**` as "crosses `/`" when it is immediately preceded **and followed** by `/` (or the start/end of the whole glob). Inside `{/**,}`, the `**` right before the closing `,`/`}` is followed by a brace character, not `/`, so it silently degrades to `[^/]*` — matching exactly **one** path segment past the literal (`/header/{id}` — passes) but not two-or-more (`/header/{id}/action/invoiceAccounts` — silently falls through to the generic catch-all, same symptom as the original bug). This bit three files (`multi-currency-payment-modal`, `not-posted-documents`, `return-material-receipt`) that had already "correctly" applied the brace fix, because their real endpoints hit `/action/<name>` — two segments deep.
-
-Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected — a `/` immediately before `**` already crosses path separators correctly, at any depth. Patterns intentionally scoped to query-string-only variants (ending in a literal `?**`, e.g. `**/sws/neo/session?**`) are also a different, deliberate case — leave them as-is unless the endpoint also needs a sub-path.
-
-This was diagnosed against a large batch of pre-existing `.mocked.spec.js` failures (55 tests across ~22 files, then 5 more once the first fix landed) that had nothing to do with the PRs under test — the bug pre-dated them. Reach for the two-route pattern by default in any new `page.route()` call whose real endpoint can receive a sub-path (detail GET by id, `/action/...`, `/defaults`, `/selectors/...`) — especially anything under `/action/<name>`, which is always 2+ segments deep.
+A request that matches no spec route falls through to whatever more generic route was registered earlier (commonly the catch-all `**/sws/**` from `login()`), which silently returns an empty/default payload — the symptom looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked". Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected, and patterns scoped to a query string (a literal `?**`, e.g. `**/sws/neo/session?**`) are a different, deliberate case.
 
 ### Root cause of the above: a silently downgraded `@playwright/test` pin
 
@@ -1408,7 +1462,7 @@ The glob-crossing bug described above is not a permanent Playwright limitation �
 
 `e2e/package.json` was pinned to `"1.50.0"` (no caret) by an unrelated commit that was only trying to bump the `schema_forge_core` preview pin (`7c38d5cf2`, ETP-4763) — the Playwright downgrade from `"^1.50.0"` was accidental collateral. Because `e2e/` has **no committed lockfile**, this silently forced every fresh `npm install` onto that exact old version from then on, with no warning. It also explains why the 55-test failure wasn't reproducible for everyone on the team: anyone who ran `npm install` before that commit landed, or who had a stale `node_modules` with a newer resolved version already on disk, never hit it.
 
-**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. Do not remove the two-route fixes above when bumping — they're correct regardless of Playwright version and are cheap insurance against this exact class of regression recurring silently.
+**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. When bumping, re-check the glob behaviour described in the gotcha above; the single RegExp route used by `mockNeoEntity` does not depend on Playwright's glob matcher at all.
 
 ### Canonical reference
 
@@ -1479,6 +1533,50 @@ The locale defaults to `es_ES` in mock mode (no real `LocaleProvider` data). Use
 ```js
 page.getByRole('button', { name: /cerrar|close/i })
 ```
+
+### Mock builders
+
+A mocked spec should state only what its test is about. The plumbing every spec used to copy
+(the `{ response: { data, totalRows } }` envelope, the route per entity, the
+callout/defaults/selectors fallback, a complete draft record) lives in two helpers under
+`e2e/tests/helpers/mocks/`:
+
+- `records.js` — pure data builders, no Playwright: `orderHeader({ kind })`, `orderLine`,
+  `invoiceHeader({ kind })`, `invoiceLine`, `businessPartner`, `product`. `kind` is `'sales'`
+  or `'purchase'`. Each returns a complete DRAFT record (required fields and their
+  `$_identifier` filled, so `buildSaveGate` does not silently disable Confirm); overrides are a
+  shallow spread.
+- `neoRoutes.js` — `mockNeoEntity(page, { spec, entity, rows, handle, echoWrites })` plus
+  `neoList`, `neoOne`, `fulfillJson`. It registers one RegExp route (the entity and its sub-paths, not `<entity>X`), falls back
+  `callout|defaults|selectors` to `login()`'s stub, serves the list and `/<entity>/<id>`
+  details from `rows` (the row with that id, else the first) and falls back for the
+  rest. `rows` is an array, or a function `(ctx) => rows` re-evaluated on every request for
+  stateful specs. `handle(route, ctx)` runs first, with
+  `ctx = { request, url, method, id, action, isDetail }`; return `true` when it fulfilled,
+  fell back or aborted the route, falsy to let the defaults run (per-test logic such as
+  optimistic locking or a call journal stays in the spec). `echoWrites: true` answers a
+  PATCH/PUT of a known row with that row, as a backend does, so a save-before-confirm
+  refetch stays consistent. `fulfillStaleRecord(route)` answers a write with the real 409
+  `stale_record` body.
+
+The mocked `GET /sws/go/session` body is built in one place: `mockSessionPayload({ csrfToken, ...overrides })`
+in `e2e/tests/helpers/auth.js`, used by both `login()` and `declareCookieSession()`. Without
+`csrfToken` the session resolves to the bearer scheme; passing one makes it a cookie session.
+A spec that must answer `/sws/go/session` itself builds its body from it instead of copying
+the shape.
+
+```js
+await login(page);
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'header', rows: [orderHeader({ id: 'so-1' })] });
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'lines', rows: [orderLine()] });
+```
+
+Add a builder when a second spec needs the same record shape; derive its defaults from the
+existing mocked specs rather than inventing fields, and add a case to
+`e2e/tests/helpers/__tests__/records.test.js`. Install the mocks AFTER `login()`. Example:
+`flows/sales-purchases/order-confirm.mocked.spec.js`. These builders are for mocked
+specs only; `sales-helpers.js`, `purchase-helpers.js` and `product-helpers.js` create real data
+against a live backend.
 
 ### Gotcha: `VITE_MOCK=true` silently bypasses `page.route()` mocks
 

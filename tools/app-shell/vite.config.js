@@ -39,6 +39,11 @@ function readEnvFile() {
  * In dev, the equivalent mapping happens through the Vite proxies in the
  * `server.proxy` block below (`/oauth2`, `/sws`) and the MCP retry proxy
  * (`/mcp` → `/sws/mcp` → `ETENDO_URL`).
+ *
+ * No `openid-configuration` is produced: the backend is an OAuth 2.0
+ * authorization server, not an OpenID Provider (no id_token, no userinfo, no
+ * jwks), and a third discovery document only gave clients a second, divergent
+ * issuer to pick from (ETP-6583).
  */
 function buildWellKnownPayloads(base) {
   const protectedResource = {
@@ -58,12 +63,7 @@ function buildWellKnownPayloads(base) {
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
     code_challenge_methods_supported: ['S256'],
   };
-  const openidConfiguration = {
-    ...oauthServerMeta,
-    userinfo_endpoint: `${base}/oauth2/userinfo`,
-    jwks_uri: `${base}/oauth2/jwks`,
-  };
-  return { protectedResource, oauthServerMeta, openidConfiguration };
+  return { protectedResource, oauthServerMeta };
 }
 
 /**
@@ -86,8 +86,7 @@ function mcpWellKnownPlugin() {
         const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1');
         const proto = req.headers['x-forwarded-proto'] || (isLocalhost ? 'http' : 'https');
         const base = `${proto}://${host}`;
-        const { protectedResource, oauthServerMeta, openidConfiguration } =
-          buildWellKnownPayloads(base);
+        const { protectedResource, oauthServerMeta } = buildWellKnownPayloads(base);
 
         const sendJson = (payload) => {
           res.setHeader('Content-Type', 'application/json');
@@ -100,9 +99,6 @@ function mcpWellKnownPlugin() {
         }
         if (req.url?.startsWith('/.well-known/oauth-authorization-server')) {
           return sendJson(oauthServerMeta);
-        }
-        if (req.url?.startsWith('/.well-known/openid-configuration')) {
-          return sendJson(openidConfiguration);
         }
         next();
       });
@@ -123,13 +119,11 @@ function mcpWellKnownPlugin() {
         );
       }
       const base = origin.replace(/\/+$/, '');
-      const { protectedResource, oauthServerMeta, openidConfiguration } =
-        buildWellKnownPayloads(base);
+      const { protectedResource, oauthServerMeta } = buildWellKnownPayloads(base);
 
       const assets = [
         ['.well-known/oauth-protected-resource', protectedResource],
         ['.well-known/oauth-authorization-server', oauthServerMeta],
-        ['.well-known/openid-configuration', openidConfiguration],
       ];
       for (const [fileName, payload] of assets) {
         this.emitFile({
@@ -142,7 +136,7 @@ function mcpWellKnownPlugin() {
   };
 }
 
-// Every `@radix-ui/*` package that @etendosoftware/app-shell-core depends on. Used for both
+// Every `@radix-ui/*` package that @etendo-ai/app-shell-core depends on. Used for both
 // `resolve.dedupe` and `optimizeDeps.include`, so they cannot drift apart.
 const CORE_RADIX_DEPS = [
   '@radix-ui/react-collapsible', '@radix-ui/react-dialog',
@@ -178,7 +172,7 @@ export default defineConfig(({ mode }) => {
   const ETENDO_ORIGIN = new URL(ETENDO_URL).origin;
 
   // LOCAL_CORE dev mode: when set (via `make dev-local-core`), resolve
-  // @etendosoftware/app-shell-core from the sibling ../schema_forge_core source
+  // @etendo-ai/app-shell-core from the sibling ../schema_forge_core source
   // instead of the published node_modules package, for live hot-reload while
   // developing the shared React runtime. Strictly opt-in and env-gated — when
   // LOCAL_CORE is unset (servers, CI, normal `make dev`) this adds nothing and
@@ -306,17 +300,20 @@ export default defineConfig(({ mode }) => {
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       ...(LOCAL_CORE ? [
-        { find: /^@etendosoftware\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
-        { find: /^@etendosoftware\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
+        // ETP-6513: the report modules the views import (report-grouping.js, report-periods.js) from local core source.
+        { find: /^@etendo-ai\/schema-forge-cli\/src\/(.*)$/, replacement: resolve(CORE_REPO, 'cli/src/$1') },
+        { find: /^@etendo-ai\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
+        { find: /^@etendo-ai\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
         // etendo-go-core (onboarding / auth screens) from local source — mirrors app-shell-core.
         // Its exports map two kebab-case subpaths to camelCase files, so those need explicit
         // aliases before the generic catch-all (which handles onboarding/api|sso|state as-is).
-        { find: /^@etendosoftware\/etendo-go-core$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'index.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/password-policy$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/passwordPolicy.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/password-strength-checklist$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/components/PasswordStrengthChecklist.jsx') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/oauth-return-to$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/oauthReturnTo.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/index.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/(.*)$/, replacement: resolve(CORE_ETENDO_GO_SRC, '$1') },
+        { find: /^@etendo-ai\/etendo-go-core$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'index.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-policy$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/passwordPolicy.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-strength-checklist$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/components/PasswordStrengthChecklist.jsx') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/oauth-return-to$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/oauthReturnTo.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/hubspot-attribution$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/hubspotAttribution.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/index.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/(.*)$/, replacement: resolve(CORE_ETENDO_GO_SRC, '$1') },
         // Force a single React instance: the linked source would otherwise resolve
         // react/react-dom from schema_forge_core's own node_modules (a separate
         // install tree) → two React copies → "Invalid hook call". Pin both to this
@@ -327,14 +324,14 @@ export default defineConfig(({ mode }) => {
       ] : []),
     ],
     // Single-instance guarantee. The first five are always relevant; the rest are
-    // the shared runtime deps that @etendosoftware/app-shell-core imports. In
+    // the shared runtime deps that @etendo-ai/app-shell-core imports. In
     // LOCAL_CORE dev mode the linked core source is served from the sibling
     // ../schema_forge_core tree, which has no node_modules of its own — listing
     // these in dedupe forces Vite to resolve them from THIS repo's root
     // node_modules (same mechanism that already makes react-router-dom resolve).
     // Harmless when LOCAL_CORE is unset: these deps already resolve from root.
     dedupe: [
-      'react', 'react-dom', 'react-router-dom', 'sonner', 'lucide-react',
+      'react', 'react-dom', 'react-router-dom', 'sonner', '@phosphor-icons/react',
       'clsx', 'cmdk', 'next-themes', 'date-fns', 'react-day-picker',
       'class-variance-authority', 'tailwind-merge',
       ...CORE_RADIX_DEPS,
@@ -343,7 +340,7 @@ export default defineConfig(({ mode }) => {
     modules: [resolve(__dirname, 'node_modules'), 'node_modules'],
   },
   optimizeDeps: {
-    // `@etendosoftware/app-shell-core` gets pre-bundled for its `/runtime` and `.`
+    // `@etendo-ai/app-shell-core` gets pre-bundled for its `/runtime` and `.`
     // entry points (discovered via static imports), but this repo's local shims
     // (src/hooks/useCurrency.jsx, src/hooks/use-mobile.jsx) reach the package via
     // deep subpath imports esbuild's `include` cannot pre-bundle on their own
@@ -361,8 +358,8 @@ export default defineConfig(({ mode }) => {
     // the currency double-instantiation in the DEFAULT published-package path,
     // and also gives LOCAL_CORE the exclude it needs for live HMR.
     exclude: LOCAL_CORE
-      ? ['@etendosoftware/app-shell-core', '@etendosoftware/etendo-go-core']
-      : ['@etendosoftware/app-shell-core'],
+      ? ['@etendo-ai/app-shell-core', '@etendo-ai/etendo-go-core']
+      : ['@etendo-ai/app-shell-core'],
     // react-day-picker (used by app-shell-core's Calendar) ships ~87 translated
     // per-locale wrapper files, each importing the date-fns/locale barrel. Since
     // it's only reachable through the excluded app-shell-core, Vite never

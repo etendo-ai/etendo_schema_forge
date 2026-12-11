@@ -1,8 +1,8 @@
 {
-  "version": "0.40.0",
+  "version": "0.41.0",
   "generatedAt": "2026-07-29T14:51:09.380Z",
-  "updatedAt": "2026-10-15T19:36:08.726Z",
-  "contractChecksum": "a0049898586eb0f6",
+  "updatedAt": "2026-12-03T13:58:01.264Z",
+  "contractChecksum": "5e42e936b8538dcd",
   "apiPrediction": {
     "specName": "physical-inventory",
     "baseUrl": "/sws/neo/physical-inventory",
@@ -243,6 +243,10 @@
       "es_ES": {
         "Processed": "Estado",
         "C_UOM_ID": "Unidad"
+      },
+      "es_AR": {
+        "Processed": "Estado",
+        "C_UOM_ID": "Unidad"
       }
     }
   },
@@ -424,5 +428,5 @@
     "knownLimitations": [],
     "dangerousOperations": []
   },
-  "checksum": "8b7a99c94736540c"
+  "checksum": "e7517b322f215f23"
 }

@@ -13,7 +13,7 @@ and the committed `.env.observability.example` for all current environment varia
 
 ### Every provider goes through the telemetry gateway (ETP-4578)
 
-The three providers are the core's adapters (`@etendosoftware/app-shell-core/observability/adapters/*`)
+The three providers are the core's adapters (`@etendo-ai/app-shell-core/observability/adapters/*`)
 with this app's environment wiring (`providers/datadog.js`, `rum.js`, `providers/mixpanel.js`).
 The facade (`observability/core.js`) hands every payload to the core's sanitizing gateway, which
 applies the host allowlist again before any adapter sees it; the adapters then close what each
@@ -32,7 +32,17 @@ exposure events are telemetry the SDK reports to Datadog on its own, and
 |----------|--------------|
 | Datadog | `VITE_DATADOG_ENABLED=true` plus application id, client token, site and `VITE_APP_ENV` |
 | AWS RUM | `VITE_RUM_ENABLED=true` and both RUM IDs are set |
-| Mixpanel | `VITE_MIXPANEL_ENABLED=true` and `VITE_MIXPANEL_TOKEN` is set |
+| Mixpanel | `VITE_MIXPANEL_ENABLED=true` and `VITE_MIXPANEL_TOKEN` is set, **and** the page is served from a production host (see below) |
+
+**Customer-portal pages (ETP-6209): only AWS RUM.** When the page load starts on `/portal`,
+`/portal/…` or the decision landing (`isPortalPath` in `lib/portal/portalLinkSession.js`, decided
+once in `main.jsx` and passed as `initBrowserObservability({ portalPage })`), Datadog and Mixpanel
+are not registered at all, and `initFeatureFlags()` is not called (no portal code reads a flag, and
+the Datadog Feature Flags SDK reports exposures; a remote telemetry kill therefore does not reach a
+portal tab, only the build-time `VITE_TELEMETRY_KILL` does). Datadog is left out because its adapter always tracks click actions, may
+record session replay and sets the `_dd_s` cookie, and the portal has no consent banner. As a
+result, the portal's JS errors reach only AWS RUM (performance, errors and HTTP calls, cookies off),
+when it is enabled. See `docs/customer-portal-link-token.md`.
 
 AWS RUM is opt-in (ETP-4578): the injected IDs alone no longer switch it on. Its SDK has no
 before-send hook, so every batch is sanitized through the SDK's `clientBuilder` before it is
@@ -40,8 +50,47 @@ serialized and signed (page titles, record ids and query strings never leave). C
 unless `VITE_RUM_ALLOW_COOKIES=true`; that is an open question for Privacy. RUM also calls
 `cognito-identity` at startup and keeps temporary credentials in `localStorage`.
 
+### Mixpanel only emits from production hosts (ETP-5466)
+
+The Mixpanel project is the source of the product KPIs, and it was flooded by development
+traffic: every developer with a token in the untracked `tools/app-shell/.env.local`, and every
+Playwright test (a new browser context, so a new device), emitted to it. The provider is
+therefore also gated by the page's hostname (`MIXPANEL_ALLOWED_HOSTS` in
+`observability/providers/mixpanel.js`): it starts only on **`app.etendo.software`** and
+**`app.etendo.ai`** (exact names, case-insensitive, no subdomains). On any other host —
+`localhost`, `127.0.0.1`, staging, experimental, a preview — it stays disabled even with
+`VITE_MIXPANEL_ENABLED=true` and a token: the SDK is never downloaded and nothing is sent, with
+no warning.
+
+To validate emission on purpose from a developer machine, build or run with
+`VITE_MIXPANEL_ALLOW_LOCAL=true` (only the literal `true`) in addition to the switch and the token.
+Never set it in a deployment workflow.
+
+### Mixpanel waits for the cookie banner (ETP-6363)
+
+On a production host Mixpanel starts only once the visitor accepts the **Analytics** category of
+marketing's cookie banner (HubSpot's, loaded by GTM; `src/lib/marketing/consent.js` listens with
+`_hsp.push(['addPrivacyConsentListener', …])`). Until then the provider's `enabled` is false for
+the gateway, which reads it on every call: the SDK is not downloaded, no cookie is written and the
+events are dropped, not queued. On acceptance the gateway starts it and hands it the current user
+and groups, so the identity is not lost. If the visitor withdraws consent, Mixpanel stops for the
+rest of the page load and its `mp_*` cookies are removed.
+
+Consequences to keep in mind when reading the KPIs:
+
+- A visitor who never accepts is never counted, and the events before the acceptance are not
+  replayed (the onboarding's first steps of someone who accepts late).
+- Where the banner does not load (`app.etendo.software`, outside GTM's hosts; a support session;
+  GTM blocked) Mixpanel never starts.
+- `VITE_MIXPANEL_ALLOW_LOCAL=true` on a developer machine needs no banner.
+
+The cookie is set on the parent domain (`.etendo.ai`), shared with the website's Mixpanel, as
+marketing asked. `feature_flag_evaluated` and `feature_flags_diagnostic` no longer go to Mixpanel
+(they were 72 % of the project's volume); Datadog keeps them.
+
 | Variable | Description |
 |----------|-------------|
+| `VITE_MIXPANEL_ALLOW_LOCAL` | Set to `true` to let Mixpanel emit from a non-production host (local validation only). Off by default. |
 | `VITE_RUM_ENABLED` | Set to `true` to enable AWS RUM. Off by default; both RUM IDs are also required. |
 | `VITE_RUM_ALLOW_COOKIES` | Set to `true` to let RUM keep its session in cookies. Off by default (consent is undecided). |
 | `VITE_TELEMETRY_KILL` | Build-default kill switch: `true` stops every provider, a comma list (`mixpanel,aws-rum`) stops those. See [Kill Switch](#kill-switch). |
@@ -91,7 +140,8 @@ one and passes `VITE_*` through to it. The fake values below never reach a real 
 Scenario 1 is the default bundle, so the regular mocked suite (and the pre-push) already runs
 it. When `E2E_TELEMETRY` is unset, `run-e2e-full.sh` builds with `VITE_MIXPANEL_ENABLED`,
 `VITE_DATADOG_ENABLED` and `VITE_RUM_ENABLED` forced to `false`, so a developer's gitignored
-`tools/app-shell/.env.local` no longer leaks real providers into the default bundle. Scenarios 2 and 3 each need a bundle built with the fake provider configuration:
+`tools/app-shell/.env.local` no longer leaks real providers into the default bundle. (Mixpanel is
+also off there by host, since the suite runs on `localhost`.) Scenarios 2 and 3 each need a bundle built with the fake provider configuration:
 
 ```bash
 # 2. Positive control, providers configured and NOT killed: requests are attempted.
@@ -103,6 +153,7 @@ it. When `E2E_TELEMETRY` is unset, `run-e2e-full.sh` builds with `VITE_MIXPANEL_
   export VITE_APP_ENV=e2e
   export VITE_MIXPANEL_ENABLED=true
   export VITE_MIXPANEL_TOKEN=fake-project-token
+  export VITE_MIXPANEL_ALLOW_LOCAL=true   # the suite runs on localhost (ETP-5466)
   export VITE_RUM_ENABLED=true
   export VITE_RUM_APP_MONITOR_ID=fake-monitor
   export VITE_RUM_IDENTITY_POOL_ID=eu-west-3:fake-pool
@@ -120,6 +171,7 @@ it. When `E2E_TELEMETRY` is unset, `run-e2e-full.sh` builds with `VITE_MIXPANEL_
   export VITE_APP_ENV=e2e
   export VITE_MIXPANEL_ENABLED=true
   export VITE_MIXPANEL_TOKEN=fake-project-token
+  export VITE_MIXPANEL_ALLOW_LOCAL=true   # the suite runs on localhost (ETP-5466)
   export VITE_RUM_ENABLED=true
   export VITE_RUM_APP_MONITOR_ID=fake-monitor
   export VITE_RUM_IDENTITY_POOL_ID=eu-west-3:fake-pool
@@ -226,8 +278,43 @@ Its value (36 characters) stays under the gateway's opaque-value scrub. `errorCo
 | `report_opened` | Once per report session, when the first request answers | `source` (`menu` when picked from the report list, else `deep_link`), `outcome`, `durationMs`, `errorCode`, `account_id` |
 | `report_filter_applied` | One per user change, when its result is visible or its request failed. Never for the defaults, "Limpiar filtros" or a change whose request was replaced inside the debounce | `type` (`period`, `organization`, `account_level`, `business_partner`, `product`, `comparison`, `columns`), `outcome`, `durationMs` (none for `account_level` and `comparison`: nothing loads), `errorCode`, `account_id` |
 | `report_group_toggled` | A row folded or unfolded, expand all, collapse all | `type` (`expand`, `collapse`, `expand_all`, `collapse_all`), `outcome: success`, `account_id` |
-| `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `document` when the tab opens), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
-| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
+| `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens; in the Stock report (ETP-6417) `movements` and `document` are both timed from the click to the answer of their query, `document` answered at once, without a duration, when its source has no document query), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
+| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`; the Stock report folds the panel itself with `auto_comparison`, a comparison with both measures on a narrow screen, ETP-6417), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
+
+### Stock report telemetry (ETP-6417, flag `dynamic-reports`)
+
+The interactive Stock report (`DynamicStockView`) emits the same five `report_*` events through `reportTelemetry.js`, with these differences from the accounting reports:
+
+- **`specName` is `stock_report`**, not the report id (`inventory-stock-report`). It breaks the "specName = report id" convention above. Decision pending with QA under **D4** (the KPI definition): either keep `stock_report` and teach the KPI formulas, or switch to the report id. The `etendo-kpis` `eng_report_*` formulas only cover the three accounting reports today.
+- **`report_filter_applied.type`** values: `date`, `warehouse`, `category`, `product`, `include_zero`, `grouping` (`groupBy` and `thenBy`), `measure`, `comparison` (`compare` and `compareDate`). The measure sends no request, so it is emitted at once with `outcome: success` and no `durationMs`. The defaults and "Limpiar filtros" emit nothing.
+- **`report_panel_toggled.trigger`** adds `auto_comparison`: turning a comparison on collapses the panel when `measure` is both and the viewport is narrower than 1440 px (with a toast). `user` is the button; `auto_columns` does not exist here.
+- **`report_drilldown`** `type` is `movements` (a product's movements opened; timed from the click to the answer of the `inventory-stock-movements` query) or `document` (a movement's source document; timed to the answer of `inventory-stock-document`, or answered at once without a duration when its source has no document query). `outcome`: `success`; `error` with `errorCode` `query_failed` (the drill query failed) or `popup_blocked` ("Abrir en Etendo" returned no tab); `no_document` when the source has no document query **and** no window to open (end of the path, e.g. a production).
+- `report_group_toggled` and `report_opened` behave as for the other reports.
+
+Dev only: `report_opened` fires twice per load under React StrictMode. The telemetry delivery was verified with a local sink; `report_drilldown` with `outcome: error` and `report_panel_toggled` were covered by unit tests, not exercised live in QA.
+
+### Copilot funnel events (ETP-6557)
+
+Emitted by the agent chat through `components/copilot/copilotTelemetry.js` (`trackCopilotEvent`),
+for the open → send → rate funnel of etendo-kpis `agentic-usage` (`docs/agentic-usage-plan.md` §1.5).
+Every event carries only `target` and `conversationId`; never message text, comment text or a record
+id. `target` is a closed list in `payload.js` (`ENUM_EVENT_PROPERTY_VALUES`: `agent-chat`,
+`page-help`; any other value is dropped). `conversationId` is the conversation's external id
+(`ETCOP_CONVERSATION.EXTERNAL_ID`, a random UUID, 36 characters, under the gateway's opaque-value
+scrub); it is the same value as the BFF's `ai.agent.message` `session_key`, so Mixpanel and
+`ETGO_USAGE_EVENT` join on it. Both keys are in `SAFE_EVENT_PROPERTY_KEYS`.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `copilot_panel_opened` | Once per closed → open transition of the panel (`CopilotProvider`); opening it while already open is not a new one | `target` (`page-help` when opened from the floating page-help suggestion, else `agent-chat`), `conversationId` (the conversation open at that moment, possibly a new empty one) |
+| `copilot_session_started` | The first user message of a conversation, once per conversation; continuing a reopened conversation that already has user messages sends none | `target` (`page-help` when the message is the page-help suggestion, else `agent-chat`), `conversationId` |
+| `copilot_task_resolved` | A thumbs up was saved on a reply | `target` (`agent-chat`), `conversationId` |
+| `copilot_correction_needed` | A thumbs down was saved on a reply | `target` (`agent-chat`), `conversationId` |
+
+The rating events fire only after the rating endpoint answered 200, and only when the saved value
+changes: rating the same thumb again, or adding the optional comment to a thumbs down, sends nothing
+new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
+is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
 
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
@@ -484,6 +571,61 @@ with `setContext`, before `session_started` fires, follows a role switch, and
 clears them on unmount. In a Mixpanel `where`, filter with
 `"warehouse" in properties["role_groups"]`. Mapping: `lib/observability/roleGroups.js`.
 
+### `ad_user_id`, `ad_client_id`, `etgo_account_id` (ETP-6228)
+
+Every event carries the same internal identity so KPIs can count per environment or
+account, join SPA events with the backend's, and exclude test accounts:
+
+| Property | Value |
+|---|---|
+| `ad_user_id` | The AD_User of the session (internal id, no name or email). |
+| `ad_client_id` | The environment (AD_Client_ID). Same value as the former `account_id`. |
+| `etgo_account_id` | The ETGO_Account that **owns** the environment (one account, several environments). Not the account of the person signed in: an invited member signs in with their own account. |
+
+`useSessionStartTracking` keeps them in the common context with `setContext`, in a single
+write so a company switch replaces all three together. They are cleared on unmount and,
+for a session lost while the shell stays mounted, from `clearSessionScopedState` in
+`App.jsx` (`clearIdentityContext`). An id that is not known yet is left off the events; it is
+never copied from another tenant. `session_started` is not sent if the session changed while
+the group calls were in flight. Policy: the three keys are in the allowlist of `payload.js`;
+names and emails are dropped.
+
+**Context written before telemetry starts (ETP-6578).** `initBrowserObservability` waits up to
+`FLAGS_READY_WAIT_MS` for the flags before `initObservability`, and with a restored session the
+shell mounts first: these hooks, `useTenantTypeContext` and `useAccountIdentity`
+(`internal_user`) have already written the context by then and do not write it again.
+`initObservability` therefore merges its page config (`app`, `environment`, `hostname`,
+`mockMode`, which win their own keys) over the context already written, instead of replacing
+it. Before ETP-6578 it replaced it, and every event of such a page load went out without
+`ad_user_id`, `role_groups` and `internal_user` (~40 % of the Movimientos tab opens of the
+productive client in 2026-11). A key cleared before init stays cleared.
+
+**Sources.** `ad_user_id` is `useAuth().userId` and `etgo_account_id` is
+`useAuth().etgoAccountId`, both mapped by `schema_forge_core` from the session payload
+(`environment.userId`, `environment.etgoAccountId`). Until the core release and the backend
+expose them the SPA sends neither; it never falls back to `account.id`.
+
+**Transition.** `account_id` keeps being sent (session events and health events) with the
+same value as `ad_client_id`, and the Mixpanel group is registered under both keys
+(`group`/`groupSet` for `ad_client_id` and `account_id`), so saved reports and group reports
+keep working. No removal date is set: drop `account_id` (property and group key) once the
+reports move to `ad_client_id`.
+
+**Open items** (for the issue owner):
+- Backend events carry the same identity since ETP-6228 (`NeoTelemetryService`, owner account
+  from the flagged owner user, also returned as `environment.etgoAccountId` by
+  `GET /sws/go/session`); see the backend telemetry doc for its own open items (the legal rule,
+  ETP-5791, forbids business record ids only; the PM confirmed on 2026-11-19 that `ad_user_id` is
+  allowed).
+- `distinct_id` as hash of `ad_user_id` + device id: needs `identify`, which ETP-4352 (GDPR)
+  removed; pending a privacy decision.
+- `ETGO_Account` lookup table with the test-account flag in Mixpanel: flag name pending from
+  Platform.
+- Group Analytics must be active in the project, and the project's group-key limit must allow
+  both keys during the transition.
+- Formal privacy review: the code sends internal ids only.
+- `account_id` removal date.
+
 ### `tenant_type` (ETP-6072)
 
 Every event carries `tenant_type` once the current environment is known, so KPIs
@@ -505,7 +647,9 @@ unknown. `session_started` waits for the list (at most 5 s, then it goes out wit
 the property), because it is the denominator of the adoption KPIs and a filter on the
 numerator alone would bias them. A company switch is a
 hard navigation, so the next page resolves the new tenant. Backend events of
-`com.etendoerp.go` do not go through the SPA and do not carry it; historical events
+`com.etendoerp.go` do not go through the SPA; since ETP-6228 the backend sink adds the same
+`tenant_type` (`demo` | `productive`, from the same environment lifecycle) to the events built
+in a session, see `docs/backend-observability.md` in that module. Historical events
 are not backfilled. In a Mixpanel `where`, exclude demo tenants and keep the unknown
 ones with `not (properties["tenant_type"] == "demo")`. Mapping:
 `lib/observability/tenantType.js`.
@@ -665,7 +809,8 @@ and STAGING from `VITE_DATADOG_APPLICATION_ID_<TARGET>` and
 same RUM application ID/client token plus `VITE_APP_ENV` enable Datadog Feature
 Flags (`VITE_FLAGS_PROVIDER`, default `datadog`), and `VITE_CONFIGCAT_SDK_KEY`
 keeps ConfigCat available as the fallback. Mixpanel is independently opt-in through
-`VITE_MIXPANEL_ENABLED`.
+`VITE_MIXPANEL_ENABLED`, and only emits on the production hosts (`app.etendo.software`,
+`app.etendo.ai`): a staging or experimental bundle built with it stays silent (ETP-5466).
 
 When Datadog telemetry is enabled, CI uploads hidden source maps using the
 server-side `DATADOG_API_KEY` secret, service `etendo-go-web`, commit SHA release
@@ -781,3 +926,67 @@ analytics attribution.
 Code and unit tests establish this emission contract. Confirm receipt in the
 selected Mixpanel project and Datadog environment after deployment before using
 these events as evidence of an operational improvement.
+
+## Marketing Attribution: GTM, `hubspotutk` and the dataLayer (ETP-6363)
+
+Marketing's lead attribution ("Atribución de leads", 2026-11-17) is separate from the product
+analytics above: it does not go through the observability gateway and none of its data reaches
+Mixpanel or Datadog.
+
+**Google Tag Manager** (`src/lib/marketing/gtm.js`, installed from `main.jsx`). The container
+`GTM-N8JMRDH9` carries, in marketing's hands, the default consent ("denied"), Google Analytics and
+HubSpot's tracking code, which shows the cookie banner and leaves the `hubspotutk` cookie. The app
+only installs it, and only:
+
+- on the production host (`app.etendo.ai`; `VITE_GTM_HOSTS` takes a comma-separated list, e.g. for
+  a `local.etendo.ai` alias to test the cookie locally), so no developer machine feeds marketing's
+  reports;
+- never in a support session;
+- never on a customer-portal page (`/portal`, `/portal/…`, the decision landing; ETP-6209). The
+  portal has no tracking at all, because its visitors never get a consent banner. See
+  `docs/customer-portal-link-token.md`.
+
+`VITE_GTM_ID` overrides the container and `VITE_GTM_ENABLED=false` disables it. The `<noscript>`
+iframe of marketing's snippet is left out: the app does not run without JavaScript.
+
+**Cookie settings.** The user menu shows "Configuración de cookies" where GTM is loaded; it reopens
+HubSpot's banner (`_hsp.push(['showBanner'])`). Signing up never depends on accepting cookies.
+
+**`hubspotutk` and the sign-up** (`etendo-go-core` `onboarding/hubspotAttribution.js`). The
+register and single sign-on requests carry `hubspotContext`: `hutk` (only when the cookie exists),
+`pageUri` (the address with its campaign parameters only, `utm_*`, `hsa_*`, `gclid`, `fbclid`,
+`msclkid`, `li_fat_id`..., so no token in the address leaves the app) and `pageName`. The app's
+redirect from `/` to `/onboarding` drops the campaign parameters, so `main.jsx` keeps the landing
+page of the tab's first load that carries them (`captureLandingAttribution`, in `sessionStorage`,
+already reduced to its campaign parameters) and the sign-up sends that page as `pageUri`; it
+survives a single sign-on, which returns to the same tab. The backend
+keeps it on the account and submits the confirmed sign-up to HubSpot's form (see
+`com.etendoerp.go` `docs/hubspot-sync.md`, `SIGNUP_FORM`).
+
+**dataLayer events** (`src/lib/marketing/dataLayer.js`). Pushed only where GTM is loaded, each
+once its action is confirmed, never with an email, a name or a phone:
+
+| Event | When | Parameters |
+|---|---|---|
+| `sign_up` | the register form created the account, or a single sign-on did (`accountCreated` in the SSO answer) | `method`: `email` / `google` |
+| `login` | a sign-in that found the account | `method` |
+| `user_identified` | after the sign-in or the sign-up, and every analytics `identify` (once per account and page load) | `user_id`: the account's internal id |
+| `onboarding_step` | the profile and company steps (`onboarding_setup_step_completed`), once each | `step_number` (1, 2), `step_name` (`profile`, `company`: the onboarding's step ids, shared with Mixpanel; they must not change) |
+| `onboarding_complete` | the environment was created (`onboarding_run_succeeded`) | — |
+| `purchase` | the backend confirmed the payment (the checkout status is `paid` after Stripe's webhook), once per purchase id (remembered in `localStorage`) | `ecommerce`: `transaction_id` (the checkout request id), `value` and `currency` (the plan's price), `items` (the plan key and name) |
+| `first_key_action` | the account's first qualification milestone, as `GET /sws/go/me` reports it (`firstKeyAction`), once per account (remembered in `localStorage`); not when it was reached more than 30 days before | `action_name`: `import`, `business_partner`, `product`, `order`, `invoice`, `invoice_completed` or `invoice_posted` |
+| `logout` | the user logs out | `user_id: null` |
+
+`first_key_action` comes late on purpose. The milestones are detected by the backend's HubSpot sync
+(every minute, `com.etendoerp.go` `docs/hubspot-sync.md`), which the browser does not see: the app
+reads it off the `/me` call it already makes on each load (`useSupportSessionSync`), so it is pushed
+on the next load after the milestone, not on the action itself. GA attributes it by its cookie, so
+the delay does not change the attribution. The 30-day limit keeps accounts active before the event
+shipped from reporting old milestones as new conversions.
+
+
+## Feature usage and backend correlation (ETP-5646)
+
+Stable feature keys, `feature_opened`, the `X-Etendo-Feature` request attribution, the structured
+backend line, Datadog forwarding/parsing, Java APM prerequisites, dashboards, adoption denominator
+and cardinality rules are in [feature-usage-and-correlation.md](feature-usage-and-correlation.md).

@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { PUBLIC_API_SCHEMA, type PublicApiSchema } from '@etendosoftware/api-gateway-core';
+import { PUBLIC_API_SCHEMA, type PublicApiSchema } from '@etendo-ai/api-gateway-core';
 import { AppModule } from './app.module.ts';
 import { buildPerEntityOpenApiPaths } from './openapi/build-per-entity-paths.ts';
 import { registerOpenApiRoutes } from './openapi/register-openapi-routes.ts';
 import { configureJsonApiBodyParser } from './public-api/json-api-http.ts';
+import { JsonLogger } from './logging/json-logger.ts';
+import { requestLoggingMiddleware } from './logging/request-logging.middleware.ts';
 
 // The docs page shares the app's origin, so its renderer is pinned and checked by
 // hash: a new or tampered CDN release cannot run there. Upgrade both together.
@@ -122,7 +124,14 @@ async function bootstrap() {
   // The body parser is registered by hand so JSON:API bodies (application/vnd.api+json)
   // are read like application/json. Anything else is refused with 415 by the
   // public controller's negotiation guard before the body is used.
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  // bufferLogs keeps the startup lines until useLogger installs the JSON logger,
+  // so they come out as JSON too. Nest flushes the buffer with the default logger
+  // if bootstrap fails before that point.
+  const app = await NestFactory.create(AppModule, { bodyParser: false, bufferLogs: true });
+  app.useLogger(new JsonLogger());
+  // First middleware: it also measures the 400/413 of the body parser and the
+  // 415/406 of the negotiation.
+  app.use(requestLoggingMiddleware);
   configureJsonApiBodyParser(app as unknown as NestExpressApplication);
   app.setGlobalPrefix('api/v1');
   // Versions are announced only through the explicit ETag of a single record

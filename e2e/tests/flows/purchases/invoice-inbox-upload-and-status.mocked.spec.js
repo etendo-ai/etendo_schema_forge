@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxConfirmPreview.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/index.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxToolbar.jsx
@@ -89,6 +90,23 @@ async function installInboxMock(page, state) {
       await route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ id, status: 'DISCARDED', discardedAt: '2026-08-10T09:30:00Z', alreadyDiscarded: false }),
+      });
+      return;
+    }
+    const review = url.pathname.match(/\/header\/([^/]+)\/action\/review$/);
+    if (req.method() === 'GET' && review) {
+      const id = decodeURIComponent(review[1]);
+      const target = state.rows.find((r) => r.id === id);
+      if (!target || state.reviewGone?.has(id)) {
+        await route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        json: {
+          id, status: target.status, errorCode: target.errorCode, editable: true,
+          document: { header: {}, validation: { missing: [] } },
+        },
       });
       return;
     }
@@ -363,6 +381,26 @@ test.describe('Invoice Inbox — batch confirm', () => {
     expect(state.confirms).toEqual(['ready1', 'review1']);
   });
 
+  test('a partial batch toast names the real reason (not the generic text) and is still visible after 5 seconds', async ({ page }) => {
+    state.confirmRefuse = {
+      review1: { status: 422, error: { code: 'confirm_failed', detailCode: 'refused', detailParams: { message: 'Periodo contable cerrado' } } },
+    };
+    await openInbox(page, state);
+    await pick(page, 'ready1', 'review1');
+    await openConfirm(page);
+    await page.getByTestId('invoice-inbox-confirm-confirm').click();
+    const toast = toasts(page).filter({ hasText: '1 no se pudo confirmar' });
+    await expect(toast).toContainText('Periodo contable cerrado');
+    await expect(toast).not.toContainText('no se pudo crear la factura');
+    expect(state.confirms).toEqual(['ready1', 'review1']);
+    // Problem toasts last 10 s (the global default is ~4 s). A real 5 s wait leaves a 5 s margin on both
+    // sides of the threshold; the page also polls and animates, so a fake clock would only add risk here.
+    // eslint-disable-next-line playwright/no-wait-for-timeout
+    await page.waitForTimeout(5000);
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText('Periodo contable cerrado');
+  });
+
   test('a stopping code (the feature flag is off) stops the run: the rest is reported as unsent', async ({ page }) => {
     state.confirmRefuse = { ready1: { status: 403, error: { code: 'feature_disabled' } } };
     await openInbox(page, state);
@@ -406,6 +444,17 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
     expect(state.confirms).toEqual(['cf1']);
+  });
+
+  test('a row whose live review 404s (confirmed by someone else) is skipped; the other row still confirms', async ({ page }) => {
+    state.reviewGone = new Set(['ready1']);
+    await openInbox(page, state);
+    await pick(page, 'ready1', 'review1');
+    await openConfirm(page);
+    await expect(page.getByTestId('invoice-inbox-confirm-skipped')).toBeVisible();
+    await page.getByTestId('invoice-inbox-confirm-confirm').click();
+    await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
+    expect(state.confirms).toEqual(['review1']);
   });
 
   test('new products and a printed-total mismatch are announced in the dialog and in the toast', async ({ page }) => {

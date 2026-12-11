@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/layout/AppLayout.jsx
 // @covers tools/app-shell/src/components/access/SessionConflictNotice.jsx
 // @covers tools/app-shell/src/hooks/useEnvironmentListFreshness.js
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import enUS from '@/locales/en_US.json';
@@ -43,6 +43,9 @@ vi.mock('react-router-dom', () => ({
   useLocation: vi.fn(() => ({ pathname: '/sales-order/123' })),
   useNavigate: () => navigateMock,
   useSearchParams: vi.fn(() => [new URLSearchParams(), vi.fn()]),
+  // HighlightProvider gates its route-change reset on this (ETP-5211): it only
+  // mounts the useLocation() watcher when a Router is actually present.
+  useInRouterContext: () => true,
 }));
 
 // AppLayout now calls useRoleMenu() (ETP-4598), which internally calls useAuth().
@@ -103,7 +106,7 @@ vi.mock('@/components/copilot/copilotApi.js', async (importOriginal) => ({
 // bare object: this barrel also publishes `apiFetch` and the header builders, and replacing it
 // wholesale would take out every other module in the tree that reaches them.
 const useAuthOptionalMock = vi.fn(() => null);
-vi.mock('@etendosoftware/app-shell-core/auth', async (importOriginal) => ({
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthOptional: () => useAuthOptionalMock(),
 }));
@@ -188,9 +191,10 @@ vi.mock('@/lib/rolesApi.js', () => ({
 // assert on what AppLayout actually passed down after filtering, not just
 // that SideMenu rendered.
 vi.mock('@/components/layout/SideMenu', () => ({
-  default: ({ expanded, menuGroups }) => (
+  default: ({ expanded, menuGroups, onHelpClick }) => (
     <div data-testid="side-menu" data-expanded={String(expanded)}>
       SideMenu
+      <button type="button" data-testid="side-menu-help" onClick={onHelpClick}>help</button>
       <div data-testid="side-menu-groups">{JSON.stringify(menuGroups)}</div>
     </div>
   ),
@@ -228,8 +232,11 @@ vi.mock('@/components/CommandPalette.jsx', () => ({
   CommandPalette: () => <div data-testid="command-palette">CommandPalette</div>,
 }));
 
+// Unified Copilot + ValerIA (11-26): null = BFF agent off (legacy help chat); tests flip it.
+const mockCopilot = { value: null };
 vi.mock('@/components/CopilotContext', () => ({
   CopilotProvider: ({ children }) => <div data-testid="copilot-provider">{children}</div>,
+  useCopilotOptional: () => mockCopilot.value,
 }));
 
 vi.mock('@/components/CopilotWidget', () => ({
@@ -327,6 +334,24 @@ describe('AppLayout — normal mode', () => {
     // ETP-4210 — the hook has to run inside the authenticated shell on every
     // mount; that's what makes it fire on a regular login, not just onboarding.
     expect(useSessionStartTracking).toHaveBeenCalled();
+  });
+
+  // ETP-5792 — keyboard users must be able to jump over the chrome to the page content.
+  it('puts the skip link before the sidebar and moves focus to <main> when activated', async () => {
+    render(<AppLayout {...defaultProps} />);
+    const skip = screen.getByTestId('SkipLink__5792');
+    const sideMenu = screen.getByTestId('side-menu');
+    expect(skip.compareDocumentPosition(sideMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(skip).toHaveAttribute('href', '#main-content');
+    await userEvent.click(skip);
+    const main = document.getElementById('main-content');
+    expect(main?.tagName).toBe('MAIN');
+    expect(main).toHaveFocus();
+  });
+
+  it('renders the page inside a <main> landmark', () => {
+    render(<AppLayout {...defaultProps} />);
+    expect(screen.getByRole('main')).toContainElement(screen.getByTestId('outlet'));
   });
 
   it('renders SideMenu when not embedded', () => {
@@ -569,7 +594,9 @@ describe('AppLayout — access load error (ETP-5489)', () => {
 
 describe('AppLayout shipped permission-anchor menu (ETP-5240)', () => {
   // The third column is the capability an entry ALSO needs (invoice-inbox: `invoiceInbox`), or null.
-  const anchors = defaultNavigation.filter(entry => entry.accessWindowId)
+  // A `requiresGroupReport` entry (ETP-6389, report-viewer-treasury) is revealed by a report grant,
+  // not by its anchor window — the window-grant lifecycle below does not describe it.
+  const anchors = defaultNavigation.filter(entry => entry.accessWindowId && !entry.requiresGroupReport)
     .map(entry => [entry.name, entry.accessWindowId, entry.capability ?? null]);
 
   beforeEach(() => {
@@ -623,6 +650,32 @@ describe('AppLayout shipped permission-anchor menu (ETP-5240)', () => {
     expectSidebarAnchors([]);
   });
 
+  // invoice-inbox now has a real AD_Menu node: it is identified by `windowId` (role-menu membership)
+  // plus the `invoiceInbox` capability, not by an accessWindowId anchor, so the anchors loop above
+  // no longer covers it.
+  it('invoice-inbox follows role-menu membership and the invoiceInbox capability with the real menu', () => {
+    const INBOX_WINDOW = '81AC659E93504927B459E0CAE80CE923';
+    const menuGroups = buildMenuGroups();
+    const inboxVisible = () => JSON.parse(screen.getByTestId('side-menu-groups').textContent)
+      .flatMap(group => group.items.map(item => item.name)).includes('invoice-inbox');
+
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108', INBOX_WINDOW]));
+    vi.mocked(useCapabilitiesSafe).mockReturnValue({ invoiceInbox: true });
+    const { rerender } = render(<AppLayout menuGroups={menuGroups} />);
+    expect(inboxVisible()).toBe(true);
+
+    // Revoked: the window id leaves the role's menu.
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108']));
+    rerender(<AppLayout menuGroups={menuGroups} />);
+    expect(inboxVisible()).toBe(false);
+
+    // Granted again but the capability is off.
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108', INBOX_WINDOW]));
+    vi.mocked(useCapabilitiesSafe).mockReturnValue({ invoiceInbox: false });
+    rerender(<AppLayout menuGroups={menuGroups} />);
+    expect(inboxVisible()).toBe(false);
+  });
+
   it.each([{}, null])('shows all anchors for admin/client-admin with map %j', windowAccess => {
     const { allowedIds, capabilities } = navigationPermissions();
     vi.mocked(useRoleMenu).mockReturnValue(allowedIds);
@@ -631,7 +684,7 @@ describe('AppLayout shipped permission-anchor menu (ETP-5240)', () => {
 
     render(<AppLayout menuGroups={buildMenuGroups()} />);
     expectSidebarAnchors(anchors.map(([name]) => name));
-    expectNavigation(JSON.parse(screen.getByTestId('side-menu-groups').textContent), expectedNavigation({ proof: true }));
+    expectNavigation(JSON.parse(screen.getByTestId('side-menu-groups').textContent), expectedNavigation());
   });
 });
 
@@ -1741,5 +1794,42 @@ describe('AppLayout — environment-list freshness (ETP-5051)', () => {
 
     window.dispatchEvent(new Event(QUOTA_REFUSED_EVENT));
     expect(refreshes).toBe(0);
+  });
+});
+
+describe('AppLayout — unified Copilot + support (11-26)', () => {
+  afterEach(() => { mockCopilot.value = null; });
+
+  it('with unified-support-copilot on, there is no support bubble and "Ayuda y soporte" opens the Copilot', () => {
+    const open = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(screen.queryByTestId('support-chat-widget')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('side-menu-help'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('from the help menu it opens the Copilot on the unread activity when the context offers it', () => {
+    const open = vi.fn();
+    const openAtUnread = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, openAtUnread, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    fireEvent.click(screen.getByTestId('side-menu-help'));
+    expect(openAtUnread).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('with it on, "Ayuda de esta página" opens the Copilot on every screen', () => {
+    const open = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    fireEvent.click(screen.getByTestId('top-bar-help'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('with unified-support-copilot off, the legacy support chat stays', () => {
+    mockCopilot.value = { unifiedSupport: false, isOpen: false, open: vi.fn(), close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(screen.getByTestId('support-chat-widget')).toBeInTheDocument();
   });
 });

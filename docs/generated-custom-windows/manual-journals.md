@@ -2,7 +2,7 @@
 
 ## Intent
 
-Use this window to record simplified manual accounting journals ("Asientos Manuales") in Etendo GO. It ports the Classic `Simple G/L Journal` window (AD id `B917E8A7B0864ACEA9D941E3B7494E53`) as a 2-level master-detail surface: a journal header plus debit/credit lines. The defining domain rule is that an entry must be **balanced** — the sum of the debit column must equal the sum of the credit column — before it can be saved. Completing (confirming) the journal additionally requires the total to be greater than zero.
+Use this window to record simplified manual accounting journals ("Asientos manuales") in Etendo GO. It ports the Classic `Simple G/L Journal` window (AD id `B917E8A7B0864ACEA9D941E3B7494E53`) as a 2-level master-detail surface: a journal header plus debit/credit lines. The defining domain rule is that an entry must be **balanced** — the sum of the debit column must equal the sum of the credit column — before it can be saved. Completing (confirming) the journal additionally requires the total to be greater than zero.
 
 This is **slice 1 of workstream C (Manual Journals Simplified)** under ETP-4244. It provides full CRUD over journals and lines. Posting and completion, originally planned for a later workstream D, have since shipped — see "Posting & completion status correction (ETP-4917)" near the end of this doc.
 
@@ -26,7 +26,7 @@ This is **slice 1 of workstream C (Manual Journals Simplified)** under ETP-4244.
   The spec was `simple-g-l-journal` until ETP-5720 (same `ETGO_SF_SPEC` ID). The old URL still works: a hidden
   `menu.json` item with `redirect` + `redirectKeepPath` sends `/simple-g-l-journal/<id>?<query>` to
   `/manual-journals/<id>?<query>`. MCP/REST callers must use `manual-journals`; the old spec name is gone.
-- **Visibility:** visible from the **Finance** menu as **Manual Journals** (es: **Asientos Manuales**), wired via `menus["Manual Journals"]` in both locales.
+- **Visibility:** visible from the **Finance** menu as **Manual Journals** (es: **Asientos manuales**, sentence case since ETP-6388), wired via `menus["Manual Journals"]` in both locales.
 - **Implementation type:** generated window with one custom component, `custom/ManualJournalsBottomPanel.jsx` (registers the lines empty state — ETP-5611). CRUD runs through NEO Headless generic CRUD. A `GlJournalHeaderHandler` (`@Named("glJournalHeaderHandler")`) injects `C_AcctSchema_ID` from the session on POST, forces the schema currency (DEFAULTS + POST), mirrors the date into `documentDate`, and routes Complete (CO) and Reactivate (RE) through `FIN_AddPaymentFromJournal` — see "ETP-5611" below.
 - **Window shape:** master-detail. The header entity is `gLJournal` (table `GL_Journal`) and the line entity is `gLJournalLine` (table `GL_JournalLine`). The two Classic auxiliary tabs — `Fact_Acct` (posting result) and `C_Conversion_Rate_Document` (document rates) — are **dropped** (`exclude: true`) for V1.
 - **Lines tab layout:** `decisions.json` does not declare `window.linesLayout`, but `DetailView.jsx` defaults the prop to `'inlineEditable'` when a window omits it, so at runtime this window renders lines through `InlineLinesPanel` — inline cell editing on the grid — not a classic `DataTable` + side-panel `DetailForm` (`shouldShowDetailFormSidebar` never mounts a side panel once `linesLayout === 'inlineEditable'`). The lines table shows three columns — Account, Debit, Credit (ETP-5210 dropped Description, ETP-5611 dropped LineNo; see "Line entry" below); existing rows are edited inline via the pencil hover action, per-line dimensions are edited via the row's "Add dimensions" hover action, and the Open Items / Asset fields are set at line-creation time through the add-row form.
@@ -143,7 +143,7 @@ This window declares `window.balanceFooter = { "debitField": "foreignCurrencyDeb
 5. Save successfully, then edit a line to make the totals differ (e.g. credit 60). Confirm the totals row updates to the new, unequal sums and Save is blocked again, with the tooltip "El debe y el haber deben ser iguales antes de guardar" / "Debit and credit must be equal before saving".
 6. Rebalance the entry and save. Open the Complete action: confirm it is blocked while the total is zero and available once it is greater than zero. Confirm both status chips update independently — the document lifecycle chip (Borrador → Completado on Complete) and the accounting `posted` pill (Sin contabilizar → Contabilizado via the Post menu action, and back via Unpost).
 7. On a saved line, use the row's "Añadir dimensiones"/"Editar dimensiones" hover action and confirm it opens an expand-row panel (not a side panel) showing Business Partner, Product, Project, and Cost Center per their config-gating. Separately, on the add-row form, tick **Open Items** and confirm the **Asset** field appears; untick it and confirm it hides again.
-8. Confirm the window appears in the Finance menu as **Manual Journals** (es: **Asientos Manuales**).
+8. Confirm the window appears in the Finance menu as **Manual Journals** (es: **Asientos manuales**).
 9. ETP-5611 checks — see the "ETP-5611" section below for the full list (empty state, reactivate, Post gating, no Print, line order, zero-clearing, hover actions).
 10. Confirm the list/grid view is filterable by Fecha, Periodo, Descripción, Moneda, and both status chips (`posted`, `documentStatus`), and that the Fecha column shows no red "overdue" dot even for past dates (`dot: false`, ETP-5210).
 
@@ -431,3 +431,7 @@ description would not survive `make regen PUSH_TO_NEO=1`.
 ## Agent prompt on journal lines — ETP-5852
 
 `entities.lines.agentPrompt` tells agents that a journal line has no description (dropped in ETP-5210) and that the note goes in the header `description`. Feedback M-104.
+
+## Rate and cost fields are numeric — ETP-6342
+
+Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The system field `rate` (`CurrencyRate`) on `gLJournal` is now `decimal` in the backend contract. It stays hidden; no visible UI change.

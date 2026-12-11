@@ -8,9 +8,18 @@
 // cells grey and read-only, manual cells white with a pencil, totals in bold.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  TrendingUp, TrendingDown, Pencil, RotateCcw, Search, ChevronLeft, ChevronRight, TriangleAlert, CircleAlert,
-  ReceiptText, Star,
-} from 'lucide-react';
+  TrendUpIcon,
+  TrendDownIcon,
+  PencilSimpleIcon,
+  ArrowCounterClockwiseIcon,
+  MagnifyingGlassIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  WarningIcon,
+  WarningCircleIcon,
+  ReceiptIcon,
+  StarIcon,
+} from '@phosphor-icons/react';
 import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -24,8 +33,8 @@ import {
 } from './fm390Layouts.js';
 
 const BLOCK_ICON = {
-  accrued: <TrendingUp size={20} strokeWidth={1.75} data-testid="TrendingUp__fm390" />,
-  deductible: <TrendingDown size={20} strokeWidth={1.75} data-testid="TrendingDown__fm390" />,
+  accrued: <TrendUpIcon size={20} data-testid="TrendingUp__fm390" />,
+  deductible: <TrendDownIcon size={20} data-testid="TrendingDown__fm390" />,
 };
 
 /** DOM id of a box cell, used by the box search to scroll to it. */
@@ -59,7 +68,7 @@ function ViewInvoicesLink({ box, ctx }) {
       onClick={() => ctx.onViewInvoices(box)}
       data-testid={`FmBoxes390__viewInvoices_${box}`}
     >
-      <ReceiptText size={13} strokeWidth={1.75} data-testid="ReceiptText__fm390" />
+      <ReceiptIcon size={13} data-testid="ReceiptText__fm390" />
     </button>
   );
 }
@@ -87,17 +96,24 @@ function CalcCell({ box, value, highlighted, ctx }) {
 // the page keeps the change until Guardar / Calcular / Generar / Presentar, as the 303 does with
 // its overrides. 390 specifics kept: the origin styles (calculated / manual / modified), ↺
 // "Restaurar" to the preloaded value, percent inputs and the locked state.
-function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly, disabled, disabledTitle, highlighted, ariaLabel, t }) {
+/** The text an input cell shows: blank without a value, "21,00 %" for a percent, else the amount. */
+function inputCellDisplay(n, percent) {
+  if (n == null) return '';
+  return percent ? `${formatPercent(n)} %` : formatAmount(n);
+}
+
+function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly, disabled, disabledTitle, blank = false, highlighted, ariaLabel, t }) {
   const key = spec.input;
+  // The same input shown twice ([112]) keeps its test ids apart with the cell's `variant`.
+  const testKey = spec.variant ? `${key}_${spec.variant}` : key;
   const stored = inputs?.[key];
   const [editing, setEditing] = useState(false);
   // `undefined` = nothing typed this edit session (commits nothing, like the 303's pendingValues).
   const [draft, setDraft] = useState(undefined);
   const cancelled = useRef(false);
   const origin = inputOrigin(key, inputs, preloaded);
-  const n = parseAmount(stored);
-  let shown = '';
-  if (n != null) shown = spec.percent ? `${formatPercent(n)} %` : formatAmount(n);
+  const n = blank ? null : parseAmount(stored);
+  const shown = inputCellDisplay(n, spec.percent);
   const locked = readOnly || disabled;
   const label = spec.box != null ? `[${spec.box}] ${ariaLabel ?? ''}`.trim() : (ariaLabel ?? key);
 
@@ -127,10 +143,10 @@ function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly
 
   return (
     <div
-      id={spec.box != null ? boxDomId(spec.box) : undefined}
+      id={spec.box != null && !spec.variant ? boxDomId(spec.box) : undefined}
       className={`fm-aeat-cell fm-aeat-cell--editable fm-390-cell--input${origin === 'modified' ? ' fm-390-cell--modified' : ''}${highlighted ? ' fm-390-cell--highlight' : ''}${locked ? ' fm-390-cell--locked' : ''}`}
       title={disabled ? disabledTitle : undefined}
-      data-testid={`FmBoxes390__input_${key}`}
+      data-testid={`FmBoxes390__input_${testKey}`}
       data-origin={origin}
     >
       <BoxNumber box={spec.box} data-testid="BoxNumber__94e446" />
@@ -151,11 +167,11 @@ function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly
           onBlur={commit}
           onKeyDown={e => { if (e.key === 'Escape') cancel(e.currentTarget); }}
           autoFocus
-          data-testid={`FmBoxes390__inputField_${key}`}
+          data-testid={`FmBoxes390__inputField_${testKey}`}
         />
       ) : (
         <>
-          <span className="fm-aeat-cell__value fm-390-cell__input" data-testid={`FmBoxes390__value_${key}`}>{shown}</span>
+          <span className="fm-aeat-cell__value fm-390-cell__input" title={shown || undefined} data-testid={`FmBoxes390__value_${testKey}`}>{shown}</span>
           {!locked && origin === 'modified' && (
             <button
               type="button"
@@ -163,9 +179,9 @@ function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly
               title={t('fm.m390.origin.restore')}
               aria-label={t('fm.m390.origin.restore')}
               onClick={() => onRestore?.(key)}
-              data-testid={`FmBoxes390__restore_${key}`}
+              data-testid={`FmBoxes390__restore_${testKey}`}
             >
-              <RotateCcw size={12} strokeWidth={1.5} data-testid="RotateCcw__fm390" />
+              <ArrowCounterClockwiseIcon size={12} data-testid="RotateCcw__fm390" />
             </button>
           )}
           {!locked && (
@@ -174,9 +190,9 @@ function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly
               className="fm-aeat-cell__edit-btn"
               aria-label={label}
               onClick={start}
-              data-testid={`FmBoxes390__edit_${key}`}
+              data-testid={`FmBoxes390__edit_${testKey}`}
             >
-              <Pencil size={12} strokeWidth={1.5} data-testid="Pencil__fm390" />
+              <PencilSimpleIcon size={12} data-testid="Pencil__fm390" />
             </button>
           )}
         </>
@@ -192,12 +208,14 @@ function Cell({ cell, boxes, ctx, ariaLabel }) {
   const highlighted = box != null && box === ctx.highlightBox;
   if (spec) {
     const territory = isTerritoryMode(ctx.inputs);
-    const lockedByTerritory = Boolean(spec.liquidationOnly && territory);
+    // An input of the other result block's mode ([85] / [112]) is disabled and shown blank: classic
+    // prints zero there.
+    const lockedByMode = Boolean((spec.liquidationOnly && territory) || (spec.territoryOnly && !territory));
     const lockedByMonthlyReturn = Boolean(spec.monthlyReturnOnly && !isMonthlyReturn(ctx.inputs));
-    const disabled = lockedByTerritory || lockedByMonthlyReturn;
+    const disabled = lockedByMode || lockedByMonthlyReturn;
     const disabledTitle = lockedByMonthlyReturn
       ? ctx.t('fm.m390.monthly_return.devolver_disabled')
-      : ctx.t('fm.m390.territory.compensation_disabled');
+      : ctx.t(spec.disabledTitleKey ?? 'fm.m390.territory.compensation_disabled');
     return (
       <InputCell
         spec={spec}
@@ -208,6 +226,7 @@ function Cell({ cell, boxes, ctx, ariaLabel }) {
         readOnly={ctx.readOnly}
         disabled={disabled}
         disabledTitle={disabledTitle}
+        blank={lockedByMode}
         highlighted={highlighted}
         ariaLabel={ariaLabel}
         t={ctx.t}
@@ -344,7 +363,7 @@ function OrgSyncedCard({ title, subtitle, ctx, testId, children }) {
           onClick={() => ctx.onEditOrganization?.()}
           data-testid="FmBoxes390__editOrganization"
         >
-          <Pencil size={14} strokeWidth={1.75} data-testid="Pencil__fm390OrgCard" />
+          <PencilSimpleIcon size={14} data-testid="Pencil__fm390OrgCard" />
           {ctx.t('fm.m390.edit_in_organization')}
         </button>
       </div>
@@ -392,7 +411,7 @@ function NameTruncationWarnings({ ctx, fields, testId }) {
   return (
     <div className="fm-390-notices" data-testid={testId}>
       {warnings.map(w => (
-        <InfoBanner key={`${w.field}-${w.limit}-${w.label ?? ''}`} tone="warning" icon={TriangleAlert} dismissible={false} role="status" data-testid={`${testId}_item`}>
+        <InfoBanner key={`${w.field}-${w.limit}-${w.label ?? ''}`} tone="warning" icon={WarningIcon} dismissible={false} role="status" data-testid={`${testId}_item`}>
           {ctx.t('fm.m390.ident.truncated', {
             field: ctx.t(`fm.m390.ident.field.${w.field}`, { name: w.label ?? '' }),
             limit: w.limit,
@@ -497,7 +516,7 @@ function ActivityRank({ activity, t }) {
   if (activity.isDefault) {
     return (
       <span className="fm-390-rank fm-390-rank--main">
-        <Star size={11} strokeWidth={2} fill="currentColor" data-testid="Star__fm390Main" />
+        <StarIcon size={11} data-testid="Star__fm390Main" />
         {t('fm.m390.statistics.main_yes')}
       </span>
     );
@@ -670,7 +689,7 @@ function BoxesBlock({ block, boxes, ctx }) {
           {(showSumError || blockMessages.length > 0) && (
             <div className="fm-390-notices">
               {showSumError && (
-                <InfoBanner tone="danger" icon={CircleAlert} dismissible={false} role="alert" data-testid="FmBoxes390__territorySumError">
+                <InfoBanner tone="danger" icon={WarningCircleIcon} dismissible={false} role="alert" data-testid="FmBoxes390__territorySumError">
                   {ctx.t('fm.m390.territory.sum_error', { sum: formatPercent(percentSum) })}
                 </InfoBanner>
               )}
@@ -678,7 +697,7 @@ function BoxesBlock({ block, boxes, ctx }) {
                 <InfoBanner
                   key={m.id}
                   tone={m.level === 'error' ? 'danger' : 'warning'}
-                  icon={m.level === 'error' ? CircleAlert : TriangleAlert}
+                  icon={m.level === 'error' ? WarningCircleIcon : WarningIcon}
                   dismissible={false}
                   role={m.level === 'error' ? 'alert' : 'status'}
                   data-testid={`FmBoxes390__check_${m.id}`}>
@@ -710,7 +729,7 @@ function BoxSearch({ onSearch, notFound, t }) {
   return (
     <div className="fm-390-search">
       <div className="fm-390-search__field">
-        <Search size={14} strokeWidth={1.75} data-testid="Search__fm390" />
+        <MagnifyingGlassIcon size={14} data-testid="Search__fm390" />
         <input
           type="search"
           value={query}
@@ -882,7 +901,7 @@ export default function FmBoxes390({
         {Array.isArray(warnings) && warnings.length > 0 && (
           <div className="fm-390-notices" data-testid="FmBoxes390__warnings">
             {warnings.map((w, i) => (
-              <InfoBanner key={`${w.code}-${w.parameter}-${i}`} tone="warning" icon={TriangleAlert} dismissible={false} role="status" data-testid="FmBoxes390__warnings_item">
+              <InfoBanner key={`${w.code}-${w.parameter}-${i}`} tone="warning" icon={WarningIcon} dismissible={false} role="status" data-testid="FmBoxes390__warnings_item">
                 {t(w.code === 'UNSUPPORTED_RATE' ? 'fm.m390.warning.unsupported_rate' : 'fm.m390.warning.no_box', {
                   parameter: w.parameter ?? '', rate: w.rate != null ? formatPercent(parseAmount(w.rate)) : '',
                 })}
@@ -919,7 +938,7 @@ export default function FmBoxes390({
             onClick={() => select(layout[activeIdx - 1].id)}
             data-testid="FmBoxes390__prev"
           >
-            <ChevronLeft size={14} strokeWidth={1.75} data-testid="ChevronLeft__fm390" />
+            <CaretLeftIcon size={14} data-testid="ChevronLeft__fm390" />
             {t('fm.m390.pager.prev')}
           </button>
           <button
@@ -930,7 +949,7 @@ export default function FmBoxes390({
             data-testid="FmBoxes390__next"
           >
             {t('fm.m390.pager.next')}
-            <ChevronRight size={14} strokeWidth={1.75} data-testid="ChevronRight__fm390" />
+            <CaretRightIcon size={14} data-testid="ChevronRight__fm390" />
           </button>
         </div>
       </div>

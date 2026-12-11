@@ -188,6 +188,11 @@ el portal", and the "Descargar documento" button is dropped — see *Part B — 
 - **Renewal goes to exactly those recipients, To and CC, never to whoever opened the link** (PO 3
   and 4). Consequence worth stating: a leaked link can never be turned into a fresh link for the
   leak holder; at worst it re-mails the original customer.
+- **Only registered addresses are renewed** (Jira comment 150834, 2026-11-27). A recipient that is
+  neither the customer's registered email nor one of its contact persons gets a link that lasts its
+  48 hours and is never renewed. A send whose recipients were all non-registered answers
+  `notRenewable` and sends nothing; a send that mixed both renews to the registered ones only and
+  answers `partial: true`.
 
 ## A.4 Endpoints and the expired-link flow
 
@@ -223,6 +228,8 @@ no button). `POST /renew` answers:
 |---|---|---|
 | **expired-renewed** | `{state:"renewed", renewal:"sent"}` | "This link expired. We have sent a new one to the email it was sent to." |
 | expired-renewed (cool-down hit) | `{state:"renewed", renewal:"recentlySent"}` | "This link expired. A new one was already sent recently; check your inbox." No email |
+| expired-renewed, partial | `{state:"renewed", renewal:"sent"\|"recentlySent", partial:true}` | Same screens, but the copy says the new link went to "the customer's registered email addresses" (`portalRenewedPartial*` / `portalRecentlySentPartial*`). Any value but `true` keeps the regular copy |
+| **expired-not-renewable** | 200 `{state:"notRenewable"}` | "This link has expired. To see the document again, contact {tenantName} and ask them to send it again." (`portalNotRenewable*`; without a tenant name, "contact whoever sent it to you"). Nothing sent |
 | **expired-blocked** | `{state:"unavailable"}` | "This link expired and a new one cannot be sent. Please contact {tenantName}." |
 | invalid | 401 identical to the above | generic invalid page |
 | transient | 5xx | existing retry screen (`PortalPage.jsx:305-307`) |
@@ -958,6 +965,185 @@ instead of an error. S1: `validate`, `findSentLink` and `renew` enter admin mode
 - **Status filter.** `?status=` values are trimmed one by one; empty values are dropped.
 - **Dead MVP copy (BUG-8).** The MVP's invoice-only i18n keys were removed from the three locales.
 
+**Main screen aligned with the designer's spec (2026-11-17, desktop only).** Home and shell only;
+the list, detail, decision and confirmation screens keep their current design until their own spec
+arrives, so every shared piece takes the new look as an opt-in (`PortalSection variant="dashboard"`,
+`PortalSearchPill variant="header"`, `PortalDesktopHeader size="lg"`).
+- **Rail.** Expanded (default, 240 px): the etendo.ai mark and name (the link to the product site
+  that used to be the footer's "Creado con etendo.ai"), the collapse button, the company (tenant
+  logo and name; no chevron — a link belongs to one company), "General · Inicio", "Mis documentos"
+  with the kinds in alphabetical order of the viewer's language and their count chips (blue
+  quotations to answer, red overdue invoices), the promo card "Lleva tu negocio más lejos" with
+  "Empieza gratis", then the customer and the ES/EN switch. Collapsed (56 px): icons only; "Mis
+  documentos" shows the total count and expands the rail. The promo card shows only while expanded.
+  The choice is remembered per browser (`localStorage`, `etendo.portal.railCollapsed`; the rail
+  works without it).
+- **Top bar.** "Portal del cliente" (20/32) with the same subtitle, the 392 px white search pill.
+- **Branding update (Figma, 2026-11-20; supersedes the etendo.ai mark above).** The rail header
+  shows the issuing company instead of the etendo.ai mark: its round 40×40 logo (initials without
+  one) and, expanded, its name beside it; the company block that sat below the header is gone, and
+  the collapsed rail no longer has an "Empresa" item (toggle, Inicio, Mis documentos). The Etendo
+  link moved to the top bar's right column as a dark pill "Creado con Etendo / Conoce más" (from
+  `lg` up) and, on the mobile Inicio bar, as the compact lime tile left of the search button. Both
+  open `ETENDO_PRICING_URL` (`PortalBits.jsx`; provisional `https://etendo.ai` until marketing
+  sends the pricing URL with its UTM).
+- **Etendo link on every view (user decision, 2026-11-20; PROVISIONAL until the designer sends the
+  mobile design).** Desktop headers (Inicio, the lists, the document detail) carry the exact-Figma
+  pill from `lg` up and the compact lime circle between `md` and `lg` (one or the other, never both:
+  `PortalCreatedWithHeaderLink`). Below `md` the compact circle sits in each view's mobile top bar,
+  left of the other controls: Inicio (search, avatar), lists (avatar), detail (PDF download). The
+  detail drawer has no header of its own; the list header behind it carries the link. (Mobile part
+  superseded on 2026-12-03 by the shell's Etendo band, see "Mobile light redesign".)
+- **Body.** Greeting with the smiley tile; tiles 154 px with the icon bubble, the 60 px figure and a
+  pill badge (icons: FileText, Receipt, ShoppingCart, Package — the closest Lucide glyphs to the
+  design's Phosphor ones); "Tu saldo" now lists "Pagado este año" first, each with a count pill and
+  an amount badge; "Documentos recientes" has the round arrow button (desktop) and rows with packed
+  pills, no amount pill for a shipment; section headers in Space Mono 12/16 (the font the app
+  already loads for `.font-mono`).
+- **Chart.** A legend item per series (one today: "Facturado"; built as a series list so a second
+  one can join), a vertical / horizontal switch, the success gradient, dotted gridlines at the
+  dashboard helpers' round ticks and a dark tooltip with month and amount on hover or focus.
+- **Colours.** Badges keep the app's status tokens (statuses must look as in the app), which differ
+  slightly from the spec's hex values (e.g. the info blue).
+- **Pending with the PO (Jira comment 149666) — answered 2026-11-18, see "PO answers to the
+  redesign" below.** Still open: the "Ingresos" / "Gastos" legend is not drawn (the single invoiced
+  series keeps its label) and "Ayuda y soporte" stays provisional (pending marketing). Not built
+  either: the top-bar buttons the design hides.
+- **PO answers to the redesign (2026-11-18).**
+  1. "Empieza gratis" opens the app's public sign-up, `https://app.etendo.ai/onboarding`
+     (`ETENDO_SIGNUP_URL` in `PortalShell.jsx`; the route is `onboarding` in `runtime-routes.jsx`),
+     in a new tab with `rel="noopener noreferrer"`. The etendo.ai brand still opens etendo.ai.
+  2. Search (superseded by the PO final answers below: the pill is now shared): the PO asked for
+     the app's own search component without the microphone. **Not
+     reused:** the app's search is not a component but inline markup inside `TopBar.jsx`, wired to
+     the authenticated app context (`useGlobalSearch` / `GlobalSearchProvider`, vector-search
+     contracts, the menu); extracting it is a shared-component refactor of its own, and forking it
+     was ruled out. The portal keeps its search pill on `searchPortalDocuments`. The app's search
+     has no microphone either.
+  3. "Albaranes de devolución": not shown anywhere in the portal (no kind, tab or filter; the
+     backend lists only `C-` shipments and leaves return-material orders out). Nothing to remove.
+  4. "Ingresos" / "Gastos": no answer yet, unchanged.
+  5. "Ayuda y soporte": pending marketing, unchanged.
+  6. Status names: the list tabs (and the funnel's choices) use the app's status keys
+     (`statusUnderEvaluation`, `statusAccepted`, `statusRejected`, `statusInProcess`,
+     `statusComplete`, `statusVoid`, `statusPending`, `statusOverdue`, `statusPaid`); the portal
+     copies `portalGroup*` were removed from the locales. "Entregados" (`portalGroupDelivered`)
+     stays, as the app has no status of that name. The row badges already used the app's
+     `statusLabel`. The home's attention tiles ("Por responder", "Vencidas", "En curso", "Este
+     mes") are counts, not statuses, and are unchanged.
+  7. Language: provisionally as in the app, inside the user menu. The customer (the rail's row,
+     expanded or collapsed, and the mobile avatar on Inicio and the lists) opens the app's
+     `DropdownMenu` with the app's `LanguageMenuSection`; the standalone language switch is gone.
+     The menu holds only the language: the portal has no login, so the app's account entries do
+     not apply. With no customer name there is no user, hence no menu.
+  8. Comments box: never built in the portal (an agreed OUT item); nothing to remove.
+  9. "Descargar seleccionados" and the row checkboxes (select-all included) are removed for now
+     (performance); a document still downloads from its detail.
+- **PO final answers (2026-11-18, supersede the matching points above).**
+  - 2 (search): decided. Only the visual pill was extracted from the app's top bar into the shared,
+    presentational `components/layout/SearchBar.jsx` (search icon, optional leading slot, input; no
+    microphone, no state); `TopBar.jsx` renders it with the same classes and test ids and keeps
+    `useGlobalSearch`, the scopes, the vector search and its popup. The portal's `PortalSearchPill`
+    now renders that bar on Inicio and the lists (the old Phosphor/Lucide pill and its `header`
+    variant are gone), keeping its own data source (`searchPortalDocuments`, the list's query) and
+    its own results panel, so the customer only sees their documents. Visible change in the portal:
+    the pill takes the app's look (44px, the app's search background) on desktop and mobile.
+  - 4: the chart's legend reads only "Gastos" (en "Expenses", the app's `expenses` key): one series,
+    since what the customer was invoiced is their expense. The legend swatch is green to match the
+    bars (user decision; the Figma's red "Gastos" swatch was an artefact of the generic chart).
+  - 5: "Ayuda y soporte" is removed from the rail (link, help URL constant and icon). The
+    `helpAndSupport` key stays: the app's side menu uses it.
+  - 7: the user menu has the app's user-popup look: a header with the customer's name and email,
+    then the language. `GET /sws/portal/me` now also answers `email` (additive): the first valid To
+    of the link's root send, the address the portal already treats as the customer
+    (`PortalDecisionService.confirmationRecipient`), `""` when none.
+  - A (app, sales quotation: create a reject reason from the editable "Motivo de rechazo"): built
+    (user decision). The field offers "+ Crear razón" and opens the reject flow's own
+    `CreateRejectReasonModal` (`createRejectReason` action); the created reason is selected in the
+    field. The generic `allowCreate` could not do it (it POSTs `{ name }` to a CRUD spec and reject
+    reasons have none), so a small backwards-compatible hook was added: `FieldCreateContext`, read by
+    `EntityForm`'s searchable selector and provided by the window's custom code
+    (`windows/custom/sales-quotation/index.jsx`); no `decisions.json` change
+    (`docs/ui-customization.md` §19d).
+  - B (internal reasons in the notes): investigated, no change. No path writes the tenant's reason
+    into the notes; the only notes write is the portal's own line (`PortalDecisionService.appendNote`).
+- **Pixel pass against the Figma (2026-11-17, user: "tal cual el figma").** Compared side by side
+  with the reference captures at 1440×703 in both rail states. Icons are the design's Phosphor ones
+  (`@phosphor-icons/react`, already a dependency). The rail footer is a rule, then "Ayuda y soporte"
+  (https://help.etendo.ai, provisional, new tab) and the customer, each with a chevron; **no
+  language switch in the rail** (user decision; superseded 2026-11-18: the language now lives in
+  the user menu opened from the customer, see the PO answers above). The company box shows the tenant logo, its name and a decorative chevron.
+  Badges on the main screen use the Figma's hex colours (`PortalTag palette="figma"`), not the app
+  palette: a quotation awaiting an answer is blue, an invoice to pay yellow. The status **names**
+  stay the app's ("Bajo evaluación", "Completado", "Vencidas") until the PO decides (they conflict
+  with the "statuses exactly as the app" criterion). Row 1 is 226px tall; at the 1440px design width its four
+  tiles are 205px and "Requiere tu atención" hugs them (901px) while "Tu saldo" takes the rest
+  (259px rail expanded, 443px collapsed, as the two Figma frames). Other widths keep that rail
+  state's 901 : 259 or 901 : 443 proportion ("Tu saldo" never under 258px; the shell exposes the
+  rail state as `data-rail` for this);
+  row 2 is 320px tall with "Documentos recientes" and the chart at 520 : 840 (documents never under
+  440px, so a row stays on one line) and the chart filling its card. Rows never stretch to the
+  window — the body scrolls — checked at 1280, 1366, 1440, 1536 and 1920 in both rail states.
+  The 226 / 320 px heights are minimums: real content (several currencies, long amounts, many
+  recent rows) grows the row and both cards keep the same height; balance badges sit side by side
+  and wrap, a recent row wraps rather than clips, a 4–5 digit tile figure steps down in size, and
+  the collapsed "Mis documentos" badge reads "99+" past 99; chart
+  months are three capitalised letters ("Sep", not "sept"), ticks "1,5K", sparse dotted gridlines.
+- **Rail = Figma component "Portal Cliente Navigation Rail" (Expandido / Comprimido).** 62px header,
+  224×32 company selector, group headings, 32px items (no kind icons in "Mis documentos"), the
+  banner pushed to the bottom of the menu list, footer items with chevrons; collapsed: 36×36 grey
+  buttons and the 18px #F3164E count badge. Desktop page background #F3F5F9.
+- **Document detail side panel (desktop, Figma 2026-11-17).** 320px panel: title, "Emitido por" and
+  a close button (back to the list); one wrapping row of 32px buttons — Aceptar (primary) and
+  Rechazar where the quotation can be answered (the decision popups behind them are unchanged), and
+  Descargar PDF; the "Detalles" card (total header; date, validity, status, tax base, taxes, plus
+  the invoice rows the story requires) and "Documentos relacionados" with a refresh button that
+  re-reads the document in place. Not built: "Comentarios" (on hold, no backend) and the greyed
+  "Pedido – Pendiente de creación" placeholder (user decision). The mobile detail keeps the app's
+  preview cards.
+- **"Panel PDC" (desktop detail content, Figma).** The PDF area (#E3E7EC, rounded 12px on the left,
+  24px top / 28px side padding, the page filling its width and running into the bottom edge,
+  scrolling inside) and the 320px white side panel (rounded 12px on the right; 68px header with
+  "Emitido por: …" and a 36×36 close button). Toolbar: the Figma's 4-button group — zoom in, full
+  screen (as before), zoom out and a kebab whose only item is "Descargar PDF" (the design gives it
+  no behaviour, so it offers nothing the portal did not already do).
+- **Desktop list = Figma "PC Presupuestos".** Header: the kind's title (20/32) with the kind's total
+  as a badge (the home tile's figure; the current query's when the home is not loaded) and the
+  "Mis documentos / <kind>" breadcrumb; the white search pill. Toolbar (padding 8px): the kind's
+  status tabs (#F3F5F9, selected white + shadow-sm), the date-range button (the app's picker in the
+  Figma's button), a funnel with the same status choices (the portal has no other quick filter),
+  and refresh ("Descargar seleccionados" and the checkbox column were removed by the PO answers of
+  2026-11-18). Table: the kind's columns at the Figma's widths, 40px
+  rows with #E3E7EC rules, "Válido hasta" with a #FFC233 dot while the quotation can be answered
+  (red once past), Figma-palette status badges, and one "Total" row per currency of the rows shown.
+  Orders, shipments and invoices keep their own tabs and columns (invoices: type, due date,
+  payment state, outstanding; shipments: no amounts, no totals). Mobile list unchanged.
+- **Desktop detail = drawer over the list (Figma prototype).** A document opens over its kind's list,
+  which stays mounted underneath (tab, range and scroll kept): a backdrop dims the whole viewport
+  (`--scrim` at 35%), and "Panel PDC" floats 8px from the top, right and bottom, 70% of the
+  viewport wide (720–1344px; 1008px at 1440), with no page header. It closes with the panel's X,
+  Escape or a click on the backdrop; focus is trapped inside and returns to the opening row; a 200ms
+  slide-in respects reduced motion. `?view=doc&kind=&id=` keeps working: a deep link (the email's,
+  the home's tiles and recent rows) renders that kind's list behind the drawer, and closing lands on
+  it; a document opened from a tab carries `&group=` so closing returns to that tab. "Documentos
+  relacionados" lists only the other documents: the open one is left out (user decision,
+  2026-11-18; it used to head the list as "Este", key `portalRelatedThis`, now removed), and with
+  none the section shows its empty state. Mobile keeps the full-page
+  detail (its list stays mounted but hidden).
+- **Decision popups and confirmation page (Figma, 2026-11-17).** One 456px modal style (white, r8,
+  the "Overlay/Light" shadow, 32px round close, 40px fully rounded buttons). Aceptar → "¿Deseas aceptar
+  este presupuesto?" (the recipient's email box) → Continuar sends; Rechazar → the six reasons
+  (Figma radios; "Otros" requires "Describe el motivo"; Continuar disabled until valid) → "Confirma
+  tu decisión por correo" (Cancelar · Volver · Enviar solicitud) sends; both end on "Revisa tu
+  correo electrónico" (Entendido). The recipients are the backend's `decision.confirmationRecipients`
+  (every To of the original send, never CC, each shown in full — revised in QA 24/11 CP-45, see C.3). The email link's landing no longer enters the portal by itself:
+  it shows "¡Presupuesto aceptado!" / "¡Presupuesto rechazado!" with the summary (number, issue date
+  or reason, total, status — app label, Figma colour) and "La empresa emisora ha sido notificada…",
+  and its "Portal de clientes" button enters the portal on the quotation, with no notice (removed
+  2026-11-18: the Figma has none; hidden without a portal token). The other landing states keep their logic in the same page.
+  Backend fields (additive, `com.etendoerp.go`): `date`, `grandTotal`, `currency`, `documentStatus`
+  on the decision view/confirm answers; `decision.email` on a decidable quotation's detail.
+
 ---
 
 # Part C — Accept / reject a quotation from the portal (planned and built 2026-11-13; PO answers in C.13)
@@ -968,8 +1154,8 @@ before the PO's answers; what was built is in C.12 and C.13. Evidence paths: `go
 ## C.0 Scope
 
 In: Aceptar / Rechazar on a quotation that is pending and not expired; a mandatory reason on
-reject (fixed list, "Otros" + free text); confirmation by email to the quotation's original To recipient
-only (single-use, never-expiring link); on confirmation, re-check and apply (first confirmed
+reject (fixed list, "Otros" + free text); confirmation as a separate email to every To recipient of
+the quotation's original send, never CC (single-use, never-expiring link); on confirmation, re-check and apply (first confirmed
 wins); notice email to the user who sent the quotation; KPI hook points.
 Out (PO): generating the order, changing a confirmed decision, in-app notification, KPI semantics.
 
@@ -1025,7 +1211,15 @@ pre-seeded list; language of the stored reason name).
   Treating null as expired would hide the buttons everywhere. **Decided (user, 2026-11-13): no
   `ValidUntil` = not expired.**
 
-## C.3 Who confirms — the original To recipient (decided, user 2026-11-13)
+## C.3 Who confirms — the original To recipients (decided, user 2026-11-13; revised QA 24/11)
+
+> **Revised (QA 24/11, CP-45, Isa).** The confirmation goes to **every To recipient of the original
+> quotation send, never CC, sent as a separate email**. Sending it in the thread of the original email
+> is a follow-up with infra. "Several To addresses: the first one" and the masked-address bullet
+> below are superseded. The portal names every recipient (`confirmationRecipients`) in the popups
+> and in «Se ha enviado un correo a … para confirmar la decisión.». The other rules stand: never
+> CC, no separately resolved contact, buttons disabled with empty To. Link renewal is unchanged
+> and still goes to To + CC (Part A).
 
 The confirmation email goes to **the address the quotation was sent to**: the To recipients stored
 on the portal link's **root send**, `ETGO_PORTAL_LINK.RECIPIENTS_TO` of the row named by the session's
@@ -1054,7 +1248,7 @@ field and empty on all 29 local quotations).
 | `REASON_CODE` | list `PRICE`, `DELIVERY`, `PAYMENT_TERMS`, `OTHER_SUPPLIER`, `NOT_NEEDED`, `OTHER` | reject only |
 | `REASON_TEXT` | varchar(2000) | required when `OTHER` |
 | `TOKEN_HASH` | varchar(64), unique | SHA-256 of a 256-bit token (as `PortalTokens`); the token itself is only in the email |
-| `RECIPIENT_EMAIL` | varchar | the first To recipient of the root send (C.3), for audit |
+| `RECIPIENT_EMAIL` | varchar | the To recipient(s) of the root send the confirmation went to (C.3, revised CP-45), for audit |
 | `STATUS` | list `PENDING` / `CONFIRMED` / `VOIDED` / `NOT_APPLIED` | `NOT_APPLIED`: opened when the quotation was no longer pending / was expired |
 | `REQUESTED_AT`, `CONFIRMED_AT`, `VOIDED_AT` | timestamps | |
 | `ETGO_EMAIL_SEND_LOG_ID` | FK | the confirmation email |
@@ -1074,7 +1268,7 @@ pending-until-sent rule), so a failed send leaves no usable token.
   Scope: `findInScope(session, QUOTATION, id)`; then pending + not expired + a To recipient on the
   root send (else 409 `not_pending` / `expired` / `no_recipient`). Rate limits: the data limiter **plus** a per-quotation
   cool-down (e.g. 2 min, configurable like `PortalLinkConfig.java:48-50`) so the button cannot be used
-  to spam the contact. Answers `{state: "sent", maskedEmail}`. Requires `validate` = valid (an
+  to spam the contact. Answers `{state: "sent", email, confirmationRecipients}` (every To, CP-45). Requires `validate` = valid (an
   expired link renews first, as today).
 - **`GET /decisions/me`** and **`POST /decisions/confirm`** — the confirmation landing. The token is
   read from `X-Portal-Decision-Token` (the email link is `/portal/decision/{token}`; the SPA moves it
@@ -1090,8 +1284,8 @@ pending-until-sent rule), so a failed send leaves no usable token.
 
 ## C.6 Emails (transactional contracts, `emails` skill)
 
-- **`portal-quotation-decision-confirm`** — to the first To recipient of the root send only (C.3; no
-  CC), language = the link's email language. ES: subject "Confirma tu decisión sobre el presupuesto {numero}"; body "Has pedido
+- **`portal-quotation-decision-confirm`** — to every To recipient of the root send, never CC, as a
+  separate email (C.3 revised, CP-45; threading = follow-up with infra), language = the link's email language. ES: subject "Confirma tu decisión sobre el presupuesto {numero}"; body "Has pedido
   {aceptar|rechazar} el presupuesto {numero} de {empresa}{, motivo: …}. Pulsa el botón para
   confirmarlo. Si no lo has pedido tú, ignora este correo." CTA "Confirmar decisión". EN mirror.
 - **`portal-quotation-decision-notice`** — to the user who sent the quotation (the root link's
@@ -1116,7 +1310,7 @@ pending-until-sent rule), so a failed send leaves no usable token.
   the same frame and classes, a radio list of the six fixed reasons and a required textarea for
   "Otros". → reuse its layout constants by extracting them if worthwhile (decide in DEV).
 - **"Correo enviado" state:** the panel replaces the buttons with "Se ha enviado un correo a
-  {maskedEmail} para confirmar la decisión." and a pending note until the page reloads.
+  {email} para confirmar la decisión." and a pending note until the page reloads.
 - **Landing `/portal/decision/:token`:** brand + document + decision + reason + "Confirmar" →
   result screen per state of C.5. Route registered next to `/portal/:token` (`runtime-routes.jsx`).
 - After a confirmed decision the quotation simply shows its new status (`ETGO_AC` / `CJ`); no buttons.
@@ -1139,11 +1333,11 @@ pending-until-sent rule), so a failed send leaves no usable token.
 - go (JUnit): decision request (scope, pending/expired/no-contact refusals, cool-down, rate limit);
   confirm (apply accept → `ETGO_AC`, reject → `CJ` + reason + notes; first-confirmed-wins with two pending;
   idempotent second open; `not_applied` after a status change / expiry; unknown token = generic 401);
-  token hash only stored; emails (recipient = first To of the root send only, no CC; notice to the sender's account
-  email; ES/EN); reason find-or-create; `ETGO_AC` convertible (order and invoice) and advertised in `SalesQuotationHeaderHandler`; first To
-  recipient chosen, CC never mailed, empty To refused.
+  token hash only stored; emails (recipients = every To of the root send, never CC, separate email — CP-45;
+  notice to the sender's account email; ES/EN); reason find-or-create; `ETGO_AC` convertible (order and
+  invoice) and advertised in `SalesQuotationHeaderHandler`; every To mailed, CC never mailed, empty To refused.
 - sf (Vitest): buttons only with `canDecide`, disabled reason, reject modal validation ("Otros"
-  requires text), sent state with masked email, landing states; mocked E2E: request → landing → confirm.
+  requires text), sent state with the full email, landing states; mocked E2E: request → landing → confirm.
 - **Effort (rough):** backend 4.5–5.5 d (table + AD, the `ETGO_AC` list value and translations,
   endpoints, lock, two contracts, quotation methods + `@NeoExtension` migration, convert on
   `ETGO_AC`), SPA 2.5–3 d (portal, plus the app's Confirmar gate and status labels), tests 2–3 d,
@@ -1160,7 +1354,7 @@ Confirmar (convert) available on them; rejected ones show the portal reason and 
 
 **Decided (user, 2026-11-13):** a quotation with no `ValidUntil` is not expired (C.2); the
 confirmation goes to the first To recipient of the root send, never CC, buttons disabled when there is
-none (C.3); the portal shows the address masked (C.3); one click on the landing confirms, opening the
+none (C.3; **revised QA 24/11 CP-45: every To recipient, never CC, as a separate email**); the portal shows the address in full (C.3, revised to follow the Figma; it was masked first); one click on the landing confirms, opening the
 link never applies (C.5). By this plan: no sender notice when the sender cannot be resolved (C.6);
 KPI: only the hook points (`decision.requested`, `decision.confirmed`, `decision.voided`,
 `decision.not_applied` call sites in the service), names and semantics per the PO's new KPI
@@ -1190,7 +1384,7 @@ Built in both repos following C.0–C.11.
   routes in `PortalServlet`, the detail's `decision` block.
 - **SPA.** `PortalDecisionActions` (desktop panel row before "Descargar PDF"; mobile bottom bar),
   the portal reject modal (six fixed reasons; the "Otros" text is shown, required and sent only for
-  "Otros", cleared when another reason is picked — the server also drops it), the masked "correo
+  "Otros", cleared when another reason is picked — the server also drops it), the "correo
   enviado" state, `PortalDecisionPage` at `/portal/decision/:token`, i18n in three locales.
 
 ## C.13 PO answers applied (2026-11-13)
@@ -1222,14 +1416,14 @@ Built in both repos following C.0–C.11.
    first-option fallback) is closed in `SalesQuotationHeaderHandler.afterHandle` (DEFAULTS drop
    `rejectReason`). Needs `make regen ONLY=sales-quotation PUSH_TO_NEO=1` + `export.database` (the NEO
    field is still read-only until pushed).
-4. **Quotation PDF "Motivo" (user decision 2026-11-16, Jira comment 149518 point 5).** A rejected
-   quotation's printable always shows one observation line "Motivo: <reason>": the tenant's reject
-   reason when the seller has set one, otherwise the customer's portal reason (and the "Otros" text),
-   read from the portal's note line; that line is left out of the observations so "Motivo" is not
-   printed twice. Built in `buildQuotationData` and `QuotationPrintableData` (every producer).
-   **The internal (tenant) reason is visible to the customer** — this is the PDF the customer
-   downloads from the portal and receives by email — and the user accepted this explicitly.
-   **Cache:** editing the reason moves the quotation's `updated`, so the stored PDF goes stale; the
+4. **Quotation PDF "Motivo" (Jira comment 149518 point 5, revised by QA).** A rejected quotation's
+   printable shows one observation line "Motivo: <reason>" with the customer's own portal reason
+   only (and the "Otros" text), read from the portal's note line; that line is left out of the
+   observations so "Motivo" is not printed twice. Built in `buildQuotationData` and
+   `QuotationPrintableData` (every producer). **The tenant's reject reason is never printed**: it
+   can be internal, and this is the PDF the customer downloads from the portal and receives by
+   email. A quotation rejected without a portal reason (e.g. in the app) prints no "Motivo" line.
+   **Cache:** editing the quotation moves the quotation's `updated`, so the stored PDF goes stale; the
    app's preview re-renders it, and the portal's `/pdf` now re-renders a stored PDF older than the
    document before serving it (D29).
 5. **One step for the 2FA.** The confirmation email's button names the decision ("Confirmar rechazo" /
@@ -1241,7 +1435,7 @@ Built in both repos following C.0–C.11.
    the email.
    **Accepted trade-off (the PO chose the one-step flow):** a mail scanner that executes the page's
    JavaScript could confirm a pending decision. The token is single-use, and the email only ever
-   reaches the quotation's main recipient (the first To of the original send). Review follow-ups
+   reaches the To recipients of the quotation's original send (never CC; CP-45). Review follow-ups
    (Alex W2/W3): the request's cool-down runs under the quotation row lock and ignores requests
    whose email did not leave; `confirm` re-runs the portal access checks (blocked or inactive
    customer, expired plan) and applies nothing when the portal is closed for the customer.
@@ -1254,16 +1448,212 @@ Built in both repos following C.0–C.11.
    `LINK_ORIGIN = DECISION`, parent = the decision's link, root = its root) and marks it usable at
    once, since no email carries it (`PortalDecisionEntry`). Its raw token comes back only in the
    confirm POST's answer (`portalToken`, `quotationId`). The SPA opens
-   `/portal/<token>?view=doc&kind=QUOTATION&id=<quotationId>` and hands it a one-off notice through
-   router state, dropped from the history entry once read (`PortalArrivalNotice`): "Has aceptado el
-   presupuesto {n}", "Has rechazado el presupuesto {n}" with "Motivo: …", "Ya habías respondido este
-   presupuesto", no longer pending, expired. Opening the portal records `portal.link.opened` as usual
+   `/portal/<token>?view=doc&kind=QUOTATION&id=<quotationId>` (replacing the landing in the history),
+   with no notice: the one-off arrival banner ("Has aceptado / rechazado el presupuesto {n}", "Ya
+   habías respondido…", `PortalArrivalNotice`, router state) was removed on 2026-11-18, as the Figma
+   has none and the confirmation page already says what happened; its `portalNotice*` keys left the
+   locales. Opening the portal records `portal.link.opened` as usual
    (origin `DECISION`). No link, and the landing keeps its card: invalid token, portal closed for the
    customer by the access checks, or minting failed; the decision itself is applied or not exactly as
    before. Bound: at most 10 `DECISION` links per decision link and day, besides the confirm route's
    rate limiter. **Needs `update.database`** (`ETGO_PORTAL_LINK_ORIGIN_CHK` accepts `DECISION`).
 
 ---
+
+## Mobile redesign (designer's proposal, 2026-11-25; next release)
+
+Figma `6cMWBbmrAt65GwZCT5YIF1`, node `3377-13236`. Built in `sf/tools/app-shell/src/pages/portal/`:
+
+- **Desktop "Creado con etendo.ai" pill** (`PortalBits.jsx` `PortalCreatedWithPill`): 40px tall,
+  "Creado con", the etendo.ai horizontal logo and the arrow. "Conoce más" is gone. The link is
+  unchanged, now built by `etendoLinkFor('learnMore', clientId)` with `&portal_ref=<AD_Client_ID>`
+  (`portalMarketingLinks.js`, marketing's UTM document of 2026-11-25; the banner uses `startFree`).
+  The rest of desktop is unchanged.
+- **Inicio** (`PortalHomeView.jsx`; light redesign of 2026-12-03, see below):
+  - the white summary card (`PortalMobileHomeSummary.jsx`): company logo, name and search;
+    "Hola, …" with the number of invoices pending payment; "Total pendiente" (the converted "≈" one
+    with several currencies); the overdue badge and "Desde el …"; "Ver facturas pendientes";
+  - "Requiere tu atención" as a horizontal row of 152×124 tiles, with the desktop tiles' wording;
+  - "Documentos recientes" with the status as coloured text (`PortalTag palette="text"`).
+- **Lists**:
+  - header: title, count, search and the funnel (`PortalListMobile.jsx` `PortalMobileFilters`).
+    The funnel offers the desktop quick filters (type, status, date range), which closes QA CP-37;
+  - cards (`PortalMobileCard`): number, status, reference chip, "Fecha" and the kind's second value,
+    "Importe total" and an options menu ⋮;
+  - the options menu offers "Ver detalle" and "Descargar PDF", plus Aceptar / Rechazar only when
+    `canOfferDecision`. It reads the detail and opens the detail's own popups
+    (`PortalDecisionActions variant="headless"`). (Superseded on 2026-12-03: the menu offers only "Descargar PDF".)
+- **Detail**:
+  - header: back, title, "Emitido por" and a round download button;
+  - the summary card (`PortalSummary`), "Ver PDF" and the related documents (`PortalRelatedList
+    variant="mobile"`);
+  - Aceptar presupuesto / Rechazar, stacked.
+- **Bottom bar**: Inicio, Presupuestos, Facturas, Más. The active item is #325CFF with a 4px dot.
+- **Etendo band** (light redesign of 2026-12-03, see below): above every mobile view.
+
+**Deviations from the mockup (PO decisions):**
+- The header has no user button. The customer's popup (name, email, ES/EN) lives in "Más".
+- Status names are the app's in the list tabs and badges (CP-16). The home "Requiere tu atención"
+  tiles are the exception: they keep their own wording («Por responder», «Vencida», «En curso»,
+  «Este mes») on both mobile and desktop (PO decision, 2026-11-25).
+- The detail has no "Líneas" and no "Comentarios".
+- The note above the buttons does not promise an order: «Al aceptar, <empresa> recibirá tu
+  confirmación.».
+- ~~The mobile "Creado con" stays the compact Etendo tile where it was, because marketing has not
+  decided.~~ Superseded by the Etendo band of the light redesign (2026-12-03).
+- ~~The company logo also stays in the list and detail headers (QA CP-46).~~ Since 2026-12-03
+  neither the list nor the detail mobile header shows it (user decision, light redesign).
+
+**Data the backend does not send, so the element is approximated or left out:**
+- **«Desde el …»:** the design asks for the oldest *pending* invoice date. It shows `overdueSince`
+  (oldest *overdue*) instead.
+- **Overdue badge with several currencies:** omitted, because there is no converted overdue amount.
+- **Card category chip:** uses the row's `reference`. The design shows a description (e.g.
+  «Servicios de consultoría»), which the list rows do not carry.
+
+
+## Mobile light redesign (designer's update, 2026-12-03)
+
+The designer's updated mobile "Inicio" (light mode) and the new Etendo band. Front-end only; desktop
+is unchanged. Built in `sf/tools/app-shell/src/pages/portal/`:
+
+- **Etendo band** (`PortalBits.jsx` `PortalEtendoBand`, mounted once by `PortalShell.jsx` above the
+  view, `md:hidden`): full-width 52px #1B1A1F strip, "Creado con" (Inter 500 12/16), the etendo.ai
+  horizontal logo (the desktop pill's `EtendoWordmark`: the lime `/logo-etendo-ai.png` tile with
+  radius 9 and the white wordmark) and the 32px round "Ir" arrow. The whole band is one link: the
+  same `etendoLinkFor('learnMore', clientId)` URL as the desktop pill, new tab, `noopener
+  noreferrer`, counted as a `mobile` Etendo click. It sits above the view's column, so the view
+  scrolls below it on every page (Inicio, lists, detail). The lime compact tile is gone from every
+  mobile header; between `md` and `lg` the desktop headers keep it (`PortalCreatedWithHeaderLink`).
+- **Inicio summary** (`PortalMobileHomeSummary.jsx`): the dark card became white, radius
+  0 0 32px 32px, padding 16/16/20, 20px between blocks. Header: the 40px round company logo
+  (initials without a logo, `PortalLogoTile`), the tenant name and "Portal de cliente", and the
+  40px white search button (1.11px #C7CBD3, shadow-xs, 22px #81848F glass) that toggles Inicio's
+  search. Greeting card on #F3F5F9. "Total pendiente" with the 48px #F3F5F9 Coins circle and the
+  48/48 figure. The overdue badge is borderless (#FEF0F4, 14/20 #D50B3E) beside "Desde el …"
+  (#40465C). "Ver facturas pendientes" is the 40px #325CFF pill. Data and behaviour as before.
+- **"Requiere tu atención"**: title with 16px top padding (the design's invisible header button is
+  not drawn); tiles 152×124 with a 44px header (24px #F3F5F9 icon circle, #81848F icon, 12/16
+  #555B6D label), then the figure (Plus Jakarta Sans 500 30/32, -0.015em, already loaded by
+  `index.css`) and the bordered Figma badge (4px 8px) at the bottom.
+- **"Documentos recientes"**: "Ver todos" Inter 500 14/24 underlined #1B1A1F; the rows sit in a
+  white radius-12 table with 12px side padding, a #E3E7EC rule between rows, the status as text in
+  the tone's colour.
+- **Bottom bar**: checked against the spec and aligned — 24px icons, Inter 500 12/16 labels,
+  padding 8px 0 24px, active icon/dot #325CFF with label #2F55E8, inactive icon #81848F with label
+  #6B7280, and "Más" uses DotsThree.
+- **Lists** (`PortalDocumentListView.jsx`, `PortalListMobile.jsx`; every kind, mobile only):
+  - header: white, padding 16/16/20, 12px gap. The title (Plus Jakarta Sans 500 24/36, -0.01em)
+    and the 24px count chip, bottom-aligned with it. **No company logo** (user decision
+    2026-12-03, overrides QA CP-46 for the list; the detail keeps it). The design's search circle is
+    invisible, so it is not drawn. Then the 40px Figma search input (`PortalSearchPill`
+    `barClassName`) and the 40px funnel button (1.11px border, shadow-xs, 22.22px Funnel);
+  - status tabs: out of the white header, on the grey body (padding 4px 0), a #F3F5F9 track with
+    padding 4px 16px; 32px tabs, 14/24, inactive #40465C, active white with the Figma shadow and a
+    500 #1B1A1F label. Header and tabs stay pinned above the scrolling cards, as before;
+  - card: no padding of its own; header (12/16/2) with the number (600 20/28) and the 28px bordered
+    badge; the 24px reference chip; "Fecha" and the second value in two equal columns (12px 16px,
+    14px #81848F icons, 12/16 #6B7280 labels, 14/20 values); the footer with a top rule, "Importe
+    total" and the 40px round ⋮ (22.22px). The second value is unchanged: a quotation with a
+    generated order shows "Pedido" + its number (FileText); otherwise its "Válido hasta" with
+    CalendarCheck, or CalendarX with only the value in #AF0932 once expired; an invoice its due date
+    (CalendarCheck); orders and shipments nothing;
+  - ⋮ menu: ONLY "Descargar PDF", with the DownloadSimple icon, exactly like the Figma (user
+    decision 2026-12-03, overriding the earlier "Ver detalle" + Aceptar / Rechazar menu). It uses
+    `usePortalCardActions().download`: `fetchPortalDocumentPdf(…, { purpose: 'download', origin:
+    'list' })`, counted as a download. Tapping the card opens the detail, whose bottom bar keeps
+    Aceptar / Rechazar; the popups-only `PortalDecisionActions variant="headless"` the menu used is
+    gone. The menu container keeps the app's dropdown look until the design's popover spec arrives.
+- **"Más" bottom sheet** (`PortalMoreSheet.jsx`, opened by the bottom bar's "Más"; mobile only, the
+  desktop user menu is unchanged). It replaced the 2026-11-25 popover. Built on the app's `Sheet`
+  (Radix Dialog: `role=dialog`, `aria-modal`, focus trap, Escape / backdrop close), with a grab
+  handle, a dimmed page and a header with the title and an X (`close`):
+  - "Más": first the kinds outside the bar (Pedidos, Albaranes) as rows that open their lists (icon
+    and label, as the popover had; no counts), then the "Cuenta" card (#F3F5F9: label, user icon,
+    name and email from `/me`), then "Preferencias" → "Idioma" with the current language under it
+    and a caret, which opens the language step;
+  - "Idioma": back arrow, title and X; "Selecciona el idioma de la aplicación"; Español / English only
+    (no Português, user decision), the current one checked; "El cambio se aplicará en toda la
+    interfaz."; the full-width "Aplicar idioma" pill, disabled until another language is picked. It
+    applies through the portal's language switch (`useLocaleSwitch().setLocale`) and returns to "Más";
+  - footer on both steps: a top rule and "Creado con etendo.ai" / "Created with etendo.ai" as plain
+    text, matching the top band (user decision 2026-12-03; key `portalCreatedWithEtendoAi`),
+    the same `learnMore` link as the top band, counted as a `mobile` Etendo click (the backend's
+    location list is `header` / `mobile` / `rail`, so no new location was added);
+  - Figma CSS (2026-12-03): the sheet floats 16px from the sides and 28px from the bottom, white,
+    radius 26; a 32×4 #E3E7EC handle 8px from the top; a 68px header (padding 20, title 600 20/28)
+    with the 40px X 8px from the top right (keyboard-only focus ring: opening focuses the sheet
+    itself); the "Cuenta" card (padding 0 20px; #F3F5F9, radius 16, padding 16, 14/20 label, 40px
+    avatar with a 24px #9A9CA8 UserCircle, name 14/20 #40465C, email 500 16/24); the menu block
+    (padding 8px 20px 12px; "Preferencias" 12/24; 52px "_Base Menu Item" rows); a 16px 20px
+    footer (text "Creado con etendo.ai", no logo). The Pedidos / Albaranes block uses the same item style and block padding (8px 20px
+    12px), above the account card. The "Idioma" step has no CSS of its own and reuses the same
+    container, handle, header (plus a 40px back arrow on the left), 20px side padding, 52px rows
+    (the selected one on #F3F5F9 with a 20px #325CFF check) and footer. Still our own choice: the
+    page dim (app scrim at 35%), the slide-in, the back arrow's place, the "Idioma" body spacing
+    (12px gaps, 16px bottom), its subtitle (500 14/20) and the disabled button colour (#B0BEFF).
+- **Detail** (`PortalDocumentDetailView.jsx`, `PortalDetailPanel.jsx`, `PortalDecisionActions.jsx`;
+  every kind, mobile only; desktop page and drawer unchanged):
+  - header: white, padding 16/16/20, 12px gap. Back (40px round, 22.22px #81848F arrow), the title
+    (500 16/24) and "Emitido por <empresa>" (12/16 #6B7280). **No company logo** (user decision
+    2026-12-03, overrides QA CP-46) and no download circle (invisible in the design). Below it,
+    "Descargar PDF" as a grey (#F3F5F9) full-width 40px pill with a #81848F DownloadSimple: the same
+    `downloadPdf` as before (`purpose: 'download'`, `origin: 'detail'`, preview copy as fallback);
+  - total card (16px 16px 0 around it): "Importe total" and the 500 30/32 amount with the 28px
+    bordered status badge, over a #E3E7EC rule; then 20px label / value rows, 12px apart. Rows are
+    unchanged per kind: quotation — Fecha, Válido hasta, [Método de pago], Base imponible, Impuestos
+    (with the tax name when there is one); order — Fecha, [Método de pago], Base imponible,
+    Impuestos; invoice — Fecha, Vencimiento, Estado de pago, Pendiente, [Método de pago], Base
+    imponible, Impuestos; shipment — Fecha only (no amount header, the badge alone). "Ver PDF" stays
+    below the card; an invoice with several instalments keeps its instalments list;
+  - "Documentos relacionados": title 500 16/24 (padding 16px 16px 8px), a white radius-12 table 16px
+    from the edges with rows of a 14px file icon, the 500 14/24 name and the status as coloured
+    text; no amount. No "Líneas" and no "Comentarios" (Isa's decision, confirmed 2026-12-03);
+  - bottom action bar (`PortalDecisionActions variant="bar"` → `MobileDecisionBar`): fixed at the
+    bottom over the shell's bottom navigation while the quotation can be answered
+    (`canOfferDecision`; Aceptar also needs `PORTAL_ACCEPT_ENABLED` and `acceptAvailable`). White with
+    a top rule; the current note (11/16, centred, never promises an order) when Aceptar is offered;
+    "Aceptar presupuesto" (#325CFF pill, Check) over "Rechazar" (transparent pill, #81848F X); an
+    in-flow spacer keeps the page end reachable. When the quotation cannot be answered, nothing is
+    fixed and the bottom navigation stays: the panel shows, in flow, the "request sent" notice, the
+    not-recipient notice or the blocked reason (expired, no recipient), or nothing.
+
+## Review call follow-up (product decisions, 2026-11-26)
+
+Four asks after the review call, built in the SPA (`etendo_schema_forge`); the backend part of the
+search is its own change in `com.etendoerp.go`.
+
+- **Quick filters = the app list toolbar's.** `pages/portal/PortalListFilters.jsx` builds the
+  document-type selector (invoices only) and the date selector from the very pieces `ListFilterBar`
+  uses — outline `Button` in `TOOLBAR_SELECT_CLASS` (now in `contract-ui/listToolbarStyles.js`,
+  imported by both), the `border-primary/40` active border, `Popover` + `DistinctValuesList` (search
+  box, "all" row, check on the committed option), the shared `DateRangePopoverContent`. The type
+  options are the portal's fixed list, filtered in memory (no NEO distinct endpoint). `ListFilterBar`
+  is unchanged; there is no advanced filter (the portal API takes no NEO criteria). **No status
+  selector** (product, after a first build that had one): the segmented status tabs are the status
+  filter on desktop and mobile, as the app's windows with status tabs hide their dropdown
+  (`hideStatusFilter`). Desktop: tabs + type + date + refresh (the old funnel dropdown is gone).
+  Mobile: the funnel opens a panel with the type selector (invoices) and the range picker in its
+  compact layout; the status tabs stay under the search. The date button is "active" when the range
+  is not the tab's default. Testids: `portal-filter-type[-mobile]`, options
+  `portal-list-subtype-<type>` (+ `-mobile`), `portal-date-range` kept.
+- **Rows = the app list row.** The desktop table renders core `TableRow`s with
+  `listRowClassName({ clickable: true })` from `contract-ui/rowVisuals.js`, the helper
+  `DataTable.getRowClassName` now uses too: the same hover lift, borders and cursor as every list.
+  The rows stay 40px (the Figma's) and keep the portal's focus ring.
+- **Mobile filters fit the phone.** `DateRangePopoverContent` has an opt-in `layout="compact"`:
+  wrapping preset pills; "Personalizado" stacks the two calendars ("Desde" over "Hasta", each still
+  setting its own end — no range-click change) above a full-width footer. Nothing is wider than one
+  244px calendar, so the panel fits from 320px; the default layout (≈680px) is unchanged for the app.
+- **Search like the app's.** Inicio's search dropdown uses the `GlobalSearch*` primitives of the
+  app's `CommandPalette`: one group per kind (heading = plural kind name), its matches, and a last
+  "Ver todos en <kind>" item that opens that list on the same search (`?view=list&kind=…&q=…`;
+  `readPortalView` / `writePortalView` carry `q` on a list only). The list seeds its search box from
+  `q` and opens on **all time**, so it shows what the search found; a `q` that goes away (a document
+  opened over the list, then closed) keeps the customer's search. Document opens keep
+  `origin=search`. `searchPortalDocuments` now returns `{ documents, groups }`: the server's
+  `groups: [{ kind, count, documents[≤5] }]` when present (with a per-kind count on "Ver todos"),
+  otherwise the flat `documents` grouped client-side.
 
 ## Still open
 

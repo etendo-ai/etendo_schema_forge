@@ -9,11 +9,11 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
 // ETP-5584 — FmBoxes303 renders the app's Radix Select; drive it as a native <select>.
-vi.mock('@/components/ui/select', () => import('../../../__tests__/testUtils/nativeSelectMock.jsx'));
-vi.mock('lucide-react', () => ({
-  TrendingUp: () => null,
-  TrendingDown: () => null,
-  Pencil: () => null,
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+vi.mock('@phosphor-icons/react', () => ({
+  TrendUpIcon: () => null,
+  TrendDownIcon: () => null,
+  PencilSimpleIcon: () => null,
 }));
 vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   // Forwards `disabled` straight through, matching the real CheckboxField
@@ -163,6 +163,20 @@ describe('FmBoxes303 — identificacion section', () => {
 // ── Editable cells ────────────────────────────────────────────────────────────
 
 describe('FmBoxes303 — editable cells', () => {
+  // ETP-5716 (QA retest) — the 303 pencil buttons were icon-only with no accessible name (the
+  // 390 ones say which box they edit). Every one now names its box, in grid rows and infoboxes.
+  it('every edit pencil has an accessible name and a per-box test id', () => {
+    const { container } = render(<FmBoxes303 {...BASE_PROPS} boxes={{}} />);
+    const editBtns = [...container.querySelectorAll('.fm-aeat-cell__edit-btn')];
+    expect(editBtns.length).toBeGreaterThan(0);
+    for (const btn of editBtns) {
+      expect(btn).toHaveAttribute('aria-label', 'fm.box.edit_aria');
+      expect(btn).toHaveAttribute('type', 'button');
+      expect(btn.dataset.testid).toMatch(/^FmBoxes303__edit_\d+$/);
+    }
+    expect(screen.getByTestId('FmBoxes303__edit_43')).toBeInTheDocument();
+  });
+
   it('shows edit pencil button on editable cells', () => {
     // resultado_final section typically has editable cells
     const { container } = render(
@@ -176,6 +190,23 @@ describe('FmBoxes303 — editable cells', () => {
       // After clicking, an input should appear
       expect(container.querySelector('.fm-aeat-cell__input')).toBeTruthy();
     }
+  });
+
+  // ETP-5716 — casilla 112 only exists for a monthly 02-12 (DR303e26v101 page 3 Nota 2): a
+  // quarter or a monthly January shows it without a pencil and explains why on hover.
+  it.each(['01', 'T1'])('locks casilla 112 in %s with the reason as its title', (period) => {
+    const { container } = render(
+      <FmBoxes303 year={2026} period={period} boxes={{}} sectionIds={['resultado_final']} />
+    );
+    expect(screen.queryByTestId('FmBoxes303__edit_112')).toBeNull();
+    const cell = container.querySelector('[data-testid="FmBoxes303__cell_112"]');
+    expect(cell).toHaveAttribute('title', 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period');
+    expect(cell.className).toMatch(/fm-aeat-cell--disabled/);
+  });
+
+  it('keeps casilla 112 editable in a monthly 02', () => {
+    render(<FmBoxes303 year={2026} period="02" boxes={{}} sectionIds={['resultado_final']} />);
+    expect(screen.getByTestId('FmBoxes303__edit_112')).toBeInTheDocument();
   });
 
   // ETP-5597 (CP-18) — no longer a native type="number" (whose browser-locale parsing turned

@@ -9,12 +9,13 @@ import LinesForm from './LinesForm';
 import RemittanceSepaFileData from '../../../custom/RemittanceSepaFileData';
 import { AttachmentsTab } from '@/components/attachments';
 import RemittanceBottomPanel from '../../../custom/RemittanceBottomPanel';
+import RemittanceStatusSelector from '../../../custom/RemittanceStatusSelector';
 import RemittanceStatusBanner from '../../../custom/RemittanceStatusBanner';
 import RemittanceProcessConfirmModal from '../../../custom/RemittanceProcessConfirmModal';
 import catalogs from './mockCatalogs';
 
 
-const breadcrumb = 'Finance / Remittance';
+const breadcrumb = 'Treasury / Remittance';
 
 
 // @sf-generated-start summary:remittance
@@ -33,10 +34,10 @@ const extraBadges = [
 
 // @sf-generated-start processes:remittance
 const processes = [
-  { name: 'process', label: 'process', style: 'positive',
-    displayLogicRaw: "@Processed@='N'", requiresLines: true, params: [{"key":"grouping","type":"select","label":"remittanceGrouping","required":true,"defaultValue":"P","options":[{"value":"P","label":"remittanceGroupingNone"},{"value":"GGPD","label":"remittanceGroupingByBpAndDueDate"}]}] },
   { name: 'reactivate', label: 'reactivate', style: 'primary-danger',
-    displayLogicRaw: "@Processed@='Y'" },
+    displayLogicRaw: "@RemittanceStatus@!='PE' & @RemittanceStatus@!='CT' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='CP' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'" },
+  { name: 'returnLines', label: 'remittanceReturnAction', style: 'primary-danger',
+    displayLogicRaw: "@RemittanceStatus@!='PE' & @RemittanceStatus@!='PR' & @RemittanceStatus@!='SB' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'", requiresLines: true, confirmModal: true },
 ];
 // @sf-generated-end processes:remittance
 
@@ -75,7 +76,9 @@ export const api = {
       "delete": true,
       "listUrl": "/sws/neo/remittance/remittance",
       "detailUrl": "/sws/neo/remittance/remittance/{id}",
-      "supportedFilters": []
+      "supportedFilters": [
+        "documentNo"
+      ]
     },
     "lines": {
       "get": true,
@@ -223,7 +226,7 @@ export const api = {
       "REM_Remittance_Type_ID": "Tipo de remesa",
       "Name": "Nombre",
       "FIN_Financial_Account_ID": "Cuenta",
-      "Duedate": "Fecha de cargo/abono",
+      "Duedate": "Fecha esperada",
       "Remittance_Status": "Estado",
       "DocumentNo": "Nº documento",
       "Line": "Línea",
@@ -237,7 +240,7 @@ export const api = {
       "REM_Remittance_Type_ID": "Tipo de remesa",
       "Name": "Nombre",
       "FIN_Financial_Account_ID": "Cuenta",
-      "Duedate": "Fecha de cargo/abono",
+      "Duedate": "Fecha esperada",
       "Remittance_Status": "Estado",
       "DocumentNo": "Nº documento",
       "Line": "Línea",
@@ -251,7 +254,7 @@ export const api = {
       "REM_Remittance_Type_ID": "Remittance Type",
       "Name": "Name",
       "FIN_Financial_Account_ID": "Account",
-      "Duedate": "Charge / Credit Date",
+      "Duedate": "Expected date",
       "Remittance_Status": "Status",
       "DocumentNo": "Document No.",
       "Line": "Line",
@@ -295,17 +298,19 @@ export default function RemittancePage({ windowName, recordId, ...props }) {
         breadcrumb={breadcrumb}
       api={api}
         formFooter={RemittanceSepaFileData}
+        hideDeleteWhenComplete
         hidePrint
         noHeaderBorder
         customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "REM_Remittance", config: {} } }]}
         bottomSection={RemittanceBottomPanel}
+        topbarExtra={RemittanceStatusSelector}
         headerContent={(data) => <RemittanceStatusBanner data={data} />}
         processConfirmModal={RemittanceProcessConfirmModal}
         requiredHeaderFields={requiredHeaderFields}
         addLineGuard={(_, children) => children.length < 0}
         detailSortBy="lineNo asc"
-        titleField="name"
-        statusEnumLabels={{"PE":"remittanceStatusPe","PR":"remittanceStatusPr","CT":"remittanceStatusCt","PT":"remittanceStatusPt","CP":"remittanceStatusCp","PP":"remittanceStatusPp","AN":"remittanceStatusAn"}}
+        titleField="documentNo"
+        statusEnumLabels={{"PE":"remittanceStatusPe","PR":"remittanceStatusPr","SB":"remittanceStatusSb","CT":"remittanceStatusCt","PT":"remittanceStatusPt","CP":"remittanceStatusCp","PP":"remittanceStatusPp","AN":"remittanceStatusAn"}}
         labelOverrides={labelOverrides}
         sendDocument={{"enabled":false}}
         {...props} window={effectiveWindow}
@@ -322,10 +327,11 @@ export default function RemittancePage({ windowName, recordId, ...props }) {
       windowName={windowName}
       breadcrumb={breadcrumb}
       api={api}
+      listViewOptions={{"filterButtonVariant":"icon"}}
       subsetFilters={[{"label":"remittanceTabAll"},{"label":"remittanceTabCollections","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payinAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"},{"label":"remittanceTabPayments","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payoutAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"}]}
       hidePrint
       labelOverrides={labelOverrides}
-      rowQuickActions={{"actions":{"duplicate":{"show":false},"email":{"show":false}}}}
+      rowQuickActions={{"actions":{"delete":{"show":true,"visibleWhen":"@RemittanceStatus@='PE'"},"duplicate":{"show":false},"email":{"show":false}}}}
       sendDocument={{"enabled":false}}
       listSortBy="transactionDate desc"
       {...props} window={effectiveWindow}

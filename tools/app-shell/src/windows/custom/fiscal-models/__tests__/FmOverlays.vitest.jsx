@@ -17,11 +17,11 @@ vi.mock('../fiscal-models.css', () => ({}));
 vi.mock('@/components/related-documents/helpers.js', () => ({
   neoBase: (u) => u,
 }));
-vi.mock('lucide-react', () => ({
-  Star: () => null, Play: () => null, ArrowUpRight: () => null, Info: () => null,
-  OctagonAlert: () => null, TriangleAlert: () => null, X: () => null,
-  Check: () => null, ChevronDown: () => null, Search: () => null,
-  FileText: () => null, Landmark: () => null,
+vi.mock('@phosphor-icons/react', () => ({
+  StarIcon: () => null, PlayIcon: () => null, ArrowUpRightIcon: () => null, InfoIcon: () => null,
+  WarningOctagonIcon: () => null, WarningIcon: () => null, XIcon: () => null,
+  CheckIcon: () => null, CaretDownIcon: () => null, MagnifyingGlassIcon: () => null,
+  FileTextIcon: () => null, BankIcon: () => null,
 }));
 vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, disabled, onToggle, onClick }) => (
@@ -238,6 +238,51 @@ describe('PresentModal — two-column layout', () => {
     // Switching back to a manual path restores the generic label.
     fireEvent.click(screen.getByText('fm.present.path.sin_acuse'));
     expect(screen.queryByText('fm.action.confirm_presentation')).toBeTruthy();
+  });
+
+  // GEN-03 retest (ETP-5716) — the option cards were plain clickable divs: no role, no Tab stop,
+  // so a keyboard user could not choose a path nor reach a working confirm.
+  it('options are a keyboard-operable radiogroup: one Tab stop, arrows select, Space selects', () => {
+    const onConfirm = vi.fn();
+    render(<PresentModal decl={decl} onConfirm={onConfirm} onClose={vi.fn()} showAeatPath />);
+    const group = screen.getByRole('radiogroup');
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map(r => r.dataset.pathId)).toEqual(['submitted_ack', 'submitted', 'aeat_telematic']);
+    // Nothing checked yet: only the first option is a Tab stop.
+    expect(radios.map(r => r.tabIndex)).toEqual([0, -1, -1]);
+    expect(radios.every(r => r.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(radios[0]).toHaveAccessibleName('fm.present.path.acuse');
+
+    radios[0].focus();
+    fireEvent.keyDown(radios[0], { key: 'ArrowDown' });
+    expect(screen.getAllByRole('radio')[1]).toHaveAttribute('aria-checked', 'true');
+    expect(document.activeElement).toBe(screen.getAllByRole('radio')[1]);
+    expect(screen.getAllByRole('radio').map(r => r.tabIndex)).toEqual([-1, 0, -1]);
+
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+    expect(screen.getAllByRole('radio')[2]).toHaveAttribute('aria-checked', 'true');
+    // Wraps around.
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' });
+    expect(screen.getAllByRole('radio')[0]).toHaveAttribute('aria-checked', 'true');
+    expect(group).toContainElement(document.activeElement);
+
+    // Space on a focused option checks it; the confirm button is then enabled.
+    fireEvent.keyDown(screen.getAllByRole('radio')[1], { key: ' ' });
+    expect(screen.getAllByRole('radio')[1]).toHaveAttribute('aria-checked', 'true');
+    const confirmBtn = screen.getByText('fm.action.confirm_presentation');
+    expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(confirmBtn);
+    expect(onConfirm).toHaveBeenCalledWith({ status: 'submitted', acuseFile: null });
+  });
+
+  it('Enter selects an option, and the acuse upload is a Tab stop outside the radio', () => {
+    render(<PresentModal decl={decl} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    const [ack] = screen.getAllByRole('radio');
+    fireEvent.keyDown(ack, { key: 'Enter' });
+    expect(ack).toHaveAttribute('aria-checked', 'true');
+    const upload = screen.getByTestId('PresentModal__acuseUpload').querySelector('button');
+    expect(upload.tabIndex).toBe(0);
+    expect(ack).not.toContainElement(upload);
   });
 
   it('renders a vertical divider between columns only when the AEAT column is present', () => {
@@ -1133,7 +1178,7 @@ describe('NewDeclModal', () => {
       const selectedOption = options.find(o => o.className.includes('fm-newdecl-year-option--selected'));
       expect(selectedOption).toBeTruthy();
       expect(selectedOption.textContent.trim()).toBe(currentYear.trim());
-      // lucide-react is mocked to `() => null` in this file, so the Check icon
+      // @phosphor-icons/react is mocked to `() => null` in this file, so the Check icon
       // itself can't be asserted on here; aria-selected carries the same signal.
       expect(selectedOption.getAttribute('aria-selected')).toBe('true');
     });
@@ -1196,6 +1241,24 @@ describe('NewDeclModal', () => {
     // for "mark this as rectificativa" lives on the created declaration's own
     // detail page, not here). No banner, no disabling, no auto-jump. See the
     // dedicated "no banner" test below.
+    // ETP-6598 — the hint names the type the duplicate has to be filed as, read from the
+    // registry's duplicatePeriodType: 303 → rectificativa, 349 → sustitutiva.
+    it.each([
+      ['303', 'fm.new_decl.period_existing_hint'],
+      ['349', 'fm.new_decl.period_existing_hint_substitutive'],
+    ])('model %s shows its own existing-period hint', (modelId, expectedKey) => {
+      const { container } = render(
+        <NewDeclModal
+          onConfirm={vi.fn()}
+          onClose={vi.fn()}
+          activeModels={{ [modelId]: true }}
+          existingDeclarations={[{ model: modelId, year: 2026, period: 'T1' }]}
+        />
+      );
+      selectYear(container, 2026);
+      expect(getPeriodBtn(container, 'T1').getAttribute('title')).toBe(expectedKey);
+    });
+
     it('marks a period with an existing declaration for the selected model+year but keeps it selectable', () => {
       const { container } = render(
         <NewDeclModal

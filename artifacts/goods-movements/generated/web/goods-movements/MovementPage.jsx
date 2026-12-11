@@ -209,6 +209,13 @@ export const api = {
       "M_LocatorTo_ID": "Almacén destino",
       "MovementQty": "Cantidad",
       "C_UOM_ID": "Unidad"
+    },
+    "es_AR": {
+      "Processed": "Estado",
+      "M_Locator_ID": "Almacén origen",
+      "M_LocatorTo_ID": "Almacén destino",
+      "MovementQty": "Cantidad",
+      "C_UOM_ID": "Unidad"
     }
   }
 };
@@ -258,7 +265,7 @@ export default function MovementPage({ windowName, recordId, ...props }) {
         draftMode={draftMode}
         requiredHeaderFields={requiredHeaderFields}
         statusEnumLabels={{"true":"statusProcessed","false":"statusDraft"}}
-        lockedAlert={{"title":"goodsMovementsLockedTitle","message":"goodsMovementsLockedMessage","actionLabel":"goodsMovementsLockedAction","navigateTo":"/physical-inventory/new"}}
+        lockedAlert={{"title":"goodsMovementsLockedTitle","message":"goodsMovementsLockedMessage","actionLabel":"goodsMovementsLockedAction","navigateTo":"/goods-movements/new"}}
         labelOverrides={labelOverrides}
         sendDocument={{"enabled":false}}
         {...props} window={effectiveWindow}

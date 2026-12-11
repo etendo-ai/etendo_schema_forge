@@ -92,6 +92,85 @@ auto-synced when a generated prop's shape changes.
 
 ---
 
+### Committee beta validation (ETP-6499)
+
+- **Column views:** Sign in as a tester. On a supported list, line table and custom grid, hide, move and resize data columns, save the view and reopen the table. In the same organization, repeat with a second user and confirm each user keeps their own view. Verify that disabling the flag restores the default layout and re-enabling it restores the saved preference.
+- **Print settings:** Use two test organizations and an administrator or client administrator. Record the existing designs and style options. Verify the preview and the print use the organization logo even when a historical template has its own logo. In one organization, change the design under Settings → Print Settings, save and print a document. Verify the other organization and the list print remain unchanged. Repeat for the list settings independently, including its show-logo option. In an organization without a logo, verify that the shortcut opens the organization settings. For ETP-6503, also verify that a tone selected from a color family survives save and reload, and that the expanded preview stays usable on narrow screens.
+- **Restore print settings:** With settings access enabled, reapply the recorded options and save each changed section. Print again to check the restored output. The Current design with design defaults is the standard appearance. Changing flag access only hides the settings screen. The saved configuration continues to apply to prints. If saving the document section reports an error, reload and check each affected document type because the saves are separate requests.
+
+## Icons (ETP-6155)
+
+**Every icon comes from `@phosphor-icons/react`** — tabs, toolbars, buttons, forms, tables,
+selectors, pop-ups, notifications and empty states. lucide-react and the hand-drawn SVG icons
+(the Attachments clip, the "Iconic" row-action set, the product box, the pricing coins) were
+replaced; only brand marks (logo, isotype) keep their own artwork.
+
+`@phosphor-icons/react` is in the `dedupe` lists of `vite.config.js` / `vitest.config.js` so core icons share
+the app's single Phosphor instance (and its `IconContext`). `lucide-react` stays in
+`tools/app-shell/package.json` (and those lists) for one reason only: the published `@etendo-ai/app-shell-core` and
+`@etendo-ai/etendo-go-core` packages still import it at runtime (and declare it as a peer
+dependency). The app-shell source itself has no lucide import (enforced by
+`test/icon-library-policy.test.js`). Uninstall it once those core packages are migrated to Phosphor
+and a release is consumed here.
+
+- **Import the `*Icon` name** (`TrashIcon`, `MagnifyingGlassIcon`), not the deprecated
+  unsuffixed alias: it never collides with a component or a browser global (`Link`, `File`,
+  `Image`).
+- **Weight: Regular.** It is the default (`IconContext` in `src/main.jsx`), so pass no `weight`.
+  The only exception is the Navigation Rail, which draws its active entry with `weight="fill"`.
+- **Size and colour:** size with Tailwind classes (`h-4 w-4`, `size-5`) or `size`, colour with
+  `text-*` (the glyph is `currentColor`). An icon with no size is 24px. Phosphor ignores
+  `strokeWidth`; do not pass it.
+- **One action, one icon** — reuse these rather than picking a look-alike:
+
+| Action | Icon |
+|---|---|
+| New / add | `PlusIcon` |
+| Save | `FloppyDiskIcon` |
+| Edit | `PencilSimpleIcon` |
+| Delete | `TrashIcon` |
+| Duplicate / copy | `CopyIcon` |
+| Filter | `FunnelSimpleIcon` |
+| Search | `MagnifyingGlassIcon` |
+| Export / download | `DownloadSimpleIcon` |
+| Import / upload | `UploadSimpleIcon` |
+| Attachments | `PaperclipIcon` |
+| Print | `PrinterIcon` |
+| Send by email | `EnvelopeSimpleIcon` |
+| Refresh | `ArrowsClockwiseIcon` |
+| More actions | `DotsThreeVerticalIcon` |
+| Close | `XIcon` |
+| Loading | `CircleNotchIcon` + `animate-spin` |
+| Open externally | `ArrowSquareOutIcon` |
+| Warning / error / info | `WarningIcon` / `WarningCircleIcon` / `InfoIcon` |
+
+Exception (ETP-4997, SHELL-02): the list toolbar Export/Import buttons follow the direction the *data* travels (export = `UploadSimpleIcon`, import = `DownloadSimpleIcon`); asserted by `ListViewExport.vitest.js`. Pending Design confirmation.
+
+- **Tests:** a suite that mocks the icons mocks `@phosphor-icons/react`; prefer
+  `allIconsAs` (`src/test/iconMock.js`) over a hand-written list. Phosphor stamps no class on its
+  `svg`, so find a rendered icon with `findIcon(root, Icon)` (`src/test/iconGlyph.js`).
+- Guardrail: `tools/app-shell/test/icon-library-policy.test.js` fails on a file that imports
+  or mocks lucide-react or one of the replaced hand-drawn icon modules.
+- Icons rendered by `@etendo-ai/app-shell-core` (dialogs, selects, date pickers) are owned by
+  that package and migrate there.
+
+---
+
+## Date and time in one field — `DateTimeField` (ETP-6365)
+
+`tools/app-shell/src/components/ui/date-time-field.jsx` (pure helpers in `date-time-field-model.js`) is the date-and-time sibling of the shared `DateField`: ONE field showing `19/11/2026 14:20` (locale date order + `HH:mm`, 24h), built on the same pieces (`DateField`'s field shell, calendar-icon trigger, `Popover`, `Calendar`, the `HeaderRow` / `PillButton` chrome of `date-picker-chrome.jsx`), so it looks like `DateField`: height, border, focus ring, hover, disabled look; `aria-invalid` paints the destructive border.
+
+- **Value:** a wall-clock string `yyyy-MM-ddTHH:mm` (`:ss` accepted), emitted as `yyyy-MM-ddTHH:mm:00` — never through `Date`/UTC (NeoDateFormat convention, ETP-5100). `onChange('')` when cleared, `onChange(null)` when the typed text is not a real day plus a 24h time (the field stays in error until fixed).
+- **Typing:** digits only; separators, the space and the colon are inserted (`191120261420` → `19/11/2026 14:20`); committed on blur or Enter (Enter does not submit the surrounding form, as in `DateField`); Esc restores the committed text.
+- **Popover:** the calendar picks the day and keeps the time; a time input (`HH:mm`) inside sets the time; *Ahora* sets `max` (or the browser's minute), *Limpiar* empties it; Esc closes it.
+- **Props:** `value`, `onChange`, `onBlur`, `placeholder` (default `dd/mm/aaaa hh:mm`), `disabled`, `readOnly` (disabled-looking shell, no popover; an empty value shows `placeholder`, e.g. *— (sin fecha de fin)*), `invalid` / `aria-invalid`, `max` (days after it disabled; a later value is flagged, not clamped), `required`, `id`, `name`, `className`, `aria-label`, `data-testid` (on the text input; popover parts derive `-trigger`, `-time`, `-now`, `-clear`, `-calendar`).
+- **i18n:** `dateTimeFieldTime`, `dateTimeFieldNow` (plus the existing `datePickerOpen`, `clear`).
+- **First user:** Currency Conversion's *Válido desde* (Nueva divisa / Nueva tasa, `max` = the server clock) and the read-only *Válido desde* / *Válido hasta* of *Modificar tasa*.
+
+## Server-suggested placeholder — `<field>$_placeholder` (ETP-6516)
+
+A defaults or callout answer can suggest a text for a field that must stay EMPTY, under the companion key `<field>$_placeholder` (`tools/app-shell/src/lib/fieldPlaceholder.js`). `EntityForm` shows it as the placeholder of an editable plain text input (a `placeholderKey` is the fallback; a read-only input shows none), and `useEntity` never sends it (`shouldSkipPayloadField`, `buildPatchPayload`, the same rule as `$_identifier`). Generic and opt-in by data: no `decisions.json` key. A callout writes it like any other update key (`updates["name$_placeholder"] = { value }`). The server decides what is stored when the field is left empty. On a REQUIRED field the companion also counts as the server's promise to store that suggestion, so the required-field validation (`lib/requiredFields.js`: the save gate, the Save/Confirm readiness and the «add lines» guard) treats an empty required field with a non-blank companion as satisfied; the asterisk still shows and the value is never filled in from it. Likewise a dependent selector's response may carry `autoSelect: "single"`: `DependentSelect` then auto-selects only when exactly one option is offered (default unchanged: first option). First user: the remittance «Nombre» (see `generated-custom-windows/remittance.md`, «New remittance defaults»).
+
 ## Default column widths by field type (ETP-5833)
 
 One lookup (`tools/app-shell/src/lib/linesColumnWidth.js`) sizes **and** expands every grid column from its `type`. `columnFlex()` feeds the lines grid (`InlineLinesPanel`) and the add-row colgroup; `columnMinWidthPx()` feeds the plain list (`DataTable` list mode, header + body + `<col>`). Both read the same tables, so the surfaces cannot disagree. Bases are **constants per type, never measured from content**: sorting or paging cannot move a column (ETP-5182), and there is no autofit. The only measured input is the plain-list **header label** (below), which depends on label + locale, never on row data. **One exception, lines grid only (ETP-5133):** a no-truncate column (any lookup selector, or `noTruncate: true` — see `docs/decisions-reference.md`) gets `contentWidthPx` from `withContentWidths()` (`lib/linesContentWidth.js`): the widest identifier among the loaded lines plus the add-row draft (published by `DataTable` through `lib/linesScrollHost.js`), measured with `measureTextPx` in the cell font. `columnFlex()` only ever raises the type basis to it (no maximum), so header, lines, totals and the add-row colgroup stay aligned and the grid's horizontal scroll absorbs the overflow.
@@ -350,7 +429,7 @@ Injects custom components into specific structural slots of `DetailView`. Each k
 | `topbarSecondary` | `topbarSecondary={X}` | Left side of detail topbar, before Save/Confirm — see §3b | `data`, `recordId`, `token`, `apiBaseUrl`, `api`, `onProcess`, `onRefresh`, `onSave`, `isDirty`, `saveGate` |
 | `topbarRight` | `topbarRight={X}` | Right side of detail topbar (replaces status badge), after Save/Confirm | `data`, `recordId`, `token`, `apiBaseUrl`, `api`, `onProcess`, `onRefresh`, `onSave`, `isDirty`, `saveGate` |
 | `subHeader` | `headerContent={(data) => <X data={data} />}` | Full-width strip between the toolbar and the form — the first child of the detail content container | `data` |
-| `bottomSection` | `bottomSection={X}` | Bottom of detail view (replaces totals + footer) | `recordId`, `data`, `token`, `apiBaseUrl`, `api`, `summary`, `notesField`, `onFieldChange`, `notesFocused`, `setNotesFocused` |
+| `bottomSection` | `bottomSection={X}` | Bottom of detail view (replaces totals + footer) | `recordId`, `data`, `token`, `apiBaseUrl`, `api`, `summary`, `notesField`, `onFieldChange`, `notesFocused`, `setNotesFocused`, `onHeaderRefresh` (re-reads the header totals after the panel writes a child row itself, as the custom tabs' prop — ETP-6284, used by purchase-invoice's import-tax card), `savedData` (the last SAVED header record, `hook.selected`, `null` while new; `data` is the edited one — compare them to tell an unsaved header change, ETP-6284: purchase-invoice keeps its import-tax card read-only until the import check is saved) |
 | `sidePanel` | `sidePanel={X}` | Right-side panel alongside the detail form | `recordId`, `data`, `token`, `apiBaseUrl` |
 | `sidePanelStyle` | `sidePanelStyle={…}` | CSS style for the side panel container | — (style object, not a component) |
 | `sidebarFormScrollPaddingX` | `sidebarFormScrollPaddingX=""` (DetailView prop, opt-in, hand-built windows only) | Replaces the detail content column's padding when the window HAS a side panel / sidebar (default there: `px-2 pb-2` inline/compact, `pr-2` otherwise). `""` removes it. Ignored without a sidebar; independent of `formScrollPaddingX`. | — (string) |
@@ -390,6 +469,13 @@ contable tabs use instead of a look-alike: `SectionShell` (title + subtitle card
 `customRenderer` component also receives `onFieldChange(key, value)` (write a sibling column),
 `onCommit()` (the checkbox autosave hook), `label` and `required`; with the static
 `ownsLabel = true` it draws its own legend. See `docs/decisions-reference.md` → Custom Renderer.
+
+**An icon or hint beside a field label — `customRenderer` + `labelAdornment` (ETP-6247).** A
+`customRenderer` component with the static `labelAdornment = true` is rendered next to the `<Label>` (a
+sibling, so the input's accessible name is unchanged) and does not replace the input; supported on `date`,
+`text`, `number` and `textarea` fields. It receives `field`, `record`, `readOnly`, `apiBaseUrl` and `token`.
+For an info icon wrap the shared `InfoTooltipButton` (`components/currency-summary/InfoTooltipButton.jsx`) with its opt-in `openOnClick` so a tap works on touch (hover alone does not). Example:
+`artifacts/remittance/custom/RemittanceDueDateInfo.jsx`. See `docs/decisions-reference.md` → Custom Renderer.
 
 **Save-before-confirm contract for `topbarRight` and `CustomLines` (ETP-4940 follow-up).** If a `topbarRight` component or a `CustomLines` component (e.g. `payment-in`'s `ApplyToInvoices.jsx`, whose "apply + process" flow fires its own `documentAction` request) triggers its own documentAction request, it MUST call `maybeSaveBeforeConfirm({ isDirty, handleSave: onSave })` (`@/components/contract-ui/detailViewHelpers.jsx`) before that request fires — otherwise a header edit made without clicking Save first is silently discarded, and the action runs against the last-persisted value. This mirrors the guard `DetailView.jsx`'s own draftMode Confirm button and `DetailMoreActionsMenu.jsx`'s kebab documentAction already apply; `topbarRight` and `CustomLines` were the two choke points that bypassed it until this fix. A `topbarRight` component that only reacts to the generic Confirm's `draftMode.onConfirm` event (the return windows' `ConfirmWithCreditButtonBase` since ETP-5408, like `GoodsReceiptActions`) must NOT save again: `runDraftModeConfirm` in `saveActions.jsx` has already saved before calling `onConfirm`, and the listener's `isDirty` may still hold the pre-save value. `onSave` and `isDirty` are always passed to every `topbarRight` component, and both are also passed into `CustomLines` alongside its existing `onSave` — a component that never fires its own documentAction (e.g. a payment-status badge) can ignore both.
 
@@ -1170,18 +1256,10 @@ inheriting shadcn's baked-in sizing. Reach for a plain `<button>` (styled
 with the `--floating-toolbar-*` CSS variables, same as the shell itself) for
 any new bulk-toolbar action button, rather than `<Button size="sm">`.
 
-**Icons: lucide-react, deliberately not Figma's "Iconic" library glyphs.**
-The Figma spec for the two text-bearing buttons above sources its icons
-(`file-plus`/`file-checkmark`) from the "Iconic" icon library, whose glyphs
-draw the plus/check as a badge overlapping the file's corner with a heavier
-stroke — visually different from this app's lucide-react set (`FilePlus`/
-`FileCheck`), which draws the same glyphs contained inside the file body
-with a thinner stroke. This is a **confirmed, deliberate decision, not a
-drift from Figma to fix**: lucide-react's versions were kept for visual
-consistency with every other icon already in this toolbar (`Trash2`, `X`,
-`Printer`, `Copy` — all lucide, thin stroke) rather than pixel-matching
-Figma's specific icon-library glyph. Do not "fix" this back to Iconic's glyph
-shape without re-confirming with design first.
+**Icons: Phosphor, like the rest of the app (ETP-6155).** The two
+text-bearing buttons above draw `FilePlusIcon` / `SealCheckIcon` from
+`@phosphor-icons/react`, the single icon family of the app — see
+**Icons** above.
 
 **Real examples:** `ListView.jsx` (grid multi-select), `DetailView.jsx` (two
 usages), `AmortizationLinesTable.jsx`, `AssetsAmortizationPanel.jsx`,
@@ -1506,6 +1584,9 @@ rule" and the Movimientos kebab bullet) and the `resolveStateKey` entry in `docs
 
 ---
 
+
+**Copy override (ETP-6365).** `DeleteConfirmDialog` takes optional `title` and `message` that replace "Eliminar registros" and the "¿Estás seguro…?" question for a host whose copy must differ (Currency Conversion words it impersonally and names the rate). Omitted, every other surface is unchanged.
+
 ### 10. `window.dateFilterKey` — date range filter column
 
 Declares which list column the date range shortcut in the list toolbar targets.
@@ -1604,6 +1685,8 @@ export default function MyBottomPanel(props) {
 ```
 
 **Footer layout (`LinesBottomSection`, ETP-5756).** The Totals column is `min(520px, max(320px, calc(100% - 469px)))` wide: a flat 520 px whenever the footer row leaves the left column at least 469 px (16 p-2 + 1 divider + 24 px-3 + 96 label + 12 gap + 320 content; every window without a side panel), shrinking to a 320 px floor only when the footer area itself is narrow (e.g. purchase-invoice's 320 px OCR sidebar at 1280x720). `%` follows the real container, not the viewport. `DocumentTotalsPanel` collapses its `pr-12` the same way (`clamp(0px, calc(100% - 456px), 48px)`: 48 px at the full width, 0 when narrow). The Docs and Notes rows are `flex-wrap`; their content has a 20rem (320 px) minimum, so when it no longer fits beside the 96 px label it drops under it instead of being squeezed (chips wrap, the Notes placeholder keeps its width). `DocChip` stays a single-line pill (`max-w-full`): the title is `min-w-0 truncate` (full text in its `title` attribute) while icon, amount and status badge are `shrink-0`, so the badge never drops to a second line.
+
+**Split tax rows (`LinesBottomSection` / `DocumentTotalsPanel`, ETP-6284).** Optional props `splitTaxRows` (`[{ key, label, amount }]`) and `taxLabelWhenSplit` show document-level tax amounts no line carries on rows of their own: the tax row is labelled `taxLabelWhenSplit`, each non-zero entry follows as `totals-row-tax-<key>`. On the persisted baseline they are inside the grand total, so the tax row shows the rest; the live recompute while a line is edited never contains them, so there they are added to the Total and the rows stay visible. Empty or all-zero → the single generic tax row. **Breakdown rows:** optional `breakdownRows` (`[{ key, label, amount }]`) are informative figures shown under the Total, indented and secondary (`totals-row-breakdown-<key>`), formatted with the panel's currency formatter and never summed into any total; a null / non-numeric amount hides its row. A window wrapper passes them through `LinesBottomSection` — purchase-invoice uses it for the manual import tax lines of an import with DUA (`docs/generated-custom-windows/purchase-invoice.md`).
 
 Gate the trigger on `lines.length > 0` (with no lines, the empty state already shows its own import button) plus the trigger's own visibility conditions (draft status + business partner above), so completed documents don't render an empty strip. **Known limitations** of this path: `DetailView`'s `bottomSection` contract passes no refresh callback and no save-header hook (`onSave`), so the trigger cannot save a dirty header before importing and must refresh via `window.location.reload()` after a successful import.
 
@@ -1733,19 +1816,27 @@ I want row quick actions on my window
 
 | `rowHoverStyle` | Rest | Hover (clickable rows only) |
 |---|---|---|
-| `lift` (default; `elevated` is the former name, kept as an alias) | transparent, 1px `border-subtle` separator | opaque `bg-card` (white), Shadows/lg (`0 4px 6px -2px rgba(18,18,23,.05), 0 10px 15px -3px rgba(18,18,23,.08)`), raised with `z-10`, **no borders** (its own and the previous row's line turn transparent), **instant** (no colour transition: a fading background made the chips inside the row flash under the shadow) |
+| `lift` (default; `elevated` is the former name, kept as an alias) | transparent, 1px `border-subtle` separator | opaque `bg-card` (white), Shadows/lg (`0 4px 6px -2px rgba(18,18,23,.05), 0 10px 15px -3px rgba(18,18,23,.08)`), raised with `z-10`, **one grey top line** (its own bottom line turns transparent, the previous row's line above it stays), **instant** (no colour transition: a fading background made the chips inside the row flash under the shadow) |
 | `tint` (explicit opt-out) | transparent | the pre-ETP-5600 `bg-muted/50` wash, `transition-colors` |
 | `lift-always` (ETP-5526) | as `lift` | as `lift`, but on **every** row, clickable or not (cursor stays default). For a grid with hover actions and no row click — the attachments table |
 
-- **Separators.** Resting rows keep their 1px separator. A hovered (lifted) row has **no lines at all** — Figma "Fila Contactos / State=Hover" is white + Shadows/lg only: `ROW_LIFT_HOVER_NO_BORDERS` (`rowVisuals.js`) makes the row's own `border-b` and the previous row's `border-b` (its top line in the collapsed-border grid, reached with `[&:has(+tr:hover)]`) transparent, and no cell paints an inset line. This reverts the ETP-5600 pass-1 inset top separator (`[&:hover>td]:shadow-[inset_0_1px_0_…]`), which stacked on the previous row's border into a double line that thinned under the quick-actions band (QA pass 2). The token `--border-subtle` is `#E1E7EF`; the Figma divider (`color/border/menu/divider`) is `#E8EAEF`, a near match kept on the shared token.
+- **Separators.** Resting rows keep their 1px separator. A hovered (lifted) row keeps **a single grey line on top** and none below: `ROW_LIFT_HOVER_BORDERS` (`rowVisuals.js`, `hover:border-transparent`) hides only the row's own `border-b`, where Shadows/lg falls; the line above it is the previous row's `border-b` in the collapsed-border grid and is left alone, so no cell paints an inset line and nothing stacks. **History, and why it changed twice.** ETP-5600 pass 1 redrew the top line as an inset cell shadow (`[&:hover>td]:shadow-[inset_0_1px_0_…]`) on top of the previous row's border: two lines, which thinned to one under the opaque quick-actions band (QA pass 2). Pass 2 (`5a08f36dc`) then followed Figma "Fila Contactos / State=Hover" literally and hid both lines (`[&:has(+tr:hover)]:border-transparent`), which product later missed as "the grey line on top that disappeared". ETP-6209 (product decision, every list) restores it by dropping the `:has(+tr:hover)` reset instead of bringing back the inset shadow: one 1px line from the previous row's own border, nothing for the quick-actions band to cover. Hand-built tables that mirror the list look follow the same rule (`fiscal-models.css`, `CurrencyRatesList`, the customer portal through `listRowClassName`). The token `--border-subtle` is `#E1E7EF`; the Figma divider (`color/border/menu/divider`) is `#E8EAEF`, a near match kept on the shared token.
+- **One helper for every list row (ETP-6209).** The hover / cursor / selection logic lives in `listRowClassName({ clickable, hoverStyle, selectionClass, selectedLine })` in `rowVisuals.js`; `DataTable`'s `getRowClassName` adds only its `h-12` and its selection colours. A hand-built table that must read like an app list (the customer portal's document table) renders a core `TableRow` with `listRowClassName({ clickable: true })` instead of copying classes.
+- **Date range picker on a phone (ETP-6209).** `DateRangePopoverContent` (`components/ui/date-range-popover.jsx`, the picker of `ListFilterBar` and every date filter) is ≈680px wide by default: a presets column plus two side-by-side calendars. A caller in a narrow container passes `layout="compact"` (opt-in; the default is unchanged): the presets wrap as pills, and "Personalizado" reveals the same two calendars stacked ("Desde" over "Hasta", each still setting its own end) above a full-width Cancel / Apply footer, so nothing is wider than one 244px calendar. The customer portal's mobile filter panel uses it.
 - **Selected / checked rows** use Figma's *Selected* colour `#F5F7F9` (`--field-hover`, exact match) and no shadow at rest. Selection always wins over hover: a checked (or active `selectedId`) row keeps its selection colour while hovered, and under `lift` it still gets the hover shadow, so every clickable row gives the same pointer feedback. The inline-lines focus row (`selectedRowId`) keeps its `bg-muted` + focus ring and does not lift.
 - **Quick-actions fade.** Each row sets `--row-hover-bg` for its state — `hsl(var(--card))` on a lifted hover, `--field-hover` when checked, the composited tint under `tint` — and the *Sticky Acciones* band (`ROW_STICKY_ACTIONS`) ends its gradient on it.
 - **Non-clickable rows** (no `onRowClick`/`onNavigate`) never lift; they keep the shared `TableRow` base `hover:bg-muted/50` — unless the grid passes `rowHoverStyle="lift-always"`, which lifts them too (and adds the last-row shadow room below).
 - **Last-row shadow, without a gap.** Under `lift` with clickable rows (and not `linesLayout="inlineEditable"`), the table wrapper adds `[&>div]:pb-6` so the last row's shadow is not clipped by `<Table>`'s own `overflow-auto` box (ETP-5388), and takes that room back from the layout with `!-mb-6` on itself (ETP-5600). Figma ends a list at its last row (or the 40px totals row) and runs a tab grid straight into its add-line bar, so nothing below the table sees a 24px gap: the following element (pagination, add-line bar, Total block) starts right under the last row and overlaps the empty padding, which is made click-through (`[&>div]:pointer-events-none`, `auto` again on the `<table>`) because `<Table>`'s wrapper is `position: relative` and would otherwise swallow clicks on the top 24px of that element. The hovered row's shadow (`z-10`) paints over it; a shadow is never a hit target. The negative margin sits on the outer wrapper, not the inner one, because the outer wrapper is itself a scroll container (`overflow-x-auto` forces `overflow-y: auto`): an inner `-mb-6` would overflow it, raising a stray vertical scrollbar and clipping the shadow again. A vertically scrolling ancestor (ListView's ScrollPane, the Accounts scroll region) still counts the wrapper's full border box as scrollable overflow, so scrolled to the bottom the shadow keeps its 24px and no row ends up behind what follows. The `!` is required: the parent's `space-y-0` zeroes `margin-bottom` on every child after the sticky header with a stronger selector. ListView's own `tablePaddingBottom` (`pb-6` on its ScrollPane) is the page's bottom gutter, not shadow room, and is unchanged.
-- **Document lines (`InlineLinesPanel`, `linesLayout="inlineEditable"`, Figma "Fila Producto" / "Fila Editable" / "Fila Desplegable dimensiones").** Its rows are flex `<div>`s, not `DataTable` rows, but they take the same values from `components/contract-ui/rowVisuals.js`, shared with `DataTable`: rest `bg-card` (white); hover keeps white and adds Shadows/lg (`ROW_LIFT_SHADOW`), instant (`transition-none`), no border change, raised with `hover:relative hover:z-20`; a line being edited keeps the same Shadows/lg (`ROW_LIFT_SHADOW_STATIC`). A checked line uses `ROW_CHECKED_BG` (`#F5F7F9`, `--field-hover`) — Figma has no Selected variant for lines, so it takes the list's, and hover keeps it (it was `bg-primary/5` before ETP-5600). The open-line highlight (`selectedRowId`) keeps `bg-muted/40` + `ring-1 ring-focus-ring`. Unlike list rows, which drop **both** separators on hover (`ROW_LIFT_HOVER_NO_BORDERS`: their own `border-b` and the previous row's), document lines **keep theirs**: a flex row never overlaps the row above, so its top separator (the previous line's `border-b`) and its own stay visible under the lift. **Full-width rows (ETP-5600 QA pass 2).** Each line's `minWidth` is its whole flex track (`computeLineTrackWidthPx`: chevron + checkbox + every column's flex basis + the action slot + the 48px right spacer, which equals the scroll box's `scrollWidth` when the cells overflow), so its background, `border-b` and hover/edit Shadows/lg span the overflowing columns too. Before, the row was only as wide as the scroll box: scrolled to the right the lift stopped mid-row and the trailing columns and the action strip had none. Without overflow the row still fills the box and the grow columns share the surplus exactly as the header does. The balance-footer row and the dimensions sub-row keep the scroll-box width. Lines of a read-only (completed) document do not lift — Figma shows no hover there. **Last-line shadow.** The lines' body box is an `overflow-x-auto` scroll box (so it also clips vertically) and shows the native horizontal scrollbar. When the lines can lift and nothing else follows the last line inside that box (no open add-row, no balance footer), `computeBodyScrollClassName` adds `pb-4` (16px, enough for the visible ~14px Shadows/lg tail) so the last — often only — line's shadow is not cut. Without horizontal overflow (measured on resize, column-set and row-count changes) the box takes the room back with `-mb-4`, as `DataTable` does, so no gap shows and the add-line bar starts right under the last line; the padding is click-through (`pointer-events-none`, `auto` again on its children), and the bar, `sticky z-10`, still wins clicks on the overlap while the hovered line (`z-20`) paints its shadow over it. With horizontal overflow there is no negative margin (the bar would cover the scrollbar, and click-through would disable it): the scrollbar simply sits 16px lower.
-- Pass `rowHoverStyle="tint"` only where a raised white row reads wrong — a grid sitting on a grey panel. No current consumer needs it. Hand-built tables that do not use `DataTable` (`fiscal-models` `.fm-table`) mirror the same hover in their own CSS: Shadows/lg and no lines (the hovered row's and the previous row's `border-bottom` turn transparent via `tr:has(+ tr:hover)`).
+- **Document lines (`InlineLinesPanel`, `linesLayout="inlineEditable"`, Figma "Fila Producto" / "Fila Editable" / "Fila Desplegable dimensiones").** Its rows are flex `<div>`s, not `DataTable` rows, but they take the same values from `components/contract-ui/rowVisuals.js`, shared with `DataTable`: rest `bg-card` (white); hover keeps white and adds Shadows/lg (`ROW_LIFT_SHADOW`), instant (`transition-none`), no border change, raised with `hover:relative hover:z-20`; a line being edited keeps the same Shadows/lg (`ROW_LIFT_SHADOW_STATIC`). A checked line uses `ROW_CHECKED_BG` (`#F5F7F9`, `--field-hover`) — Figma has no Selected variant for lines, so it takes the list's, and hover keeps it (it was `bg-primary/5` before ETP-5600). The open-line highlight (`selectedRowId`) keeps `bg-muted/40` + `ring-1 ring-focus-ring`. Unlike list rows, which drop their own bottom separator on hover (`ROW_LIFT_HOVER_BORDERS`), document lines **keep both**: a flex row never overlaps the row above, so its top separator (the previous line's `border-b`) and its own stay visible under the lift. **Full-width rows (ETP-5600 QA pass 2).** Each line's `minWidth` is its whole flex track (`computeLineTrackWidthPx`: chevron + checkbox + every column's flex basis + the action slot + the 48px right spacer, which equals the scroll box's `scrollWidth` when the cells overflow), so its background, `border-b` and hover/edit Shadows/lg span the overflowing columns too. Before, the row was only as wide as the scroll box: scrolled to the right the lift stopped mid-row and the trailing columns and the action strip had none. Without overflow the row still fills the box and the grow columns share the surplus exactly as the header does. The balance-footer row and the dimensions sub-row keep the scroll-box width. Lines of a read-only (completed) document do not lift — Figma shows no hover there. **Last-line shadow.** The lines' body box is an `overflow-x-auto` scroll box (so it also clips vertically) and shows the native horizontal scrollbar. When the lines can lift and nothing else follows the last line inside that box (no open add-row, no balance footer), `computeBodyScrollClassName` adds `pb-4` (16px, enough for the visible ~14px Shadows/lg tail) so the last — often only — line's shadow is not cut. Without horizontal overflow (measured on resize, column-set and row-count changes) the box takes the room back with `-mb-4`, as `DataTable` does, so no gap shows and the add-line bar starts right under the last line; the padding is click-through (`pointer-events-none`, `auto` again on its children), and the bar, `sticky z-10`, still wins clicks on the overlap while the hovered line (`z-20`) paints its shadow over it. With horizontal overflow there is no negative margin (the bar would cover the scrollbar, and click-through would disable it): the scrollbar simply sits 16px lower.
+- Pass `rowHoverStyle="tint"` only where a raised white row reads wrong — a grid sitting on a grey panel. No current consumer needs it. Hand-built tables that do not use `DataTable` (`fiscal-models` `.fm-table`) mirror the same hover in their own CSS: Shadows/lg, the hovered row's own `border-bottom` transparent and the previous row's `border-bottom` left visible as its single grey top line (ETP-6209; no `tr:has(+ tr:hover)` reset). Hand-built React tables reuse `listRowClassName` on a core `TableRow` instead (the customer portal).
+
+**Kebab submenu (ETP-6247).** A `menuActions` entry (the row kebab's own list, static or the `({row}) =>` function form) may carry `submenu: [{ key, label | labelKey, content?, selected?, disabled?, onClick }]`. It then renders as a row with a chevron; opening it (click, Enter or ArrowRight) replaces the menu content in place (ETP-6516, Figma) with a «‹ Atrás» row, an optional muted title and the items, instead of a side flyout (the title is the entry's `submenuTitleKey`, an i18n key such as `selectStatus`; without it there is no title row; the item list is a `role="group"` labelled with that title or the entry label); `selected` marks the current item (check + `aria-checked`); Esc, ArrowLeft or «Atrás» return, focus moves to the first enabled item, and the outside click still closes everything. It runs nothing itself: `content` is an optional node drawn in place of the text (a status chip, for instance), a `disabled` item stays listed but dimmed and not clickable, and a click closes the kebab and calls `item.onClick({ row, windowName, apiBaseUrl, token })` (a host-owned dialog, as the invoice windows do). The parent entry's `visibleWhen` and `show` still apply. Entries without `submenu` are unchanged. First user: the Remittance row menu's «Cambiar estado» (`docs/generated-custom-windows/remittance.md`, List).
 
 **Custom action content in hand-built tables.** A hand-built window that needs domain-specific row actions can reuse `DataTable`'s same reserved column, hover-sticky positioning, background mask and horizontal-scroll behavior instead of appending a synthetic actions column. Pass `rowQuickActions.render(row)` for the custom content and `rowQuickActions.buttonCount` for the maximum number of 32px buttons it renders. If the content does not follow the canonical button geometry, pass `rowQuickActions.reservedWidthPx` instead; it takes priority over `buttonCount`. These are direct `DataTable` props for custom React tables, not `decisions.json` keys. Without `render`, the standard `RowQuickActions` behavior is unchanged.
+
+**Edit / delete hover buttons without `DataTable` — `ListModalRowActions` (ETP-6365).** A custom table that does not render through `DataTable` (e.g. the grouped history of Currency Conversion, whose group header rows `DataTable` cannot draw) reuses the list-modal hover buttons: `contract-ui/ListModalRowActions.jsx`, extracted unchanged from `ListModalWindow` (payment terms, match rules). Pencil + trash on the shared 32px `rowVisuals.js` buttons, a spinner while `deleting`, hidden at rest and shown on hover of the nearest `group/row` ancestor (put `group/row` on the `<tr>`) or on keyboard focus. Each button renders only when its handler (`onEdit` / `onClone` / `onDelete`) is passed. Optional props, defaulting to what `ListModalWindow` always rendered: `editLabel` / `deleteLabel` (accessible names, default `ui('edit')` / `ui('delete')`) and `testIdPrefix` (default `list-modal`, so the buttons are `${prefix}-edit-${row.id}` / `${prefix}-delete-${row.id}`).
+
+**Printing a custom list — `ReportDrawer`'s `rows` prop (ETP-6365).** `contract-ui/ReportDrawer.jsx` (the list print drawer `ListView` opens: preview, PDF, Excel, CSV, the organization's list-print design) normally reads every record of `entity` itself. A custom page whose list is a filtered or grouped view (Currency Conversion) passes `rows` — the display rows to print, keyed by the `columns`' `key`s — plus `activeFilters` (`[{label, value}]`), and the drawer prints them as given. Without `rows` nothing changes.
 
 **Visibility is inherited from the edit view.** When an action does not apply to a record (AD permission, document state, `documentPreview` absent, delete gate), it is **hidden** — never rendered as a disabled, greyed-out button. Disabled state is reserved exclusively for the in-flight case (see below). The Delete visibility gate (`hideDeleteWhenComplete` + status check) lives in the shared utility `tools/app-shell/src/utils/recordActions.js`, which is the single source of truth used by both `DetailView` and `RowQuickActions`. Custom `visibleWhen` predicates are AND-chained with that base visibility — they refine, never force-show.
 
@@ -1786,6 +1877,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
     - `CurrencyRatePicker` (Moneda on invoices, orders, quotations) — a non-paged list, so there is no walk. If the committed currency is not in the loaded list, it is pinned on top from `value` + `displayValue`. Picking the committed row again only closes the panel.
     - `SearchPopup` (the account/lookup popup behind `AccountSelect`, `AccountLookupPopup` and the report filters in `ReportViewerPage`) — callers pass `value` and `valueLabel`. It walks and pins like `InlineSearchCombo`, through an id-strict `loadPage(term, 0)`. The selector search matches each identifier column on its own, so a `"<code> - <name>"` label finds nothing as a whole. When the full label returns no row with that id, the pin retries with each ` - ` segment in turn, up to three, and stops at the first one that returns the id (`pinSearchTerms` in `selectorSelection.js`). For an account the code segment is the one that matches. For a tax label (`"21% - <name> - <category>"`) it is the name.
     - `ProductSearchDrawer` / `ProductStockSearchDrawer` (through `ProductDrawerShell`), opened from `LookupTrigger` (lines), `LookupFormField` and `PopupSearchInput` (forms). They take `value`, `valueLabel` and, for the stock drawer, `committedItem`. Pages are 30 rows (`PRODUCT_SELECTOR_PAGE_SIZE`). The walk cap counts raw backend rows, because the drawers deduplicate. A failed page ends the walk, and a page that arrives after the drawer was closed or the query changed is dropped (generation guard).
+    - `PopupMultiSelector` (the report multi-pickers: Contacto, Producto, Impuesto, Categoría de impuesto…) — a multi-select, so the marker is the checked checkbox and "on top". Reopened with no typed search, the committed rows open checked and first; a committed row the first page does not hold (a selector of hundreds of rows, such as the System taxes) is pinned in front from the names the chips already carry, through the shared `prependCurrentSelection` (ETP-6618). A typed search shows only what the server matched. With the `paged` prop (on by default for every report multi-picker; `paged={false}` opts out), later pages are appended as the list scrolls; a pinned row that a later page lists is not repeated (`prependCurrentSelection` only prepends ids the loaded pages lack). A pinned row keeps the inactive marker (`active: "N"`) through state the host carries: `onChange(ids, displayText, names, items)` hands back a 4th argument `items = [{ id, name, active? }]` (`active` only when the selector answered it), the host stores it next to `_names_<name>` as `_items_<name>` (the classic `ReportViewerPage` in a local `pickerItems` state) and passes it back as the optional `items` prop. `useRestoredPickerNames` writes `_items_<name>` from the `?ids=` lookup, so a selection restored from a link is marked too. No `items`, or no flag for that id: no marker, as before; a caller that ignores the 4th argument keeps working. `_items_*` is view state only: the URL, the request params and the export are built from whitelists that never include it.
     - The stock drawer lists one row per location, so the product id alone does not identify the saved row. `committedItemFromRow(field, row, value)` (`contract-ui/selectorSelection.js`) rebuilds the committed item by reversing the field's `onSelectMappings`, with no entity named in shared code. Generated grid columns carry no `onSelectMappings`: the inline commit applies them from the entry fields (`addRow.fields`), so `InlineLinesPanel` takes them from the same place for a column that lacks its own. While the add-row form is open the wrapper strips `addRow`, so in that state the drawer marks the product group instead. When the saved location row is loaded, it is marked. Otherwise the product group is expanded, its header gets the check, and its first row is centred.
     - Known limit: the stock walk stops as soon as the product appears. A saved location on a later page therefore falls back to the group mark.
     - **Big pages and a hold while it locates (ETP-6103).** A value that is not on the first page used to show the list from the top, stretch the scrollbar page by page and then jump, and a value among the last loaded rows jumped twice. Two rules in `useLocateCommittedValue` fix it for all four paged pickers (`SearchPopup`, `InlineSearchCombo`, `CreatableSearchSelect`, `ProductDrawerShell`):
@@ -1873,7 +1965,7 @@ Clicking either the chevron or the hover action toggles the same expand state �
 
 **Shared building blocks:** `tools/app-shell/src/components/contract-ui/DimensionsPanel.jsx` exports `DimBadge`, `DimSummary`, `DimensionGrid`. `InlineLinesPanel` only uses `DimensionGrid` now (the expanded content). **Update (same ticket, follow-up pass):** `AmortizationLinesTable.jsx` also stopped using `DimSummary`/`DimBadge` — it hand-patched the same static Layers/"Edit dimensions" hover-action pattern (see below) instead of the permanent grid-column summary it used to render. `DimSummary`/`DimBadge` currently have no consumer left in this repo but remain exported as reusable building blocks.
 
-**Pipeline-generator support (unchanged by ETP-4610):** `generateTableComponent` (`schema_forge_core`'s `cli/src/generate-frontend.js`) still emits this column type directly from `decisions.json` — no generator change was needed for the column-hiding requirement, since `InlineLinesPanel` (a generic component owned entirely by this functional repo, not part of `@etendosoftware/app-shell-core`) decides how the metadata renders, not the generator. Flag a field `"dimensionsPanel": true` (any `grid` value; see `docs/decisions-reference.md`) and the generator collects it into the synthetic column automatically for the pipeline-generated `<Window>LineTable.jsx`/`LinesTable.jsx`/`GoodsShipmentLineTable.jsx`/`GoodsReceiptLineTable.jsx` files. Fully additive — an entity with zero `dimensionsPanel: true` fields generates byte-for-byte the same `columns` array as before.
+**Pipeline-generator support (unchanged by ETP-4610):** `generateTableComponent` (`schema_forge_core`'s `cli/src/generate-frontend.js`) still emits this column type directly from `decisions.json` — no generator change was needed for the column-hiding requirement, since `InlineLinesPanel` (a generic component owned entirely by this functional repo, not part of `@etendo-ai/app-shell-core`) decides how the metadata renders, not the generator. Flag a field `"dimensionsPanel": true` (any `grid` value; see `docs/decisions-reference.md`) and the generator collects it into the synthetic column automatically for the pipeline-generated `<Window>LineTable.jsx`/`LinesTable.jsx`/`GoodsShipmentLineTable.jsx`/`GoodsReceiptLineTable.jsx` files. Fully additive — an entity with zero `dimensionsPanel: true` fields generates byte-for-byte the same `columns` array as before.
 
 **Real example:** the generated `LinesTable.jsx` (sales-invoice, purchase-invoice), `GoodsShipmentLineTable.jsx`/`GoodsReceiptLineTable.jsx` (goods-shipment, goods-receipt), and `GLJournalLineTable.jsx` (manual-journals) — all driven purely by `decisions.json`, all 5 in-scope windows regenerated and validated as part of ETP-4610. `goods-shipment` needed two extra local-DB regen attempts reverted (this sandbox's incomplete `AD_Ref_List_Trl` es_ES data silently strips unrelated translations on this window) before ultimately regenerating clean via the pre-push hook's offline/cached-AD-snapshot pipeline run — see `docs/feedback.md` for the full trail.
 
@@ -1913,7 +2005,7 @@ classes.
   rowActions={[
     {
       key: 'archive',            // unique key — also the default data-testid suffix
-      icon: ArchiveIcon,         // any lucide-react icon component
+      icon: ArchiveIcon,         // any @phosphor-icons/react icon component
       tooltip: ui('archiveLineTooltip'),   // aria-label + title — the icon's only label, matches Pencil/Trash's own pattern
       onClick: (row) => handleArchive(row),
       show: (row) => row.status !== 'archived',  // optional: boolean OR (row) => boolean, defaults to visible
@@ -2102,6 +2194,13 @@ Customer/Vendor Accounting, etc.).
    tooltip — always declare both. The component should still guard its own panel, since
    `location.state.openSecondaryTab` can open it. `AttachmentsTab` is the reference: it requires a
    saved record unless its `config.saveBeforeAttach` is set.
+   **Refreshing the header after a child write (ETP-6284).** Every `placement: 'tab'` custom
+   component also receives `onHeaderRefresh()`: a tab that persists child rows on its own (outside
+   the header save) calls it after each write so the header is re-read with
+   `useEntity#refreshHeaderTotals` — totals and other server-derived values update while pending
+   header edits are kept (unlike `onRefresh`/`fetchById({ force: true })`, which discards them).
+   `SiiImportTaxesSection` (SIF tab → SII panel) is the reference: adding an import tax changes the
+   invoice grand total.
 2. **Runtime prop, hand-written `windows/custom/{window}/index.jsx`** (documented below) — a
    `Panel`-backed tab with freeform fetch-and-render content that doesn't map to any generated
    entity at all, passed to the generated `<Page>` component from a hand-written wrapper. Requires
@@ -2368,7 +2467,7 @@ the subtitle/image and lets per-part sort/filter target the absorbed fields.
 `media.kind: "neoImage"` renders through the `useNeoImage(imageId, token, apiBaseUrl)` hook, which
 issues an **authenticated Bearer fetch** to `{apiBaseUrl}/image/{imageId}` and returns an object URL for
 an `<img>` src. On a missing id or a failed fetch it falls back to the `BoxIcon` package glyph
-(`fallback: "box"`). The hook now lives in the core package (`@etendosoftware/app-shell-core`) and is
+(`fallback: "box"`). The hook now lives in the core package (`@etendo-ai/app-shell-core`) and is
 consumed via the shim `@/hooks/useNeoImage`.
 
 #### Validation (rule F18)
@@ -2952,6 +3051,28 @@ server-side ordering on a large catalog.
 
 ---
 
+### 19d. A window's own create modal on a selector — `FieldCreateContext` (ETP-6209)
+
+For a selector whose record the generic `allowCreate` (§19c) cannot create — it only POSTs `{ name }`
+to a CRUD spec — a custom window can give the field a "+ create" row that opens the window's OWN modal.
+The window wraps its `GeneratedApp` in `FieldCreateContext.Provider`
+(`tools/app-shell/src/components/contract-ui/FieldCreateContext.js`) with a value keyed by field key:
+
+```jsx
+<FieldCreateContext.Provider value={{
+  rejectReason: { label: `+ ${ui('createRejectReason')}`, onOpen: (query, onSelect) => openMyModal(query, onSelect) },
+}}>
+```
+
+`EntityForm`'s searchable selector (`renderSearchSelectField` → `CreatableSearchSelect`) shows the row
+for that field; `onOpen(query, onSelect)` opens the modal, and calling `onSelect({ id, name })` selects
+the created record in the field. No provider, a field the value does not name, or a field that declares
+`allowCreate` (which wins): exactly the previous behaviour. Nothing in `decisions.json` — the context
+lives in the window's custom code, so it survives regeneration. Only user: sales-quotation's
+`rejectReason` (editable on a rejected quotation), which opens the reject flow's
+`CreateRejectReasonModal` (`createRejectReason` action) — `tools/app-shell/src/windows/custom/sales-quotation/index.jsx`.
+Sibling of `CreateContactContext` (the contact create on `type: 'search'` fields).
+
 ### 20. Follow-up documents — `FollowUpDocumentButton` + `draftMode.afterProcess` (ETP-5576)
 
 A generic flow that offers the document that naturally follows a completed one (today:
@@ -2990,7 +3111,7 @@ options: {
     descriptionOneKey,             // optional singular variant (count === 1)
     badgeKey, badgeTone,           // optional badge; tone 'success' (green, default) | 'info' (blue)
     actionLabelKey,                // primary button in the single-option layout («Crear albarán»)
-    icon,                          // lucide component
+    icon,                          // Phosphor icon component
     titleKey, buttonLabelKey,      // used when this is the only follow-up offered; separate keys: the
                                    // modal title asks («¿Gestionar envío?»), the button does not («Gestionar envío»)
     resultDocType,                 // ConfirmResultModal doc type (see §21 for the full list) — drives the
@@ -3102,6 +3223,21 @@ Options take an optional `badgeTone` (`'success'` default, `'info'`), mapped to 
 `--status-success-*` / `--status-info-*` tokens. sales-quotation always passes two options, no
 `badgeTone`, and is unaffected (green «Recomendado», arrow on the primary).
 
+**Multiple selection (ETP-6575).** `selectionMode: 'multiple'` (default `'single'`) turns the choice
+cards into a checkbox group, used by the sales-order «Confirmar pedido» and «Gestionar envío y
+factura» popups (`ConfirmModal` / `CreateDocsModal` in `artifacts/sales-order/custom/OrderCreateInvoice.jsx`).
+Zero, one or every option may be checked; the selection is controlled (`selectedIds` +
+`onSelectionChange(ids)`, called on every toggle) or internal (`defaultSelectedIds`). `onContinue`,
+`primaryDisabled` and `children` receive the checked ids (option order). A per-option `locked: true`
+renders the card checked and disabled (e.g. «Ya creado» on a retry after a partial failure). The
+indicator is a square in the radio's slot: filled foreground + white check on the selected card
+variant, an empty bordered square on the idle one. Keyboard: `role="group"` labelled by `question`,
+each card is `role="checkbox"` with its own Tab stop, Space toggles, Enter does nothing on a card (it
+never submits), Esc closes. Focus, on open and when loading ends, goes to the first toggleable card
+(the primary only when every card is locked), so Enter never confirms by accident. With ONE option the single-option mode above applies (and `onContinue`
+receives `[id]`). Also added: `primaryTestId` (default `action-confirm-modal`) and a `pre-line`
+error, so several errors joined with `\n` show one per line.
+
 ### 21. Generated-documents popup — `ConfirmResultModal` (ETP-5674)
 
 `tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx` is THE result popup every flow
@@ -3156,7 +3292,7 @@ no amount, and its title, banner and buttons are computed:
 | `devolucionCompra` | Devolución de compra | Devolución de compra creada | `confirmResultModal.view.devolucion` | feminine | goods-receipt «Crear devolución» (opens `/return-to-vendor-shipment/{id}`) |
 | `pedidoVenta` | Pedido de venta | Pedido creado | `sqViewOrder` | masculine | sales-quotation «Crear pedido» |
 
-Adding a document type = one `TYPE_CONFIG` row (label key, title key, view key, lucide icon,
+Adding a document type = one `TYPE_CONFIG` row (label key, title key, view key, Phosphor icon,
 gender) plus its `confirmResultModal.docType.*` / `confirmResultModal.title.*` keys in all three
 locales. Shared hooks pass the type through instead of a title: `invoiceDocType` in
 `useRowConfirmAction` / `ReturnWindowShell`'s `confirmAction`, `invoiceType` in
@@ -3202,10 +3338,15 @@ every current flow:
 
 | Flow | Where the step is wired |
 |---|---|
-| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` / `PurchaseOrderActions.jsx` |
-| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` |
+| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` (→ `InvoiceSifStepModal`, ETP-6575) / `PurchaseOrderActions.jsx` |
+| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` (sales-order: → `InvoiceSifStepModal`, ETP-6575) |
 | Quotation «Facturar directamente» | `QuotationConfirmModal` → `InvoiceSifStepModal` (its own dialog, because `ActionChoiceModal` cannot host it) |
 | Bulk "one invoice per selected order" | `BulkOrderMoreMenu` / `BulkPurchaseOrderMoreMenu` → `resolveBulkSifPreview` + `BulkInvoiceSifStepModal` (editable, one set of values for every invoice) |
+
+`InvoiceSifStepModal` keyboard (ETP-6575): focus moves to the step's first field on open (the dialog
+itself when there is none), Tab is trapped inside (`useDialogFocusTrap`), Esc closes through
+`onClose` unless loading, and on unmount focus returns to the element focused when it opened — on
+«Atrás» the remounted choice popup then applies its own initial-focus rule.
 
 **The backend is the source of truth.** The step is built from the source record's
 `POST …/action/sifDefaults` (`InvoiceSifPreset` in `com.etendoerp.go`, `neo-headless.md` §4.12.36b):
@@ -3213,6 +3354,15 @@ which fiscal systems are active (SII on both sides, TicketBAI and VERI\*FACTU on
 SIF-tab fields are editable, their allowed codes and the value each would get. The values go back
 as `sifFields` in the invoice-creating action's body. A field the caller does not send gets its
 preview value on the server, so the screen and the API always produce the same invoice.
+
+**Dry run before completing (`validateInvoiceFirst`, ETP-6179 CP-12).** `ConfirmInOutModal` completes
+the document and then calls the invoice action, two requests; a refused invoice used to leave the
+document confirmed without it. When the invoice action accepts `validateOnly:true` on the draft
+(today only the customer return's `createReturnInvoice`), pass `validateInvoiceFirst` (through
+`ConfirmWithCreditButtonBase`: `validateInvoiceBeforeConfirm`): the modal sends the dry run with the
+same body first and does not complete anything if it is refused. Leave it off for an action that
+does not support the dry run — it would be refused on the draft. The modal reads a handler
+refusal's `error.message` (`NeoResponse.error`) too, so it no longer shows a bare "Error (400)".
 
 **Rectification codes come as the backend previews them** — the step never picks one itself.
 On the rectificative of a **customer return** (return-material-receipt, both the Confirmar path and
@@ -3375,6 +3525,11 @@ threads `documentDateField` into the header `<Form>` calls; no generator change 
   selected option is not the org currency (`isOrgCurrency` from `currencyOptions`; the former
   `rate === 1` sentinel is gone). A manual rate is kept until the reference date or the
   currency changes.
+- **`allowRateEdit` prop (default `true`).** `false` hides the pencil, so the user can only choose
+  among the options and the system rate always applies. A window that has no custom rate passes it:
+  the invoice inbox review (`InvoiceInboxReviewForm.jsx`, `CurrencyField`) lists the currencies with a
+  conversion on the invoice date through its own `currencyOptions` action and commits a pick as a
+  `setCurrency` edit. Every other window keeps the default and is unchanged.
 - **Recalculation.** The header callout on `currency`, the declared `documentDateField` and
   `accountingDate` returns the recalculated `eTGOCurrencyRate` (or `null`).
   `applyCalloutFieldUpdates` applies it through `isCurrencyRateRecalcTarget`
@@ -3420,17 +3575,18 @@ with the shared round `RowExpandToggle` (ETP-5593, sized 24 × 24 through `class
 adornment slot and the amount; an expanded document shows a bordered lines table with a master
 checkbox and a −/+ quantity stepper (`NumberStepperInput`, bounded by the line's available
 quantity, typed values still validated on blur); the footer has the selection hint and the
-«Cancelar» / primary pills. The hint reads «N Seleccionados» (`selected`) and the primary button
-counts the selected lines; with `countLinesInFooter` the hint counts LINES with singular/plural
-wording instead (see the prop table).
+«Cancelar» / primary pills. The hint counts the selected LINES with singular/plural wording («1 línea
+seleccionada» / «N líneas seleccionadas», ETP-5651, in every import popup) and the primary button
+counts them too. Per Figma (ETP-5651) «Cancelar» is a borderless text pill and the import button is
+black (`bg-foreground text-background`) while enabled and grey (`bg-muted`) while nothing is
+selected; it does not use the theme's `primary` colour.
 
 **Optional props added by ETP-5828** (all default to the previous behaviour):
 
 | Prop | Effect |
 |---|---|
 | `renderSelectionPanel(selection)` | Renders the fixed-height notice area under the list (`ImportLinesModal__selectionPanelSlot`). Return an `<ImportNotice tone="neutral"\|"warning" title body control? />` (exported from the same file); `null` shows the neutral «Información de importación» notice. Without the prop there is no notice area. |
-| `countLinesInFooter` | Default `false` («N Seleccionados»). `true`: the footer reads «**1 línea** seleccionada» / «**N líneas** seleccionadas» (keys `importLinesSelectedCountOne/Many`, `importLinesSelectedSuffixOne/Many`). Opted in only by the invoices' «Importar desde pedido» (`InvoiceOrderImportModal`, ETP-5828 QA UI-6), which until then counted ORDERS through the removed `selectedDocumentsKey` prop («1 pedido(s)» with two lines). |
-| `describeLine(line, { imported })` | The note under a line's product. On a greyed-out line return a string (e.g. the order import's «en factura borrador FV1000002», from the line's `inDraftInvoices`, ETP-5828 QA UI-4) or `null` to keep the default («ya importado», or «en albarán: …» from `_inDraftShipments`) — `ImportLinesModal__importedNote`. On a selectable line a string adds a note (e.g. «1 en factura borrador FC1000020» for a line another draft holds part of, QA OBS-2), `null` shows none — `ImportLinesModal__lineNote`. Every note (the default one too) wraps onto at most 2 lines inside the fixed product column, so the 64 px row never grows, with its full text as a tooltip (`title`) — QA BUG-1: a single truncated line cut the draft number. |
+| `describeLine(line, { imported })` | The note under a line's product. On a greyed-out line return a string (e.g. the order import's «en factura borrador FV1000002», from the line's `inDraftInvoices`, ETP-5828 QA UI-4) or `null` to keep the default («ya importado», or «en albarán: …» from `_inDraftShipments`) — `ImportLinesModal__importedNote`. On a selectable line a string adds a note (e.g. «1 en factura borrador FC1000020» for a line another draft holds part of, QA OBS-2, or «2 ya en esta factura» for a line partly on THIS invoice, QA UI-7 — both joined with « · » when both apply), `null` shows none — `ImportLinesModal__lineNote`. Every note (the default one too) wraps onto at most 2 lines inside the fixed product column, so the 64 px row never grows, with its full text as a tooltip (`title`) — QA BUG-1: a single truncated line cut the draft number. |
 | `importButtonKey` | i18n key of the primary button (default `importSelected`; `{count}` receives `" (N)"` or `""`). |
 
 **The notice box (Figma «Alert»).** The slot is 92 px: a 12 px gap and an 80 px alert (padding 16,
@@ -3481,6 +3637,38 @@ and `getSelectionHint` (the footer follows the design). Stable test ids: `import
 The invoice order import is the reference consumer: `windows/custom/shared/InvoiceOrderImportModal.jsx`
 (one component, `direction="sales"|"purchase"`), with the global-discount notice from
 `useOrderGlobalDiscountImport.jsx`. See `docs/generated-custom-windows/sales-invoice.md`.
+
+### 9g. `window.recordToolbarOverflow` — responsive record toolbar (ETP-5612)
+
+Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-order`, `goods-shipment`,
+`sales-invoice` and `return-material-receipt`. Windows without it render the toolbar exactly as before:
+`ToolbarAction`, `ToolbarBadge` and `DocumentStatusPill` are pass-throughs outside the provider
+(`record-toolbar/RecordToolbarRow.jsx`), so shared components stay identical for every other window.
+
+- **Actions (right group).** At a viewport ≤ 1280 px at most 4 buttons (primary + secondary) stay; the
+  ⋮ kebab and `indicator` items do not count. Extra secondaries move into ⋮ (first those left of ⋮,
+  right to left; then the rest). A width safety net moves more if 4 still do not fit. Above 1280 px
+  at most 5 buttons stay, with the same overflow order and no width safety net. Pure rules: `record-toolbar/recordToolbarLayout.js`.
+- **Badges (left group), any width.** When they do not fit, 2 stay and the rest collapse into a `+N`
+  pill; hovering/focusing it opens the "Otros estados" panel (Radix Tooltip, not selectable).
+- **Making a slot button overflowable.** Wrap only the *trigger* (never the modal host, which must stay
+  mounted) in `ToolbarAction` from `record-toolbar/ToolbarItem.jsx`:
+
+  ```jsx
+  <ToolbarAction id="clone" kind="secondary" label={ui('cloneOrderBtn')} icon={CopyIcon} onSelect={openClone}>
+    <CloneButton onClick={openClone} />
+  </ToolbarAction>
+  ```
+
+  `kind`: `primary` (pinned, counts), `secondary` (default, overflowable), `indicator` (pinned, does not
+  count — e.g. the sales-invoice payment status). `onSelect` must be the same handler the button uses,
+  so ⋮ runs the same code path. `disabled` / `title` / `destructive` carry over to the ⋮ item.
+- **Badges.** Every `DocumentStatusPill` rendered in the left group registers itself automatically
+  (this includes `ProgressFieldBadge`); anything else can opt in with `ToolbarBadge`.
+- **Fiscal badges (sales-invoice).** `InvoiceFiscalBadges` shows one pill per applicable system
+  ("SII · …", "TicketBAI · …", "Verifactu · …"). Which systems apply, eligibility, the `PE`/`Pendiente`
+  default and label/tone are shared with the list grid through `shared/fiscalBadgeStatus.js` and
+  `FiscalStatusBadge.jsx` — change them there, not in the pill.
 
 ## Decision tree: which option to use?
 
@@ -3637,7 +3825,7 @@ set in between. Build the next params from a ref updated on every render instead
 **What it does:** opts one column's advanced-filter condition OUT of the generic `criteria=` JSON
 mechanism entirely, translating it instead into a raw `key=value[&key=value]` query-string segment
 appended to the list request. Declared as a `toQueryParams` function on the column metadata object
-(see the column-metadata shape documented at the top of `tools/app-shell/src/lib/gridQuery.js`).
+(see the column-metadata shape documented at the top of `@etendo-ai/app-shell-core/lib/gridQuery.js`).
 
 **When to use it instead of `col.buildCriteria`:** `buildCriteria` still produces SmartClient
 criteria JSON — an alternate shape within the same `criteria=` mechanism. `toQueryParams` is for a
@@ -3659,7 +3847,7 @@ the hook actually produced a segment. (This was a real ETP-5188 bug during devel
 early-return used to key off whether ANY segment was produced across the whole conditions array, so
 a hook legitimately returning `null` for one operator let that condition leak straight back into
 `criteria=` — exactly what this mechanism exists to prevent. Fixed before shipping; the regression
-is now pinned in `gridQuery.vitest.jsx`.)
+is now pinned in schema_forge_core `packages/app-shell-core/src/lib/__tests__/gridQuery.vitest.test.jsx`.)
 
 **Requires `filterable: true`** on the column — a `type: 'custom'` column with no
 `column`/`backendFilterKey` is otherwise silently dropped from the advanced-filter field list
@@ -3781,7 +3969,7 @@ Render each entry point only when it is defined. The reference implementation,
 an "Ask Copilot" button that calls `copilot.open`, and `useLaunchWalkthrough(source)`
 (`lib/walkthrough/useLaunchWalkthrough.js`, see `docs/walkthrough-flows.md` §9) to start a guided tutorial.
 
-The core `ImportDropzone` (`@etendosoftware/app-shell-core/components/import/ImportDropzone.jsx`) is shared
+The core `ImportDropzone` (`@etendo-ai/app-shell-core/components/import/ImportDropzone.jsx`) is shared
 by every window's `ImportDialog` and by this empty state, so its look changes everywhere at once (ETP-5600):
 by default a 1px dashed gray/200 border with no fill; on hover a 5% `#121217` overlay and a gray/400 border
 (200ms ease-in); while a file is dragged over, the primary highlight. An optional `disabled` prop (default
@@ -3806,28 +3994,30 @@ designer's Save button. Any other truthy value behaves as `true`. Product passes
 With `'primary'` the active secondary tab paints its text, icon and 2 px underline with `--primary`
 instead of the foreground colour. Opt-in per window; Product sets it in `windows/custom/product/index.jsx`.
 
-### A control that straddles a scrolling sidebar's border (portal from an anchor span)
+### A control that straddles a scrolling sidebar's border (CSS anchor on a `relative` column)
 
 A control centred on the border between the form and a side panel (the Product collapse/expand
-circle, `windows/custom/product/ProductSidebarDividerToggle.jsx`) cannot live inside the panel: the
-panel column is `overflow-y-auto`, which clips any child that overhangs its box (and forces
-`overflow-x` to clip too). The pattern:
+circle, `windows/custom/product/ProductSidebarDividerToggle.jsx`) must not be clipped by the panel:
+a column that is `overflow-y-auto` clips any child that overhangs its box (and forces `overflow-x`
+to clip too). The pattern (no JS measurement, no portal):
 
-1. Render a hidden anchor `<span hidden>` inside the panel as the DOM handle.
-2. From the anchor find the column: the closest ancestor with BOTH `border-l` and `overflow-y-auto`
-   (a bare `border-l` also matches other panels). If none matches, fall back to the parent and
-   `console.warn` once in dev. Its parent is the row that holds the form and the panel.
-3. Make the row the positioning context (`position: relative` if it is `static`, and restore the
-   inline style on unmount) and `createPortal`
-   the button into the row, `absolute`, at `left = column.offsetLeft - size/2` and a fixed `top`
-   offset from `column.offsetTop`.
-4. Re-measure with a `ResizeObserver` on the column and the row (and when the collapsed state
-   changes), so the control follows width changes.
+1. The column (`sidebarClassName` in `decisions.json`) is `relative` and has NO overflow of its own;
+   it only carries the width, the `border-l` and, if wanted, the width transition.
+2. Inside it, put two layers (`ProductSidebarFrame.jsx`): a clip layer (`overflow-hidden`) and, inside
+   that, the scroll layer (`overflow-y-auto`) with a fixed width per state, so the content does not
+   reflow while the column width animates.
+3. Render the button as a plain child of the column, outside the clip layer, `absolute`, with
+   `left-[-0.5px] top-6 -translate-x-1/2` (centred on the 1 px border, fixed offset from the top).
+   Being anchored by CSS to the column, it follows the divider on every frame of a width transition;
+   the earlier approach (a hidden anchor span, `createPortal` into the parent row, `offsetLeft`
+   measurement with a `ResizeObserver`, an inline `position` patch on the row) lagged behind the
+   animation (32 px of drift at the worst frame) and was removed.
 
-Do not add `overflow: visible` to the scrolling column to avoid the portal: the column must keep
-its own scroll. The button stays mounted across states, so it keeps keyboard focus. Give it a stable
-`aria-label` with `aria-expanded` and `aria-controls` (never a label that flips with the state); only
-the `title` tooltip changes.
+Render both states of the panel inside the same frame component so the button is not remounted when
+the state flips: it keeps keyboard focus. Give it a stable `aria-label` with `aria-expanded` and
+`aria-controls` (never a label that flips with the state); only the `title` tooltip changes. For the
+collapse animation use `transition-[width] duration-200 ease-in-out` (the system menu's duration and
+curve) with `motion-reduce:transition-none`.
 
 ### Bottom tab-strip icons — `components/contract-ui/tabIcons.js`
 
@@ -3934,6 +4124,41 @@ no matching window means the plain cell. The panel renders the shared `RecordLin
 only part that calls `useNavigate()`), mounted for a resolvable link only, so panels rendered
 without a Router are unaffected. A picker can render `RecordLink` with `resolveColumnLink` too. First consumer: the remittance lines' Factura column.
 
+#### `RecordLink` preview opt-in and `InvoicePreviewDrawer` (ETP-6516)
+
+A host window that must not lose the user's place (the remittance: a line or the picker links an
+invoice) can make `RecordLink` open a **preview** instead of navigating. Two opt-ins, both inert by
+default (no provider and no prop: the link is byte-for-byte what it was, so no other window changes):
+
+- `RecordPreviewContext` (`components/contract-ui/RecordPreviewContext.js`): the host provides
+  `{ open(to) }`; `to` is the route the link would navigate to. `open` returns `true` when it
+  handled the click (opened a preview) and `false` to decline, in which case the link navigates
+  as usual (and runs `onNavigate`). React context crosses portals, so links inside a modal the
+  host mounts (a picker) are covered, and `InlineLinesPanel` needed no change.
+- `onPreview(to)` prop on `RecordLink`: the same contract for one link; it wins over the context.
+
+A preview click does not run `onNavigate` either (a modal around the link stays open with its state).
+
+`components/contract-ui/InvoicePreviewDrawer.jsx` is the generic drawer for it: given `spec`
+(`sales-invoice` | `purchase-invoice`), `recordId` and the host's `apiBaseUrl`, it reads
+`<spec>/header/<id>` through `useApiFetch` and renders the same `InvoicePreview` the invoice windows use
+(title and contact, header actions, summary card with `formatCurrency` / `formatCalendarDate` /
+status, collections or payments, emails, related documents, and the PDF on the left; a failed PDF keeps
+`InvoicePreview`'s own graceful error state). Its last action is «Abrir factura» (`InvoicePreview`'s
+optional `editAction` prop renames «Editar»): it closes the drawer and navigates to the invoice window.
+It closes with ✕, the backdrop and Escape, is a portal at `z-[60]` (above the `z-50` modals; the
+modal underneath keeps its state), `role="dialog"` + `aria-modal`, takes focus on open and gives it
+back to the opener. Escape closes only the top layer: it is ignored while a modal the preview itself
+opened is up. `useDialogFocusTrap` stands down while focus is inside another `aria-modal` layer, so a
+modal under the drawer never pulls focus back. Sales invoices show the generated PDF; purchase
+invoices have no generated report, so their left panel is the supplier's own document (the
+attachment slot), with the same summary and «Abrir factura».
+
+`invoicePreviewTarget.js` holds the pure half (`parseInvoicePreviewTarget(to)`, `specApiBase`) so a host
+can decide preview-or-navigate and lazy-load the drawer, which brings the PDF viewer. The remittance
+route (`windows/custom/remittance/index.jsx`) is the first host: it provides the context, previews only
+invoice routes and lets every other link (a contact, the account) navigate.
+
 ### Lines grid without row edit, one amount editable in place — ETP-6148
 
 Two opt-ins in `decisions.json`, usable apart or together (the remittance lines use both):
@@ -3987,6 +4212,26 @@ pedido» popup (`ImportLinesModal`): title and subtitle, search, «Seleccionar t
 notice (the exported `ImportNotice`), a footer status, Cancelar + the primary. It has no per-line
 sub-selection: one row is one pick. `ImportLinesModal` is not changed.
 
+**Optional presentation props (ETP-6516, Figma; defaults are the original look).** `selectAllPlacement: 'header'` puts
+the select-all checkbox (checked / mixed / unchecked) in the table header row and drops the toolbar «Seleccionar todo»
+button, so the search takes the full width. `footerCountKey` (an i18n key taking `{count}` only) switches the footer
+to an outline check-circle icon in the neutral grey (Figma, not a green fill) + bold count + « · <total>» (a middle dot in a regular-weight run, because «- 243,21 €» reads as a negative amount; the total through `formatCurrency`) instead of `footerKey`. `footerCountOneKey` (optional) is the singular of that key, used when exactly one row is selected. Used by
+the remittance's `SelectDueItemsModal`.
+
+**Other opt-in props added for the remittance window (ETP-6516; every other window renders as before).**
+- `LinesEmptyState` `title`: replaces the generic «Sin líneas todavía» (remittance: `remittanceLinesEmptyTitle`). `appearance="figma"` (default `'default'`, markup unchanged): no card, no file icon, Plus Jakarta 600 20/28 title, 12/20 description in a 340px column, the action centred on the plain tab background.
+- `ActionChoiceModal` `primaryTone: 'primary'` (blue primary button), `optionTone: 'primary'` (the selected choice
+  card's border and radio in the blue primary token) and `aboveOptions` (a node between the summary strip and the
+  choice cards; `children` stay below them).
+- `DetailView` `statusShowIcon={false}`: the header status pill is drawn without the tone icon (the generated page
+  spreads extra props onto `DetailView`; the remittance route passes it).
+- Lines grid type scale (window-scoped CSS, no shared change): the generic `InlineLinesPanel` sets font size and
+  weight inline but no `line-height` / `letter-spacing`, so a window that must match a tighter Figma scale ships a
+  stylesheet whose every rule starts with its own scope class and wraps its route in `<div className="contents <scope>">`
+  (`display: contents`: no layout box). Remittance: `windows/custom/remittance/remittance-lines.css`, scope
+  `.remittance-lines-figma` (header 12/16, -0.5%, body 14/20, strong link underline). The selectors hang on the
+  panel's stable test ids (`column-header-*`, `line-row-*`, `line-link-*`).
+
 - The caller owns the data: `rows`, `loading`, `loadingMore`, `search` / `onSearchChange`,
   `onReachBottom`.
 - The caller owns the columns: `{ key, labelKey, align, width, render(row, { close }) }`. `close`
@@ -4001,3 +4246,45 @@ sub-selection: one row is one pick. `ImportLinesModal` is not changed.
 - The primary button is disabled while nothing changed, while any selected amount is invalid, and
   while the confirm runs.
 - First consumer: remittance «Seleccionar desde factura» (`artifacts/remittance/custom/SelectDueItemsModal.jsx`).
+
+### AppToast and `notify` (centred notifications) — ETP-6516
+
+Notifications have two looks, chosen **per window**. The default is the plain sonner toast at the bottom right (what
+every window has always had). A window can opt in to the design-system **Alert** (Figma «Alert · Type: Inline»,
+Dismissible), centred at the bottom.
+
+- `components/AppToast.jsx` — the strip: **hugs its content** (`width: fit-content`, 417px minimum, `100vw - 32px`
+  maximum; the Figma «Línea Añadida» one-liner is ~559px), height hug, 2px left border in the tone accent, padding
+  12px × 8px, a leading tone icon (success ✓, warning ⚠, error ✕, info ⓘ), ONE line of text (14px / 24px, never wraps;
+  past the maximum it is cut with an ellipsis and the full text stays in the `title` attribute) and a dismiss ✕ named
+  with the `dismiss` i18n key. The text is a title plus an optional `content` on the same line (title 600, content 400,
+  one `<p>`, so it is announced as a single message). The colours are the shared status tokens of `InfoBanner` / `StatusTag`
+  (`bg-status-success` / `text-status-success-foreground`, …); no hard-coded colours. `role="status"` for success / info,
+  `role="alert"` for error / warning. Props: `tone`, `message`, `onDismiss`, `testId`.
+- `lib/notify.jsx` — `notify.success|error|warning|info(message, { id?, duration?, content? })` (`content` = the regular-weight part after the bold `message`; through the `toast` facade in the default style it is joined to the message as one sonner text) draws the AppToast through sonner's
+  `toast.custom(..., { position: 'bottom-center' })` (so sonner still owns the timer, `id` dedupe and stacking; the
+  Toaster's own duration applies unless `duration` is passed). It also exports a **sonner-compatible `toast` facade**:
+  toned calls go to `notify` while the style is `'centered'` and to plain sonner otherwise; `message`, `dismiss`,
+  `custom`, `promise`, … are always sonner's own.
+- **How a window opts in:** call `useNotificationStyle('centered')` in the route component (the previous style is restored
+  on unmount) and import `toast` from `@/lib/notify.jsx` in the window's custom files. The shared pieces that fire the
+  common toasts (`DetailView`, `detailViewHelpers`, `InlineLinesPanel`, `useEntity`) already import the facade, so their
+  save / delete / error toasts follow the style of the window that is mounted. A window that does nothing is unchanged.
+- **Per-spec wording of the save toast** (no window code): `useEntity`'s `getSaveSuccessMessage(isNew, ui, specName)`
+  prefers a `recordCreated.<spec>` / `recordSaved.<spec>` entry of the locale files over «Registro creado» /
+  «Registro guardado».
+- **Notifications across a page reload:** a caller that ends with `window.location.reload()` (the remittance bottom panel,
+  because `DetailView`'s `bottomSection` has no refresh callback) kills any toast raised just before. Use
+  `notifyAfterReload(tone, message, { content?, duration? })`: it parks the notification in `sessionStorage` (key
+  `sf.pendingNotifications`, every storage access in try/catch; with storage unavailable it shows the toast at once), and
+  `flushPendingNotifications()` — run ~300ms after mount by `useNotificationStyle('centered')`, once the style is on, so
+  the Toaster is already listening — shows each parked entry once through `notify`, discarding entries older than 30s. It
+  never throws. Only a caller that really reloads should use it; otherwise the toast would wait for the next page load
+  (`SelectDueItemsModal` takes a `reloadsAfterSuccess` prop for that reason).
+- **Sonner sizing override** (`src/index.css`, «ETP-6516»): sonner sizes its toaster at 356px and anchors a custom toast to
+  the toaster's left edge, which would clip / off-centre a wider Alert. For `[data-x-position='center']` toasters (which
+  exist only while a `bottom-center` toast does; the app's Toaster is bottom-right) the toaster spans `100vw - 32px`, each
+  toast is a flex row centring the Alert, and only the Alert takes pointer events.
+- **Position:** sonner's `bottom-center` centres on the viewport; the app's sidebar rail (56px) makes the strip sit about
+  28px left of the centre of the content area.
+- First (and so far only) user: the Remittance window (`docs/generated-custom-windows/remittance.md`).
