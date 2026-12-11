@@ -52,7 +52,7 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
     ['ins', ui('stockReportIns'), `+${unitsOrZero(summary.ins)}`, 'text-status-success-foreground'],
     ['outs', ui('stockReportOuts'), `−${unitsOrZero(summary.outs)}`, 'text-destructive'],
     ['closing', closingLabel, unitsOrZero(summary.closing), ''],
-    ['avgCost', ui('stockReportAvgCost'), cost, ''],
+    ['avgCost', ui('stockReportCost'), cost, ''],
   ];
   return (
     <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -151,6 +151,11 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
   const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}${period.sinceCompare ? ui('stockReportDrillSince') : ''}`].filter(Boolean).join(' · ');
   const title = [target.productValue, target.productTitle || target.productName].filter(Boolean).join(' · ');
+  const totalCount = formatGroupedNumber(rows.length);
+  const totalKey = rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany';
+  const countText = shown.length === rows.length
+    ? ui(totalKey, { count: totalCount })
+    : ui('stockReportMovementsCountFiltered', { shown: formatGroupedNumber(shown.length), count: totalCount });
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="DynamicStockDrill__movements">
       <div>
@@ -207,10 +212,11 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
               currency={currency}
               data-testid="MovementsTable__stock" />
           </div>
-          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. */}
-          {rows.length > 0 && (
+          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. With the
+              search or the type filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
+          {shown.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__count">
-              {ui(rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany', { count: formatGroupedNumber(rows.length) })}
+              {countText}
             </p>
           )}
         </>
@@ -398,7 +404,7 @@ function MovementDocument({ movement, target, dateText, session, orgId, locale, 
 
 /**
  * ETP-6417 T4 — the Stock report's drill-down side panel: Stock a fecha › product · warehouse › document. The movements step
- * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the average cost;
+ * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the cost;
  * a movement (any part of its row) opens its document step: the source document with all its lines, what is related to it, and
  * a button to open it in Etendo. `clickedUnits` is the report's figure: the closing stock must equal it. Emits
  * `report_drilldown` `movements` (timed) and `document` (when the document step opens).

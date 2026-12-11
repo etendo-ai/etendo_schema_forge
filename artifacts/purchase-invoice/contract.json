@@ -1,8 +1,8 @@
 {
   "version": "0.14.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
-  "updatedAt": "2026-12-10T13:40:39.325Z",
-  "checksum": "069c6e643eea7ce2",
+  "updatedAt": "2026-12-11T02:39:39.776Z",
+  "checksum": "842dde35df6ab39a",
   "frontendContract": {
     "window": {
       "id": "183",
@@ -8293,7 +8293,10 @@
             }
           }
         ],
-        "javaQualifier": "invoiceLineHandler"
+        "javaQualifier": "invoiceLineHandler",
+        "ocrMemory": {
+          "sourceTextColumn": "EM_Etgo_OcrMemory"
+        }
       },
       "intrastat": {
         "tableName": "INTR_C_INVOICELINE",

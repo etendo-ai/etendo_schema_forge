@@ -357,6 +357,21 @@ describe('review drawer — lines and products', () => {
     expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('Coincidencia exacta');
   });
 
+  it('shows a product linked by invoice history as a resolved line', async () => {
+    await renderLoaded(withProduct({
+      state: 'linked',
+      matchedBy: 'history',
+      details: { name: 'Remembered product', searchKey: 'H-1' },
+    }, { description: 'Original OCR line' }));
+
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveTextContent('Remembered product');
+    expect(chip).toHaveTextContent('H-1');
+    expect(chip).not.toHaveTextContent('Coincidencia exacta');
+    expect(chip).not.toHaveTextContent('Elegido por OCR');
+  });
+
   const suggestedProduct = (similarity) => ({
     state: 'linked', id: 'p0', matchedBy: 'suggested', details: { name: 'Prod 0', searchKey: 'K0' },
     candidates: [
