@@ -7,10 +7,14 @@ import {
   DownloadSimpleIcon,
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { useMainAttachment } from './useMainAttachment.js';
 import PdfViewer from './PdfViewer.jsx';
 import UploadedFileViewer from './UploadedFileViewer.jsx';
 import { ACCEPTED_TYPES, ACCEPT_ATTR } from './attachmentFileTypes.js';
+
+// ETP-6655 — key of the phone-only tab that carries the document panel.
+const DOCUMENT_TAB_KEY = '__document';
 
 function getBackdropClass(animState) {
   if (animState === 'opening') return 'opacity-0';
@@ -389,13 +393,29 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
     ? actionButtons({ triggerClose, triggerEdit })
     : (actionButtons ?? null);
 
-  const activeContent = tabs.find((t) => t.key === activeTab)?.content ?? null;
-
   const cfg = attachmentConfig ?? {};
   const shouldManagePanel = !!(cfg.storeCondition && cfg.documentId && cfg.tableName);
   const resolvedLeftPanel = shouldManagePanel
     ? <ManagedLeftPanel cfg={cfg} leftPanel={leftPanel} data-testid="ManagedLeftPanel__152ff6" />
     : leftPanel;
+
+  // ETP-6655 — on a phone (< 768 px) the card is the whole screen and the document panel (PDF /
+  // stored file / drop zone) cannot sit beside the 380 px column, so it becomes a "Document" tab.
+  const isMobile = useIsMobile();
+  const documentTab = isMobile && resolvedLeftPanel != null
+    ? [{
+      key: DOCUMENT_TAB_KEY,
+      label: ui('previewDocumentTab'),
+      content: (
+        <div className="flex h-full min-h-[60vh] flex-col px-3 pt-3" data-testid="preview-document-tab">
+          {resolvedLeftPanel}
+        </div>
+      ),
+    }]
+    : [];
+  const visibleTabs = [...documentTab, ...tabs];
+  const activeContent = visibleTabs.find((t) => t.key === activeTab)?.content ?? null;
+  const showSidePanel = resolvedLeftPanel != null && !isMobile;
 
   return (
     <div
@@ -414,13 +434,15 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
       <div
         data-testid="generic-preview-modal"
         className={`absolute bg-card shadow-2xl overflow-hidden flex flex-col ${getCardClass(animState)}`}
-        style={{ top: 8, right: 8, bottom: 8, width: resolvedLeftPanel != null ? 'min(calc(100vw - 308px), 1400px)' : 380, borderRadius: 12 }}
+        style={isMobile
+          ? { top: 0, right: 0, bottom: 0, left: 0, width: '100vw', borderRadius: 0 }
+          : { top: 8, right: 8, bottom: 8, width: resolvedLeftPanel != null ? 'min(calc(100vw - 308px), 1400px)' : 380, borderRadius: 12 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-1 min-h-0">
 
           {/* Left panel — hidden when resolvedLeftPanel is null */}
-          {resolvedLeftPanel != null && (
+          {showSidePanel && (
             <div
               className="flex-1 min-w-0 flex flex-col min-h-0 px-7 pt-6 rounded-l-xl"
               style={{ backgroundColor: 'hsl(var(--border-subtle))' }}
@@ -430,7 +452,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
           )}
 
           {/* Right panel */}
-          <div className="w-[380px] shrink-0 flex flex-col relative">
+          <div className={isMobile ? 'w-full min-w-0 flex-1 flex flex-col relative' : 'w-[380px] shrink-0 flex flex-col relative'}>
 
             <button
               onClick={triggerClose}
@@ -462,13 +484,13 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
                 switch to. `activeContent` below is unaffected — it resolves from
                 `activeTab`, which still defaults to `tabs[0].key`, so the single tab's
                 content keeps rendering with the bar hidden. */}
-            {tabs.length > 1 && (
+            {visibleTabs.length > 1 && (
               <div className="px-3 pt-3 pb-2 shrink-0">
                 <div
                   className="flex items-center gap-1 p-1 rounded-xl"
                   style={{ backgroundColor: 'hsl(var(--muted))' }}
                 >
-                  {tabs.map((tab) => (
+                  {visibleTabs.map((tab) => (
                     <button
                       key={tab.key}
                       onClick={() => setActiveTab(tab.key)}

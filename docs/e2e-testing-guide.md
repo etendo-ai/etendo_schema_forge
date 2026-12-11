@@ -1496,6 +1496,17 @@ CI=1 E2E_RETRIES=0 npx playwright test tests/flows/platform/list-toolbar-1280.mo
 - The `login()` mock session renders in `es_ES`, the wider of the two locales. That is kept on
   purpose: the fit assertions are measured against the longer labels.
 
+### Layout reference: phone at 390×844 (ETP-6655)
+
+`e2e/tests/flows/platform/mobile-390.mocked.spec.js` is the guard of the **phone geometry**, next to
+the 1280×720 specs above. At 390×844 it checks the closed/open drawer and the top bar search (M1),
+Home stacked full width (M2), the sales-invoice and contacts lists as cards instead of the table
+(M3, M5), the preview filling the screen with a "Documento" tab (M4) and the invoice record page
+with totals not overlapping Docs/Notes (M4b). Every step also asserts no horizontal page scroll and
+no control past the right edge. D1 repeats the routes at 1280×720 to prove the rail, the table and
+the 972 px side preview did not move. Run it like the 1280 specs (plain `make dev`, not
+`make dev-mock`); screenshots are attached with `E2E_CAPTURE_SCREENSHOTS=1`.
+
 ## Mock-mode Tests (No Backend Required)
 
 Some tests run entirely in mock mode — no `BASE_URL` and no live Etendo instance. They seed `localStorage` with a fake token via `login()` and intercept API calls with `page.route()` to serve synthetic data.

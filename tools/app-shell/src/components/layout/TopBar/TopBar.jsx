@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, DotsThreeIcon, DotsThreeVerticalIcon, QuestionIcon, SparkleIcon, StarIcon, XIcon } from '@phosphor-icons/react';
+import { ListIcon, ArrowLeftIcon, DotsThreeIcon, DotsThreeVerticalIcon, QuestionIcon, SparkleIcon, StarIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMenuLabel, useUI } from '@/i18n';
@@ -9,6 +9,7 @@ import { demoTrialStatus, environmentTrialDaysKey } from '@/lib/environmentPrese
 import { useCopilot } from '@/components/CopilotContext';
 import { WalkthroughLauncher } from '@etendo-ai/app-shell-core/walkthrough';
 import { cn } from '@/lib/utils.js';
+import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { useGlobalSearch } from '@/components/global-search/GlobalSearchContext.jsx';
 import { SearchBar } from '@/components/layout/SearchBar.jsx';
 import {
@@ -447,8 +448,12 @@ export default function TopBar({
   quickActions,
   rightExtras,
   className,
+  onOpenNavigation,
+  navigationOpen = false,
 }) {
   const ui = useUI();
+  // ETP-6655 — phone layout (< 768 px): hamburger | search | actions, no title block.
+  const isMobile = useIsMobile();
   const tMenu = useMenuLabel();
   const copilot = useCopilot();
   const vectorSearchContracts = useVectorSearchContracts();
@@ -465,7 +470,7 @@ export default function TopBar({
     [currentPathname, vectorSearchTargets],
   );
 
-  const resolvedPlaceholder = searchPlaceholder ?? ui('searchPlaceholder');
+  const resolvedPlaceholder = searchPlaceholder ?? ui(isMobile ? 'searchPlaceholderShort' : 'searchPlaceholder');
   const handleSearchClick = onSearchClick ?? (() => {
     setSearchOpen(true);
     requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -524,14 +529,27 @@ export default function TopBar({
         <DemoTrialIndicator ui={ui} data-testid="DemoTrialIndicator__133e64" />
         <header
           className={cn(
-            'relative h-[62px] shrink-0 items-center gap-5 px-0 bg-page-bg',
-            HEADER_GRID,
+            'relative h-[62px] shrink-0 items-center px-0 bg-page-bg',
+            isMobile ? 'flex gap-2 px-2' : cn('gap-5', HEADER_GRID),
             className
           )}
         >
         {/* Left: back button + title + breadcrumb + 3-dot menu. Stretches over the whole left
             column (min-w-0) so the title block can use all of it and shrink below it. */}
-        {(title || onBack) && (
+        {isMobile && (
+          <button
+            type="button"
+            onClick={onOpenNavigation}
+            aria-label={ui('openNavigation')}
+            aria-expanded={navigationOpen}
+            aria-controls="sidebar-drawer"
+            data-testid="topbar-open-navigation"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-topbar-icon hover:bg-muted/60"
+          >
+            <ListIcon className="h-6 w-6" aria-hidden="true" data-testid="ListIcon__133e64" />
+          </button>
+        )}
+        {!isMobile && (title || onBack) && (
           <div className="relative z-10 col-start-1 flex min-w-0 items-center gap-1">
             {onBack && (
               <button
@@ -638,9 +656,9 @@ export default function TopBar({
             the bar, see HEADER_GRID). It used to be `absolute inset-0` over the whole header,
             which ignored the Navigation Rail width and covered the title at 1280px. `min-w-0` +
             `max-w-full` let it shrink instead of overlapping if the bar ever gets too narrow. */}
-        <div className="col-start-2 flex min-w-0 items-center justify-center" data-testid="topbar-search-slot">
+        <div className={cn('flex min-w-0 items-center justify-center', isMobile ? 'flex-1' : 'col-start-2')} data-testid="topbar-search-slot">
           <SearchBar
-            className="w-[392px] max-w-full"
+            className={isMobile ? 'w-full min-w-0' : 'w-[392px] max-w-full'}
             onClick={(event) => {
               handleSearchClick(event);
               requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -652,7 +670,7 @@ export default function TopBar({
             testId="global-search-trigger"
             leading={selectedScope && selectedScope.label && (
               <span
-                className="mr-2 inline-flex min-w-0 max-w-[12rem] shrink items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground"
+                className="mr-2 inline-flex min-w-0 max-w-[12rem] max-md:max-w-[6rem] shrink items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground"
                 data-testid="topbar-vector-search-scope"
               >
                 <span className="truncate">{selectedScopeLabel}</span>
@@ -716,7 +734,7 @@ export default function TopBar({
         </div>
 
         {/* Right: action icons */}
-        <div className="col-start-3 flex items-center justify-self-end gap-1 shrink-0 pr-6" data-testid="topbar-quick-actions">
+        <div className={cn('flex items-center justify-self-end gap-1 shrink-0', isMobile ? 'pr-0' : 'col-start-3 pr-6')} data-testid="topbar-quick-actions">
           {/* ETP-5144 — guided walkthroughs. Hardcoded here rather than passed
               via `rightExtras` (which comes from per-page PageMeta) so the
               entry point is reachable from every screen. Renders nothing when

@@ -17,6 +17,10 @@ vi.mock('@/components/CopilotContext', () => ({
   useCopilot: () => ({ toggle: vi.fn() }),
 }));
 
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
+
 const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigateMock,
@@ -969,3 +973,37 @@ describe('TopBar header gap, breadcrumb shrink priority and title ⋯ placement 
     expect(navigateMock).toHaveBeenCalledWith('/report-viewer');
   });
 });
+
+describe('TopBar on a phone (ETP-6655)', () => {
+  afterEach(() => { phone.on = false; });
+
+  it('has no hamburger and keeps the 392px search and full placeholder on desktop', () => {
+    render(<TopBar title="Inicio" />);
+    expect(screen.queryByTestId('topbar-open-navigation')).toBeNull();
+    expect(screen.getByTestId('global-search-trigger').className).toContain('w-[392px]');
+    expect(screen.getByTestId('global-search-input')).toHaveAttribute('placeholder', 'searchPlaceholder');
+  });
+
+  it('shows a hamburger that opens the navigation and reports its state', () => {
+    phone.on = true;
+    const onOpenNavigation = vi.fn();
+    const { rerender } = render(<TopBar title="Inicio" onOpenNavigation={onOpenNavigation} />);
+    const button = screen.getByTestId('topbar-open-navigation');
+    expect(button).toHaveAttribute('aria-label', 'openNavigation');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button);
+    expect(onOpenNavigation).toHaveBeenCalledTimes(1);
+    rerender(<TopBar title="Inicio" onOpenNavigation={onOpenNavigation} navigationOpen />);
+    expect(screen.getByTestId('topbar-open-navigation')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('gives the search the whole row with the short placeholder, and drops the title block', () => {
+    phone.on = true;
+    render(<TopBar title="Facturas" onOpenNavigation={vi.fn()} />);
+    expect(screen.getByTestId('global-search-trigger').className).toContain('w-full');
+    expect(screen.getByTestId('global-search-trigger').className).not.toContain('392');
+    expect(screen.getByTestId('global-search-input')).toHaveAttribute('placeholder', 'searchPlaceholderShort');
+    expect(screen.queryByTestId('topbar-title-block')).toBeNull();
+  });
+});
+

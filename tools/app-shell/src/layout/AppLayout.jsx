@@ -52,6 +52,7 @@ import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import { useAccessLoadError } from '@/hooks/useAccessLoadError.js';
 import { clearAccessLoadError, recordAccessLoadError } from '@/lib/accessLoadError.js';
 import { useUI } from '@/i18n';
+import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { fetchCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { WalkthroughProvider } from '@etendo-ai/app-shell-core/walkthrough';
@@ -569,7 +570,18 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   const location = useLocation();
   const { expanded, toggle } = useSidebar();
   const meta = usePageMeta();
-  const marginLeft = expanded ? EXPANDED_W : COLLAPSED_W;
+  // ETP-6655 — below 768 px the sidebar is an off-canvas drawer opened from the top bar.
+  const isMobile = useIsMobile();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!isMobile) setMobileNavOpen(false);
+  }, [isMobile]);
+  const marginLeft = isMobile ? 0 : (expanded ? EXPANDED_W : COLLAPSED_W);
   const { state: supportState, actions: supportActions } = useSupportChat();
   // Unified Copilot + ValerIA (11-26): with the BFF agent on, "Ayuda y soporte" and "Ayuda de esta
   // página" open the Copilot window (support lives inside it) and the support bubble is gone.
@@ -606,8 +618,11 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       {!embedded && (
         <SideMenu
           menuGroups={menuGroups}
-          expanded={expanded}
+          expanded={isMobile ? true : expanded}
           onToggle={toggle}
+          variant={isMobile ? 'drawer' : 'rail'}
+          open={mobileNavOpen}
+          onClose={closeMobileNav}
           onHelpClick={onHelpClick}
           unreadCount={supportState.unreadCount}
           helpOpensDirectly={unifiedHelp}
@@ -641,6 +656,8 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
             onAIClick={meta?.onAIClick}
             quickActions={meta?.quickActions}
             rightExtras={meta?.rightExtras}
+            onOpenNavigation={openMobileNav}
+            navigationOpen={mobileNavOpen}
             data-testid="TopBar__488148" />
         )}
         {(() => {
@@ -654,7 +671,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
               id="main-content"
               tabIndex={-1}
               key={pageKey}
-              className="relative flex-1 min-h-0 flex flex-col page-transition pr-3 pb-3 focus:outline-none"
+              className="relative flex-1 min-h-0 flex flex-col page-transition px-2 md:pl-0 md:pr-3 pb-3 focus:outline-none"
             >
               <div className="flex-1 flex flex-col min-h-0 bg-card rounded-xl border border-border/30 overflow-hidden">
                 {/* ETP-5792 — the surrounding <main key> remounts this on navigation, clearing a caught error. */}

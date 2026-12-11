@@ -41,6 +41,7 @@ import { useListToolbarTabsFit } from './useListToolbarTabsFit.js';
 import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
   readListState,
@@ -977,6 +978,7 @@ export function ListView({
   }, [refreshTrigger]);
 
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   // ETP-5075 — surface the bulk-action result toast after `BulkDocumentAction`'s
   // post-run `window.location.reload()`. It used to be wired per window, inside each
   // hand-written `windows/custom/<w>/index.jsx` (sales-invoice, goods-shipment, …), which
@@ -1326,6 +1328,9 @@ export function ListView({
     data: hook.items,
     meta: hook.meta,
     onNavigate: buildRowNavigateHandler(renderPreview, setPreviewRow, navigate, windowName),
+    // ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table. Only set on a
+    // phone, so a desktop list receives exactly the props it always did.
+    ...(isMobile && !(viewMode === 'gallery' && galleryRenderer) ? { mobileLayout: true } : {}),
     // ETP-5075 — lets DataTable turn an FK column in the fkNavigation registry into a
     // click-through to the referenced document. Distinct from `onNavigate` above, which
     // always targets THIS window's own record.
@@ -1624,7 +1629,7 @@ export function ListView({
                 </div>
                 <div
                   ref={toolbarFit.actionsRef}
-                  className="ml-2 flex shrink-0 items-center gap-2"
+                  className="ml-2 flex shrink-0 items-center gap-2 max-md:min-w-0 max-md:max-w-full max-md:shrink max-md:flex-wrap"
                   data-testid="list-toolbar-actions">
                   {!(listViewOptions?.hideLink ?? hideLink) && (
                     <button
@@ -1705,7 +1710,9 @@ export function ListView({
                         <PlusIcon
                           className="h-5 w-5 text-white/90 group-hover:text-[hsl(var(--accent-highlight-foreground))]"
                           data-testid="Plus__620cbc" />
-                        {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                        <span className="min-w-0 truncate max-md:max-w-[55vw]">
+                          {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                        </span>
                       </Button>
                       {isSplitNew && (
                         <>

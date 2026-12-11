@@ -8,8 +8,12 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
 }));
 
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
+
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import LinesBottomSection, { TOTALS_COLUMN_WIDTH } from '../LinesBottomSection.jsx';
 
 const Docs = () => <div data-testid="docs-chips" />;
@@ -77,5 +81,24 @@ describe('LinesBottomSection footer layout', () => {
     );
     expect(screen.getByTestId('totals-row-breakdown-duaTotal')).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
     expect(screen.getByTestId('totals-row-breakdown-duaTotal-value').textContent).toMatch(/6\.?050/);
+  });
+});
+
+describe('LinesBottomSection on a phone (ETP-6655)', () => {
+  afterEach(() => { phone.on = false; });
+
+  it('keeps the side-by-side row and the content-relative Totals width on desktop', () => {
+    render(<LinesBottomSection {...BASE} RelatedDocumentsComponent={Docs} />);
+    // jsdom drops min()/max(), so the content-relative formula leaves no inline width; the point
+    // is that desktop never gets the phone's `100%`.
+    expect(screen.getByTestId('lines-bottom-totals-column').style.width).not.toBe('100%');
+  });
+
+  it('gives the Totals column the whole width so it stacks under Docs and Notes', () => {
+    phone.on = true;
+    render(<LinesBottomSection {...BASE} RelatedDocumentsComponent={Docs} />);
+    const totals = screen.getByTestId('lines-bottom-totals-column');
+    expect(totals.style.width).toBe('100%');
+    expect(totals.parentElement.className).toContain('max-md:flex-col');
   });
 });

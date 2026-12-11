@@ -1,7 +1,10 @@
+// @covers tools/app-shell/src/lib/dashboardRowLayout.js
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupIntoRows, maxWidthFor, rowHeight } from '../dashboardRowLayout.js';
+import {
+  groupIntoRows, maxWidthFor, rowHeight, dashboardRowStyle, dashboardWidgetStyle,
+} from '../dashboardRowLayout.js';
 
 /**
  * ETP-5088 — the contract, in the words it was asked for: a user with every permission must see
@@ -132,3 +135,31 @@ describe('maxWidthFor — a widget alone in a row must not span everything', () 
     assert.equal(maxWidthFor(null), '100%');
   });
 });
+
+describe('phone layout (ETP-6655)', () => {
+  const row = [ALL[0], ALL[1], ALL[2]];
+
+  test('the desktop row style is the one the page always used', () => {
+    assert.deepEqual(dashboardRowStyle(row), {
+      display: 'flex', flexDirection: 'row', alignItems: 'flex-start', padding: '0px',
+      gap: '16px', width: '100%', minHeight: '234px',
+    });
+  });
+
+  test('a phone row stacks its widgets: a column, no inline row direction, no min height', () => {
+    const style = dashboardRowStyle(row, { mobile: true });
+    assert.equal(style.flexDirection, 'column');
+    assert.equal('minHeight' in style, false);
+  });
+
+  test('the desktop widget keeps its flex share, max width and design height', () => {
+    assert.deepEqual(dashboardWidgetStyle(ALL[1]), {
+      flex: '213 1 0', maxWidth: maxWidthFor(ALL[1]), height: '234px',
+    });
+  });
+
+  test('a phone widget takes the whole row: no flex share, no max width, same height', () => {
+    assert.deepEqual(dashboardWidgetStyle(ALL[6], { mobile: true }), { width: '100%', height: '328px' });
+  });
+});
+

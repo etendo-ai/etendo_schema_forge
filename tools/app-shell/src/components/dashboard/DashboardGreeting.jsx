@@ -25,7 +25,7 @@ export function DashboardGreeting({ username = '', onAskCopilot }) {
   const greeting = ui('dashboardGreetingHello').replace('{name}', username || '');
 
   return (
-    <div className="flex items-center justify-between gap-4 mb-2">
+    <div className="flex items-center justify-between gap-4 mb-2 max-md:flex-wrap max-md:gap-2">
       <div className="flex items-center gap-3 min-w-0">
         <div
           style={{

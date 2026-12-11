@@ -9,7 +9,8 @@ import {
 } from '@phosphor-icons/react';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useDashboardWidgetAccess } from '@/hooks/useDashboardWidgetAccess.js';
-import { groupIntoRows, maxWidthFor, rowHeight } from '@/lib/dashboardRowLayout.js';
+import { groupIntoRows, dashboardRowStyle, dashboardWidgetStyle } from '@/lib/dashboardRowLayout.js';
+import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { useCopilot } from '@/components/CopilotContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useUI } from '@/i18n';
@@ -64,6 +65,7 @@ function useQuickActions(ui) {
 
 function DashboardContent({ apiBaseUrl }) {
   const ui = useUI();
+  const isMobile = useIsMobile();
   const { token, username } = useAuth();
   const { open: openCopilot } = useCopilot();
   const {
@@ -178,15 +180,6 @@ function DashboardContent({ apiBaseUrl }) {
     breadcrumb: ui('dashboardTitle'),
     onAIClick: openCopilot,
   });
-  const dashboardRowStyle = {
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: '0px',
-    gap: '16px',
-    width: '100%',
-    minHeight: '234px',
-  };
 
 
   return (
@@ -237,13 +230,13 @@ function DashboardContent({ apiBaseUrl }) {
             <div
               key={row.map((w) => w.key).join('-')}
               className="flex flex-col gap-4 lg:flex-row"
-              style={{ ...dashboardRowStyle, minHeight: `${rowHeight(row)}px` }}
+              style={dashboardRowStyle(row, { mobile: isMobile })}
             >
               {row.map((w) => (
                 <div
                   key={w.key}
                   className="flex flex-col w-full min-w-0"
-                  style={{ flex: `${w.weight} 1 0`, maxWidth: maxWidthFor(w), height: `${w.height}px` }}
+                  style={dashboardWidgetStyle(w, { mobile: isMobile })}
                 >
                   {w.node}
                 </div>

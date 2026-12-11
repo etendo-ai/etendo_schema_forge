@@ -103,3 +103,38 @@ export function maxWidthFor(item) {
   const share = (weight / ROW_CAPACITY) * MAX_STRETCH * 100;
   return `${Math.min(share, 100).toFixed(1)}%`;
 }
+
+/**
+ * Inline style of one dashboard row. On a phone (< 768 px, ETP-6655) it stacks its widgets in a
+ * column and has no `minHeight`, since the widgets stack and each keeps its own design height.
+ * Otherwise it is the desktop row, unchanged.
+ *
+ * @param {Array<{height: number}>} row
+ * @param {{mobile?: boolean}} [options]
+ * @returns {object} React inline style
+ */
+export function dashboardRowStyle(row, { mobile = false } = {}) {
+  const base = {
+    display: 'flex',
+    alignItems: 'flex-start',
+    padding: '0px',
+    gap: '16px',
+    width: '100%',
+  };
+  if (mobile) return { ...base, flexDirection: 'column', alignItems: 'stretch' };
+  return { ...base, flexDirection: 'row', minHeight: `${rowHeight(row)}px` };
+}
+
+/**
+ * Inline style of one widget wrapper. On a phone it takes the whole row width, with no flex share
+ * and no `maxWidth` (those only make sense when widgets sit side by side).
+ *
+ * @param {{weight: number, height: number}} item
+ * @param {{mobile?: boolean}} [options]
+ * @returns {object} React inline style
+ */
+export function dashboardWidgetStyle(item, { mobile = false } = {}) {
+  const height = `${item.height}px`;
+  if (mobile) return { width: '100%', height };
+  return { flex: `${item.weight} 1 0`, maxWidth: maxWidthFor(item), height };
+}

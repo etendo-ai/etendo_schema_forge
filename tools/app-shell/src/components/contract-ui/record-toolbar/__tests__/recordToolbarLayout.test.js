@@ -64,3 +64,22 @@ describe('computeRecordToolbarLayout', () => {
     assert.deepEqual(result, { hiddenActions: [], hiddenBadges: [] });
   });
 });
+
+describe('computeRecordToolbarLayout minBadges (phone)', () => {
+  const badges = [1, 2, 3].map((n) => ({ id: `b${n}`, width: 100 }));
+
+  it('collapses every badge after the first when minBadges is 1 and they do not fit', () => {
+    const tight = computeRecordToolbarLayout({
+      rowWidth: 300, leftFixed: [80], badges, plusPillWidth: 40, rightFixed: [100], minBadges: 1,
+    });
+    assert.deepEqual(tight.hiddenBadges, ['b2', 'b3']);
+  });
+
+  it('keeps the default of two visible badges when minBadges is omitted', () => {
+    const tight = computeRecordToolbarLayout({
+      rowWidth: 300, leftFixed: [80], badges, plusPillWidth: 40, rightFixed: [100],
+    });
+    assert.deepEqual(tight.hiddenBadges, ['b3']);
+  });
+});
+
