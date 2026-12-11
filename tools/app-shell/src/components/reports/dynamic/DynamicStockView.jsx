@@ -123,7 +123,8 @@ function restoredState(initial, search, report, orgIds, today) {
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
  * "Nivel" opens the groups down to a level (the first group level on load). Turning a comparison on folds the panel, at any
  * width and with any measure (the compared columns need the room), with a toast saying so: the contract's
- * `layout.autoCollapseOn: ['compare']`, run by the engine's `useReportLayout`.
+ * `layout.autoCollapseOn: ['compare']`, run by the engine's `useReportLayout`. A page that opens with a comparison in the URL
+ * folds it too (silently, session only).
  */
 export default function DynamicStockView({ report, onBack, selectedOrgId, roleOrgs = [], source = 'deep_link', search, onSearchChange }) {
   const ui = useUI();
@@ -171,8 +172,9 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode, specName: TELEMETRY_SPEC_NAME });
 
   // The template's state (ETP-6511): the panel hides on a button or when a comparison turns on (the contract's
-  // `layout.autoCollapseOn: ['compare']`); the button the user was on disappears, so focus moves.
-  const tpl = useReportLayout(report, { emit: telemetry.emit });
+  // `layout.autoCollapseOn: ['compare']`); the button the user was on disappears, so focus moves. A page that opens with a
+  // comparison already on (reload, shared link) folds the panel silently, once, for the session (`restored`).
+  const tpl = useReportLayout(report, { emit: telemetry.emit, restored: { compare: Boolean(initialRestore.state.compare) } });
 
   // Folding: a level (the groups above it are open) plus the rows the user flipped since, applied to every answer.
   const [fold, setFold] = useState(() => ({ level: defaultStockLevel(state), flipped: new Set() }));

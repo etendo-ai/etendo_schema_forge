@@ -366,7 +366,8 @@ describe('DynamicStockView', () => {
     const onSearchChange = vi.fn();
     renderView({ search: '?dateTo=2026-11-10&compare=custom&compareDate=2026-12-31', onSearchChange });
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ dateTo: '2026-11-10', compareDate: '2026-11-10' }));
-    expect(screen.getByTestId('DynamicReportPanel__compareHint')).toHaveTextContent('stockReportCompareClamped');
+    fireEvent.click(await screen.findByTestId('DynamicReportPanel__expand')); // the link's comparison folds the panel
+    expect(await screen.findByTestId('DynamicReportPanel__compareHint')).toHaveTextContent('stockReportCompareClamped');
     await waitFor(() => expect(onSearchChange.mock.calls.some(([q]) => String(q).includes('compareDate=2026-11-10') && !String(q).includes('2026-12-31'))).toBe(true));
   });
 
@@ -739,6 +740,29 @@ describe('DynamicStockView telemetry', () => {
     await screen.findByTestId('DynamicReportPanel__strip');
     expect(eventsNamed('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_compare', outcome: 'success' })]);
     expect(Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:'))).toHaveLength(0);
+  });
+
+  // CP-21: a page that opens with a comparison in the URL (reload, shared link) is folded too, silently and for the session only.
+  it.each([
+    ['?compare=previous-month'], ['?compare=same-last-year'], ['?dateTo=2026-11-10&compare=custom&compareDate=2026-10-01'],
+  ])('opening the page with a comparison in the URL (%s) folds the panel, silently and not persisted', async (search) => {
+    renderView({ search });
+    await screen.findByTestId('DynamicStockTable');
+    await screen.findByTestId('DynamicReportPanel__strip');
+    expect(eventsNamed('report_panel_toggled')).toHaveLength(0);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:'))).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__expand'));
+    await screen.findByTestId('DynamicReportPanel__collapse');
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'units' } });
+    await waitFor(() => expect(stockQueries().at(-1)).toBeDefined());
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
+  });
+
+  it('opening the page without a comparison leaves the panel open', async () => {
+    renderView({ search: '?measure=units' });
+    await screen.findByTestId('DynamicStockTable');
+    expect(screen.getByTestId('DynamicReportPanel__collapse')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
   });
 
   it('a comparison that was already on does not fold the panel again: changing its mode keeps it open', async () => {

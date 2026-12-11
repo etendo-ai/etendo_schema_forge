@@ -320,6 +320,27 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
 
     });
 
+    // One page load per test: the app shell takes seconds to boot, four loads in one test crowd the 60 s budget.
+    for (const cmp of ['previous-month', 'same-last-year', 'custom&compareDate=2026-10-01']) {
+      test(`opening the page with compare=${cmp.split('&')[0]} in the URL folds the panel (no overflow) and saves nothing`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await open(page, `&compare=${cmp}`);
+        await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
+        await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
+        const saved = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:')));
+        expect(saved).toHaveLength(0);
+        // The user can reopen it from the sidebar.
+        await page.getByTestId('DynamicReportPanel__expand').click();
+        await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
+      });
+    }
+
+    test('opening the page without a comparison in the URL leaves the panel open', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await open(page);
+      await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
+    });
+
     test('a reload keeps the date, the filters, the grouping, the measure and the comparison', async ({ page }) => {
       const seen = await open(page, `&dateTo=${LEAP_DAY}&M_Warehouse_ID=W1`);
       await expect(page.getByTestId('DynamicReportView__chip-M_Warehouse_ID')).toContainText('Almacén 1');
@@ -342,6 +363,8 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await page.reload();
       await expect(rows(page).first()).toBeVisible();
       expect(seen.stock[0]).toEqual(before);
+      // The comparison in the URL folds the panel on load: reopen it to read the controls.
+      await page.getByTestId('DynamicReportPanel__expand').click();
       await expect(page.getByTestId('DynamicReportPanel__groupBy')).toHaveAttribute('data-value', 'category');
       await expect(page.getByTestId('DynamicReportPanel__thenBy')).toHaveAttribute('data-value', 'warehouse');
       await expect(page.getByTestId('DynamicReportPanel__measure')).toHaveAttribute('data-value', 'units');
