@@ -3476,3 +3476,17 @@ label survives the same way. The fix, when it is picked up, is to merge through
 tells you which pattern it is. A plain key means a foreign callout key; a `$_identifier` key means
 the merge kept a stale label. Check the real save response (`curl` the PATCH) before trusting any
 reading of which layer cleared the value.
+
+---
+
+## [2026-12-10] ETP-6361 — Inbox list: shared DataTable 320 px grow floor forces horizontal scroll at 1280 px
+
+**Component:** `tools/app-shell/src/lib/linesColumnWidth.js` (`GROW_COLUMN_MIN_PX`, `listTableMinWidthPx`), shared `DataTable`
+
+**Symptom:** The Invoice Inbox list needs 1337 px, so at a 1280 px viewport (1183 px scroller) it scrolls horizontally by 154 px and the end of the Total column is off screen.
+
+**Root cause:** Every `grow` column is floored at 320 px and a column `minWidth` cannot lower it. Documento is the only growing column; the other columns already take 1017 px.
+
+**Proposal (not done, shared change):** an opt-in column property `growMinWidth` read by `listTableMinWidthPx` in place of `GROW_COLUMN_MIN_PX`. Documento at 166 px or less would fit 1280 px exactly; a 200 px floor still scrolls by 34 px.
+
+**Lesson:** Fixed floors in shared table code leak into every window that has one growing column; expose them as opt-in column properties. See `docs/generated-custom-windows/invoice-inbox.md` ("Rows and cells").

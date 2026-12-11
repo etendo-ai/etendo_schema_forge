@@ -25,7 +25,7 @@ const DISCARD_KEYS = [
   'invoiceInboxDiscardInProgress', 'invoiceInboxDiscarding', 'invoiceInboxDiscardedOne', 'invoiceInboxDiscardedMany',
   'invoiceInboxDiscardPartial', 'invoiceInboxDiscardFailed', 'invoiceInboxDiscardReasonNotDiscardable',
   'invoiceInboxDiscardReasonNotFound', 'invoiceInboxDiscardReasonOrg', 'invoiceInboxDiscardReasonAccess',
-  'invoiceInboxDiscardReasonFeatureDisabled', 'invoiceInboxDiscardReasonGeneric', 'invoiceInboxDiscardedAt',
+  'invoiceInboxDiscardReasonFeatureDisabled', 'invoiceInboxDiscardReasonGeneric', 'invoiceInboxPurgeAt',
   'invoiceInboxRowActionSoon',
 ];
 const SHARED_KEYS = ['comingSoon', 'copy', 'close', 'retry', 'refresh'];
@@ -35,41 +35,26 @@ describe('Invoice Inbox locale keys', () => {
     assert.ok(inboxKeys.length > 40, `expected many keys, found ${inboxKeys.length}`);
   });
 
-  // "Resultado de tus cargas" (result panel, batch filter chip, stay notice).
-  const RESULT_KEYS = [
+  // The "Resultado de tus cargas" panel was REMOVED (ETP-6361): its keys must not come back.
+  const REMOVED_RESULT_KEYS = [
     'invoiceInboxResultTitle', 'invoiceInboxResultAria', 'invoiceInboxResultReadingTitle', 'invoiceInboxResultReadingHint',
     'invoiceInboxResultMixed', 'invoiceInboxResultDoneOne', 'invoiceInboxResultDoneMany', 'invoiceInboxResultDoneWithErrors',
     'invoiceInboxResultAllGoodHint', 'invoiceInboxResultReasonLine', 'invoiceInboxResultHandled', 'invoiceInboxResultGone',
     'invoiceInboxResultLoadError',
-    'invoiceInboxUploadStayNotice',
+    'invoiceInboxResultViewBatch', 'invoiceInboxResultViewErrors', 'invoiceInboxFilterThisBatch', 'invoiceInboxFilterThisBatchErrors',
+    'invoiceInboxFilterBatchClear', 'invoiceInboxResultDismiss',
   ];
 
-  it('the removed batch-filter keys are gone from the locales and the sources', () => {
-    for (const key of ['invoiceInboxResultViewBatch', 'invoiceInboxResultViewErrors', 'invoiceInboxFilterThisBatch', 'invoiceInboxFilterThisBatchErrors', 'invoiceInboxFilterBatchClear', 'invoiceInboxResultDismiss']) {
+  it('the removed result-panel and batch-filter keys are gone from the locales and the sources', () => {
+    for (const key of REMOVED_RESULT_KEYS) {
       assert.ok(!inboxKeys.includes(key), `${key} is still used by the sources`);
       for (const json of Object.values(locales)) assert.equal(json.genericLabels[key], undefined, `${key} still in a locale`);
     }
   });
 
-  it('the window sources use the 14 result-panel keys', () => {
-    assert.equal(RESULT_KEYS.length, 14);
-    for (const key of RESULT_KEYS) assert.ok(inboxKeys.includes(key), `${key} is not used by the window sources`);
-  });
-
-  for (const [locale, json] of Object.entries(locales)) {
-    it(`${locale} has the 14 result-panel keys`, () => {
-      assert.deepEqual(RESULT_KEYS.filter((k) => !json.genericLabels[k]), []);
-    });
-  }
-
-  it('es_AR uses voseo and es_ES does not, in the result-panel texts', () => {
-    assert.match(locales.es_AR.genericLabels.invoiceInboxResultReadingHint, /Podés/);
-    assert.match(locales.es_AR.genericLabels.invoiceInboxResultAllGoodHint, /Revisalas/);
-    assert.match(locales.es_ES.genericLabels.invoiceInboxResultReadingHint, /Puedes/);
-    assert.match(locales.es_ES.genericLabels.invoiceInboxResultAllGoodHint, /Revísalas/);
-    for (const key of RESULT_KEYS) {
-      assert.doesNotMatch(locales.es_ES.genericLabels[key], /\b(Podés|Revisalas|confirmalas|Tenés|Querés)\b/, key);
-    }
+  it('the upload tray keeps its stay notice in every locale', () => {
+    assert.ok(inboxKeys.includes('invoiceInboxUploadStayNotice'));
+    for (const json of Object.values(locales)) assert.ok(json.genericLabels.invoiceInboxUploadStayNotice);
   });
 
   for (const [locale, json] of Object.entries(locales)) {
@@ -374,6 +359,111 @@ describe('confirm keys', () => {
   it('the ISO-labelled total key carries its {currency} placeholder in the three locales', () => {
     for (const [locale, json] of Object.entries(locales)) {
       assert.match(json.genericLabels.invoiceInboxConfirmTotalCurrency, /\{currency\}/, locale);
+    }
+  });
+});
+
+describe('ETP-6361 keys (list view, reprocess, global discount, vendor select)', () => {
+  const NEW_KEYS = [
+    'invoiceInboxColUploadDate',
+    'invoiceInboxFilterVendor', 'invoiceInboxFilterVendorAll', 'invoiceInboxFilterUploadDateAll', 'invoiceInboxFilterOrigin',
+    'invoiceInboxFilterOriginAll', 'invoiceInboxFilterResultsOne', 'invoiceInboxFilterResultsMany', 'invoiceInboxFilterClear',
+    'invoiceInboxFilterClearAll', 'invoiceInboxFilterEmptyTitle', 'invoiceInboxFilterEmptyHint',
+    'invoiceInboxBulkReprocess', 'invoiceInboxReprocessing', 'invoiceInboxReprocessAction', 'invoiceInboxReprocessHeaderTitle',
+    'invoiceInboxReprocessNoneReprocessable', 'invoiceInboxReprocessLimit', 'invoiceInboxReprocessTitleOne',
+    'invoiceInboxReprocessTitleMany', 'invoiceInboxReprocessBodyOne', 'invoiceInboxReprocessBodyMany', 'invoiceInboxReprocessKeepsEdits',
+    'invoiceInboxReprocessQueuedOne', 'invoiceInboxReprocessQueuedMany', 'invoiceInboxReprocessNone', 'invoiceInboxReprocessPartialOne', 'invoiceInboxReprocessPartialMany',
+    'invoiceInboxReprocessFailed', 'invoiceInboxReprocessErrorTooMany', 'invoiceInboxReprocessErrorGeneric',
+    'invoiceInboxReprocessSkipProcessing', 'invoiceInboxReprocessSkipConfirmed', 'invoiceInboxReprocessSkipDiscarded',
+    'invoiceInboxReprocessSkipNotFound', 'invoiceInboxReprocessSkipOrg', 'invoiceInboxReprocessSkipOther',
+    'invoiceInboxReviewTotalGlobalDiscount', 'invoiceInboxReviewDiscountRange', 'invoiceInboxReviewDiscountHint',
+    'invoiceInboxReviewDiscountAria', 'invoiceInboxReviewDiscountInvalid', 'invoiceInboxReviewMissingDiscount',
+    'invoiceInboxPurgeAt', 'invoiceInboxReviewVendorSearchPlaceholder', 'invoiceInboxReviewVendorCreateEntry',
+    'invoiceInboxReviewProductTax', 'invoiceInboxReviewProductTaxLine', 'invoiceInboxReviewProductTaxUnset', 'invoiceInboxReviewSearchField',
+    'invoiceInboxUploadPanelTitle', 'invoiceInboxUploadCounter', 'invoiceInboxUploadErrorsOne', 'invoiceInboxUploadErrorsMany',
+    'invoiceInboxUploadComplete', 'invoiceInboxUploadChipDone', 'invoiceInboxUploadChipError', 'invoiceInboxUploadChipUnconfirmed',
+    'invoiceInboxUploadRetry', 'invoiceInboxUploadRetryFile', 'invoiceInboxUploadCancelFile', 'invoiceInboxUploadDismissFile', 'invoiceInboxUploadProgressAria',
+    'invoiceInboxRowNew', 'invoiceInboxDropSubtitle', 'invoiceInboxEmailCopy', 'invoiceInboxOpenReviewAria',
+  ];
+  const placeholders = (s) => [...String(s).matchAll(/\{\{?\s*(\w+)\s*\}?\}/g)].map((m) => m[1]).sort();
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines every new key, non-empty`, () => {
+      assert.deepEqual(NEW_KEYS.filter((k) => typeof json.genericLabels[k] !== 'string' || !json.genericLabels[k].trim()), []);
+    });
+  }
+
+  it('the new keys keep the same placeholders in every locale', () => {
+    for (const key of NEW_KEYS) {
+      for (const locale of ['es_ES', 'es_AR']) {
+        assert.deepEqual(placeholders(locales[locale].genericLabels[key]), placeholders(locales.en_US.genericLabels[key]), `${locale}.${key}`);
+      }
+    }
+  });
+
+  it('the purge line is a translated sentence with the date placeholder', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxPurgeAt, /^Se eliminará el \{+\s*date\s*\}+$/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxPurgeAt, /^Se eliminará el \{+\s*date\s*\}+$/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxPurgeAt, /\{+\s*date\s*\}+/);
+  });
+
+  it('the Spanish locales do not leave a new key in English', () => {
+    for (const locale of ['es_ES', 'es_AR']) {
+      for (const key of NEW_KEYS) {
+        // "1 error" is the same word in English and Spanish.
+        if (key === 'invoiceInboxPurgeAt' || key === 'invoiceInboxUploadErrorsOne') continue;
+        assert.notEqual(locales[locale].genericLabels[key], locales.en_US.genericLabels[key], `${locale}.${key} is the English text`);
+      }
+    }
+  });
+
+  it('the reprocess outcome messages end with a full stop in every locale', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      for (const key of ['invoiceInboxReprocessPartialOne', 'invoiceInboxReprocessPartialMany', 'invoiceInboxReprocessNone', 'invoiceInboxReprocessFailed']) {
+        assert.match(json.genericLabels[key], /\.$/, `${locale}.${key}`);
+      }
+    }
+  });
+
+  it('the removed Partial key is gone from the locales and the sources', () => {
+    assert.ok(!inboxKeys.includes('invoiceInboxReprocessPartial'));
+    for (const json of Object.values(locales)) assert.equal(json.genericLabels.invoiceInboxReprocessPartial, undefined);
+  });
+
+  it('the singular partial message says "1" and the plural one counts the skipped', () => {
+    for (const json of Object.values(locales)) {
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReprocessPartialOne), ['queued', 'reasons', 'total']);
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReprocessPartialMany), ['queued', 'reasons', 'skipped', 'total']);
+    }
+  });
+
+  it('list wording as in the design: "Con errores" tab, "Todas las fechas de carga" filter, "Fecha factura" column', () => {
+    for (const locale of ['es_ES', 'es_AR']) {
+      const l = locales[locale].genericLabels;
+      assert.equal(l.invoiceInboxFilterError, 'Con errores', locale);
+      assert.equal(l.invoiceInboxFilterUploadDateAll, 'Todas las fechas de carga', locale);
+      assert.equal(l.invoiceInboxColDate, 'Fecha factura', locale);
+      assert.equal(l.invoiceInboxColUploadDate, 'Fecha de carga', locale);
+      assert.equal(l.invoiceInboxFilterVendorAll, 'Todos los proveedores', locale);
+      assert.equal(l.invoiceInboxFilterOriginAll, 'Todos los orígenes', locale);
+      assert.match(l.invoiceInboxOpenReviewAria, /^Abrir revisión de \{+\s*name\s*\}+$/, locale);
+    }
+    const en = locales.en_US.genericLabels;
+    assert.equal(en.invoiceInboxFilterError, 'With errors');
+    assert.equal(en.invoiceInboxFilterUploadDateAll, 'All upload dates');
+    assert.equal(en.invoiceInboxColDate, 'Invoice date');
+    assert.equal(en.invoiceInboxColUploadDate, 'Upload date');
+    assert.match(en.invoiceInboxOpenReviewAria, /^Open review of \{+\s*name\s*\}+$/);
+  });
+
+  it('the old "upload date" filter placeholder key is gone (replaced by the "all dates" one)', () => {
+    assert.ok(!inboxKeys.includes('invoiceInboxFilterUploadDate'));
+    for (const json of Object.values(locales)) assert.equal(json.genericLabels.invoiceInboxFilterUploadDate, undefined);
+  });
+
+  it('the discount range message names its min and max', () => {
+    for (const json of Object.values(locales)) {
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewDiscountRange), ['max', 'min']);
     }
   });
 });
