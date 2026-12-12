@@ -25,13 +25,16 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * import-with-DUA block of the Lines tab, rendered inside it right after the DUA data
  * (`SiiImportDuaSection` children, mounted by `ImportDuaLinesSection` while the header check
  * "Importación con DUA" is on), behind the same `siiImportDua` capability
- * (`useSiiImportDuaEnabled`). Independent of SII. Its only summary is the "Total DUA" line under
- * the table (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
+ * (`useSiiImportDuaEnabled`). Independent of SII. Layout: an "Impuestos de importación (N)"
+ * heading (N = rows shown), then one white bordered card holding the table and a footer row with
+ * the link-style "Añadir impuesto" / "Añadir línea compensatoria" actions on the left and the
+ * "Total DUA" on the right. Its only summary is that "Total DUA" (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
  * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
  * The invoice totals panel below the Lines tab already includes the manual rows
  * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
- * of its own, plus the same "Total DUA" as an informative row (`useImportTaxSummary`,
- * PurchaseInvoiceBottomPanel).
+ * of its own (`useImportTaxSummary`, PurchaseInvoiceBottomPanel), fed with the rows this block
+ * re-reads after each write (`onTaxRowsLoaded`). The "Total DUA" lives only here, not in the
+ * invoice totals (QA CP-41: it read as one more amount to pay).
  *
  * Classic parity (module SII, purchase invoice "Tax" tab): an import is declared by adding manual
  * tax lines (`C_InvoiceTax` with `Recalculate = 'N'`) next to the ones the invoice lines generate.
@@ -48,8 +51,8 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * Saving: each row saves ITSELF as soon as it is complete — on choosing the tax, on committing the
  * base (blur / Enter), on leaving the DUA field, on picking the DUA date. An incomplete row stays a
  * local draft with its empty required cells outlined in red; nothing is sent until it is complete.
- * A saved row only PATCHes when a value really changed. Each write re-reads the rows and the header
- * totals (`onHeaderRefresh`).
+ * A saved row only PATCHes when a value really changed. Each write re-reads the rows (handed to
+ * `onTaxRowsLoaded`) and the header totals (`onHeaderRefresh`).
  *
  * DUA / DUA date per line with Multiple DUA: REQUIRED only when the organization files SII for the
  * invoice (`duaRequired`, resolved by the caller like the SIF tab). Classic declares that rule in
@@ -281,15 +284,6 @@ export function importDuaTotal(rows) {
   return total;
 }
 
-/**
- * "Total DUA" of the invoice's saved tax lines (as `GET <neo>/purchase-invoice/tax` serves them):
- * `importDuaTotal` over the manual rows, mapped exactly as the block maps them — so the block's
- * line and the totals panel's row (PurchaseInvoiceBottomPanel) read one figure. Null when none.
- */
-export function importDuaTotalOfServerRows(serverRows) {
-  return importDuaTotal(selectImportTaxRows(serverRows).map(serverRowToRow));
-}
-
 /** Sum of the tax amount of the manual (Recalculate = N) tax lines of an invoice, 2 decimals. */
 export function manualTaxAmount(serverRows) {
   return round2(selectImportTaxRows(serverRows)
@@ -414,6 +408,8 @@ export function rateLabel(row, rateMap) {
 const CELL_X = 'px-3';
 const CONTROL = 'h-9 text-sm';
 const COLUMN_ALIGN = { left: 'text-left', right: 'text-right' };
+// Link-style footer action of the table card (design: underlined text with a leading plus).
+const LINK_ACTION = 'h-auto px-0 py-1 gap-1.5 text-sm font-medium text-foreground underline underline-offset-4';
 
 /**
  * Fixed column widths (table-layout: fixed) so header and body cells share their geometry:
@@ -611,6 +607,7 @@ function ImportTaxRow({
             aria-label={ui('delete')}
             onClick={() => onDelete(row)}
             disabled={disabled}
+            className="text-destructive hover:text-destructive"
             data-testid="Button__siiImportTaxDelete">
             <TrashIcon data-testid="Trash2__siiImportTax" />
           </Button>
@@ -680,40 +677,57 @@ export function useSiiDeferredVat({ apiBaseUrl, recordId, enabled, refreshKey })
   return deferredVat;
 }
 
-const EMPTY_IMPORT_TAX_SUMMARY = Object.freeze({ taxAmount: 0, duaTotal: null });
-
 /**
- * ETP-6284 — what the invoice totals panel shows of the invoice's manual tax lines (the import
- * taxes of an import with DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`:
- * `taxAmount` (their tax amount, shown apart from the line taxes) and `duaTotal` (the block's
- * "Total DUA", `importDuaTotalOfServerRows`, shown as an informative breakdown row). Fetched while
- * `enabled`, refetched whenever `refreshKey` changes (the header totals move on every tax-line
- * write); `{ taxAmount: 0, duaTotal: null }` while loading or on any failure, so the totals panel
- * falls back to its single tax row and no DUA row.
+ * ETP-6284 — the tax amount of the invoice's manual tax lines (the import taxes of an import with
+ * DUA), for the invoice totals panel to show apart from the line taxes. Read from
+ * `GET <neo>/purchase-invoice/tax?parentId=<id>` while `enabled`, and refetched whenever
+ * `refreshKey` changes; 0 while loading or on any failure, so the totals panel falls back to its
+ * single tax row.
+ *
+ * `applyRows(rows)` sets the amount straight from a `/tax` response the caller already holds — the
+ * import tax block hands over the rows it re-reads after each of its own writes
+ * (`onTaxRowsLoaded`), so the totals panel never waits for, nor depends on, a header field moving
+ * (QA CP-40: right after "Añadir línea compensatoria" the panel kept the pre-compensation amount
+ * and split the tax row as −X / +X until a page reload). The amount is always `manualTaxAmount`
+ * over a `/tax` response, the same computation on load and after a write. A fetch that was already
+ * in flight when newer rows arrive is discarded, so it cannot overwrite them with an older read.
+ *
+ * @returns {{ taxAmount: number, applyRows: (rows: object[]) => void }}
  */
 export function useImportTaxSummary({ apiBaseUrl, recordId, enabled, refreshKey }) {
   const apiFetch = useApiFetch(apiBaseUrl);
-  const [summary, setSummary] = useState(EMPTY_IMPORT_TAX_SUMMARY);
+  const [taxAmount, setTaxAmount] = useState(0);
+  // Bumped by every fetch start and every applyRows: only the latest source may set the amount.
+  const seqRef = useRef(0);
+  const enabledRef = useRef(false);
+  enabledRef.current = Boolean(enabled && recordId && apiBaseUrl);
   useEffect(() => {
+    const seq = ++seqRef.current;
     if (!enabled || !recordId || !apiBaseUrl) {
-      setSummary(EMPTY_IMPORT_TAX_SUMMARY);
+      setTaxAmount(0);
       return undefined;
     }
-    let cancelled = false;
     apiFetch(`/tax?parentId=${encodeURIComponent(recordId)}`)
       .then(async res => {
         if (!res.ok) throw new Error(String(res.status));
         const body = await res.json();
-        const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
-        const rows = Array.isArray(list) ? list : [];
-        if (!cancelled) {
-          setSummary({ taxAmount: manualTaxAmount(rows), duaTotal: importDuaTotalOfServerRows(rows) });
-        }
+        if (seq === seqRef.current) setTaxAmount(manualTaxAmount(taxRowsOfBody(body)));
       })
-      .catch(() => { if (!cancelled) setSummary(EMPTY_IMPORT_TAX_SUMMARY); });
-    return () => { cancelled = true; };
+      .catch(() => { if (seq === seqRef.current) setTaxAmount(0); });
+    return () => { seqRef.current += 1; };
   }, [apiFetch, apiBaseUrl, recordId, enabled, refreshKey]);
-  return summary;
+  const applyRows = useCallback((rows) => {
+    if (!enabledRef.current) return;
+    seqRef.current += 1;
+    setTaxAmount(manualTaxAmount(Array.isArray(rows) ? rows : []));
+  }, []);
+  return { taxAmount, applyRows };
+}
+
+/** The rows of a NEO list response (`response.data`, or a bare array); [] otherwise. */
+function taxRowsOfBody(body) {
+  const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
+  return Array.isArray(list) ? list : [];
 }
 
 /** The tax amount alone of {@link useImportTaxSummary} (0 while loading or on any failure). */
@@ -723,7 +737,7 @@ export function useManualTaxTotal(props) {
 
 function ImportTaxesBlock({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
+  onTaxRowsLoaded, deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
   saveHeaderFirst = false,
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -758,12 +772,14 @@ function ImportTaxesBlock({
       const manual = selectImportTaxRows(all).map(serverRowToRow);
       persistedRef.current = Object.fromEntries(manual.map(r => [r.id, r]));
       setAllServerRows(all);
+      // The totals panel reads its import tax amount from these same rows (QA CP-40).
+      onTaxRowsLoaded?.(all);
       // Keep the local drafts (not saved yet) after the saved rows.
       setRows(prev => [...manual, ...prev.filter(r => !r.id)]);
     } catch (err) {
       toast.error(err?.message || ui('networkError'));
     }
-  }, [recordId, apiBaseUrl, apiFetch, ui]);
+  }, [recordId, apiBaseUrl, apiFetch, ui, onTaxRowsLoaded]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -943,11 +959,95 @@ function ImportTaxesBlock({
     }
   };
 
+  const showTotal = duaTotal != null;
+  const tableCard = (rows.length > 0 || editable || showTotal) && (
+    <div className="overflow-hidden rounded-lg border border-border bg-card" data-testid="SiiImportTaxesSection__tableWrap">
+      {rows.length > 0 && (
+        <table className="w-full table-fixed text-sm" data-testid="SiiImportTaxesSection__table">
+          <ImportTaxColGroup editable={editable} data-testid="ImportTaxColGroup__siiImportTax" />
+          <thead className="bg-card" data-testid="SiiImportTaxesSection__thead">
+            <tr className="border-b border-border/60" data-testid="SiiImportTaxesSection__headRow">
+              <HeaderCell required={editable} testId="SiiImportTaxesSection__thTax" data-testid="HeaderCell__tax">{ui('tax')}</HeaderCell>
+              <HeaderCell align="right" testId="SiiImportTaxesSection__thRate" data-testid="HeaderCell__rate">{ui('sifDataTabs.importTaxes.rate')}</HeaderCell>
+              <HeaderCell required={editable} align="right" testId="SiiImportTaxesSection__thBase" data-testid="HeaderCell__base">
+                {ui('sifDataTabs.importTaxes.taxableAmount')}
+              </HeaderCell>
+              <HeaderCell align="right" testId="SiiImportTaxesSection__thAmount" data-testid="HeaderCell__amount">
+                {ui('sifDataTabs.importTaxes.taxAmount')}
+              </HeaderCell>
+              {editable && <th aria-hidden="true" data-testid="SiiImportTaxesSection__thActions" />}
+            </tr>
+          </thead>
+          {rows.map(row => (
+            <ImportTaxRow
+              key={row.key}
+              ui={ui}
+              row={row}
+              multiDua={multiDua}
+              duaRequired={duaRequired}
+              editable={editable}
+              currency={currency}
+              locale={locale}
+              rateMap={rateMap}
+              taxCatalogs={taxCatalogs}
+              token={token}
+              onTaxChange={onTaxChange}
+              onBaseCommit={onBaseCommit}
+              onDuaChange={onDuaChange}
+              onDuaBlur={onDuaBlur}
+              onDateChange={onDateChange}
+              onDelete={onDelete}
+              data-testid="ImportTaxRow__siiImportTax" />
+          ))}
+        </table>
+      )}
+      {(editable || showTotal) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 ${CELL_X} py-2 ${rows.length > 0 ? 'border-t border-border/60' : ''}`}
+          data-testid="SiiImportTaxesSection__footer">
+          {editable ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="SiiImportTaxesSection__footerActions">
+              <Button
+                type="button"
+                variant="link"
+                onClick={() => setRows(prev => [...prev, newDraftRow()])}
+                className={LINK_ACTION}
+                data-testid="Button__siiImportTaxAdd">
+                <PlusIcon data-testid="Plus__siiImportTax" />
+                {ui('sifDataTabs.importTaxes.add')}
+              </Button>
+              {deferredVat && (
+                <span title={compensationHint ?? undefined} className="inline-flex" data-testid="SiiImportTaxesSection__compensateWrap">
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={addCompensatoryLines}
+                    disabled={Boolean(compensationHint) || compensating}
+                    className={LINK_ACTION}
+                    data-testid="Button__siiImportTaxCompensate">
+                    <PlusIcon data-testid="Plus__siiImportTaxCompensate" />
+                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
+                  </Button>
+                </span>
+              )}
+            </div>
+          ) : <span aria-hidden="true" data-testid="SiiImportTaxesSection__footerSpacer" />}
+          {showTotal && (
+            <div className="ml-auto flex items-center gap-8 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
+              <span className="text-xs" data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
+              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <section className="space-y-4 border-t border-border pt-4" data-testid="SiiImportTaxesSection__card">
+    <section className="space-y-2" data-testid="SiiImportTaxesSection__card">
       <header data-testid="SiiImportTaxesSection__card__header">
-        <span className="text-sm font-semibold text-foreground leading-5" data-testid="SiiImportTaxesSection__card__title">
-          {ui('sifDataTabs.importTaxes.title')}
+        <span className="text-sm font-medium text-foreground leading-5" data-testid="SiiImportTaxesSection__card__title">
+          {ui('sifDataTabs.importTaxes.titleCount', { count: rows.length })}
         </span>
       </header>
       {!recordId ? (
@@ -956,53 +1056,7 @@ function ImportTaxesBlock({
         </p>
       ) : (
         <>
-          {rows.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-border" data-testid="SiiImportTaxesSection__tableWrap">
-              <table className="w-full table-fixed text-sm" data-testid="SiiImportTaxesSection__table">
-                <ImportTaxColGroup editable={editable} data-testid="ImportTaxColGroup__siiImportTax" />
-                <thead className="bg-muted" data-testid="SiiImportTaxesSection__thead">
-                  <tr className="border-b border-border/60" data-testid="SiiImportTaxesSection__headRow">
-                    <HeaderCell required={editable} testId="SiiImportTaxesSection__thTax" data-testid="HeaderCell__tax">{ui('tax')}</HeaderCell>
-                    <HeaderCell align="right" testId="SiiImportTaxesSection__thRate" data-testid="HeaderCell__rate">{ui('sifDataTabs.importTaxes.rate')}</HeaderCell>
-                    <HeaderCell required={editable} align="right" testId="SiiImportTaxesSection__thBase" data-testid="HeaderCell__base">
-                      {ui('sifDataTabs.importTaxes.taxableAmount')}
-                    </HeaderCell>
-                    <HeaderCell align="right" testId="SiiImportTaxesSection__thAmount" data-testid="HeaderCell__amount">
-                      {ui('sifDataTabs.importTaxes.taxAmount')}
-                    </HeaderCell>
-                    {editable && <th aria-hidden="true" data-testid="SiiImportTaxesSection__thActions" />}
-                  </tr>
-                </thead>
-                  {rows.map(row => (
-                    <ImportTaxRow
-                      key={row.key}
-                      ui={ui}
-                      row={row}
-                      multiDua={multiDua}
-                      duaRequired={duaRequired}
-                      editable={editable}
-                      currency={currency}
-                      locale={locale}
-                      rateMap={rateMap}
-                      taxCatalogs={taxCatalogs}
-                      token={token}
-                      onTaxChange={onTaxChange}
-                      onBaseCommit={onBaseCommit}
-                      onDuaChange={onDuaChange}
-                      onDuaBlur={onDuaBlur}
-                      onDateChange={onDateChange}
-                      onDelete={onDelete}
-                      data-testid="ImportTaxRow__siiImportTax" />
-                  ))}
-              </table>
-            </div>
-          )}
-          {duaTotal != null && (
-            <div className="flex justify-end gap-6 px-3 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
-              <span data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
-              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
-            </div>
-          )}
+          {tableCard}
           {multiDua && rows.some(r => isDuaDateAfterAccountingDate(r.aeatsiiFechaDua, accountingRegisterDate)) && (
             <InfoBanner
               tone="warning"
@@ -1031,31 +1085,6 @@ function ImportTaxesBlock({
               {ui('sifDataTabs.importTaxes.empty')}
             </p>
           )}
-          {editable && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="SiiImportTaxesSection__footerActions">
-              <button
-                type="button"
-                onClick={() => setRows(prev => [...prev, newDraftRow()])}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border-control px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
-                data-testid="Button__siiImportTaxAdd">
-                <PlusIcon className="h-4 w-4" data-testid="Plus__siiImportTax" />
-                {ui('sifDataTabs.importTaxes.add')}
-              </button>
-              {deferredVat && (
-                <span title={compensationHint ?? undefined} className="inline-flex" data-testid="SiiImportTaxesSection__compensateWrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addCompensatoryLines}
-                    disabled={Boolean(compensationHint) || compensating}
-                    data-testid="Button__siiImportTaxCompensate">
-                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
-                  </Button>
-                </span>
-              )}
-            </div>
-          )}
         </>
       )}
       <DeleteConfirmDialog
@@ -1072,7 +1101,7 @@ function ImportTaxesBlock({
 
 export default function SiiImportTaxesSection({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
+  onTaxRowsLoaded, deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -1087,6 +1116,7 @@ export default function SiiImportTaxesSection({
       token={token}
       readOnly={readOnly}
       onHeaderRefresh={onHeaderRefresh}
+      onTaxRowsLoaded={onTaxRowsLoaded}
       deferredVat={deferredVat}
       accountingRegisterDate={accountingRegisterDate}
       dateHintKey={dateHintKey}

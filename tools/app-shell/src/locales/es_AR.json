@@ -21823,6 +21823,8 @@
     "sendToSifConfirm": "Enviar",
     "sendToSifSending": "Enviando… esto puede tardar unos segundos.",
     "sendToSifSuccessSii": "Enviado al SII correctamente.",
+    "sendToSifPartialSii": "Enviado al SII, pero la AEAT rechazó algunos registros:",
+    "sendToSifAcceptedWithErrorsSii": "Enviado al SII, pero la AEAT aceptó algunos registros con errores:",
     "sendToSifSuccessTbai": "Enviado a TicketBAI correctamente.",
     "sendToSifSuccessTbaiPurchase": "Enviado a Batuz correctamente.",
     "sendToSifErrorSii": "Error al enviar al SII.",

@@ -48,14 +48,14 @@ vi.mock('@/components/contract-ui/DeleteConfirmDialog.jsx', async () => {
 });
 
 import { createElement as h } from 'react';
-import { render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { toast } from 'sonner';
 import SiiImportTaxesSection from '../SiiImportTaxesSection.jsx';
 import {
   selectImportTaxOptions, isImportTaxName, isCompensatoryTaxName, compensatoryBaseName,
   compensatoryNameRate, findCompensatoryTax, planCompensatoryLines, parseRate, rateLabel,
   useSiiDeferredVat, missingImportTaxFields, buildImportTaxBody, importDuaTotal, manualTaxAmount,
-  useManualTaxTotal, useImportTaxSummary, importDuaTotalOfServerRows,
+  useManualTaxTotal, useImportTaxSummary,
 } from '../SiiImportTaxesSection.jsx';
 
 describe('selectImportTaxOptions — the import-tax picker offers import taxes only', () => {
@@ -338,30 +338,56 @@ describe('manualTaxAmount / useManualTaxTotal — import taxes apart in the tota
     await waitFor(() => expect(result.current).toBe(1050));
   });
 
-  // ETP-6284 — the totals panel's "Total DUA" row is the block's own figure, over the saved rows.
-  it('computes the Total DUA of the saved rows exactly as the block does', () => {
-    const server = [
-      { recalculate: true, tax: 'iva21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 100, taxAmount: 21 },
-      { recalculate: false, tax: 'imp21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
-      { recalculate: false, tax: 'imp21c', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -5000, taxAmount: -1050 },
-      { recalculate: false, tax: 'other', 'tax$_identifier': 'Adquisiciones IVA 21%', taxableAmount: 10, taxAmount: 2.1 },
-    ];
-    expect(importDuaTotalOfServerRows(server)).toBe(6050);
-    expect(importDuaTotalOfServerRows(server)).toBe(importDuaTotal([
-      { tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
-    ]));
-    expect(importDuaTotalOfServerRows([])).toBeNull();
-    expect(importDuaTotalOfServerRows(null)).toBeNull();
-  });
-
-  it('returns the tax amount and the Total DUA from one read', async () => {
+  it('returns the manual tax amount from one read', async () => {
     mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: [
       { recalculate: false, tax: 'imp21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
     ] } }));
     const { result } = renderHook(() => useImportTaxSummary(props));
-    expect(result.current).toEqual({ taxAmount: 0, duaTotal: null });
-    await waitFor(() => expect(result.current).toEqual({ taxAmount: 1050, duaTotal: 6050 }));
+    expect(result.current.taxAmount).toBe(0);
+    await waitFor(() => expect(result.current.taxAmount).toBe(1050));
     expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  // QA CP-40: right after "Añadir línea compensatoria" the totals panel split the tax row as
+  // -420 / +420 until a reload. The block hands over the rows it re-read after the write, and the
+  // amount follows them at once, with no header change and no second read.
+  const IMPORT_420 = { recalculate: false, tax: 'imp21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 2000, taxAmount: 420 };
+  const COMP_420 = { recalculate: false, tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -2000, taxAmount: -420 };
+
+  it('QA CP-40: follows the rows the block re-read after a compensatory line, the same figure a reload reads', async () => {
+    mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: [IMPORT_420] } }));
+    const { result, rerender } = renderHook(p => useImportTaxSummary(p), { initialProps: props });
+    await waitFor(() => expect(result.current.taxAmount).toBe(420));
+
+    act(() => { result.current.applyRows([IMPORT_420, COMP_420, { recalculate: true, taxAmount: 7 }]); });
+    expect(result.current.taxAmount).toBe(0);
+    rerender(props);
+    expect(result.current.taxAmount).toBe(0);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+
+    // A reload reads the same rows and lands on the same amount.
+    mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: [IMPORT_420, COMP_420] } }));
+    const reloaded = renderHook(() => useImportTaxSummary(props));
+    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(reloaded.result.current.taxAmount).toBe(0));
+  });
+
+  it('QA CP-40: a read already in flight does not overwrite newer rows with an older answer', async () => {
+    let resolveRead;
+    mockApiFetch.mockReturnValue(new Promise(resolve => { resolveRead = resolve; }));
+    const { result } = renderHook(() => useImportTaxSummary(props));
+    act(() => { result.current.applyRows([IMPORT_420, COMP_420]); });
+    await act(async () => { resolveRead(jsonResponse({ response: { data: [IMPORT_420] } })); });
+    expect(result.current.taxAmount).toBe(0);
+  });
+
+  it('applyRows is stable across renders and inert while disabled or unsaved', () => {
+    const { result, rerender } = renderHook(p => useImportTaxSummary(p), { initialProps: { ...props, enabled: false } });
+    const first = result.current.applyRows;
+    act(() => { result.current.applyRows([IMPORT_420]); });
+    expect(result.current.taxAmount).toBe(0);
+    rerender({ ...props, enabled: false, refreshKey: 'k2' });
+    expect(result.current.applyRows).toBe(first);
   });
 
   it('is 0 when disabled, unsaved, or on a failure', async () => {
@@ -464,7 +490,7 @@ describe('SiiImportTaxesSection — the card', () => {
 
   it('asks to save the invoice first while it is unsaved, with no request', () => {
     renderCard({ recordId: null });
-    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.title');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.titleCount');
     expect(screen.queryByTestId('SiiImportTaxesSection__card__subtitle')).not.toBeInTheDocument();
     expect(screen.getByTestId('SiiImportTaxesSection__saveFirst')).toHaveTextContent('sifDataTabs.importTaxes.saveFirst');
     expect(mockApiFetch).not.toHaveBeenCalled();
@@ -573,6 +599,21 @@ describe('SiiImportTaxesSection — the card', () => {
     expect(toast.success).toHaveBeenCalledWith('sifDataTabs.importTaxes.compensatoryAdded');
   });
 
+  // QA CP-40: the rows re-read after the compensatory write reach the totals panel directly.
+  it('hands the rows it re-reads after the compensatory write to onTaxRowsLoaded', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    const onTaxRowsLoaded = vi.fn();
+    renderCard({ deferredVat: true, onTaxRowsLoaded });
+    const button = await screen.findByTestId('Button__siiImportTaxCompensate');
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(onTaxRowsLoaded).toHaveBeenLastCalledWith([SERVER_ROW, AUTO_ROW]);
+    const COMP = { ...SERVER_ROW, id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: -21, lineNo: 40 };
+    serverRows = [SERVER_ROW, AUTO_ROW, COMP];
+    fireEvent.click(button);
+    await waitFor(() => expect(onTaxRowsLoaded).toHaveBeenLastCalledWith([SERVER_ROW, AUTO_ROW, COMP]));
+    expect(manualTaxAmount(onTaxRowsLoaded.mock.lastCall[0])).toBe(0);
+  });
+
   it('a compensatory row out of sync with its import line: warning, then the button PATCHes it', async () => {
     const STALE = {
       id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', 'tax$rate': 0,
@@ -656,7 +697,7 @@ describe('SiiImportTaxesSection — the card', () => {
     serverRows = [SERVER_ROW, { ...SERVER_ROW, id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: 0 }, AUTO_ROW];
     renderCard();
     await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
-    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.title');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.titleCount');
     expect(screen.queryByTestId('SiiImportTaxesSection__card__step')).toBeNull();
     expect(screen.queryByTestId('SiiImportTaxesSection__summary')).toBeNull();
     expect(screen.getByTestId('SiiImportTaxesSection__duaTotalLabel')).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
@@ -665,6 +706,47 @@ describe('SiiImportTaxesSection — the card', () => {
     // The per-row amounts stay.
     expect(screen.getAllByTestId('SiiImportTaxesSection__amount').length).toBeGreaterThan(0);
     expect(screen.getByTestId('Button__siiImportTaxAdd')).toBeInTheDocument();
+  });
+
+  it('new design: heading carries the row count, one white card holds table + footer (add left, Total DUA right)', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    const uiWithParams = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key);
+    renderCard({ ui: uiWithParams, deferredVat: true, data: { id: RECORD, 'currency$_identifier': 'EUR' } });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title'))
+      .toHaveTextContent('sifDataTabs.importTaxes.titleCount:{"count":1}');
+    const card = screen.getByTestId('SiiImportTaxesSection__tableWrap');
+    expect(card.className).toContain('bg-card');
+    expect(screen.getByTestId('SiiImportTaxesSection__thead').className).toContain('bg-card');
+    expect(screen.getByTestId('SiiImportTaxesSection__thead').className).not.toContain('bg-muted');
+    const footer = screen.getByTestId('SiiImportTaxesSection__footer');
+    expect(card).toContainElement(footer);
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxAdd'));
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxCompensate'));
+    expect(footer).toContainElement(screen.getByTestId('SiiImportTaxesSection__duaTotal'));
+    // Link-style actions (underlined text), and the delete icon in the destructive colour.
+    expect(screen.getByTestId('Button__siiImportTaxAdd').className).toContain('underline');
+    expect(screen.getByTestId('Button__siiImportTaxCompensate').className).toContain('underline');
+    expect(screen.getByTestId('Button__siiImportTaxDelete').className).toContain('text-destructive');
+  });
+
+  it('new design: an editable invoice with no rows shows the card with only its footer actions', async () => {
+    serverRows = [AUTO_ROW];
+    renderCard();
+    const footer = await screen.findByTestId('SiiImportTaxesSection__footer');
+    expect(screen.queryByTestId('SiiImportTaxesSection__table')).toBeNull();
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxAdd'));
+    expect(screen.queryByTestId('SiiImportTaxesSection__duaTotal')).toBeNull();
+  });
+
+  it('new design: read-only keeps the Total DUA in the footer, with no add buttons', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    renderCard({ readOnly: true });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
+    const footer = screen.getByTestId('SiiImportTaxesSection__footer');
+    expect(footer).toContainElement(screen.getByTestId('SiiImportTaxesSection__duaTotal'));
+    expect(screen.queryByTestId('SiiImportTaxesSection__footerActions')).toBeNull();
+    expect(screen.queryByTestId('Button__siiImportTaxAdd')).toBeNull();
   });
 
   it('Multiple DUA: the per-line DUA carries the asterisk only when SII requires it', async () => {

@@ -138,13 +138,33 @@ vi.mock('@/components/ui/select', () => {
 // test suite — so it's stubbed out here to a simple marker exposing its props as data
 // attributes.
 vi.mock('@/windows/custom/shared/SifAttachmentsSection.jsx', () => ({
-  default: ({ tableName, recordId, recordIds }) => (
+  // ETP-6284: it also renders each extra column for every decorated record, for two fake files
+  // per record id (its request "envio-<id>" then its answer "resp-<id>", the order the section
+  // lists them), so the SII Tipo / Estado cells can be asserted without the real table.
+  default: ({ tableName, recordId, recordIds, recordFields, extraColumns }) => (
     <div
       data-testid="mock-sif-attachments-section"
       data-table-name={tableName}
       data-record-id={recordId ?? ''}
       data-record-ids={(recordIds ?? []).join(',')}
-    />
+      data-record-field-ids={Object.keys(recordFields ?? {}).join(',')}
+    >
+      {Object.entries(recordFields ?? {}).map(([id, fields]) => {
+        const files = [{ id: `envio-${id}` }, { id: `resp-${id}` }];
+        return files.map((file, index) => {
+          const row = { ...file, ...(typeof fields === 'function' ? fields(file, index, files) : fields) };
+          return (
+            <div key={file.id} data-testid={`mock-sif-attachment-${file.id}`}>
+              {(extraColumns ?? []).map(col => (
+                <div key={col.key} data-testid={`mock-sif-attachment-${file.id}-${col.key}`} data-label={col.label}>
+                  {col.render(row)}
+                </div>
+              ))}
+            </div>
+          );
+        });
+      })}
+    </div>
   ),
 }));
 
@@ -170,7 +190,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import SifTab from '../SifTab.jsx';
+import SifTab, { siiRecordFieldsById } from '../SifTab.jsx';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -399,6 +419,104 @@ describe('SifTab', () => {
       const section = screen.getByTestId('mock-sif-attachments-section');
       expect(section).toHaveAttribute('data-table-name', 'aeatsii_facturas');
       expect(section).toHaveAttribute('data-record-id', '');
+    });
+  });
+
+  // ── per-record SII state (ETP-6284 CP-42/CP-43) ─────────────────────────────
+  // An import invoice is sent as several SII records (forwarder F1 + one F5 per DUA).
+  describe('SII records (ETP-6284)', () => {
+    const F5_OK = { type: 'F5', number: '26ES01', estado: 'CO', motivo: '', accepted: true, pending: false };
+    const F1_KO = { type: 'F1', number: 'FWD-77', estado: 'IN', motivo: '1117 NIF no identificado', accepted: false, pending: true };
+    const sentImport = (records, extra = {}) => ({
+      documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN',
+      aeatsiiRecords: records, ...extra,
+    });
+
+    // ETP-6284: the separate "Registros SII" table is gone; each attachment carries the type and
+    // state of the aeatsii_facturas row (send attempt) it hangs from.
+    const FACTURA_RECORDS = [
+      { id: 'row-f1', recordType: 'F1', recordNumber: 'FWD-77', status: 'IN', errorMessage: '1117 NIF no identificado' },
+      { id: 'row-f5', recordType: 'F5', recordNumber: '26ES01', status: 'CO', errorMessage: '' },
+    ];
+
+    it('does not render a separate SII records table', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.queryByTestId('SiiRecordsList')).not.toBeInTheDocument();
+    });
+
+    it('shows on each attachment the type and state of its record, the AEAT error only on the answer', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO], {
+        aeatsiiFacturaIds: ['row-f1', 'row-f5'], aeatsiiFacturaRecords: FACTURA_RECORDS,
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-field-ids', 'row-f1,row-f5');
+
+      // Tipo shows only the invoice type, never the record number.
+      const f1Type = screen.getByTestId('mock-sif-attachment-envio-row-f1-sifRecordType');
+      expect(f1Type).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.type');
+      expect(f1Type).toHaveTextContent(/^F1$/);
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f1-sifRecordType')).toHaveTextContent(/^F1$/);
+      expect(screen.getByTestId('mock-sif-attachment-envio-row-f5-sifRecordType')).toHaveTextContent(/^F5$/);
+
+      // Both files of the rejected F1 carry the badge; only the answer carries the AEAT error.
+      const f1Request = screen.getByTestId('mock-sif-attachment-envio-row-f1-sifRecordStatus');
+      expect(f1Request).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(f1Request).toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(screen.queryByTestId('SiiAttachmentRecordError__envio-row-f1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f1-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(screen.getByTestId('SiiAttachmentRecordError__resp-row-f1'))
+        .toHaveTextContent('1117 NIF no identificado');
+
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f5-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.sii.correct');
+      expect(screen.queryByTestId('SiiAttachmentRecordError__resp-row-f5')).not.toBeInTheDocument();
+    });
+
+    it('shows the AEAT error on the only file of a record that has no answer stored', () => {
+      const fields = siiRecordFieldsById({ aeatsiiFacturaRecords: [FACTURA_RECORDS[0]] })['row-f1'];
+      const only = [{ id: 'envio' }];
+      expect(fields(only[0], 0, only).sifRecordError).toBe('1117 NIF no identificado');
+    });
+
+    it('passes no record data for an invoice sent before records were identified', () => {
+      render(<SifTab {...makeProps({ data: sentImport([], {
+        aeatsiiFacturaIds: ['row-old'],
+        aeatsiiFacturaRecords: [{ id: 'row-old', recordType: '', recordNumber: '', status: '', errorMessage: '' }],
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section')).toHaveAttribute('data-record-field-ids', '');
+    });
+
+    it('does not show a resend banner while a record is pending', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.queryByTestId('SiiPendingRecordsHint')).not.toBeInTheDocument();
+    });
+
+    it('enables "Modificada error registral" when a record is accepted even if the header is IN', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).not.toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled when no record is accepted', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F1_KO], { aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    // Classic parity: the column readonly logic also locks the flag once the registral
+    // modification was sent (EM_Aeatsii_Modified = 'Y') and on a voided invoice.
+    it('keeps "Modificada error registral" disabled once the registral modification was sent', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO], { aeatsiiModified: true }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled on a voided invoice', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK], { documentStatus: 'VO', aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('falls back to the header status without per-record data', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN' } })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
     });
   });
 
