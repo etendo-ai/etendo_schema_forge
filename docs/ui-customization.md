@@ -3775,6 +3775,26 @@ artifacts/contacts/generated/web/contacts/
 3. Run `node cli/src/generate-frontend.js {window}` (or full pipeline)
 4. The generated `*Page.jsx` now imports and wires your component automatically
 
+## Custom list table: declare `listColumns` (ETP-6654)
+
+A custom list table (a `headerTable` component or a `Table=` override such as `ProductCustomTable`)
+should set `<Table>.listColumns = columns;` when its column array is a module-level constant:
+
+```jsx
+ProductCustomTable.listColumns = columns;
+```
+
+`ListView` reads it on its first render (`initialColumns ?? Table.listColumns`), so a restored sort
+and advanced filter go out in the first list request, already resolved against the real backend
+keys, and a gallery window does not mount the hidden `list-columns-probe` table. Generated tables
+get the line from the generator. Rules: the array must be exactly what the table passes to
+`DataTable` (that is what `onColumnsReady` reports), it must not depend on props, capabilities or
+view mode (capability gating is applied by `ListView` on top), and a table that builds its columns
+at render time (for example `UserHeaderTable`) must NOT declare it. Without `listColumns` the list
+still works: columns arrive through `onColumnsReady`, page 0 is reloaded with the resolved query
+and every later page extends it. See `docs/list-filters.md` (State persistence).
+follow-up: Declare listColumns on the custom list tables
+
 ## Custom `headerTable` toolbar & column hooks (ETP-5188, not `decisions.json` options)
 
 Three generic mechanisms, introduced together for the Users window's list role filter and reusable
