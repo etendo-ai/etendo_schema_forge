@@ -39,5 +39,10 @@ const GLJournalLineTable = forwardRef(function GLJournalLineTable(props, ref) {
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
 
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+GLJournalLineTable.listColumns = columns;
+
 export default GLJournalLineTable;
 // @sf-generated-end component:GLJournalLineTable
