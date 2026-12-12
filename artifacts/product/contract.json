@@ -1,8 +1,8 @@
 {
   "version": "0.23.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-12-04T18:23:52.182Z",
-  "checksum": "bcccccad28861e5d",
+  "updatedAt": "2026-12-10T16:41:33.302Z",
+  "checksum": "a8f80973e11abd9c",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -81,6 +81,7 @@
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
       "attachments": true,
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "pricing",
@@ -2704,6 +2705,7 @@
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
       "attachments": true,
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "pricing",

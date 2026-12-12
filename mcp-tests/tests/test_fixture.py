@@ -503,6 +503,77 @@ class FreshnessTest(FixtureCase):
                     fixtures.load_checklist("etendo-go")
 
 
+class PreparedSnapshotTest(FixtureCase):
+    """ETP-6649: a hand-prepared target (no fixture) explains its snapshot rows; anything new still counts."""
+
+    TARGET = {"name": "t", "url": "http://x/mcp"}
+    TOOLS = {"etendo_list"}
+
+    def prepared_env(self):
+        env = Env()
+        env.rows["sales-order"] = [{"id": "SO-DEMO", "description": "demo order"}]
+        env.rows["bp"].append({"id": "B-DEMO", "name": "Juan Perez"})
+        return env
+
+    def snapshot(self, env):
+        return asyncio.run(fixtures.take_snapshot(fixtures.load_checklist("etendo-go"), call=env.call,
+                                                  tools=self.TOOLS, target=self.TARGET, now="2026-12-11T19:00:00Z"))
+
+    def assess(self, env, snapshot):
+        return asyncio.run(fixtures.assess_freshness(
+            fixtures.load_checklist("etendo-go"), call=env.call, tools=self.TOOLS, target=self.TARGET,
+            fixture=None, baseline=None, manifest=None, now="2026-12-11T20:00:00Z", snapshot=snapshot))
+
+    def test_the_prepared_state_is_fresh_and_without_a_snapshot_it_is_not(self):
+        env = self.prepared_env()
+        snap, problems = self.snapshot(env)
+        self.assertEqual(problems, [])
+        self.assertEqual(snap["entities"]["sales-order"]["ids"], ["SO-DEMO"])
+        result = self.assess(env, snap)
+        self.assertEqual(result["status"], "fresh", result["details"])
+        self.assertIn("prepared environment", result["details"]["baseline"]["detail"])
+        self.assertEqual(self.assess(env, None)["status"], "dirty")  # the demo order is unexplained
+
+    def test_rows_added_after_the_snapshot_are_dirty_unless_the_harness_made_them(self):
+        env = self.prepared_env()
+        snap, _ = self.snapshot(env)
+        env.rows["sales-order"].append({"id": "SO2", "description": "20261214T0300-cmp-a1b2-q-a1"})
+        self.assertEqual(self.assess(env, snap)["status"], "clean")
+        env.rows["sales-order"].append({"id": "SO3", "description": "typed by someone"})
+        self.assertEqual(self.assess(env, snap)["status"], "dirty")
+
+    def test_a_snapshot_row_that_disappears_is_not_flagged(self):
+        env = self.prepared_env()
+        snap, _ = self.snapshot(env)
+        env.rows["sales-order"] = []
+        self.assertEqual(self.assess(env, snap)["status"], "fresh")
+
+    def test_a_snapshot_of_another_url_explains_nothing(self):
+        env = self.prepared_env()
+        snap, _ = self.snapshot(env)
+        self.assertEqual(self.assess(env, {**snap, "url": "http://elsewhere/mcp"})["status"], "dirty")
+
+    def test_no_snapshot_over_a_partial_page_or_harness_leftovers(self):
+        env = self.prepared_env()
+        original = env.call
+
+        async def paged(tool, args):
+            payload = await original(tool, args)
+            if args.get("spec") == "sales-order":
+                payload["has_more"] = True
+            return payload
+
+        env.call = paged
+        snap, problems = self.snapshot(env)
+        self.assertIsNone(snap)
+        self.assertTrue(problems)
+        env = self.prepared_env()
+        env.rows["sales-order"].append({"id": "SO2", "description": "20261214T0300-cmp-a1b2-q-a1"})
+        snap, problems = self.snapshot(env)
+        self.assertIsNone(snap)
+        self.assertIn("harness marker", problems[0])
+
+
 class MarkerTest(unittest.TestCase):
     def test_marker_shapes(self):
         self.assertTrue(fixtures.MARKER_RE.search("ref 20261014T1402-cmp-a3f1-collect-a2"))

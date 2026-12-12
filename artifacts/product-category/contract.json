@@ -1,8 +1,8 @@
 {
   "version": "0.23.0",
   "generatedAt": "2026-04-29T18:11:26.703Z",
-  "updatedAt": "2026-12-04T18:23:52.279Z",
-  "checksum": "679e912452ceb540",
+  "updatedAt": "2026-12-10T16:41:33.539Z",
+  "checksum": "afe98d2e3302f226",
   "frontendContract": {
     "window": {
       "id": "144",
@@ -21,6 +21,7 @@
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "autoSaveOnBlur": true,
@@ -309,6 +310,7 @@
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "autoSaveOnBlur": true,
       "maxDetailLines": 1

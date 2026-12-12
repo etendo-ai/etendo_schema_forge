@@ -1139,9 +1139,9 @@ mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, 
 FIXTURE        ?= okr-baseline
 INITIALIZED_AT ?=
 .PHONY: mcp-seed
-mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1, MCP_CONFIG=)
+mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1, SNAPSHOT=1, MCP_CONFIG=)
 	$(if $(or $(filter file default undefined,$(origin TARGET)),$(if $(strip $(TARGET)),,empty)),$(error TARGET is required (the TARGET ?= local default does not apply to seeding), e.g. make mcp-seed TARGET=local INITIALIZED_AT=2026-10-20T09:00Z))
-	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT))) $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
+	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,$(if $(SNAPSHOT),--snapshot,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT)))) $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
 
 .PHONY: mcp-login
 mcp-login: ## Pre-warm or refresh a target's OAuth token (TARGET=, MCP_CONFIG=). Never a prerequisite for mcp-test.

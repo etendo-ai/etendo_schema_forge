@@ -1,8 +1,8 @@
 {
   "version": "0.47.0",
   "generatedAt": "2026-04-29T19:06:30.936Z",
-  "updatedAt": "2026-12-04T18:23:50.117Z",
-  "checksum": "7eb20b06f8715877",
+  "updatedAt": "2026-12-10T16:41:26.348Z",
+  "checksum": "a2a89d155032a2e8",
   "frontendContract": {
     "window": {
       "id": "800027",
@@ -97,6 +97,7 @@
       "toolbarButtonSize": "default",
       "listbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "amortizationPlan",
@@ -1195,6 +1196,7 @@
       "toolbarButtonSize": "default",
       "listbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "amortizationPlan",

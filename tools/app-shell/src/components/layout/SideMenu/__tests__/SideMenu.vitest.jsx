@@ -436,17 +436,19 @@ describe('SideMenu', () => {
     expect(nav.querySelectorAll('[data-weight="regular"]')).toHaveLength(0);
   });
 
-  it('toggles from the collapse and expand buttons (grey rounded, arrow icons)', () => {
+  // ETP-6610 design QA: the collapse and expand buttons are plain icons, no grey background.
+  it('toggles from the collapse and expand buttons (plain arrow icons)', () => {
     const onToggle = vi.fn();
     const { unmount } = render(<SideMenu {...defaultProps} expanded onToggle={onToggle} />);
     const collapse = screen.getByTestId('sidebar-collapse');
-    expect(collapse.className).toMatch(/bg-muted/);
-    expect(collapse.className).toMatch(/rounded-lg/);
+    expect(collapse.className).not.toMatch(/\bbg-/);
     fireEvent.click(collapse);
     expect(onToggle).toHaveBeenCalledTimes(1);
     unmount();
     render(<SideMenu {...defaultProps} expanded={false} onToggle={onToggle} />);
-    fireEvent.click(screen.getByTestId('sidebar-expand'));
+    const expand = screen.getByTestId('sidebar-expand');
+    expect(expand.className).not.toMatch(/\bbg-/);
+    fireEvent.click(expand);
     expect(onToggle).toHaveBeenCalledTimes(2);
   });
 
@@ -522,11 +524,9 @@ describe('SideMenu', () => {
     expect(matches.length).toBeGreaterThanOrEqual(1);
   });
 
-  // ETP-4966: the plan label is no longer gated on a feature flag. It is shown whenever the
-  // current environment is known, and withheld only when it is not — which is a different
-  // condition, not a weaker one. See the two specs below.
-  it('shows the current environment plan in the selector', () => {
-    mockUseFeatureFlag.mockReturnValue(false);
+  // ETP-6610 (design QA, Figma): the closed selector is one line — logo, name, chevron. It used to
+  // carry the plan under the name (ETP-4966); the plan now lives only on each row of the opened list.
+  it('shows the plan on the switcher rows, not in the closed selector', () => {
     mockUseEnvironmentSwitch.mockReturnValue({
       environments: [{ clientId: 'demo-1', clientName: 'Test Org', plan: 'free' }],
       switchTo: vi.fn(),
@@ -536,23 +536,8 @@ describe('SideMenu', () => {
 
     render(<SideMenu {...defaultProps} />);
 
-    expect(within(screen.getByLabelText('switchCompany')).getByText('environmentDemo')).toBeInTheDocument();
-  });
-
-  it('withholds the plan label when the current environment cannot be resolved', () => {
-    // A session without the platform token cannot list environments, so there is no plan to
-    // report. Labelling it "Demo" would state a plan derived from a missing value rather than
-    // from a known free one.
-    mockUseEnvironmentSwitch.mockReturnValue({
-      environments: [],
-      switchTo: vi.fn(),
-      switching: null,
-      currentClientId: 'demo-1',
-    });
-
-    render(<SideMenu {...defaultProps} />);
-
     expect(within(screen.getByLabelText('switchCompany')).queryByText('environmentDemo')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('company-option-demo-1')).getByText('environmentDemo')).toBeInTheDocument();
   });
 
   // ETP-5548: the switcher named the session's ORGANIZATION, so a productive environment whose
@@ -615,7 +600,7 @@ describe('SideMenu', () => {
 
     render(<SideMenu {...defaultProps} />);
 
-    expect(within(screen.getByLabelText('switchCompany')).getByText('environmentProductive')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('switchCompany')).queryByText('environmentProductive')).not.toBeInTheDocument();
     const canceledChip = within(screen.getByTestId('company-option-canceled-1')).getByText('environmentProductive');
     expect(canceledChip).toHaveClass('bg-muted', 'text-muted-foreground');
     expect(canceledChip).not.toHaveClass('bg-status-success');
@@ -689,6 +674,55 @@ describe('SideMenu', () => {
       renderWith([], 'a');
 
       expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    // ETP-6610 design QA: the Etendo brand is fixed at the top in both states and the current
+    // company sits below it, never in its place.
+    it('keeps the Etendo brand on top and the company selector below it when expanded', () => {
+      renderWith([{ clientId: 'a', clientName: 'La Paulina', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' }]);
+
+      const brand = screen.getByTestId('etendo-ai-logo');
+      const switcher = screen.getByTestId('company-switcher');
+      expect(brand).toHaveAttribute('src', ETENDO_ICON);
+      expect(screen.getByTestId('etendo-ai-wordmark')).toHaveTextContent('etendo.ai');
+      expect(brand.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(switcher).not.toContainElement(brand);
+      expect(screen.getByTestId('company-switcher-logo')).toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(screen.getByTestId('company-switcher-name')).toHaveTextContent('La Paulina');
+    });
+
+    it('shows the Etendo icon and below it the company logo on the collapsed rail', () => {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments: [
+          { clientId: 'a', clientName: 'La Paulina', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' },
+          { clientId: 'b', clientName: 'Other', plan: 'free' },
+        ],
+        switchTo: vi.fn(), switching: null, currentClientId: 'a',
+      });
+      render(<SideMenu {...defaultProps} expanded={false} />);
+
+      const brand = screen.getByTestId('etendo-ai-logo-collapsed');
+      const companyButton = screen.getByTestId('company-switcher-collapsed');
+      expect(brand).toHaveAttribute('src', ETENDO_ICON);
+      expect(brand.compareDocumentPosition(companyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(companyButton).toHaveAttribute('aria-label', 'switchCompany');
+      expect(companyButton).toBeEnabled();
+      expect(screen.getByTestId('company-switcher-logo-collapsed'))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      // It opens the same switcher: every company is listed.
+      expect(screen.getByTestId('company-option-b')).toBeInTheDocument();
+    });
+
+    it('falls back to the Etendo icon on the collapsed rail when the company logo fails', () => {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments: [{ clientId: 'a', clientName: 'A', plan: 'free', logoUrl: '/sws/portal/public-logo/a.sig' }],
+        switchTo: vi.fn(), switching: null, currentClientId: 'a',
+      });
+      render(<SideMenu {...defaultProps} expanded={false} />);
+
+      fireEvent.error(screen.getByTestId('company-switcher-logo-collapsed'));
+
+      expect(screen.getByTestId('company-switcher-logo-collapsed')).toHaveAttribute('src', ETENDO_ICON);
     });
   });
 
@@ -1124,9 +1158,12 @@ describe('SideMenu in a support session', () => {
     expect(screen.queryByTestId('help-menu-report-bug')).not.toBeInTheDocument();
   });
 
-  it('keeps the company button as a label that does not open', () => {
-    render(<SideMenu {...props} />);
-    expect(screen.getByTestId('company-switcher')).toBeDisabled();
+  it.each([
+    [true, 'company-switcher'],
+    [false, 'company-switcher-collapsed'],
+  ])('keeps the company button as a label that does not open (expanded=%s)', (expanded, testId) => {
+    render(<SideMenu {...props} expanded={expanded} />);
+    expect(screen.getByTestId(testId)).toBeDisabled();
   });
 
   it('shows the help entry point again once /me confirms there is no support session', () => {
