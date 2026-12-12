@@ -12,7 +12,10 @@
 # no target using it can be `fresh` — honest, and the reason no run is official before S8.
 schemaVersion: 1
 platform: etendo-go
-allowlistCaptured: false
+# Captured 2026-12-11 (ETP-6649) from a production tenant signed up WITHOUT sample data: no business
+# partner and no product, so both `allow` lists stay empty. A tenant signed up with sample data
+# (ETP-5426, includeSampleData) also carries documents and is never fresh.
+allowlistCaptured: true
 
 documents:
   - { name: sales-order,      tool: etendo_list, args: { spec: sales-order, entity: header } }
