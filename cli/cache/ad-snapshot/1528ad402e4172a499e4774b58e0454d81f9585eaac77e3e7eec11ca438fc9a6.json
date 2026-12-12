@@ -392,7 +392,7 @@
       ]
     },
     "372af9720002cd00d7ab60cf2919961286c4022d7cae4da33f0586eff52202ca": {
-      "checksum": "278765e1db5b278918f72952ca1213f5b35279f686762278b48b7bbe4bfa9c36",
+      "checksum": "17a069cca60fb160ecacc6bfe4fbf6e4fabb4301fe3fc341aadf912036ccef79",
       "params": [
         "167"
       ],
@@ -403,6 +403,13 @@
           "name": "AEATSII_AcogidaSII",
           "tab_name": "Header",
           "validation_code": "@SQL=(SELECT COALESCE((SELECT conf.insiisystem FROM aeatsii_config conf WHERE conf.ad_org_id = (SELECT AD_GET_ORG_LE_BU(@AD_Org_ID@,'LE') FROM dual) AND conf.isactive = 'Y'),'N') FROM dual)"
+        },
+        {
+          "ad_auxiliarinput_id": "0468031D2D4345B8980D7A996AB9A313",
+          "ad_tab_id": "263",
+          "name": "AEATSII_AnyRecordAccepted",
+          "tab_name": "Header",
+          "validation_code": "@SQL=SELECT CASE WHEN EXISTS (SELECT 1 FROM aeatsii_facturas f WHERE f.c_invoice_id = @C_Invoice_ID@ AND f.isactive = 'Y' AND f.record_type IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas u WHERE u.c_invoice_id = f.c_invoice_id AND u.isactive = 'Y' AND u.record_type IS NULL AND COALESCE(u.estado, 'EE') <> 'EE' AND u.created > f.created)) THEN (CASE WHEN EXISTS (SELECT 1 FROM aeatsii_facturas f WHERE f.c_invoice_id = @C_Invoice_ID@ AND f.isactive = 'Y' AND f.record_type IS NOT NULL AND f.estado IN ('CO', 'AE') AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas u WHERE u.c_invoice_id = f.c_invoice_id AND u.isactive = 'Y' AND u.record_type IS NULL AND COALESCE(u.estado, 'EE') <> 'EE' AND u.created > f.created) AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas f2 WHERE f2.c_invoice_id = f.c_invoice_id AND f2.isactive = 'Y' AND f2.record_type = f.record_type AND COALESCE(f2.record_number, ' ') = COALESCE(f.record_number, ' ') AND f2.created > f.created)) THEN 'Y' ELSE 'N' END) ELSE (SELECT CASE WHEN i.em_aeatsii_estado IN ('CO', 'AE') THEN 'Y' ELSE 'N' END FROM c_invoice i WHERE i.c_invoice_id = @C_Invoice_ID@) END FROM dual"
         },
         {
           "ad_auxiliarinput_id": "7A6DD0A1AF304BE288BBFBE305EA1227",
@@ -716,7 +723,7 @@
       ]
     },
     "4bc12fadc3f4675f289d036b6b78cded78314e733c80834fa999e947d67ec251": {
-      "checksum": "f44aa589a6c2267a9e384957b7b834309b66547da92786a1cf0f41800e1a4e6c",
+      "checksum": "c4e6f542bb119be65f8d1e01c2153117142528c1ce6a37524cdf1b92834dc95f",
       "params": [
         "183"
       ],
@@ -727,6 +734,13 @@
           "name": "AEATSII_AcogidaSII2",
           "tab_name": "Header",
           "validation_code": "@SQL=(SELECT COALESCE((SELECT conf.insiisystem FROM aeatsii_config conf WHERE conf.ad_org_id = (SELECT AD_GET_ORG_LE_BU(@AD_Org_ID@,'LE') FROM dual) AND conf.isactive = 'Y'),'N') FROM dual)"
+        },
+        {
+          "ad_auxiliarinput_id": "8E53A6FB25C047E284FC0D4F573D75D2",
+          "ad_tab_id": "290",
+          "name": "AEATSII_AnyRecordAccepted",
+          "tab_name": "Header",
+          "validation_code": "@SQL=SELECT CASE WHEN EXISTS (SELECT 1 FROM aeatsii_facturas f WHERE f.c_invoice_id = @C_Invoice_ID@ AND f.isactive = 'Y' AND f.record_type IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas u WHERE u.c_invoice_id = f.c_invoice_id AND u.isactive = 'Y' AND u.record_type IS NULL AND COALESCE(u.estado, 'EE') <> 'EE' AND u.created > f.created)) THEN (CASE WHEN EXISTS (SELECT 1 FROM aeatsii_facturas f WHERE f.c_invoice_id = @C_Invoice_ID@ AND f.isactive = 'Y' AND f.record_type IS NOT NULL AND f.estado IN ('CO', 'AE') AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas u WHERE u.c_invoice_id = f.c_invoice_id AND u.isactive = 'Y' AND u.record_type IS NULL AND COALESCE(u.estado, 'EE') <> 'EE' AND u.created > f.created) AND NOT EXISTS (SELECT 1 FROM aeatsii_facturas f2 WHERE f2.c_invoice_id = f.c_invoice_id AND f2.isactive = 'Y' AND f2.record_type = f.record_type AND COALESCE(f2.record_number, ' ') = COALESCE(f.record_number, ' ') AND f2.created > f.created)) THEN 'Y' ELSE 'N' END) ELSE (SELECT CASE WHEN i.em_aeatsii_estado IN ('CO', 'AE') THEN 'Y' ELSE 'N' END FROM c_invoice i WHERE i.c_invoice_id = @C_Invoice_ID@) END FROM dual"
         },
         {
           "ad_auxiliarinput_id": "2CEB169F0BBD4923B98F905CA3B96501",

@@ -1,8 +1,8 @@
 {
-  "version": "0.14.0",
+  "version": "0.15.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
-  "updatedAt": "2026-12-11T02:39:39.776Z",
-  "checksum": "842dde35df6ab39a",
+  "updatedAt": "2026-12-12T01:04:31.319Z",
+  "checksum": "f11a69e8ccc79b6e",
   "frontendContract": {
     "window": {
       "id": "183",
@@ -1375,9 +1375,9 @@
               "evaluable": true
             },
             "readOnlyLogic": {
-              "raw": "(@em_aeatsii_estado@!'CO' & @em_aeatsii_estado@!'AE') | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
+              "raw": "@AEATSII_AnyRecordAccepted@!'Y' | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
               "evaluable": true,
-              "js": "(record['em_aeatsii_estado'] !== 'CO' && record['em_aeatsii_estado'] !== 'AE') || record['em_aeatsii_modified'] === 'Y' || record['documentStatus'] === 'VO'"
+              "js": "record['aEATSII_AnyRecordAccepted'] !== 'Y' || record['em_aeatsii_modified'] === 'Y' || record['documentStatus'] === 'VO'"
             }
           },
           {
@@ -5494,6 +5494,36 @@
             "form": true,
             "validation": {
               "maxLength": 19
+            }
+          },
+          {
+            "name": "recordNumber",
+            "apiKey": "recordNumber",
+            "column": "Record_Number",
+            "label": "Record number",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "validation": {
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "recordType",
+            "apiKey": "recordType",
+            "column": "Record_Type",
+            "label": "Record type",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "validation": {
+              "maxLength": 60
             }
           }
         ],
@@ -11302,6 +11332,28 @@
               "required": true,
               "maxLength": 32
             }
+          },
+          {
+            "name": "recordNumber",
+            "apiKey": "recordNumber",
+            "column": "Record_Number",
+            "type": "string",
+            "visibility": "editable",
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "recordType",
+            "apiKey": "recordType",
+            "column": "Record_Type",
+            "type": "string",
+            "visibility": "editable",
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           }
         ]
       },
@@ -13204,54 +13256,6 @@
         "description": "Default value for 'aeatsiiIssent' in header should be a string"
       },
       {
-        "id": "t-readonlylogic-valid-header-aeatsiiModified",
-        "category": "readonlylogic-valid",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Read-only logic for 'aeatsiiModified' in header should be valid JS"
-      },
-      {
-        "id": "t-readonlylogic-evaluable-header-aeatsiiModified",
-        "category": "readonlylogic-evaluable",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Read-only logic for 'aeatsiiModified' in header should have evaluable flag"
-      },
-      {
-        "id": "t-field-type-header-aeatsiiModified",
-        "category": "field-type",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Field 'aeatsiiModified' should have type 'boolean' in header"
-      },
-      {
-        "id": "t-field-presence-header-aeatsiiModified",
-        "category": "field-presence",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Field 'aeatsiiModified' should be present in header"
-      },
-      {
-        "id": "t-displaylogic-valid-header-aeatsiiModified",
-        "category": "displaylogic-valid",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Display logic for 'aeatsiiModified' in header should be valid JS"
-      },
-      {
-        "id": "t-displaylogic-evaluable-header-aeatsiiModified",
-        "category": "displaylogic-evaluable",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "Display logic for 'aeatsiiModified' in header should have evaluable flag"
-      },
-      {
         "id": "t-default-value-type-header-aeatsiiModified",
         "category": "default-value-type",
         "entity": "header",
@@ -13564,6 +13568,14 @@
         "description": "Display logic for 'aeatsiiIssent' in header should have evaluable flag"
       },
       {
+        "id": "t-displaylogic-evaluable-header-aeatsiiModified",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Display logic for 'aeatsiiModified' in header should have evaluable flag"
+      },
+      {
         "id": "t-displaylogic-evaluable-header-aeatsiiMultiDua",
         "category": "displaylogic-evaluable",
         "entity": "header",
@@ -13786,6 +13798,14 @@
         "field": "aeatsiiIssent",
         "runner": "node",
         "description": "Display logic for 'aeatsiiIssent' in header should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-header-aeatsiiModified",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Display logic for 'aeatsiiModified' in header should be valid JS"
       },
       {
         "id": "t-displaylogic-valid-header-aeatsiiMultiDua",
@@ -14340,6 +14360,14 @@
         "description": "Field 'aeatsiiIssent' should be present in header"
       },
       {
+        "id": "t-field-presence-header-aeatsiiModified",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Field 'aeatsiiModified' should be present in header"
+      },
+      {
         "id": "t-field-presence-header-aeatsiiMultiDua",
         "category": "field-presence",
         "entity": "header",
@@ -14458,14 +14486,6 @@
         "field": "etgoRemittedAmt",
         "runner": "node",
         "description": "Field 'etgoRemittedAmt' should be present in header"
-      },
-      {
-        "id": "t-field-type-header-eTGOSiiPendingRecords",
-        "category": "field-type",
-        "entity": "header",
-        "field": "eTGOSiiPendingRecords",
-        "runner": "node",
-        "description": "Field 'eTGOSiiPendingRecords' should have type 'boolean' in header"
       },
       {
         "id": "t-field-presence-header-eTGOSiiPendingRecords",
@@ -15236,6 +15256,22 @@
         "description": "Field 'motivo' should be present in siiData"
       },
       {
+        "id": "t-field-presence-siiData-recordNumber",
+        "category": "field-presence",
+        "entity": "siiData",
+        "field": "recordNumber",
+        "runner": "node",
+        "description": "Field 'recordNumber' should be present in siiData"
+      },
+      {
+        "id": "t-field-presence-siiData-recordType",
+        "category": "field-presence",
+        "entity": "siiData",
+        "field": "recordType",
+        "runner": "node",
+        "description": "Field 'recordType' should be present in siiData"
+      },
+      {
         "id": "t-field-presence-tax-aeatsiiDua",
         "category": "field-presence",
         "entity": "tax",
@@ -15700,6 +15736,14 @@
         "description": "Field 'aeatsiiIssent' should have type 'boolean' in header"
       },
       {
+        "id": "t-field-type-header-aeatsiiModified",
+        "category": "field-type",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Field 'aeatsiiModified' should have type 'boolean' in header"
+      },
+      {
         "id": "t-field-type-header-aeatsiiMultiDua",
         "category": "field-type",
         "entity": "header",
@@ -15818,6 +15862,14 @@
         "field": "etgoRemittedAmt",
         "runner": "node",
         "description": "Field 'etgoRemittedAmt' should have type 'number' in header"
+      },
+      {
+        "id": "t-field-type-header-eTGOSiiPendingRecords",
+        "category": "field-type",
+        "entity": "header",
+        "field": "eTGOSiiPendingRecords",
+        "runner": "node",
+        "description": "Field 'eTGOSiiPendingRecords' should have type 'boolean' in header"
       },
       {
         "id": "t-field-type-header-eTGOTbaiStatus",
@@ -16580,6 +16632,22 @@
         "description": "Field 'motivo' should have type 'string' in siiData"
       },
       {
+        "id": "t-field-type-siiData-recordNumber",
+        "category": "field-type",
+        "entity": "siiData",
+        "field": "recordNumber",
+        "runner": "node",
+        "description": "Field 'recordNumber' should have type 'string' in siiData"
+      },
+      {
+        "id": "t-field-type-siiData-recordType",
+        "category": "field-type",
+        "entity": "siiData",
+        "field": "recordType",
+        "runner": "node",
+        "description": "Field 'recordType' should have type 'string' in siiData"
+      },
+      {
         "id": "t-field-type-tax-aeatsiiDua",
         "category": "field-type",
         "entity": "tax",
@@ -16770,6 +16838,14 @@
         "field": "aeatsiiIssent",
         "runner": "node",
         "description": "Read-only logic for 'aeatsiiIssent' in header should have evaluable flag"
+      },
+      {
+        "id": "t-readonlylogic-evaluable-header-aeatsiiModified",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Read-only logic for 'aeatsiiModified' in header should have evaluable flag"
       },
       {
         "id": "t-readonlylogic-evaluable-header-aeatsiiMultiDua",
@@ -17378,6 +17454,14 @@
         "field": "aeatsiiIssent",
         "runner": "node",
         "description": "Read-only logic for 'aeatsiiIssent' in header should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-valid-header-aeatsiiModified",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Read-only logic for 'aeatsiiModified' in header should be valid JS"
       },
       {
         "id": "t-readonlylogic-valid-header-aeatsiiMultiDua",
@@ -21105,25 +21189,25 @@
       }
     ],
     "summary": {
-      "total": 1037,
+      "total": 1049,
       "byCategory": {
         "action-endpoint": 26,
         "crud-flags": 13,
-        "default-value-type": 42,
-        "displaylogic-evaluable": 28,
-        "displaylogic-valid": 28,
-        "field-presence": 168,
-        "field-type": 168,
-        "readonlylogic-evaluable": 76,
-        "readonlylogic-valid": 76,
+        "default-value-type": 43,
+        "displaylogic-evaluable": 29,
+        "displaylogic-valid": 29,
+        "field-presence": 172,
+        "field-type": 172,
+        "readonlylogic-evaluable": 77,
+        "readonlylogic-valid": 77,
         "rule-declared": 23,
         "searchable-filters": 6,
         "selector-endpoint": 54,
-        "system-field": 316,
+        "system-field": 315,
         "visibility": 13
       },
       "byRunner": {
-        "node": 1037,
+        "node": 1049,
         "junit": 0
       }
     }
