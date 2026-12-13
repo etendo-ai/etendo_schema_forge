@@ -433,6 +433,42 @@ export function vendorView(document) {
   };
 }
 
+/** A best candidate similarity up to this value (inclusive) shows the vendor choice EXPANDED; above it, collapsed (ETP-6361). */
+export const VENDOR_EXPANDED_MAX_SIMILARITY = 80;
+
+/** The similarities (0-100) the candidates of a vendor carry, skipping the ones without a number. */
+function candidateSimilarities(candidates) {
+  return candidates.map(candidateSimilarity).filter((value) => value != null);
+}
+
+/**
+ * ETP-6361 — the vendor the server chose by NAME SIMILARITY (`matchedBy: 'similarity'`, >= 70 %), as a choice
+ * among up to 3 candidates (`candidates[0]` is the chosen one). Also true once the user picked another candidate
+ * of that list (`matchedBy: 'manual'`, the list kept and carrying similarities), so the choice stays visible.
+ * `expanded` is the initial state of the candidate list: expanded when the best similarity is 70-80 (inclusive) or
+ * unknown, collapsed above 80. `similarity` is the chosen vendor's own (null when it carries none), `others` the
+ * number of other candidates. Null for every other linked vendor (tax id, exact name, a manual search).
+ *
+ * @param {ReturnType<typeof vendorView>} view
+ * @returns {{similarity: number|null, best: number|null, expanded: boolean, others: number}|null}
+ */
+export function vendorSimilarityPick(view) {
+  const { state, vendor, candidates } = view;
+  if (state !== 'linked' || candidates.length === 0) return null;
+  const similarities = candidateSimilarities(candidates);
+  const chosen = candidates.find((candidate) => candidate?.id === vendor.id);
+  const bySimilarity = vendor.matchedBy === 'similarity';
+  const byUser = vendor.matchedBy === 'manual' && Boolean(chosen) && similarities.length > 0;
+  if (!bySimilarity && !byUser) return null;
+  const best = similarities.length > 0 ? Math.max(...similarities) : candidateSimilarity(vendor);
+  return {
+    similarity: candidateSimilarity(chosen) ?? candidateSimilarity(vendor),
+    best,
+    expanded: best == null || best <= VENDOR_EXPANDED_MAX_SIMILARITY,
+    others: candidates.filter((candidate) => candidate?.id !== vendor.id).length,
+  };
+}
+
 /**
  * The banner of a document's stored error: unreadable (only while untouched: once the user edited
  * it, ADJUSTED, the data on screen is theirs), a failed confirm (with the reason the server stored: `info` is its
@@ -831,6 +867,8 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   line_not_found: 'invoiceInboxSaveErrorLineNotFound',
   unknown_vendor: 'invoiceInboxSaveErrorUnknownVendor',
   unknown_product: 'invoiceInboxSaveErrorUnknownProduct',
+  unknown_region: 'invoiceInboxSaveErrorUnknownRegion',
+  region_country_mismatch: 'invoiceInboxSaveErrorRegionCountryMismatch',
   unknown_category: 'invoiceInboxSaveErrorUnknownCategory',
   unknown_uom: 'invoiceInboxSaveErrorUnknownUom',
   invalid_currency: 'invoiceInboxSaveErrorInvalidCurrency',

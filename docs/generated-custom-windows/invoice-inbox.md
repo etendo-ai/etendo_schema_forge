@@ -660,7 +660,20 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     inbox documents; the inbox part is recomputed by the server every time the panel is opened, ETP-6361, nothing written, so
     a later discard of the other document clears it on the next open; never blocks the panel; not on confirmed / discarded).
   - Proveedor (`InvoiceInboxReviewVendor.jsx`): linked (card: 36px building avatar, name, mono
-    "{taxId} · {city}", the "Vinculado por NIF / nombre" tag inline, ghost inert "Cambiar");
+    "{taxId} · {city}", the "Vinculado por NIF / nombre" tag inline, ghost "Cambiar"); linked BY NAME SIMILARITY
+    (ETP-6361, `matchedBy: 'similarity'`, the best candidate of the server's name-similarity search, >= 70 %): the card
+    carries the AI chip "Elegido por OCR · {n} %" (`invoiceInboxReviewVendorLinkedBySimilarityPct`; only "Elegido por OCR" when the
+    vendor has no number) instead of the green tag, and the choice is shown among its candidates (`vendor.candidates`, up to 3, sorted
+    by similarity desc then name; the first is the chosen one, `probable: true`, and the chosen id is `vendor.id`). The initial state of the
+    candidate list depends on the BEST similarity (`vendorSimilarityPick`, `VENDOR_EXPANDED_MAX_SIMILARITY` = 80): 70-80 inclusive =
+    EXPANDED (`invoice-inbox-review-vendor-change-panel` open on its own, chosen candidate checked, each candidate with its own
+    "{n} %" under its name, `-vendor-candidate-{id}-similarity`, the vendor search under the list); above 80 = COLLAPSED (the card says "{n} otros
+    proveedores probables" / "1 otro proveedor probable", `-vendor-others`, and "Cambiar" expands it). The user's toggle wins over the
+    default. Every candidate list ends with the "create new" option, which now reads "Ninguno - crear nuevo proveedor o elegir
+    existente" (`invoiceInboxReviewVendorCreateNew`): it sends `newVendor` and opens the new-vendor form, which offers "Buscar existente".
+    Picking another candidate sends `selectVendor` (the card then reads "Elegido por ti" / ADJUSTED, and the list stays while the
+    answer keeps the candidates with their similarities). The SPA only reads `matchedBy` and the numbers: the thresholds are decided by the
+    backend (70 % to choose, at most 3 candidates) except the 80 % expand/collapse rule, which is a pure presentation rule of the SPA;
     ambiguous (one row: the "Etendo AI propone {n} proveedores" chip ("… propone 1 proveedor" for one) with sparkles and the muted
     "En el documento: «…»" with ", sin NIF legible" when no tax id was extracted; full-row
     candidate buttons with a custom radio, "Más probable" only on the candidate the server flags
@@ -672,8 +685,9 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     differs from the printed one the matcher returns "Proveedor nuevo" directly, without candidates; the destructive error "Elige uno de los
     proveedores propuestos"; disabled in S1); new (solid-border block on a muted background, user-plus
     icon, bold "Proveedor nuevo." + hint, ghost "Buscar existente", then name, NIF/CIF and
-    the address STRUCTURED: dirección, código postal, ciudad, país — the extracted country by
-    name, Spain when empty, decision 8); none (an inert field "Selecciona un proveedor de Etendo…"
+    the address — dirección, código postal, ciudad, país (the extracted country by
+    name, Spain when empty, decision 8) and, since ETP-6361, Región — laid out like the Contacts location editor
+    (`LocationEditorModal`, see "New-vendor address" below); none (an inert field "Selecciona un proveedor de Etendo…"
     and "Indica el proveedor"). A confirmed / discarded document shows the vendor as plain text.
     "Buscar existente" (ETP-6361, design `BfSupplier` while `changing`) HIDES the whole new-vendor block (the data
     read from the document, with its extra fields) and shows only the vendor selector (`VendorSelect` in
@@ -682,6 +696,27 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     selector row carries them, "NIF · ciudad"), and a ghost "Cancelar" under the box. "+ Crear proveedor" and
     "Cancelar" both go back to the new-vendor form as it was (nothing is created; creation stays deferred to the
     confirm); picking a row links that vendor (`selectVendor`).
+  - New-vendor address (ETP-6361, `InvoiceInboxReviewVendorAddress.jsx`, mirrors the Contacts location editor):
+    - Flag `capabilities.structuredAddressForSepa` ON (read with `useCapabilitiesSafe`, the same flag the editor reads): the
+      first line is labelled "Calle" (`streetNameLabel`, required, max `STREET_NAME_MAX_LENGTH` = 60, key `address`), and a NEW row under it has
+      "Número" (optional, `buildingNumber`, max 16, placeholder "s/n") and "Nombre del edificio" (optional, `buildingName`,
+      max 35); city is also marked required (street, city and country are the editor's required trio; the server fills "s/n" when the
+      number is blank and a street is present). The caps are the ones the editor uses (`@etendo-ai/app-shell-core/lib/locationAddress.js`).
+      A required field that is still empty is painted invalid once the document carries the `vendorAddress` confirm blocker.
+    - Flag OFF: the flat "Dirección" line stays; Número and Nombre del edificio are not shown and never sent.
+    - Región (both layouts): an optional picker over the regions of the chosen country, DISABLED ("Selecciona un país primero") until a
+      country is known. It reads `contacts/locationAddress/selectors/C_Region_ID?C_Country_ID=<id>` (the first selector the editor
+      tries); the shared `LocationEditorModal` keeps its own bespoke region loader, so the inbox uses the standard `EntityPicker`
+      (a new `region` kind) over the same endpoint instead of extracting it. The country id comes from the country picker
+      or, for a country known only by name (read from the document, or the default), from a one-off lookup of that name in the
+      country selector (`useCountryIdByName`, EXACT match only: the label ignoring case and accents, or an ISO code when the option exposes one;
+      never a prefix, so a printed "ES" is not "Eslovaquia"; no match leaves the region disabled until the user picks a country).
+      The server refuses a region it does not know or one of another country with 422 `unknown_region` / `region_country_mismatch`,
+      shown through `invoiceInboxSaveErrorUnknownRegion` / `invoiceInboxSaveErrorRegionCountryMismatch`. The region has the clear X
+      (`EntityPicker` `onClear`); changing the country clears the region.
+    - Patch keys of the new vendor (`newVendor {fields}`, one key per edit, autosaved): the existing `name`, `taxId`, `address`,
+      `postalCode`, `city`, `countryName`, `email`, `phone` plus `buildingNumber` and `buildingName` (flag on only) and `region`
+      (the `c_region` id; `""` clears it). The region name (`regionName`, optional in the answer) is only a display copy.
   - Cabecera: a 2-column grid: Nº factura | Fecha de factura * (calendar icon inside the input,
     `formatCalendarDate`; red border, the amber "Revisar" tag and "Indica la fecha de factura"
     when `validation.missing` has `invoiceDate`), then Moneda, then Condición de pago and Vencimiento (ETP-6360, see "Payment terms and due dates" below; the
@@ -717,7 +752,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
   - Líneas · {n} (`InvoiceInboxReviewLines.jsx`): columns Descripción | Cant. 62 | Precio 84 |
     IVA 78 | Importe 86 | 34, header 12/600; each line has a second full-width row: the product
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
-    icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta / Por similitud"; no "saved equivalence",
+    icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta"; no "saved equivalence",
     decision 2; collapsed by default). A product resolved from invoice history displays its name and key
     in the linked chip. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
     (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por OCR · {n} %"
@@ -726,8 +761,14 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     the name ("63 %" in es, "63%" in en; nothing when the candidate has none; `candidateSimilarity`, the
     "Más probable" tag stays), so the user sees the number that made the choice; choosing another one turns the
     line into "Elegido por ti" and marks the document adjusted, choosing the same one changes nothing.
+    ETP-6361: the 90 % auto-link is REMOVED, so new data no longer carries `matchedBy: similarity` ("Por similitud");
+    a stored row that has it is still rendered ("· Por similitud"). A `suggested` product (best candidate with whole-string
+    similarity >= 70 %, preselected by the server) starts COLLAPSED with the "Elegido por OCR · {n} %" chip; opening it lists
+    up to 3 candidates with the chosen one checked.
     ambiguous (AI chip "{n} productos posibles" ("1 producto posible" for one) + "Elige uno" in warning colour;
-    starts expanded; no longer produced by the inbox matcher, but a stored document may still carry it), new ("Producto nuevo" pill + "{category} · {uom} · se creará al confirmar"),
+    since ETP-6361 the inbox matcher produces it again: candidates exist but the best is below 70 % (floor 50 %): the line starts
+    EXPANDED, NOTHING preselected, each candidate with its %, "Ninguno · crear producto nuevo" and the search; confirming needs a choice
+    (the server keeps the `line[i].product` code in `validation.missing`), a line with no candidate >= 50 % stays "Producto nuevo"), new ("Producto nuevo" pill + "{category} · {uom} · se creará al confirmar"),
     none (red alert + "Sin producto · vincúlalo o créalo"). Panel: "En el documento: «…»", the
     candidate list ("Más probable" on the first), "Ninguno · crear producto nuevo" and the inert
     catalogue search ("Vincular a un producto existente", "Cambiar por otro producto" when
@@ -859,9 +900,9 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     purchase-invoice vendor selector (`isSOTrx=N`, `isVendor=Y`) through `EntityPicker` (the shared
     `InlineSearchCombo`); a document with NO vendor (QA D2) uses `VendorSelect` like "Buscar existente" (NIF · city sublines,
     "+ Crear proveedor" on top, check on the selected row, anchored to its field, `autoFocus={false}` so it does not open on its own;
-    `invoice-inbox-review-vendor-search`); "Buscar existente" (new, ETP-6361) uses `VendorSelect` (`CreatableSearchSelect`, same selector); candidates are live radios plus "Ninguno · crear proveedor nuevo" (`newVendor`
-    without fields); a NEW supplier's fields (name, NIF, address, postal code, city, country picker, e-mail,
-    phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
+    `invoice-inbox-review-vendor-search`); "Buscar existente" (new, ETP-6361) uses `VendorSelect` (`CreatableSearchSelect`, same selector); candidates are live radios plus "Ninguno - crear nuevo proveedor o elegir existente" (`newVendor`
+    without fields); a NEW supplier's fields (name, NIF, address (street, number and building name with the structured
+    flag), postal code, city, country picker, region picker, e-mail, phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
   - Product per line: candidates, search (purchase-invoice line product selector), "Crear producto nuevo" and,
     for a new product, name plus category and unit pickers (only ids are sent; the names come back resolved from the ids in the request language and only when the id resolves, so a committed id without a name shows "Desconocido" and stays selected) (`product` spec selectors, opening on the committed
     value) saved as `newProduct`; a new product needs category and unit to be complete.
@@ -1178,7 +1219,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, `invoiceInboxConfirmModel.js`,
 `useInvoiceInboxConfirm.js`. Review panel (ETP-6050):
 `InvoiceInboxReviewDrawer.jsx`, `InvoiceInboxReviewHeader.jsx`, `InvoiceInboxReviewViewer.jsx`,
-`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewLines.jsx`,
+`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewVendorAddress.jsx` (ETP-6361: the new-vendor address block), `useCountryIdByName.js` (ETP-6361), `InvoiceInboxReviewLines.jsx`,
 `InvoiceInboxReviewTotals.jsx`, `InvoiceInboxReviewBanners.jsx`, `InvoiceInboxReviewFooter.jsx`,
 `InvoiceInboxReviewParts.jsx`, `InvoiceInboxReviewInputs.jsx`, `InvoiceInboxReviewPickers.jsx`,
 `InvoiceInboxReviewSaveStatus.jsx`, `invoiceInboxReviewModel.js`, `useInvoiceInboxReview.js`, `useInvoiceInboxReviewEditor.js`,
@@ -1218,10 +1259,10 @@ Review panel (prefix `invoice-inbox-review-`): `-drawer`, `-veil`, `-header`, `-
 `-body`), vendor: `-vendor` (`data-state`), `-vendor-title`, `-vendor-linked`,
 `-vendor-plain`, `-vendor-name`, `-vendor-meta`, `-vendor-matched-by`, `-vendor-change`,
 `-vendor-ambiguous`, `-vendor-ambiguous-title`, `-vendor-in-document`, `-vendor-candidate-{id}`,
-`-vendor-likely-{id}`, `-vendor-none-option`, `-vendor-error`, `-vendor-new`, `-vendor-new-title`,
+`-vendor-likely-{id}`, `-vendor-candidate-{id}-similarity`, `-vendor-others`, `-vendor-none-option`, `-vendor-error`, `-vendor-new`, `-vendor-new-title`,
 `-vendor-new-hint`, `-vendor-search-existing`, `-vendor-existing` (the selector view), `-vendor-search-cancel`, `-vendor-new-{name|taxid|postalcode|address|city|country}`,
 `-vendor-none`, `-vendor-none-hint`, `-vendor-change-panel`, `-vendor-search`, `-vendor-create-new`,
-`-vendor-new-{email|phone}`, `-vendor-new-country-field`; save state: `-save-state` (`data-state`),
+`-vendor-new-{email|phone}`, `-vendor-new-country-field`, `-vendor-new-{buildingnumber|buildingname}` (structured flag only), `-vendor-new-building-row`, `-vendor-new-region` (the picker, disabled until a country is known), `-vendor-new-region-field`; save state: `-save-state` (`data-state`),
 `-save-error`, `-save-retry`; notice: `-notice`, `-notice-dismiss`; header section: `-header-section`, `-header-title`,
 `-invoice-no`, `-invoice-date` (+ `-tag`, `-error`, `-icon`, `-raw`, `-control`; each field also `…-field`), the
 currency picker (`field-currency`, `currency-rate-readonly`; ETP-6051: `-currency-wrap`, `-currency-source`,
@@ -1320,6 +1361,11 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
     - Purge: `SELECT * FROM obulog_config` has one row for `ETGO_INCOMING_DOCUMENT`; a discarded document older than 90
       days (edit `discarded_at`) disappears with its attachment only after the Log Clean Up process request runs
       (it must be scheduled by an admin; run it once from Process Request to test).
+    - Review panel (ETP-6361 thresholds): a vendor chosen by name similarity shows "Elegido por OCR · N %" with its candidate list
+      expanded at 70-80 % and collapsed above 80 % ("N otros proveedores probables"); every vendor list ends with "Ninguno - crear nuevo
+      proveedor o elegir existente"; a product with best similarity >= 70 % is "Elegido por OCR · N %" and collapsed, below 70 % (floor 50)
+      the line starts expanded with nothing preselected; the new-vendor form shows Región (disabled until a country is known) and,
+      with the structured-address flag ON, "Calle" + a Número / Nombre del edificio row; the patch carries `buildingNumber`, `buildingName`, `region`.
     - Review panel: vendor "Buscar existente" hides the OCR block, search, "+ Crear proveedor" on top, "Cancelar"; vendor
       rows show NIF · city; the line has ONE compact tax selector (IVA column) and the new-product form shows a disabled
       "Impuesto"; category / unit open as search boxes; a search with no match shows "Sin resultados"; reopening a panel

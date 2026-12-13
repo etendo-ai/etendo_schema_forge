@@ -13,6 +13,7 @@ import {
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
   canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
   normalizeGlobalDiscount, discountOutOfRange, GLOBAL_DISCOUNT_MAX,
+  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -1258,5 +1259,132 @@ describe('global discount (ETP-6361)', () => {
   it('invalid_discount maps to the range message', () => {
     assert.equal(SAVE_ERROR_LABEL_KEYS.invalid_discount, 'invoiceInboxReviewDiscountRange');
     assert.equal(saveErrorKey('invalid_discount'), 'invoiceInboxReviewDiscountRange');
+  });
+});
+
+describe('vendorSimilarityPick (ETP-6361)', () => {
+  const cand = (id, similarity, extra = {}) => ({ id, name: `Vendor ${id}`, ...(similarity === undefined ? {} : { similarity }), ...extra });
+  const pick = (vendor) => vendorSimilarityPick(vendorView({ header: { vendor } }));
+  const bySimilarity = (candidates, extra = {}) => ({
+    state: 'linked', matchedBy: 'similarity', id: candidates[0]?.id, candidates, ...extra,
+  });
+
+  it('the expanded ceiling is 80 %', () => {
+    assert.equal(VENDOR_EXPANDED_MAX_SIMILARITY, 80);
+  });
+
+  describe('expanded / collapsed boundaries (best similarity)', () => {
+    const cases = [
+      [69.99, true], [70, true], [75, true], [79.99, true], [80, true], [80.01, false], [85.71, false], [100, false],
+    ];
+    for (const [similarity, expanded] of cases) {
+      it(`best ${similarity} % starts ${expanded ? 'expanded' : 'collapsed'}`, () => {
+        const result = pick(bySimilarity([cand('a', similarity)]));
+        assert.equal(result.expanded, expanded);
+        assert.equal(result.best, similarity);
+        assert.equal(result.similarity, similarity);
+      });
+    }
+
+    it('uses the BEST candidate, not the chosen one: a 70 % choice next to an 85 % candidate is collapsed', () => {
+      const result = pick(bySimilarity([cand('a', 70), cand('b', 85)]));
+      assert.equal(result.best, 85);
+      assert.equal(result.similarity, 70);
+      assert.equal(result.expanded, false);
+    });
+
+    it('a 75 % list whose other candidates are lower stays expanded', () => {
+      const result = pick(bySimilarity([cand('a', 75), cand('b', 72), cand('c', 70)]));
+      assert.equal(result.expanded, true);
+      assert.equal(result.others, 2);
+    });
+  });
+
+  describe('similarity given as text', () => {
+    it('reads "78", "78%" and "78,5"', () => {
+      assert.equal(pick(bySimilarity([cand('a', '78')])).similarity, 78);
+      assert.equal(pick(bySimilarity([cand('a', '78%')])).similarity, 78);
+      assert.equal(pick(bySimilarity([cand('a', '78,5')])).similarity, 78.5);
+    });
+
+    it('the text forms drive the boundary too ("80,01" collapses, "80%" expands)', () => {
+      assert.equal(pick(bySimilarity([cand('a', '80,01')])).expanded, false);
+      assert.equal(pick(bySimilarity([cand('a', '80%')])).expanded, true);
+    });
+
+    it('ignores a candidate with no usable number when taking the best', () => {
+      const result = pick(bySimilarity([cand('a', 'n/a'), cand('b', '90')]));
+      assert.equal(result.best, 90);
+      assert.equal(result.similarity, null);
+      assert.equal(result.expanded, false);
+    });
+  });
+
+  describe('a missing similarity number', () => {
+    it('no candidate carries one: the best is null, the list starts expanded and the chosen one has no percentage', () => {
+      const result = pick(bySimilarity([cand('a'), cand('b')]));
+      assert.deepEqual(result, { similarity: null, best: null, expanded: true, others: 1 });
+    });
+
+    it('falls back to the similarity of the vendor itself when no candidate has one', () => {
+      const result = pick(bySimilarity([cand('a')], { similarity: 91 }));
+      assert.equal(result.best, 91);
+      assert.equal(result.similarity, 91);
+      assert.equal(result.expanded, false);
+    });
+  });
+
+  describe('others', () => {
+    it('counts the candidates other than the chosen one', () => {
+      assert.equal(pick(bySimilarity([cand('a', 90)])).others, 0);
+      assert.equal(pick(bySimilarity([cand('a', 90), cand('b', 85)])).others, 1);
+      assert.equal(pick(bySimilarity([cand('a', 90), cand('b', 85), cand('c', 82)])).others, 2);
+    });
+  });
+
+  describe('manual mode (the user picked another candidate of the list)', () => {
+    const manual = (id, candidates) => ({ state: 'linked', matchedBy: 'manual', id, candidates });
+
+    it('keeps the pick view while the candidates are present and carry similarities', () => {
+      const result = pick(manual('b', [cand('a', 85), cand('b', 72)]));
+      assert.deepEqual(result, { similarity: 72, best: 85, expanded: false, others: 1 });
+    });
+
+    it('is null once the candidates are dropped', () => {
+      assert.equal(pick(manual('b', [])), null);
+      assert.equal(pick({ state: 'linked', matchedBy: 'manual', id: 'b' }), null);
+    });
+
+    it('is null when the chosen vendor is not in the candidates (a search result)', () => {
+      assert.equal(pick(manual('zzz', [cand('a', 85), cand('b', 72)])), null);
+    });
+
+    it('is null when the candidates carry no similarity (a tax-id ambiguity resolved by hand)', () => {
+      assert.equal(pick(manual('b', [cand('a'), cand('b')])), null);
+    });
+  });
+
+  describe('every other vendor', () => {
+    it('is null for a vendor linked by tax id or exact name, even with candidates', () => {
+      const candidates = [cand('a', 90)];
+      assert.equal(pick({ state: 'linked', matchedBy: 'taxId', id: 'a', candidates }), null);
+      assert.equal(pick({ state: 'linked', matchedBy: 'name', id: 'a', candidates }), null);
+    });
+
+    it('is null for similarity without candidates', () => {
+      assert.equal(pick({ state: 'linked', matchedBy: 'similarity', id: 'a', candidates: [] }), null);
+    });
+
+    it('is null for ambiguous, new and none states', () => {
+      const candidates = [cand('a', 90)];
+      for (const state of ['ambiguous', 'new', 'none']) {
+        assert.equal(pick({ state, matchedBy: 'similarity', candidates }), null, state);
+      }
+    });
+
+    it('is null for a missing document or vendor', () => {
+      assert.equal(vendorSimilarityPick(vendorView(null)), null);
+      assert.equal(vendorSimilarityPick(vendorView({})), null);
+    });
   });
 });
