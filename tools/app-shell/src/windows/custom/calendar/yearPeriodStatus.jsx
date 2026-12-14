@@ -19,6 +19,9 @@ export const YEAR_PERIOD_STATUS_LABELS = {
   M: 'calendarPeriodStatusMixed',
 };
 
+/** Window event the Períodos tab fires after an open/close changed a year's periods ({ yearId }). */
+export const YEAR_PERIODS_CHANGED_EVENT = 'calendar:yearPeriodsChanged';
+
 export const YEAR_PERIOD_STATUS_VARIANTS = { N: 'neutral', O: 'green', C: 'yellow', P: 'red', M: 'neutral' };
 
 /** The status as the list cell renders it (same StatusTag and tone), for the header pill. */

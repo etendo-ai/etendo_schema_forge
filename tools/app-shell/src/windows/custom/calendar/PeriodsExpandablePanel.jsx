@@ -23,6 +23,7 @@ import {
   summarizePeriodsBulkResults,
 } from './periodsBulkOpenClose.js';
 import { PeriodsBulkConfirmDialog, PeriodsBulkResultDialog, countedLabel } from './PeriodsBulkDialogs.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT } from './yearPeriodStatus.jsx';
 
 // ETP-5592 CP-8 (design option A): not opened grey, open blue, mixed yellow, closed green,
 // permanently closed red. Deliberately differs from the retired Open/Close Period Control window's
@@ -263,10 +264,13 @@ export default function PeriodsExpandablePanel({ parentId, apiBaseUrl, readOnly 
       }
       if (run.bulk) clearSelection();
       await loadPeriods();
+      // The year's status (stored `etgoPeriodStatus`) changed with its periods: the header pill
+      // lives in another subtree and refreshes its record on this signal (ETP-5592 CP-1).
+      if (ok > 0) window.dispatchEvent(new CustomEvent(YEAR_PERIODS_CHANGED_EVENT, { detail: { yearId: parentId } }));
     } finally {
       setRunning(false);
     }
-  }, [pending, postOpenClose, loadPeriods, clearSelection, ui]);
+  }, [pending, postOpenClose, loadPeriods, clearSelection, ui, parentId]);
 
   const columns = useMemo(() => [
     {
