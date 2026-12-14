@@ -101,6 +101,26 @@ describe('useEntity — shared cache integration (ETP-4563)', () => {
     expect(counts.list).toBe(1); // served from cache, no second request
   });
 
+  // ETP-6654 — the page-0 key is the RESOLVED query. A page fetched while the table's columns
+  // were unknown (UI sort key) must not be served as the page of the final backend key.
+  it('2c. a list cached under a provisional sort key is not a hit for the resolved backend key', async () => {
+    const { fetchMock, counts } = makeFetch();
+    globalThis.fetch = fetchMock;
+    const listCalls = () => fetchMock.mock.calls.filter(([u]) => new URL(u, 'http://localhost').pathname.endsWith('/header'));
+    const sortOf = (i) => new URL(listCalls()[i][0], 'http://localhost').searchParams.get('_sortBy');
+
+    const a = renderHook(() => useEntity('header', 'lines', opts({ initialSortColumn: 'salePrice' })), { wrapper });
+    await waitFor(() => expect(a.result.current.items.length).toBe(1));
+    a.unmount();
+
+    const columnDefs = { salePrice: { key: 'salePrice', backendSortKey: 'eTGOSalePrice' } };
+    const b = renderHook(() => useEntity('header', 'lines', opts({ initialSortColumn: 'salePrice', columnDefs })), { wrapper });
+    await waitFor(() => expect(counts.list).toBe(2));
+    expect(sortOf(0)).toBe('salePrice desc');
+    expect(sortOf(1)).toBe('-eTGOSalePrice');
+    b.unmount();
+  });
+
   it('1. list → detail reuses a previously loaded full record within freshness', async () => {
     const { fetchMock, counts } = makeFetch();
     globalThis.fetch = fetchMock;
@@ -161,9 +181,9 @@ describe('useEntity — shared cache integration (ETP-4563)', () => {
     const { fetchMock, counts } = makeFetch();
     globalThis.fetch = fetchMock;
 
-    const a = renderHook(() => useEntity('header', 'lines', opts({ columnFilters: { name: 'x' } })), { wrapper });
+    const a = renderHook(() => useEntity('header', 'lines', opts({ baseFilter: 'active=true' })), { wrapper });
     await waitFor(() => expect(a.result.current.items.length).toBe(1));
-    const b = renderHook(() => useEntity('header', 'lines', opts({ columnFilters: { name: 'y' } })), { wrapper });
+    const b = renderHook(() => useEntity('header', 'lines', opts({ baseFilter: 'active=false' })), { wrapper });
     await waitFor(() => expect(b.result.current.items.length).toBe(1));
 
     expect(counts.list).toBe(2); // distinct filters → distinct keys → two requests

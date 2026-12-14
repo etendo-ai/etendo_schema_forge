@@ -13,17 +13,18 @@ import {
 const NETWORK_CODE = 'network';
 
 /**
- * Confirms one row. Never throws.
+ * Confirms one row. Never throws. ETP-6615: `shareMs` is the row's share of the confirm dialog time, sent as
+ * the request's `timing` when above 0.
  *
  * @returns {Promise<{ok: true, entry: object} | {ok: false, failure: object, stops: boolean}>}
  *   `entry` is `{id, documentNo, invoiceId, createdProducts, createdVendor, alreadyConfirmed}`;
  *   `failure` is `{id, fileName, code, reasonKey, detail}` or, for a network error, `{…, reasonText}`
  *   (already translated)
  */
-export async function confirmRow(apiFetch, row) {
+export async function confirmRow(apiFetch, row, { shareMs = 0 } = {}) {
   const base = { id: row.id, fileName: row.fileName };
   try {
-    const outcome = await confirmInboxDocument(apiFetch, row.id);
+    const outcome = await confirmInboxDocument(apiFetch, row.id, null, { shareMs });
     if (outcome.status === 'confirmed') {
       const { result } = outcome;
       return {
@@ -59,17 +60,18 @@ export async function confirmRow(apiFetch, row) {
  * rest continue; a refusal no other row can escape (flag off, no access, quota, network down) stops
  * the run and the rows not sent yet are left out (`notSent`). `isActive()` false (the page left)
  * also stops sending. `onProgress({done, total})` runs before the first request and after each one.
+ * ETP-6615: `shareMs` goes with every request (each document's share of the dialog time).
  *
  * @returns {Promise<{total: number, ok: object[], failed: object[], stopped: object|null,
  *   notSent: string[]}>} `stopped` is the failure that stopped the run
  */
-export async function runConfirmQueue(apiFetch, rows, { isActive = () => true, onProgress } = {}) {
+export async function runConfirmQueue(apiFetch, rows, { isActive = () => true, onProgress, shareMs = 0 } = {}) {
   const queue = [...rows];
   const result = { total: rows.length, ok: [], failed: [], stopped: null, notSent: [] };
   onProgress?.({ done: 0, total: result.total });
   while (queue.length && !result.stopped && isActive()) {
     const row = queue.shift();
-    const outcome = await confirmRow(apiFetch, row);
+    const outcome = await confirmRow(apiFetch, row, { shareMs });
     if (outcome.ok) {
       result.ok.push(outcome.entry);
     } else {
@@ -89,8 +91,13 @@ export async function runConfirmQueue(apiFetch, rows, { isActive = () => true, o
  * `progress` is `{done, total}` while one is in flight. Leaving the page stops sending; `confirm`
  * then still resolves, and the caller must not touch its state (check its own mounted flag).
  *
+ * ETP-6615: `confirm(rows, {dialogMs})` splits the time the user spent in the confirm dialog (opening it to
+ * pressing Confirm, measured by the caller) equally among the documents it sends: each request carries
+ * `round(dialogMs / N)`, N being the rows left after the confirmable filter. The request's own round trip is
+ * not counted (documented debt, D1b).
+ *
  * @param {Function} apiFetch from `useApiFetch(apiBaseUrl)`
- * @returns {{confirm: (rows: object[]) => Promise<object|null>, running: boolean,
+ * @returns {{confirm: (rows: object[], options?: {dialogMs?: number}) => Promise<object|null>, running: boolean,
  *   progress: {done: number, total: number}|null}} `confirm` resolves to the run result, or null
  *   when a run is already in flight
  */
@@ -105,14 +112,15 @@ export function useInvoiceInboxConfirm(apiFetch) {
     return () => { mountedRef.current = false; };
   }, []);
 
-  const confirm = useCallback(async (rows) => {
+  const confirm = useCallback(async (rows, { dialogMs = 0 } = {}) => {
     if (runningRef.current) return null;
     runningRef.current = true;
     setRunning(true);
     try {
       const targets = (rows ?? []).filter(isConfirmableRow);
       const onProgress = (next) => { if (mountedRef.current) setProgress(next); };
-      return await runConfirmQueue(apiFetch, targets, { isActive: () => mountedRef.current, onProgress });
+      const shareMs = targets.length ? Math.round(dialogMs / targets.length) : 0;
+      return await runConfirmQueue(apiFetch, targets, { isActive: () => mountedRef.current, onProgress, shareMs });
     } finally {
       runningRef.current = false;
       if (mountedRef.current) {

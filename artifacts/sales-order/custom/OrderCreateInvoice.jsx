@@ -755,7 +755,7 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const {
     needsShip, needsInvoice,
     qtyOrdered, qtyDelivered, qtyPending,
-    totalOrder, totalInvoiced, totalPending,
+    totalOrder, totalPending,
     lineCount,
   } = derived;
 
@@ -777,11 +777,12 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   // backend with the action's own rule (net of draft invoices, shipment-scoped, global discount)
   // and annotated on the order's single-record GET. Without it (a list row, a legacy backend) the
   // old derivation stays: order total − completed invoices.
+  // The card shows only the pending figure, even when part of the order is already invoiced: an
+  // «X / total invoiced» prefix read as a sum the pending figure does not always complete (the
+  // invoicing rule is not uniform per line), so the one amount shown is the one that gets invoiced.
   const pendingToInvoice = readPendingInvoiceAmount(d) ?? totalPending;
   const invoiceSubtitle = totalOrder !== 0
-    ? (totalInvoiced > 0
-        ? ui('soAmountInvoicedOf', { invoiced: formatCurrency(currency, totalInvoiced), total: formatCurrency(currency, totalOrder), pending: formatCurrency(currency, pendingToInvoice) })
-        : ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) }))
+    ? ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) })
     : ui('soCreateInvoiceCheckDesc');
 
   // ETP-5381: with only ONE action left, the tick is a confirmation of a confirmation. The user

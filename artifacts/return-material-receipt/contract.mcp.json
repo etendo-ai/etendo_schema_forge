@@ -2,7 +2,7 @@
   "version": "0.9.0",
   "generatedAt": "2026-09-16T11:53:10.457Z",
   "updatedAt": "2026-12-10T13:40:39.756Z",
-  "contractChecksum": "d76f739252e632b4",
+  "contractChecksum": "63cd7a2b589c9de2",
   "apiPrediction": {
     "specName": "return-material-receipt",
     "baseUrl": "/sws/neo/return-material-receipt",

@@ -2,7 +2,7 @@
   "version": "0.25.0",
   "generatedAt": "2026-07-29T14:51:09.206Z",
   "updatedAt": "2026-12-03T13:58:01.101Z",
-  "contractChecksum": "9d0d93d1152cb1b3",
+  "contractChecksum": "2b7c0d4a2ab71b80",
   "apiPrediction": {
     "specName": "goods-movements",
     "baseUrl": "/sws/neo/goods-movements",
