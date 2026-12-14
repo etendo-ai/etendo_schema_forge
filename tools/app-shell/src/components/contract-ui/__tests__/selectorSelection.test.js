@@ -10,7 +10,7 @@ import {
   LOCATE_SELECTION_MAX_PAGES, resolveSelectedIndex, prependCurrentSelection, nextActiveIndex, arrowStartIndexFor,
   hasCommittedValue,
   shouldKeepLocating, centerOptionInPanel, committedItemFromRow, pinSearchTerms, committedIdSet,
-  locatePageLimit, locateMaxRows, firstPageLimit,
+  locatePageLimit, locateMaxRows, firstPageLimit, selectionChangesMappedFields,
 } from '../selectorSelection.js';
 
 const ROWS = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
@@ -196,4 +196,25 @@ test('firstPageLimit is large only with a committed value and no typed search', 
   assert.equal(firstPageLimit(30, '', ''), 30);
   assert.equal(firstPageLimit(30, 'x', 'abc'), 30);
   assert.equal(firstPageLimit(30, 'x', undefined), 100);
+});
+
+test('selectionChangesMappedFields is true when a from mapping differs from the row (same product, another bin)', () => {
+  const field = { onSelectMappings: [{ from: '_aux._LOC', to: 'storageBin' }] };
+  assert.equal(selectionChangesMappedFields(field, { storageBin: 'A' }, { _aux: { _LOC: 'B' } }), true);
+  assert.equal(selectionChangesMappedFields(field, { storageBin: null }, { _aux: { _LOC: 'B' } }), true);
+});
+
+test('selectionChangesMappedFields is false for equal values (string compare), missing picked values and bad input', () => {
+  const field = { onSelectMappings: [{ from: '_aux._LOC', to: 'storageBin' }] };
+  assert.equal(selectionChangesMappedFields(field, { storageBin: 'A' }, { _aux: { _LOC: 'A' } }), false);
+  assert.equal(selectionChangesMappedFields(field, { qty: 5 }, { _aux: {} }), false);
+  assert.equal(selectionChangesMappedFields(field, { storageBin: 'A' }, undefined), false);
+  assert.equal(selectionChangesMappedFields(field, { storageBin: 'A' }, 'x'), false);
+  assert.equal(selectionChangesMappedFields(undefined, {}, { id: 1 }), false);
+  assert.equal(selectionChangesMappedFields({ onSelectMappings: [{ from: 'qty', to: 'q' }] }, { q: '5' }, { qty: 5 }), false);
+});
+
+test('selectionChangesMappedFields ignores literal value mappings and incomplete ones', () => {
+  assert.equal(selectionChangesMappedFields({ onSelectMappings: [{ value: '0', to: 'quantity' }] }, { quantity: 9 }, { id: 'P1' }), false);
+  assert.equal(selectionChangesMappedFields({ onSelectMappings: [{ from: 'a' }, { to: 'b' }] }, {}, { a: 1 }), false);
 });
