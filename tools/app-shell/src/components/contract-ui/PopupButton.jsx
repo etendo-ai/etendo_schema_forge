@@ -36,7 +36,7 @@ export const POPUP_BUTTON_STYLES = Object.freeze({
   close: {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
-    color: 'hsl(var(--icon-secondary))', cursor: 'pointer',
+    color: 'hsl(var(--sf-icon-outline-secondary))', cursor: 'pointer',
   },
 });
 

@@ -306,7 +306,7 @@ describe('RejectQuotationModal — Figma differences (ETP-5398)', () => {
     await renderAndSettle(<RejectQuotationModal {...modalProps()} />);
     // The close icon reuses the `cancel` label; it is the first such button in the DOM.
     const [close] = screen.getAllByRole('button', { name: 'cancel' });
-    expect(close.getAttribute('style')).toContain('hsl(var(--icon-secondary))');
+    expect(close.getAttribute('style')).toContain('hsl(var(--sf-icon-outline-secondary))');
     expect(close.querySelector('svg')).not.toBeNull();
   });
 

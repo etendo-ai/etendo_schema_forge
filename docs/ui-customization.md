@@ -4355,6 +4355,10 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
   icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
+- The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
+  `--sf-icon-outline-secondary` (#828FA3 light). Pass a 20px icon (`<XIcon size={20} />` / `h-5 w-5`) and position it
+  with `style` only; do not add a larger hit area or recolour it per dialog. The older ETP-6575 pop-ups that still
+  render a `&times;` text glyph keep the shared colour and box but not yet the 20px icon.
 - Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
   square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
   and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s

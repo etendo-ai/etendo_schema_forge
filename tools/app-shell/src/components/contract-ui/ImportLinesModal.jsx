@@ -774,7 +774,7 @@ export default function ImportLinesModal({
           onClick={onClose}
           aria-label={ui('close')}
           data-testid="ImportLinesModal__close"
-          style={{ position: 'absolute', right: 4, top: 4, width: 32, height: 32 }}
+          style={{ position: 'absolute', right: 8, top: 8 }}
         >
           <XIcon size={20} aria-hidden="true" data-testid="X__b0ad7a" />
         </PopupButton>

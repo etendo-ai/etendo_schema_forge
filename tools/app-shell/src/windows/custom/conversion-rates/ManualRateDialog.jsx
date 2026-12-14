@@ -922,7 +922,7 @@ export function ManualRateDialog({
               aria-label={ui('close')}
               title={ui('close')}
               data-testid="convrate-dialog-close">
-              <XIcon className="h-[18px] w-[18px]" aria-hidden="true" data-testid="XIcon__convrate" />
+              <XIcon className="h-5 w-5" aria-hidden="true" data-testid="XIcon__convrate" />
             </PopupButton>
           </DialogHeader>
           <DialogDescription className="sr-only" data-testid="DialogDescription__51f9a2">{ui('convRateDialogDescription')}</DialogDescription>
