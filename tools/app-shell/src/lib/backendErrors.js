@@ -809,6 +809,25 @@ export function extractPaymentInRemittanceId(payload) {
 }
 
 /**
+ * ETP-6247 — sonner options for a refusal toast keyed `ETGO_PaymentInRemittance`: a «Ver remesa»
+ * action that opens the remittance the body names, persistent like the list's toast. `{}` for any
+ * other body, a missing id, a malformed body or no navigator (hook outside a router).
+ *
+ * @param {object|null|undefined} payload parsed JSON error body
+ * @param {(key: string) => string} ui the UI translator
+ * @param {((path: string) => void)|null|undefined} navigate
+ */
+export function paymentInRemittanceToastOptions(payload, ui, navigate) {
+  const remittanceId = extractPaymentInRemittanceId(payload);
+  if (!remittanceId || !navigate) return {};
+  return {
+    duration: Infinity,
+    closeButton: true,
+    action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${remittanceId}`) },
+  };
+}
+
+/**
  * ETP-6247 — params of `ETGO_PaymentInRemittance`: the remittance number plus the remittance status
  * label, which the backend (any remittance status now) sends as `remittanceStatusLabel` (already in
  * the request language). Absent label -> no `status` param, so the key route yields (UNFILLED_PARAM)

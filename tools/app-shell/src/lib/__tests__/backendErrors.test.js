@@ -23,6 +23,7 @@ import {
   quotaRefusalFields,
   formatReactivateInRemittance,
   extractPaymentInRemittanceId,
+  paymentInRemittanceToastOptions,
 } from '../backendErrors.js';
 import { QUOTA_REFUSED_EVENT } from '../planQuotas.js';
 
@@ -1870,6 +1871,24 @@ describe('translateBackendError — payment in a remittance names its status (ET
     assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }), 'R1');
     assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_Other'], remittanceId: 'R1' } }), undefined);
     assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_PaymentInRemittance'] } }), undefined);
+  });
+  it('paymentInRemittanceToastOptions offers «Ver remesa» only for this key with an id and a navigator', () => {
+    const visited = [];
+    const navigate = (path) => visited.push(path);
+    const ui = (key) => `t:${key}`;
+    const options = paymentInRemittanceToastOptions(
+      { error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }, ui, navigate);
+    assert.equal(options.action.label, 't:viewRemittance');
+    assert.equal(options.duration, Infinity);
+    assert.equal(options.closeButton, true);
+    options.action.onClick();
+    assert.deepEqual(visited, ['/remittance/R1']);
+    assert.deepEqual(paymentInRemittanceToastOptions({ error: { messageKeys: ['ETGO_Other'], remittanceId: 'R1' } }, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions({ error: { messageKeys: ['ETGO_PaymentInRemittance'] } }, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions(undefined, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions('garbage', ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions(
+      { error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }, ui, null), {});
   });
   it('keeps the remittance (no status) when the label is absent', () => {
     assert.deepEqual(extractBackendMessageParams(body()), { remittance: '1000056' });
