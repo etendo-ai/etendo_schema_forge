@@ -2,6 +2,8 @@
   "$schema": "decisions-v2",
   "version": 2,
   "window": {
+    "statusField": "none",
+    "_statusFieldNote": "ETP-5592: etgoPeriodStatus is a status-type column, which the generator would pick as the document status and render as a raw-code pill (P). The header shows it with labels through topbarExtra (YearCloseStatusBadge) instead.",
     "category": "finance",
     "name": "Fiscal Calendar",
     "detailEntity": null,
@@ -17,10 +19,22 @@
             "label": "Fiscal Year Range",
             "required": true,
             "options": [
-              { "value": "JANUARY", "label": "January - December" },
-              { "value": "APRIL", "label": "April - March" },
-              { "value": "JULY", "label": "July - June" },
-              { "value": "OCTOBER", "label": "October - September" }
+              {
+                "value": "JANUARY",
+                "label": "January - December"
+              },
+              {
+                "value": "APRIL",
+                "label": "April - March"
+              },
+              {
+                "value": "JULY",
+                "label": "July - June"
+              },
+              {
+                "value": "OCTOBER",
+                "label": "October - September"
+              }
             ]
           },
           {
@@ -29,16 +43,30 @@
             "label": "Create Adjustment Period",
             "required": false,
             "options": [
-              { "value": "N", "label": "No" },
-              { "value": "Y", "label": "Yes" }
+              {
+                "value": "N",
+                "label": "No"
+              },
+              {
+                "value": "Y",
+                "label": "Yes"
+              }
             ]
           }
         ]
       }
     },
     "menuActions": [
-      { "key": "closeYear", "labelKey": "closeYearTitle", "component": "CloseYearModal" },
-      { "key": "undoCloseYear", "labelKey": "undoCloseYearTitle", "component": "UndoCloseYearModal" }
+      {
+        "key": "closeYear",
+        "labelKey": "closeYearTitle",
+        "component": "CloseYearModal"
+      },
+      {
+        "key": "undoCloseYear",
+        "labelKey": "undoCloseYearTitle",
+        "component": "UndoCloseYearModal"
+      }
     ],
     "labelOverrides": {
       "es_ES": {
@@ -64,11 +92,24 @@
           "gridOrder": 1,
           "labelKey": "Fiscal Year"
         },
+        "etgoIsClosed": {
+          "grid": false,
+          "form": false,
+          "visibility": "readOnly",
+          "_note": "ETP-5592: stored computed C_Year.EM_Etgo_Is_Closed (com.etendoerp.go), Y once Close Year ran (AD_Org_Closing). Read by the header tag (Año cerrado) and the kebab (Cerrar / Deshacer cierre de año)."
+        },
+        "etgoPeriodStatus": {
+          "grid": true,
+          "form": false,
+          "visibility": "readOnly",
+          "gridOrder": 2,
+          "_note": "ETP-5592 CP-1/CP-2: stored computed C_Year.EM_Etgo_Period_Status (com.etendoerp.go), status of the year from its periods. The custom list (YearTableWithCloseStatus) renders it as the status column."
+        },
         "description": {
           "grid": true,
           "form": true,
           "visibility": "editable",
-          "gridOrder": 2
+          "gridOrder": 3
         },
         "calendar": {
           "visibility": "system",

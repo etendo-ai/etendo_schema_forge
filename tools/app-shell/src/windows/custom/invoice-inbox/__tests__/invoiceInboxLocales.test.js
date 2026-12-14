@@ -319,7 +319,7 @@ describe('confirm keys', () => {
 
   it('the failure-identifier texts exist in the three locales; es_AR uses voseo and es_ES does not where they address the user', () => {
     const keys = Object.keys(locales.en_US.genericLabels).filter((k) => /^invoiceInboxConfirm(Detail|Step)/.test(k));
-    assert.equal(keys.length, 20);
+    assert.equal(keys.length, 24);
     for (const locale of Object.keys(locales)) {
       for (const key of keys) assert.ok(String(locales[locale].genericLabels[key] ?? '').trim(), `${locale}.${key}`);
     }
@@ -465,5 +465,109 @@ describe('ETP-6361 keys (list view, reprocess, global discount, vendor select)',
     for (const json of Object.values(locales)) {
       assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewDiscountRange), ['max', 'min']);
     }
+  });
+});
+
+describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured address and region)', () => {
+  const placeholders = (s) => [...String(s).matchAll(/\{\{?\s*(\w+)\s*\}?\}/g)].map((m) => m[1]).sort();
+  const VENDOR_KEYS = [
+    'invoiceInboxReviewVendorCreateNew', 'invoiceInboxReviewVendorLinkedBySimilarity', 'invoiceInboxReviewVendorLinkedBySimilarityPct',
+    'invoiceInboxReviewVendorOthersProbableOne', 'invoiceInboxReviewVendorOthersProbable', 'invoiceInboxReviewVendorLinkedManual',
+  ];
+  // Generic labels the new-vendor address block reads through `ui()` (the Contacts location editor shares them).
+  const ADDRESS_KEYS = [
+    'streetNameLabel', 'buildingNumberLabel', 'buildingNumberEmptyPlaceholder', 'buildingNameLabel',
+    'regionLabel', 'regionSearchPlaceholder', 'selectCountryFirst',
+  ];
+  const addressSource = readFileSync(join(dir, 'InvoiceInboxReviewVendorAddress.jsx'), 'utf8');
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines every vendor-match and address key, non-empty`, () => {
+      const missing = [...VENDOR_KEYS, ...ADDRESS_KEYS].filter((k) => typeof json.genericLabels[k] !== 'string' || !json.genericLabels[k].trim());
+      assert.deepEqual(missing, []);
+    });
+  }
+
+  it('the keys keep the same placeholders in every locale', () => {
+    for (const key of [...VENDOR_KEYS, ...ADDRESS_KEYS]) {
+      for (const locale of ['es_ES', 'es_AR']) {
+        assert.deepEqual(placeholders(locales[locale].genericLabels[key]), placeholders(locales.en_US.genericLabels[key]), `${locale}.${key}`);
+      }
+    }
+  });
+
+  it('the percentage chip carries {similarity} and the others line carries {count} (the singular none)', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct), ['similarity'], locale);
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarity), [], locale);
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewVendorOthersProbable), ['count'], locale);
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxReviewVendorOthersProbableOne), [], locale);
+    }
+  });
+
+  it('"Ninguno - crear nuevo proveedor o elegir existente" reads as decided in the three locales', () => {
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewVendorCreateNew, 'None - create a new vendor or choose an existing one');
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewVendorCreateNew, 'Ninguno - crear nuevo proveedor o elegir existente');
+    assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewVendorCreateNew, 'Ninguno - crear nuevo proveedor o elegir existente');
+    for (const json of Object.values(locales)) assert.doesNotMatch(json.genericLabels.invoiceInboxReviewVendorCreateNew, /·/);
+  });
+
+  it('the chip says "Elegido por OCR" in Spanish and "Chosen by OCR" in English, with the percentage', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by OCR · \{+\s*similarity\s*\}+%$/);
+  });
+
+  it('the vendor chip matches the product chip wording per locale (the same "Elegido por OCR · N %" style)', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      assert.equal(
+        json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct.replace('{similarity}', 'N'),
+        json.genericLabels.invoiceInboxReviewProductMatchSuggestedSimilarity.replace('{similarity}', 'N'),
+        locale,
+      );
+    }
+  });
+
+  it('the Spanish locales do not leave a vendor-match key in English', () => {
+    for (const locale of ['es_ES', 'es_AR']) {
+      for (const key of VENDOR_KEYS) {
+        assert.notEqual(locales[locale].genericLabels[key], locales.en_US.genericLabels[key], `${locale}.${key} is the English text`);
+      }
+    }
+  });
+
+  it('the Spanish address labels are translated; only the "s/n" placeholder is the same everywhere', () => {
+    for (const locale of ['es_ES', 'es_AR']) {
+      for (const key of ADDRESS_KEYS) {
+        if (key === 'buildingNumberEmptyPlaceholder') {
+          assert.equal(locales[locale].genericLabels[key], locales.en_US.genericLabels[key], `${locale}.${key}`);
+        } else {
+          assert.notEqual(locales[locale].genericLabels[key], locales.en_US.genericLabels[key], `${locale}.${key} is the English text`);
+        }
+      }
+    }
+  });
+
+  it('es_AR and es_ES name the building fields as the Contacts editor does', () => {
+    for (const locale of ['es_ES', 'es_AR']) {
+      const g = locales[locale].genericLabels;
+      assert.equal(g.streetNameLabel, 'Calle');
+      assert.equal(g.buildingNumberLabel, 'Número');
+      assert.equal(g.buildingNameLabel, 'Nombre del edificio');
+      assert.equal(g.regionLabel, 'Región');
+    }
+  });
+
+  it('es_ES says "Elegido por ti" and es_AR "Elegido por vos" for a vendor picked by the user', () => {
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedManual, 'Elegido por ti');
+    assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedManual, 'Elegido por vos');
+  });
+
+  it('the sources read every invoiceInbox vendor-match key and the address block reads every address label (no dead text)', () => {
+    for (const key of VENDOR_KEYS) assert.ok(inboxKeys.includes(key), `${key} is not read by the sources`);
+    for (const key of ADDRESS_KEYS.filter((k) => k !== 'regionSearchPlaceholder')) {
+      assert.match(addressSource, new RegExp(`['"\`]${key}['"\`]`), `${key} is not read by the address block`);
+    }
+    assert.match(addressSource, /['"`]regionSearchPlaceholder['"`]/);
   });
 });
