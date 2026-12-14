@@ -15,7 +15,7 @@ vi.mock('@/auth/useApiFetch.js', () => ({
 // misspelled translation key surfaces here instead of hiding behind an identity `ui()`.
 import { LocaleProvider } from '@/i18n';
 import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
-import { YEAR_PERIODS_CHANGED_EVENT } from '../yearPeriodStatus.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT, isYearClosed } from '../yearPeriodStatus.jsx';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const localesDir = join(__dirname, '..', '..', '..', '..', 'locales');
@@ -27,6 +27,17 @@ const DICTIONARIES = {
 function renderWithLocale(locale, ui) {
   return render(<LocaleProvider locale={locale} dictionaries={DICTIONARIES}>{ui}</LocaleProvider>);
 }
+
+describe('isYearClosed', () => {
+  it.each([[true, true], ['Y', true], [false, false], ['N', false], [undefined, false]])(
+    'etgoIsClosed %j -> %s', (v, expected) => {
+      expect(isYearClosed({ etgoIsClosed: v })).toBe(expected);
+    });
+
+  it('is false without a year', () => {
+    expect(isYearClosed(undefined)).toBe(false);
+  });
+});
 
 describe('YearCloseStatusBadge', () => {
   beforeEach(() => mockApiFetch.mockReset());
@@ -62,6 +73,27 @@ describe('YearCloseStatusBadge', () => {
 
       expect(container).toBeEmptyDOMElement();
     });
+
+  it.each([['es_ES', 'Año cerrado'], ['en_US', 'Year closed']])(
+    'shows the closed tag next to the status (%s)', (locale, label) => {
+      renderWithLocale(locale, <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'C', etgoIsClosed: true }} />);
+
+      expect(screen.getByTestId('year-period-status-C')).toBeInTheDocument();
+      expect(screen.getByTestId('year-closed-tag')).toHaveTextContent(label);
+    });
+
+  it('shows only the closed tag when closed without a status', () => {
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoIsClosed: 'Y' }} />);
+
+    expect(screen.getByTestId('year-closed-tag')).toBeInTheDocument();
+    expect(screen.queryByTestId('year-period-status-C')).not.toBeInTheDocument();
+  });
+
+  it('has no closed tag when the year is not closed', () => {
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'O', etgoIsClosed: false }} />);
+
+    expect(screen.queryByTestId('year-closed-tag')).not.toBeInTheDocument();
+  });
 
   const fire = (yearId) => window.dispatchEvent(new CustomEvent(YEAR_PERIODS_CHANGED_EVENT, { detail: { yearId } }));
 

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStableUseApiFetchMock } from '@/test/mockUseApiFetch.js';
 
-// useYearCloseStatus/useYearHasPeriods (called directly by CalendarWindow, not just by the
+// useYearHasPeriods (called directly by CalendarWindow, not just by the
 // stubbed child panels below) now go through useApiFetch (@/auth/useApiFetch.js), which calls
 // the real useAuth() internally — that throws without an AuthProvider in the tree. Mocked here
 // the same way sibling calendar test files do, so CalendarWindow can still be rendered bare.
@@ -172,43 +172,33 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.Table).toBe(YearTableWithCloseStatus);
   });
 
-  it('offers only "Cerrar Año" (not both) while the year is not closed', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  it.each([[undefined], [false], ['N'], [null]])(
+    'offers only "Cerrar Año" (not both) when etgoIsClosed is %j', (etgoIsClosed) => {
+      render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1' } });
-    expect(actions.map((a) => a.key)).toEqual(['closeYear']);
-  });
+      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed } });
+      expect(actions.map((a) => a.key)).toEqual(['closeYear']);
+    });
 
-  it('offers only "Deshacer Cierre de Año" (not both) once the year is closed', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [{ id: 'f1' }] }) }));
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
+  it.each([[true], ['Y']])(
+    'offers only "Deshacer Cierre de Año" (not both) when etgoIsClosed is %j', (etgoIsClosed) => {
+      render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    // Wait for useYearCloseStatus's async state update to flush and re-render
-    // CalendarWindow with a fresh `menuActionsForCalendar` closing over the resolved value —
-    // waiting only for `fetch` to have been called isn't enough, since the .then()/setState/
-    // re-render chain hasn't necessarily settled yet at that point.
-    await vi.waitFor(() => {
-      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1' } });
+      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed } });
       expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
     });
-  });
 
-  it('reuses the same end-year-close derivation for menuActions as the badge/column (never re-derived)', () => {
+  it('decides the kebab from the record: no end-year-close request is made', () => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    // Same apiBaseUrl computation is used for both the badge and the recordId-scoped
-    // menuActions check — confirmed by construction (endYearCloseApiBaseUrl is a single
-    // variable feeding both `useYearCloseStatus` calls in index.jsx).
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe('https://api.test/end-year-close');
+    globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed: true } });
+
+    const urls = global.fetch.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes('end-year-close'))).toBe(false);
   });
 
   it('clicking "Cerrar Año" opens CloseYearModal with the current record', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
     const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026' } });
     actions.find((a) => a.key === 'closeYear').onClick();
@@ -220,18 +210,14 @@ describe('CalendarWindow', () => {
   });
 
   it('clicking "Deshacer Cierre de Año" opens UndoCloseYearModal with the current record', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [{ id: 'f1' }] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    let actions;
-    await vi.waitFor(() => {
-      actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026' } });
-      expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
-    });
+    const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026', etgoIsClosed: true } });
+    expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
     actions.find((a) => a.key === 'undoCloseYear').onClick();
 
     await vi.waitFor(() => expect(screen.getByTestId('undo-close-year-modal-stub')).toBeInTheDocument());
-    expect(globalThis.__lastUndoCloseYearModalProps.currentRecord).toEqual({ id: 'year1', fiscalYear: '2026' });
+    expect(globalThis.__lastUndoCloseYearModalProps.currentRecord).toEqual({ id: 'year1', fiscalYear: '2026', etgoIsClosed: true });
     expect(globalThis.__lastUndoCloseYearModalProps.apiBaseUrl).toBe('https://api.test/fiscal-calendar');
     expect(screen.queryByTestId('close-year-modal-stub')).not.toBeInTheDocument();
   });

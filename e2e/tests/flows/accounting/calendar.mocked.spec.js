@@ -60,7 +60,7 @@ async function installYearMock(page, rows = [YEAR_ROW]) {
     if (req.method() === 'GET') {
       await route.fulfill({
         status: 200, contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [YEAR_ROW] } }),
+        body: JSON.stringify({ response: { data: [rows[0] ?? YEAR_ROW] } }),
       });
       return;
     }
@@ -92,9 +92,8 @@ async function installPeriodControlMock(page, periods) {
 }
 
 /**
- * Also drives useYearCloseStatus.js: a year is "closed" iff this endpoint returns at least one
- * row, so the Cerrar Año guard tests must pass an empty array to keep the year "not closed" —
- * otherwise index.jsx's menuActions swaps to "Deshacer Cierre de Año" and closeYear never renders.
+ * Feeds the Accounting tab only. Whether a year is closed is the year record's `etgoIsClosed`
+ * (the kebab and the "Año cerrado" tag read it); this endpoint no longer decides it.
  */
 async function installAccountingMock(page, rows = [ACCOUNTING_ROW]) {
   await page.route('**/sws/neo/end-year-close/accounting{/**,}**', async (route) => {
@@ -217,9 +216,8 @@ test.describe('Calendar — Cerrar Año confirm', () => {
     await login(page);
     await installYearMock(page);
     await installPeriodControlMock(page, [PERIOD_OPEN, PERIOD_CLOSED]);
-    // Empty accounting rows → useYearCloseStatus resolves "not closed" → menuActions offers
-    // "closeYear" (not "undoCloseYear").
-    await installAccountingMock(page, []);
+    // YEAR_ROW has no etgoIsClosed → not closed → the kebab offers "closeYear".
+    await installAccountingMock(page);
     await page.goto('/calendar/year-001');
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
@@ -236,13 +234,41 @@ test.describe('Calendar — Cerrar Año confirm', () => {
       { ...PERIOD_CLOSED, id: 'period-003', name: 'Mar-2027' },
       { ...PERIOD_CLOSED, id: 'period-004', name: 'Apr-2027', status: 'P' },
     ]);
-    await installAccountingMock(page, []);
+    await installAccountingMock(page);
     await page.goto('/calendar/year-001');
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     await page.getByTestId('action-more').click();
     await page.getByTestId('menu-action-closeYear').click();
     await expect(page.getByTestId('close-year-confirm')).not.toBeDisabled();
+  });
+});
+
+test.describe('Calendar — Año cerrado (ETP-5592)', () => {
+  test('a closed year shows the Año cerrado tag and offers Deshacer cierre de año', async ({ page }) => {
+    await login(page);
+    await installYearMock(page, [{ ...YEAR_ROW, etgoPeriodStatus: 'C', etgoIsClosed: true }]);
+    await installPeriodControlMock(page, [PERIOD_CLOSED]);
+    await installAccountingMock(page);
+    await page.goto('/calendar/year-001');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    await expect(page.getByTestId('year-closed-tag')).toBeVisible();
+    await page.getByTestId('action-more').click();
+    await expect(page.getByTestId('menu-action-undoCloseYear')).toBeVisible();
+    await expect(page.getByTestId('menu-action-closeYear')).toHaveCount(0);
+  });
+
+  test('an open year has no Año cerrado tag', async ({ page }) => {
+    await login(page);
+    await installYearMock(page);
+    await installPeriodControlMock(page, [PERIOD_OPEN]);
+    await installAccountingMock(page);
+    await page.goto('/calendar/year-001');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    await expect(page.getByTestId('year-period-status-P')).toBeVisible();
+    await expect(page.getByTestId('year-closed-tag')).toHaveCount(0);
   });
 });
 
