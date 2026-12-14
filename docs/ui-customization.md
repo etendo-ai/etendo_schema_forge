@@ -4353,7 +4353,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 
 - Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
   `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
-  icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
+  icon on the left. `loading` / `disabled` turn the solid variants (`primary`, `brand`, `danger`) light grey (`--sf-primary-gray-disabled`, #D1D4DB, dark value in `index.css`) with white text (`--sf-on-primary-gray-disabled`) and `not-allowed`, no opacity dimming (Figma Button / Pill / Primary / Disabled); `secondary` and `close` only get `cursor: not-allowed` (Figma defines no other disabled look for them).
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
 - The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
   `--sf-icon-outline-secondary` (#828FA3 light). Pass a 20px icon (`<XIcon size={20} />` / `h-5 w-5`) and position it

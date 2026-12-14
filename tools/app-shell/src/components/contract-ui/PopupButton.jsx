@@ -10,7 +10,9 @@ import { MODAL_STYLES } from './modal-styles.js';
  *
  * Variants: `primary` (foreground pill, the default), `brand` (--primary), `danger` (destructive),
  * `secondary` (cancel / back) and `close` (the corner icon). `labelOnly` makes the padding symmetric
- * (a primary with no icon on its left). `loading` behaves as disabled for the look. A consumer's
+ * (a primary with no icon on its left). `loading` behaves as disabled for the look. Disabled/loading solid
+ * variants turn light grey with white text (Figma primary-gray-disabled), no opacity; `secondary`/`close`
+ * only get `cursor: not-allowed` (Figma defines no other disabled state for them). A consumer's
  * `style` is merged last (e.g. to position a close icon) but should not re-style the shape.
  */
 
@@ -42,11 +44,17 @@ export const POPUP_BUTTON_STYLES = Object.freeze({
 
 const SOLID_VARIANTS = new Set(['primary', 'brand', 'danger']);
 
+// Figma "Button / Pill / Primary / Disabled": light grey fill (#D1D4DB) with white text, no opacity
+// dimming. Applies to every solid variant while `disabled` or `loading`.
+const DISABLED_SOLID = Object.freeze({
+  background: 'hsl(var(--sf-primary-gray-disabled))', color: 'hsl(var(--sf-on-primary-gray-disabled))', cursor: 'not-allowed',
+});
+
 export function popupButtonStyle(variant = 'primary', { labelOnly = false, inactive = false } = {}) {
   const base = POPUP_BUTTON_STYLES[variant] ?? POPUP_BUTTON_STYLES.primary;
-  if (!SOLID_VARIANTS.has(variant)) return base;
+  if (!SOLID_VARIANTS.has(variant)) return inactive ? { ...base, cursor: 'not-allowed' } : base;
   const sized = labelOnly ? { ...base, padding: '8px 20px' } : base;
-  return inactive ? { ...sized, opacity: 0.6, cursor: 'not-allowed' } : sized;
+  return inactive ? { ...sized, ...DISABLED_SOLID } : sized;
 }
 
 export const PopupButton = forwardRef(function PopupButton(
