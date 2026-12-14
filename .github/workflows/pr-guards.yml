@@ -14,9 +14,9 @@ name: PR Guards
 # Each job keeps the PR targets it had (`if:` instead of `on.pull_request.branches`). Pipeline
 # Validation's path filter moved into the `changes` job; a skipped job counts as passing.
 #
-# On `edited` (here for Branch Merge Policy, which must re-run when a PR's base changes) only that job
-# and `verify` run. `verify` must: a skipped required check passes, so skipping it on a title edit
-# would clear a failed hooks check. The rest are not required, and skipping them avoids re-posting
+# On `edited` (here for Branch Merge Policy, which must re-run when a PR's base changes) only that
+# job, `verify` and `Git conventions` run. `verify` must: a skipped required check passes, so
+# skipping it on a title edit would clear a failed hooks check. `Git conventions` checks the title. The rest are not required, and skipping them avoids re-posting
 # the Quality Gate and PR diff rules comments on every edit.
 
 on:
@@ -29,7 +29,7 @@ permissions:
   contents: read
   packages: read
 
-# An `edited` run only runs two jobs, so it gets its own group: in the same group it would cancel
+# An `edited` run only runs three jobs, so it gets its own group: in the same group it would cancel
 # the full run of the push that opened or updated the PR, and the other guards would never run.
 concurrency:
   group: pr-guards-${{ github.event.pull_request.number || github.sha }}-${{ github.event.action == 'edited' && 'edited' || 'code' }}
@@ -125,6 +125,33 @@ jobs:
         run: |
           git fetch --no-tags origin "${{ github.base_ref }}"
           ./scripts/verify-hooks-trailer.sh "origin/${{ github.base_ref }}" HEAD
+
+  # The Etendo conventions Git Police enforced, without its container or bot token (ETP-6619):
+  # branch name, PR title and every non-merge commit message, by the rules of
+  # .githooks/lib/git-conventions.sh that the commit-msg and pre-push hooks also apply (the same
+  # lib and script as com.etendoerp.go). It fails the check, never closes the PR. Runs on `edited`,
+  # so fixing the title clears it. Required on develop and main as `Git conventions`: keep the job
+  # name, and never put it behind a path filter.
+  git-conventions:
+    if: github.event_name == 'pull_request'
+    name: Git conventions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unit-test the conventions
+        run: node --test scripts/__tests__/git-conventions.test.js
+
+      - name: Check the branch, title and commits
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          ./scripts/check-git-conventions.sh "origin/$BASE_REF" HEAD "$HEAD_REF" "$BASE_REF" "$PR_TITLE"
 
   # data-testid coverage of the UI (scripts/check-add-data-testid.sh).
   check:
