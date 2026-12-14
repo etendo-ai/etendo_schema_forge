@@ -94,9 +94,9 @@ describe('ConfirmGoodsReceiptModal', () => {
       expect(screen.getByText('goodsReceipt.confirmModal.title')).toBeInTheDocument();
     });
 
-    it('renders the close (×) button', () => {
+    it('renders the close (×) button (named by its aria-label)', () => {
       renderModal();
-      expect(screen.getByRole('button', { name: '×' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'close' })).toBeInTheDocument();
     });
 
     it('renders the cancel button', () => {
@@ -162,7 +162,7 @@ describe('ConfirmGoodsReceiptModal', () => {
     it('calls onClose when × button is clicked', () => {
       const onClose = vi.fn();
       renderModal({ onClose });
-      fireEvent.click(screen.getByRole('button', { name: '×' }));
+      fireEvent.click(screen.getByRole('button', { name: 'close' }));
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
