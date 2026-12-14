@@ -92,7 +92,7 @@
   {{#each (periodPages meta.columnPages meta.columnPageSize) as |page|}}
   <table class="report-table period-table {{#if (periodMode @root.meta.params.compareMode)}}with-compare{{/if}}" style="table-layout: fixed;{{#unless @first}} page-break-before: always;{{/unless}}">
     <colgroup>
-      <col style="width:45mm">
+      <col style="width:35%">{{!-- ETP-6722 obs 10: was 45mm, too narrow for the account names --}}
       {{#each page}}{{#if (periodMode @root.meta.params.compareMode)}}<col><col><col><col>{{else}}<col>{{/if}}{{/each}}
     </colgroup>
     <thead>

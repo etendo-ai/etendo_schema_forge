@@ -18,7 +18,7 @@
   {{!-- ETP-6513: the interactive view's export. Same flat shape: an open entry gives one row per
         line, a closed one a single row with its totals and no account; the list's order and search
         are kept, and a grouping becomes a column (no subtotal rows, so the sheet still sums). --}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       {{#if meta.journal.by}}<th>{{meta.labels.entryGroupBy}}</th>{{/if}}
       <th>{{meta.labels.fact_acct_group_id}}</th>
@@ -45,8 +45,8 @@
         <td>{{../description}}</td>
         <td>{{lookup this 'account_no'}}</td>
         <td>{{lookup this 'account_name'}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctdr'}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctcr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctdr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctcr'}}</td>
       </tr>
       {{/each}}{{else}}
       <tr>
@@ -59,15 +59,15 @@
         <td>{{this.description}}</td>
         <td></td>
         <td></td>
-        <td data-cell-type="number">{{this.debit}}</td>
-        <td data-cell-type="number">{{this.credit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.debit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.credit}}</td>
       </tr>
       {{/if}}
       {{/each}}{{/each}}
     </tbody>
   </table>
   {{else}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.fact_acct_group_id}}</th>
       <th>{{meta.labels.dateacct}}</th>
@@ -94,8 +94,8 @@
         <td>{{translateDocType (lookup this 'docbasetype') (lookup this 'isreturn') (lookup this 'document_type') @root.meta.locale}}</td>
         <td>{{lookup this 'account_no'}}</td>
         <td>{{lookup this 'account_name'}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctdr'}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctcr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctdr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctcr'}}</td>
         {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
         <td>{{lookup this 'bpname'}}</td>
         <td>{{lookup this 'productname'}}</td>

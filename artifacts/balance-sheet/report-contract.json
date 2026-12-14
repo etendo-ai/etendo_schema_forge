@@ -57,7 +57,10 @@
   "summary": { "totalRows": true },
   "labels": {
     "hdrGroup": { "en_US": "Group", "es_ES": "Grupo" },
-    "hdrDepth": { "en_US": "Depth", "es_ES": "Profundidad" },
+    "hdrDepth": { "en_US": "Level", "es_ES": "Nivel" },
+    "hdrSubtotal": { "en_US": "Subtotal", "es_ES": "Subtotal" },
+    "subtotalYes": { "en_US": "Yes", "es_ES": "Sí" },
+    "subtotalNo": { "en_US": "No", "es_ES": "No" },
     "hdrType": { "en_US": "Type", "es_ES": "Tipo" },
     "hdrCode": { "en_US": "Code", "es_ES": "Código" },
     "hdrName": { "en_US": "Name", "es_ES": "Nombre" },

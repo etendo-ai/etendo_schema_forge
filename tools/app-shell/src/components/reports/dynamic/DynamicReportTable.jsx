@@ -215,7 +215,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
           <tr className="text-xs font-semibold text-text-primary bg-muted border-b border-border-subtle">
             <th scope="col" rowSpan={headRows} className={cn(th, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[16rem]')}>{ui('dynamicReportConcept')}</th>
             {periodRow && groups.map((g) => (
-              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__group">{g.label}</th>
+              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} title={g.partial ? ui('dynamicReportPartialPeriods') : undefined} data-testid="DynamicReportTable__group">{g.label}</th>
             ))}
             {!periodRow && groups.flatMap((g) => g.amounts.map((a) => (
               <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
