@@ -48,6 +48,43 @@ export function canManageCustomFields(capabilities) {
  * Every rule (type locked once a field has values, an option in use, a window that does not accept custom
  * fields) is the backend's: its refusal is shown as it comes, already translated.
  */
+/**
+ * The header changes of an edit and, ETP-6693, whether the field is marked mandatory only after its options are
+ * saved: a mandatory list needs an active option first, so a field becoming a mandatory list is written optional
+ * (`mandatory: false` when it was mandatory) and marked mandatory last.
+ */
+function editChanges(field, { name, dataType, mandatory }) {
+  const changes = {};
+  if (name !== field.name) changes.name = name;
+  if (dataType !== field.dataType) changes.dataType = dataType;
+  const markAfterOptions = dataType === 'L' && mandatory && !(field.mandatory && field.dataType === 'L');
+  if (markAfterOptions) {
+    if (field.mandatory) changes.mandatory = false;
+  } else if (mandatory !== Boolean(field.mandatory)) {
+    changes.mandatory = mandatory;
+  }
+  return { changes, markAfterOptions };
+}
+
+/**
+ * Saves a list's options. When that fails after the edit cleared `mandatory` (a mandatory field turned into a
+ * list), puts the field's type and `mandatory` back; `error.mandatoryCleared` says whether that restore failed too.
+ * The refusal is rethrown either way.
+ *
+ * @param field the field with its current `updated` token
+ */
+async function saveOptionsOrRestore(apiFetch, ui, field, clearedMandatory, before, after) {
+  try {
+    await saveOptions(apiFetch, ui, field.id, before, after);
+  } catch (error) {
+    if (clearedMandatory) {
+      error.mandatoryCleared = await updateField(apiFetch, ui, field, { dataType: field.dataType, mandatory: true })
+        .then(() => false, () => true);
+    }
+    throw error;
+  }
+}
+
 export default function CustomFieldsSettingsPage() {
   const ui = useUI();
   const tMenu = useMenuLabel();
@@ -184,19 +221,24 @@ export default function CustomFieldsSettingsPage() {
   };
 
   /** Writes the dialog's values: an update of `field` when given, otherwise a new field. */
-  const saveDialogValues = async (field, { name, dataType, options }) => {
+  const saveDialogValues = async (field, { name, dataType, options, mandatory = false }) => {
     if (!field) {
       await createField(apiFetch, ui, {
-        specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options,
+        specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options, mandatory,
       });
       toast.success(ui('customFieldsCreated', { name }));
       return;
     }
-    const changes = {};
-    if (name !== field.name) changes.name = name;
-    if (dataType !== field.dataType) changes.dataType = dataType;
-    if (Object.keys(changes).length) await updateField(apiFetch, ui, field, changes);
-    if (dataType === 'L') await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
+    const { changes, markAfterOptions } = editChanges(field, { name, dataType, mandatory });
+    const updated = Object.keys(changes).length ? await updateField(apiFetch, ui, field, changes) : null;
+    const updatedToken = updated?.updated ?? field.updated;
+    if (dataType === 'L') {
+      const current = { ...field, updated: updatedToken };
+      await saveOptionsOrRestore(apiFetch, ui, current, changes.mandatory === false, dialogOptions, options);
+    }
+    if (markAfterOptions) {
+      await updateField(apiFetch, ui, { ...field, updated: updatedToken }, { mandatory: true });
+    }
     toast.success(ui('customFieldsUpdated', { name }));
   };
 
@@ -214,6 +256,7 @@ export default function CustomFieldsSettingsPage() {
       saveError = error.message || ui('customFieldsSaveFailed');
       setDialogError(saveError);
       if (error.partialCreate) toast.error(ui('customFieldsPartiallyCreated', { name }), { description: error.message });
+      if (error.mandatoryCleared) toast.error(ui('customFieldsMandatoryCleared', { name }), { description: error.message });
     } finally {
       const freshFields = await load();
       if (saveError && field) await reloadDialog(field.id, freshFields, saveError);
@@ -341,6 +384,7 @@ export default function CustomFieldsSettingsPage() {
                     {hasValues(field) && <span className="ml-1" data-testid="CustomFieldsSettingsPage__valueCount">{ui(field.valueCount === 1 ? 'customFieldsValueCountOne' : 'customFieldsValueCount', { count: field.valueCount })}</span>}
                   </p>
                 </div>
+                {field.mandatory && <Badge variant="secondary" data-testid="CustomFieldsSettingsPage__mandatory">{ui('customFieldsMandatory')}</Badge>}
                 {!field.active && <Badge variant="outline" data-testid="CustomFieldsSettingsPage__inactive">{ui('inactive')}</Badge>}
               </div>
               {!field.active && (

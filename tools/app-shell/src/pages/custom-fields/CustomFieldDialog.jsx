@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { nextOptionId } from '@/components/contract-ui/ActionChoiceModal';
 import { MAX_NAME_LENGTH, hasValues } from './customFieldsApi.js';
 
@@ -35,7 +36,8 @@ function toDrafts(options) {
 
 /**
  * Create / edit dialog of a custom field (ETP-6589): name, the type chosen up front as four cards, and for a
- * list an inline editor of its options (add, rename, reorder, remove). The page owns the requests; this
+ * list an inline editor of its options (add, rename, reorder, remove). ETP-6693: a "Mandatory" switch, with a hint
+ * that records already saved are not filled in automatically. The page owns the requests; this
  * component only collects the draft and shows the backend's refusal (`error`) when the save fails.
  */
 export default function CustomFieldDialog({
@@ -45,6 +47,7 @@ export default function CustomFieldDialog({
   const ui = useUI();
   const [name, setName] = useState('');
   const [dataType, setDataType] = useState('T');
+  const [mandatory, setMandatory] = useState(false);
   const [options, setOptions] = useState([]);
   const [touched, setTouched] = useState(false);
   const lastOptionRef = useRef(null);
@@ -54,6 +57,7 @@ export default function CustomFieldDialog({
     if (!open) return;
     setName(field?.name ?? '');
     setDataType(field?.dataType ?? 'T');
+    setMandatory(field?.mandatory === true);
     setTouched(false);
   }, [open, field]);
 
@@ -97,6 +101,7 @@ export default function CustomFieldDialog({
     onSubmit({
       name: name.trim(),
       dataType,
+      mandatory,
       options: dataType === 'L' ? filledOptions.map(({ id, name: label }) => ({ id, name: label.trim() })) : [],
     });
   };
@@ -244,6 +249,20 @@ export default function CustomFieldDialog({
                 {touched && optionsMissing && <p className="text-xs text-destructive">{ui('customFieldsOptionsRequired')}</p>}
               </div>
             )}
+            <div className="grid gap-1.5" data-testid="CustomFieldDialog__mandatoryRow">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="custom-field-mandatory" data-testid="Label__cf6693">{ui('customFieldsMandatory')}</Label>
+                <Switch
+                  id="custom-field-mandatory"
+                  checked={mandatory}
+                  onCheckedChange={setMandatory}
+                  aria-describedby="custom-field-mandatory-hint"
+                  data-testid="CustomFieldDialog__mandatory" />
+              </div>
+              <p id="custom-field-mandatory-hint" className="text-xs text-muted-foreground" data-testid="CustomFieldDialog__mandatoryHint">
+                {ui('customFieldsMandatoryHint')}
+              </p>
+            </div>
             {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__error">{error}</p>}
           </div>
           <DialogFooter data-testid="DialogFooter__cf6589">
