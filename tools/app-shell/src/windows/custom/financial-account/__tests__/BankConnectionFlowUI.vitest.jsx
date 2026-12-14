@@ -12,7 +12,7 @@
  * mounts the real component (real radix dialog primitives) so the behaviour — not just
  * the source shape — is asserted.
  */
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Params are appended so a parameterised key stays distinguishable from its bare form.
@@ -26,6 +26,21 @@ const importSettingsFlag = vi.hoisted(() => ({ on: true }));
 vi.mock('@/hooks/usePsd2ImportSettingsFlag.js', () => ({
   usePsd2ImportSettingsFlag: () => importSettingsFlag.on,
 }));
+
+// Records the props DialogContent receives, so the tests can assert `hideClose` for the real reason
+// (the installed core may not honour it yet, so the DOM alone cannot prove the X is dropped).
+const dialogContentSpy = vi.hoisted(() => ({ last: null }));
+vi.mock('@/components/ui/dialog.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  const React = await import('react');
+  return {
+    ...actual,
+    DialogContent: React.forwardRef((props, ref) => {
+      dialogContentSpy.last = props;
+      return React.createElement(actual.DialogContent, { ...props, ref });
+    }),
+  };
+});
 
 import { BankConnectionFlowUI } from '../BankConnectionFlowUI.jsx';
 
@@ -109,13 +124,13 @@ describe('BankConnectionFlowUI — connecting overlay', () => {
     expect(screen.getByTestId('bank-connection-connecting-overlay')).toBeInTheDocument();
   });
 
-  it('drops the dialog X with hideClose, not with a CSS child selector (ETP-5102)', () => {
+  it('drops the dialog X by passing hideClose to DialogContent (ETP-5102)', () => {
     renderFlow({ connecting: true });
 
     // The overlay's `<Dialog>` has no `onOpenChange`, so a visible X would be a no-op. It is removed
     // by passing `hideClose` to DialogContent (core), never by a `[&>button]:hidden` selector.
-    const overlay = screen.getByTestId('bank-connection-connecting-overlay');
-    expect(overlay).not.toHaveClass('[&>button]:hidden');
+    expect(screen.getByTestId('bank-connection-connecting-overlay')).toBeInTheDocument();
+    expect(dialogContentSpy.last.hideClose).toBe(true);
   });
 });
 

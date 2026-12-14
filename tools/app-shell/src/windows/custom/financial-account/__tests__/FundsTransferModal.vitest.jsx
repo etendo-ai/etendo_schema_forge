@@ -58,7 +58,7 @@ vi.mock('../../shared/useConversionRate.js', () => ({
 // Render the dialog inline (no portal). Drop onOpenAutoFocus (Radix-only handler).
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children }) => <div>{children}</div>,
-  DialogContent: ({ children, onOpenAutoFocus, ...p }) => <div {...p}>{children}</div>,
+  DialogContent: ({ children, onOpenAutoFocus, hideClose: _hideClose, ...p }) => <div {...p}>{children}</div>,
 }));
 
 import { formatCurrency } from '@/lib/formatCurrency.js';

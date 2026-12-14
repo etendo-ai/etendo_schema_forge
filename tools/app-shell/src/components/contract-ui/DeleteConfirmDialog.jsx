@@ -62,6 +62,9 @@ function preventWhile(locked) {
 export function DeleteConfirmDialog({
   open, count, deleting = false, progress = null, onConfirm, onClose, testIdScope = 'batch-delete',
   notice = null, title = null, message = null,
+  // The data-testid codemod stamps one on every JSX call site; the scope-based ids below are the
+  // contract of this dialog, so the stamped value is accepted and deliberately not forwarded.
+  'data-testid': _stampedTestId,
 }) {
   const ui = useUI();
   const scope = testIdScope;

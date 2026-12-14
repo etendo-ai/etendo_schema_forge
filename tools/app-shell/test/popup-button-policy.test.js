@@ -53,10 +53,16 @@ export function findRawButtons(src) {
   return found;
 }
 
-/** Number of `<DialogContent` openers that are NOT matched by a `hideClose` (0 = every shared dialog drops its own X). */
+/**
+ * Number of `<DialogContent` openers NOT matched by a `hideClose` JSX attribute (0 = every shared
+ * dialog drops its own X). Comments are stripped first and `hideClose={false}` does not count.
+ * Limit: it compares counts per file, not per element, so one dialog with two `hideClose` cannot
+ * cover another that has none; review still has to look at multi-dialog files.
+ */
 export function dialogContentsWithoutHideClose(src) {
-  const openers = (src.match(/<DialogContent\b/g) ?? []).length;
-  const hidden = (src.match(/\bhideClose\b/g) ?? []).length;
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const openers = (code.match(/<DialogContent\b/g) ?? []).length;
+  const hidden = (code.match(/\bhideClose(?!\w)(?!=\{\s*false\s*\})/g) ?? []).length;
   return Math.max(0, openers - hidden);
 }
 
@@ -83,6 +89,9 @@ describe('popup buttons policy (ETP-6575)', () => {
     assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose>\n<DialogContent>'), 1);
     assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose>\n<DialogContent hideClose>'), 0);
     assert.equal(dialogContentsWithoutHideClose('no dialog'), 0);
+    assert.equal(dialogContentsWithoutHideClose('// hideClose\n<DialogContent>'), 1);
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose={false}>'), 1);
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose={running}>'), 0);
   });
 
   it('reports a raw multi-line <button> and honours the comment only on the line above', () => {

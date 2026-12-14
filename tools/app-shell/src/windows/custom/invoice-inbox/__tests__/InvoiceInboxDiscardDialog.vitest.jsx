@@ -8,6 +8,21 @@ const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es
 vi.mock('@/i18n', () => ({ useUI: () => (key, p) => String(globalThis.__labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => p?.[k] ?? '') }));
 globalThis.__labels = labels;
 
+// Records the props DialogContent receives, so the tests can assert `hideClose` for the real reason
+// (the installed core may not honour it yet, so the DOM alone cannot prove the X is dropped).
+const dialogContentSpy = vi.hoisted(() => ({ last: null }));
+vi.mock('@/components/ui/dialog.jsx', async (importOriginal) => {
+  const actual = await importOriginal();
+  const React = await import('react');
+  return {
+    ...actual,
+    DialogContent: React.forwardRef((props, ref) => {
+      dialogContentSpy.last = props;
+      return React.createElement(actual.DialogContent, { ...props, ref });
+    }),
+  };
+});
+
 import InvoiceInboxDiscardDialog from '../InvoiceInboxDiscardDialog.jsx';
 
 const setup = (props = {}) => {
@@ -63,9 +78,17 @@ describe('InvoiceInboxDiscardDialog', () => {
       expect(screen.getByTestId('invoice-inbox-discard-dialog-body')).toHaveTextContent(labels.invoiceInboxDiscardInProgress);
     });
 
-    it('no longer hides the corner X with a CSS child-selector (it uses hideClose)', () => {
+    it('drops the primitive X with hideClose and shows no close button while running', () => {
       setup({ running: true });
-      expect(screen.getByTestId('invoice-inbox-discard-dialog').className).not.toContain('[&>button]:hidden');
+      expect(dialogContentSpy.last.hideClose).toBe(true);
+      expect(screen.queryByTestId('invoice-inbox-discard-dialog-close')).toBeNull();
+    });
+
+    it('drops the primitive X with hideClose and shows its own PopupCloseButton when idle', () => {
+      const { onClose } = setup();
+      expect(dialogContentSpy.last.hideClose).toBe(true);
+      fireEvent.click(screen.getByTestId('invoice-inbox-discard-dialog-close'));
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('ignores Escape and outside clicks', () => {

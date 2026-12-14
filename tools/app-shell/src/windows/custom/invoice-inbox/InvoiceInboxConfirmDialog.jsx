@@ -8,6 +8,7 @@ import { useUI } from '@/i18n';
 import { useCurrency } from '@/hooks/useCurrency';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { countNewPaymentTerms, countReactivatedPaymentTerms, summarizeConfirm } from './invoiceInboxConfirmModel.js';
+import { PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /** Radix dismissal events (Escape, click outside) are cancelled outright while the batch runs. */
 function preventWhile(locked) {
@@ -128,7 +129,7 @@ export default function InvoiceInboxConfirmDialog({
       data-testid="Dialog__invoice-inbox-confirm">
       <DialogContent
         className="max-w-md"
-        hideClose={running}
+        hideClose
         aria-busy={running || previewLoading || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}
@@ -139,6 +140,7 @@ export default function InvoiceInboxConfirmDialog({
         onWheelCapture={onActivity ?? undefined}
         onScrollCapture={onActivity ?? undefined}
         data-testid="invoice-inbox-confirm-dialog">
+        {!running && <PopupCloseButton onClick={onClose} data-testid="invoice-inbox-confirm-dialog-close" />}
         <DialogHeader data-testid="DialogHeader__invoice-inbox-confirm">
           <DialogTitle data-testid="invoice-inbox-confirm-dialog-title">{previewReady ? dialogTitle(ui, count) : ui('invoiceInboxConfirmPreviewTitle')}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid="invoice-inbox-confirm-dialog-body">

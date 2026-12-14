@@ -5,6 +5,7 @@ import {
 } from '@/components/ui/dialog.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { useUI } from '@/i18n';
+import { PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /** Radix dismissal events (Escape, click outside) are cancelled outright while the request runs. */
 function preventWhile(locked) {
@@ -33,13 +34,14 @@ export default function InvoiceInboxReprocessDialog({ open, count, running = fal
       data-testid="Dialog__invoice-inbox-reprocess">
       <DialogContent
         className="max-w-sm"
-        hideClose={running}
+        hideClose
         aria-busy={running || undefined}
         onOpenAutoFocus={(event) => { event.preventDefault(); cancelRef.current?.focus(); }}
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
         data-testid="invoice-inbox-reprocess-dialog">
+        {!running && <PopupCloseButton onClick={onClose} data-testid="invoice-inbox-reprocess-dialog-close" />}
         <DialogHeader data-testid="DialogHeader__invoice-inbox-reprocess">
           <DialogTitle data-testid="invoice-inbox-reprocess-dialog-title">
             {one ? ui('invoiceInboxReprocessTitleOne') : ui('invoiceInboxReprocessTitleMany', { count })}
