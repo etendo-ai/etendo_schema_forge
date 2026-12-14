@@ -341,6 +341,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       await downloadRender(apiFetch, report.id, format, {
         format,
         locale,
+        // ETP-6722 CP-12: the header names the filters as this view does, without the old viewer's `legacyOnly` controls.
+        dynamicLabels: true,
         params: {
           ...queryParams,
           periods: serializePeriods(exportPlan.buckets),

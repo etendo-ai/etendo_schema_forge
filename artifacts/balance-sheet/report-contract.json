@@ -41,7 +41,7 @@
       { "value": "D", "legacyOnly": true, "label": { "en_US": "Breakdown", "es_ES": "Desglose" } },
       { "value": "S", "label": { "en_US": "Subaccount", "es_ES": "Subcuenta" } }
     ] },
-    { "name": "showOnlyAccountsWithValue", "label": { "en_US": "Show only accounts with value", "es_ES": "Mostrar solo cuentas con valor" }, "type": "toggle", "default": true, "section": "agrupacion" },
+    { "name": "showOnlyAccountsWithValue", "label": { "en_US": "Show only accounts with value", "es_ES": "Mostrar solo cuentas con valor" }, "type": "toggle", "default": true, "section": "agrupacion", "legacyOnly": true },
     { "name": "compareTo", "label": { "en_US": "Compare To", "es_ES": "Comparar con" }, "type": "toggle", "default": false, "compareModes": { "sly": "sameDateLastYear", "prev": "previousFiscalYearClose" }, "section": "comparacion" },
     { "name": "referenceYearId", "label": { "en_US": "Year (Comparison)", "es_ES": "Año (comparación)" }, "type": "search", "selector": "year", "inputStyle": "popup-single", "dependsOn": "orgId", "requiredIf": { "param": "compareTo", "equals": "true" }, "visibleIf": { "param": "compareTo", "equals": "true" }, "section": "comparacion" },
     { "name": "fromReferenceDate", "label": { "en_US": "Starting Date (Comparison)", "es_ES": "Fecha de Inicio (comparación)" }, "type": "date", "visibleIf": { "param": "compareTo", "equals": "true" }, "section": "comparacion" },
@@ -74,6 +74,7 @@
     "periodConcept": { "en_US": "Concept", "es_ES": "Concepto" },
     "periodAmount": { "en_US": "Amount", "es_ES": "Importe" },
     "periodCompared": { "en_US": "Compared", "es_ES": "Comparado" },
+    "comparedWith": { "en_US": "Compared with", "es_ES": "Comparado con" },
     "periodVarAmount": { "en_US": "Var.", "es_ES": "Var." },
     "periodVarPct": { "en_US": "Var. %", "es_ES": "Var. %" },
     "periodHiddenPre": { "en_US": "Not shown:", "es_ES": "No se muestran" },
