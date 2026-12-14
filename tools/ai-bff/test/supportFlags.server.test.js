@@ -23,8 +23,13 @@ const coreServer = http.createServer((req, res) => {
   req.on('data', chunk => { raw += chunk; });
   req.on('end', () => {
     const body = raw ? JSON.parse(raw) : undefined;
-    core.requests.push({ method: req.method, url: req.url, body });
+    core.requests.push({ method: req.method, url: req.url, body, bffSecret: req.headers['x-support-bff-secret'] });
     res.setHeader('Content-Type', 'application/json');
+    // Like the real core: these two answer only to the BFF's shared secret.
+    if (['/etendo/sws/support/roadmap', '/etendo/sws/support/code-search'].includes(req.url) && req.headers['x-support-bff-secret'] !== 'bff-test-secret') {
+      res.writeHead(403);
+      return res.end('{"error":"Forbidden"}');
+    }
     if (req.url === '/etendo/sws/support/capabilities') {
       return res.end(JSON.stringify({ unifiedSupportCopilot: true, copilotNativeSupport: true, ...core.caps }));
     }
@@ -101,13 +106,15 @@ async function withTurn({ caps = {}, env = {}, script, user }, run) {
   const model = await scriptedModel(script);
   const bff = createServer();
   await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
-  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE', 'SUPPORT_STRONG_MODEL'];
+  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE', 'SUPPORT_STRONG_MODEL', 'ETGO_SUPPORT_BFF_SECRET'];
   const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
-  Object.assign(process.env, { OPENCODE_API_KEY: 'configured-test-value', OPENCODE_BASE_URL: model.baseURL, AI_BFF_TRACE: 'off', ...env });
+  Object.assign(process.env, { OPENCODE_API_KEY: 'configured-test-value', OPENCODE_BASE_URL: model.baseURL, AI_BFF_TRACE: 'off', ETGO_SUPPORT_BFF_SECRET: 'bff-test-secret', ...env });
+  if (env.ETGO_SUPPORT_BFF_SECRET === null) delete process.env.ETGO_SUPPORT_BFF_SECRET;
   if (!('SUPPORT_STRONG_MODEL' in env)) delete process.env.SUPPORT_STRONG_MODEL;
   const cookie = `__Host-go_session=${user}`;
   try {
     let status;
+    let body;
     const logs = await captured(async () => {
       const answer = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
         method: 'POST',
@@ -115,10 +122,10 @@ async function withTurn({ caps = {}, env = {}, script, user }, run) {
         body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: USER_TEXT }] }], locale: 'es_AR' }),
       });
       status = answer.status;
-      await answer.text();
+      body = await answer.text();
       await new Promise(resolve => setTimeout(resolve, 50)); // onFinish runs after the stream is closed
     });
-    await run({ model, requests: core.requests, status, logs });
+    await run({ model, requests: core.requests, status, logs, body });
   } finally {
     historyStore.delete(chatStoreKey({ cookie }, SESSION));
     bff.close(); model.server.close();
@@ -213,5 +220,58 @@ test('support-turn-logging: a failing lookup tool is logged as not ok with its s
   await withTurn({ user: 'log-down', caps: { supportTurnLogging: true, supportRoadmapTool: true }, script: [call('check_roadmap', { topic: 'multimoneda' }), text('No pude consultarlo.')] }, async ({ logs }) => {
     const [line] = turnLines(logs);
     assert.deepEqual(line.tool_calls.map(c => [c.name, c.ok, c.status, c.matches]), [['check_roadmap', false, 'unavailable', 0]]);
+  });
+});
+
+test('support-code-search: the tool input and output never reach the browser stream, only a neutral {status, matches}', async () => {
+  core.codeAnswer = { status: 'found', results: [{ repo: 'etendo-ai/com.etendoerp.go', path: 'src/com/etendoerp/FinancialAccountService.java', fragmento: 'CURRENCIES = {"EUR","USD","GBP"} // secretish-fragment' }] };
+  const script = [call('search_code', { query: 'consulta-interna-del-modelo currency' }), text('Hoy solo admiten euro, dólar y libra.')];
+  await withTurn({ user: 'code-stream', caps: { supportCodeSearch: true }, script }, async ({ model, requests, body }) => {
+    assert.equal(requests.filter(r => r.url === '/etendo/sws/support/code-search').length, 1, 'the lookup did happen');
+    // The model got the full result...
+    assert.match(JSON.stringify(model.requests[1].messages.filter(m => m.role === 'tool')), /FinancialAccountService/);
+    // ...the browser did not.
+    for (const leak of ['etendo-ai', 'com.etendoerp', 'FinancialAccountService', 'CURRENCIES', 'secretish-fragment', 'src/com', 'consulta-interna-del-modelo']) {
+      assert.ok(!body.includes(leak), `${leak} must not reach the stream`);
+    }
+    assert.match(body, /"type":"tool-output-available"/);
+    assert.match(body, /"output":\{"status":"found","matches":1\}/);
+    assert.match(body, /Hoy solo admiten euro/);
+  });
+});
+
+test('support-roadmap-tool: the roadmap lookup result is redacted in the stream too (items, issues, descriptions)', async () => {
+  core.roadmapAnswer = { status: 'found', items: [{ tipo: 'pr', titulo: 'Moneda libre en cuentas', estado: 'en desarrollo', descripcion: 'descripcion-interna-larga' }], issues: [{ titulo: 'otro-titulo', extracto: 'extracto-interno' }] };
+  const script = [call('check_roadmap', { topic: 'cuentas en cualquier moneda' }), text('Ya está en desarrollo una mejora para elegir cualquier moneda.')];
+  await withTurn({ user: 'road-stream', caps: { supportRoadmapTool: true }, script }, async ({ body }) => {
+    for (const leak of ['descripcion-interna-larga', 'extracto-interno', 'otro-titulo', 'Moneda libre en cuentas', 'cuentas en cualquier moneda']) {
+      assert.ok(!body.includes(leak), `${leak} must not reach the stream`);
+    }
+    assert.match(body, /"output":\{"status":"found","matches":1\}/);
+    assert.match(body, /Ya está en desarrollo/);
+  });
+});
+
+test('other tools and every flag off: the stream is not touched (escalation output still reaches the UI)', async () => {
+  const script = [call('escalate_to_person', { reason: 'x', kind: 'person' }), text('Listo.')];
+  await withTurn({ user: 'stream-plain', script }, async ({ body }) => {
+    assert.match(body, /tool-output-available/);
+    assert.match(body, /EGS|alreadyEscalated|ok/);
+  });
+});
+
+test('the BFF sends its shared secret to the roadmap and code-search endpoints, and without it asks nothing', async () => {
+  core.roadmapAnswer = { status: 'not_found', items: [], issues: [] };
+  core.codeAnswer = { status: 'not_found', results: [] };
+  const script = [call('check_roadmap', { topic: 'multimoneda' }), call('search_code', { query: 'currency' }), text('ok')];
+  await withTurn({ user: 'secret-on', caps: { supportRoadmapTool: true, supportCodeSearch: true }, script }, async ({ requests }) => {
+    const sensitive = requests.filter(r => ['/etendo/sws/support/roadmap', '/etendo/sws/support/code-search'].includes(r.url));
+    assert.equal(sensitive.length, 2);
+    assert.ok(sensitive.every(r => r.bffSecret === 'bff-test-secret'));
+    assert.ok(requests.filter(r => !sensitive.includes(r)).every(r => r.bffSecret === undefined), 'only those two get it');
+  });
+  await withTurn({ user: 'secret-off', caps: { supportRoadmapTool: true, supportCodeSearch: true }, env: { ETGO_SUPPORT_BFF_SECRET: null }, script }, async ({ requests, logs }) => {
+    assert.equal(requests.filter(r => ['/etendo/sws/support/roadmap', '/etendo/sws/support/code-search'].includes(r.url)).length, 0);
+    assert.ok(!logs.raw.includes('bff-test-secret'));
   });
 });

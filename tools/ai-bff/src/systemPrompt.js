@@ -263,7 +263,12 @@ export function buildSystemPrompt({ mode, unifiedSupport = false, nativeSupport 
   if (file) {
     try {
       const override = readFileSync(file, 'utf8').trim();
-      if (override) return override + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
+      if (override) {
+        // The flagged rule blocks also follow an override (native chats only, like the context blocks): the
+        // override file replaces the base prompt, not what a flag adds on top. Flags off: exactly as before.
+        const native = mode !== 'page-help' && unifiedSupport && nativeSupport;
+        return override + (native ? extraRules({ answerQuality, codeSearch }) : '') + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
+      }
     } catch {
       // Unreadable override: fall through to the default.
     }

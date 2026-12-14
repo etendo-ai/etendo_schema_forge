@@ -13,6 +13,9 @@ import { codeSearchTools, fetchCodeSearch, normalizeCodeSearch } from '../src/co
 import { readSupportCapabilities, supportToolSet } from '../src/supportTool.js';
 import { supportMode } from '../src/server.js';
 
+// The shared secret the core requires of the BFF for /code-search (read when a lookup is made).
+process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';
+
 const BASE = 'http://etendo/etendo/sws/support';
 const HEADERS = { Cookie: '__Host-go_session=abc', 'X-Go-CSRF': 'csrf', Origin: 'https://app' };
 
@@ -151,4 +154,21 @@ test('the code-search rules are in the prompt only with the flag; off, the promp
   assert.ok(NATIVE_ROADMAP_PROMPT.length > 0);
   assert.doesNotMatch(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, codeSearch: true }), /search_code/);
   assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: false, codeSearch: true }), /search_code/);
+});
+
+test('the BFF secret goes in its header to /code-search; without it nothing is asked and the answer is unavailable', async () => {
+  const { impl, calls } = fakeFetch([{ status: 200, payload: FOUND }]);
+  const ok = await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'currency', fetchImpl: impl });
+  assert.equal(ok.status, 'found');
+  assert.equal(calls[0].init.headers['X-Support-Bff-Secret'], 'bff-test-secret');
+  assert.ok(!JSON.stringify(ok).includes('bff-test-secret'));
+  const saved = process.env.ETGO_SUPPORT_BFF_SECRET;
+  delete process.env.ETGO_SUPPORT_BFF_SECRET;
+  try {
+    const none = await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'currency', fetchImpl: impl });
+    assert.equal(none.status, 'unavailable');
+    assert.equal(calls.length, 1, 'no second call');
+  } finally {
+    process.env.ETGO_SUPPORT_BFF_SECRET = saved;
+  }
 });

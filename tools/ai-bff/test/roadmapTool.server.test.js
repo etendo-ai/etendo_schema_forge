@@ -43,6 +43,7 @@ const coreServer = http.createServer((req, res) => {
 await new Promise(resolve => coreServer.listen(0, '127.0.0.1', resolve));
 process.env.ETENDO_MCP_URL = `http://127.0.0.1:${coreServer.address().port}/etendo/sws/mcp`;
 delete process.env.ETENDO_SUPPORT_URL;
+process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';
 const { chatStoreKey, createServer, historyStore } = await import('../src/server.js');
 test.after(() => coreServer.close());
 

@@ -15,6 +15,9 @@ import { NATIVE_ROADMAP_PROMPT, NATIVE_SUPPORT_PROMPT, ROADMAP_TOOL_RULES, build
 import { diagnosticsBlock, fetchDiagnostics } from '../src/diagnostics.js';
 import { supportMode } from '../src/server.js';
 
+// The shared secret the core requires of the BFF for /roadmap (read when a lookup is made).
+process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';
+
 const BASE = 'http://etendo/etendo/sws/support';
 const HEADERS = { Cookie: '__Host-go_session=abc', 'X-Go-CSRF': 'csrf', Origin: 'https://app' };
 const CHAT = '1f8fad5b-d9cb-469f-a165-70867728950e';
@@ -95,6 +98,24 @@ test('fetchRoadmap posts the topic to /roadmap with the user credential and retu
   assert.equal(calls[0].init.headers.Cookie, '__Host-go_session=abc');
   assert.equal(calls[0].init.headers['X-Go-CSRF'], 'csrf');
   assert.deepEqual(calls[0].body, { topic: 'cuentas financieras en todas las monedas' });
+  assert.equal(calls[0].init.headers['X-Support-Bff-Secret'], 'bff-test-secret');
+});
+
+test('without the BFF secret nothing is asked of the core: unavailable, and the secret never shows up in the answer', async () => {
+  const { impl, calls } = fakeFetch([{ status: 200, payload: FOUND }]);
+  const saved = process.env.ETGO_SUPPORT_BFF_SECRET;
+  delete process.env.ETGO_SUPPORT_BFF_SECRET;
+  try {
+    const out = await fetchRoadmap({ credentialHeaders: HEADERS, baseUrl: BASE, topic: 'cuentas', fetchImpl: impl });
+    assert.equal(out.status, 'unavailable');
+    assert.equal(calls.length, 0);
+    const explicit = await fetchRoadmap({ credentialHeaders: HEADERS, baseUrl: BASE, topic: 'cuentas', fetchImpl: impl, bffSecret: 'given' });
+    assert.equal(explicit.status, 'found');
+    assert.equal(calls[0].init.headers['X-Support-Bff-Secret'], 'given');
+    assert.ok(!JSON.stringify(explicit).includes('given'));
+  } finally {
+    process.env.ETGO_SUPPORT_BFF_SECRET = saved;
+  }
 });
 
 test('negative: a 404 (flag off in the core), 429, 500, a network error, a timeout or bad JSON all read as unavailable, never as an exception', async () => {
@@ -184,6 +205,25 @@ test('once per idea: after an escalation went through, the same turn does not as
   assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false, handedToPerson: false });
   assert.deepEqual(await tool.execute({ reason: 'idea otra vez', kind: 'suggestion' }), { ok: true, alreadyEscalated: true, handedToPerson: false });
   assert.equal(calls.length, 1);
+});
+
+test('a hand-off is never swallowed by an earlier report of the same turn: person and system_failure always reach the core, and say nothing of "not handed"', async () => {
+  for (const handKind of ['person', 'system_failure']) {
+    const { tool, calls } = escalate({ userReports: true, responses: [{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }, { status: 200, payload: { ticket: 'EGS-10', alreadyEscalated: false } }, { status: 200, payload: { ticket: 'EGS-10', alreadyEscalated: false } }] });
+    assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false, handedToPerson: false });
+    assert.deepEqual(await tool.execute({ reason: 'bug', kind: 'bug' }), { ok: true, alreadyEscalated: false, handedToPerson: false }, 'another kind is another ticket');
+    assert.deepEqual(await tool.execute({ reason: 'no puedo seguir', kind: handKind }), { ok: true, alreadyEscalated: false });
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2].body.kind, handKind);
+  }
+});
+
+test('a report after a hand-off of the same turn, or one the core says is already with a person, is not announced as "not handed to a person"', async () => {
+  const handed = escalate({ userReports: true, responses: [{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }, { status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: true } }] });
+  assert.deepEqual(await handed.tool.execute({ reason: 'x', kind: 'person' }), { ok: true, alreadyEscalated: false });
+  assert.deepEqual(await handed.tool.execute({ reason: 'una idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: true });
+  const takeover = escalate({ userReports: true, responses: [{ status: 200, payload: { ticket: 'EGS-5', alreadyEscalated: true } }] });
+  assert.deepEqual(await takeover.tool.execute({ reason: 'una idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: true });
 });
 
 test('a failed escalation is not remembered: the model may try again, and the error stays visible to it', async () => {

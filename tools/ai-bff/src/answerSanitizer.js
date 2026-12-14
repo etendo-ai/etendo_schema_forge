@@ -207,3 +207,56 @@ export function sanitizeTextStream(source, { query } = {}) {
     },
   }));
 }
+
+/**
+ * Tools whose raw results the browser must never receive (internal-only knowledge: code excerpts,
+ * roadmap descriptions). Only the neutral summary reaches the UI message stream; the model keeps the
+ * full result server-side.
+ */
+export const INTERNAL_RESULT_TOOLS = ['check_roadmap', 'search_code'];
+
+const neutralOutput = output => {
+  const out = {};
+  if (typeof output?.status === 'string') out.status = output.status.slice(0, 40);
+  const list = Array.isArray(output?.items) ? output.items : Array.isArray(output?.results) ? output.results : undefined;
+  if (list) out.matches = list.length;
+  return out;
+};
+
+/**
+ * Replace the tool-input / tool-output chunks of internal-result tools with neutral placeholders
+ * ({status, matches}), so neither the SSE stream nor the client-side message history carries them.
+ * Other chunks (and other tools) pass through untouched.
+ */
+export function redactInternalToolChunks(source, { tools = INTERNAL_RESULT_TOOLS } = {}) {
+  const hidden = new Set(tools);
+  const callTool = new Map(); // toolCallId -> toolName
+  return source.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      const type = chunk?.type;
+      if (type === 'tool-input-start' || type === 'tool-input-available' || type === 'tool-input-error') {
+        if (chunk.toolCallId && chunk.toolName) callTool.set(chunk.toolCallId, chunk.toolName);
+      }
+      const name = chunk?.toolName ?? callTool.get(chunk?.toolCallId);
+      if (!hidden.has(name)) { controller.enqueue(chunk); return; }
+      switch (type) {
+        case 'tool-input-delta':
+          return; // streamed JSON of the arguments: dropped
+        case 'tool-input-available':
+          controller.enqueue({ ...chunk, input: {} });
+          return;
+        case 'tool-input-error':
+          controller.enqueue({ ...chunk, input: {}, errorText: 'error' });
+          return;
+        case 'tool-output-available':
+          controller.enqueue({ ...chunk, output: neutralOutput(chunk.output) });
+          return;
+        case 'tool-output-error':
+          controller.enqueue({ ...chunk, errorText: 'error' });
+          return;
+        default:
+          controller.enqueue(chunk);
+      }
+    },
+  }));
+}

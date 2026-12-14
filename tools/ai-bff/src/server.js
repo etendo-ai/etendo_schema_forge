@@ -14,7 +14,7 @@ import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSe
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
-import { sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
+import { INTERNAL_RESULT_TOOLS, redactInternalToolChunks, sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
 import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
 import { attachmentContentParts, createAttachmentTextMemory, earlierFilesParts, withAttachmentContent } from './attachmentContent.js';
@@ -660,9 +660,14 @@ export async function handleChat(req, res) {
     });
     const uiStream = watchdog ? withAbortMessage(result.toUIMessageStream(), watchdog) : result.toUIMessageStream();
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
+    // Flags `support-roadmap-tool` / `support-code-search`: what those tools return is for the model only (code
+    // excerpts, roadmap descriptions): their input and output chunks reach the browser (and so the chat history it
+    // sends back) as a neutral {status, matches}.
+    const internalTools = INTERNAL_RESULT_TOOLS.filter(name => (name === 'check_roadmap' ? roadmapTool : codeSearch));
+    const cleanedStream = nativeSupport && internalTools.length ? redactInternalToolChunks(uiStream, { tools: internalTools }) : uiStream;
     await pipeUIMessageStreamToResponse({
       response: res,
-      stream: nativeSupport ? sanitizeTextStream(uiStream, { query: lastUserText(keyMessages) }) : uiStream,
+      stream: nativeSupport ? sanitizeTextStream(cleanedStream, { query: lastUserText(keyMessages) }) : uiStream,
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});

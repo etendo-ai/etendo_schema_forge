@@ -206,9 +206,12 @@ export function escalateTools({
   credentialHeaders, sessionKey, appContext, locale, baseUrl, fetchImpl = fetch, timeoutMs = 60_000,
   attachments, onEscalated, log = console.warn, userReports = false,
 }) {
-  // Roadmap-tool flag: once this turn's escalation went through, a repeated call (the model insisting, or
-  // calling twice for the same message) is answered without asking the core again.
-  let escalatedThisTurn = false;
+  // Roadmap-tool flag: once an idea or a failure report of a kind went through this turn, a repeated call of that
+  // SAME kind (the model insisting, or calling twice for the same message) is answered without asking the core
+  // again. A hand-off (person, system_failure) is never swallowed by it: it always goes to the core.
+  const reportedThisTurn = new Set();
+  // Set once a hand-off went through this turn: from then on the chat is with a person, whatever else is reported.
+  let handedOverThisTurn = false;
   return {
     escalate_to_person: tool({
       description: [
@@ -236,9 +239,11 @@ export function escalateTools({
       execute: async ({ reason, kind, findings }) => {
         const caseId = caseIdFor(sessionKey);
         if (!caseId) return { ok: false, error: 'ticket_unavailable' };
-        // Suggestions and reports are a ticket, not a hand-off (the core keeps the chat with the agent): said in the result.
-        const handoff = userReports && USER_REPORT_KINDS.includes(kind) ? { handedToPerson: false } : {};
-        if (userReports && escalatedThisTurn) return { ok: true, alreadyEscalated: true, ...handoff };
+        // Suggestions and reports are a ticket, not a hand-off (the core keeps the chat with the agent): said in the
+        // result, unless the chat is already with a person (a hand-off this turn, or the core says so).
+        const isReport = userReports && USER_REPORT_KINDS.includes(kind);
+        const noHandOff = result => (isReport && !handedOverThisTurn && result?.alreadyEscalated !== true ? { handedToPerson: false } : {});
+        if (isReport && reportedThisTurn.has(kind)) return { ok: true, alreadyEscalated: true, ...noHandOff({}) };
         const cleaned = cleanFindings(findings);
         const context = buildSupportContext(appContext);
         // The files the user attached in this chat (F4): the core uploads them to the new ticket.
@@ -261,12 +266,13 @@ export function escalateTools({
           const payload = await response.json().catch(() => null);
           const result = escalationResult(response.status, payload);
           // The files went with the escalation (the core skips what it cannot use): not sent twice.
-          if (result.ok) escalatedThisTurn = true;
+          if (result.ok && isReport) reportedThisTurn.add(kind);
+          if (result.ok && !isReport) handedOverThisTurn = true;
           if (result.ok && files.length && typeof onEscalated === 'function') onEscalated();
           // The model only sees a small stable error; without this line the core's reason (for example "the
           // user has no email to open a ticket with") is lost and the failure cannot be told apart from an outage.
           if (!result.ok) log(`[ai-bff:escalate] core answered ${response.status} -> ${result.error}: ${coreMessage(payload)}`);
-          return result.ok ? { ...result, ...handoff } : result;
+          return result.ok ? { ...result, ...noHandOff(result) } : result;
         } catch (e) {
           log(`[ai-bff:escalate] request failed -> ticket_unavailable: ${e?.message || e}`);
           return { ok: false, error: 'ticket_unavailable' };

@@ -3,7 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VERIFACTU_SPELLING, fixMarkdownEscapes, sanitizeAnswer, sanitizeTextStream } from '../src/answerSanitizer.js';
+import { INTERNAL_RESULT_TOOLS, VERIFACTU_SPELLING, fixMarkdownEscapes, redactInternalToolChunks, sanitizeAnswer, sanitizeTextStream } from '../src/answerSanitizer.js';
 
 test('links: only Etendo sites survive, foreign ones keep their text', () => {
   const cases = [
@@ -214,4 +214,47 @@ test('a fenced code block keeps its backslashes when streamed, however the chunk
   assert.equal(await streamed([whole]), expected);
   assert.equal(await streamed(whole.split('')), expected, 'char by char');
   assert.equal(await streamed(['Ejemplo:\n```\nx = a \\* b\n', '```\nfin VERI\\*FA', 'CTU.']), expected);
+});
+
+async function through(chunks, options) {
+  const source = new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close(); } });
+  const out = [];
+  for await (const chunk of redactInternalToolChunks(source, options)) out.push(chunk);
+  return out;
+}
+
+test('redactInternalToolChunks: the input and output chunks of check_roadmap and search_code carry only a neutral summary', async () => {
+  assert.deepEqual(INTERNAL_RESULT_TOOLS, ['check_roadmap', 'search_code']);
+  const out = await through([
+    { type: 'tool-input-start', toolCallId: 'c1', toolName: 'search_code' },
+    { type: 'tool-input-delta', toolCallId: 'c1', inputTextDelta: '{"query":"secret-words"}' },
+    { type: 'tool-input-available', toolCallId: 'c1', toolName: 'search_code', input: { query: 'secret-words' } },
+    { type: 'tool-output-available', toolCallId: 'c1', output: { status: 'found', results: [{ repo: 'org/r', path: 'src/A.java', fragmento: 'x' }, { repo: 'org/r', path: 'src/B.java' }], guidance: 'g' } },
+    { type: 'tool-input-available', toolCallId: 'c2', toolName: 'check_roadmap', input: { topic: 'monedas' } },
+    { type: 'tool-output-available', toolCallId: 'c2', output: { status: 'issues_only', items: [], issues: [{ titulo: 'a' }] } },
+    { type: 'tool-input-available', toolCallId: 'c3', toolName: 'search_code', input: { query: 'q' } },
+    { type: 'tool-output-error', toolCallId: 'c3', errorText: 'boom with /src/A.java' },
+  ]);
+  assert.deepEqual(out, [
+    { type: 'tool-input-start', toolCallId: 'c1', toolName: 'search_code' },
+    { type: 'tool-input-available', toolCallId: 'c1', toolName: 'search_code', input: {} },
+    { type: 'tool-output-available', toolCallId: 'c1', output: { status: 'found', matches: 2 } },
+    { type: 'tool-input-available', toolCallId: 'c2', toolName: 'check_roadmap', input: {} },
+    { type: 'tool-output-available', toolCallId: 'c2', output: { status: 'issues_only', matches: 0 } },
+    { type: 'tool-input-available', toolCallId: 'c3', toolName: 'search_code', input: {} },
+    { type: 'tool-output-error', toolCallId: 'c3', errorText: 'error' },
+  ]);
+  assert.ok(!JSON.stringify(out).includes('secret-words') && !JSON.stringify(out).includes('src/'));
+});
+
+test('redactInternalToolChunks: other tools and every other chunk pass through untouched, and only the listed tools are redacted', async () => {
+  const chunks = [
+    { type: 'start' },
+    { type: 'tool-input-available', toolCallId: 'e1', toolName: 'escalate_to_person', input: { reason: 'x' } },
+    { type: 'tool-output-available', toolCallId: 'e1', output: { ok: true, ticket: 'EGS-1' } },
+    { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'hola' }, { type: 'text-end', id: 't' },
+  ];
+  assert.deepEqual(await through(chunks), chunks);
+  const only = [{ type: 'tool-input-available', toolCallId: 'r', toolName: 'check_roadmap', input: { topic: 't' } }, { type: 'tool-output-available', toolCallId: 'r', output: { status: 'found', items: [{}] } }];
+  assert.deepEqual(await through(only, { tools: ['search_code'] }), only);
 });

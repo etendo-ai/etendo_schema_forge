@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { clean } from './diagnostics.js';
 import { log } from './log.js';
+import { bffSecretHeaders } from './bffSecret.js';
 
 /**
  * Flag `support-code-search` (Epic ETP-3504, 12-14): read-only access to the product's code, for the agent's
@@ -56,17 +57,20 @@ const UNAVAILABLE = () => ({ status: 'unavailable', results: [], guidance: GUIDA
  * timeout, bad JSON) is the `unavailable` answer. A 401, 403 or 422 from the core is logged as a warning (the
  * GitHub token may lack contents:read); the query itself is never logged.
  */
-export async function fetchCodeSearch({ credentialHeaders, baseUrl, query, fetchImpl = fetch, timeoutMs = CODE_SEARCH_TIMEOUT_MS }) {
+export async function fetchCodeSearch({ credentialHeaders, baseUrl, query, fetchImpl = fetch, timeoutMs = CODE_SEARCH_TIMEOUT_MS, bffSecret }) {
   try {
+    // The core only serves this to the BFF: without the shared secret there is nothing to ask.
+    const secretHeaders = bffSecretHeaders(bffSecret);
+    if (!secretHeaders) return UNAVAILABLE();
     const response = await fetchImpl(`${baseUrl}/code-search`, {
       method: 'POST',
-      headers: { ...credentialHeaders, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { ...credentialHeaders, ...secretHeaders, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ query: typeof query === 'string' ? query.slice(0, MAX_QUERY) : '' }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status !== 200) {
       if ([401, 403, 422].includes(response.status)) {
-        log('warn', 'code search refused', { status: response.status, hint: 'the GitHub token of the core may lack contents:read' });
+        log('warn', 'code search refused', { status: response.status, hint: 'the BFF secret may differ from the core one, or the GitHub token of the core may lack contents:read' });
       }
       return UNAVAILABLE();
     }
@@ -77,7 +81,7 @@ export async function fetchCodeSearch({ credentialHeaders, baseUrl, query, fetch
   }
 }
 
-export function codeSearchTools({ credentialHeaders, baseUrl, fetchImpl = fetch, timeoutMs = CODE_SEARCH_TIMEOUT_MS }) {
+export function codeSearchTools({ credentialHeaders, baseUrl, fetchImpl = fetch, timeoutMs = CODE_SEARCH_TIMEOUT_MS, bffSecret }) {
   return {
     search_code: tool({
       description: [
@@ -89,7 +93,7 @@ export function codeSearchTools({ credentialHeaders, baseUrl, fetchImpl = fetch,
         'and it is for YOU: never show code, file paths, repository or class names to the user.',
       ].join(' '),
       inputSchema: z.object({ query: z.string().min(2).max(MAX_QUERY) }),
-      execute: async ({ query }) => fetchCodeSearch({ credentialHeaders, baseUrl, query, fetchImpl, timeoutMs }),
+      execute: async ({ query }) => fetchCodeSearch({ credentialHeaders, baseUrl, query, fetchImpl, timeoutMs, bffSecret }),
     }),
   };
 }

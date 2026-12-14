@@ -332,6 +332,14 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 - `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
   native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the
   account. Flag on without the variable: a `warn` line and the default model.
+- `ETGO_SUPPORT_BFF_SECRET` (the same value as `ETGO_SUPPORT_BFF_SECRET` in the Etendo core; no default) is sent in the
+  header `X-Support-Bff-Secret` to the two core endpoints only this BFF may call, `/sws/support/roadmap`
+  (`check_roadmap`) and `/sws/support/code-search` (`search_code`). The user's own credential is also the browser's, so
+  on its own it would let any customer read them. Not set here: one `warn` line, and both tools answer `unavailable`
+  without calling the core. Set only in the core: both endpoints answer 403 to the BFF.
+- With `support-roadmap-tool` / `support-code-search` on, the tool input and output chunks of `check_roadmap` and
+  `search_code` never reach the browser: the UI stream carries only `{status, matches}` for them (the model keeps the
+  full result), so neither code excerpts nor roadmap descriptions end up in the client's message history.
 - This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
   Datadog rule that matched that text must match `"msg":"model stream error"` instead.
 

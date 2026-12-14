@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSystemPrompt, localeTone } from '../src/systemPrompt.js';
+import { ANSWER_QUALITY_RULES, CODE_SEARCH_RULES, buildSystemPrompt, localeTone } from '../src/systemPrompt.js';
 
 function withEnv(value, fn) {
   const previous = process.env.AI_BFF_SYSTEM_PROMPT_FILE;
@@ -227,6 +227,25 @@ test('AI_BFF_SYSTEM_PROMPT_FILE still replaces the native prompt', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'bff-prompt-')), 'p.md');
   writeFileSync(file, 'custom');
   withEnv(file, () => assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true }), 'custom'));
+});
+
+test('AI_BFF_SYSTEM_PROMPT_FILE: the rules of a flag that is on are still appended (native chats only); flags off the override is untouched', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'bff-prompt-')), 'p.md');
+  writeFileSync(file, 'custom');
+  withEnv(file, () => {
+    const native = { mode: 'chat', unifiedSupport: true, nativeSupport: true };
+    assert.equal(buildSystemPrompt(native), 'custom');
+    assert.equal(buildSystemPrompt({ ...native, answerQuality: false, codeSearch: false }), 'custom');
+    const quality = buildSystemPrompt({ ...native, answerQuality: true });
+    assert.ok(quality.startsWith('custom') && quality.includes(ANSWER_QUALITY_RULES) && !quality.includes(CODE_SEARCH_RULES));
+    const code = buildSystemPrompt({ ...native, codeSearch: true });
+    assert.ok(code.includes(CODE_SEARCH_RULES) && !code.includes(ANSWER_QUALITY_RULES));
+    const both = buildSystemPrompt({ ...native, answerQuality: true, codeSearch: true });
+    assert.ok(both.indexOf(ANSWER_QUALITY_RULES) < both.indexOf(CODE_SEARCH_RULES));
+    // Not native (or page help): nothing is added.
+    assert.equal(buildSystemPrompt({ mode: 'chat', answerQuality: true, codeSearch: true }), 'custom');
+    assert.equal(buildSystemPrompt({ ...native, mode: 'page-help', answerQuality: true }), 'custom');
+  });
 });
 
 test('the chat handler wires the native prompt and the manual tools only for native accounts', () => {
