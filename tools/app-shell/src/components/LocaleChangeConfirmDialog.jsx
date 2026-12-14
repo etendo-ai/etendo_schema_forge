@@ -49,7 +49,7 @@ export function LocaleChangeConfirmDialog({ open, onConfirm, onCancel }) {
             {ui('cancel')}
           </PopupButton>
           <PopupButton
-            variant="danger"
+            variant="secondary"
             labelOnly
             onClick={onConfirm}
             data-testid="locale-change-discard">
