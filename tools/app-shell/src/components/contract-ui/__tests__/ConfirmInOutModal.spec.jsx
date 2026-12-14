@@ -999,13 +999,14 @@ describe('ConfirmInOutModal', () => {
       expect(btn.style.background).toBe(rest);
     });
 
-    it('Confirm is dimmed and not-allowed while disabled (price list required but not chosen)', async () => {
+    it('Confirm is light grey and not-allowed while disabled (price list required but not chosen)', async () => {
       mockFetchRouter({ priceLists: [] });
       render(<ConfirmInOutModal {...PRICE_LIST_PROPS} hasLinkedOrder={false} />);
       await waitFor(() => expect(screen.getByTestId('confirm-modal-price-list-select')).toBeInTheDocument());
       const btn = screen.getByTestId('confirm-modal-confirm-btn');
       expect(btn).toBeDisabled();
-      expect(btn.style.opacity).toBe('0.6');
+      expect(btn.style.background).toContain('--sf-primary-gray-disabled');
+      expect(btn.style.opacity).toBe('');
       expect(btn.style.cursor).toBe('not-allowed');
     });
 
@@ -1016,6 +1017,7 @@ describe('ConfirmInOutModal', () => {
       fireEvent.click(screen.getByTestId('confirm-modal-confirm-btn'));
       await waitFor(() => expect(screen.getByTestId('confirm-modal-cancel-btn')).toBeDisabled());
       expect(screen.getByTestId('confirm-modal-confirm-btn')).toBeDisabled();
+      expect(screen.getByTestId('confirm-modal-confirm-btn').style.background).toContain('--sf-primary-gray-disabled');
       resolveFetch?.({ ok: true, json: async () => ({ response: { data: {} } }) });
     });
   });
