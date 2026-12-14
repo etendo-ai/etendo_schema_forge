@@ -1,8 +1,8 @@
 // @covers tools/app-shell/src/pages/custom-fields/customFieldsApi.js
 import { describe, it, expect, vi } from 'vitest';
 import {
-  createField, fieldSearchKey, hasValues, listFields, listOptions, nextSequence, optionKey, saveOptions,
-  sortFields, swapOrder, toField, valueCountOf,
+  createField, ensureOk, fieldSearchKey, hasValues, listFields, listOptions, nextSequence, optionKey, saveOptions,
+  readRecordFields, refusedFieldOf, sortFields, swapOrder, toField, valueCountOf, writeRecordFields,
 } from '../customFieldsApi.js';
 
 const ui = (key) => key;
@@ -267,5 +267,94 @@ describe('request failures without a backend message', () => {
     const { apiFetch } = fakeFetch(({ method }) => (method === 'POST'
       ? refused('Enum Option con valor RED debe ser único', 409) : ok()));
     await expect(saveOptions(apiFetch, ui, 'f1', [], [{ name: 'Red' }])).rejects.toThrow('customFieldsOptionDuplicate');
+  });
+});
+
+describe('refusedFieldOf (ETP-6590)', () => {
+  it('reads error.field from both envelopes', () => {
+    expect(refusedFieldOf({ error: { field: 'D1' } })).toBe('D1');
+    expect(refusedFieldOf({ response: { error: { field: 'D2' } } })).toBe('D2');
+  });
+
+  it('is null when the refusal names no usable key', () => {
+    for (const body of [null, undefined, {}, { error: {} }, { error: { field: '' } }, { error: { field: 7 } }]) {
+      expect(refusedFieldOf(body)).toBeNull();
+    }
+  });
+});
+
+describe('ensureOk (ETP-6590)', () => {
+  it('returns the payload of a success', async () => {
+    const payload = await ensureOk(ok([{ id: 'A' }]), ui);
+    expect(payload.response.data).toEqual([{ id: 'A' }]);
+  });
+
+  it('throws on an HTTP refusal carrying the message, the status and error.field', async () => {
+    const res = { ok: false, status: 422, json: async () => ({ error: { message: 'Bad value', field: 'N1' } }) };
+    await expect(ensureOk(res, ui)).rejects.toMatchObject({ message: 'Bad value', status: 422, field: 'N1' });
+  });
+
+  it('sets field to null when the refusal names none', async () => {
+    await expect(ensureOk(refused('Nope', 403), ui)).rejects.toMatchObject({ message: 'Nope', status: 403, field: null });
+  });
+
+  it('throws on a 200 envelope with a non-zero response.status, and keeps its error.field', async () => {
+    const res = { ok: true, status: 200, json: async () => ({ response: { status: -1, error: { message: 'Soft refusal', field: 'T1' } } }) };
+    await expect(ensureOk(res, ui)).rejects.toMatchObject({ message: 'Soft refusal', status: 200, field: 'T1' });
+  });
+
+  it('falls back to the translated fallback key when a refusal has no message or an unreadable body', async () => {
+    const res = { ok: false, status: 500, json: async () => { throw new Error('not json'); } };
+    await expect(ensureOk(res, ui, { fallbackKey: 'customFieldsSaveFailed' })).rejects.toMatchObject({
+      message: 'customFieldsSaveFailed', status: 500, field: null,
+    });
+  });
+});
+
+describe('readRecordFields (ETP-6590)', () => {
+  const rec = { id: 'R1', spec: 'sales-order', editable: true, definitions: [], _attributes: {} };
+
+  it('asks for the definitions of the spec with the record and returns the first row', async () => {
+    const { apiFetch, calls } = fakeFetch(() => ok([rec]));
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'R1')).resolves.toEqual(rec);
+    expect(calls).toEqual([{
+      path: '/attribute-definition/attributeDefinition?attrSpec=sales-order&attrRecord=R1', method: 'GET', body: undefined,
+    }]);
+  });
+
+  it('encodes the record id and answers null when the answer carries no record', async () => {
+    const { apiFetch, calls } = fakeFetch(() => ok([]));
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'a&b')).resolves.toBeNull();
+    expect(calls[0].path).toContain('attrRecord=a%26b');
+  });
+
+  it('rejects with the load-failed fallback when the backend refuses without a message', async () => {
+    const { apiFetch } = fakeFetch(() => ({ ok: false, status: 500, json: async () => ({}) }));
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'R1')).rejects.toMatchObject({ message: 'customFieldsLoadFailed' });
+  });
+});
+
+describe('writeRecordFields (ETP-6590)', () => {
+  it('posts the merge payload as JSON and returns the updated record', async () => {
+    const updated = { id: 'R1', editable: true, definitions: [], _attributes: { N1: { value: 5 } } };
+    const { apiFetch, calls } = fakeFetch(() => ok([updated]));
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 5, T1: null })).resolves.toEqual(updated);
+    expect(calls).toEqual([{
+      path: '/attribute-definition/attributeValue', method: 'POST',
+      body: { attrSpec: 'sales-order', recordId: 'R1', values: { N1: 5, T1: null } },
+    }]);
+    expect(apiFetch.mock.calls[0][1].headers['Content-Type']).toBe('application/json');
+  });
+
+  it('throws with error.field set to the refused definition id', async () => {
+    const { apiFetch } = fakeFetch(() => ({ ok: false, status: 422, json: async () => ({ error: { message: 'Invalid', field: 'N1' } }) }));
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 1 })).rejects.toMatchObject({
+      message: 'Invalid', status: 422, field: 'N1',
+    });
+  });
+
+  it('uses the save-failed fallback when the refusal has no message', async () => {
+    const { apiFetch } = fakeFetch(() => ({ ok: false, status: 500, json: async () => ({}) }));
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 1 })).rejects.toMatchObject({ message: 'customFieldsSaveFailed' });
   });
 });

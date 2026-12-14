@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "finance",
     "name": "Assets",
     "breadcrumb": "Finance / Assets",

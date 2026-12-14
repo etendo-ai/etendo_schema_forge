@@ -1,8 +1,8 @@
 {
   "version": "0.8.0",
   "generatedAt": "2026-08-13T11:56:58.791Z",
-  "updatedAt": "2026-12-10T13:40:39.931Z",
-  "checksum": "8523252a90e3500d",
+  "updatedAt": "2026-12-11T14:28:22.687Z",
+  "checksum": "c6abff4b83881d0f",
   "frontendContract": {
     "window": {
       "id": "273673D2ED914C399A6C51DB758BE0F9",
@@ -67,6 +67,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
@@ -776,6 +777,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
       "statusPills": [

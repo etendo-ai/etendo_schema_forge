@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
-import { uploadInboxFile } from './invoiceInboxApi.js';
+import { REVIEW_TIME_UPLOAD, reportReviewTime, uploadInboxFile } from './invoiceInboxApi.js';
 import {
   fileResultLabelKey,
   QUEUE_STOPPING_CODES,
@@ -21,6 +21,37 @@ const FAILED_KEY = 'invoiceInboxUploadFailed';
 const UNCONFIRMED_KEY = 'invoiceInboxUploadUnconfirmed';
 
 let nextItemKey = 0;
+
+function operationClock() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+}
+
+/**
+ * ETP-6615 — a failed upload-time report is sent again after these delays (so at most 1 + 2 attempts in all) and
+ * then dropped: it is a measurement, not worth a queue that grows. Only what `reportReviewTime` calls `unsent` (no
+ * answer, 408, 429, 5xx) is retried, and each entry leaves the retry set when it is sent, so one entry is never
+ * sent by two attempts at once. A request that the server committed but whose answer was lost can still be counted
+ * twice (documented, bounded by the server caps).
+ */
+export const REPORT_RETRY_DELAYS_MS = Object.freeze([5000, 15000]);
+
+/**
+ * Sends `entries` and, for what did not get through, schedules the next attempt in `retries` (a Set of
+ * `{entries, attempt, timer}`). A `keepalive` send (the page is going away) is never retried, and once `leftRef`
+ * says the page was left nothing is scheduled: an answer that arrives after that drops its entries (no timer
+ * outlives the page, nothing would clear it).
+ */
+function deliverReport({ apiFetchRef, retries, leftRef }, entries, attempt, keepalive) {
+  reportReviewTime(apiFetchRef.current, entries, { keepalive }).then(({ unsent }) => {
+    if (!unsent.length || keepalive || leftRef.current || attempt >= REPORT_RETRY_DELAYS_MS.length) return;
+    const batch = { entries: unsent, attempt: attempt + 1, timer: null };
+    batch.timer = setTimeout(() => {
+      retries.delete(batch);
+      deliverReport({ apiFetchRef, retries, leftRef }, batch.entries, batch.attempt, false);
+    }, REPORT_RETRY_DELAYS_MS[attempt]);
+    retries.add(batch);
+  });
+}
 
 /** Whether a tray item is finished (delivered, refused, or sent without a usable answer). */
 export function isItemDone(item) {
@@ -104,6 +135,14 @@ function createProgressReporter(onPercent) {
  * counters refresh when they finish being read even if their rows are not on screen (another tab or a
  * filter). Add-only, memory only.
  *
+ * ETP-6615 — an upload OPERATION is the stretch from the first file queued while idle until the queue drains
+ * (files dropped meanwhile extend it). Its duration T is the user's time spent uploading; it is shared equally
+ * among the N documents the operation delivered (rejected, failed, aborted and id-less files are not counted):
+ * one `review-time` report `{source: 'upload', ms: round(T / N)}` per document, when the operation ends. Leaving
+ * the page mid-operation (unmount, or `pagehide`: tab close, reload) reports what is known so far with `keepalive`
+ * and ends the operation: files delivered after that are not measured. A report that did not get through is
+ * retried twice (`REPORT_RETRY_DELAYS_MS`) and then dropped.
+ *
  * @param {Function} apiFetch from `useApiFetch(apiBaseUrl)`
  * @param {{ onAccepted?: () => void,
  *   onStopped?: (reason: {reasonKey?: string, reasonText?: string}) => void }} [handlers]
@@ -125,6 +164,48 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
   const abortersRef = useRef(new Map());
   const handlersRef = useRef({ onAccepted, onStopped });
   handlersRef.current = { onAccepted, onStopped };
+  const apiFetchRef = useRef(apiFetch);
+  apiFetchRef.current = apiFetch;
+  // ETP-6615: the running operation `{ startedAt, ids }` (ids of the documents it delivered), null while idle.
+  const operationRef = useRef(null);
+  // ETP-6615: reports waiting for their next attempt (see `deliverReport`).
+  const retriesRef = useRef(new Set());
+  // True from the moment the page is left (unmount, `pagehide`) until it is shown again: no retry is scheduled meanwhile.
+  const leftRef = useRef(false);
+
+  /** Starts the operation when the queue was idle; files queued while it runs extend it. */
+  const beginOperation = useCallback(() => {
+    if (operationRef.current === null) operationRef.current = { startedAt: operationClock(), ids: [] };
+  }, []);
+
+  /** Counts a delivered document in the running operation; with none running (the page left) it is not measured. */
+  const recordDelivered = useCallback((result) => {
+    if (result.status !== 'accepted' || !result.id) return;
+    operationRef.current?.ids.push(result.id);
+  }, []);
+
+  /** Ends the operation: each delivered document gets an equal share of its duration. */
+  const endOperation = useCallback((keepalive) => {
+    const operation = operationRef.current;
+    operationRef.current = null;
+    if (!operation?.ids.length) return;
+    const ms = Math.round((operationClock() - operation.startedAt) / operation.ids.length);
+    if (ms <= 0) return;
+    const entries = operation.ids.map((id) => ({ id, ms, source: REVIEW_TIME_UPLOAD }));
+    // Never rejects: a measurement must not get in the way of the upload.
+    deliverReport({ apiFetchRef, retries: retriesRef.current, leftRef }, entries, 0, keepalive);
+  }, []);
+
+  /** The page is going away: sends what is known now and every report still waiting for a retry, with `keepalive`. */
+  const reportOnLeave = useCallback(() => {
+    leftRef.current = true;
+    endOperation(true);
+    for (const batch of retriesRef.current) {
+      clearTimeout(batch.timer);
+      deliverReport({ apiFetchRef, retries: retriesRef.current, leftRef }, batch.entries, batch.attempt, true);
+    }
+    retriesRef.current.clear();
+  }, [endOperation]);
 
   const patchItem = useCallback((key, patch) => {
     if (!mountedRef.current) return;
@@ -155,13 +236,14 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
   /** Applies the answer of the server to the job's card; may stop the rest of the queue. */
   const settleAnswer = useCallback((job, aborter, result) => {
     trackAcceptedDocument(result);
+    recordDelivered(result);
     const { patch, stopCode } = outcomePatch(result);
     const accepted = patch.status === ITEM_ACCEPTED;
     if (accepted || !patch.retryable) jobsRef.current.delete(job.key);
     patchItem(job.key, { ...patch, progress: accepted ? 100 : undefined });
     if (accepted && mountedRef.current) handlersRef.current.onAccepted?.();
     if (stopCode && !aborter.cancelled) stopQueue(reasonOf(patch));
-  }, [patchItem, stopQueue, trackAcceptedDocument]);
+  }, [patchItem, stopQueue, trackAcceptedDocument, recordDelivered]);
 
   /** Applies a thrown upload to the job's card: a user abort is silent, anything else fails the card. */
   const settleFailure = useCallback((job, aborter, err) => {
@@ -200,9 +282,11 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
       runJob(job).finally(() => {
         activeRef.current -= 1;
         pump();
+        // Drained: the operation is over.
+        if (activeRef.current === 0 && queueRef.current.length === 0) endOperation(false);
       });
     }
-  }, [runJob]);
+  }, [runJob, endOperation]);
 
   // Pause on cleanup, resume on setup: see the hook's doc for why the queue is not emptied.
   useEffect(() => {
@@ -213,6 +297,21 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
     };
   }, [pump]);
 
+  // ETP-6615: leaving mid-operation (this page unmounts, or the tab is closed or reloaded) reports what is known.
+  // Its own effect, run only on mount and unmount: an effect re-run above (a new `apiFetch`) must not end it.
+  useEffect(() => {
+    // Mounted again (StrictMode runs setup, cleanup, setup) or restored from the back/forward cache: not left any more.
+    const onShow = () => { leftRef.current = false; };
+    onShow();
+    window.addEventListener('pagehide', reportOnLeave);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('pagehide', reportOnLeave);
+      window.removeEventListener('pageshow', onShow);
+      reportOnLeave();
+    };
+  }, [reportOnLeave]);
+
   /** Queues already-validated files. A new upload adds to the open tray (N grows). */
   const enqueue = useCallback((files) => {
     const jobs = Array.from(files).map((file) => {
@@ -220,6 +319,7 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
       return { key: `upload-${nextItemKey}`, file };
     });
     if (!jobs.length) return;
+    beginOperation();
     stoppedRef.current = false;
     jobs.forEach((job) => jobsRef.current.set(job.key, job));
     setItems((prev) => [
@@ -230,7 +330,7 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
     ]);
     queueRef.current.push(...jobs);
     pump();
-  }, [pump]);
+  }, [pump, beginOperation]);
 
   /**
    * The card's X. A queued file leaves the queue without being sent; an in-flight one is aborted (the
@@ -252,13 +352,14 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
   const retry = useCallback((key) => {
     const job = jobsRef.current.get(key);
     if (!job || abortersRef.current.has(key) || queueRef.current.some((queued) => queued.key === key)) return;
+    beginOperation();
     stoppedRef.current = false;
     patchItem(key, {
       status: ITEM_QUEUED, progress: null, retryable: false, reasonKey: undefined, reasonText: undefined,
     });
     queueRef.current.push(job);
     pump();
-  }, [patchItem, pump]);
+  }, [patchItem, pump, beginOperation]);
 
   /** The user opened that document: it is no longer "new" (a no-op for any other id). */
   const dismissFresh = useCallback((id) => {

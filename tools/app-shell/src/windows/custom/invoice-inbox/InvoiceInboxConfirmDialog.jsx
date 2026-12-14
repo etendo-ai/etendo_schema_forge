@@ -86,8 +86,12 @@ function bodyText(ui, count, progress) {
  * hidden, Escape and clicks outside ignored, a spinner on Confirm and the `progress` ("Confirming 3
  * of 10…") as the body; the dialog stays open until the caller closes it after the run.
  *
+ * ETP-6615: `onActivity` (optional) is called on every click, key, wheel and scroll inside the dialog (capture
+ * phase, portaled children included); the batch confirm's time clock listens to it.
+ *
  * @param {{ open: boolean, rows: object[], running?: boolean,
- *   progress?: {done: number, total: number}|null, onConfirm: () => void, onClose: () => void }} props
+ *   progress?: {done: number, total: number}|null, onConfirm: () => void, onClose: () => void,
+ *   onActivity?: () => void }} props
  */
 function previewPendingKey(previewLoading) {
   return previewLoading ? 'invoiceInboxConfirmPreviewLoading' : 'invoiceInboxConfirmPreviewFailed';
@@ -99,7 +103,7 @@ function confirmButtonKey({ previewFailed, running }) {
 }
 
 export default function InvoiceInboxConfirmDialog({
-  open, rows, running = false, progress = null, preview = null, onRetryPreview, onConfirm, onClose,
+  open, rows, running = false, progress = null, preview = null, onRetryPreview, onConfirm, onClose, onActivity = null,
 }) {
   const ui = useUI();
   const orgCurrency = useCurrency();
@@ -129,6 +133,10 @@ export default function InvoiceInboxConfirmDialog({
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
+        onPointerDownCapture={onActivity ?? undefined}
+        onKeyDownCapture={onActivity ?? undefined}
+        onWheelCapture={onActivity ?? undefined}
+        onScrollCapture={onActivity ?? undefined}
         data-testid="invoice-inbox-confirm-dialog">
         <DialogHeader data-testid="DialogHeader__invoice-inbox-confirm">
           <DialogTitle data-testid="invoice-inbox-confirm-dialog-title">{previewReady ? dialogTitle(ui, count) : ui('invoiceInboxConfirmPreviewTitle')}</DialogTitle>

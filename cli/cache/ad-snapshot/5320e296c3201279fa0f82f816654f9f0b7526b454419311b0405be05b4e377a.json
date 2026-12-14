@@ -2433,7 +2433,7 @@
       ]
     },
     "372af9720002cd00d7ab60cf2919961286c4022d7cae4da33f0586eff52202ca": {
-      "checksum": "5021b0399e127cb4cfbd1fbe1b004e8d7e17d5d8b3fe05db57e72101e2ddedf4",
+      "checksum": "4589dbaf08ae960351c746fe9ae653bc2e7dc1c41dfed677b35fcb4223e34fb9",
       "params": [
         "167"
       ],
@@ -3100,7 +3100,7 @@
           "displaylogic_server": null,
           "displaylogicgrid": null,
           "name": "Register Error Modified",
-          "readonlylogic": "(@em_aeatsii_estado@!'CO' & @em_aeatsii_estado@!'AE') | @em_aeatsii_modified@='Y' | @DocStatus@='VO'"
+          "readonlylogic": "@AEATSII_AnyRecordAccepted@!'Y' | @em_aeatsii_modified@='Y' | @DocStatus@='VO'"
         },
         {
           "columnname": "EM_Aeatsii_Estado",
@@ -4505,7 +4505,7 @@
       ]
     },
     "4bc12fadc3f4675f289d036b6b78cded78314e733c80834fa999e947d67ec251": {
-      "checksum": "3fd87e439cbc8fd93e905c339ac2cb97d1c763621cff2a97fd6a011c039ac194",
+      "checksum": "71a8e67cd49931103f6b0dd4289ac04e4bc3d7c9e8b60d0e1fa77f7ae642f12e",
       "params": [
         "183"
       ],
@@ -5156,7 +5156,7 @@
           "displaylogic_server": null,
           "displaylogicgrid": null,
           "name": "Register Error Modified",
-          "readonlylogic": "(@em_aeatsii_estado@!'CO' & @em_aeatsii_estado@!'AE') | @em_aeatsii_modified@='Y' | @DocStatus@='VO'"
+          "readonlylogic": "@AEATSII_AnyRecordAccepted@!'Y' | @em_aeatsii_modified@='Y' | @DocStatus@='VO'"
         },
         {
           "columnname": "EM_Aeatsii_Estado",

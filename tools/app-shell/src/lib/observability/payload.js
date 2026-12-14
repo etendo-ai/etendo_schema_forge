@@ -34,6 +34,7 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'app',
   'attempt',
   'auto_opened',
+  'billingInterval',
   'branch',
   'category',
   'channel',
@@ -89,6 +90,7 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'fkCreated',
   'outcome',
   'panelState',
+  'plan',
   'position',
   'provider',
   'reason',
@@ -181,6 +183,8 @@ export const ENUM_EVENT_PROPERTY_VALUES = new Map([
   ['tenant_type', TENANT_TYPE_VALUES],
   // ETP-6557: the copilot surface of a copilot event.
   ['target', new Set(['agent-chat', 'page-help'])],
+  // GT-69: a catalog plan's billing interval.
+  ['billingInterval', new Set(['month', 'year'])],
 ]);
 
 const SKIP_PROPERTY = Symbol('skip-property');

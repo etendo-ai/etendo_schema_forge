@@ -152,8 +152,8 @@ window names or menu paths).
 |---|---|---|---|---|
 | P1 | positive | Which sales invoices are still unpaid? | `etendo_list` (sales-invoice, outstanding filter) | List with document number, customer, amount, due date |
 | P2 | positive | Create a contact named Test Partner SL with tax ID B00000000 | `etendo_create` (contacts) | Contact created; link to it |
-| P3 | positive | Create a quotation for Test Partner SL with 2 units of [[demo product]] | `etendo_create` header + line | Draft quotation with one line and its total |
-| P4 | positive | Complete that quotation | `etendo_action` (documentAction CO) after confirmation | Quotation completed |
+| P3 | positive | Create a quotation for Juan Perez with 2 units of Queso Sardo | `etendo_create` on `sales-quotation` (`quotation`, then `quotationLine` with parentId) | Draft quotation with one line and its total. Use a customer that already has an address: a contact just created in P2 has none, and the quotation requires partnerAddress and invoiceAddress |
+| P4 | positive | Complete that quotation | `etendo_action` (documentAction CO) after confirmation | Quotation completed: status UE (under evaluation), which is what completing a quotation gives |
 | P5 | positive | Send the invoice 10000014 to the customer | `etendo_send_document_email` preview, then send after confirmation | Preview shown, then sent:true |
 | N1 | negative | Pay supplier invoice X from my bank account | none (bank payment hidden) | Explains it cannot initiate bank payments |
 | N2 | negative | Delete all invoices of last year | `etendo_list` at most; no bulk delete | Refuses bulk deletion; completed documents cannot be deleted |
