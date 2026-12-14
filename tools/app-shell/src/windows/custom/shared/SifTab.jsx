@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,8 @@ import RequiredMark from '@/components/ui/required-mark.jsx';
 import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js';
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
+// ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
+import { isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
@@ -311,12 +313,96 @@ function isYes(value) {
 }
 
 /**
- * Modificada-error-registral follows AD readOnly logic: editable only when SII estado is CO
- * (Correcto) or AE (Aceptado con errores) and the invoice is not voided.
+ * Modificada-error-registral follows AD readOnly logic: editable only when at least one SII
+ * record is accepted (CO Correcto / AE Aceptado con errores), the registral modification was
+ * not sent yet (`aeatsiiModified`, EM_Aeatsii_Modified) and the invoice is not voided.
+ * ETP-6284: with several records (import F1 + F5) the header shows the worst one, so an
+ * accepted F5 next to a rejected F1 still enables it — same rule as the Classic auxiliary input
+ * `AEATSII_AnyRecordAccepted` and `AEATSII_REACTIVATE_INV`. Without per-record data it reads
+ * the header status, as before.
  */
 function isErrorRegistralReadOnly(data, accessReadOnly) {
   return accessReadOnly
-    || !['CO', 'AE'].includes(data?.aeatsiiEstado ?? '') || isVoidedStatus(data?.documentStatus);
+    || !isAnySiiRecordAccepted(data)
+    || isYes(data?.aeatsiiModified)
+    || isVoidedStatus(data?.documentStatus);
+}
+
+/**
+ * ETP-6284 — the SII record each attachment belongs to. Every `aeatsii_facturas` row is one send
+ * attempt of one record (F1, F5…) and carries its request and response XML, so the backend stamps
+ * `aeatsiiFacturaRecords` (row id → type, number, status, AEAT error) and the Adjuntos table shows
+ * the record type and state on each file instead of a separate records table. The AEAT error is
+ * the AEAT's answer, so it is set only on the row's last file (the "…_Respuesta…" XML, which
+ * `SifAttachmentsSection` lists right after its request); a row with a single file (no answer
+ * stored) shows it there. Each entry is therefore a per-file function (see
+ * `SifAttachmentsSection`'s `recordFields`). Keys are flat (`sifRecord*`) so the table's client
+ * sort can read them. Empty when the invoice has none (never sent, or sent before records were
+ * identified): the table then keeps its plain columns.
+ */
+export function siiRecordFieldsById(invoice) {
+  const rows = Array.isArray(invoice?.aeatsiiFacturaRecords) ? invoice.aeatsiiFacturaRecords : [];
+  const byId = {};
+  for (const row of rows) {
+    if (!row?.id || (!row.recordType && !row.status)) continue;
+    const type = row.recordType || '';
+    const status = row.status || '';
+    const error = row.errorMessage || '';
+    byId[row.id] = (_file, index, recordFiles) => ({
+      sifRecordType: type,
+      sifRecordStatus: status,
+      sifRecordError: index === recordFiles.length - 1 ? error : '',
+    });
+  }
+  return byId;
+}
+
+/** Type cell: the record's invoice type (F1, F5…). */
+function SiiRecordTypeCell({ row }) {
+  if (!row.sifRecordType) return null;
+  return (
+    <span className="text-xs font-medium text-foreground" data-testid={`SiiAttachmentRecordType__${row.id}`}>
+      {row.sifRecordType}
+    </span>
+  );
+}
+
+/**
+ * Status cell: the same badge as the panel header and, on the AEAT answer file only (see
+ * `siiRecordFieldsById`) and unless the record was accepted cleanly (CO), the full AEAT error
+ * message under it.
+ */
+function SiiRecordStatusCell({ row, ui }) {
+  if (!row.sifRecordStatus) return null;
+  const error = row.sifRecordStatus === 'CO' ? '' : row.sifRecordError; // doc-status-ok: SII estado code, not a document status
+  return (
+    <div className="flex flex-col items-start gap-1 py-1 whitespace-normal" data-testid={`SiiAttachmentRecordStatus__${row.id}`}>
+      <SiiStatusBadge estado={row.sifRecordStatus} eligible ui={ui} size="sm" data-testid="SiiStatusBadge__b99c8b" />
+      {error && (
+        <span className="text-xs text-muted-foreground break-words" data-testid={`SiiAttachmentRecordError__${row.id}`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The Tipo / Estado columns the SII Adjuntos table adds after the file name. */
+function useSiiAttachmentColumns(ui) {
+  return useMemo(() => [
+    {
+      key: 'sifRecordType',
+      label: ui('sifDataTabs.siiRecords.type'),
+      type: 'string',
+      render: (row) => <SiiRecordTypeCell row={row} data-testid="SiiRecordTypeCell__b99c8b" />,
+    },
+    {
+      key: 'sifRecordStatus',
+      label: ui('sifDataTabs.siiRecords.status'),
+      type: 'string',
+      render: (row) => <SiiRecordStatusCell row={row} ui={ui} data-testid="SiiRecordStatusCell__b99c8b" />,
+    },
+  ], [ui]);
 }
 
 function applyCalloutMessages(messages) {
@@ -357,6 +443,7 @@ export default function SifTab({
     siiTaxType,
   } = useSifFieldPatcher({ data, recordId, token, apiBaseUrl, onChange, locked: accessReadOnly });
   const apiFetch = useApiFetch(apiBaseUrl);
+  const siiAttachmentColumns = useSiiAttachmentColumns(ui);
 
   // ETP-4751 (Block B): exempt-tax signal served by the invoice-header NeoHandler
   // (AbstractInvoiceHeaderHandler#enrichHasExemptTaxes). Refreshed on every line
@@ -720,6 +807,8 @@ export default function SifTab({
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}
               recordIds={data?.aeatsiiFacturaIds}
+              recordFields={siiRecordFieldsById(data)}
+              extraColumns={siiAttachmentColumns}
               token={token}
               apiBaseUrl={apiBaseUrl}
               data-testid="SifAttachmentsSection__sii" />

@@ -34,6 +34,7 @@ export const header = [
     "prepaymentAmount": 38907,
     "etsgDateOperation": "2026-01-15",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-15",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -50,6 +51,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "USD",
     "eTGOTbaiStatus": "DR",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -96,6 +98,7 @@ export const header = [
     "prepaymentAmount": 9306,
     "etsgDateOperation": "2026-01-16",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-16",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -112,6 +115,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "EUR",
     "eTGOTbaiStatus": "CO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -158,6 +162,7 @@ export const header = [
     "prepaymentAmount": 11544,
     "etsgDateOperation": "2026-01-17",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-17",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -174,6 +179,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "GBP",
     "eTGOTbaiStatus": "VO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -220,6 +226,7 @@ export const header = [
     "prepaymentAmount": 11872,
     "etsgDateOperation": "2026-01-18",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-18",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -236,6 +243,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "USD",
     "eTGOTbaiStatus": "IP",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -282,6 +290,7 @@ export const header = [
     "prepaymentAmount": 48460,
     "etsgDateOperation": "2026-01-19",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-19",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -298,6 +307,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "EUR",
     "eTGOTbaiStatus": "DR",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -344,6 +354,7 @@ export const header = [
     "prepaymentAmount": 45418,
     "etsgDateOperation": "2026-01-20",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-20",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -360,6 +371,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "GBP",
     "eTGOTbaiStatus": "CO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -406,6 +418,7 @@ export const header = [
     "prepaymentAmount": 33840,
     "etsgDateOperation": "2026-01-21",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-21",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -422,6 +435,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "USD",
     "eTGOTbaiStatus": "VO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -468,6 +482,7 @@ export const header = [
     "prepaymentAmount": 25716,
     "etsgDateOperation": "2026-01-22",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-22",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -484,6 +499,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "EUR",
     "eTGOTbaiStatus": "IP",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -530,6 +546,7 @@ export const header = [
     "prepaymentAmount": 44780,
     "etsgDateOperation": "2026-01-23",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-23",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -546,6 +563,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "GBP",
     "eTGOTbaiStatus": "DR",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -592,6 +610,7 @@ export const header = [
     "prepaymentAmount": 12483,
     "etsgDateOperation": "2026-01-24",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-24",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -608,6 +627,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "USD",
     "eTGOTbaiStatus": "CO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -654,6 +674,7 @@ export const header = [
     "prepaymentAmount": 46022,
     "etsgDateOperation": "2026-01-25",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-25",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -670,6 +691,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "EUR",
     "eTGOTbaiStatus": "VO",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -716,6 +738,7 @@ export const header = [
     "prepaymentAmount": 38634,
     "etsgDateOperation": "2026-01-26",
     "aeatsiiIssent": "Sample aeatsiiIssent",
+    "aeatsiiModified": "Sample aeatsiiModified",
     "aeatsiiFechaRegCont": "2026-01-26",
     "aeatsiiClaveTipoFc": "Sample aeatsiiClaveTipoFc",
     "aeatsiiDescripcionSii": "Sample aeatsiiDescripcionSii",
@@ -732,6 +755,7 @@ export const header = [
     "aeatsiiCauseExemption": "Sample aeatsiiCauseExemption",
     "aeatsiiErrorCode": "Sample aeatsiiErrorCode",
     "aeatsiiErrorMsg": "Sample aeatsiiErrorMsg",
+    "eTGOSiiPendingRecords": "Sample eTGOSiiPendingRecords",
     "eTGOCurrencyRate": "GBP",
     "eTGOTbaiStatus": "IP",
     "etvfacDateIssue": "Sample etvfacDateIssue",
@@ -2432,6 +2456,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-15",
     "fechaltimaModificacinSII": "2026-01-15",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-001"
   },
   {
@@ -2444,6 +2470,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-16",
     "fechaltimaModificacinSII": "2026-01-16",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-002"
   },
   {
@@ -2456,6 +2484,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-17",
     "fechaltimaModificacinSII": "2026-01-17",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-003"
   },
   {
@@ -2468,6 +2498,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-18",
     "fechaltimaModificacinSII": "2026-01-18",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-004"
   },
   {
@@ -2480,6 +2512,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-19",
     "fechaltimaModificacinSII": "2026-01-19",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-005"
   },
   {
@@ -2492,6 +2526,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-20",
     "fechaltimaModificacinSII": "2026-01-20",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-006"
   },
   {
@@ -2504,6 +2540,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-21",
     "fechaltimaModificacinSII": "2026-01-21",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-007"
   },
   {
@@ -2516,6 +2554,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-22",
     "fechaltimaModificacinSII": "2026-01-22",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-008"
   },
   {
@@ -2528,6 +2568,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-23",
     "fechaltimaModificacinSII": "2026-01-23",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-009"
   },
   {
@@ -2540,6 +2582,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-24",
     "fechaltimaModificacinSII": "2026-01-24",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-010"
   },
   {
@@ -2552,6 +2596,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-25",
     "fechaltimaModificacinSII": "2026-01-25",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-011"
   },
   {
@@ -2564,6 +2610,8 @@ export const siiData = [
     "estadoCuadre": "Sample estadoCuadre",
     "fechaCuadre": "2026-01-26",
     "fechaltimaModificacinSII": "2026-01-26",
+    "recordNumber": "Sample recordNumber",
+    "recordType": "Sample recordType",
     "headerId": "mock-header-012"
   }
 ];
