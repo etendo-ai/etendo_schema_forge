@@ -587,8 +587,8 @@ accumulation, retry and close routing are unchanged.
 
 The popup buttons are rounded (pill, `borderRadius: 360`), as the design says «app = square,
 pop-up = rounded»: the choice popup, the «Datos fiscales» step (`InvoiceSifStepModal`, which now
-reuses `POPUP_MODAL_STYLES` for × / Cancel / Atrás / Confirm), the delivery-confirm popup and the
-create-invoice popup. See `docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
+reuses `POPUP_MODAL_STYLES` for × / Cancel / Atrás / Confirm), the delivery-confirm popup, the
+create-invoice popup and the SIF sending popup (`SifSendingModal`). See `docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
 
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 

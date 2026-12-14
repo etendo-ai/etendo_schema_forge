@@ -727,7 +727,7 @@ export function InvoiceSifStepModal({
             aria-label={ui('close')}
             onClick={onClose}
             disabled={loading}
-            style={SIF_POPUP_CLOSE_STYLE}
+            style={{ ...SIF_POPUP_CLOSE_STYLE, cursor: loading ? 'not-allowed' : 'pointer' }}
             className="h-7 w-7 text-lg leading-none hover:bg-muted disabled:opacity-50"
           >
             &times;
@@ -752,7 +752,7 @@ export function InvoiceSifStepModal({
             data-testid="invoice-sif-step-modal-cancel"
             onClick={onCancel ?? onClose}
             disabled={loading}
-            style={POPUP_MODAL_STYLES.cancelBtn}
+            style={{ ...POPUP_MODAL_STYLES.cancelBtn, cursor: loading ? 'not-allowed' : 'pointer' }}
             className="whitespace-nowrap disabled:opacity-50"
           >
             {ui('cancel')}
@@ -763,8 +763,8 @@ export function InvoiceSifStepModal({
               data-testid="invoice-sif-step-modal-back"
               onClick={sif.back}
               disabled={loading}
-              style={POPUP_MODAL_STYLES.cancelBtn}
-            className="whitespace-nowrap disabled:opacity-50"
+              style={{ ...POPUP_MODAL_STYLES.cancelBtn, cursor: loading ? 'not-allowed' : 'pointer' }}
+              className="whitespace-nowrap disabled:opacity-50"
             >
               {ui('back')}
             </button>
@@ -774,7 +774,7 @@ export function InvoiceSifStepModal({
             data-testid="invoice-sif-step-modal-confirm"
             onClick={onConfirm}
             disabled={disabled}
-            style={SIF_POPUP_PRIMARY_STYLE}
+            style={{ ...SIF_POPUP_PRIMARY_STYLE, cursor: disabled ? 'not-allowed' : 'pointer' }}
             className="whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {loading ? ui('soProcessing') : confirmLabel}

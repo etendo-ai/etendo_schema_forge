@@ -4300,4 +4300,10 @@ buttons of a **pop-up** (modal / dialog footer actions and its close ×) are rou
   `components/contract-ui/modal-styles.js`. `ConfirmDocumentModal`'s `btnPrimaryStyle` /
   `btnSecondaryStyle` / `closeBtnStyle` are pill too.
 - Do not round toolbar, table or form buttons, even when they open a pop-up.
-- Dialogs not yet aligned (square footers, left as is for now): see the ETP-6575 delivery notes.
+- Aligned so far: the choice popup, the «Datos fiscales» step (`InvoiceSifStepModal`), `ConfirmInOutModal`,
+  `CreateInvoiceConfirmModal` and `SifSendingModal`.
+- Pending follow-up (still square footers; they mostly use the shared `ui/Button`, so the fix is a shared
+  variant, not per-dialog styles): `ChangePasswordDialog`, `OAuth2ClientDialog`, `CustomFieldDialog`,
+  `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`, `ChangeSifDialog`,
+  `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`, `InvoicePickerModal`,
+  `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
