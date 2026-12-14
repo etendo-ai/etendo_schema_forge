@@ -74,12 +74,10 @@ leverage.
 
 ### 2.1 MARI — the single headline number
 
-> **Superseded as the published number (ETP-6649, 2026-12-10).** MARI is now derived entirely from the
-> weekly CI comparison (`mcp-tests`, `.github/workflows/mcp-kpis.yml`), loaded by etendo-kpis
-> `agentic:load`: `0.30 M2 + 0.30 min(100, 100/M1) + 0.25 success + 0.15 recovery`, all on Etendo's side,
-> each 0–100. Delivery and Coverage below are no longer part of it. The registry series ends at
-> **98 (2026-10-06)** and is not comparable with the new one. ACE-p / ACE-v (§2.6) are loaded from the
-> same run: exact `tools/list` bytes, and the median response-bytes ratio over tasks both sides solved.
+> **ETP-6649 (2026-12-14):** the weekly CI comparison (`mcp-tests`, `.github/workflows/mcp-kpis.yml`)
+> publishes only the comparisons against Holded — KR2.1 and ACE-v (§2.6: the median response-bytes
+> ratio over tasks both sides solved; the T2-only series ends at 0.41). MARI stays as defined here and
+> is still recomputed by `/mcp-comparison`, by hand.
 
 **MARI (MCP Agent Readiness Index)** is a 0–100 composite. It exists because every count-based
 metric in this file shares one defect: **discovering a new IMP makes it worse**, and discovery is
