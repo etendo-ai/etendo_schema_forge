@@ -64,7 +64,8 @@ export function ListModalCompactDialog({
       onOpenChange={(o) => { if (!o) onClose(); }}
       data-testid="Dialog__c0a1d4">
       <DialogContent
-        className={`flex max-h-[90vh] w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2 overflow-hidden rounded-lg border-0 bg-card p-0 py-2 [&>button]:hidden ${DIALOG_SHADOW}`}
+        className={`flex max-h-[90vh] w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2 overflow-hidden rounded-lg border-0 bg-card p-0 py-2 ${DIALOG_SHADOW}`}
+        hideClose
         data-testid="list-modal-compact-dialog">
         <DialogHeader className="space-y-0.5 px-7 py-3 pr-12 text-left" data-testid="DialogHeader__c0a1d4">
           <DialogTitle
@@ -130,8 +131,7 @@ export function ListModalCompactDialog({
         </div>
 
         {/* Last in the DOM so the dialog's initial focus lands on the first field, not here.
-            Wrapped, never a direct child: `[&>button]:hidden` above hides every DIRECT child
-            button — that is how the base dialog's own X is removed — and hid this one too. */}
+            The dialog's own X is removed with `hideClose`; this is the dialog's real close. */}
         <div className="absolute right-1 top-1">
           <button
             type="button"

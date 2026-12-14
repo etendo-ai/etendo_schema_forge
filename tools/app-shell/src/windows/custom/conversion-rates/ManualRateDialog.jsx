@@ -195,7 +195,8 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onBack(); }} data-testid="Dialog__convrate-confirm">
       <DialogContent
         role="alertdialog"
-        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0 [&>button]:hidden"
+        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0"
+        hideClose
         aria-busy={saving || undefined}
         data-testid="convrate-confirm-dialog">
         <div className="flex items-start gap-3.5 px-[22px] pb-2 pt-[22px]">
@@ -903,7 +904,8 @@ export function ManualRateDialog({
   return (
     <Dialog open={open} onOpenChange={closeHandler(blocked, onClose)} data-testid="Dialog__convrate">
       <DialogContent
-        className="flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0 [&>button]:hidden"
+        className="flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0"
+        hideClose
         aria-busy={writes.submitting || undefined}
         data-testid="convrate-dialog"
         data-mode={mode}>

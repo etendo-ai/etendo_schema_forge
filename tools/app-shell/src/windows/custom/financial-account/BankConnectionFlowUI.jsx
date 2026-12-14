@@ -40,7 +40,8 @@ export function BankConnectionFlowUI({ flow }) {
           // This overlay is informational — the flow is cancelled by closing the Salt Edge popup,
           // which the popup.closed poll picks up. A visible X that cannot settle waitForConnection
           // reads as a broken control.
-          className="max-w-sm bg-card [&>button]:hidden"
+          className="max-w-sm bg-card"
+          hideClose
           onPointerDownOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => e.preventDefault()}
           data-testid="bank-connection-connecting-overlay"

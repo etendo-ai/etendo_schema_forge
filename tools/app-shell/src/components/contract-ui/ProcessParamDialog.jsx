@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useUI } from '@/i18n';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -60,7 +60,8 @@ export function ProcessParamDialog({ open, onOpenChange, process, onConfirm }) {
 
   return (
     <Dialog open={open} onOpenChange={next => (next ? onOpenChange(true) : close())} data-testid="process-param-dialog">
-      <DialogContent className="sm:max-w-sm" data-testid="process-param-dialog-content">
+      <DialogContent hideClose className="sm:max-w-sm" data-testid="process-param-dialog-content">
+        <PopupCloseButton onClick={close} data-testid="PopupCloseButton__755949" />
         <DialogHeader data-testid="process-param-dialog-header">
           <DialogTitle data-testid="process-param-dialog-title">
             {ui(process?.label ?? '')}

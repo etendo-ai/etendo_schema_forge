@@ -3207,7 +3207,8 @@ export function DetailView({
         onOpenChange={() => {}}
         data-testid="Dialog__verifactu-processing">
         <DialogContent
-          className="max-w-sm [&>button]:hidden"
+          className="max-w-sm"
+          hideClose
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}

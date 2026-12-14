@@ -7,7 +7,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog.jsx';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { EnumSearchSelect } from '@/components/contract-ui/EnumSearchSelect.jsx';
 import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
@@ -250,7 +250,11 @@ export default function TaxSifModal({
 
   return (
     <Dialog open={Boolean(taxId)} onOpenChange={handleOpenChange} data-testid="Dialog__taxsifmodal">
-      <DialogContent className="max-w-lg rounded-2xl" data-testid="tax-sif-modal">
+      <DialogContent hideClose className="max-w-lg rounded-2xl" data-testid="tax-sif-modal">
+        <PopupCloseButton
+          onClick={onClose}
+          disabled={saving}
+          data-testid="PopupCloseButton__dae2fa" />
         <DialogHeader data-testid="DialogHeader__taxsifmodal">
           <DialogTitle
             className="text-lg font-semibold text-foreground"

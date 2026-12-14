@@ -4,7 +4,7 @@ import {
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { Button } from '@/components/ui/button';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -318,8 +318,12 @@ export function PlanChangeDialog({
       open={open}
       onOpenChange={(next) => { if (!submitting) onOpenChange?.(next); }}
       data-testid="Dialog__plan-change">
-      <DialogContent className="sm:max-w-lg" data-testid="PlanChangeDialog__root"
+      <DialogContent hideClose className="sm:max-w-lg" data-testid="PlanChangeDialog__root"
         {...(changed ? { 'aria-describedby': undefined } : {})}>
+        <PopupCloseButton
+          onClick={() => onOpenChange?.(false)}
+          disabled={submitting}
+          data-testid="PopupCloseButton__d8623f" />
         <DialogHeader data-testid="DialogHeader__plan-change">
           <DialogTitle data-testid="PlanChangeDialog__title">
             {ui(changed ? 'planChangeDoneTitle' : 'planChangeTitle')}

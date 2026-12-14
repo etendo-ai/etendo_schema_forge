@@ -52,7 +52,7 @@ describe('AutoMatchCloseConfirmDialog', () => {
 
   it('the X of the dialog maps to "keep working"', () => {
     const { props } = renderDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(props.onKeep).toHaveBeenCalledTimes(1);
     expect(props.onConfirm).not.toHaveBeenCalled();
   });

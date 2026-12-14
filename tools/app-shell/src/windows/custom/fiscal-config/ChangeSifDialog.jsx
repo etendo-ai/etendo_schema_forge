@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { WarningIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -121,7 +121,8 @@ export default function ChangeSifDialog({
 
   return (
     <Dialog open={open} onOpenChange={close} data-testid="ChangeSifDialog__root">
-      <DialogContent data-testid="ChangeSifDialog__content">
+      <DialogContent hideClose data-testid="ChangeSifDialog__content">
+        <PopupCloseButton onClick={close} disabled={saving} data-testid="PopupCloseButton__f3eb3e" />
         <DialogHeader data-testid="ChangeSifDialog__header">
           <DialogTitle data-testid="ChangeSifDialog__title">
             {ui('fiscal.changeSif.title')}

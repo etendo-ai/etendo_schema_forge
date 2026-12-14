@@ -4354,6 +4354,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
   `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
   icon on the left. `loading` / `disabled` turn the solid variants (`primary`, `brand`, `danger`) light grey (`--sf-primary-gray-disabled`, #D1D4DB, dark value in `index.css`) with white text (`--sf-on-primary-gray-disabled`) and `not-allowed`, no opacity dimming (Figma Button / Pill / Primary / Disabled); `secondary` and `close` only get `cursor: not-allowed` (Figma defines no other disabled look for them).
+- **Closing a shared `ui/dialog`:** pass `hideClose` to `<DialogContent>` (core `app-shell-core` >= the version that carries the prop) so the primitive's own 16px X is not rendered, and render `<PopupCloseButton onClick={onClose} />` (exported by `PopupButton.jsx`: 24x24 `close` variant, 20px icon, `top/right: 8`; pass `disabled` while a busy state blocks closing). Never hide the X with a CSS selector such as `[&>button]:hidden`; the policy test fails on it and on a `<DialogContent>` without `hideClose` in a listed file.
 - A pop-up pill never wraps its label or shrinks (`white-space: nowrap`, `flex-shrink: 0`). Footers therefore use `PopupFooter` (`flex-wrap`), so when the buttons do not fit whole buttons wrap to the next row; size the `DialogContent` so the usual footer fits on one row (`UnsavedChangesNavigationDialog` and `LocaleChangeConfirmDialog` use `sm:max-w-lg`, `SaveConflictDialog` `sm:max-w-xl`).
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
 - The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
@@ -4376,8 +4377,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   `InvoicePickerModal`, `DocumentPickerModal`, the four ETP-6575 pop-ups with a `&times;` text glyph
   (above), and the remaining pop-ups, scheduled in sub-batches 2B to 2H. Candidates still to classify:
   `OrderConfirmModal` (`artifacts/sales-order/custom/`) and `windows/custom/purchase-invoice/AddPaymentModal`. `InviteUserDialog` and `EditDescriptionDialog` are dead code (no
-  production importer) and are not to be migrated. Not migrated on purpose: the built-in corner X of the shared
-  `ui/dialog` primitive (`DeleteConfirmDialog`, `NewAccountWizard`) and in-body controls (wizard back arrow,
+  production importer) and are not to be migrated. Not migrated on purpose: in-body controls (wizard back arrow,
   type/bank cards, `ImportLinesModal` select-all, the in/out toggle of `NewTransactionModal`); a raw button
   that is body content carries a `popup-button-ok: <reason>` comment on the line directly above its opening tag; the guardrail exempts only that button (there is no file-level opt-out, and every listed file must still import `PopupButton`).
 - **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with

@@ -127,7 +127,8 @@ export default function InvoiceInboxConfirmDialog({
       onOpenChange={(next) => { if (!next && !running) onClose?.(); }}
       data-testid="Dialog__invoice-inbox-confirm">
       <DialogContent
-        className={running ? 'max-w-md [&>button]:hidden' : 'max-w-md'}
+        className="max-w-md"
+        hideClose={running}
         aria-busy={running || previewLoading || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}

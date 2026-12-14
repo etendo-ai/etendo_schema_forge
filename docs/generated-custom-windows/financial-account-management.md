@@ -1278,11 +1278,11 @@ consequence, not a side effect: it is the same bug on both sides.
 > would invert it and break every Classic-only installation.
 
 **The "Conectando con tu banco…" overlay has no close button, on purpose.** `DialogContent`
-(app-shell-core) always renders a Radix close X and offers no prop to suppress it, while
+(app-shell-core) renders a Radix close X unless told otherwise, while
 `BankConnectionFlowUI`'s `<Dialog open={connecting}>` is controlled with no `onOpenChange` — so
 the X was rendered but inert, and Escape / outside-click are `preventDefault()`-ed as well. It is
-now hidden with `[&>button]:hidden` on the `DialogContent` className, the same idiom used by
-`AddPaymentModal`, `DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
+now dropped with the `hideClose` prop of `DialogContent`, the same one used by
+`DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
 cancelled by closing the Salt Edge popup window, which `waitForConnection`'s `popup.closed` poll
 picks up within 500 ms (`useBankConnectionActions.js:70-80`), resolving `null` so nothing is
 created or linked and the user can retry without reloading. Wiring the X instead would have

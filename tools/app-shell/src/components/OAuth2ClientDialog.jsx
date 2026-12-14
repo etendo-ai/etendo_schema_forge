@@ -8,7 +8,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -159,7 +159,11 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton
+          onClick={() => onOpenChange(false)}
+          disabled={saving}
+          data-testid="PopupCloseButton__4aea7f" />
         <form onSubmit={handleSubmit}>
           <DialogHeader data-testid="DialogHeader__4aea7f">
             <DialogTitle data-testid="DialogTitle__4aea7f">{isEdit ? 'Edit Client' : 'Create OAuth2 Client'}</DialogTitle>
@@ -294,7 +298,8 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
       open={open}
       onOpenChange={(v) => !v && onClose()}
       data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-lg" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-lg" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton onClick={onClose} data-testid="PopupCloseButton__4aea7f" />
         <DialogHeader data-testid="DialogHeader__4aea7f">
           <DialogTitle data-testid="DialogTitle__4aea7f">{ui('secretRevealTitle')}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">
@@ -392,7 +397,11 @@ export function ConfirmDialog({
   const ui = useUI();
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton
+          onClick={() => onOpenChange(false)}
+          disabled={loading}
+          data-testid="PopupCloseButton__4aea7f" />
         <DialogHeader data-testid="DialogHeader__4aea7f">
           <DialogTitle data-testid="DialogTitle__4aea7f">{title}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">{description}</DialogDescription>

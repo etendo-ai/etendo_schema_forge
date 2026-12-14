@@ -2,7 +2,7 @@ import { CircleNotchIcon } from '@phosphor-icons/react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from '@/components/ui/dialog.jsx';
-import { PopupButton } from './PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /** Radix dismissal events (Escape, click on the scrim, focus leaving the dialog) are cancelled
@@ -81,18 +81,16 @@ export function DeleteConfirmDialog({
       onOpenChange={(next) => { if (!next && !deleting) onClose?.(); }}
       data-testid={`Dialog__${scope}`}>
       <DialogContent
-        // `[&>button]:hidden` hides the primitive's own corner X (DialogContent's only direct
-        // button child) while deleting; the footer buttons sit inside DialogFooter.
-        className={[
-          'max-w-sm',
-          notice ? 'bg-card' : '',
-          deleting ? '[&>button]:hidden' : '',
-        ].filter(Boolean).join(' ')}
+        // The primitive's own corner X is never drawn (`hideClose`); our PopupCloseButton is
+        // rendered below and is absent while deleting.
+        hideClose
+        className={notice ? 'max-w-sm bg-card' : 'max-w-sm'}
         aria-busy={deleting || undefined}
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
         data-testid={`DialogContent__${scope}`}>
+        {!deleting && <PopupCloseButton onClick={onClose} data-testid={`Button__${scope}-close`} />}
         <DialogHeader data-testid={`DialogHeader__${scope}`}>
           <DialogTitle data-testid={`DialogTitle__${scope}`}>{title ?? ui('bulkDeleteConfirmTitle')}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid={`DialogDescription__${scope}`}>

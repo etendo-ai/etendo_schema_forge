@@ -230,7 +230,8 @@ export function NewTransactionModal({ open, accountId, accountName = '', account
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }} data-testid="Dialog__tx">
       <DialogContent
-        className="flex w-[820px] max-w-[96vw] max-h-[90vh] flex-col gap-0 overflow-hidden rounded-2xl border border-[hsl(var(--border-subtle))] bg-card p-0 [&>button]:hidden"
+        className="flex w-[820px] max-w-[96vw] max-h-[90vh] flex-col gap-0 overflow-hidden rounded-2xl border border-[hsl(var(--border-subtle))] bg-card p-0"
+        hideClose
         data-testid="tx-new-modal">
         {/* Header */}
         <div className="flex shrink-0 items-start justify-between border-b border-[hsl(var(--border-subtle))] px-6 pb-4 pt-[18px]">

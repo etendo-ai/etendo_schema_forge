@@ -1,7 +1,7 @@
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /**
@@ -19,9 +19,10 @@ export function AutoMatchCloseConfirmDialog({ open, onKeep, onConfirm }) {
       open={open}
       onOpenChange={(v) => { if (!v) onKeep(); }}
       data-testid="Dialog__a6f853">
-      <DialogContent
+      <DialogContent hideClose
         className="max-w-[456px] gap-0 p-0 py-2"
         data-testid="automatch-close-confirm">
+        <PopupCloseButton onClick={onKeep} data-testid="PopupCloseButton__a6f853" />
         <DialogHeader className="gap-1 px-7 py-3" data-testid="DialogHeader__a6f853">
           <DialogTitle
             className="text-xl font-semibold leading-7 text-[hsl(var(--foreground))]"

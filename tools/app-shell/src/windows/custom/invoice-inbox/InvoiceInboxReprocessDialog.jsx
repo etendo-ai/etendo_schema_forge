@@ -32,7 +32,8 @@ export default function InvoiceInboxReprocessDialog({ open, count, running = fal
       onOpenChange={(next) => { if (!next && !running) onClose?.(); }}
       data-testid="Dialog__invoice-inbox-reprocess">
       <DialogContent
-        className={running ? 'max-w-sm [&>button]:hidden' : 'max-w-sm'}
+        className="max-w-sm"
+        hideClose={running}
         aria-busy={running || undefined}
         onOpenAutoFocus={(event) => { event.preventDefault(); cancelRef.current?.focus(); }}
         onEscapeKeyDown={lock}

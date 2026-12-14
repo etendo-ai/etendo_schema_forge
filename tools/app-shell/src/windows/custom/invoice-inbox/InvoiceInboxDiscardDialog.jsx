@@ -50,7 +50,8 @@ export default function InvoiceInboxDiscardDialog({ open, count, running = false
       onOpenChange={(next) => { if (!next && !running) onClose?.(); }}
       data-testid="Dialog__invoice-inbox-discard">
       <DialogContent
-        className={running ? 'max-w-sm [&>button]:hidden' : 'max-w-sm'}
+        className="max-w-sm"
+        hideClose={running}
         aria-busy={running || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}

@@ -6,7 +6,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /**
@@ -34,7 +34,8 @@ export default function ConfirmDeleteDialog({ open, onClose, onConfirm, title, m
       open={open}
       onOpenChange={(value) => { if (!value) onClose?.(); }}
       data-testid="Dialog__4d1545">
-      <DialogContent data-testid="confirm-delete-dialog">
+      <DialogContent hideClose data-testid="confirm-delete-dialog">
+        <PopupCloseButton onClick={() => onClose?.()} data-testid="PopupCloseButton__4d1545" />
         <DialogHeader data-testid="DialogHeader__4d1545">
           <DialogTitle data-testid="DialogTitle__4d1545">{title || ui('confirm')}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4d1545">

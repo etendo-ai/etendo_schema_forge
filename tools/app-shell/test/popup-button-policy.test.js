@@ -53,6 +53,13 @@ export function findRawButtons(src) {
   return found;
 }
 
+/** Number of `<DialogContent` openers that are NOT matched by a `hideClose` (0 = every shared dialog drops its own X). */
+export function dialogContentsWithoutHideClose(src) {
+  const openers = (src.match(/<DialogContent\b/g) ?? []).length;
+  const hidden = (src.match(/\bhideClose\b/g) ?? []).length;
+  return Math.max(0, openers - hidden);
+}
+
 describe('popup buttons policy (ETP-6575)', () => {
   for (const rel of MIGRATED) {
     it(`${rel} uses PopupButton and no raw <button>/<Button>`, () => {
@@ -61,6 +68,22 @@ describe('popup buttons policy (ETP-6575)', () => {
       assert.deepEqual(findRawButtons(src), [], `${rel} has raw buttons; use <PopupButton> or put "popup-button-ok: <reason>" on the line above`);
     });
   }
+
+  for (const rel of MIGRATED) {
+    it(`${rel} drops the shared dialog X with hideClose, never a CSS child selector`, () => {
+      const src = readFileSync(join(SRC, rel), 'utf8');
+      assert.equal(src.includes('[&>button]:hidden'), false, `${rel} hides the dialog X with a CSS selector; use <DialogContent hideClose> + <PopupCloseButton>`);
+      assert.equal(dialogContentsWithoutHideClose(src), 0, `${rel} has a <DialogContent> without hideClose; pass hideClose and render <PopupCloseButton>`);
+    });
+  }
+
+  it('flags a DialogContent that keeps the built-in X', () => {
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent className="x">'), 1);
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose className="x">'), 0);
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose>\n<DialogContent>'), 1);
+    assert.equal(dialogContentsWithoutHideClose('<DialogContent hideClose>\n<DialogContent hideClose>'), 0);
+    assert.equal(dialogContentsWithoutHideClose('no dialog'), 0);
+  });
 
   it('reports a raw multi-line <button> and honours the comment only on the line above', () => {
     const multiLine = 'x\n<button\n  type="button"\n  onClick={f}\n>\n';

@@ -1,4 +1,5 @@
 import { forwardRef } from 'react';
+import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
 
 /**
@@ -82,5 +83,29 @@ export function PopupFooter({ style, children, ...rest }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, ...style }} {...rest}>
       {children}
     </div>
+  );
+}
+
+/**
+ * The pop-up corner close (Figma: 24x24 round, 20px icon, top-right). Render it INSIDE a
+ * `<DialogContent hideClose>` so the shared dialog's own 16px X is not drawn, and pass the dialog's
+ * existing cancel/close handler. `disabled` mirrors a busy/saving state that blocks closing.
+ */
+export function PopupCloseButton({ onClick, disabled = false, style, ...rest }) {
+  const ui = useUI();
+  return (
+    <PopupButton
+      variant="close"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ui('close')}
+      style={{ position: 'absolute', top: 8, right: 8, ...style }}
+      {...rest}
+      data-testid="PopupButton__7b6d04">
+      {/* Inline Phosphor "X" glyph, so the close does not depend on an icon import (tests mock them). */}
+      <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+        <path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z" />
+      </svg>
+    </PopupButton>
   );
 }

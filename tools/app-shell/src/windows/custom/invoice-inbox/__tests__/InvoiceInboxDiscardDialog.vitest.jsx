@@ -63,9 +63,9 @@ describe('InvoiceInboxDiscardDialog', () => {
       expect(screen.getByTestId('invoice-inbox-discard-dialog-body')).toHaveTextContent(labels.invoiceInboxDiscardInProgress);
     });
 
-    it('hides the corner X (class) and is not aria-busy when idle', () => {
+    it('no longer hides the corner X with a CSS child-selector (it uses hideClose)', () => {
       setup({ running: true });
-      expect(screen.getByTestId('invoice-inbox-discard-dialog').className).toContain('[&>button]:hidden');
+      expect(screen.getByTestId('invoice-inbox-discard-dialog').className).not.toContain('[&>button]:hidden');
     });
 
     it('ignores Escape and outside clicks', () => {
