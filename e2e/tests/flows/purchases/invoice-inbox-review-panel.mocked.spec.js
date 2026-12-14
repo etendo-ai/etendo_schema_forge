@@ -293,6 +293,7 @@ async function handleConfirm(state, id, body) {
 
 async function installInboxMock(page, state) {
   state.confirms = [];
+  state.reviewTimes = [];
   state.invoiceSeq = 0;
   state.reviewReads = [];
   state.writes = [];
@@ -329,6 +330,13 @@ async function installInboxMock(page, state) {
       const result = await handleWrite(state, id, write[2], req.postDataJSON());
       state.applied = [...(state.applied ?? []), { id, kind: write[2], body: req.postDataJSON(), status: result.status }];
       await json(result.status, result.body);
+      return;
+    }
+    // ETP-6615: the review-time reports of the panel are not document writes (they never touch the row's token).
+    if (req.method() === 'POST' && url.pathname.endsWith('/review-time')) {
+      const body = req.postDataJSON();
+      state.reviewTimes.push(...body.entries);
+      await json(200, { applied: body.entries.length, ignored: 0, results: body.entries.map((e) => ({ id: e.id, outcome: 'applied' })) });
       return;
     }
     const confirm = url.pathname.match(/\/header\/([^/]+)\/action\/confirm$/);
@@ -479,6 +487,44 @@ test.describe('Invoice Inbox — review panel', () => {
     await expect(drawer(page)).toHaveCount(0);
     expect(state.writes).toEqual(['POST discard rev1']);
     await expect(page.getByTestId('invoice-inbox-filter-count-discarded')).toHaveText('1');
+  });
+
+  /** Waits until the page clock moved `ms` forward (the review clock counts real time), without a fixed sleep. */
+  async function dwell(page, ms) {
+    const start = await page.evaluate(() => performance.now());
+    await expect.poll(() => page.evaluate(() => performance.now()), { intervals: [50] }).toBeGreaterThan(start + ms);
+  }
+
+  test('closing the panel reports the time spent on the document (review-time, source panel) and nothing else is written', async ({ page }) => {
+    await openInbox(page, state);
+    await rowOf(page, 'rev1').getByTestId('invoice-inbox-document-rev1').click();
+    await expect(drawer(page)).toBeVisible();
+    await page.getByTestId('invoice-inbox-review-form').click();
+    await dwell(page, 600);
+    await page.keyboard.press('Escape');
+    await expect(drawer(page)).toHaveCount(0);
+    await expect.poll(() => state.reviewTimes.length).toBeGreaterThan(0);
+    expect(state.reviewTimes[0]).toMatchObject({ id: 'rev1', source: 'panel' });
+    expect(state.reviewTimes[0].ms).toBeGreaterThanOrEqual(400);
+    expect(state.writes).toEqual([]);
+  });
+
+  test('walking to the next document reports the one left; a full page load (pagehide) sends the time of the open one', async ({ page }) => {
+    await openInbox(page, state);
+    await rowOf(page, 'rev1').getByTestId('invoice-inbox-document-rev1').click();
+    await expect(drawer(page)).toBeVisible();
+    await page.getByTestId('invoice-inbox-review-form').click();
+    await dwell(page, 400);
+    await page.getByTestId('invoice-inbox-review-next').click();
+    await expect.poll(() => state.reviewTimes.map((e) => e.id)).toContain('rev1');
+    await expect(page.getByTestId('invoice-inbox-review-form')).toBeVisible();
+    await page.getByTestId('invoice-inbox-review-form').click();
+    await dwell(page, 400);
+    // page.goto is a full page load: the window sends what is known on `pagehide` (keepalive). rev2 was never reported before.
+    expect(state.reviewTimes.map((e) => e.id)).not.toContain('rev2');
+    await page.goto('/');
+    await expect.poll(() => state.reviewTimes.map((e) => e.id)).toContain('rev2');
+    expect(state.reviewTimes.every((e) => e.source === 'panel' && e.ms > 0)).toBe(true);
   });
 
   test('opening, walking and closing fire no write request', async ({ page }) => {
@@ -1128,6 +1174,8 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(state.confirms).toEqual([{ id: 'rdy1', body: { updated: 'T0' } }]);
+    // ETP-6615: the panel confirm never carries a timing; its panel time went through review-time first.
+    expect(state.confirms[0].body).not.toHaveProperty('timing');
     await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toContainText('FC1000143');
     await expect(tid(page, 'invoice-inbox-review-position')).toHaveText('1 de 3');
     // The list behind already shows it confirmed.

@@ -100,6 +100,12 @@ Two independent axes, both required, checked by the menu AND by the page:
   the list.
 - The upload is a NEO built-in endpoint (`POST /sws/neo/invoice-inbox/upload`), dispatched before the
   spec router; the read-only spec does not affect it.
+- Processing-time columns (ETP-6615), all `system` in the contract and never shown in the list or the panel:
+  `extractionSeconds` (sum of every PROCESSING pass of the document), `reviewSeconds` (panel time plus the upload
+  and confirm shares), `processingSeconds` (extraction + review, written once when the document is confirmed) and
+  `extractionStarted` (internal clock of the current pass). NULL means "not measured" (rows that predate the
+  feature), never 0. The browser only feeds `reviewSeconds`, through `POST /sws/neo/invoice-inbox/review-time` and
+  the confirm `timing` key (see "Review time (ETP-6615)" below); the other three are server side.
 - `apiBaseUrl` of the window is the spec (`/sws/neo/invoice-inbox`): the list is `apiFetch('/header?…')`,
   the upload `apiFetch('/upload', …)`, the discard `apiFetch('/header/{id}/action/discard', …)`. Every
   call goes through `useApiFetch`.
@@ -332,6 +338,19 @@ Client rules (`invoiceInboxUploadPolicy.js`), mirroring the endpoint limits:
   the picker; the card itself is not clickable, only dropping files on the page works); the e-mail card is on the right
   (about 60 / 40 split from the large breakpoint). The toolbar no longer repeats the button: the tabs are alone in their
   row and "Actualizar" (icon plus text, `invoice-inbox-refresh`) closes the filter row on the right.
+- **Upload operation time (ETP-6615):** an operation runs from the first file queued while the queue was idle until
+  it drains (files dropped meanwhile extend it; a retried file starts or extends one too). Its duration T is split
+  equally among the N documents it delivered (`accepted` with an id; refused, failed, aborted and unconfirmed files
+  are not counted): when the queue drains, `useInvoiceInboxUpload.js` sends one `reportReviewTime` with
+  `{id, ms: round(T / N), source: 'upload'}` per document. Leaving the page mid-operation, by unmounting the window
+  or by closing or reloading the tab (`pagehide`), sends what is known so far with `keepalive` and ends the
+  operation: a file delivered after that (an answer that arrives once the page left, or a page restored from the
+  back/forward cache) is not measured, and no new operation starts by itself. A report that did not get through
+  (no HTTP answer, 408, 429, 5xx) is retried twice, after 5 s and after 15 s (`REPORT_RETRY_DELAYS_MS`), and then
+  dropped; the retries still waiting when the page is left are sent once, with `keepalive`, and not retried, and a report
+  that was in flight when the page was left and fails afterwards is dropped (no retry is scheduled once the page is left).
+  Documents still PROCESSING accept it; one already confirmed or discarded ignores it. The tray and the toasts do
+  not change.
 - Triggers: the "Cargar facturas" button of the drop card, or dropping files anywhere on the page (overlay "Suelta
   para cargar las facturas"; a depth counter avoids flicker, only drags that carry files count).
   ETP-6361 (`useInboxFileDrop.js`): (a) a file dropped OUTSIDE the inbox (sidebar, top bar, any area the
@@ -440,6 +459,28 @@ documentNo, identifier}, adjusted, createdVendor, createdProducts, alreadyConfir
 `org_not_allowed`, `QUOTA_EXCEEDED` (and a code-less 403 = no access); 404 `not_found`; 409
 `not_confirmable`, `stale_document`; 422 `not_valid` (+ `missing`), `duplicate_invoice`,
 `missing_exchange_rate`, `vendor_address_missing`, `price_list_tax_included`, `confirm_failed` (+ `detail`).
+**Confirm timing (ETP-6615):** the body is `{updated?, timing?: {shareMs}}`. The batch confirm sends `timing.shareMs`
+= `round(dialogMs / N)` with every request, `dialogMs` being the time the user spent in the confirmation dialog (opened by
+"Confirmar" in the selection bar, until the user presses Confirm; "Reintentar" on a failed preview does not restart
+it) and N the documents of the run after the confirmable filter. The dialog time follows the same idle rule as the
+review panel (D5b, decided 2026-12-14): `useInboxConfirmFlow` in `InvoiceInboxPage.jsx` starts a second
+`createReviewClock` when the dialog opens; a click, key, wheel or scroll inside the dialog (capture handlers on
+`InvoiceInboxConfirmDialog`'s content, `onActivity`) is an activity; a gap of at most 120 s counts entirely and a
+longer one is discarded entirely; a hidden tab pauses it; pressing Confirm decides the last gap with the same rule,
+and closing the dialog discards the clock. So a dialog opened and confirmed within 120 s without touching anything
+counts that whole time, and one left open for 30 minutes counts none of the idle time. `dialogMs` is the decided
+time; `useInvoiceInboxConfirm.confirm(rows, {dialogMs})` splits it. The upload share does NOT follow the idle rule: it
+is the wall time of the operation.
+Before sending, the page awaits the review timer's `settled()` (flush plus every report in flight, capped at
+2 s) so the panel's closing report lands before the document is confirmed; the dialog is busy from the press of
+Confirm (Cancel, Escape and a second click are locked), so nothing can overtake that wait or cancel the confirm that
+follows it. `timing` is sent only when the share is above 0; the panel's single confirm sends none (its
+time travels through `review-time`: the editor's confirm awaits `onBeforeConfirm`, the timer's `settled()`, after
+the saves and before the request, with the panel already marked as confirming, so closing, moving on and a second
+click wait; capped at 2 s, after which the confirm goes ahead and the late time is ignored by the server). The server adds its own measured confirm
+duration. Accepted limitation (D1b, registered as feature debt): the network round trip of the confirm request itself
+(about 0.1 to 0.5 s per document) is not counted. **Deploy order:** an old backend answers 400 to a body carrying
+`timing`, so the backend must be live before this SPA ships.
 **Supplier persisted on the row (ETP-6361, live QA):** in the same transaction that links the invoice and sets
 `CONFIRMED`, `InvoiceInboxConfirmWork.link` also writes the invoice's business partner into
 `ETGO_INCOMING_DOCUMENT.C_BPARTNER_ID`, for a matched supplier AND for one created by the confirmation. Before, the
@@ -1246,6 +1287,45 @@ from another tab, never trigger it, nor does a row that is still PROCESSING).
   row out of the active VIEW (vendor, upload date or origin filter; for example the vendor edited in a review) is not
   detected: the row stays listed until the next reload ("Actualizar", a tab / view change or an action that reloads).
 
+## Review time (ETP-6615)
+
+How long a document is reviewed in the panel is measured in the browser and reported to the server, which keeps
+it in `reviewSeconds` and turns it into the processing-time KPI (PDF vs manual). Nothing is shown to the user.
+
+- **Clock** (`invoiceInboxReviewClock.js`, pure): activity is a click, key, scroll or wheel inside the panel (React
+  capture handlers on the drawer's content, so a nested dialog counts too). Every GAP between two consecutive
+  activities is decided when it closes: at most 120 s counts entirely, more is discarded entirely (no allowance).
+  Opening a document starts the first gap. A hidden tab pauses the clock (the gap up to the hide is decided with
+  the same limit; the hidden time never counts) and showing the tab counts as an activity. When the panel switches
+  document or closes, or on `pagehide`, the trailing gap since the last activity counts only if it is at most 120 s.
+  `take()` returns only decided time: the periodic flush never reports the open gap, which is carried over.
+- **Batch-confirm dialog:** the same clock rule also measures the time in the batch confirmation dialog (a second
+  instance, started when the dialog opens; see "Confirm timing (ETP-6615)"). The upload share is the only part that
+  does not follow the idle rule.
+- **Hook** (`useInvoiceInboxReviewTimer.js`), mounted in `InvoiceInboxPage.jsx` with `review.openId`: an effect on
+  `openId` covers close, silent close after a reprocess or discard, previous / next and the auto-advance after a
+  confirm. It reports every 30 s while a document is open, on every switch or close, when the tab is hidden and on
+  `pagehide` / unmount (the last two, and the hidden one, with `keepalive`). Entries a report did not deliver (no
+  HTTP answer, 408, 429, 5xx) are put back and travel with the next one; a refusal that would repeat
+  (`feature_disabled`, `access_denied`, `invalid_request`) drops them. It never shows anything and never rejects.
+  It exposes `activity` (the drawer's `onActivity`), `flush()` (reports what is decided and waits for that report)
+  and `settled()` (flush plus every report in flight; the panel's `onBeforeConfirm` and the batch confirm await it,
+  so the panel's time, including an in-flight 30 s report, lands before the document is confirmed; afterwards the
+  server ignores it). Both resolve after 2 s at the latest (`REVIEW_WAIT_CAP_MS`) and never reject, so a hung
+  report cannot block the user's work.
+- **Request:** `reportReviewTime(apiFetch, entries, {keepalive})` in `invoiceInboxApi.js`:
+  `POST /sws/neo/invoice-inbox/review-time` with `{entries: [{id, ms, source}]}`, `source` `panel` or `upload`,
+  chunks of 50 sent in parallel, `timeout: 0`, `on401: 'ignore'`, `keepalive` only when the body is at most 60 KB.
+  Always through `apiFetch` (never `fetch` or `sendBeacon`); it never throws. `on401: 'ignore'` means a 401 neither
+  logs the user out nor retries: the entries of that request are dropped (their time is lost). The server clamps (panel 300 s per
+  report, upload 600 s per document, 4 h per document in total) and answers per entry (`applied` / `ignored`: a
+  document already confirmed or discarded, or from before the feature, ignores it).
+- **Known limitation (no idempotency):** the request carries no report id. A report whose first attempt was committed
+  by the server but whose answer was lost is sent again by the retry (the timer's restore, the upload retry) and
+  counted twice. It is bounded: the server clamps a panel report at 300 s and an upload share at 600 s, and the
+  total review time of a document at 4 h.
+- No visible strings, so no locale keys.
+
 ## Telemetry
 
 One frontend event, `invoice_inbox_opened` (ETP-6050), makes the backend-only `invoice-inbox` flag measurable.
@@ -1261,6 +1341,9 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 - Adoption = `invoice_inbox_opened` over `session_started` in Mixpanel (report not created yet, tracked in
   etendo-kpis). Emission table: `docs/ops/mixpanel-kpi-emission-spec.md`.
 - Caveats: adoption = `invoice_inbox_opened` over `session_started` in Mixpanel; since ETP-6072 the events carry `tenant_type` so demo tenants can be excluded in the query; test accounts are NOT excluded yet (the ETGO_Account test-account indicator is pending with Platform); `account_id` carries the tenant `clientId`, as in ETP-5889, while etendo-kpis notes that `etgo_account_id` replaces `account_id` for backend events (a frontend migration, if any, must move ETP-5889 and this event together).
+- ETP-6615: the backend event `backend_invoice_inbox_document_confirmed` also carries `extraction_seconds`,
+  `review_seconds` and `processing_seconds` (all three or none) for documents processed after the feature shipped; the
+  browser feeds `review_seconds` through the review-time report (see "Review time (ETP-6615)").
 - Hosted Datadog setting `invoice-inbox`: created 2026-11-13, boolean, default false, team Plataforma, server only,
   no targeting rules, disabled in Production.
 
@@ -1280,7 +1363,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 `InvoiceInboxReviewTotals.jsx`, `InvoiceInboxReviewBanners.jsx`, `InvoiceInboxReviewFooter.jsx`,
 `InvoiceInboxReviewParts.jsx`, `InvoiceInboxReviewInputs.jsx`, `InvoiceInboxReviewPickers.jsx`,
 `InvoiceInboxReviewSaveStatus.jsx`, `invoiceInboxReviewModel.js`, `useInvoiceInboxReview.js`, `useInvoiceInboxReviewEditor.js`,
-`useInvoiceInboxReviewNav.js`. Telemetry (ETP-6050): `useInvoiceInboxOpenedTracking.js`. Shared touch points:
+`useInvoiceInboxReviewNav.js`. Review time (ETP-6615): `invoiceInboxReviewClock.js` (pure D5b clock), `useInvoiceInboxReviewTimer.js`, `reportReviewTime` in `invoiceInboxApi.js`. Telemetry (ETP-6050): `useInvoiceInboxOpenedTracking.js`. Shared touch points:
 `SegmentedTabs.jsx` (optional `count` per item), `menu.json` (Purchases item),
 `lib/capabilityVisibility.js` (`INVOICE_INBOX_CAPABILITY`), `windows/registry.js` (`customLoaders`).
 

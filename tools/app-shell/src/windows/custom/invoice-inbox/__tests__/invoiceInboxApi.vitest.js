@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxApi.js
 import { describe, it, expect, vi } from 'vitest';
-import { fetchRowsByIdChunked, IDS_PER_REQUEST, fetchNextPage, fetchCount, fetchCounts, fetchRowsById, uploadInboxFile, fetchStreamPage, discardInboxDocument, DISCARD_ACTION, fetchReview, REVIEW_ACTION, applyOperations, markReviewed, confirmInboxDocument, CONFIRM_ACTION, reprocessInboxDocuments, REPROCESS_MAX } from '../invoiceInboxApi.js';
+import { fetchRowsByIdChunked, IDS_PER_REQUEST, fetchNextPage, fetchCount, fetchCounts, fetchRowsById, uploadInboxFile, fetchStreamPage, discardInboxDocument, DISCARD_ACTION, fetchReview, REVIEW_ACTION, applyOperations, markReviewed, confirmInboxDocument, CONFIRM_ACTION, reprocessInboxDocuments, REPROCESS_MAX, reportReviewTime, REVIEW_TIME_PATH, REVIEW_TIME_MAX_ENTRIES, KEEPALIVE_MAX_BYTES } from '../invoiceInboxApi.js';
 import { INBOX_FILTERS } from '../invoiceInboxFilters.js';
 
 const json = (body, { ok = true, status = 200 } = {}) => ({ ok, status, json: async () => body });
@@ -553,5 +553,92 @@ describe('confirmInboxDocument', () => {
   it('a request with no HTTP answer rejects with the network error', async () => {
     const err = Object.assign(new Error('offline'), { name: 'NetworkError' });
     await expect(confirmInboxDocument(vi.fn(async () => { throw err; }), 'D1')).rejects.toBe(err);
+  });
+});
+
+describe('confirmInboxDocument timing (D1b)', () => {
+  const answer = { id: 'D1', status: 'CONFIRMED' };
+
+  it('sends timing.shareMs only when shareMs is above 0', async () => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', null, { shareMs: 1830 });
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ timing: { shareMs: 1830 } });
+  });
+
+  it('sends the token and the timing together', async () => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', 'tok', { shareMs: 500.4 });
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ updated: 'tok', timing: { shareMs: 500 } });
+  });
+
+  it.each([0, -5, NaN, undefined])('sends no body for shareMs %s', async (shareMs) => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', null, { shareMs });
+    expect('body' in apiFetch.mock.calls[0][1]).toBe(false);
+  });
+});
+
+describe('reportReviewTime', () => {
+  const entry = (i, ms = 1000) => ({ id: `D${i}`, ms, source: 'panel' });
+  const entries = (n) => Array.from({ length: n }, (_, i) => entry(i));
+  const ok = () => json({ applied: 1, ignored: 0 });
+
+  it('POSTs {entries} to /review-time through apiFetch with timeout 0 and on401 ignore', async () => {
+    const apiFetch = vi.fn(async () => json({ applied: 1, ignored: 1 }));
+    const out = await reportReviewTime(apiFetch, [entry(1), entry(2)]);
+    expect(REVIEW_TIME_PATH).toBe('/review-time');
+    const [path, init] = apiFetch.mock.calls[0];
+    expect(path).toBe('/review-time');
+    expect(init).toMatchObject({ method: 'POST', timeout: 0, on401: 'ignore', keepalive: false });
+    expect(JSON.parse(init.body)).toEqual({ entries: [entry(1), entry(2)] });
+    expect(out).toEqual({ applied: 1, ignored: 1, unsent: [] });
+  });
+
+  it('splits into chunks of 50 and sums the answers', async () => {
+    const apiFetch = vi.fn(async () => ok());
+    const out = await reportReviewTime(apiFetch, entries(120));
+    expect(REVIEW_TIME_MAX_ENTRIES).toBe(50);
+    expect(apiFetch.mock.calls.map(([, init]) => JSON.parse(init.body).entries.length)).toEqual([50, 50, 20]);
+    expect(out.applied).toBe(3);
+  });
+
+  it('sends nothing for an empty list', async () => {
+    const apiFetch = vi.fn();
+    expect(await reportReviewTime(apiFetch, [])).toEqual({ applied: 0, ignored: 0, unsent: [] });
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('uses keepalive only when asked and the body is within 60 KB', async () => {
+    const apiFetch = vi.fn(async () => ok());
+    await reportReviewTime(apiFetch, [entry(1)], { keepalive: true });
+    expect(apiFetch.mock.calls[0][1].keepalive).toBe(true);
+    const big = [{ id: 'x'.repeat(KEEPALIVE_MAX_BYTES), ms: 1, source: 'panel' }];
+    await reportReviewTime(apiFetch, big, { keepalive: true });
+    expect(apiFetch.mock.calls[1][1].keepalive).toBe(false);
+  });
+
+  it.each([408, 429, 500, 503])('returns the chunk as unsent on %s so it can be retried', async (status) => {
+    const apiFetch = vi.fn(async () => json({}, { ok: false, status }));
+    const out = await reportReviewTime(apiFetch, [entry(1)]);
+    expect(out.unsent).toEqual([entry(1)]);
+  });
+
+  it.each([400, 403])('drops the entries on %s (the refusal would repeat)', async (status) => {
+    const apiFetch = vi.fn(async () => json({ error: { code: 'invalid_request' } }, { ok: false, status }));
+    expect((await reportReviewTime(apiFetch, [entry(1)])).unsent).toEqual([]);
+  });
+
+  it('returns the chunk as unsent and never throws when there is no HTTP answer', async () => {
+    const apiFetch = vi.fn(async () => { throw new Error('offline'); });
+    const out = await reportReviewTime(apiFetch, [entry(1)]);
+    expect(out).toEqual({ applied: 0, ignored: 0, unsent: [entry(1)] });
+  });
+
+  it('only the failing chunk is unsent', async () => {
+    let call = 0;
+    const apiFetch = vi.fn(async () => (call++ === 0 ? ok() : json({}, { ok: false, status: 503 })));
+    const out = await reportReviewTime(apiFetch, entries(60));
+    expect(out.applied).toBe(1);
+    expect(out.unsent).toHaveLength(10);
   });
 });

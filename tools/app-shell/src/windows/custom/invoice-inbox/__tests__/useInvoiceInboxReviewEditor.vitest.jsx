@@ -806,3 +806,46 @@ describe('useInvoiceInboxReviewEditor — incomplete new-vendor address (structu
     expect(missingOf(result)).toEqual([]);
   });
 });
+
+describe('useInvoiceInboxReviewEditor — confirm beforeSend (ETP-6615)', () => {
+  const CONFIRMED = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+
+  it('awaits beforeSend after the saves and before the request, with confirming already on', async () => {
+    const wait = deferred();
+    const beforeSend = vi.fn(() => wait.promise);
+    mockApply.mockResolvedValue(okOutcome(reviewOf('T1', [lineOf({ quantity: 3 })])));
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    act(() => { result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 3 })); });
+    let run;
+    act(() => { run = result.current.confirm({ beforeSend }); });
+    await waitFor(() => expect(beforeSend).toHaveBeenCalledTimes(1));
+    expect(mockApply.mock.invocationCallOrder[0]).toBeLessThan(beforeSend.mock.invocationCallOrder[0]);
+    expect(result.current.confirming).toBe(true);
+    expect(mockConfirm).not.toHaveBeenCalled();
+    await act(async () => { wait.resolve(); await run; });
+    expect(mockConfirm).toHaveBeenCalledWith(apiFetch, 'D1', 'T1');
+  });
+
+  it('a second confirm during the wait is ignored: beforeSend and the request run once', async () => {
+    const wait = deferred();
+    const beforeSend = vi.fn(() => wait.promise);
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    let first; let second;
+    act(() => { first = result.current.confirm({ beforeSend }); });
+    act(() => { second = result.current.confirm({ beforeSend }); });
+    await act(async () => { wait.resolve(); await Promise.all([first, second]); });
+    expect(await second).toBeNull();
+    expect(beforeSend).toHaveBeenCalledTimes(1);
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('works without beforeSend', async () => {
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    let answer;
+    await act(async () => { answer = await result.current.confirm(); });
+    expect(answer).toEqual(CONFIRMED);
+  });
+});
