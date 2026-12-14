@@ -21,6 +21,9 @@ vi.mock('sonner', () => ({
   },
 }));
 
+const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
+
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
@@ -258,6 +261,71 @@ describe('useEntity — blocking BP condition (ETP-5024)', () => {
     expect(result.current.blockingCondition).toBeNull();
     // ETP-5037: process-failure toasts now carry an explicit, longer duration.
     expect(toast.error).toHaveBeenCalledWith('Process failed for another reason', { duration: 8000 });
+  });
+
+  // ETP-6247 — a payment held by a remittance: the refusal toast offers «Ver remesa».
+  it('handleProcess: an ETGO_PaymentInRemittance refusal toasts with the «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'REM-9' },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-1', documentStatus: 'RPR' }); });
+    await act(async () => {
+      await result.current.handleProcess({ columnName: 'docAction', name: 'Reactivate' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('viewRemittance');
+    expect(options.duration).toBe(Infinity);
+    expect(options.closeButton).toBe(true);
+    options.action.onClick();
+    expect(mockNavigate).toHaveBeenCalledWith('/remittance/REM-9');
+  });
+
+  it('handleProcess: a refusal without the remittance key or id adds no «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'] },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-2', documentStatus: 'RPR' }); });
+    await act(async () => {
+      await result.current.handleProcess({ columnName: 'docAction', name: 'Reactivate' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action).toBeUndefined();
+  });
+
+  it('handleDelete: an ETGO_PaymentInRemittance refusal toasts with the «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'DELETE') {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'REM-9' },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-3', documentStatus: 'RPR' }); });
+    await act(async () => { await result.current.handleDelete(); });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('viewRemittance');
+    options.action.onClick();
+    expect(mockNavigate).toHaveBeenCalledWith('/remittance/REM-9');
   });
 
   // ETP-5577 — the draft-mode "Confirmar" (save, then complete) offers the same way out.

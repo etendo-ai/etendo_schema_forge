@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
-import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
+import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode, paymentInRemittanceToastOptions } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
 import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
@@ -35,6 +35,7 @@ import { notifySaveBlock } from '@/lib/saveBlockSignal.js';
 // ETP-5022: header policy has ONE home (app-shell-core/auth) — every request goes
 // through the shared apiFetch helper instead of a local buildHeaders + raw fetch.
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
 // ETP-5073 / DOC-04: the optimistic-locking token is remembered here (the one place every
 // record and every list row is parsed) and injected by apiFetch on the way out, so no call
 // site has to thread `updated` through by hand.
@@ -318,8 +319,13 @@ export async function extractErrorMessage(res, ui) {
 // ETP-5577 — a refusal's `messageKeys`, read from a clone so the body stays readable. Never
 // throws: a response that cannot be cloned or parsed simply has no keys.
 export async function readMessageKeys(res) {
+    return extractBackendMessageKeys(await readRefusalBody(res));
+}
+
+// The refusal's parsed JSON body, read from a clone; undefined when it cannot be cloned or parsed.
+export async function readRefusalBody(res) {
     try {
-        return extractBackendMessageKeys(await res.clone().json());
+        return await res.clone().json();
     } catch {
         return undefined;
     }
@@ -1458,6 +1464,7 @@ export function useEntity(entity, childEntity, {
 }) {
     const ui = useUI();
     const apiFetch = useApiFetch(apiBaseUrl);
+    const navigate = useOptionalNavigate();
     const [items, setItems] = useState([]);
     // The list response envelope minus the rows — i.e. any sibling of `response.data`
     // the backend chose to send (`totalRows`, `hasMore`, and notably aggregates like
@@ -2677,15 +2684,16 @@ export function useEntity(entity, childEntity, {
                 refresh();
                 return true;
             } else {
+                const remittanceOptions = paymentInRemittanceToastOptions(await readRefusalBody(res), ui, navigate);
                 const msg = await extractErrorMessage(res, ui);
-                toast.error(msg);
+                toast.error(msg, ...(remittanceOptions.action ? [remittanceOptions] : []));
                 return false;
             }
         } catch (err) {
             toast.error(err?.message || ui('networkErrorRetry'));
             return false;
         }
-    }, [selected, apiBaseUrl, entity, apiFetch, refresh, ui, invalidateEntityCache, cacheScope, specName, dataCache]);
+    }, [selected, apiBaseUrl, entity, apiFetch, refresh, ui, invalidateEntityCache, cacheScope, specName, dataCache, navigate]);
 
     const handleAddChild = useCallback(async (childData) => {
         if (!childEntity || !apiBaseUrl || !selected?.id) return;
@@ -2967,7 +2975,8 @@ export function useEntity(entity, childEntity, {
     // `else` body of handleProcess's `if (res.ok)`.
     const handleProcessFailure = useCallback(async (res) => {
         // ETP-5577: the refusal's identity, read before extractErrorMessage consumes the body.
-        const messageKeys = await readMessageKeys(res);
+        const body = await readRefusalBody(res);
+        const messageKeys = extractBackendMessageKeys(body);
         const msg = await extractErrorMessage(res, ui);
         // ETP-5024: a "BP on hold" Complete-time refusal must render as a persistent
         // inline banner instead of an auto-dismissing toast — skip the toast for it and
@@ -2984,11 +2993,12 @@ export function useEntity(entity, childEntity, {
             toast.error(msg, {
                 duration: PROCESS_FAILURE_TOAST_DURATION_MS,
                 ...periodNotAvailableToastOptions(messageKeys, ui, { date: documentPeriodDate(selected) }),
+                ...paymentInRemittanceToastOptions(body, ui, navigate),
             });
         }
         // A refused process may still have bumped `updated` — see refreshRecordVersion.
         await refreshRecordVersion(selected?.id);
-    }, [ui, selected, refreshRecordVersion]);
+    }, [ui, selected, refreshRecordVersion, navigate]);
 
     const handleProcess = useCallback(async (process, paramValues = {}) => {
         if (!selected?.id) return;
