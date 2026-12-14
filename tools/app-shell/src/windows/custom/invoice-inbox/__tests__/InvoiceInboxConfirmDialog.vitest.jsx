@@ -152,3 +152,22 @@ describe('InvoiceInboxConfirmDialog', () => {
     expect(maybe('invoice-inbox-confirm-dialog')).toBeNull();
   });
 });
+
+describe('InvoiceInboxConfirmDialog onActivity (ETP-6615)', () => {
+  it('reports a pointer, key, wheel and scroll event inside the dialog', () => {
+    const onActivity = vi.fn();
+    setup({ onActivity });
+    const dialog = tid('invoice-inbox-confirm-dialog');
+    fireEvent.pointerDown(dialog);
+    fireEvent.keyDown(dialog, { key: 'a' });
+    fireEvent.wheel(dialog);
+    fireEvent.scroll(dialog);
+    expect(onActivity).toHaveBeenCalledTimes(4);
+  });
+
+  it('works without onActivity', () => {
+    setup();
+    fireEvent.pointerDown(tid('invoice-inbox-confirm-dialog'));
+    expect(tid('invoice-inbox-confirm-dialog')).toBeInTheDocument();
+  });
+});
