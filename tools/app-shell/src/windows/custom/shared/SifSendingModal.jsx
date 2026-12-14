@@ -138,14 +138,14 @@ export default function SifSendingModal({
               <button
                 type="button"
                 onClick={handleClose}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
+                style={{ padding: '8px 16px', borderRadius: 360, border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
               >
                 {ui('cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleSend}
-                style={{ padding: '8px 16px', borderRadius: '8px', background: 'var(--status-info-fg)', color: 'hsl(var(--card))', border: 'none', cursor: 'pointer' }}
+                style={{ padding: '8px 16px', borderRadius: 360, background: 'var(--status-info-fg)', color: 'hsl(var(--card))', border: 'none', cursor: 'pointer' }}
               >
                 {ui('sendToSifConfirm')}
               </button>
@@ -207,7 +207,7 @@ export default function SifSendingModal({
               <button
                 type="button"
                 onClick={handleClose}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
+                style={{ padding: '8px 16px', borderRadius: 360, border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
               >
                 {ui('close')}
               </button>

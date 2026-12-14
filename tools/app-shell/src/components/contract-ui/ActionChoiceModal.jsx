@@ -828,6 +828,8 @@ const PRIMARY_BTN_TONE_STYLES = {
  * they never mutate them. (ETP-5674: ConfirmResultModal no longer has a popup variant — it
  * implements the same PopUps design on its own, so it does not consume these.)
  */
+// Design rule (ETP-6575): pop-up buttons are rounded (pill, borderRadius 360); app buttons are
+// square (8px). Any dialog footer / close × should spread these rather than re-style.
 export const POPUP_MODAL_STYLES = Object.freeze({
   overlay: overlayStyle,
   dialog: dialogStyle,

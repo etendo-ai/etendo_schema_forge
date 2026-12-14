@@ -585,6 +585,11 @@ did (`derived.lineCount`). The «Datos fiscales» step (ETP-6179) is a separate 
 in both popups; «Atrás» returns to the choice popup with the ticks kept. Requests, their order, error
 accumulation, retry and close routing are unchanged.
 
+The popup buttons are rounded (pill, `borderRadius: 360`), as the design says «app = square,
+pop-up = rounded»: the choice popup, the «Datos fiscales» step (`InvoiceSifStepModal`, which now
+reuses `POPUP_MODAL_STYLES` for × / Cancel / Atrás / Confirm), the delivery-confirm popup and the
+create-invoice popup. See `docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
+
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
 On a COMPLETED order, `CreateDocsModal` offers a card per still-pending action (create

@@ -285,7 +285,7 @@ export default function ConfirmInOutModal({
           <button
             type="button"
             onClick={onClose}
-            style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, border: 'none', background: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 20, lineHeight: 1 }}
+            style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 360, border: 'none', background: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 20, lineHeight: 1 }}
             onMouseEnter={e => { e.currentTarget.style.background = 'hsl(var(--muted))'; }}
             onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}
           >
@@ -375,7 +375,7 @@ export default function ConfirmInOutModal({
             data-testid="confirm-modal-cancel-btn"
             onClick={onClose}
             disabled={busy}
-            style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '9px 16px', borderRadius: 9, border: '1px solid hsl(var(--border-subtle))', background: CANCEL_REST_BG, color: 'hsl(var(--muted-foreground))', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.5 : 1 }}
+            style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '9px 16px', borderRadius: 360, border: '1px solid hsl(var(--border-subtle))', background: CANCEL_REST_BG, color: 'hsl(var(--muted-foreground))', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.5 : 1 }}
             onMouseEnter={e => { if (!busy) e.currentTarget.style.background = CANCEL_HOVER_BG; }}
             onMouseLeave={e => { e.currentTarget.style.background = CANCEL_REST_BG; }}
           >
@@ -387,7 +387,7 @@ export default function ConfirmInOutModal({
               data-testid="confirm-modal-sif-back-btn"
               onClick={sif.back}
               disabled={loading}
-              style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '9px 16px', borderRadius: 9, border: '1px solid hsl(var(--border-subtle))', background: CANCEL_REST_BG, color: 'hsl(var(--muted-foreground))', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.5 : 1 }}
+              style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '9px 16px', borderRadius: 360, border: '1px solid hsl(var(--border-subtle))', background: CANCEL_REST_BG, color: 'hsl(var(--muted-foreground))', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.5 : 1 }}
             >
               {ui('back')}
             </button>
@@ -397,7 +397,7 @@ export default function ConfirmInOutModal({
             data-testid="confirm-modal-confirm-btn"
             onClick={onPrimary}
             disabled={confirmDisabled}
-            style={{ whiteSpace: 'nowrap', height: 38, display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, padding: '0 18px', borderRadius: 9, border: 'none', background: confirmRestBg, color: 'hsl(var(--card))', cursor: confirmDisabled ? 'not-allowed' : 'pointer', transition: 'background .15s' }}
+            style={{ whiteSpace: 'nowrap', height: 38, display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, padding: '0 18px', borderRadius: 360, border: 'none', background: confirmRestBg, color: 'hsl(var(--card))', cursor: confirmDisabled ? 'not-allowed' : 'pointer', transition: 'background .15s' }}
             onMouseEnter={e => { if (!confirmDisabled) e.currentTarget.style.background = CONFIRM_HOVER_BG; }}
             onMouseLeave={e => { e.currentTarget.style.background = confirmRestBg; }}
           >

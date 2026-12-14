@@ -93,18 +93,18 @@ export const cardStyle = {
 // which rendered a saturated blue instead of the dark gray/primary fill used by
 // the real "Crear Factura"/"Confirmar" buttons (e.g. GoodsShipmentActions.jsx).
 export const btnPrimaryStyle = {
-  padding: '5px 14px', borderRadius: 6, border: 'none',
+  padding: '5px 14px', borderRadius: 360, border: 'none',
   background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))', fontWeight: 500, fontSize: 13,
   cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
 };
 
 export const btnSecondaryStyle = {
-  fontSize: 12, padding: '7px 14px', borderRadius: 6,
+  fontSize: 12, padding: '7px 14px', borderRadius: 360,
   border: '1px solid hsl(var(--text-disabled))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer',
 };
 
 export const closeBtnStyle = {
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
+  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 360,
   background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))',
 };
 

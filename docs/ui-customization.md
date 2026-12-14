@@ -4288,3 +4288,16 @@ Dismissible), centred at the bottom.
 - **Position:** sonner's `bottom-center` centres on the viewport; the app's sidebar rail (56px) makes the strip sit about
   28px left of the centre of the content area.
 - First (and so far only) user: the Remittance window (`docs/generated-custom-windows/remittance.md`).
+
+## App buttons square, pop-up buttons rounded (ETP-6575)
+
+Design decision (Figma): buttons of the **app** (record toolbar, tables, forms) are square (8px radius);
+buttons of a **pop-up** (modal / dialog footer actions and its close ×) are rounded (pill,
+`borderRadius: 360`). Criterion for any new or touched dialog: app = square, pop-up = rounded.
+
+- Reuse the primitives instead of re-styling: `POPUP_MODAL_STYLES` (`cancelBtn`, `primaryBtn`, `closeBtn`)
+  exported by `components/contract-ui/ActionChoiceModal.jsx`, or `MODAL_STYLES.btnCancel` from
+  `components/contract-ui/modal-styles.js`. `ConfirmDocumentModal`'s `btnPrimaryStyle` /
+  `btnSecondaryStyle` / `closeBtnStyle` are pill too.
+- Do not round toolbar, table or form buttons, even when they open a pop-up.
+- Dialogs not yet aligned (square footers, left as is for now): see the ETP-6575 delivery notes.

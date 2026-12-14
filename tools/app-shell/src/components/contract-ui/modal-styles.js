@@ -1,3 +1,6 @@
+// Design rule (ETP-6575): app buttons are square (8px), POP-UP buttons are rounded (pill,
+// borderRadius 360). Dialog footers/close icons use these or POPUP_MODAL_STYLES; see
+// docs/ui-customization.md "App buttons square, pop-up buttons rounded".
 export const MODAL_STYLES = {
   dialog: {
     display: 'flex',

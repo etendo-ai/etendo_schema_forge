@@ -15,7 +15,7 @@ import {
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
-import { isOwnEscape, useDialogFocusTrap } from '@/components/contract-ui/ActionChoiceModal.jsx';
+import { isOwnEscape, useDialogFocusTrap, POPUP_MODAL_STYLES } from '@/components/contract-ui/ActionChoiceModal.jsx';
 import {
   isRectificationCodeField,
   isSifFieldRequired,
@@ -659,6 +659,15 @@ export function InvoiceSifStepPanel({ sif, readOnly = false, notice, 'data-testi
   return hostTestId ? <div data-testid={hostTestId}>{panel}</div> : panel;
 }
 
+// Pop-up buttons are rounded (pill), app buttons square: reuse the shared PopUps primitives.
+const SIF_POPUP_CLOSE_STYLE = { ...POPUP_MODAL_STYLES.closeBtn, position: 'static', padding: 0 };
+const SIF_POPUP_PRIMARY_STYLE = {
+  ...POPUP_MODAL_STYLES.primaryBtn,
+  padding: '8px 20px',
+  background: 'hsl(var(--primary))',
+  color: 'hsl(var(--primary-foreground))',
+};
+
 /**
  * The step as a dialog of its own, for a flow whose first step is a shared modal it cannot
  * extend (the quotation's ActionChoiceModal). Same panel, with Back / Confirm.
@@ -718,7 +727,8 @@ export function InvoiceSifStepModal({
             aria-label={ui('close')}
             onClick={onClose}
             disabled={loading}
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md text-lg leading-none text-muted-foreground hover:bg-muted disabled:opacity-50"
+            style={SIF_POPUP_CLOSE_STYLE}
+            className="h-7 w-7 text-lg leading-none hover:bg-muted disabled:opacity-50"
           >
             &times;
           </button>
@@ -742,7 +752,8 @@ export function InvoiceSifStepModal({
             data-testid="invoice-sif-step-modal-cancel"
             onClick={onCancel ?? onClose}
             disabled={loading}
-            className="text-xs px-3.5 py-1.5 rounded-md border border-border text-muted-foreground whitespace-nowrap disabled:opacity-50"
+            style={POPUP_MODAL_STYLES.cancelBtn}
+            className="whitespace-nowrap disabled:opacity-50"
           >
             {ui('cancel')}
           </button>
@@ -752,7 +763,8 @@ export function InvoiceSifStepModal({
               data-testid="invoice-sif-step-modal-back"
               onClick={sif.back}
               disabled={loading}
-              className="text-xs px-3.5 py-1.5 rounded-md border border-border text-muted-foreground whitespace-nowrap disabled:opacity-50"
+              style={POPUP_MODAL_STYLES.cancelBtn}
+            className="whitespace-nowrap disabled:opacity-50"
             >
               {ui('back')}
             </button>
@@ -762,7 +774,8 @@ export function InvoiceSifStepModal({
             data-testid="invoice-sif-step-modal-confirm"
             onClick={onConfirm}
             disabled={disabled}
-            className="text-[13px] font-medium px-3.5 py-1.5 rounded-md bg-primary text-primary-foreground whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
+            style={SIF_POPUP_PRIMARY_STYLE}
+            className="whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {loading ? ui('soProcessing') : confirmLabel}
           </button>
