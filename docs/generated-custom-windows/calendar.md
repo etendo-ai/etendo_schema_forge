@@ -153,8 +153,12 @@ keep every spec single-window, and let the custom frontend do the aggregation.
 - The year's status from its periods sits on the left of the detail toolbar, next to
   **Cancelar**, where every document shows its status (`topbarExtra` slot): the same tag as the list
   column (see "Year status in the list" below), read from the record, no request (ETP-5592 CP-1).
-  Whether the year-end close ran is no longer a tag: the kebab says it (**Cerrar Año** or
-  **Deshacer Cierre de Año**).
+  Next to it, a grey **Año cerrado** tag once Close Year ran for the year. Both it and the kebab
+  action (**Cerrar Año** or **Deshacer Cierre de Año**) come from the stored `etgoIsClosed`
+  (`C_Year.EM_Etgo_Is_Closed`, from core's `AD_Org_Closing`, com.etendoerp.go `neo-headless.md`
+  §4.6d). Closing or undoing reloads the page, so both follow at once. It replaced "the year has
+  closing entries", which missed closed years with nothing to regularize and could mark the next
+  year as closed through its opening entries; there is no "Año no cerrado" tag.
 - **Year status in the list (ETP-5592 CP-1/CP-2/CP-4).** Columns Año fiscal · Estado · Descripción,
   widths by content. Estado is the stored computed column `C_Year.EM_Etgo_Period_Status`
   (`etgoPeriodStatus`, com.etendoerp.go, `docs/neo-headless.md` §4.6d): the status shared by every
@@ -203,10 +207,10 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   `docs/walkthrough-flows.md`.
 - The top-level `calendar` entity (`C_Calendar`) itself is not exposed as a browsable tab — most
   tenants have exactly one calendar per organization, provisioned by onboarding, not managed here.
-  The year-closed badge and **Cerrar Año** read `end-year-close/accounting`, an accounting
-  entity: a role without the `showAccountingFields` capability gets `403` there (ETP-5648), so the
-  badge is not shown (`useYearCloseStatus` resolves `null`) and the kebab falls back to offering
-  **Cerrar Año**, as it does for any unknown state. Among the template roles only Finance holds this window.
+  The "Año cerrado" tag and the kebab read the year's own `etgoIsClosed`, so a role without the
+  `showAccountingFields` capability (ETP-5648, 403 on `end-year-close/accounting`) still sees them
+  right; only the Contabilidad tab needs that capability (since ETP-5592; before, they read the
+  accounting entity and fell back to "not closed"). Among the template roles only Finance holds this window.
 
 ## Interaction model
 - Route: `/calendar` for the year list and `/calendar/:recordId` for the year detail.
@@ -469,6 +473,7 @@ both bulk buttons are disabled. A failure opens the result dialog with the trans
 | Field | Type | Visibility | Grid | Form | Notes |
 |-------|------|------------|------|------|-------|
 | fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5) |
+| etgoIsClosed | boolean | readOnly | no | no | Stored computed `EM_Etgo_Is_Closed`: Close Year ran (core `AD_Org_Closing`). Drives the "Año cerrado" tag and the kebab (ETP-5592) |
 | etgoPeriodStatus | status | readOnly | yes | no | Stored computed `EM_Etgo_Period_Status` (N/O/C/P/M, NULL without periods), kept by the engine on every period open/close (ETP-5592 CP-1) |
 | description | string | editable | yes | yes | Optional |
 | calendar | foreignKey | system | no | no | Hidden parent-link field (`C_Calendar_ID`, `AD_Column.ISPARENT='Y'`); no UI selector. On direct Fiscal Calendar creates, `YearCloseHandler` sets it from the current organization calendar and ignores any caller value — see Issue 1 note above (ETP-4948, fixed) |
@@ -724,7 +729,7 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
   states and the per-row double-submit guard, not just the happy path).
 - `tools/app-shell/src/windows/custom/calendar/useYearHasPeriods.js` (ETP-4948) — the "does this
   year already have periods" existence check gating the **Create Periods** button, with its own
-  Vitest suite mirroring `useYearCloseStatus.vitest.jsx`'s coverage shape (resolves true/false,
+  Vitest suite (resolves true/false,
   resolves null on failure, stays undefined with no fetch when `yearId` is absent, re-fetches on
   `neo:processSuccess`).
 - `tools/app-shell/src/windows/custom/fiscal-calendar/CloseYearConfirmModal.jsx` (+
