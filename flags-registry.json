@@ -2202,21 +2202,41 @@
       "owner": "valenvivaldi",
       "jira": "ETP-6567",
       "created": "2026-12-04",
-      "flag": {
+      "$flagRetiredComment": "KILLED — the `flag` object (mcp-batch-steps) was removed in ETP-6694 together with the feature: the steps form of etendo_batch is gone and flows of different calls are etendo_routine exec (ETP-6621). McpBatchSteps, McpBatchStepsSchema, McpBatchStepsFlag and GoFeatureFlags.FLAG_MCP_BATCH_STEPS were deleted; the engine files the form shared with routines (McpStepsPlan, McpStepConditions, McpStepReferences) moved to the mcp-routines contribution in com.etendoerp.go. This entry stays only until the Production close-out (retirement.production) is recorded; then it is deleted.",
+      "paths": [],
+      "$pathsComment": "Backend owned files added with ETP-6567 (com.etendoerp.go).",
+      "retirement": {
+        "branch": "kill",
+        "ticket": "ETP-6694",
         "key": "mcp-batch-steps",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttl": "2027-03-01",
-        "ttlNote": "Decide on this date whether the steps form goes GA (retire the flag), stays in beta with a new TTL or is rolled back, based on its use and errors and the KR2.1 first-call success per arm (ETP-6600).",
         "symbols": [
           "mcp-batch-steps",
           "MCP_BATCH_STEPS"
         ],
-        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_MCP_BATCH_STEPS and its one evaluator McpBatchStepsFlag (com.etendoerp.go); retiring the flag is a grep for that class."
-      },
-      "$gatingComment": "Toggle points in com.etendoerp.go: ToolRegistry (buildBatchTool declares steps, and its description and title name the steps form; declaredArgumentNames, the unknown-argument guard), McpToolAnnotations (openWorldHint of etendo_batch), McpHowToTool (the usage text of etendo_how_to) and McpToolRouter (routing of a call with steps). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
-      "paths": [],
-      "$pathsComment": "Backend owned files added with ETP-6567 (com.etendoerp.go)."
+        "ttlNote": "Decide on this date whether the steps form goes GA (retire the flag), stays in beta with a new TTL or is rolled back, based on its use and errors and the KR2.1 first-call success per arm (ETP-6600).",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303 — internal alpha only (9 people) from 2026-12-11, never announced; stage off applied in Production on 2026-12-14 (Datadog serves false to everyone). The 30-day window was waived by the owner in that comment.",
+          "userDocs": "not-user-visible: internal alpha only, never announced to testers and never documented on help.etendo.ai",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
+        },
+        "ticketItems": [
+          {
+            "id": "remeasure-etp-6600",
+            "note": "Re-measure with the ETP-6600 tests once the removal is in Production: first-call success must not drop",
+            "accepted": {
+              "by": "valenvivaldi",
+              "date": "2026-12-14",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
+            },
+            "rehomedTo": "ETP-6694"
+          }
+        ],
+        "signOff": {
+          "by": "valenvivaldi",
+          "date": "2026-12-14",
+          "ref": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
+        }
+      }
     },
     {
       "id": "onboarding-tenant-pool",
