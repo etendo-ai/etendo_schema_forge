@@ -484,12 +484,14 @@ describe('DynamicReportView — drill-down (F9)', () => {
     return screen.findByTestId('DynamicDrillPanel__ledger');
   };
 
-  it('only a leaf account opens its ledger; a summary row only folds', async () => {
+  it('a summary row opens the ledger of its subtree, folded or open; a leaf its own (ETP-6722 obs 2)', async () => {
     renderView();
     await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
-    expect(screen.queryByTestId('DynamicReportTable__ledger')).toBeNull();
+    // E1 is open, C1 folded: C1 stands for its hidden 700.
+    expect(screen.getByTestId('DynamicReportTable__subtreeLedger')).toHaveTextContent('Ventas');
+    expect(screen.getByTestId('DynamicReportTable__ledger')).toHaveTextContent('Ventas de mercaderías');
     fireEvent.click(screen.getByTestId('DynamicReportPanel__expandAll'));
-    expect(await screen.findAllByTestId('DynamicReportTable__ledger')).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByTestId('DynamicReportTable__subtreeLedger')).toHaveLength(2));
     expect(screen.getByTestId('DynamicReportTable__ledger')).toHaveTextContent('700 - Ventas nacionales');
   });
 

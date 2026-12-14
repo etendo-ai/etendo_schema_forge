@@ -163,7 +163,10 @@ describe('expansionForLevel with maxIndent', () => {
       const [x, y] = fold(rows);
       expect(x.foldedRange).toBeUndefined();
       expect(y.foldedRange).toEqual({ from: '431', to: '431' });
-      expect(fold(rows, ['X', 'Y']).some((r) => r.foldedRange)).toBe(false);
+      // ETP-6722 obs 2: an open row keeps its subtree range too, under the same exactness rule.
+      const open = fold(rows, ['X', 'Y']);
+      expect(open.find((r) => r.node_id === 'X').foldedRange).toBeUndefined();
+      expect(open.find((r) => r.node_id === 'Y').foldedRange).toEqual({ from: '431', to: '431' });
     });
   });
 });

@@ -158,11 +158,11 @@ function RowToggle({ row, name, open, split, splittable, onToggle, onToggleSplit
   );
 }
 
-/** A leaf account's name opens its ledger (F9); any other row's name is plain text. */
-function RowName({ drillable, name, onOpenLedger }) {
+/** A leaf account's name opens its ledger (F9); an open summary row's, the ledger of its subtree (ETP-6722 obs 2); any other is plain text. */
+function RowName({ drillable, name, onOpenLedger, subtree = false }) {
   if (!(onOpenLedger && drillable)) return <span>{name}</span>;
   return (
-    <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpenLedger} data-testid="DynamicReportTable__ledger">
+    <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpenLedger} data-testid={subtree ? 'DynamicReportTable__subtreeLedger' : 'DynamicReportTable__ledger'}>
       {name}
     </Button>
   );
@@ -279,6 +279,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
                       data-testid="RowToggle__2e8fe9" />
                     <RowName
                       drillable={drillable || explainable}
+                      subtree={open && Boolean(row.foldedRange)}
                       name={name}
                       onOpenLedger={explainable ? () => opener(groups.find((g) => g.pos === 0), 'current')(row.amount) : onOpenLedger && (() => { const calc = foldedCalculated(row, 0, 'current', mode); onOpenLedger(row, null, row.amount - calc, calc); })}
                       data-testid="RowName__2e8fe9" />
