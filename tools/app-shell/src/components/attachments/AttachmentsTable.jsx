@@ -174,6 +174,11 @@ function useSelectionSync({ selectable, selectedIds, items, loading, onSelection
  *                    other way to pull its fiscal XML bundle; the Adjuntos tab stopped
  *                    passing it when the selection bar replaced it (ETP-5526).
  *   formatBytes    - (bytes) => string
+ *   extraColumns   - optional DataTable column definitions inserted right after the file
+ *                    name (ETP-6284). Each `render(row)` receives the normalized row, which
+ *                    keeps every key of the original attachment object, so a caller that
+ *                    decorates its items can show its own facts per file. SifAttachmentsSection
+ *                    uses it for the SII record type and state; omitted, the grid is unchanged.
  *
  * ── Selection is an opt-in, caller-owned capability (ETP-5526) ─────────────────
  *   selectedIds        - Set<string> | undefined. Supplying it turns the checkbox column
@@ -197,6 +202,7 @@ export default function AttachmentsTable({
   selectedIds,
   onSelectionChange,
   formatBytes,
+  extraColumns,
 }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
@@ -238,6 +244,7 @@ export default function AttachmentsTable({
         )
         : <span className="font-medium text-foreground" data-testid={`attachment-name-${row.id}`}>{row.name}</span>),
     },
+    ...(Array.isArray(extraColumns) ? extraColumns : []),
     {
       key: 'size',
       label: ui('attachmentsSize'),
@@ -271,7 +278,7 @@ export default function AttachmentsTable({
       type: 'string',
       render: (row) => (row.uploading ? null : (row.uploadedByName || ui('attachmentsUnknownUser'))),
     },
-  ], [ui, locale, formatBytes]);
+  ], [ui, locale, formatBytes, extraColumns]);
 
   const actionCount = (onDownload ? 1 : 0) + (onDelete ? 1 : 0);
   const rowQuickActions = actionCount > 0

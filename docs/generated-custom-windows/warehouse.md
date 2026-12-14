@@ -11,6 +11,7 @@ Use this window to maintain warehouse master records and understand what is phys
 - Open a saved warehouse and use the detail surface as an operational workspace: view stock data in the sidebar, inspect per-product stock in the Products tab, and trace movements in the Transactions tab.
 - Follow navigable links from transaction rows directly to the source document (goods receipt, goods shipment, goods movement, or physical inventory) when a GO window exists for that document type.
 - Attach files to a warehouse record via the Attachments tab.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 ## Interaction model
 

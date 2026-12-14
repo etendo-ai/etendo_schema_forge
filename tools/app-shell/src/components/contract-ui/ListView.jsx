@@ -41,6 +41,7 @@ import { useListToolbarTabsFit } from './useListToolbarTabsFit.js';
 import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
   readListState,
@@ -204,7 +205,7 @@ function ListFilterBarSection(props) {
  */
 function ListTableRegion({
   ownScroll, Table, tableProps, hook, ui, tablePaddingX, tablePaddingBottom,
-  onReachBottom, viewMode, galleryRenderer, navigate, windowName, token, apiBaseUrl,
+  onReachBottom, viewMode, galleryRenderer, navigate, windowName, token, apiBaseUrl, hasStaticColumns,
 }) {
   if (ownScroll) {
     // Only the TRUE initial fetch (no items yet) hands `loading` to the Table, which renders
@@ -231,12 +232,15 @@ function ListTableRegion({
       onReachBottom={onReachBottom}
       className={`${tablePaddingX} ${tablePaddingBottom}`}
       data-testid="ScrollPane__620cbc">
-      {showGallery && (
+      {showGallery && !hasStaticColumns && (
         // ETP-6166 — the advanced filter only becomes `criteria=` once the Table reports its
         // columns (`onColumnsReady`), and the gallery replaces the Table. Without this hidden,
         // row-less copy a filter restored from the session snapshot (e.g. back from a record
         // with Cancel) never reaches the request: the catalog lists everything while the
         // Filters button still counts it.
+        // ETP-6654 — only when the columns are not known statically (`initialColumns` /
+        // `Table.listColumns`): then ListView already holds them and no probe is needed.
+        // follow-up: Declare listColumns on the custom list tables
         <div hidden aria-hidden="true" data-testid="list-columns-probe">
           <Table {...tableProps} data={[]} data-testid="Table__620cbc" />
         </div>
@@ -662,12 +666,20 @@ export function ListView({
     restoredListState ? (restoredListState.advancedFilter ?? null) : initialAdvancedFilter,
   );
 
-  const [reportedColumns, setTableColumns] = useState(initialColumns ?? []);
+  // ETP-6654 — columns known on the first render, so the restored sort and filter already travel
+  // in the first request: the explicit `initialColumns` prop wins, then the columns the Table
+  // component declares (`Table.listColumns`, emitted by the generator). A Table that declares
+  // none keeps the previous path: it reports them through `onColumnsReady` and the list reloads.
+  // follow-up: Declare listColumns on the custom list tables
+  const staticColumns = initialColumns ?? Table?.listColumns ?? null;
+  const hasStaticColumns = Array.isArray(staticColumns);
+  const [reportedColumns, setTableColumns] = useState(staticColumns ?? []);
   // ETP-5684 — DataTable hides a `visibleWhenCapability` column from the grid, but the
   // advanced filter, the sort popover, the report/export drawer and useEntity's columnDefs
   // all read these columns too. Gate them once here so a role without the capability
   // cannot filter, sort or export by a column it cannot see.
   const capabilities = useCapabilitiesSafe();
+  const accessLoaded = useAccessLoadedSafe();
   const gridColumnViewsFlag = useFeatureFlag(GRID_COLUMN_VIEWS);
   const gridViewSurfaceEligible = gridColumnViewsFlag
     && Boolean(windowName && entity)
@@ -866,12 +878,21 @@ export function ListView({
 
   const { initialSortColumn, initialSortDirection } = parseListSortBy(listSortBy);
 
+  // ETP-6654 — while the role's access is still loading every gated column reads as hidden: keep a
+  // restored filter on one out of the request (the drop effect below decides once it loads).
+  const requestColumnFilters = useMemo(
+    () => (accessLoaded
+      ? columnFilters
+      : Object.fromEntries(Object.entries(columnFilters).filter(([key]) => !gatedColumnKeys.has(key)))),
+    [accessLoaded, columnFilters, gatedColumnKeys],
+  );
+
   const hook = useEntity(entity, null, {
     token,
     apiBaseUrl,
     baseFilter: effectiveFilter,
     columnDefs,
-    columnFilters,
+    columnFilters: requestColumnFilters,
     trailingFilter: advancedFilterPart,
     specName: windowName,
     // ETP-4994 — seed the hook with the sort the user left behind, if any. Deliberately NOT
@@ -885,6 +906,10 @@ export function ListView({
   // back from the session snapshot or a saved preset. Drop it, instead of letting it narrow
   // or order the list by a column the user cannot see.
   useEffect(() => {
+    // ETP-6654 — with static columns this runs on the first render, possibly before the role's
+    // capabilities are fetched: an unloaded map gates every capability column, which would drop
+    // a legitimate restored filter. Wait for the answer; the effect re-runs when it arrives.
+    if (!accessLoaded) return;
     if (gatedColumnKeys.size === 0) return;
     setColumnFilters(prev => {
       const kept = Object.entries(prev ?? {}).filter(([key]) => !gatedColumnKeys.has(key));
@@ -899,7 +924,7 @@ export function ListView({
       hook.setSortColumn(initialSortColumn);
       hook.setSortDirection(initialSortDirection);
     }
-  }, [gatedColumnKeys, hook.sortColumn, hook.setSortColumn, hook.setSortDirection, initialSortColumn, initialSortDirection]);
+  }, [accessLoaded, gatedColumnKeys, hook.sortColumn, hook.setSortColumn, hook.setSortDirection, initialSortColumn, initialSortDirection]);
 
   // ETP-4994 — mirror the live grid state into the session snapshot. Writes nothing (and
   // removes any previous key) while the list is still at the window's own default, so an
@@ -965,7 +990,10 @@ export function ListView({
       return;
     }
     refreshRef.current?.();
-  }, [columnFilters, effectiveFilter, advancedFilterPart, hook.sortColumn, hook.sortDirection]);
+    // `hook.listQueryKey` (ETP-6654): the resolved backend query. It changes when the table's
+    // columns arrive after the first request and turn the UI sort/filter keys into backend keys,
+    // so page 0 is requested again with the key every later page will extend.
+  }, [columnFilters, effectiveFilter, advancedFilterPart, hook.sortColumn, hook.sortDirection, hook.listQueryKey]);
 
   // External refresh signal — increments when the host wants to force a reload
   // (e.g. after cloning records via CloneOrderModal).
@@ -1777,6 +1805,7 @@ export function ListView({
           <ListTableRegion
             ownScroll={listViewOptions?.tableOwnsScroll ?? tableOwnsScroll}
             Table={Table}
+            hasStaticColumns={hasStaticColumns}
             tableProps={tableProps}
             hook={hook}
             ui={ui}

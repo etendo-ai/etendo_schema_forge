@@ -294,6 +294,80 @@ def new_seed_id() -> str:
     return secrets.token_hex(6)
 
 
+# --------------------------------------------------------------------------- prepared snapshot
+#
+# ETP-6649: a suite that needs a PREPARED environment (okr: products with stock, cash and bank
+# accounts, demo documents …) can never be `fresh` in the D50 sense, whose documents must be empty.
+# `make mcp-snapshot` records, once, every row the checklist can list on the prepared target, by id;
+# the freshness check then explains those rows like a baseline. Rows added later still count: one
+# tagged with a harness marker is a leftover (`clean`), any other one is `dirty`. Rows of the
+# snapshot that disappear are not flagged — deleting is not new data — and a list that cannot be
+# read whole (a partial page) cannot be snapshotted at all.
+
+SNAPSHOT_VERSION = 1
+
+
+def snapshot_path(target_name: str) -> Path:
+    return SEEDS_DIR / f"{target_name}.snapshot.json"
+
+
+def read_snapshot(target_name: str) -> dict[str, Any] | None:
+    path = snapshot_path(target_name)
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_snapshot(target_name: str, snapshot: dict[str, Any]) -> Path:
+    path = snapshot_path(target_name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def _row_id(row: Any, id_path: str = "id") -> str:
+    value = _json(_path(row, id_path)) if isinstance(row, dict) else None
+    return str(value) if value is not None else json.dumps(row, sort_keys=True, ensure_ascii=False)
+
+
+async def take_snapshot(checklist: Checklist, *, call: CallFn, tools: set[str], target: dict[str, Any],
+                        now: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """Read every checklist entity the live catalogue offers. Returns (snapshot, problems).
+
+    The snapshot is None when anything could not be read whole: a prepared baseline with holes
+    would explain rows it never saw. A row carrying a harness marker is refused too — a snapshot
+    must describe the preparation, not a previous run's leftovers.
+    """
+    entities: dict[str, Any] = {}
+    problems: list[str] = []
+    for kind, items in (("documents", checklist.documents), ("masterData", checklist.master_data)):
+        for ent in items:
+            if ent["tool"] not in tools:
+                entities[ent["name"]] = {"kind": kind, "tool": ent["tool"], "reason": TOOL_NOT_OFFERED}
+                continue
+            try:
+                payload = await call(ent["tool"], ent.get("args") or {})
+                rows = extract_rows(payload)
+                count = count_rows(payload)
+            except Exception as exc:  # noqa: BLE001 - reported, the snapshot is refused
+                problems.append(f"{ent['name']}: {type(exc).__name__}: {exc}")
+                continue
+            if len(rows) != count:
+                problems.append(f"{ent['name']}: read {len(rows)} of {count} rows (partial page)")
+                continue
+            tagged = [r for r in rows if _has_marker(r)]
+            if tagged:
+                problems.append(f"{ent['name']}: {len(tagged)} row(s) carry a harness marker")
+                continue
+            entities[ent["name"]] = {"kind": kind, "tool": ent["tool"],
+                                     "ids": sorted(_row_id(r, ent.get("idPath") or "id") for r in rows)}
+    if problems:
+        return None, problems
+    return {"snapshotVersion": SNAPSHOT_VERSION, "target": target["name"], "url": target.get("url"),
+            "platform": checklist.platform, "checklistSha": checklist.sha, "takenAt": now,
+            "entities": entities}, []
+
+
 # --------------------------------------------------------------------------- verify
 
 
@@ -468,6 +542,7 @@ async def assess_freshness(
     baseline: dict[str, Any] | None,
     manifest: dict[str, Any] | None,
     now: str,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The four checks of plan §5.9, through the MCP only. Never raises.
 
@@ -518,6 +593,13 @@ async def assess_freshness(
                 "detail": f"{TOOL_NOT_OFFERED}: {entry['tool']} is not in the live catalogue"}
 
     markers: list[dict[str, Any]] = []
+    # ETP-6649: rows recorded by `make mcp-snapshot` on a prepared target are explained, like a baseline.
+    snapshot = snapshot if snapshot and snapshot.get("url") == target.get("url") else None
+
+    def known(name: str) -> set[str] | None:
+        ids = (((snapshot or {}).get("entities") or {}).get(name) or {}).get("ids")
+        return set(ids) if ids is not None else None
+
     documents = []
     for doc in checklist.documents:
         entry = {"name": doc["name"], "tool": doc["tool"]}
@@ -539,6 +621,17 @@ async def assess_freshness(
             rows = None  # a partial page: the rows cannot all be classified
         tagged = [r for r in rows or [] if _has_marker(r)]
         markers += [{"entity": doc["name"], "row": _brief(r)} for r in tagged]
+        prepared = known(doc["name"])
+        if prepared is not None and count:
+            # A prepared list must be read whole: a row we cannot see could be new.
+            if rows is None or len(rows) != count:
+                documents.append({**entry, "status": "unverified", "count": count,
+                                  "detail": "partial page: rows outside the snapshot cannot be told apart"})
+                continue
+            extra = [r for r in rows if _row_id(r) not in prepared]
+            status = "ok" if not extra else ("leftover" if all(_has_marker(r) for r in extra) else "dirty")
+            documents.append({**entry, "status": status, "count": count, "extraCount": len(extra)})
+            continue
         if count == 0:
             status = "ok"
         elif rows is not None and len(rows) == count and len(tagged) == count:
@@ -570,9 +663,11 @@ async def assess_freshness(
             if ent.get("baseline") else set()
         allow = {str(a) for a in ent.get("allow") or []}
         id_path = ent.get("idPath") or "id"
+        prepared = known(ent["name"]) or set()
         extra = [r for r in rows
                  if str(_json(_path(r, id_path))) not in expected_ids
-                 and str(_json(_path(r, ent["key"]))) not in allow]
+                 and str(_json(_path(r, ent["key"]))) not in allow
+                 and _row_id(r, id_path) not in prepared]
         tagged = [r for r in rows if _has_marker(r)]
         markers += [{"entity": ent["name"], "row": _brief(r)} for r in tagged]
         detail = None
@@ -591,7 +686,7 @@ async def assess_freshness(
                        "extraCount": len(extra),
                        **({"detail": detail} if detail else {})})
 
-    seed = _manifest_check(target, fixture, baseline, manifest)
+    seed = _manifest_check(target, fixture, baseline, manifest, snapshot)
     unverifiable = [{"check": kind, "entity": c["name"], "tool": c["tool"], "reason": TOOL_NOT_OFFERED}
                     for kind, entries in (("documents", documents), ("masterData", master))
                     for c in entries if c.get("reason") == TOOL_NOT_OFFERED]
@@ -626,10 +721,17 @@ async def assess_freshness(
 
 
 def _manifest_check(target: dict[str, Any], fixture: Fixture | None, baseline: dict[str, Any] | None,
-                    manifest: dict[str, Any] | None) -> dict[str, Any]:
-    """Check 4: the baseline as seeded is the baseline the suite expects, read back now."""
+                    manifest: dict[str, Any] | None, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Check 4: the baseline as seeded is the baseline the suite expects, read back now.
+
+    ETP-6649: a suite with no fixture runs on a PREPARED target instead; its snapshot (already
+    matched to the target's url by the caller) is what proves the starting state.
+    """
     if fixture is None:
-        return {"status": "unverified", "detail": "the suite declares no fixture: nothing proves a seeded baseline"}
+        if snapshot is not None:
+            return {"status": "ok", "detail": f"prepared environment, snapshot taken {snapshot.get('takenAt')}"}
+        return {"status": "unverified", "detail": "the suite declares no fixture: nothing proves a seeded baseline"
+                " (a prepared target needs `make mcp-snapshot`)"}
     if manifest is None:
         return {"status": "unverified", "detail": "no seed manifest: run `make mcp-seed` on a freshly initialized target"}
     problems = []
