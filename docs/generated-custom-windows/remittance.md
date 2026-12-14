@@ -1297,3 +1297,5 @@ pendiente de confirmar» («Remittance pending confirmation»): the old «pendie
 
 **Remittance-block toast.** The toast shown when an invoice cannot be reactivated because it is in a remittance
 (`DetailMoreActionsMenu`, with «Ver remesa») stays until the user closes it (`duration: Infinity`, `closeButton`).
+
+**Payments and invoices tied to a remittance line (ETP-6247 CP-61).** A receipt or payment referenced by a remittance line cannot be reactivated or removed from Receipts/Payments, whatever the remittance status: the buttons stay, and the click is refused with `ETGO_PaymentInRemittance` (naming the remittance and its status, with «Ver remesa» in the grid flow). A returned line voids its receipt and no longer holds the invoice for the remittance reason, but the invoice still cannot be reactivated while it has voided or returned payments (`ETGO_InvoiceReactivateVoidedPayments`, same as Classic's «pagos relacionados», with the correct reason and no «Ver remesa»).

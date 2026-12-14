@@ -84,7 +84,7 @@ describe('invoice-side remittance i18n keys', () => {
     cobroConfirmadoEnRemesa: [],
     pagoConfirmadoEnRemesa: [],
     'backendError.invoiceInRemittance': ['remittance', 'amount'],
-    'backendError.paymentInRemittance': ['remittance'],
+    'backendError.paymentInRemittance': ['remittance', 'status'],
     'backendError.invoiceFullyInRemittance': ['remittance'],
     invoiceRemittanceBannerTitle: ['documentNo'],
     invoiceRemittanceBannerHintSales: [],

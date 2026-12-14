@@ -449,6 +449,25 @@ describe('CreatableSearchSelect — lookup mode and extension points (ETP-5728)'
     rerender(<CreatableSearchSelect {...props} value="a" displayValue="Main" />);
     expect(screen.getByTestId('field-fx-chip')).toHaveTextContent('Main · EUR');
   });
+
+  it.each([
+    ['with optionLeading, every row and the chip lead with it; the check stays on the committed row', true],
+    ['without optionLeading, rows and chip render as before', false],
+  ])('%s', (_label, withLeading) => {
+    const props = {
+      ...base, onChange: vi.fn(), staticOptions: rows, value: 'a', displayValue: 'Alpha',
+      ...(withLeading ? { optionLeading: (o) => <i data-testid={`icon-${o.id}`} /> } : {}),
+    };
+    render(<CreatableSearchSelect {...props} />);
+    expect(screen.getByTestId('field-fx-chip').querySelector('[data-testid="icon-a"]') != null).toBe(withLeading);
+    fireEvent.click(screen.getByTestId('field-fx-chip'));
+    fireEvent.focus(screen.getByTestId('field-fx'));
+    for (const row of rows) {
+      expect(screen.getByTestId(`option-fx-${row.id}`).querySelector(`[data-testid="icon-${row.id}"]`) != null).toBe(withLeading);
+    }
+    expect(screen.getByTestId('option-fx-a')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('option-fx-a-selected-indicator')).toBeInTheDocument();
+  });
 });
 
 describe('CreatableSearchSelect — Escape inside a modal (document-level handlers)', () => {

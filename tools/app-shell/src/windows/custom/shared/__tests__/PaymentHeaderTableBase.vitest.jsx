@@ -2,6 +2,7 @@
 // --- Hoisted spies/state shared between mock factories and test bodies ---
 
 const dataTableSpy = vi.hoisted(() => ({ current: null }));
+const navigateSpy = vi.hoisted(() => vi.fn());
 
 // --- Mocks (before imports) ---
 
@@ -9,6 +10,8 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
 }));
+
+vi.mock('@/hooks/useOptionalNavigate.js', () => ({ useOptionalNavigate: () => navigateSpy }));
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -692,6 +695,47 @@ describe('PaymentHeaderTableBase — reactivate flow (dir="out")', () => {
     // behavior change called out in the refactor: the modal always closes,
     // the toast alone carries success/failure feedback to the user.
     expect(screen.queryByTestId('PaymentLifecycleConfirmModal__stub')).not.toBeInTheDocument();
+  });
+
+  // ETP-6247: the payment belongs to a remittance -> 422 ETGO_PaymentInRemittance; the toast carries
+  // the refusal (not the generic error) and a «Ver remesa» action that opens that remittance.
+  it('ETGO_PaymentInRemittance: toasts the refusal (not the generic error) with a «Ver remesa» action that opens the remittance', async () => {
+    toast.error.mockClear();
+    navigateSpy.mockClear();
+    globalThis.fetch.mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: {
+          status: 422,
+          message: 'This receipt or payment is in remittance 1000056 (Cobrada parcialmente); manage it from the remittance.',
+          messageKeys: ['ETGO_PaymentInRemittance'],
+          remittanceId: 'REM-56',
+          remittanceDocumentNo: '1000056',
+          remittanceStatusLabel: 'Cobrada parcialmente',
+        },
+      }),
+    });
+    render(<PaymentHeaderTableBase {...BASE_PROPS} specName="payment-out" dir="out" data={rows} onDataMutated={vi.fn()} />);
+    await userEvent.click(screen.getByTestId('menu-action-etprReactivatePayment-p9'));
+    await userEvent.click(screen.getByTestId('confirm-accept'));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = toast.error.mock.calls[0];
+    expect(message).toContain('1000056');
+    expect(message).not.toBe('pagoReactivadoError');
+    expect(options.action.label).toBe('viewRemittance');
+    options.action.onClick();
+    expect(navigateSpy).toHaveBeenCalledWith('/remittance/REM-56');
+  });
+
+  it('a refusal that is not about a remittance toasts with no «Ver remesa» action', async () => {
+    toast.error.mockClear();
+    globalThis.fetch.mockResolvedValue({ ok: false, json: async () => ({ error: { message: 'Boom', messageKeys: ['ETGO_Other'] } }) });
+    render(<PaymentHeaderTableBase {...BASE_PROPS} specName="payment-out" dir="out" data={rows} onDataMutated={vi.fn()} />);
+    await userEvent.click(screen.getByTestId('menu-action-etprReactivatePayment-p9'));
+    await userEvent.click(screen.getByTestId('confirm-accept'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Boom'));
   });
 
   it('closes the modal via onClose without calling the action', async () => {
