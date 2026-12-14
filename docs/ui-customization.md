@@ -4367,14 +4367,16 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
   `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`); ETP-6721 (Lote 1): `NewAccountWizard`
   (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
-  `ImportLinesModal`, `DeleteConfirmDialog` (danger); ETP-6721 (Lote 2A, app-level confirms): `attachments/ConfirmDeleteDialog` (danger), `LocaleChangeConfirmDialog` (Discard danger), `SaveConflictDialog` (danger), `UnsavedChangesNavigationDialog` (Cancel secondary, Discard danger, Save primary), `AutoMatchCloseConfirmDialog` (danger), `ProcessParamDialog` (Cancel was ghost, now secondary), `PlanChangeDialog` (footer only; in-body retry, payment link and plan rows keep `popup-button-ok`), `ConfirmPaymentModal`, `TaxSifModal`, `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
+  `ImportLinesModal`, `DeleteConfirmDialog` (danger); ETP-6721 (Lote 2A, app-level confirms): `attachments/ConfirmDeleteDialog` (confirm button `danger` by default; `confirmVariant` prop: `'destructive'` (default) = `danger`, any other value = `primary`), `LocaleChangeConfirmDialog` (Discard danger), `SaveConflictDialog` (danger), `UnsavedChangesNavigationDialog` (Cancel secondary, Discard danger, Save primary), `AutoMatchCloseConfirmDialog` (danger), `ProcessParamDialog` (Cancel was ghost, now secondary), `PlanChangeDialog` (footer only; in-body retry, payment link and plan rows keep `popup-button-ok`), `ConfirmPaymentModal`, `TaxSifModal`, `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
   body keeps raw buttons).
   Guardrail:
   `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button).
 - **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog` and
   `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`,
   `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,
-  `InvoicePickerModal`, `DocumentPickerModal`, and the other ~55 pop-ups. `InviteUserDialog` and `EditDescriptionDialog` are dead code (no
+  `InvoicePickerModal`, `DocumentPickerModal`, the four ETP-6575 pop-ups with a `&times;` text glyph
+  (above), and the remaining pop-ups, scheduled in sub-batches 2B to 2H. Candidates still to classify:
+  `OrderConfirmModal` (`artifacts/sales-order/custom/`) and `windows/custom/purchase-invoice/AddPaymentModal`. `InviteUserDialog` and `EditDescriptionDialog` are dead code (no
   production importer) and are not to be migrated. Not migrated on purpose: the built-in corner X of the shared
   `ui/dialog` primitive (`DeleteConfirmDialog`, `NewAccountWizard`) and in-body controls (wizard back arrow,
   type/bank cards, `ImportLinesModal` select-all, the in/out toggle of `NewTransactionModal`); a raw button
