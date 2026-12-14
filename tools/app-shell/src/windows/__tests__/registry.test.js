@@ -127,6 +127,7 @@ describe('buildWindowMap', () => {
       'sales-order', 'sales-quotation', 'sales-invoice', 'purchase-invoice',
       'payment-in', 'payment-out', 'user', 'warehouse', 'contacts', 'product',
       'product-category', 'goods-shipment', 'return-material-receipt', 'financial-account',
+      'business-partner-category',
     ]) assert.equal(map[name].standardListViewSource, true, name);
     for (const name of ['calendar', 'organization', 'fiscal-monitor']) {
       assert.equal(map[name].standardListViewSource, false, name);
@@ -146,6 +147,7 @@ describe('audited standard table contract slots', () => {
       'payment-in': 'PaymentHeaderTable',
       'payment-out': 'PaymentHeaderTable',
       user: 'UserHeaderTable',
+      'business-partner-category': 'BpCategoryTable',
     })) assert.equal(map[name].standardListViewHeaderTable, headerTable, name);
     assert.equal(map['sales-order'].standardListViewHeaderTable, null);
     assert.equal(map.warehouse.standardListViewHeaderTable, null);

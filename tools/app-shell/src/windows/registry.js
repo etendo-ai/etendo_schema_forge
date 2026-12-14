@@ -403,6 +403,9 @@ const standardListViewHeaderTables = {
   'payment-in': 'PaymentHeaderTable',
   'payment-out': 'PaymentHeaderTable',
   user: 'UserHeaderTable',
+  // ETP-6591 — BpCategoryTable forwards ListView's props (gridView included) to DataTable on both branches of the
+  // contact-category-type flag (its own DataTable, or the generated BusinessPartnerCategoryTable).
+  'business-partner-category': 'BpCategoryTable',
 };
 
 /**

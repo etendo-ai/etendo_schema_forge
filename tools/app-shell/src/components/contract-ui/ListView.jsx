@@ -694,13 +694,12 @@ export function ListView({
     // Explicit caller opt-in is the invariant: never infer rollout scope from
     // React function names, which minifiers may rewrite and custom tables may mimic.
     && gridColumnViewsSurface;
-  // ETP-6591 — custom-field columns. Only on a generated Table (its static `listColumns` is what the extra columns are
-  // appended to) and on a grid-view surface: the columns are hidden by default and the column chooser is the only way
-  // to show them. The definitions arrive with each list response (`attrGrid=true`), so they live in state.
-  const customFieldsEnabled = customFieldsSurface
-    && gridViewSurfaceEligible
-    && Array.isArray(Table?.listColumns)
-    && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
+  // ETP-6591 — custom-field columns. Only on a grid-view surface: the columns are hidden by default and the column
+  // chooser is the only way to show them. They reach the table as `gridView.extraColumns`, which DataTable appends to
+  // the table's own columns: every audited grid-view surface forwards `gridView` to DataTable, generated or custom.
+  // The definitions arrive with each list response (`attrGrid=true`), so they live in state.
+  const customFieldsCandidate = customFieldsSurface && gridViewSurfaceEligible;
+  const customFieldsEnabled = customFieldsCandidate && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
   const [attrDefinitions, setAttrDefinitions] = useState(null);
   // Set when a request carrying a restored custom-field filter or sort failed before the definitions were known.
   const [pendingCustomFieldsFailed, setPendingCustomFieldsFailed] = useState(false);
@@ -719,7 +718,6 @@ export function ListView({
   // definitions arrive (otherwise the user sees, and could export, an unfiltered list). While the role's access is
   // still loading it is sent optimistically; a refusal (a deactivated definition: 400, the feature off: 403) turns
   // this off once and the list reloads without it, see the listError effect below.
-  const customFieldsCandidate = customFieldsSurface && gridViewSurfaceEligible && Array.isArray(Table?.listColumns);
   const pendingCustomFieldColumns = useMemo(() => {
     if (!customFieldsCandidate || attrDefinitions != null || pendingCustomFieldsFailed) return [];
     if (accessLoaded && !customFieldsEnabled) return [];
@@ -728,10 +726,6 @@ export function ListView({
     return [...keys].map(customFieldQueryColumn);
   }, [customFieldsCandidate, attrDefinitions, pendingCustomFieldsFailed, accessLoaded, customFieldsEnabled,
     restoredListState, advancedFilter]);
-  const tableColumnsProp = useMemo(
-    () => (customFieldColumns.length > 0 ? [...Table.listColumns, ...customFieldColumns] : null),
-    [Table, customFieldColumns],
-  );
   const tableColumns = useMemo(
     () => listColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
     [listColumns, capabilities],
@@ -1518,12 +1512,13 @@ export function ListView({
       moveColumn: gridView.moveColumn,
       moveByKeyboard: gridView.moveByKeyboard,
       labelFor: gridView.labelFor,
+      // ETP-6591 — appended by DataTable after the table's own columns.
+      ...(customFieldColumns.length > 0 ? { extraColumns: customFieldColumns } : {}),
     },
     // ETP-6591 — custom-field columns stay hidden until the personal view is loaded (it decides their visibility).
     hiddenColumns: customFieldColumns.length > 0 && !gridView.active
       ? [...hiddenColumns, ...customFieldColumns.map(c => c.key)]
       : hiddenColumns,
-    ...(tableColumnsProp ? { columns: tableColumnsProp } : {}),
     emptyListContext,
   };
 

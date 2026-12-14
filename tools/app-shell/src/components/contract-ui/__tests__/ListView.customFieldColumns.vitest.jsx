@@ -170,7 +170,7 @@ function attrFiltersOf(trailingFilter) {
   return new URLSearchParams(trailingFilter).getAll('attrFilters').map((value) => JSON.parse(value));
 }
 const lastCall = () => state.calls.at(-1);
-const tableKeys = () => (state.tableProps.columns ?? []).map((c) => c.key);
+const extraKeys = () => (state.tableProps.gridView?.extraColumns ?? []).map((c) => c.key);
 
 function renderList(props = {}) {
   const view = render(<ListView {...baseProps} {...props} />);
@@ -201,13 +201,24 @@ describe('ListView — custom-field columns', () => {
       renderList();
 
       expect(lastCall().attrGrid).toBe(true);
-      expect(tableKeys()).toEqual(['documentNo', 'name', 'cf:A', 'cf:B']);
+      expect(extraKeys()).toEqual(['cf:A', 'cf:B']);
+      // The table's own columns are never replaced: DataTable appends the extra ones.
+      expect(state.tableProps.columns).toBeUndefined();
+    });
+
+    // ETP-6591 (live QA BUG-1): a custom wrapper (no static `listColumns`, columns of its own) on a grid-view surface
+    // gets the columns too: they travel in `gridView`, which every audited surface forwards to DataTable.
+    it('hands the custom-field columns to a custom Table that declares no listColumns', () => {
+      state.meta = metaWith(DEFINITIONS);
+      renderList({ Table: CustomTable });
+
+      expect(lastCall().attrGrid).toBe(true);
+      expect(extraKeys()).toEqual(['cf:A', 'cf:B']);
     });
 
     it.each([
       ['the window did not opt in', () => ({ customFieldsSurface: false })],
       ['the role lacks the capability', () => { state.capabilities = {}; return {}; }],
-      ['the Table declares no listColumns', () => ({ Table: CustomTable })],
       ['the window is not a grid-view surface', () => ({ gridColumnViewsSurface: false })],
       ['the grid-column-views flag is off', () => { state.flagEnabled = false; return {}; }],
     ])('adds no column and no attrGrid when %s', (_label, arrange) => {
@@ -215,7 +226,7 @@ describe('ListView — custom-field columns', () => {
       renderList(arrange());
 
       expect(lastCall().attrGrid).toBe(false);
-      expect(state.tableProps.columns).toBeUndefined();
+      expect(state.tableProps.gridView?.extraColumns).toBeUndefined();
       expect(Object.keys(lastCall().columnDefs).some((key) => key.startsWith('cf:'))).toBe(false);
     });
   });

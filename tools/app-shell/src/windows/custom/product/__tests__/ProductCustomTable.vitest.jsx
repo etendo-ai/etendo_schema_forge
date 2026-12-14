@@ -9,9 +9,11 @@
 
 // Capture the `columns` prop forwarded to the generic DataTable.
 let capturedColumns = null;
+let capturedGridView = null;
 vi.mock('@/components/contract-ui', () => ({
   DataTable: (props) => {
     capturedColumns = props.columns;
+    capturedGridView = props.gridView;
     return null;
   },
 }));
@@ -104,30 +106,13 @@ describe('ProductCustomTable — stored computed column config (ETP-4603)', () =
   });
 });
 
-// ETP-6591 (BUG-2) — ListView hands a grid-view table extra runtime columns (the custom fields the
-// user ticked in the column chooser). The product table used to force its own module-level column
-// set over them, so a ticked custom field never rendered.
-describe('ProductCustomTable — runtime columns from ListView', () => {
-  const customField = { key: 'cf:ABC', customFieldId: 'ABC', type: 'string', label: 'T6 Color' };
-
-  it('renders a runtime column ListView adds after its own columns', () => {
-    render(<ProductCustomTable columns={[...ProductCustomTable.listColumns, customField]} />);
-    const keys = capturedColumns.map((c) => c.key);
-    expect(keys).toContain('cf:ABC');
-    expect(keys.slice(0, ProductCustomTable.listColumns.length))
-      .toEqual(ProductCustomTable.listColumns.map((c) => c.key));
-  });
-
-  it('keeps its own definition when a runtime column reuses one of its keys', () => {
-    render(<ProductCustomTable columns={[{ key: 'stock', type: 'string' }, customField]} />);
-    const stock = capturedColumns.filter((c) => c.key === 'stock');
-    expect(stock).toHaveLength(1);
-    expect(stock[0].filterMode).toBe('numeric');
-    expect(capturedColumns.map((c) => c.key)).toContain('cf:ABC');
-  });
-
-  it('renders only its own columns when ListView passes none', () => {
-    render(<ProductCustomTable />);
-    expect(capturedColumns).toBe(ProductCustomTable.listColumns);
+// ETP-6591 (BUG-2) — the custom fields the user ticks in the column chooser reach DataTable as
+// `gridView.extraColumns` (DataTable appends them). This table forces its own `columns`, so the only thing that
+// must hold is that it forwards ListView's `gridView` untouched; dropping it hid every ticked custom field.
+describe('ProductCustomTable — custom-field columns from ListView', () => {
+  it('forwards gridView, extra columns included, to DataTable', () => {
+    const gridView = { active: true, columns: [], extraColumns: [{ key: 'cf:ABC', customFieldId: 'ABC' }] };
+    render(<ProductCustomTable gridView={gridView} />);
+    expect(capturedGridView).toBe(gridView);
   });
 });
