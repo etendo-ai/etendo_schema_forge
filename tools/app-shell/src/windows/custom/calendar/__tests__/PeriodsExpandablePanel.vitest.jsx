@@ -62,6 +62,7 @@ vi.mock('@/components/ui/button', () => ({
 }));
 import { toast } from 'sonner';
 import PeriodsExpandablePanel from '../PeriodsExpandablePanel.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT } from '../yearPeriodStatus.jsx';
 import { installPointerCaptureStubs } from '@/test/gridViewTestDoubles.jsx';
 
 const PERIOD = { id: 'p1', name: 'Jan-27', startingDate: '2027-01-01', status: 'O', 'status$_identifier': 'All Opened', periodNo: 1 };
@@ -413,6 +414,27 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
       enUS.genericLabels.periodsBulkConfirmPermanentBody,
     );
     expect(screen.getByTestId('periods-bulk-confirm-ok')).toHaveAttribute('variant', 'destructive');
+  });
+
+  it.each([
+    ['a successful close', false, [{ yearId: 'year1' }]],
+    ['a failed close (nothing changed)', true, []],
+  ])('%s: tells the header pill the year periods changed only when something changed', async (_l, fail, expected) => {
+    const events = [];
+    const listener = (e) => events.push(e.detail);
+    window.addEventListener(YEAR_PERIODS_CHANGED_EVENT, listener);
+    failPost = fail;
+    try {
+      await renderPanel();
+      fireEvent.click(screen.getByTestId('period-close-p1'));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('periods-bulk-confirm-ok'));
+      });
+      await waitFor(() => expect(listCalls).toBe(2));
+      expect(events).toEqual(expected);
+    } finally {
+      window.removeEventListener(YEAR_PERIODS_CHANGED_EVENT, listener);
+    }
   });
 
   it('re-fetches the periods list (not a full page reload) after a row action, updating the status tag', async () => {

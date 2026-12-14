@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/calendar/YearCloseStatusBadge.jsx
 // @covers tools/app-shell/src/windows/custom/calendar/yearPeriodStatus.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ vi.mock('@/auth/useApiFetch.js', () => ({
 // misspelled translation key surfaces here instead of hiding behind an identity `ui()`.
 import { LocaleProvider } from '@/i18n';
 import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT } from '../yearPeriodStatus.jsx';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const localesDir = join(__dirname, '..', '..', '..', '..', 'locales');
@@ -61,4 +62,25 @@ describe('YearCloseStatusBadge', () => {
 
       expect(container).toBeEmptyDOMElement();
     });
+
+  const fire = (yearId) => window.dispatchEvent(new CustomEvent(YEAR_PERIODS_CHANGED_EVENT, { detail: { yearId } }));
+
+  it('re-reads the record only when the periods changed event is for its own year', () => {
+    const onRefresh = vi.fn();
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'O' }} onRefresh={onRefresh} />);
+
+    fire('other-year');
+    expect(onRefresh).not.toHaveBeenCalled();
+    fire('y1');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening once unmounted', () => {
+    const onRefresh = vi.fn();
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'O' }} onRefresh={onRefresh} />);
+    cleanup();
+
+    fire('y1');
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
 });
