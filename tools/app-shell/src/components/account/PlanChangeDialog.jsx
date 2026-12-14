@@ -4,6 +4,7 @@ import {
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -343,6 +344,7 @@ export function PlanChangeDialog({
         {status === 'unavailable' && (
           <div className="space-y-3" data-testid="PlanChangeDialog__unavailable">
             <p className="text-sm text-muted-foreground">{ui('planChangeUnavailable')}</p>
+            {/* popup-button-ok: in-body retry action, not a footer button */}
             <Button type="button" variant="outline" size="sm" onClick={load}
               data-testid="PlanChangeDialog__retry">
               {ui('retry')}
@@ -356,6 +358,7 @@ export function PlanChangeDialog({
               {doneText(done, ui, locale)}
             </p>
             {done.paymentRequired && done.paymentUrl && (
+              // popup-button-ok: in-body link-button to the payment page, not a footer button
               <Button asChild size="sm" data-testid="PlanChangeDialog__completePayment">
                 <a href={done.paymentUrl} target="_blank" rel="noopener noreferrer">
                   {ui('planChangeCompletePayment')}
@@ -398,6 +401,7 @@ export function PlanChangeDialog({
               const isSelected = change.planKey === selectedKey;
               return (
                 <li key={change.planKey}>
+                  {/* popup-button-ok: selectable plan row in the body, not a footer button */}
                   <button
                     type="button"
                     className={`flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${isSelected
@@ -482,12 +486,12 @@ export function PlanChangeDialog({
         )}
 
         <DialogFooter data-testid="DialogFooter__plan-change">
-          <Button type="button" variant="outline" disabled={submitting}
+          <PopupButton variant="secondary" disabled={submitting}
             onClick={() => onOpenChange?.(false)} data-testid="PlanChangeDialog__close">
             {ui(done ? 'close' : 'cancel')}
-          </Button>
+          </PopupButton>
           {status === 'loaded' && !notCurrent && !done && changes.length > 0 && (
-            <Button type="button"
+            <PopupButton labelOnly
               disabled={!selected || submitting || preview.status === 'loading'
                 || preview.status === 'refused'}
               onClick={handleConfirm}
@@ -495,7 +499,7 @@ export function PlanChangeDialog({
               {submitting
                 ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__plan-change-confirm" />
                 : ui('planChangeConfirm')}
-            </Button>
+            </PopupButton>
           )}
         </DialogFooter>
       </DialogContent>

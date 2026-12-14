@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog.jsx';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { EnumSearchSelect } from '@/components/contract-ui/EnumSearchSelect.jsx';
 import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
@@ -303,24 +304,22 @@ export default function TaxSifModal({
         )}
 
         <DialogFooter className="gap-2 pt-2" data-testid="DialogFooter__taxsifmodal">
-          <button
-            type="button"
+          <PopupButton
+            variant="secondary"
             data-testid="tax-sif-modal-cancel"
             onClick={onClose}
             disabled={saving}
-            className="px-4 py-2 text-sm font-medium text-[hsl(var(--foreground))] bg-card border border-[hsl(var(--border-control))] rounded-full shadow-sm hover:bg-[hsl(var(--muted))] disabled:opacity-50 transition-colors"
           >
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             data-testid="tax-sif-modal-save"
             onClick={handleSave}
             disabled={saving || loading || !hasChanges}
-            className="px-5 py-2 text-sm font-medium text-primary-foreground bg-[hsl(var(--foreground))] rounded-full hover:bg-[hsl(var(--foreground))] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? ui('loading') : ui('save')}
-          </button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

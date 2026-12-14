@@ -1,7 +1,7 @@
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog.jsx';
-import { Button } from '@/components/ui/button.jsx';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /* eslint-disable react/prop-types */
@@ -25,20 +25,18 @@ export default function ConfirmPaymentModal({ dir, onConfirm, onClose }) {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__confirm-payment">
-          <Button
-            variant="outline"
-            size="sm"
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             data-testid="Button__confirm-payment-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={onConfirm}
             data-testid="payment-confirm-action">
             {ui('confirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -95,20 +95,19 @@ export function ProcessParamDialog({ open, onOpenChange, process, onConfirm }) {
         </div>
 
         <DialogFooter className="gap-2 sm:gap-2" data-testid="process-param-dialog-footer">
-          <Button
-            type="button"
-            variant="ghost"
+          <PopupButton
+            variant="secondary"
             onClick={close}
             data-testid="process-param-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={handleConfirm}
             disabled={!canConfirm}
             data-testid="process-param-confirm">
             {ui('confirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
