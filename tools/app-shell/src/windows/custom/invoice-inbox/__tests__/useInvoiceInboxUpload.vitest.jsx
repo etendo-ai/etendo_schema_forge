@@ -1,9 +1,16 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxUpload.js
+import { StrictMode } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 
 const mockUpload = vi.fn();
-vi.mock('../invoiceInboxApi.js', () => ({ uploadInboxFile: (...args) => mockUpload(...args) }));
+const mockReportTime = vi.fn();
+vi.mock('../invoiceInboxApi.js', () => ({
+  uploadInboxFile: (...args) => mockUpload(...args),
+  // ETP-6615: the request itself is covered in invoiceInboxApi.vitest.js; here the hook's calls are spied on.
+  REVIEW_TIME_UPLOAD: 'upload',
+  reportReviewTime: (...args) => mockReportTime(...args),
+}));
 
 import { useInvoiceInboxUpload, UPLOAD_CONCURRENCY } from '../useInvoiceInboxUpload.js';
 
@@ -23,7 +30,12 @@ function networkError(message) {
 
 const statuses = (result) => result.current.items.map((i) => i.status);
 
-beforeEach(() => { mockUpload.mockReset(); localStorage.clear(); });
+beforeEach(() => {
+  mockUpload.mockReset();
+  mockReportTime.mockReset();
+  mockReportTime.mockResolvedValue({ applied: 0, ignored: 0, unsent: [] });
+  localStorage.clear();
+});
 
 describe('useInvoiceInboxUpload', () => {
   it('sends one request per file and counts the files the server answered for as X of N', async () => {
@@ -395,5 +407,331 @@ describe('useInvoiceInboxUpload — freshIds (ETP-6361)', () => {
     act(() => result.current.clear());
     expect(result.current.items).toEqual([]);
     expect([...result.current.freshIds]).toEqual(['A']);
+  });
+});
+
+describe('useInvoiceInboxUpload — review time of an upload operation (ETP-6615)', () => {
+  let nowMs;
+  beforeEach(() => {
+    nowMs = 1_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('reports ONE upload entry per delivered document, all with the same ms, when the queue drains', async () => {
+    const gate = deferred();
+    mockUpload.mockImplementation(async (_api, file) => {
+      await gate.promise;
+      return { status: 'accepted', id: `id-${file.name}` };
+    });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    nowMs += 8_000;
+    await act(async () => { gate.resolve(); });
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    const [fetchArg, entries, options] = mockReportTime.mock.calls[0];
+    expect(fetchArg).toBe(apiFetch);
+    expect(entries).toEqual([
+      { id: 'id-f0.pdf', ms: 4_000, source: 'upload' },
+      { id: 'id-f1.pdf', ms: 4_000, source: 'upload' },
+    ]);
+    expect(options).toEqual({ keepalive: false });
+  });
+
+  it('files enqueued while the operation runs extend it: one report for the whole operation', async () => {
+    const gates = [deferred(), deferred(), deferred()];
+    mockUpload.mockImplementation(async (_api, file) => {
+      const out = await gates[Number(file.name[1])].promise;
+      return out;
+    });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    nowMs += 3_000;
+    act(() => result.current.enqueue([{ name: 'f1.pdf' }, { name: 'f2.pdf' }]));
+    nowMs += 3_000;
+    await act(async () => { gates.forEach((g, i) => g.resolve({ status: 'accepted', id: `d${i}` })); });
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    expect(mockReportTime.mock.calls[0][1]).toEqual([
+      { id: 'd0', ms: 2_000, source: 'upload' },
+      { id: 'd1', ms: 2_000, source: 'upload' },
+      { id: 'd2', ms: 2_000, source: 'upload' },
+    ]);
+  });
+
+  it('N excludes rejected, failed and id-less files', async () => {
+    const answers = [
+      { status: 'accepted', id: 'ok1' },
+      { status: 'rejected', code: 'unsupported' },
+      { status: 'failed', code: 'boom' },
+      { status: 'accepted' },
+    ];
+    mockUpload.mockImplementation(async (_api, file) => {
+      nowMs += 1_000;
+      return answers[Number(file.name[1])];
+    });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(4)));
+    await waitFor(() => expect(mockReportTime).toHaveBeenCalled());
+    expect(mockReportTime.mock.calls[0][1].map((e) => e.id)).toEqual(['ok1']);
+    expect(mockReportTime.mock.calls[0][1][0].ms).toBe(4_000);
+  });
+
+  it('does not report an operation that delivered no document', async () => {
+    mockUpload.mockResolvedValue({ status: 'rejected', code: 'unsupported' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(mockReportTime).not.toHaveBeenCalled();
+  });
+
+  it('does not report an operation whose share rounds to 0 ms', async () => {
+    mockUpload.mockResolvedValue({ status: 'accepted', id: 'd' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(mockReportTime).not.toHaveBeenCalled();
+  });
+
+  it('a later operation starts its own clock (it does not include the idle time between operations)', async () => {
+    mockUpload.mockImplementation(async (_api, file) => {
+      nowMs += 2_000;
+      return { status: 'accepted', id: `d-${file.name}` };
+    });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue([{ name: 'a.pdf' }]));
+    await waitFor(() => expect(mockReportTime).toHaveBeenCalledTimes(1));
+    nowMs += 600_000;
+    act(() => result.current.enqueue([{ name: 'b.pdf' }]));
+    await waitFor(() => expect(mockReportTime).toHaveBeenCalledTimes(2));
+    expect(mockReportTime.mock.calls[0][1]).toEqual([{ id: 'd-a.pdf', ms: 2_000, source: 'upload' }]);
+    expect(mockReportTime.mock.calls[1][1]).toEqual([{ id: 'd-b.pdf', ms: 2_000, source: 'upload' }]);
+  });
+
+  it('on unmount mid-operation it reports what is known with keepalive', async () => {
+    const gates = [deferred(), deferred()];
+    mockUpload.mockImplementation(async (_api, file) => gates[Number(file.name[1])].promise);
+    const { result, unmount } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    await act(async () => { gates[0].resolve({ status: 'accepted', id: 'known' }); });
+    nowMs += 6_000;
+    unmount();
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    expect(mockReportTime.mock.calls[0][1]).toEqual([{ id: 'known', ms: 6_000, source: 'upload' }]);
+    expect(mockReportTime.mock.calls[0][2]).toEqual({ keepalive: true });
+  });
+});
+
+describe('useInvoiceInboxUpload — review-time report retries and leaving the page (ETP-6615)', () => {
+  let nowMs;
+  const unsentAll = async (_api, entries) => ({ applied: 0, ignored: 0, unsent: entries });
+  const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const accept = (id) => ({ status: 'accepted', id });
+  const flushJobs = async () => { await settle(0); await settle(0); };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nowMs = 1_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  /** Uploads one file that is delivered after 4 s, so the operation has a positive duration. */
+  async function drainOneFile(hook) {
+    mockUpload.mockImplementation(async () => { nowMs += 4_000; return accept('d1'); });
+    act(() => hook.result.current.enqueue(files(1)));
+    await flushJobs();
+  }
+
+  it('retries a failed report after 5 s, then 15 s, and drops it after 3 attempts', async () => {
+    mockReportTime.mockImplementation(unsentAll);
+    const hook = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    await drainOneFile(hook);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    await settle(4_999);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    await settle(1);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+    await settle(14_999);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+    await settle(1);
+    expect(mockReportTime).toHaveBeenCalledTimes(3);
+    await settle(120_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(3);
+    for (const call of mockReportTime.mock.calls) {
+      expect(call[1]).toEqual([{ id: 'd1', ms: 4_000, source: 'upload' }]);
+      expect(call[2]).toEqual({ keepalive: false });
+    }
+  });
+
+  it('stops retrying as soon as an attempt gets through', async () => {
+    mockReportTime
+      .mockImplementationOnce(unsentAll)
+      .mockResolvedValue({ applied: 1, ignored: 0, unsent: [] });
+    const hook = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    await drainOneFile(hook);
+    await settle(5_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+    await settle(60_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('never has two attempts of the same entries in flight: the next one waits for the answer of the previous', async () => {
+    const gate = deferred();
+    mockReportTime.mockImplementationOnce(() => gate.promise);
+    const hook = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    await drainOneFile(hook);
+    await settle(60_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    mockReportTime.mockResolvedValue({ applied: 1, ignored: 0, unsent: [] });
+    await act(async () => { gate.resolve({ applied: 0, ignored: 0, unsent: [{ id: 'd1', ms: 4_000, source: 'upload' }] }); });
+    await settle(4_999);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    await settle(1);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry what reportReviewTime dropped (400 / 403 come back with nothing unsent)', async () => {
+    mockReportTime.mockResolvedValue({ applied: 0, ignored: 0, unsent: [] });
+    const hook = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    await drainOneFile(hook);
+    await settle(60_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+  });
+
+  it('pagehide mid-operation sends what is known with keepalive', async () => {
+    const gates = [deferred(), deferred()];
+    mockUpload.mockImplementation(async (_api, file) => gates[Number(file.name[1])].promise);
+    mockReportTime.mockResolvedValue({ applied: 1, ignored: 0, unsent: [] });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    await act(async () => { gates[0].resolve(accept('known')); });
+    nowMs += 6_000;
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    expect(mockReportTime.mock.calls[0][1]).toEqual([{ id: 'known', ms: 6_000, source: 'upload' }]);
+    expect(mockReportTime.mock.calls[0][2]).toEqual({ keepalive: true });
+  });
+
+  it('pagehide also flushes the pending retries with keepalive, and those are not retried again', async () => {
+    mockReportTime.mockImplementation(unsentAll);
+    const hook = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    await drainOneFile(hook);
+    expect(mockReportTime).toHaveBeenCalledTimes(1); // failed, a retry is waiting for 5 s
+    await settle(1_000);
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await settle(0);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+    expect(mockReportTime.mock.calls[1][1]).toEqual([{ id: 'd1', ms: 4_000, source: 'upload' }]);
+    expect(mockReportTime.mock.calls[1][2]).toEqual({ keepalive: true });
+    await settle(120_000); // the old timer was cleared and the keepalive attempt is final
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('pagehide with no accepted file sends nothing', async () => {
+    const gate = deferred();
+    mockUpload.mockReturnValue(gate.promise);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    nowMs += 5_000;
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await settle(0);
+    expect(mockReportTime).not.toHaveBeenCalled();
+  });
+
+  it('an upload answer that arrives after the page left starts no new operation', async () => {
+    const gate = deferred();
+    mockUpload.mockReturnValue(gate.promise);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    nowMs += 5_000;
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    nowMs += 5_000;
+    await act(async () => { gate.resolve(accept('late')); });
+    await settle(60_000);
+    expect(mockReportTime).not.toHaveBeenCalled();
+  });
+
+  it('a new apiFetch identity in the middle of an operation does not split it, and the report uses the new one', async () => {
+    const gates = [deferred(), deferred()];
+    mockUpload.mockImplementation(async (_api, file) => gates[Number(file.name[1])].promise);
+    mockReportTime.mockResolvedValue({ applied: 2, ignored: 0, unsent: [] });
+    const newFetch = vi.fn();
+    const { result, rerender } = renderHook(({ fetcher }) => useInvoiceInboxUpload(fetcher), { initialProps: { fetcher: apiFetch } });
+    act(() => result.current.enqueue(files(2)));
+    await act(async () => { gates[0].resolve(accept('a')); });
+    rerender({ fetcher: newFetch });
+    nowMs += 8_000;
+    await act(async () => { gates[1].resolve(accept('b')); });
+    await flushJobs();
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    const [fetchArg, entries, options] = mockReportTime.mock.calls[0];
+    expect(fetchArg).toBe(newFetch);
+    expect(entries).toEqual([{ id: 'a', ms: 4_000, source: 'upload' }, { id: 'b', ms: 4_000, source: 'upload' }]);
+    expect(options).toEqual({ keepalive: false });
+  });
+});
+
+describe('useInvoiceInboxUpload — no retry once the page was left (ETP-6615, leftRef)', () => {
+  let nowMs;
+  const unsentAll = async (_api, entries) => ({ applied: 0, ignored: 0, unsent: entries });
+  const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const flushJobs = async () => { await settle(0); await settle(0); };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nowMs = 1_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    mockUpload.mockImplementation(async () => { nowMs += 4_000; return { status: 'accepted', id: 'd1' }; });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('a non-keepalive report in flight when the page is left, failing later with 503, schedules no retry', async () => {
+    const gate = deferred();
+    mockReportTime.mockReturnValueOnce(gate.promise);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    await flushJobs();
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await act(async () => { gate.resolve({ applied: 0, ignored: 0, unsent: [{ id: 'd1', ms: 4_000, source: 'upload' }] }); });
+    await settle(5_000);
+    await settle(20_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+  });
+
+  it('after pageshow the retries work again', async () => {
+    mockReportTime.mockImplementation(unsentAll);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    act(() => { window.dispatchEvent(new Event('pageshow')); });
+    act(() => result.current.enqueue(files(1)));
+    await flushJobs();
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    await settle(5_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('StrictMode (setup, cleanup, setup) does not leave the flag stuck: a failed report is still retried', async () => {
+    mockReportTime.mockImplementation(unsentAll);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch), { wrapper: StrictMode });
+    act(() => result.current.enqueue(files(1)));
+    await flushJobs();
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
+    await settle(5_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('without a pageshow the flag stays set: the late failure of an in-flight report is not retried', async () => {
+    const gate = deferred();
+    mockReportTime.mockReturnValueOnce(gate.promise).mockImplementation(unsentAll);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    await flushJobs();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await act(async () => { gate.resolve({ applied: 0, ignored: 0, unsent: [{ id: 'd1', ms: 4_000, source: 'upload' }] }); });
+    await settle(60_000);
+    expect(mockReportTime).toHaveBeenCalledTimes(1);
   });
 });
