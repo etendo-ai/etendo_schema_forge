@@ -2,7 +2,13 @@ import { useFlaggedGridView } from '@/hooks/useFlaggedGridView.js';
 import { GridViewControls } from '@/components/contract-ui/GridViewControls.jsx';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
-import { DoorOpenIcon, LockIcon } from '@phosphor-icons/react';
+import { DoorOpenIcon, DotsThreeVerticalIcon, LockIcon } from '@phosphor-icons/react';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 import { useUI, useLabel, useLocaleSwitch } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { formatCalendarMonthYear, parseCalendarDate } from '@/lib/dateOnly.js';
@@ -18,10 +24,10 @@ import {
 } from './periodsBulkOpenClose.js';
 import { PeriodsBulkConfirmDialog, PeriodsBulkResultDialog, countedLabel } from './PeriodsBulkDialogs.jsx';
 
-// Same color mapping as artifacts/open-close-period-control/decisions.json's
-// periodControl.status enumVariants — kept in sync manually since this is a custom component,
-// not generator-driven output.
-const PERIOD_STATUS_VARIANTS = { O: 'green', N: 'neutral', C: 'red', P: 'red', M: 'orange' };
+// ETP-5592 CP-8 (design option A): not opened grey, open blue, mixed yellow, closed green,
+// permanently closed red. Deliberately differs from the retired Open/Close Period Control window's
+// enumVariants (artifacts/open-close-period-control/decisions.json), which nobody sees any more.
+const PERIOD_STATUS_VARIANTS = { N: 'neutral', O: 'blue', M: 'yellow', C: 'green', P: 'red' };
 
 // periodControl's LIST endpoint goes through NEO's generic DefaultJsonDataService (classic
 // Openbravo datasource), which does NOT support arbitrary `fieldName=value` query params — a
@@ -91,8 +97,9 @@ const NOTHING_TO_DO_KEYS = { O: 'periodsBulkNothingToOpen', C: 'periodsBulkNothi
 /**
  * A period's hover actions (ETP-5592), as text links inside DataTable's shared quick-actions
  * cell — same chrome as `NotPostedRowActions`. Only the transitions that change something are
- * offered; a permanently closed period has none. Every link asks for confirmation first, the
- * same dialog as the bulk bar.
+ * offered; a permanently closed period has none. The irreversible "Cerrar permanentemente" sits
+ * in a ⋮ menu, red with a lock (CP-10). Every action asks for confirmation first, the same dialog
+ * as the bulk bar.
  */
 export function PeriodRowActions({ period, disabled, onAction }) {
   const ui = useUI();
@@ -102,7 +109,7 @@ export function PeriodRowActions({ period, disabled, onAction }) {
       type="button"
       variant="link"
       size="sm"
-      className={action === 'P' ? 'text-destructive' : 'text-foreground'}
+      className="text-foreground"
       disabled={disabled}
       onClick={(event) => { event.stopPropagation(); onAction(action, period); }}
       data-testid={`${testId}-${period.id}`}>
@@ -110,12 +117,37 @@ export function PeriodRowActions({ period, disabled, onAction }) {
     </Button>
   );
   return (
+    // `has-[[data-state=open]]`: the cell stays visible while its menu is open, even when the
+    // pointer has left the row for the portaled menu.
     <div
-      className="absolute right-0 inset-y-0 z-10 flex h-full flex-row items-center gap-1 px-3 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100"
+      className="absolute right-0 inset-y-0 z-10 flex h-full flex-row items-center gap-1 px-3 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100"
       data-testid={`period-row-actions-${period.id}`}>
       {period.status !== 'O' && link('O', 'periodsBulkOpen', 'period-open')}
       {period.status !== 'C' && link('C', 'periodsBulkClose', 'period-close')}
-      {link('P', 'periodsClosePermanently', 'period-close-permanent')}
+      <DropdownMenu data-testid="DropdownMenu__periodRow">
+        <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__periodRow">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            disabled={disabled}
+            aria-label={ui('moreOptions')}
+            onClick={(event) => event.stopPropagation()}
+            data-testid={`period-row-menu-${period.id}`}>
+            <DotsThreeVerticalIcon className="h-5 w-5" data-testid="DotsThreeVertical__periodRow" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()} data-testid="DropdownMenuContent__periodRow">
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onSelect={() => onAction('P', period)}
+            data-testid={`period-close-permanent-${period.id}`}>
+            <LockIcon className="h-4 w-4" data-testid="Lock__periodRow" />
+            {ui('periodsClosePermanently')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -281,7 +313,20 @@ export default function PeriodsExpandablePanel({ parentId, apiBaseUrl, readOnly 
   if (periods === null) {
     return <div data-testid="periods-expandable-panel-error" className="p-4 text-sm text-destructive">{ui('periodsLoadError')}</div>;
   }
-  const loading = periods === undefined;
+  // An unsaved year (`/new`) has no periods to load: a "save first" state, not a skeleton (CP-15).
+  const unsaved = !parentId;
+  const loading = !unsaved && periods === undefined;
+  // CP-20: the empty state offers "Crear períodos" itself. The process lives on the header
+  // (generated YearPage), so the button asks the header toolbar to run it (`neo:runProcess`).
+  const createPeriodsAction = readOnly ? undefined : (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => window.dispatchEvent(new CustomEvent('neo:runProcess', { detail: { recordId: parentId, name: 'processNow' } }))}
+      data-testid="periods-empty-create">
+      {ui('calendarCreatePeriods')}
+    </Button>
+  );
 
   return (
     <div data-testid={loading ? 'periods-expandable-panel-loading' : 'periods-expandable-panel'}>
@@ -302,15 +347,20 @@ export default function PeriodsExpandablePanel({ parentId, apiBaseUrl, readOnly 
         isRowSelectable={isPeriodBulkSelectable}
         onSelectionChange={(rows) => setSelectedIds(new Set(rows.map((r) => r.id)))}
         clearSelectionTrigger={clearSelectionTrigger}
-        emptyState={{
+        emptyState={unsaved ? {
+          title: ui('calendarSaveYearFirstTitle'),
+          description: ui('calendarSaveYearFirstDescription'),
+          testId: 'periods-unsaved',
+        } : {
           title: ui('periodsEmptyTitle'),
           description: ui('periodsEmptyDescription'),
+          action: createPeriodsAction,
           testId: 'periods-empty',
         }}
         rowQuickActions={readOnly ? undefined : {
           enabled: true,
-          // Fits the three Spanish links ("Abrir" + "Cerrar" + "Cerrar permanentemente…").
-          reservedWidthPx: 320,
+          // Fits the two Spanish links ("Abrir" + "Cerrar") and the ⋮ menu.
+          reservedWidthPx: 200,
           render: (period) => (
             <PeriodRowActions
               period={period}
