@@ -25,6 +25,14 @@ flow. Codes map to the shared i18n keys `fieldMaxLengthError`, `fieldMinLengthEr
 and `aria-describedby` (the message element is `error-<key>-msg`). `type` already comes from the
 contract through `EntityForm.getInputType`.
 
+The grid editors use the same attributes with their own message element: the add-row and inline
+edit text and numeric inputs set `aria-invalid` and `aria-describedby`, pointing at a visually
+hidden `FieldErrorText` that carries the same message as the toast. Selectors, comboboxes, toggles
+and the date picker do not expose this association yet.
+
+Generated add-row entries (`addLineFields`, detail and secondary tabs) carry the same `maxLength`
+as the form field.
+
 ## Compatibility policy
 - **Create:** every registered visible, editable field is validated.
 - **Edit:** only fields changed this session, and a value equal to the loaded record's is skipped, so

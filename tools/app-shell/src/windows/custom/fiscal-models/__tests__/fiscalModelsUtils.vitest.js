@@ -921,11 +921,11 @@ describe('computeUpcomingDeadlines', () => {
       expect(deadline.getDate()).toBe(20);
     });
 
-    it('"12" → deadline January 20 of next year', () => {
+    it('"12" → deadline January 30 of next year (art. 81 RIVA, same as 4T)', () => {
       const [{ deadline }] = computeUpcomingDeadlines([D('349', 2025, '12', 'draft')]);
       expect(deadline.getFullYear()).toBe(2026);
       expect(deadline.getMonth()).toBe(0);
-      expect(deadline.getDate()).toBe(20);
+      expect(deadline.getDate()).toBe(30);
     });
 
     it('"01" → deadline February 20', () => {

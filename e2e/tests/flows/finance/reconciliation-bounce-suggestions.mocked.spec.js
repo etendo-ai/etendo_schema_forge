@@ -14,6 +14,7 @@
 // @covers tools/app-shell/src/lib/bounceSuggestionsTelemetry.js
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
+import { t } from '../../helpers/i18n.js';
 
 /**
  * Bounce-pair suggestions (the modal's yellow "Posibles rechazos bancarios" card, the panel's
@@ -588,7 +589,8 @@ async function pressDiscard(page) {
 }
 
 /** The X of the modal's own dialog (the close-confirmation dialog has its own, and is not open). */
-const modalX = (page) => modal(page).getByRole('button', { name: 'Close' });
+// The dialog's X is named by the translated 'close' label (core ui/dialog).
+const modalX = (page) => modal(page).getByRole('button', { name: t('close'), exact: true });
 
 /**
  * Closes the modal while rows are checked: `via` triggers the close, the confirmation appears and

@@ -1115,6 +1115,13 @@ describe('getTabsBarClassName', () => {
 });
 
 describe('isDeleteButtonVisible', () => {
+  it('deletableStatuses opts a window in to its own status code (remittance PE) and nothing else', () => {
+    const base = { isNew: false, recordId: 'rec-1', statusField: 'remittanceStatus', hideDeleteWhenComplete: true, isProcessed: false };
+    expect(isDeleteButtonVisible({ ...base, data: { remittanceStatus: 'PE' } })).toBeFalsy();
+    expect(isDeleteButtonVisible({ ...base, data: { remittanceStatus: 'PE' }, deletableStatuses: ['PE'] })).toBeTruthy();
+    expect(isDeleteButtonVisible({ ...base, data: { remittanceStatus: 'PR' }, deletableStatuses: ['PE'] })).toBeFalsy();
+  });
+
   it('is falsy when the record is new (isNew short-circuits)', () => {
     expect(isDeleteButtonVisible({ isNew: true, recordId: 'rec-1', data: { documentStatus: 'DR' }, statusField: 'documentStatus', hideDeleteWhenComplete: true, isProcessed: false })).toBeFalsy();
   });

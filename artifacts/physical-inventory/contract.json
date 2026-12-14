@@ -1,8 +1,8 @@
 {
   "version": "0.42.0",
   "generatedAt": "2026-07-29T14:51:09.380Z",
-  "updatedAt": "2026-12-04T15:52:59.152Z",
-  "checksum": "d21c2fdc81591625",
+  "updatedAt": "2026-12-14T15:27:25.015Z",
+  "checksum": "14a426f06c2748c0",
   "frontendContract": {
     "window": {
       "id": "168",
@@ -72,6 +72,7 @@
         "navigateTo": "/physical-inventory/new"
       },
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "statusPills": [
@@ -754,6 +755,7 @@
         "navigateTo": "/physical-inventory/new"
       },
       "noHeaderBorder": true,
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "statusPills": [
         {

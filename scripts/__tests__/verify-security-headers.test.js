@@ -1,4 +1,5 @@
 // @covers scripts/verify-security-headers.mjs
+// @covers scripts/cloudfront-security-headers.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,13 +43,14 @@ describe('enforced HTML policy v3', () => {
     assert.deepEqual(p.RemoveHeadersConfig, {
       Quantity: 1, Items: [{ Header: 'Content-Security-Policy-Report-Only' }],
     });
-    assert.doesNotMatch(csp.ContentSecurityPolicy, /unsafe-inline|unsafe-eval|script-src/);
+    assert.doesNotMatch(csp.ContentSecurityPolicy, /'unsafe-inline'|'unsafe-eval'/);
+    assert.match(csp.ContentSecurityPolicy, /script-src 'self' 'wasm-unsafe-eval';/);
   });
   it('adds only the enforcement directive to the canonical Report-Only baseline and preserves exact source order', () => {
     const baseline = JSON.parse(readFileSync(
       new URL('../../infra/cloudfront-response-headers/csp-report-only.json', import.meta.url), 'utf8',
     ));
-    assert.equal(baseline.version, 2);
+    assert.equal(baseline.version, 3);
     assert.equal(
       csp.ContentSecurityPolicy,
       [...baseline.directives.slice(0, -1), `${baseline.directives.at(-1)} ${ENV.CSP_CONNECT_ORIGINS}`,

@@ -22,3 +22,4 @@ export function buildCutoverCriteria(cutoverDate, fieldName = 'invoiceDate') {
 }
 
 export const SII_DATE_FIELD = 'invoiceDate';
+export const SII_RECEIVED_DATE_FIELD = 'accountingDate';

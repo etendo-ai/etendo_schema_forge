@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useId, useMemo, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,6 +38,7 @@ import { tagColumnsFromAux } from '@/lib/auxReference.js';
 import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
 import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
+import { FieldErrorText } from './FieldErrorText.jsx';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { parseBackendErrorMessage, translateBackendError } from '@/lib/backendErrors.js';
@@ -1106,6 +1107,7 @@ function renderNumericInputCell({
     if (field.max !== undefined && num > field.max) handleFieldChange(field.key, String(field.max));
     if (field.min !== undefined && num < field.min) handleFieldChange(field.key, String(field.min));
   };
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
       <MaskedAmountInput
@@ -1120,8 +1122,14 @@ function renderNumericInputCell({
         onKeyDown={handleKeyDown}
         placeholder={fieldLabel}
         required={field.required}
-        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${invalidFields.has(field.key) ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error?.id}
+        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${error ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
         data-testid={`inline-add-field-${field.key}`} />
+      {error && <FieldErrorText
+        id={error.id}
+        message={error.message}
+        data-testid={"FieldErrorText__" + field.id} />}
     </TableCell>
   );
 }
@@ -1144,7 +1152,7 @@ function renderInputCell({
     const raw = filterContactsInputValue(specName, field, e.target.value);
     handleFieldChange(field.key, raw);
   };
-  const nativeProps = getNativeInputProps(field);
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
       <input
@@ -1159,10 +1167,13 @@ function renderInputCell({
         // ETP-5323 — same hard stop as InlineLinesPanel's edit-mode text cell, applied to the
         // add-row's own text input so a brand-new line's Description can't be typed past its
         // AD column length either (e.g. C_OrderLine/C_InvoiceLine.Description, 2000 chars).
-        {...nativeProps}
-        aria-invalid={invalidFields.has(field.key) ? true : undefined}
-        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${invalidFields.has(field.key) ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
+        {...getNativeInputProps(field, error, error?.id)}
+        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${error ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
       />
+      {error && <FieldErrorText
+        id={error.id}
+        message={error.message}
+        data-testid={"FieldErrorText__" + field.id} />}
     </TableCell>
   );
 }
@@ -1459,7 +1470,12 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
 
   const [values, setValues] = useState(buildEmpty);
   const [isSaving, setIsSaving] = useState(false);
-  const [invalidFields, setInvalidFields] = useState(new Set());
+  // Invalid add-row fields: key -> { id, message } of the text each input is described by.
+  const [invalidFields, setInvalidFields] = useState(new Map());
+  const errorIdPrefix = useId();
+  const flagFields = useCallback((entries) => setInvalidFields(new Map(entries.map(
+    ([key, message]) => [key, { id: `${errorIdPrefix}${key}-error`, message }],
+  ))), [errorIdPrefix]);
   const firstInputRef = useRef(null);
   const rowRef = useRef(null);
   const touchedFieldsRef = useRef(new Set());
@@ -1523,7 +1539,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
         // the callout above just populated, not a stale snapshot.
         const missing = fields.filter(f => isMissingRequired(f, valuesRef, fields));
         if (missing.length > 0) {
-          setInvalidFields(new Set(missing.map(f => f.key)));
+          flagFields(missing.map(f => [f.key, ui('requiredFieldsMissing')]));
           toast.error(ui('requiredFieldsMissing'));
           const firstMissing = missing[0];
           const inputEl = document.querySelector(`[data-testid="field-${firstMissing.key}"]`);
@@ -1539,7 +1555,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
         }
         const belowMin = fields.filter(f => isBelowMin(f, valuesRef));
         if (belowMin.length > 0) {
-          setInvalidFields(new Set(belowMin.map(f => f.key)));
+          flagFields(belowMin.map(f => [f.key, ui('fieldMinValueError', { min: f.min })]));
           // Interpolate the offending field's `min` so the message is precise
           // ("Value must be at least 1") rather than the imprecise negative wording.
           toast.error(ui('fieldMinValueError', { min: belowMin[0].min }));
@@ -1555,7 +1571,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
           .map(f => ({ f, err: getFieldFormatError(f, valuesRef, specName) }))
           .filter(({ err }) => err !== null);
         if (formatInvalid.length > 0) {
-          setInvalidFields(new Set(formatInvalid.map(({ f }) => f.key)));
+          flagFields(formatInvalid.map(({ f, err }) => [f.key, ui(err.key, err.params)]));
           toast.error(ui(formatInvalid[0].err.key, formatInvalid[0].err.params));
           const firstInvalid = formatInvalid[0].f;
           const inputEl = document.querySelector(`[data-testid="field-${firstInvalid.key}"]`);
@@ -1606,7 +1622,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
     };
     run.then(clearInflight, clearInflight);
     return run;
-  }, [data, fields, onAdd, onCancel, ui, buildEmpty]);
+  }, [data, fields, onAdd, onCancel, ui, buildEmpty, flagFields]);
 
   // Enter → confirm without closing (rapid entry). Outside-click / parent flush close.
   const handleConfirm = useCallback(() => submitLine({ closeAfterSave: false }), [submitLine]);
@@ -1692,7 +1708,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
     touchedFieldsRef.current.add(key);
     setInvalidFields(prev => {
       if (!prev.has(key)) return prev;
-      const n = new Set(prev);
+      const n = new Map(prev);
       n.delete(key);
       return n;
     });

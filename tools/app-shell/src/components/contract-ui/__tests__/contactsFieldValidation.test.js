@@ -516,3 +516,21 @@ describe('getContactsTextFieldError — contract-declared length wins (ETP-4557)
       { key: 'fieldInvalidCharacters', params: {} });
   });
 });
+
+// ETP-4557 — a phone field whose contract declares no length falls back to the table above; it
+// must measure the value that will be stored (whitespace removed), like every other flow.
+describe('getContactsTextFieldError — legacy phone without a declared maxLength (ETP-4557)', () => {
+  const phone = { key: 'phone', column: 'Phone', type: 'text' };
+
+  it('accepts a spaced phone whose stored value fits the limit', () => {
+    const spaced = '1234567890 1234567890 1234567890 1234567890';
+    assert.equal(getContactsTextFieldError('contacts', phone, spaced), null);
+  });
+
+  it('still rejects a phone whose stored value exceeds the limit', () => {
+    assert.deepEqual(
+      getContactsTextFieldError('contacts', phone, '1'.repeat(41)),
+      { key: 'fieldMaxLengthError', params: { maxLength: 40 } },
+    );
+  });
+});

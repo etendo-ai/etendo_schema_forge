@@ -127,6 +127,14 @@ describe('InlineLinesPanel inline edit — shared core validator (ETP-4557)', ()
     expect(within(row).getByTestId('field-etgoEmail')).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('describes the flagged editor with the error message', async () => {
+    renderPanel(columns);
+    const row = screen.getByTestId('line-row-L1');
+    await enterEditMode(row);
+    await commit(row, 'not-an-email');
+    expect(within(row).getByTestId('field-etgoEmail')).toHaveAccessibleDescription('sendModalInvalidEmail');
+  });
+
   it('saves after a valid correction (re-validation clears the block)', async () => {
     const onUpdateRow = vi.fn().mockResolvedValue();
     renderPanel(columns, onUpdateRow);

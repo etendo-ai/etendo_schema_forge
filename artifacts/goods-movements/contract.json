@@ -1,8 +1,8 @@
 {
   "version": "0.26.0",
   "generatedAt": "2026-07-29T14:51:09.206Z",
-  "updatedAt": "2026-12-04T15:52:55.647Z",
-  "checksum": "10a5fb599733df83",
+  "updatedAt": "2026-12-14T15:27:24.078Z",
+  "checksum": "67819944fde07241",
   "frontendContract": {
     "window": {
       "id": "170",
@@ -81,6 +81,7 @@
       "noHeaderBorder": true,
       "whiteFormBackground": true,
       "tablePaddingX": "px-2",
+      "customFields": true,
       "sendDocument": {
         "enabled": false
       },
@@ -677,6 +678,7 @@
       "noHeaderBorder": true,
       "whiteFormBackground": true,
       "tablePaddingX": "px-2",
+      "customFields": true,
       "sendDocument": {
         "enabled": false
       },

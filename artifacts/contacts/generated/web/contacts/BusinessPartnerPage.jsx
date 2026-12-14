@@ -16,6 +16,7 @@ import VendorAccountingTable from './VendorAccountingTable';
 import VendorAccountingForm from './VendorAccountingForm';
 import ContactsFinancialPanel from '@/windows/custom/contacts/ContactsFinancialPanel';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import ContactTypeToggle from '@/windows/custom/contacts/ContactTypeToggle';
 import catalogs from './mockCatalogs';
 
@@ -706,19 +707,19 @@ export default function BusinessPartnerPage({ windowName, recordId, ...props }) 
       api={api}
         secondaryTabs={[
           { key: 'contact', label: 'Person', Table: ContactTable, Form: ContactForm, addLineFields: { entry: [
-          { key: 'firstName', column: 'Firstname', type: 'text', label: 'First Name' },
-          { key: 'lastName', column: 'Lastname', type: 'text', label: 'Last Name' },
-          { key: 'email', column: 'Email', type: 'text', label: 'Email' },
-          { key: 'phone', column: 'Phone', type: 'text', label: 'Phone' },
-          { key: 'position', column: 'Title', type: 'text', label: 'Position' },
+          { key: 'firstName', column: 'Firstname', type: 'text', label: 'First Name', maxLength: 60 },
+          { key: 'lastName', column: 'Lastname', type: 'text', label: 'Last Name', maxLength: 60 },
+          { key: 'email', column: 'Email', type: 'text', label: 'Email', maxLength: 255 },
+          { key: 'phone', column: 'Phone', type: 'text', label: 'Phone', maxLength: 40 },
+          { key: 'position', column: 'Title', type: 'text', label: 'Position', maxLength: 40 },
           ], derived: [], hidden: [] }, requireSavedRecord: true, tabOrder: 1 },
           { key: 'bankAccount', label: 'Bank Account', Table: BankAccountTable, Form: BankAccountForm, addLineFields: { entry: [
-          { key: 'bankName', column: 'Bank_Name', type: 'text', label: 'Bank Name' },
+          { key: 'bankName', column: 'Bank_Name', type: 'text', label: 'Bank Name', maxLength: 50 },
           { key: 'country', column: 'C_Country_ID', type: 'selector', label: 'Country', reference: 'Country', inputMode: 'selector', defaultValue: '@COUNTRYDEF@' },
           { key: 'bankFormat', column: 'BankFormat', type: 'select', required: true, label: 'Bank Account Format', labels: {"en_US":"Format","es_ES":"Formato"}, defaultValue: 'GENERIC', options: [{ value: 'GENERIC', label: 'Use Generic Account No.', labels: {"es_ES":"Utilizar Número Genérico de Cuenta"} }, { value: 'IBAN', label: 'Use IBAN', labels: {"es_ES":"Utilizar IBAN"} }, { value: 'SWIFT', label: 'Use SWIFT + Generic Account No.', labels: {"es_ES":"Usar código SWIFT + Número Genérico de Cuenta"} }, { value: 'SPANISH', label: 'Use Spanish', labels: {"es_ES":"Utilizar Español"} }] },
-          { key: 'accountNo', column: 'AccountNo', type: 'text', label: 'Generic Account No.' },
-          { key: 'iBAN', column: 'Iban', type: 'text', label: 'IBAN' },
-          { key: 'swiftCode', column: 'SwiftCode', type: 'text', label: 'SWIFT Code' },
+          { key: 'accountNo', column: 'AccountNo', type: 'text', label: 'Generic Account No.', maxLength: 100 },
+          { key: 'iBAN', column: 'Iban', type: 'text', label: 'IBAN', maxLength: 34 },
+          { key: 'swiftCode', column: 'SwiftCode', type: 'text', label: 'SWIFT Code', maxLength: 20 },
           ], derived: [], hidden: [] }, requireSavedRecord: true, tabOrder: 2 },
           { key: 'locationAddress', label: 'Location', Table: LocationAddressTable, customAddModal: LocationEditorModal, requireSavedRecord: true, tabOrder: 3, addLineLabelKey: 'addAddress' },
           { key: 'customerAccounting', label: 'Customer Accounting', Table: CustomerAccountingTable, Form: CustomerAccountingForm, addLineFields: { entry: [
@@ -736,7 +737,7 @@ export default function BusinessPartnerPage({ windowName, recordId, ...props }) 
         ]}
         hidePrint
         hideMoreMenu
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BPartner", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BPartner", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "contacts", tableName: "C_BPartner", config: {} } }]}
         topbarExtra={ContactTypeToggle}
         requiredHeaderFields={requiredHeaderFields}
         labelOverrides={labelOverrides}

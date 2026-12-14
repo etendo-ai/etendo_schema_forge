@@ -1,8 +1,8 @@
 {
   "version": "0.16.0",
   "generatedAt": "2026-09-29T12:00:08.872Z",
-  "updatedAt": "2026-12-04T15:52:55.271Z",
-  "checksum": "327ccd5908d7f595",
+  "updatedAt": "2026-12-14T15:27:23.975Z",
+  "checksum": "d0c6b21a24f22011",
   "frontendContract": {
     "window": {
       "id": "94EAA455D2644E04AB25D93BE5157B6D",
@@ -20,6 +20,7 @@
       },
       "detailEntity": null,
       "listSortBy": "name asc",
+      "customFields": true,
       "rowQuickActions": {
         "enabled": false
       },
@@ -3188,6 +3189,7 @@
       },
       "detailEntity": null,
       "listSortBy": "name asc",
+      "customFields": true,
       "rowQuickActions": {
         "enabled": false
       }

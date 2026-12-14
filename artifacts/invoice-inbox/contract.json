@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-11-03T14:49:56.386Z",
-  "updatedAt": "2026-12-04T15:53:07.869Z",
-  "checksum": "c84cae4cb599033f",
+  "updatedAt": "2026-12-14T15:27:27.561Z",
+  "checksum": "e80abff864d72af6",
   "frontendContract": {
     "window": {
       "id": "81AC659E93504927B459E0CAE80CE923",
@@ -939,6 +939,38 @@
             "validation": {
               "required": true
             }
+          },
+          {
+            "name": "extractionSeconds",
+            "apiKey": "extractionSeconds",
+            "column": "Extraction_Seconds",
+            "type": "decimal",
+            "visibility": "system",
+            "required": false
+          },
+          {
+            "name": "extractionStarted",
+            "apiKey": "extractionStarted",
+            "column": "Extraction_Started",
+            "type": "dateTime",
+            "visibility": "system",
+            "required": false
+          },
+          {
+            "name": "processingSeconds",
+            "apiKey": "processingSeconds",
+            "column": "Processing_Seconds",
+            "type": "decimal",
+            "visibility": "system",
+            "required": false
+          },
+          {
+            "name": "reviewSeconds",
+            "apiKey": "reviewSeconds",
+            "column": "Review_Seconds",
+            "type": "decimal",
+            "visibility": "system",
+            "required": false
           }
         ]
       }
@@ -1555,6 +1587,22 @@
         "description": "System field 'extractedData' should exist in backend but not frontend for header"
       },
       {
+        "id": "t-system-field-header-extractionSeconds",
+        "category": "system-field",
+        "entity": "header",
+        "field": "extractionSeconds",
+        "runner": "node",
+        "description": "System field 'extractionSeconds' should exist in backend but not frontend for header"
+      },
+      {
+        "id": "t-system-field-header-extractionStarted",
+        "category": "system-field",
+        "entity": "header",
+        "field": "extractionStarted",
+        "runner": "node",
+        "description": "System field 'extractionStarted' should exist in backend but not frontend for header"
+      },
+      {
         "id": "t-system-field-header-id",
         "category": "system-field",
         "entity": "header",
@@ -1595,6 +1643,22 @@
         "description": "System field 'processingLease' should exist in backend but not frontend for header"
       },
       {
+        "id": "t-system-field-header-processingSeconds",
+        "category": "system-field",
+        "entity": "header",
+        "field": "processingSeconds",
+        "runner": "node",
+        "description": "System field 'processingSeconds' should exist in backend but not frontend for header"
+      },
+      {
+        "id": "t-system-field-header-reviewSeconds",
+        "category": "system-field",
+        "entity": "header",
+        "field": "reviewSeconds",
+        "runner": "node",
+        "description": "System field 'reviewSeconds' should exist in backend but not frontend for header"
+      },
+      {
         "id": "t-system-field-header-updated",
         "category": "system-field",
         "entity": "header",
@@ -1619,18 +1683,18 @@
       }
     ],
     "summary": {
-      "total": 71,
+      "total": 75,
       "byCategory": {
         "crud-flags": 1,
         "default-value-type": 8,
         "field-presence": 23,
         "field-type": 23,
         "selector-endpoint": 4,
-        "system-field": 11,
+        "system-field": 15,
         "visibility": 1
       },
       "byRunner": {
-        "node": 71,
+        "node": 75,
         "junit": 0
       }
     }

@@ -288,6 +288,15 @@ describe('PaymentsCard', () => {
     expect(amount.style.textDecoration).toBe('');
   });
 
+  // ETP-6247 CP-54: a manual payment left in RPAE is neither deposited nor collected.
+  it('shows an RPAE payment as awaiting execution, neutral and never as deposited', () => {
+    const payments = [{ id: 'pay-e', amount: 60, paymentDate: '2026-01-01', documentNo: 'PAY-E', status: 'RPAE', processed: true }];
+    render(<PaymentsCard payments={payments} currencyCode="EUR" specName="sales-invoice" />);
+    expect(screen.getByTestId('payments-card-state-awaiting-execution')).toHaveTextContent('statusAwaitingExecution');
+    expect(screen.queryByTestId('payments-card-state-deposited')).toBeNull();
+    expect(screen.getByTestId('PaymentsCard__amount-0')).not.toHaveTextContent('+');
+  });
+
   describe('confirmed remittance', () => {
     const REMITTED = {
       id: 'pay-r', amount: 60, paymentDate: '2026-01-01', documentNo: 'PAY-R', status: 'REM_SENT', processed: true,

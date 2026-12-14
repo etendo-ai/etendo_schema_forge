@@ -1,5 +1,8 @@
 import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { getDateBounds, toDateParam } from '@/lib/dateRangeBounds.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { formatDateTimeParts } from '@/lib/formatDateTime.js';
+import { parseInstant } from '@/lib/instant.js';
 
 // ETP-5889 — pure helpers behind the Product "Movements" tab: how a view (direction, period, warehouse,
 // sort) becomes a NEO list query, and how a transaction row becomes its type label and colour.
@@ -71,12 +74,14 @@ export function buildMovementsCriteria({ direction = 'all', dateRange = null, wa
   if (direction === 'out') criteria.push({ fieldName: 'movementQuantity', operator: 'lessThan', value: 0 });
 
   const { from, to } = getDateBounds(dateRange);
-  const fromParam = toDateParam(from);
-  const toParam = toDateParam(to);
   // TrxProcessDate carries a time. A date-only value is read by the backend as the whole day: `greaterOrEqual`
-  // from its start, `lessOrEqual` up to its end, so the last day of the range is included in full.
-  if (fromParam) criteria.push({ fieldName: MOVEMENT_DATE_FIELD, operator: 'greaterOrEqual', value: fromParam });
-  if (toParam) criteria.push({ fieldName: MOVEMENT_DATE_FIELD, operator: 'lessOrEqual', value: toParam });
+  // from its start, `lessOrEqual` up to its end, so the last day of the range is included in full. That day is
+  // the USER's: each criterion carries the client's UTC offset (`minutesTimezoneOffset`) so the backend turns
+  // the day into the right server-side interval (ETP-6620).
+  const fromCriterion = processDateCriterion('greaterOrEqual', from);
+  const toCriterion = processDateCriterion('lessOrEqual', to);
+  if (fromCriterion) criteria.push(fromCriterion);
+  if (toCriterion) criteria.push(toCriterion);
 
   if (warehouseId) criteria.push({ fieldName: 'etgoWarehouse', operator: 'equals', value: warehouseId });
   return criteria;
@@ -95,16 +100,39 @@ function tieBreakers(sortKey, direction) {
 }
 
 /**
- * The movement's date and time, `yyyy-MM-ddTHH:mm:ss`, as the wall clock the database stores (the backend's
- * `etgoProcessTime`, no zone conversion). Falls back to the bare `movementDate` (`yyyy-MM-dd`, midnight, no
- * time) when the backend sent none, e.g. an account the tab flag is off for. Null when neither is present.
+ * One `transactionProcessDate` criterion of a date bound: the bound's LOCAL calendar day (date-only, the
+ * shared `toDateParam` semantics, ETP-5449) plus `minutesTimezoneOffset`, the client's offset east of UTC in
+ * minutes (`-getTimezoneOffset()`: Cordoba is -180) at that very bound, so a DST change inside the range is
+ * right per bound. Core's AdvancedQueryBuilder reads the key to convert the client's day into the server's
+ * wall clock; without it the day is taken in the server zone and the row near midnight lands on the wrong
+ * day. A trailing `Z`/offset on the value would be ignored by core, which is why the offset travels apart.
+ * Null for a missing or invalid bound. The offset of the server is read by core at "now", so across a
+ * server DST change a bound on the far side of it can be off by that shift (documented limitation).
  */
-export function movementDateTime(row) {
-  const processTime = row?.etgoProcessTime;
-  return typeof processTime === 'string' && DATE_PREFIX.test(processTime) ? processTime : (row?.movementDate ?? null);
+function processDateCriterion(operator, bound) {
+  const value = toDateParam(bound);
+  if (!value) return null;
+  // `0 - x`, not `-x`: a UTC client gets 0, never -0.
+  return { fieldName: MOVEMENT_DATE_FIELD, operator, value, minutesTimezoneOffset: 0 - bound.getTimezoneOffset() };
 }
 
-const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/;
+/**
+ * What the table shows for the movement's date and time: `{ date, time }`, both in the browser's zone.
+ *
+ * The moment is the backend's `etgoProcessTime`, an instant with the server's offset
+ * (`2026-12-05T01:30:00+00:00`, ETP-6620), read by `parseInstant` (`lib/instant.js`): the same moment whatever
+ * zone the browser is in, so its local day and time are the user's. A value with no zone (a backend older than
+ * ETP-6620) follows that module's convention and is read as UTC.
+ *
+ * `time` is `HH:mm` (24 h); it is null, with no gap, when the row has no usable `etgoProcessTime` and only its
+ * `movementDate` (a calendar day, no time) can be shown. `date` is `'—'` when there is nothing at all.
+ * `locale` orders the date; it defaults to `en-GB` (DD/MM/YYYY), the format the tab has always used.
+ */
+export function formatMovementDateTime(row, locale = 'en-GB') {
+  const parts = formatDateTimeParts(parseInstant(row?.etgoProcessTime), locale);
+  if (parts) return parts;
+  return { date: formatCalendarDate(row?.movementDate, locale), time: null };
+}
 
 // A list of sort criteria is read with one convention: a `-` prefix for descending, none for ascending.
 // `resolveBackendSort` answers `<column> <direction>` for a plain column, so it is put in that convention
@@ -288,17 +316,4 @@ export function signedQuantity(value, formatNumber) {
   if (quantity > 0) return `+${text}`;
   if (quantity < 0) return `−${text}`;
   return text;
-}
-
-const PROCESS_TIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):([0-5]\d)/;
-
-/**
- * `HH:mm` of the movement's date-time (`etgoProcessTime`, `YYYY-MM-DDTHH:mm:ss`, already the wall clock, no zone).
- * Read straight from the string: no `Date`, no `Intl`, no zone math, so a `Z`/offset suffix is ignored,
- * never applied. Null when the value is absent or malformed, so the cell shows no second line.
- */
-export function formatProcessTime(raw) {
-  if (typeof raw !== 'string') return null;
-  const match = PROCESS_TIME.exec(raw);
-  return match ? `${match[1]}:${match[2]}` : null;
 }

@@ -11,11 +11,13 @@ import { getCurrencyFormatConfig, isCurrencySymbolRightSide } from '@/lib/curren
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { parseAmountInput } from '@/lib/parseAmountInput.js';
 
-export function Field({ label, required, className = '', children }) {
+// `htmlFor` names the control the label sits on (give that control the same `id`).
+export function Field({ label, required, className = '', htmlFor, children }) {
   return (
     <div className={`space-y-1.5 ${className}`}>
       {label ? (
         <UiLabel
+          htmlFor={htmlFor}
           className="text-sm font-medium text-foreground"
           data-testid="UiLabel__7183e9">
           {label}{required ? <span className="ml-0.5 text-destructive">*</span> : null}

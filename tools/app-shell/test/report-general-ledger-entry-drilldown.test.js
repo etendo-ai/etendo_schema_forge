@@ -279,6 +279,13 @@ describe('report-general-ledger — interactive ledger contract (ETP-6512)', () 
     assert.equal(frag(GL_CONTRACT.sql.query), frag(JE_CONTRACT.sql.query));
   });
 
+  it('the entry-number fragment is bounded by the schema and by the dates of the entry years', () => {
+    for (const c of [GL_CONTRACT, JE_CONTRACT]) {
+      const f = frag(c.sql.query);
+      assert.ok(f.includes("fa.c_acctschema_id = '__ACCTSCHEMAID__' AND fa.dateacct BETWEEN (SELECT min(p2.startdate) FROM c_period p2 WHERE p2.c_year_id IN (SELECT ey.c_year_id FROM entry_years ey)) AND (SELECT max(p2.enddate) FROM c_period p2 WHERE p2.c_year_id IN (SELECT ey.c_year_id FROM entry_years ey))"));
+    }
+  });
+
   it('the document_type fallback chain is the Journal\'s, step for step (entry type, then window name, then Journal)', () => {
     const chain = (sql) => sql.match(/COALESCE\(([^()]*(?:\([^()]*\)[^()]*)*)\) AS document_type/)[1].replace(/MAX\(([^)]*)\)/g, '$1');
     assert.equal(chain(GL_CONTRACT.sql.query), "rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal'");

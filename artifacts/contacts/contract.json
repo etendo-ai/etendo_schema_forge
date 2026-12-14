@@ -1,8 +1,8 @@
 {
   "version": "0.18.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-12-04T15:52:54.886Z",
-  "checksum": "49d98ba353c451bc",
+  "updatedAt": "2026-12-14T15:27:23.830Z",
+  "checksum": "eb6066ac95bd773c",
   "frontendContract": {
     "window": {
       "id": "123",
@@ -142,6 +142,7 @@
           "filter": "criteria=%5B%7B%22fieldName%22%3A%22vendor%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"
         }
       ],
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "vectorSearch": {
@@ -5475,6 +5476,7 @@
           "filter": "criteria=%5B%7B%22fieldName%22%3A%22vendor%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"
         }
       ],
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "vectorSearch": {
         "target": "contacts"

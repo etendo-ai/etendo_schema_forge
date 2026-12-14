@@ -38,12 +38,71 @@ const CURRENT_SELECTION_SEARCH_LIMIT = 20;
 // Kept exported from here: existing callers and tests import it from this module.
 export { resolveSelectedIndex };
 
+// ETP-6361: opt-in "No results" row for a typed search with no match, and `emptyLabel` for a list that is empty to
+// begin with (nothing typed): the text a picker over an empty catalog (the regions of a country without any) shows.
+function emptyRowLabel({ noResultsLabel, emptyLabel, open, loadingFirstPage, resultCount, query }) {
+  if (!open || loadingFirstPage || resultCount !== 0) return '';
+  return query.trim() !== '' ? (noResultsLabel || '') : (emptyLabel || '');
+}
+
+/** ETP-6361: while the list is open, Escape closes ONLY the list: the dialog or drawer around it listens for Escape on
+ * `document` in the capture phase, so a `window` capture listener (registered only while open) runs before it. */
+function useCloseOnEscapeWhileOpen(enabled, open, onEscapeClose) {
+  useEffect(() => {
+    if (!enabled || !open) return undefined;
+    const onEscape = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      onEscapeClose();
+    };
+    window.addEventListener('keydown', onEscape, { capture: true });
+    return () => window.removeEventListener('keydown', onEscape, { capture: true });
+  }, [enabled, open, onEscapeClose]);
+}
+
+// Whether the dropdown panel has anything to render: option rows, the first-page loading state or the "No results" row.
+function hasDropdownContent({ resultCount, loadingFirstPage, showNoResults }) {
+  return resultCount > 0 || loadingFirstPage || showNoResults;
+}
+
+// Search-box placeholder. While open, `searchPlaceholder` wins, then the committed label (ETP-5005), then the caller's own.
+function resolveSearchBoxPlaceholder({ open, searchPlaceholder, resolvedLabel, placeholder }) {
+  if (!open) return placeholder;
+  if (searchPlaceholder) return searchPlaceholder;
+  return resolvedLabel || placeholder;
+}
+
+function NoResultsRow({ fieldKey, label }) {
+  return (
+    <div
+      className="px-2 py-1.5 text-sm text-muted-foreground select-none"
+      role="status"
+      data-testid={`inline-add-options-${fieldKey}-no-results`}
+    >
+      {label}
+    </div>
+  );
+}
+
 /**
  * Compact inline combobox for search-type FK fields in rapid line entry.
  * Text input with filtered dropdown — lightweight alternative to full SearchInput.
  * Used by both DataTable's InlineAddRow and InlineLinesPanel's edit cells.
+ *
+ * `searchPlaceholder` (optional, ETP-6361): while the combo is open, the search box shows this text
+ * ("Search category…") instead of the committed label — the design's "the field becomes the search"
+ * pattern. Omitted (the default), the open box keeps showing the committed label as its placeholder.
+ *
+ * `noResultsLabel` (optional, ETP-6361): when set, a typed search that matches nothing (and is not loading)
+ * shows this text as a non-selectable row ("No results"). Omitted (the default), nothing is shown, as before.
+ *
+ * `emptyLabel` (optional, ETP-6361): the same row for a list that is empty with nothing typed ("No regions for this
+ * country"). `escapeClosesList` (optional, ETP-6361, default false): while the list is open Escape closes only the list
+ * and never reaches the dialog or drawer around it.
  */
-export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true }) {
+export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '', emptyLabel = '', escapeClosesList = false }) {
   const ui = useUI();
   const apiFetch = useApiFetch();
   // `query` is PURE search text (ETP-4600 Gap B parity with CreatableSearchSelect) — it must
@@ -538,6 +597,11 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     };
   }, [open]);
 
+  const emptyText = emptyRowLabel({ noResultsLabel, emptyLabel, open, loadingFirstPage, resultCount: filtered.length, query });
+  const showNoResults = emptyText !== '';
+  const closeList = useCallback(() => { setOpen(false); setQuery(''); }, []);
+  useCloseOnEscapeWhileOpen(escapeClosesList, open, closeList);
+  const dropdownHasContent = hasDropdownContent({ resultCount: filtered.length, loadingFirstPage, showNoResults });
   return (
     <div ref={rootRef} className="group relative w-full">
       {showChip ? (
@@ -665,10 +729,10 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
         // as "my value was cleared" even though `value` is untouched and nothing is PATCHed.
         // Showing the committed label as the placeholder keeps the current selection legible
         // during the search without reintroducing the filtering ETP-4600 removed.
-        placeholder={open && resolvedLabel ? resolvedLabel : placeholder}
+        placeholder={resolveSearchBoxPlaceholder({ open, searchPlaceholder, resolvedLabel, placeholder })}
         className="w-full h-8 text-sm rounded-md border border-input bg-card px-2 pr-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none"
         role="combobox"
-        aria-expanded={open && (filtered.length > 0 || loadingFirstPage)}
+        aria-expanded={open && dropdownHasContent}
         aria-controls={`inline-options-${field.key}`}
         aria-activedescendant={
           activeIndex >= 0 && filtered[activeIndex]
@@ -699,7 +763,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
       >
         <CaretDownIcon className="h-4 w-4" data-testid={"ChevronDown__" + field.id} />
       </button>
-      {open && (filtered.length > 0 || loadingFirstPage) && dropdownStyle && createPortal(
+      {open && dropdownHasContent && dropdownStyle && createPortal(
         <div
           ref={dropdownRef}
           id={`inline-options-${field.key}`}
@@ -767,6 +831,10 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
                 ))}
               </div>
             )}
+            {showNoResults && <NoResultsRow
+              fieldKey={field.key}
+              label={emptyText}
+              data-testid={"NoResultsRow__" + field.id} />}
             <div className={locatingRowsClass(locating)}>
             {filtered.map((opt, index) => {
               // ETP-5846 — TWO INDEPENDENT per-row states, deliberately never derived from one

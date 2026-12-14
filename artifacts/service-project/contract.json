@@ -1,8 +1,8 @@
 {
   "version": "0.4.0",
   "generatedAt": "2026-08-14T11:30:57.119Z",
-  "updatedAt": "2026-12-04T15:53:02.995Z",
-  "checksum": "d0ee68acd03f442d",
+  "updatedAt": "2026-12-14T15:27:26.320Z",
+  "checksum": "82a7b94c5ed248a6",
   "frontendContract": {
     "window": {
       "id": "800001",
@@ -20,6 +20,7 @@
         }
       },
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default"
     },
     "entities": {
@@ -150,7 +151,8 @@
           "Isactive": "Activo"
         }
       },
-      "noHeaderBorder": true
+      "noHeaderBorder": true,
+      "customFields": true
     },
     "entities": {
       "serviceProject": {

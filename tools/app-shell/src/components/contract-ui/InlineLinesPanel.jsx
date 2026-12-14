@@ -29,7 +29,7 @@ import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
 import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
-import { committedItemFromRow } from './selectorSelection.js';
+import { committedItemFromRow, selectionChangesMappedFields } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { columnFlex, isLineGridColumn, withLinesAbsorberColumn } from '@/lib/linesColumnWidth.js';
 import { isNoTruncateColumn, withContentWidths, rowsWithDraft } from '@/lib/linesContentWidth.js';
@@ -42,9 +42,11 @@ import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSl
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
 import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError } from './contactsFieldValidation.js';
+import { FieldErrorText } from './FieldErrorText.jsx';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { formatCalendarDate, parseCalendarDate } from '@/lib/dateOnly.js';
 // ETP-4529 — shared "Dimensiones contables" expand-row UX (extracted from
 // AmortizationLinesTable.jsx). ETP-4610 moved the per-row entry point from a fixed
 // grid column (DimSummary, no longer used here) to a hover action + the existing
@@ -78,7 +80,7 @@ const TOKENS = {
 // or the concurrency-conflict dialog), and (ETP-4557) mark the cell a structured backend code names.
 function reportCommitFailure(err, row, setInvalidCell, ui) {
   if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
-  if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField });
+  if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField, message: err.message });
 }
 
 // Personal widths apply to every flex track, including the aligned totals row.
@@ -714,6 +716,7 @@ function renderLineCell({
       apiBaseUrl={apiBaseUrl}
       selectorContext={selectorContext}
       isInvalid={invalidCell?.rowId === row.id && invalidCell?.colKey === col.key}
+      errorMessage={invalidCell?.message}
       onCommit={(val, extras) => onCommit(row, col, val, extras)}
       ui={ui}
       locale={locale}
@@ -851,18 +854,12 @@ function renderBooleanCell(value, ui) {
   return <span className="text-muted-foreground">—</span>;
 }
 
+// ETP-6247: dd/mm/yyyy (2-digit day and month) through the canonical date-only formatter, so the
+// calendar day never shifts with the host timezone and every inline grid reads the same.
 function renderDateCell(raw, locale) {
   if (!raw) return <span className="text-muted-foreground">—</span>;
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return <span>{String(raw)}</span>;
-  const localeTag = typeof locale === 'string' && locale
-    ? locale.replace(/_/g, '-')
-    : undefined;
-  try {
-    return <span>{parsed.toLocaleDateString(localeTag)}</span>;
-  } catch {
-    return <span>{parsed.toLocaleDateString()}</span>;
-  }
+  if (!parseCalendarDate(raw)) return <span>{String(raw)}</span>;
+  return <span>{formatCalendarDate(raw, locale || undefined)}</span>;
 }
 
 // Line-level `amount` cells show no currency symbol by default — the currency belongs to the
@@ -1063,7 +1060,7 @@ export function editTextMaxLength(maxLength, value) {
   return Math.max(limit, String(value ?? '').length);
 }
 
-function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, ui, locale, t }) {
+function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, errorMessage, ui, locale, t }) {
   const inputRef = useRef(null);
   useEffect(() => {
     // Only steal focus on initial mount when nothing else is focused. Cells re-mount
@@ -1166,6 +1163,8 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   }
 
   const isNumeric = NUMERIC_TYPES.has(col.type);
+  const errorId = isInvalid && errorMessage ? `${row.id}-${col.key}-error` : undefined;
+  const errorText = errorId && <FieldErrorText id={errorId} message={errorMessage} data-testid="FieldErrorText__3b7ec2" />;
 
   if (isNumeric) {
     // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one
@@ -1176,6 +1175,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
     // PATCH `onUpdateRow` round-trip keep working unchanged (plan §6.3.2).
     const isTwoDecimal = TWO_DECIMAL_FIELD_TYPES.has(col.type);
     return (
+      <>
       <MaskedAmountInput
         bare
         grouping={isTwoDecimal}
@@ -1184,8 +1184,12 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
         inputRef={inputRef}
         value={value}
         onCommit={(parsed, clean) => onCommit(clean)}
+        aria-invalid={isInvalid ? true : undefined}
+        aria-describedby={errorId}
         className={editInputClassName(isNumeric, isInvalid)}
         data-testid={`field-${col.key}`} />
+      {errorText}
+      </>
     );
   }
 
@@ -1201,6 +1205,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   // maxLength enforcement, so this covers that path too).
   const nativeProps = getNativeInputProps(col);
   return (
+    <>
     <Input
       ref={inputRef}
       data-testid={`field-${col.key}`}
@@ -1209,6 +1214,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
       maxLength={editTextMaxLength(nativeProps.maxLength, value)}
       inputMode={nativeProps.inputMode}
       aria-invalid={isInvalid ? true : undefined}
+      aria-describedby={errorId}
       onBlur={(e) => onCommit(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -1218,6 +1224,8 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
       }}
       className={editInputClassName(isNumeric, isInvalid)}
     />
+    {errorText}
+    </>
   );
 }
 
@@ -1637,14 +1645,17 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     hasValidationErrorRef.current = false;
     setInvalidCell(null);
     const original = row[col.key];
-    // Skip if unchanged (string compare for safety against type drift).
-    if (String(original ?? '') === String(value ?? '')) return;
+    // Skip if unchanged (string compare for safety against type drift), unless the pick changes a
+    // mapped field: the stock drawer returns the same product with another bin (ETP-5948 CP-2).
+    const sameValue = String(original ?? '') === String(value ?? '');
+    if (sameValue && !selectionChangesMappedFields(col, row, extras.selectedItem)) return;
     if (isValueBelowMin(col, value)) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
+      const message = ui('fieldMinValueError', { min: col.min });
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
       // Interpolate the column's `min` so the toast states the actual threshold
       // ("Value must be at least 1") instead of the imprecise negative wording.
-      toast.error(ui('fieldMinValueError', { min: col.min }));
+      toast.error(message);
       return;
     }
     // Format validation (email + phone + website, plus the Contacts-only text-field
@@ -1657,15 +1668,17 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     const coreError = getFieldError(col, value, { hasPrevious: true, previous: row[col.key] });
     if (coreError !== null) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
-      toast.error(ui(coreError.key, coreError.params));
+      const message = ui(coreError.key, coreError.params);
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
+      toast.error(message);
       return;
     }
     const contactsError = getContactsTextFieldError(specName, col, value);
     if (contactsError !== null) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
-      toast.error(ui(contactsError.key, contactsError.params));
+      const message = ui(contactsError.key, contactsError.params);
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
+      toast.error(message);
       return;
     }
     const effectiveValue = normalizeFieldValue(col, clampToMax(col, value));
@@ -1680,6 +1693,8 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
         // the callout needs (e.g. product_PSTD, product_PLIM). DetailView merges them
         // into the row snapshot before firing the callout.
         selectedItem: extras.selectedItem,
+        // Same id, other mapped values: write only those, no callout (it would reset the quantity).
+        ...(sameValue && { mappedOnly: true }),
       });
       // Per-row toast id so editing several cells of the same row in quick
       // succession collapses into one rolling toast — sonner resets the timer

@@ -1,4 +1,5 @@
 import {useState, useEffect, useMemo, useRef} from 'react';
+import {createPortal} from 'react-dom';
 import {useUnsavedChangesGuard} from '@/hooks/useUnsavedChangesGuard.js';
 import {
   XIcon,
@@ -568,6 +569,41 @@ function renderRegionPickerBody(regionsLoading, ui, regionsLoadFailed, filteredR
  *   showAddressTypeCheckboxes — boolean (default true): render the Shipping/Invoicing Address checks.
  *                     Set false for windows (e.g. Warehouse) where address type does not apply.
  */
+/**
+ * Portal target for the overlay. A modal Radix Dialog (e.g. "Nuevo contacto") traps focus
+ * by DOM containment: a focusin on a node outside its content is pulled back, and a
+ * focus-outside dismisses it, so inputs in a portaled overlay could not be typed in.
+ * Both listen on `document`, so this container swallows focusin/focusout before they get
+ * there. React's own onFocus/onBlur are listened on this same node (a portal container),
+ * and stopPropagation does not block other listeners on the node they already reached.
+ */
+let overlayPortalRoot = null;
+function getOverlayPortalRoot() {
+    if (!overlayPortalRoot || !overlayPortalRoot.isConnected) {
+        overlayPortalRoot = document.createElement('div');
+        overlayPortalRoot.setAttribute('data-location-overlay-root', '');
+        const stop = (e) => e.stopPropagation();
+        overlayPortalRoot.addEventListener('focusin', stop);
+        overlayPortalRoot.addEventListener('focusout', stop);
+        // Same reason for scrolling: react-remove-scroll (the Dialog's scroll lock) listens for
+        // wheel/touchmove on `document` and preventDefault()s any event from outside the Dialog's
+        // DOM, so the popup body could not be scrolled by mouse or touch. It never sees them now.
+        overlayPortalRoot.addEventListener('wheel', stop);
+        overlayPortalRoot.addEventListener('touchmove', stop);
+        // The focusout that moves focus INTO the overlay fires on the element that LOSES it
+        // (e.g. the "Añadir dirección" button inside the dialog), not on this container, so the
+        // listener above never sees it. Radix's FocusScope reads it on `document`, finds
+        // relatedTarget outside its content and refocuses the old element. Swallow it in the
+        // capture phase on `window`, only when focus is landing inside the overlay.
+        const root = overlayPortalRoot;
+        window.addEventListener('focusout', (e) => {
+            if (e.relatedTarget instanceof Node && root.contains(e.relatedTarget)) e.stopPropagation();
+        }, true);
+        document.body.appendChild(overlayPortalRoot);
+    }
+    return overlayPortalRoot;
+}
+
 export default function LocationEditorModal({
                                                 open,
                                                 onClose,
@@ -1421,13 +1457,13 @@ export default function LocationEditorModal({
         animation: 'fm-modal-in .2s cubic-bezier(.4,0,.2,1)',
     };
 
-    return (
+    return createPortal(
         // `role="dialog"` is not decoration here: the walkthrough engine detects an
         // open app dialog by role and suspends its scrim / parks its card so the
         // dialog stays usable (useForeignDialog). Without it a tour that opens this
         // modal dims it from above and the user cannot type. It is also simply
         // correct a11y for a focus-trapping overlay.
-        <div role="dialog" aria-modal="true" data-testid="location-modal" onKeyDown={handleDialogKeyDown} style={{ position: 'fixed', inset: 0, zIndex: 150, background: 'hsl(var(--foreground) / .35)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div role="dialog" aria-modal="true" data-testid="location-modal" onKeyDown={handleDialogKeyDown} style={{ position: 'fixed', inset: 0, zIndex: 150, pointerEvents: 'auto', background: 'hsl(var(--foreground) / .35)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {/* ETP-5806 CP-6 (Isa) follow-up, then round 3 (Ruben) — maxWidth is now DYNAMIC
                 (`modalMaxWidth`, computed above), not a fixed 900. The fixed-900 budget below is
                 kept only as the cap's derivation and as the ceiling `modalMaxWidth` clamps to —
@@ -1462,15 +1498,16 @@ export default function LocationEditorModal({
                 without making the modal absurdly wide — this is `modalMaxWidth`'s own
                 `PILL_CHROME`/`MODAL_CHROME`/`MODAL_MAX_WIDTH` above, same numbers.
 
-                maxHeight is capped by the viewport AND by the overlay's own box (`100%` minus the
-                16px margins). This overlay is not portaled, so inside a transformed ancestor — the
+                The overlay is portaled to document.body. Rendered in place it sat inside the
                 "Nuevo contacto" RecordCreateModal, whose Radix DialogContent is centred with a
-                translate — `position: fixed` resolves against that dialog, not the viewport. A
-                viewport-only cap then made the box taller than the dialog and the dialog clipped
-                its title, X and Calle (ETP-6474). At page level `100%` IS the viewport, so the cap
-                is unchanged there; nested, the box fits and only the Body below scrolls — Header
-                and Footer are its siblings, so title, X and Cancelar/Guardar stay visible. */}
-            <div style={{ background: 'hsl(var(--card))', borderRadius: 16, boxShadow: '0 8px 40px hsl(var(--foreground) / .18)', width: '100%', maxWidth: modalMaxWidth, margin: 16, display: 'flex', flexDirection: 'column', maxHeight: 'min(calc(100vh - 64px), calc(100% - 32px))', animation: 'fm-modal-in .2s cubic-bezier(.4,0,.2,1)' }}>
+                translate: `position: fixed` then resolves against that dialog, not the viewport,
+                so the box was clipped by (and capped to) the dialog height and scrolled even at
+                1920x1080 (ETP-6474, QA round 1). Portaled, `100vh` is the real viewport.
+                `pointerEvents: 'auto'` on the overlay: an open Radix modal sets
+                `pointer-events: none` on <body>. React-tree events still bubble to the parent
+                Dialog, so Radix does not treat clicks here as "outside". Focus is the exception:
+                see `getOverlayPortalRoot`. */}
+            <div style={{ background: 'hsl(var(--card))', borderRadius: 16, boxShadow: '0 8px 40px hsl(var(--foreground) / .18)', width: '100%', maxWidth: modalMaxWidth, margin: 16, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 64px)', animation: 'fm-modal-in .2s cubic-bezier(.4,0,.2,1)' }}>
 
                 {/* Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '20px 20px 0', gap: 12 }}>
@@ -1961,6 +1998,7 @@ export default function LocationEditorModal({
                     </div>
                 </div>
             )}
-        </div>
+        </div>,
+        getOverlayPortalRoot()
     );
 }

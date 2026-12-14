@@ -139,11 +139,12 @@ export function getFirstViolation(fields, values, { loaded } = {}) {
  * and `aria-invalid` / `aria-describedby` when `error` is set.
  * @param {object} field runtime field config.
  * @param {*} [error] truthy when the field currently has an inline error.
+ * @param {string} [errorId] id of the message element; defaults to the one EntityForm renders.
  * @returns {object} props to spread on the native control.
  * `type` already comes from the contract
  * through EntityForm's getInputType, so it is not overridden here. Only declared constraints produce an attribute.
  */
-export function getNativeInputProps(field, error) {
+export function getNativeInputProps(field, error, errorId = `error-${field?.key}-msg`) {
   const v = (field?.validation && typeof field.validation === 'object') ? field.validation : {};
   const props = {};
   const isText = field?.type == null || TEXT_FIELD_TYPES.has(field.type);
@@ -159,10 +160,10 @@ export function getNativeInputProps(field, error) {
   if (format === 'email') props.inputMode = 'email';
   else if (format === 'phone') props.inputMode = 'tel';
   else if (format === 'url') props.inputMode = 'url';
-  // Error association: the message element rendered by EntityForm is `error-<key>-msg`.
+  // Error association: form and grid both point at the element that holds the message.
   if (error) {
     props['aria-invalid'] = true;
-    props['aria-describedby'] = `error-${field.key}-msg`;
+    props['aria-describedby'] = errorId;
   }
   return props;
 }

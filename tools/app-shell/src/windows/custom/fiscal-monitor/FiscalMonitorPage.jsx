@@ -164,8 +164,8 @@ export default function FiscalMonitorPage({ token, apiBaseUrl }) {
   const { daysLeft: certDaysLeft } = useCertExpiry(apiBaseUrl, { mockDaysLeft: mockCertDays, orgId });
 
   // ── Count helpers for useSetPageMeta (must be computed before hook call) ──
-  const _siiTotalMeta  = (kpis?.sii?.issued ?? 0) + (kpis?.sii?.issuedPrevious ?? 0)
-                       + (kpis?.sii?.received ?? 0) + (kpis?.sii?.receivedPrevious ?? 0);
+  // Current period only, matching the SII list (ETP-6598).
+  const _siiTotalMeta  = (kpis?.sii?.issued ?? 0) + (kpis?.sii?.received ?? 0);
   const _tbaiTotalMeta = kpis?.tbai?.total ?? 0;
   const _vfTotalMeta   = (kpis?.verifactu?.accepted ?? 0) + (kpis?.verifactu?.partiallyAccepted ?? 0)
                        + (kpis?.verifactu?.rejected ?? 0) + (kpis?.verifactu?.invalid ?? 0);

@@ -5,6 +5,9 @@ import {
   getInvoiceFiscalTargets,
   isTbaiEligibleByDate,
   isSifEligibleByDate,
+  isSalesSpec,
+  getSiiReferenceDate,
+  isSiiInvoiceEligibleByDate,
   isVerifactuEligibleByDate,
   isTbaiStatusNotApplicable,
   TBAI_STATUS_NOT_APPLICABLE,
@@ -95,6 +98,55 @@ describe('isSifEligibleByDate — SII (accounting date vs. fechaAcogidaSII)', ()
   it('fails safe (false) when the accounting date is missing or unparsable', () => {
     assert.equal(isSifEligibleByDate(null, '2026-01-01T00:00:00.000Z'), false);
     assert.equal(isSifEligibleByDate('not-a-date', '2026-01-01T00:00:00.000Z'), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ETP-6598 — SII scope by date is direction-specific, like Classic's
+// SendInvoicesGroupsToAEAT / FacturasEventHandler.checkSalesInvoiceWindow:
+// sales compare the INVOICE date, purchases the accounting registration date.
+// ---------------------------------------------------------------------------
+describe('isSalesSpec', () => {
+  it('is true for sales documents only', () => {
+    assert.equal(isSalesSpec('sales-invoice'), true);
+    assert.equal(isSalesSpec('sales-order'), true);
+    assert.equal(isSalesSpec('purchase-invoice'), false);
+    assert.equal(isSalesSpec('purchase-order'), false);
+    assert.equal(isSalesSpec(null), false);
+  });
+});
+
+describe('getSiiReferenceDate / isSiiInvoiceEligibleByDate (ETP-6598)', () => {
+  const ADOPTION = '2026-09-24';
+  const invoicedBeforeBookedAfter = { invoiceDate: '2026-09-22', accountingDate: '2026-09-25' };
+  const invoicedAfterBookedBefore = { invoiceDate: '2026-09-25', accountingDate: '2026-09-22' };
+
+  it('picks invoiceDate for a sale and accountingDate for a purchase', () => {
+    assert.equal(getSiiReferenceDate(invoicedBeforeBookedAfter, true), '2026-09-22');
+    assert.equal(getSiiReferenceDate(invoicedBeforeBookedAfter, false), '2026-09-25');
+    assert.equal(getSiiReferenceDate(null, true), undefined);
+  });
+
+  it('a sale invoiced before the adoption date but accounted after it is NOT eligible', () => {
+    assert.equal(isSiiInvoiceEligibleByDate(invoicedBeforeBookedAfter, true, ADOPTION), false);
+  });
+
+  it('a sale invoiced after the adoption date but accounted before it IS eligible', () => {
+    assert.equal(isSiiInvoiceEligibleByDate(invoicedAfterBookedBefore, true, ADOPTION), true);
+  });
+
+  it('a sale invoiced exactly on the adoption date is eligible (inclusive)', () => {
+    assert.equal(isSiiInvoiceEligibleByDate({ invoiceDate: ADOPTION }, true, ADOPTION), true);
+  });
+
+  it('a purchase keeps comparing its accounting date', () => {
+    assert.equal(isSiiInvoiceEligibleByDate(invoicedBeforeBookedAfter, false, ADOPTION), true);
+    assert.equal(isSiiInvoiceEligibleByDate(invoicedAfterBookedBefore, false, ADOPTION), false);
+  });
+
+  it('fails safe without an adoption date or without the reference date', () => {
+    assert.equal(isSiiInvoiceEligibleByDate(invoicedAfterBookedBefore, true, null), false);
+    assert.equal(isSiiInvoiceEligibleByDate({ accountingDate: '2026-09-25' }, true, ADOPTION), false);
   });
 });
 

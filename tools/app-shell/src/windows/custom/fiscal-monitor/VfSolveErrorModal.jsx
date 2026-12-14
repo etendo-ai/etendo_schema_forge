@@ -28,7 +28,9 @@ function getVfTitle(isSingle, isInvalid, isPartial, ui) {
     if (isPartial) return ui('vfSolveError.partial.title');
     return ui('vfSolveError.rejected.title');
   }
-  return isInvalid ? ui('vfSolveError.invalid.titleMulti') : ui('vfSolveError.partial.titleMulti');
+  if (isInvalid) return ui('vfSolveError.invalid.titleMulti');
+  if (isPartial) return ui('vfSolveError.partial.titleMulti');
+  return ui('vfSolveError.rejected.titleMulti');
 }
 
 function getDescription(isInvalid, isPartial, ui) {

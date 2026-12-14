@@ -546,6 +546,18 @@ describe('renderSaveActions — draftMode onlySaveButton (ETP-4839)', () => {
     expect(screen.getByText('process')).toBeInTheDocument();
   });
 
+  it('draftMode.useConfirmBlock (ETP-6247): a returned tooltip disables Confirm and is its title; null leaves it enabled', () => {
+    const useConfirmBlock = vi.fn((record) => (record?.blocked ? 'blocked-reason' : null));
+    const hook = { ...baseParams().hook, editing: { blocked: true } };
+    const draftMode = { enabled: true, draftField: 'documentStatus', draftValue: 'DR', label: 'process', useConfirmBlock };
+    const { unmount } = render(<>{renderSaveActions(baseParams({ hook, draftMode }))}</>);
+    expect(screen.getByTestId('action-save')).toBeDisabled();
+    expect(screen.getByTestId('action-save')).toHaveAttribute('title', 'blocked-reason');
+    unmount();
+    render(<>{renderSaveActions(baseParams({ hook: { ...hook, editing: { blocked: false } }, draftMode }))}</>);
+    expect(screen.getByTestId('action-save')).toBeEnabled();
+  });
+
   it('onlySaveButton=false explicitly: same as absent — both buttons present', () => {
     render(<>{renderSaveActions(baseParams({ onlySaveButton: false }))}</>);
     expect(screen.getByTestId('action-save-draft')).toBeInTheDocument();

@@ -1,8 +1,8 @@
 {
   "version": "0.15.0",
   "generatedAt": "2026-04-29T18:12:11.134Z",
-  "updatedAt": "2026-12-04T15:52:59.405Z",
-  "checksum": "cee6abb12d917030",
+  "updatedAt": "2026-12-14T15:27:25.109Z",
+  "checksum": "9c729f3ebb60ddcb",
   "frontendContract": {
     "window": {
       "id": "146",
@@ -24,6 +24,7 @@
           "IsActive": "Activo"
         }
       },
+      "customFields": true,
       "layoutType": "default",
       "showDetailFooterTotals": false
     },
@@ -538,6 +539,7 @@
           "IsActive": "Activo"
         }
       },
+      "customFields": true,
       "showDetailFooterTotals": false
     },
     "entities": {

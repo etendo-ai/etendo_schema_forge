@@ -165,6 +165,43 @@ describe('recomputeDerivedBoxes', () => {
     expect(result.find(b => b.num === 71).value).toBe(1015); // 1000 - 0 + 20 - 5
   });
 
+  // ETP-5716 — casilla 112 (fuel advance payments, 2026 design) is unsigned: a negative value
+  // that reaches the formula any way (a stale override, a typed edit) is floored at 0 first.
+  it('floors a negative box112 at 0 before taking it off box71', () => {
+    const result = recomputeDerivedBoxes([{ num: 27, value: 1000 }, { num: 112, value: -123.45 }]);
+    expect(result.find(b => b.num === 112).value).toBe(0);
+    expect(result.find(b => b.num === 71).value).toBe(1000);
+  });
+
+  // DR303e26v101 page 3 Nota 2 — casilla 112 only exists for a monthly 02-12: in a quarter or a
+  // monthly January a stored value (saved before the rule) neither reaches box71 nor stays on screen.
+  it.each(['01', 'T1', 'T4'])('ignores and drops box112 in %s', (period) => {
+    const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
+    const result = recomputeDerivedBoxes(boxes, {}, { period });
+    expect(result.find(b => b.num === 71).value).toBe(1000);
+    expect(result.find(b => b.num === 112)).toBeUndefined();
+  });
+
+  // Year gate, mirroring the backend: no design before 2026 has casilla 112, so a stored value is
+  // dropped even for a monthly 02.
+  it('drops box112 for an exercise before 2026, keeps it for 2026', () => {
+    const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
+    const y2025 = recomputeDerivedBoxes(boxes, {}, { period: '02', year: 2025 });
+    expect(y2025.find(b => b.num === 71).value).toBe(1000);
+    expect(y2025.find(b => b.num === 112)).toBeUndefined();
+    expect(recomputeDerivedBoxes(boxes, {}, { period: '02', year: '2026' }).find(b => b.num === 71).value).toBe(876.55);
+  });
+
+  it('keeps box112 in a monthly 02', () => {
+    const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
+    expect(recomputeDerivedBoxes(boxes, {}, { period: '02' }).find(b => b.num === 71).value).toBe(876.55);
+  });
+
+  it('a box112 above box69 turns box71 negative (to compensate / refund)', () => {
+    const result = recomputeDerivedBoxes([{ num: 27, value: 100 }, { num: 112, value: 123.45 }]);
+    expect(result.find(b => b.num === 71).value).toBe(-23.45);
+  });
+
   it('leaves non-derived boxes (e.g. box9, box27) unchanged in the output', () => {
     const result = recomputeDerivedBoxes([{ num: 9, value: 21 }, { num: 27, value: 1000 }]);
     expect(result.find(b => b.num === 9).value).toBe(21);
@@ -271,6 +308,10 @@ describe('clampNegativeOverrides', () => {
   it('leaves a non-negative NEGATIVE_NOT_ALLOWED_BOXES entry untouched', () => {
     const result = clampNegativeOverrides({ 70: 100 });
     expect(result).toEqual({ 70: 100 });
+  });
+
+  it('clamps a negative box112 override (ETP-5716) so it never reaches the file', () => {
+    expect(clampNegativeOverrides({ 112: -1 })).toEqual({ 112: 0 });
   });
 
   it('does not touch a negative value on a box outside NEGATIVE_NOT_ALLOWED_BOXES', () => {

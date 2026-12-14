@@ -1,8 +1,8 @@
 {
   "version": "0.38.0",
   "generatedAt": "2026-06-26T16:40:04.731Z",
-  "updatedAt": "2026-12-04T15:53:02.280Z",
-  "checksum": "b9c43b846ac3753d",
+  "updatedAt": "2026-12-14T15:27:26.134Z",
+  "checksum": "4426363416a5b549",
   "frontendContract": {
     "window": {
       "id": "6CB5B67ED33F47DFA334079D3EA2340E",
@@ -80,6 +80,8 @@
       },
       "dateFilterKey": "orderDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {
@@ -1099,6 +1101,8 @@
       },
       "dateFilterKey": "orderDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {

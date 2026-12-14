@@ -128,3 +128,28 @@ describe('DataTable inline add-row — shared core validator (ETP-4557)', () => 
     expect(onAdd.mock.calls[0][0].etgoPhone).toBe('+34910565400');
   });
 });
+
+describe('DataTable inline add-row — error association (ETP-4557)', () => {
+  it('describes the invalid input with its message and drops it once corrected', async () => {
+    renderAddRow([{ key: 'etgoEmail', column: 'EM_Etgo_Email', label: 'Email', type: 'string' }]);
+    const input = screen.getByTestId('inline-add-field-etgoEmail');
+    expect(input).not.toHaveAttribute('aria-describedby');
+    fireEvent.change(input, { target: { value: 'not-an-email' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('inline-add-field-etgoEmail'))
+      .toHaveAccessibleDescription('sendModalInvalidEmail'));
+
+    fireEvent.change(screen.getByTestId('inline-add-field-etgoEmail'), { target: { value: 'ok@acme.com' } });
+    expect(screen.getByTestId('inline-add-field-etgoEmail')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('describes an invalid numeric input too', async () => {
+    renderAddRow([{ key: 'quantity', label: 'Quantity', type: 'number', min: 5 }]);
+    const input = screen.getByTestId('inline-add-field-quantity');
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('inline-add-field-quantity'))
+      .toHaveAccessibleDescription('fieldMinValueError'));
+    expect(screen.getByTestId('inline-add-field-quantity')).toHaveAttribute('aria-invalid', 'true');
+  });
+});

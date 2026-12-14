@@ -64,6 +64,7 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
 - **Automated evidence:**
   - `../schema_forge_core/packages/etendo-go-core/test/onboardingOwnership.test.js` verifies the Core-owned API, state, SSO, password-policy, draft, and stream contracts. Schema Forge retains product composition coverage in `tools/app-shell/src/pages/__tests__/OnboardingPage.vitest.jsx`.
   - `tools/app-shell/src/pages/__tests__/OnboardingPage.vitest.jsx` verifies forgot-password, reset-password, invalid reset link, change-password success, token refresh, and current-password failure states, plus the reset-view strength checklist, submit gating and code-translated reset errors (ETP-5258). `tools/app-shell/src/components/__tests__/ChangePasswordDialog.vitest.jsx` covers the dialog checklist and gating; `../schema_forge_core/packages/etendo-go-core/test/authErrorUiKeys.test.js` covers `resolveAuthErrorMessage`.
+  - `tools/app-shell/src/hooks/__tests__/useServiceWorker.vitest.jsx` covers the reload guards, the visibility/route update checks and the rejected-update cases.
   - `tools/app-shell/test/pwa.test.js` verifies that `OnboardingPage.jsx` clears caches on environment login.
   - Route protection and onboarding branching are code-backed in `tools/app-shell/src/App.jsx` and `tools/app-shell/src/pages/OnboardingPage.jsx`, but are not covered by a full browser test.
   - `etendo_core/modules/com.etendoerp.go/src-test/src/com/etendoerp/go/onboarding/OnboardingDefaultCustomerServiceTest.java` verifies the default customer seed behavior, and `EtendoGoJwtServletOnboardingDatasetTest.java` verifies the seed runs after sequence generation and fails honestly if customer creation fails.
@@ -984,6 +985,7 @@ actual gallery cards, while missing these 5 real ones.
   - On environment login, `OnboardingPage` clears caches before redirecting to `/dashboard`.
 - **Failure or edge behavior:**
   - If cache deletion fails during environment login, the code only warns in the console and continues.
+  - A failed update check (registration uninstalled mid-check, or `getRegistration()` rejecting) is ignored silently and never surfaces as an unhandled rejection; the next route change or tab focus retries.
   - `clearServiceWorkerStateAndReload()` exists as a last-resort recovery path, but it is a hook utility, not a currently exposed route action.
   - `UpdateToast.jsx` exists as a persistent update-notification helper, but `App.jsx` does not currently wire it into the visible shell flow.
 - **Automated evidence:**

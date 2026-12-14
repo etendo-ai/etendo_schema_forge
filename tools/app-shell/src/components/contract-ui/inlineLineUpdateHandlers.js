@@ -15,6 +15,25 @@ import {
 } from './detailViewHelpers.jsx';
 import { buildCompletedLineFieldGate } from '@/lib/completedLineEdits.js';
 
+// Runs the field's callout (no-op without one) and returns the fields it derived. Best-effort: on a
+// callout error the PATCH goes on with the user-typed value only.
+async function collectCalloutUpdates(handleLineFieldChange, fieldKey, payloadValue, snapshot) {
+  let derivedUpdates = {};
+  try {
+    await handleLineFieldChange(fieldKey, payloadValue, snapshot, (updates) => {
+      derivedUpdates = {...updates};
+    });
+  } catch {
+    // Callout is best-effort; PATCH continues with the user-typed value only.
+  }
+  return derivedUpdates;
+}
+
+// `fields` with the picked field's literal `value` mappings dropped (ETP-5948 CP-2, `mappedOnly`).
+function withoutLiteralMappings(fields, fieldKey) {
+  return fields?.map((f) => (f.key === fieldKey ? { ...f, onSelectMappings: f.onSelectMappings?.filter((m) => m?.value === undefined) } : f));
+}
+
 export function buildInlineRowUpdateHandler({ linesLayout, isDocumentReadOnly, api, detailEntity, apiBaseUrl, hook, handleLineFieldChange, prepareLineForPost, token, extractErrorMessage, ui, fields, lineFields, raiseRowSaveConflict }) {
   return linesLayout === 'inlineEditable' && !isDocumentReadOnly ? async (row, fieldKey, value, opts) => {
     // Inline autosave with callout chain. NEO Headless expects API keys (camelCase), an unwrapped body,
@@ -48,14 +67,11 @@ export function buildInlineRowUpdateHandler({ linesLayout, isDocumentReadOnly, a
 
     // Run callout (no-op for fields without one). Captures derived fields
     // through the applyUpdates callback so we can fold them into the PATCH.
-    let derivedUpdates = {};
-    try {
-      await handleLineFieldChange(fieldKey, payloadValue, snapshot, (updates) => {
-        derivedUpdates = {...updates};
-      });
-    } catch {
-      // Callout is best-effort; PATCH continues with the user-typed value only.
-    }
+    // `mappedOnly` (ETP-5948 CP-2): the same id was picked again with other mapped values (stock drawer,
+    // same product, another bin). The callout would reset what the product implies (quantity, UoM), so it
+    // is skipped and only the item's `from` mappings are written, never a literal `value` mapping.
+    const mappedOnly = opts?.mappedOnly === true;
+    const derivedUpdates = mappedOnly ? {} : await collectCalloutUpdates(handleLineFieldChange, fieldKey, payloadValue, snapshot);
 
     // PATCH body: send the full row + derived + change. NEO Headless
     // doesn't reliably recompute derived fields (lineGrossAmount,
@@ -76,7 +92,8 @@ export function buildInlineRowUpdateHandler({ linesLayout, isDocumentReadOnly, a
     fieldValues[fieldKey] = payloadValue;
     // 4. Declarative onSelectMappings for the field just picked (ETP-5037) — see
     // applySelectedItemMappings in detailViewHelpers.jsx.
-    applySelectedItemMappings(fieldKey, selectedItem, fields, fieldValues, derivedUpdates, coerce);
+    const mappingFields = mappedOnly ? withoutLiteralMappings(fields, fieldKey) : fields;
+    applySelectedItemMappings(fieldKey, selectedItem, mappingFields, fieldValues, derivedUpdates, coerce);
 
     // Derive unitPrice (PriceActual) = listPrice × (1 - discount/100).
     // Without this the backend keeps the pre-discount PriceActual and

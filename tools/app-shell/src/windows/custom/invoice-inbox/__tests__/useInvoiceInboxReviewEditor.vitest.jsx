@@ -15,6 +15,12 @@ vi.mock('../invoiceInboxApi.js', () => ({
   confirmInboxDocument: (...a) => mockConfirm(...a),
 }));
 
+let mockCapabilities = {};
+vi.mock('@/hooks/useCapabilitiesSafe.js', async () => ({
+  ...(await vi.importActual('@/hooks/useCapabilitiesSafe.js')),
+  useCapabilitiesSafe: () => mockCapabilities,
+}));
+
 import { useInvoiceInboxReviewEditor } from '../useInvoiceInboxReviewEditor.js';
 import { buildOp } from '../invoiceInboxReviewModel.js';
 
@@ -41,6 +47,7 @@ async function mount(id = 'D1', review = reviewOf('T0')) {
 const qty = (r) => r.current.review.document.lines[0].quantity;
 
 beforeEach(() => {
+  mockCapabilities = {};
   mockFetchReview.mockReset(); mockApply.mockReset(); mockMark.mockReset(); mockConfirm.mockReset();
 });
 
@@ -411,7 +418,7 @@ describe('useInvoiceInboxReviewEditor — confirm', () => {
     let answer;
     await act(async () => { answer = await result.current.confirm(); });
     expect(answer).toBeNull();
-    expect(result.current.refusal).toEqual({ code, key });
+    expect(result.current.refusal).toEqual({ code, key, fields: null, require: null });
     expect(mockFetchReview.mock.calls.length).toBe(reads);
     expect(result.current.save.status).toBe('idle');
     expect(result.current.notice).toBeNull();
@@ -490,7 +497,23 @@ describe('useInvoiceInboxReviewEditor — confirm', () => {
     mockConfirm.mockResolvedValue(failed('access_denied', { httpStatus: 403 }));
     const { result } = await mount();
     await act(async () => { await result.current.confirm(); });
-    expect(result.current.refusal).toEqual({ code: 'access_denied', key: 'invoiceInboxSaveErrorAccess' });
+    expect(result.current.refusal).toEqual({ code: 'access_denied', key: 'invoiceInboxSaveErrorAccess', fields: null, require: null });
+  });
+
+  it('vendor_address_incomplete sets a refusal that carries the fields and the requirement the server named', async () => {
+    mockConfirm.mockResolvedValue(failed('vendor_address_incomplete', { httpStatus: 422, fields: ['address', 'city'], require: 'all' }));
+    const { result } = await mount();
+    await act(async () => { await result.current.confirm(); });
+    expect(result.current.refusal).toEqual({ code: 'vendor_address_incomplete', key: 'invoiceInboxConfirmErrorVendorAddressIncomplete', fields: ['address', 'city'], require: 'all' });
+  });
+
+  it('not_valid adopts the missingDetail next to the recomputed missing', async () => {
+    const detail = { vendorAddress: { structured: true, require: 'all', fields: ['address', 'city'] } };
+    mockConfirm.mockResolvedValue(failed('not_valid', { httpStatus: 422, missing: ['vendorAddress'], missingDetail: detail, updated: 'T9' }));
+    mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T0')));
+    const { result } = await mount();
+    await act(async () => { await result.current.confirm(); });
+    await waitFor(() => expect(result.current.serverReview.document.validation.missingDetail).toEqual(detail));
   });
 
   it('a network error rolls back with the translated text and resolves null', async () => {
@@ -691,5 +714,138 @@ describe('useInvoiceInboxReviewEditor — one request on the document at a time'
     expect(result.current.marking).toBe(false);
     await act(async () => { await result.current.markReviewed(); });
     expect(mockMark).toHaveBeenCalledTimes(2);
+  });
+
+  describe('dismissSaveError (ETP-6361)', () => {
+    const refuse = async (code, extra) => {
+      mockApply.mockResolvedValue(failed(code, { httpStatus: 422, ...extra }));
+      const out = await mount();
+      act(() => { out.result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 5 })); });
+      await waitFor(() => expect(out.result.current.save.status).toBe('error'));
+      return out;
+    };
+
+    it('sets the save state back to idle when it is an error with that code', async () => {
+      const { result } = await refuse('invalid_discount', { field: 'discount' });
+      expect(result.current.save.code).toBe('invalid_discount');
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('idle');
+    });
+
+    it('leaves an error with another code alone', async () => {
+      const { result } = await refuse('invalid_value', { field: 'quantity', index: 0 });
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('error');
+      expect(result.current.save.code).toBe('invalid_value');
+    });
+
+    it('does nothing when there is no error', async () => {
+      const { result } = await mount();
+      const before = result.current.save;
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save).toBe(before);
+      expect(result.current.save.status).toBe('idle');
+    });
+
+    it('does not touch a saved state', async () => {
+      mockApply.mockResolvedValue(okOutcome(reviewOf('T1', [lineOf({ quantity: 5 })])));
+      const { result } = await mount();
+      act(() => { result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 5 })); });
+      await waitFor(() => expect(result.current.save.status).toBe('saved'));
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('saved');
+    });
+  });
+});
+
+describe('useInvoiceInboxReviewEditor — incomplete new-vendor address (structured-address-for-sepa, ETP-6361)', () => {
+  const newVendorReview = (extracted, missing = []) => reviewOf('T0', [lineOf()], {
+    document: { header: { documentNo: 'F1', vendor: { state: 'new', candidates: [], extracted: { name: 'N', ...extracted } } }, lines: [lineOf()], validation: { missing } },
+  });
+  const missingOf = (result) => result.current.review.document.validation.missing;
+
+  it('flag ON: an incomplete address adds the vendorAddress blocker locally and confirm sends nothing', async () => {
+    mockCapabilities = { structuredAddressForSepa: true };
+    const { result } = await mount('D1', newVendorReview({ buildingName: 'Torre' }));
+    expect(missingOf(result)).toEqual(['vendorAddress']);
+    let answer;
+    await act(async () => { answer = await result.current.confirm(); });
+    expect(answer).toBeNull();
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(result.current.refusal).toBeNull();
+  });
+
+  it('flag ON: completing the street and city (the user\'s pending edits) lifts the blocker and confirm is sent', async () => {
+    mockCapabilities = { structuredAddressForSepa: true };
+    const complete = newVendorReview({ buildingName: 'Torre', address: 'Calle', city: 'Madrid' });
+    mockApply.mockResolvedValue(okOutcome({ ...complete, updated: 'T1' }));
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: { id: 'D1', status: 'CONFIRMED' } });
+    const { result } = await mount('D1', newVendorReview({ buildingName: 'Torre' }));
+    act(() => { result.current.commit('vendor:field:address', buildOp.newVendor({ address: 'Calle' })); });
+    act(() => { result.current.commit('vendor:field:city', buildOp.newVendor({ city: 'Madrid' })); });
+    expect(missingOf(result)).toEqual([]);
+    await act(async () => { await result.current.confirm(); });
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('flag ON: a vendorAddress already reported by the server is not repeated', async () => {
+    mockCapabilities = { structuredAddressForSepa: true };
+    const { result } = await mount('D1', newVendorReview({ buildingName: 'Torre' }, ['vendorAddress']));
+    expect(missingOf(result)).toEqual(['vendorAddress']);
+  });
+
+  it('flag OFF: the same address blocks nothing locally', async () => {
+    const { result } = await mount('D1', newVendorReview({ buildingName: 'Torre', postalCode: '28001' }));
+    expect(missingOf(result)).toEqual([]);
+  });
+
+  it('flag ON with a linked vendor: nothing is added', async () => {
+    mockCapabilities = { structuredAddressForSepa: true };
+    const linked = reviewOf('T0', [lineOf()], { document: { header: { vendor: { state: 'linked', id: 'V1' } }, lines: [lineOf()], validation: { missing: [] } } });
+    const { result } = await mount('D1', linked);
+    expect(missingOf(result)).toEqual([]);
+  });
+});
+
+describe('useInvoiceInboxReviewEditor — confirm beforeSend (ETP-6615)', () => {
+  const CONFIRMED = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+
+  it('awaits beforeSend after the saves and before the request, with confirming already on', async () => {
+    const wait = deferred();
+    const beforeSend = vi.fn(() => wait.promise);
+    mockApply.mockResolvedValue(okOutcome(reviewOf('T1', [lineOf({ quantity: 3 })])));
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    act(() => { result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 3 })); });
+    let run;
+    act(() => { run = result.current.confirm({ beforeSend }); });
+    await waitFor(() => expect(beforeSend).toHaveBeenCalledTimes(1));
+    expect(mockApply.mock.invocationCallOrder[0]).toBeLessThan(beforeSend.mock.invocationCallOrder[0]);
+    expect(result.current.confirming).toBe(true);
+    expect(mockConfirm).not.toHaveBeenCalled();
+    await act(async () => { wait.resolve(); await run; });
+    expect(mockConfirm).toHaveBeenCalledWith(apiFetch, 'D1', 'T1');
+  });
+
+  it('a second confirm during the wait is ignored: beforeSend and the request run once', async () => {
+    const wait = deferred();
+    const beforeSend = vi.fn(() => wait.promise);
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    let first; let second;
+    act(() => { first = result.current.confirm({ beforeSend }); });
+    act(() => { second = result.current.confirm({ beforeSend }); });
+    await act(async () => { wait.resolve(); await Promise.all([first, second]); });
+    expect(await second).toBeNull();
+    expect(beforeSend).toHaveBeenCalledTimes(1);
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('works without beforeSend', async () => {
+    mockConfirm.mockResolvedValue({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    let answer;
+    await act(async () => { answer = await result.current.confirm(); });
+    expect(answer).toEqual(CONFIRMED);
   });
 });

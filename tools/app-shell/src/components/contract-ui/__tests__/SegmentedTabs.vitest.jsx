@@ -110,4 +110,63 @@ describe('SegmentedTabs', () => {
       expect(onChange).toHaveBeenCalledWith(1);
     });
   });
+
+  describe('toggle, fill, columns, disabled and ariaLabel (dynamic-report shortcuts)', () => {
+    it('marks each button aria-pressed only in toggle mode, and only the active one is pressed', () => {
+      renderTabs({ toggle: true });
+      expect(screen.getByTestId('tab-invoice')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('tab-all')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('tab-credit')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('presses nothing when active is -1', () => {
+      renderTabs({ toggle: true, active: -1 });
+      for (const { testId } of ITEMS) expect(screen.getByTestId(testId)).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('leaves aria-pressed off outside toggle mode', () => {
+      renderTabs();
+      expect(screen.getByTestId('tab-invoice')).not.toHaveAttribute('aria-pressed');
+    });
+
+    it('does not report a click on a disabled item', () => {
+      const onChange = renderTabs({ items: ITEMS.map((i) => (i.key === 'credit' ? { ...i, disabled: true } : i)) });
+      expect(screen.getByTestId('tab-credit')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('tab-credit'));
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByTestId('tab-all')).toBeEnabled();
+    });
+
+    it('gives an item its own accessible name', () => {
+      renderTabs({ items: ITEMS.map((i) => (i.key === 'all' ? { ...i, ariaLabel: 'Ver todos' } : i)) });
+      expect(screen.getByRole('button', { name: 'Ver todos' })).toBe(screen.getByTestId('tab-all'));
+    });
+
+    it('lays the buttons on a 2- or 3-column grid and lets labels wrap', () => {
+      const { unmount } = render(<SegmentedTabs items={ITEMS} active={0} onChange={vi.fn()} ariaLabel="g2" columns={2} testId="grid" />);
+      const group = screen.getByTestId('grid');
+      expect(group).toHaveClass('grid', 'grid-cols-2', 'w-full');
+      expect(screen.getByTestId('tab-all')).toHaveClass('whitespace-normal');
+      expect(screen.getByTestId('tab-all')).not.toHaveClass('h-8');
+      unmount();
+      render(<SegmentedTabs items={ITEMS} active={0} onChange={vi.fn()} ariaLabel="g3" columns={3} testId="grid" />);
+      expect(screen.getByTestId('grid')).toHaveClass('grid-cols-3');
+    });
+
+    it('stretches to the container with equal buttons when fill is set', () => {
+      render(<SegmentedTabs items={ITEMS} active={0} onChange={vi.fn()} ariaLabel="f" fill testId="fill" />);
+      expect(screen.getByTestId('fill')).toHaveClass('flex', 'w-full');
+      expect(screen.getByTestId('tab-all')).toHaveClass('flex-1');
+    });
+
+    it('can be named by another element through ariaLabelledby', () => {
+      render(
+        <>
+          <span id="lbl">Periodo</span>
+          <SegmentedTabs items={ITEMS} active={0} onChange={vi.fn()} ariaLabelledby="lbl" />
+        </>,
+      );
+      expect(screen.getByRole('group', { name: 'Periodo' })).toBeInTheDocument();
+    });
+  });
 });

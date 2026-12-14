@@ -10,6 +10,7 @@ import AccountingTable from './AccountingTable';
 import AccountingForm from './AccountingForm';
 import ProductStockDefaultsWatcher from '@/windows/custom/product/ProductStockDefaultsWatcher';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import ProductCostBanner from '@/windows/custom/product/ProductCostBanner';
 import ProductPriceBar from '@/windows/custom/product/ProductPriceBar';
 import ProductMovementsTab from '@/windows/custom/product/ProductMovementsTab';
@@ -588,7 +589,7 @@ export default function ProductPage({ windowName, recordId, ...props }) {
         toolbarPaddingX="px-2"
         contentBg="bg-card"
         formCardPadding="px-2"
-        customTabs={[{ key: 'pricing', labelKey: 'price', Component: ProductPriceBar, placement: 'tab', tabOrder: 100 }, { key: 'movements', labelKey: 'productMovements', Component: ProductMovementsTab, placement: 'tab', tabOrder: 800 }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Product", config: {} } }]}
+        customTabs={[{ key: 'pricing', labelKey: 'price', Component: ProductPriceBar, placement: 'tab', tabOrder: 100 }, { key: 'movements', labelKey: 'productMovements', Component: ProductMovementsTab, placement: 'tab', tabOrder: 800 }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Product", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "product", tableName: "M_Product", config: {} } }]}
         headerContent={(data) => <ProductCostBanner data={data} />}
         requiredHeaderFields={requiredHeaderFields}
         labelOverrides={labelOverrides}

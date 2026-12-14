@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeTotals, documentTotal, totalMismatch, missingSet, lineKey, unresolvedProductCount, hasMissingTax,
+  computeTotals, documentTotal, totalMismatch, reviewTotalMismatch, reviewDocumentTotal, missingSet, lineKey, unresolvedProductCount, hasMissingTax,
   pendingCount, vendorView, productView, linkedProductSimilarity, candidateSimilarity, joinMeta, extractedCountry, isReviewReadOnly, isOpenableRow,
   isSettledStatus, reviewBanners, reviewNeighbors, reviewErrorKey, lineAmount, lineRate,
   initialZoom, stepZoom, PAPER_WIDTH, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP,
@@ -12,6 +12,8 @@ import {
   applyPendingToReview, newProductComplete, newProductName, saveErrorKey, isReloadCode, canMarkReviewed,
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
   canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
+  normalizeGlobalDiscount, discountOutOfRange, GLOBAL_DISCOUNT_MAX,
+  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY, vendorAddressMissingParts, withLocalAddressBlocker,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -77,6 +79,47 @@ describe('documentTotal', () => {
   });
   it('zero lines give zero', () => {
     assert.equal(documentTotal({ linesTotal: 0 }), 0);
+  });
+});
+
+describe('reviewDocumentTotal (what the panel Total band and the single confirm dialog show)', () => {
+  const doc = (lines, header = {}, over = {}) => ({ currency: { isoCode: 'EUR', scale: 2 }, document: { header, lines }, ...over });
+  const lines = (quantity) => [{ quantity, unitPrice: 50, taxRate: 21 }];
+  it('follows the lines of the document it holds (an edited quantity counts)', () => {
+    assert.equal(reviewDocumentTotal(doc(lines(2))), 121);
+    assert.equal(reviewDocumentTotal(doc(lines(21))), 1270.5);
+  });
+  it('includes the global discount', () => {
+    assert.equal(reviewDocumentTotal(doc(lines(2), { discount: 10 })), 108.9);
+  });
+  it('ignores the server totals of the read and uses the invoice grand total once confirmed', () => {
+    assert.equal(reviewDocumentTotal({ ...doc(lines(2)), document: { header: {}, lines: lines(2), totals: { grandTotal: 999 } } }), 121);
+    assert.equal(reviewDocumentTotal(doc(lines(2), {}, { invoice: { grandTotal: 130 } })), 130);
+  });
+  it('is 0 without a review', () => {
+    assert.equal(reviewDocumentTotal(null), 0);
+  });
+});
+
+describe('reviewTotalMismatch (the single verdict of the banner and the confirm dialog)', () => {
+  const review = (totalAmount, lines = [{ quantity: 1, unitPrice: 100, taxRate: 21 }], over = {}) => ({
+    currency: { isoCode: 'EUR', scale: 2 }, document: { header: { totalSource: 'printed', totalAmount }, lines }, ...over,
+  });
+  it('is null when the printed total equals the lines total (121 / 121)', () => {
+    assert.equal(reviewTotalMismatch(review(121)), null);
+  });
+  it('reports the divergence of lines vs the printed total', () => {
+    assert.deepEqual(reviewTotalMismatch(review(150)), { lines: 121, document: 150 });
+  });
+  it('is null without a review, without a printed total source or with a one-cent difference', () => {
+    assert.equal(reviewTotalMismatch(null), null);
+    assert.equal(reviewTotalMismatch({ document: { header: { totalSource: 'lines', totalAmount: 5 }, lines: [] } }), null);
+    assert.equal(reviewTotalMismatch(review(121.01)), null);
+  });
+  it('uses the header discount of the document', () => {
+    assert.equal(reviewTotalMismatch(review(108.9, [{ quantity: 1, unitPrice: 100, taxRate: 21 }], {
+      document: { header: { totalSource: 'printed', totalAmount: 108.9, discount: 10 }, lines: [{ quantity: 1, unitPrice: 100, taxRate: 21 }] },
+    })), null);
   });
 });
 
@@ -313,15 +356,21 @@ describe('zoom', () => {
 const FIXTURE = JSON.parse(readFileSync(new URL('../../../../../__tests__/fixtures/invoice-inbox-totals.json', import.meta.url), 'utf8'));
 
 describe('totals fixture (SPA copy; Java keeps its own, a rounding change updates both)', () => {
-  it('carries the 22 agreed cases', () => {
-    assert.equal(FIXTURE.cases.length, 22);
+  it('carries the 30 agreed cases', () => {
+    assert.equal(FIXTURE.cases.length, 30);
   });
   for (const c of FIXTURE.cases) {
     it(`computeTotals: ${c.name}`, () => {
       const scale = c.scale ?? 2;
-      const totals = computeTotals(c.lines, scale);
+      const totals = computeTotals(c.lines, scale, c.globalDiscount);
       assert.equal(totals.base, Number(c.expected.base ?? 0));
       assert.equal(totals.linesTotal, Number(c.expected.linesTotal));
+      if (c.globalDiscount !== undefined) {
+        assert.equal(totals.discount, Number(c.expected.discount));
+        assert.equal(totals.linesBase, Number(c.expected.linesBase));
+      } else {
+        assert.equal(totals.discount, undefined);
+      }
       assert.deepEqual(
         totals.taxes.map((t) => [t.rate, t.docTaxAmount ?? 'D', t.base, t.amount]),
         (c.expected.taxes ?? []).map((t) => [t.rate, t.docTaxAmount ?? 'D', Number(t.base), Number(t.amount)]),
@@ -1115,5 +1164,341 @@ describe('manual lines (ETP-6051)', () => {
       assert.equal(out.priceListId, null);
       assert.equal(out.orgIso, null);
     });
+  });
+});
+
+describe('global discount (ETP-6361)', () => {
+  describe('normalizeGlobalDiscount', () => {
+    it('accepts a valid percent as it is', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 10, isValid: true }), { ok: true, value: 10 });
+    });
+    it('rounds HALF_UP to 4 decimals', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 12.34565, isValid: true }), { ok: true, value: 12.3457 });
+    });
+    it('an empty input is valid and removes the discount (null)', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: null, isValid: true }), { ok: true, value: null });
+    });
+    it('text that is not a number is refused', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: null, isValid: false }), { ok: false });
+      assert.deepEqual(normalizeGlobalDiscount(undefined), { ok: false });
+    });
+    it('a number outside 0..100 is NOT refused here: the server owns the range (422 invalid_discount)', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 150, isValid: true }), { ok: true, value: 150 });
+      assert.deepEqual(normalizeGlobalDiscount({ value: -5, isValid: true }), { ok: true, value: -5 });
+    });
+  });
+
+  describe('discountOutOfRange', () => {
+    it('is false for no discount and for the bounds', () => {
+      for (const v of [null, undefined, '', 0, 100, '50', 0.0001]) assert.equal(discountOutOfRange(v), false, String(v));
+    });
+    it('is true outside 0..100', () => {
+      for (const v of [-0.01, 100.01, 150, '101']) assert.equal(discountOutOfRange(v), true, String(v));
+    });
+    it('a non-numeric value is not "out of range"', () => {
+      assert.equal(discountOutOfRange('abc'), false);
+    });
+    it('the maximum is 100', () => {
+      assert.equal(GLOBAL_DISCOUNT_MAX, 100);
+    });
+  });
+
+  describe('computeTotals with a global discount', () => {
+    const lines = [line(2, 50, 21)];
+    it('without the third argument there is no discount and no extra figures', () => {
+      const t = computeTotals(lines);
+      assert.equal(t.discount, undefined);
+      assert.equal(t.linesBase, undefined);
+      assert.equal(t.base, 100);
+    });
+    it('passing 0 adds the figures with a zero discount', () => {
+      const t = computeTotals(lines, 2, 0);
+      assert.equal(t.discount, 0);
+      assert.equal(t.linesBase, 100);
+      assert.equal(t.base, 100);
+    });
+    it('a discount lowers the base, the tax base and the total', () => {
+      const t = computeTotals(lines, 2, 10);
+      assert.equal(t.discount, 10);
+      assert.equal(t.linesBase, 100);
+      assert.equal(t.base, 90);
+      assert.deepEqual(t.taxes.map((x) => [x.rate, x.base, x.amount]), [[21, 90, 18.9]]);
+      assert.equal(t.linesTotal, 108.9);
+    });
+    it('null and an out-of-range percent count as no discount', () => {
+      for (const v of [null, '', 150, -3, 'abc']) {
+        const t = computeTotals(lines, 2, v);
+        assert.equal(t.discount, 0, String(v));
+        assert.equal(t.base, 100, String(v));
+      }
+    });
+  });
+
+  describe('applyOperationLocally setHeader discount', () => {
+    const doc = { header: { documentNo: 'F-1', discount: 5 }, lines: [] };
+    it('sets the discount', () => {
+      assert.equal(applyOperationLocally(doc, buildOp.setHeader({ discount: 12.5 })).header.discount, 12.5);
+    });
+    it('null removes the key', () => {
+      const next = applyOperationLocally(doc, buildOp.setHeader({ discount: null }));
+      assert.equal('discount' in next.header, false);
+    });
+    it('0 removes the key too', () => {
+      assert.equal('discount' in applyOperationLocally(doc, buildOp.setHeader({ discount: 0 })).header, false);
+    });
+    it('does not mutate its input and leaves the other header fields alone', () => {
+      const next = applyOperationLocally(doc, buildOp.setHeader({ discount: 20 }));
+      assert.equal(doc.header.discount, 5);
+      assert.equal(next.header.documentNo, 'F-1');
+    });
+    it('an operation without a discount key keeps the discount', () => {
+      assert.equal(applyOperationLocally(doc, buildOp.setHeader({ documentNo: 'F-2' })).header.discount, 5);
+    });
+  });
+
+  it('invalid_discount maps to the range message', () => {
+    assert.equal(SAVE_ERROR_LABEL_KEYS.invalid_discount, 'invoiceInboxReviewDiscountRange');
+    assert.equal(saveErrorKey('invalid_discount'), 'invoiceInboxReviewDiscountRange');
+  });
+});
+
+describe('vendorSimilarityPick (ETP-6361)', () => {
+  const cand = (id, similarity, extra = {}) => ({ id, name: `Vendor ${id}`, ...(similarity === undefined ? {} : { similarity }), ...extra });
+  const pick = (vendor) => vendorSimilarityPick(vendorView({ header: { vendor } }));
+  const bySimilarity = (candidates, extra = {}) => ({
+    state: 'linked', matchedBy: 'similarity', id: candidates[0]?.id, candidates, ...extra,
+  });
+
+  it('the expanded ceiling is 80 %', () => {
+    assert.equal(VENDOR_EXPANDED_MAX_SIMILARITY, 80);
+  });
+
+  describe('expanded / collapsed boundaries (best similarity)', () => {
+    const cases = [
+      [69.99, true], [70, true], [75, true], [79.99, true], [80, true], [80.01, false], [85.71, false], [100, false],
+    ];
+    for (const [similarity, expanded] of cases) {
+      it(`best ${similarity} % starts ${expanded ? 'expanded' : 'collapsed'}`, () => {
+        const result = pick(bySimilarity([cand('a', similarity)]));
+        assert.equal(result.expanded, expanded);
+        assert.equal(result.best, similarity);
+        assert.equal(result.similarity, similarity);
+      });
+    }
+
+    it('uses the BEST candidate, not the chosen one: a 70 % choice next to an 85 % candidate is collapsed', () => {
+      const result = pick(bySimilarity([cand('a', 70), cand('b', 85)]));
+      assert.equal(result.best, 85);
+      assert.equal(result.similarity, 70);
+      assert.equal(result.expanded, false);
+    });
+
+    it('a 75 % list whose other candidates are lower stays expanded', () => {
+      const result = pick(bySimilarity([cand('a', 75), cand('b', 72), cand('c', 70)]));
+      assert.equal(result.expanded, true);
+      assert.equal(result.others, 2);
+    });
+  });
+
+  describe('similarity given as text', () => {
+    it('reads "78", "78%" and "78,5"', () => {
+      assert.equal(pick(bySimilarity([cand('a', '78')])).similarity, 78);
+      assert.equal(pick(bySimilarity([cand('a', '78%')])).similarity, 78);
+      assert.equal(pick(bySimilarity([cand('a', '78,5')])).similarity, 78.5);
+    });
+
+    it('the text forms drive the boundary too ("80,01" collapses, "80%" expands)', () => {
+      assert.equal(pick(bySimilarity([cand('a', '80,01')])).expanded, false);
+      assert.equal(pick(bySimilarity([cand('a', '80%')])).expanded, true);
+    });
+
+    it('ignores a candidate with no usable number when taking the best', () => {
+      const result = pick(bySimilarity([cand('a', 'n/a'), cand('b', '90')]));
+      assert.equal(result.best, 90);
+      assert.equal(result.similarity, null);
+      assert.equal(result.expanded, false);
+    });
+  });
+
+  describe('a missing similarity number', () => {
+    it('no candidate carries one: the best is null, the list starts expanded and the chosen one has no percentage', () => {
+      const result = pick(bySimilarity([cand('a'), cand('b')]));
+      assert.deepEqual(result, { similarity: null, best: null, expanded: true, others: 1 });
+    });
+
+    it('falls back to the similarity of the vendor itself when no candidate has one', () => {
+      const result = pick(bySimilarity([cand('a')], { similarity: 91 }));
+      assert.equal(result.best, 91);
+      assert.equal(result.similarity, 91);
+      assert.equal(result.expanded, false);
+    });
+  });
+
+  describe('others', () => {
+    it('counts the candidates other than the chosen one', () => {
+      assert.equal(pick(bySimilarity([cand('a', 90)])).others, 0);
+      assert.equal(pick(bySimilarity([cand('a', 90), cand('b', 85)])).others, 1);
+      assert.equal(pick(bySimilarity([cand('a', 90), cand('b', 85), cand('c', 82)])).others, 2);
+    });
+  });
+
+  describe('manual mode (the user picked another candidate of the list)', () => {
+    const manual = (id, candidates) => ({ state: 'linked', matchedBy: 'manual', id, candidates });
+
+    it('keeps the pick view while the candidates are present and carry similarities', () => {
+      const result = pick(manual('b', [cand('a', 85), cand('b', 72)]));
+      assert.deepEqual(result, { similarity: 72, best: 85, expanded: false, others: 1 });
+    });
+
+    it('is null once the candidates are dropped', () => {
+      assert.equal(pick(manual('b', [])), null);
+      assert.equal(pick({ state: 'linked', matchedBy: 'manual', id: 'b' }), null);
+    });
+
+    it('is null when the chosen vendor is not in the candidates (a search result)', () => {
+      assert.equal(pick(manual('zzz', [cand('a', 85), cand('b', 72)])), null);
+    });
+
+    it('is null when the candidates carry no similarity (a tax-id ambiguity resolved by hand)', () => {
+      assert.equal(pick(manual('b', [cand('a'), cand('b')])), null);
+    });
+  });
+
+  describe('every other vendor', () => {
+    it('is null for a vendor linked by tax id or exact name, even with candidates', () => {
+      const candidates = [cand('a', 90)];
+      assert.equal(pick({ state: 'linked', matchedBy: 'taxId', id: 'a', candidates }), null);
+      assert.equal(pick({ state: 'linked', matchedBy: 'name', id: 'a', candidates }), null);
+    });
+
+    it('is null for similarity without candidates', () => {
+      assert.equal(pick({ state: 'linked', matchedBy: 'similarity', id: 'a', candidates: [] }), null);
+    });
+
+    it('is null for ambiguous, new and none states', () => {
+      const candidates = [cand('a', 90)];
+      for (const state of ['ambiguous', 'new', 'none']) {
+        assert.equal(pick({ state, matchedBy: 'similarity', candidates }), null, state);
+      }
+    });
+
+    it('is null for a missing document or vendor', () => {
+      assert.equal(vendorSimilarityPick(vendorView(null)), null);
+      assert.equal(vendorSimilarityPick(vendorView({})), null);
+    });
+  });
+});
+
+describe('vendorAddressMissingParts (ETP-6361)', () => {
+  const parts = (extracted, missing = [], structured = true, detail = null) => vendorAddressMissingParts(extracted, missing, structured, detail);
+  const NONE = { street: false, city: false, country: false, postal: false };
+
+  it('flag ON: an untouched address (nothing filled) is not painted', () => {
+    assert.deepEqual(parts({ name: 'X' }), NONE);
+    assert.deepEqual(parts({ address: '  ', city: '' }), NONE);
+  });
+
+  for (const [label, extracted, expected] of [
+    ['only the number', { buildingNumber: '12' }, { street: true, city: true, country: false, postal: false }],
+    ['only the building name', { buildingName: 'Torre' }, { street: true, city: true, country: false, postal: false }],
+    ['only the postal code', { postalCode: '28001' }, { street: true, city: true, country: false, postal: false }],
+    ['only the region', { region: 'R1' }, { street: true, city: true, country: false, postal: false }],
+    ['only a printed country', { country: 'Spain' }, { street: true, city: true, country: false, postal: false }],
+    ['only a stored country', { countryName: 'ES' }, { street: true, city: true, country: false, postal: false }],
+    ['street without city', { address: 'Calle Mayor' }, { street: false, city: true, country: false, postal: false }],
+    ['city without street', { city: 'Madrid' }, { street: true, city: false, country: false, postal: false }],
+    ['a whitespace street counts as empty', { address: '   ', city: 'Madrid' }, { street: true, city: false, country: false, postal: false }],
+    ['street and city', { address: 'Calle Mayor', city: 'Madrid' }, NONE],
+  ]) {
+    it(`flag ON: ${label}`, () => {
+      assert.deepEqual(parts(extracted), expected);
+    });
+  }
+
+  it('flag OFF: postal code and city alone are a usable address, nothing is required locally', () => {
+    assert.deepEqual(parts({ postalCode: '28001', city: 'Madrid' }, [], false), NONE);
+    assert.deepEqual(parts({ buildingName: 'Torre' }, [], false), NONE);
+  });
+
+  it('honours a bare vendorAddress code from the backend (street and city, only while empty), flag on or off', () => {
+    assert.deepEqual(parts({}, ['vendorAddress'], false), { street: true, city: true, country: false, postal: false });
+    assert.deepEqual(parts({ address: 'Calle' }, ['vendorAddress'], true), { street: false, city: true, country: false, postal: false });
+  });
+
+  it('honours the parts the backend names, in any shape, and never paints a filled one', () => {
+    assert.deepEqual(parts({}, ['vendorAddress.street'], false), { street: true, city: false, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress.streetName'], false), { street: true, city: false, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress:city'], false), { street: false, city: true, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress.country'], false), { street: false, city: false, country: true, postal: false });
+    assert.deepEqual(parts({ city: 'Madrid' }, ['vendorAddress.city'], false), NONE);
+    assert.deepEqual(parts({}, ['vendorAddress.mystery'], false), NONE);
+    assert.deepEqual(parts({}, ['vendor', 'line[0].tax'], false), NONE);
+  });
+
+  it('the server detail wins: require "all" paints each listed field that is empty (a listed country always)', () => {
+    const detail = { structured: true, require: 'all', fields: ['address', 'city', 'postalCode', 'countryName'] };
+    assert.deepEqual(parts({ address: 'Calle', country: 'Narnia' }, ['vendorAddress'], false, detail), { street: false, city: true, country: true, postal: true });
+    assert.deepEqual(parts({ address: 'Calle', city: 'M', postalCode: '1' }, ['vendorAddress'], true, { require: 'all', fields: ['address', 'city'] }), NONE);
+  });
+
+  it('the server detail with require "any" singles no field out, and an unknown field name is ignored', () => {
+    assert.deepEqual(parts({}, ['vendorAddress'], false, { require: 'any', fields: ['address', 'postalCode', 'city', 'countryName'] }), NONE);
+    assert.deepEqual(parts({}, [], false, { require: 'all', fields: ['buildingNumber', 'mystery'] }), NONE);
+  });
+
+  it('vendorView exposes the detail of the vendorAddress blocker', () => {
+    const detail = { structured: true, require: 'all', fields: ['address'] };
+    assert.deepEqual(vendorView({ validation: { missing: ['vendorAddress'], missingDetail: { vendorAddress: detail } }, header: { vendor: { state: 'new' } } }).addressDetail, detail);
+    assert.equal(vendorView({ header: { vendor: { state: 'new' } } }).addressDetail, null);
+  });
+
+  it('accepts a Set of codes and a missing extracted block', () => {
+    assert.deepEqual(vendorAddressMissingParts(undefined, new Set(['vendorAddress']), false), { street: true, city: true, country: false, postal: false });
+  });
+});
+
+describe('withLocalAddressBlocker (ETP-6361)', () => {
+  const review = (extracted, extra = {}) => ({
+    status: 'PENDING_REVIEW',
+    document: { header: { vendor: { state: 'new', extracted } }, validation: { missing: [] } },
+    ...extra,
+  });
+
+  it('adds vendorAddress to validation.missing when the structured address is incomplete, so confirm is blocked', () => {
+    const blocked = withLocalAddressBlocker(review({ buildingName: 'Torre' }), true);
+    assert.deepEqual(blocked.document.validation.missing, ['vendorAddress']);
+    assert.equal(canConfirm(blocked), false);
+    assert.deepEqual(confirmBlockers(blocked.document), ['vendorAddress']);
+    assert.equal(pendingCount(blocked.document), 1);
+  });
+
+  it('keeps what the backend already reported, without repeating the code', () => {
+    const answered = review({ buildingName: 'Torre' });
+    answered.document.validation.missing = ['vendorAddress', 'line[0].tax'];
+    assert.equal(withLocalAddressBlocker(answered, true), answered);
+    const other = review({ buildingName: 'Torre' });
+    other.document.validation.missing = ['line[0].tax'];
+    assert.deepEqual(withLocalAddressBlocker(other, true).document.validation.missing, ['line[0].tax', 'vendorAddress']);
+  });
+
+  it('does nothing without the flag, with a complete address, with another vendor state or on a settled document', () => {
+    const incomplete = review({ buildingName: 'Torre' });
+    assert.equal(withLocalAddressBlocker(incomplete, false), incomplete);
+    const complete = review({ address: 'Calle', city: 'Madrid' });
+    assert.equal(withLocalAddressBlocker(complete, true), complete);
+    const untouched = review({});
+    assert.equal(withLocalAddressBlocker(untouched, true), untouched);
+    const linked = review({ buildingName: 'Torre' });
+    linked.document.header.vendor.state = 'linked';
+    assert.equal(withLocalAddressBlocker(linked, true), linked);
+    const confirmed = review({ buildingName: 'Torre' }, { status: 'CONFIRMED' });
+    assert.equal(withLocalAddressBlocker(confirmed, true), confirmed);
+    assert.equal(withLocalAddressBlocker(null, true), null);
+    assert.equal(withLocalAddressBlocker({ status: 'PENDING_REVIEW' }, true).document, undefined);
+  });
+
+  it('a document without validation still gets the code', () => {
+    const bare = { status: 'PENDING_REVIEW', document: { header: { vendor: { state: 'new', extracted: { postalCode: '1' } } } } };
+    assert.deepEqual(withLocalAddressBlocker(bare, true).document.validation.missing, ['vendorAddress']);
   });
 });

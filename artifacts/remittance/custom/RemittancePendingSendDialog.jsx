@@ -6,6 +6,7 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { fileActionErrorMessage, markRemittancePendingSend } from './remittanceFileApi.js';
 import RemittanceStatusChange, { RemittanceStatusNote } from './RemittanceStatusChange.jsx';
+import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
 /**
  * ETP-6247 — «Volver a pendiente de envío» (`markPendingSend`, SB -> PR): the way back of «Pasar a
@@ -20,6 +21,8 @@ export default function RemittancePendingSendDialog({ record, apiBaseUrl, onRefr
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
   const [busy, setBusy] = useState(false);
+  // The closing sentence reads «Pagada» / «las transferencias» on a payment remittance.
+  const direction = useRemittanceDirection(record, apiFetch);
 
   const handleBack = async () => {
     if (busy) return;
@@ -49,7 +52,7 @@ export default function RemittancePendingSendDialog({ record, apiBaseUrl, onRefr
       data-testid="ActionChoiceModal__remittance-pending-send">
       <RemittanceStatusChange from="SB" to="PR" data-testid="RemittanceStatusChange__pending-send">
         <RemittanceStatusNote testId="remittance-pending-send-effect">
-          {ui('remittancePendingSendEffect')}
+          {ui(directionalKey('remittancePendingSendEffect', direction))}
         </RemittanceStatusNote>
       </RemittanceStatusChange>
     </ActionChoiceModal>

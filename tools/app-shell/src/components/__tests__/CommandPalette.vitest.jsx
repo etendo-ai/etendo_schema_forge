@@ -110,12 +110,12 @@ vi.mock('../../menu.json', () => ({
           { name: 'payment-out', label: 'Payment Out', windowId: 'W-PAYOUT' },
           { name: 'financial-account', label: 'Accounts', windowId: 'W-ACCOUNT' },
           { name: 'match-rule', label: 'Match Rule', hidden: true, routeOnly: true, windowId: 'W-MATCH' },
+          // Moved from Configuración; sits right before Reports, like the real menu.
+          { name: 'payment-term', label: 'Payment Term', windowId: '141' },
           {
             name: 'report-viewer-treasury', label: 'Reports', path: 'report-viewer?category=treasury',
             accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3', requiresGroupReport: true,
           },
-          // Moved from Configuración; the last visible Treasury entry, like the real menu.
-          { name: 'payment-term', label: 'Payment Term', windowId: '141' },
           {
             name: 'aging-receivable', label: 'Aging Report (Receivables)', hidden: true,
             reportId: 'aging-receivable', path: 'report-viewer?category=treasury&report=aging-receivable',
@@ -887,7 +887,7 @@ describe('CommandPalette — Tesorería group', () => {
   it.each(['Tesorería', 'tesoreria', 'TESORERIA', 'Treasury'])('"%s" lists the Treasury entries under the Tesorería heading', async (query) => {
     renderPalette(query, null);
     await waitFor(() => expect(namesUnder('Tesorería')).toEqual([
-      'payment-in', 'payment-out', 'financial-account', 'report-viewer-treasury', 'payment-term', 'aging-receivable', 'aging-payable',
+      'payment-in', 'payment-out', 'financial-account', 'payment-term', 'report-viewer-treasury', 'aging-receivable', 'aging-payable',
     ]));
     // match-rule is a hidden route-only window, not a report row: never offered.
     expect(allListedNames()).not.toContain('match-rule');
@@ -926,7 +926,7 @@ describe('CommandPalette — Tesorería group', () => {
 
   it('keeps report rows out of the empty-query listing, even for an admin', () => {
     renderPalette('', { 'aging-receivable': 'full', 'aging-payable': 'full' });
-    expect(namesUnder('Tesorería')).toEqual(['payment-in', 'payment-out', 'financial-account', 'report-viewer-treasury', 'payment-term']);
+    expect(namesUnder('Tesorería')).toEqual(['payment-in', 'payment-out', 'financial-account', 'payment-term', 'report-viewer-treasury']);
   });
 
   it('hides the Informes link from a non-admin with no grant on a Treasury report', async () => {

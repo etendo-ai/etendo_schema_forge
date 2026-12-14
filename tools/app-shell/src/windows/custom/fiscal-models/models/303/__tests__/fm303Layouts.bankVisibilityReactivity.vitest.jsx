@@ -30,7 +30,7 @@ vi.mock('@/components/attachments', () => ({
   AttachmentsTab: () => null, useAttachments: () => ({ upload: vi.fn() }),
 }));
 // ETP-5584 — FmBoxes303 renders the app's Radix Select; drive it as a native <select>.
-vi.mock('@/components/ui/select', () => import('../../../__tests__/testUtils/nativeSelectMock.jsx'));
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 vi.mock('@phosphor-icons/react', async (importOriginal) => {
   const actual = await importOriginal();
   const mocked = {};

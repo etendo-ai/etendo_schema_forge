@@ -35,6 +35,7 @@ The Contacts window should let users maintain a shared business-partner master r
 - Implementation type: custom `contacts` window registered in the app-shell registry. The wrapper adds a contacts-specific provider, header persona toggle, filtered header form, custom list table, financial panel, location modal, and right-side sidebar around the generated window contract. A scoped stylesheet (`contacts.css`) applies Figma-aligned input styles (default white, hover `#F5F7F9`, focus double-border `#121217`, disabled `#F5F7F9`) exclusively to the `.contacts-rows` scope without affecting other windows. Since ETP-5600 the same file also sets a 20px row gap between header inputs (`.contacts-header-form .grid.gap-x-5 { row-gap: 1.25rem }`; the horizontal 20px is EntityForm's own `gap-x-5`). `ContactsBusinessPartnerForm.jsx` adds the `contacts-header-form` wrapper only in the full detail form, not in the chromeless "Nuevo contacto" quick-create popup (`useChromelessEmbed()`), which keeps the core 12px row gap to save vertical space.
 - Shape: master-child window. The master record is `businessPartner`; child work areas are `contact` (Person), `bankAccount`, `locationAddress`, `customerAccounting` (Customer Accounting), and `vendorAccounting` (Vendor Accounting), while the Financial tab also edits related customer/vendor preference fields and discount data.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - Detail tab styling (ETP-5600): the inactive General/Financial pill tab gets a light fill on hover (`hover:bg-card/60`, shared `renderPrimaryTabButtons`). The bottom tab strip shows an icon per tab, resolved from the shared `components/contract-ui/tabIcons.js` map: Persona `Users`, Cuenta bancaria `Landmark`, Dirección `MapPin`, Contabilidad cliente/proveedor `ReceiptText`, Attachments its own icon (see `docs/ui-customization.md` → *Bottom tab-strip icons*).
 - Secondary tab layout: the three child work areas use `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right. For `contact` (Persona) and `bankAccount` (Cuenta Bancaria), clicking pencil flips the row into inline edit. For `locationAddress` (Dirección), clicking pencil opens the `LocationEditorModal` instead of inline editing, and so does clicking the row's content; ticking the row's **selection checkbox** only selects the row and never opens the modal (ETP-5029 — the checkbox cell stops the click from reaching the row-body handler, the same way `DataTable` does). When one or more rows are checked, a compact selection bar (28 px buttons) appears anchored below the add-line button. When the add-row form is open, existing rows stay in `InlineLinesPanel` so column widths remain stable; the form renders in a header-hidden `DataTable` below that handles callouts, selectors, and focus. See `docs/ui-customization.md` section 13 for the full reference.
 - **Create a payment term from Billing Preferences (ETP-5826):** both **Condiciones de pago** selectors of the Financial tab — `paymentTerms` (customer side, `C_PaymentTerm_ID`) and `pOPaymentTerms` (vendor side, `PO_PaymentTerm_ID`) — show the same pinned `+ Crear condición de pago` row as the document windows (sales/purchase invoice, order, quotation). `BillingPreferencesForm.jsx` is hand-built, so it spreads the shared `PAYMENT_TERM_CREATE_FIELD_PROPS` from `tools/app-shell/src/lib/inlineCreateVariants.js` instead of declaring the keys in `decisions.json`. It opens a small modal that asks only for the number of days until due — a whole number from 1 to 365, validated client-side (`lib/paymentTermDays.js`) — and POSTs `{ overduePaymentDaysRule: N }` to `/sws/neo/payment-term/header`; the backend derives the name ("N Días" / "1 Día"), the search key and the rest of the term. The new term is auto-selected on the field. If a term with the same number of days or the same name already exists, the server answers 409 (`ETGO_PaymentTermDaysDuplicate` / `ETGO_PaymentTermNameDuplicate`) and the modal names that term, or asks to reactivate it in Condiciones de pago when it is inactive (translated by the shared `lib/backendErrors.js`, like the Payment Term window); nothing is created and the existing term is not selected. A server failure never shows raw backend text. The selector's options are sorted by days, with terms whose name has no leading number (e.g. "Inmediato") first. A successful create marks every cached selector page stale, so the new term also appears in the other payment-term selectors on their next open. The row is shown only to roles that may write the Payment Term window (141) — tier `full` or admin / client-admin; the Sales and Purchasing templates hold 141 read-only, so their roles see a plain selector. Full reference: `docs/decisions-reference.md` (`allowCreate`, *Inline-create variants*) and `docs/ui-customization.md` §19c.
@@ -2051,15 +2052,20 @@ field an `order` before `etgoIdentifier`, or the collapse will start reordering 
 mandatory flag changed; the form `order` is not pushed to NEO (`push-to-neo` only pushes grid order).
 
 **Address popup inside "Nuevo contacto".** The Dirección tab's "+ Añadir dirección" opens
-`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay rendered in place,
-not portaled. Inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a
-document's Contacto selector) its fixed positioning resolves against the Radix `DialogContent`, which is
-centred with a CSS translate. The box was capped at `calc(100vh - 64px)` only, so it was taller than the dialog
-and the dialog clipped its title, X and the Calle field (only the buttons could be reached by scrolling).
-The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page level `100%` is the viewport,
-so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
-footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
-itself keeps its size.
+`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay. Rendered in place
+inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a document's
+Contacto selector), its fixed positioning resolved against the Radix `DialogContent`, which is centred with a
+CSS translate. The box was clipped by that dialog (first pass, ETP-6474: title, X and Calle hidden) and, once
+capped to the dialog, still scrolled at 1920x1080 although the screen had room (QA round 1). The overlay is
+now portaled to `document.body`, so `100vh` is the real viewport and the popup is the same size nested or at
+page level; header (title + X) and footer (Cancelar / Guardar) stay outside the scrolling body.
+`pointerEvents: 'auto'` on the overlay is required because an open Radix modal sets `pointer-events: none` on
+`<body>`; React-tree events still bubble to the parent dialog, so Radix does not treat clicks as outside.
+Focus needs one more piece: a modal Radix Dialog traps focus by DOM containment, so inputs in a portaled
+overlay lost focus on every keystroke and could not be typed in. The overlay is therefore portaled into its own
+container (`getOverlayPortalRoot`) that stops `focusin`/`focusout` from reaching the `document` listeners
+Radix uses (React's own `onFocus`/`onBlur` are unaffected). Covered by the "inside a Radix modal Dialog" test.
+The "Nuevo contacto" dialog itself keeps its size.
 
 **Financial tab aligned to Figma (ETP-6516 follow-up).** (1) The "Sin datos del período anterior" text of the KPI strip is now a neutral `StatusTag` chip (same 24px Badge as the variation chips; `data-testid="contacts-summary-no-trend"` wraps it). (2) The period selector is also rendered in the tabs bar next to General / Financiero (`ContactsTabsBarPeriod`, passed as `tabsBarAfter` in `index.jsx`; hidden for an unsaved record and in the chromeless quick-create popup); it is the same `ContactsFinanceContext` period as the one inside the strip, so changing either updates both. This supersedes the older "Nothing sits to the right of the General/Financial tabs" note. (3) In the Financial tab the strip is pinned (`ContactsSummaryWidget` opt-in `sticky` prop, `sticky top-0 z-10 bg-card`) so the Credit / Billing / Mandato SEPA sections scroll under it; the tab row is already outside the scroll area. The General tab is unchanged. (4) The Mandato SEPA fields use a 3-column, 20px-gap grid (ID de mandato, Fecha de firma, empty third slot) and the autofill hint wraps inside one column (12/20). Known gap vs Figma: the ID de mandato field stays a plain text input (Figma draws a chevron).
 
@@ -2067,7 +2073,7 @@ itself keeps its size.
 
 **Symptom.** After changing the customer or vendor payment method in "Preferencias de
 facturación" and saving, the form still said it had unsaved changes. Saving again only sent
-`{"updated": ...}`. There were two independent causes, and both are fixed.
+`{"updated": ...}`. There were three independent causes, and all are fixed.
 
 **Cause 1 — backend: a callout key that is not a column.** Core's `SE_PaymentMethod_FinAccount`
 callout (on `paymentMethod` / `pOPaymentMethod`) always returns `inpismulticurrencyenabled`.
@@ -2088,6 +2094,22 @@ cleared value, so `dirtyHeaderFieldKeys` reported `account$_identifier` /
 generically in `useEntity.mergeSavedRecord`: when a save response sets an FK to empty and
 carries no label for it, the label becomes `null` too. This applies to every window.
 
+**Cause 3 — SPA: an account that was already empty counted as changed.** Cause 2 only covers an
+account that HAD a value. A contact with no account (every contact whose payment method is set
+for the first time, and any method used without an account) loads from core as `account: null`
+with **no** `account$_identifier` key. Changing the payment method still runs the clear above,
+which writes `account$_identifier: null` into the form. The save response omits the key again,
+so the form held `null` where the saved record held no key at all, and the dirty check
+(`null !== undefined`) reported `account$_identifier` / `pOFinancialAccount$_identifier` after
+every save. Fixed generically in `useEntity.computeDirtyHeaderFieldKeys`: `null`, a missing key
+and `''` are the same empty value, so two empty values never make a field dirty. `0` and `false`
+are still values. This applies to every window.
+
+The production report of 2026-12-04 (Juan Perez, saved at 15:35:18Z) predates the front that
+carries cause 2's fix: `etendo-prod` #187 promoted the backend first (so the callout already came
+back without `ismulticurrencyenabled`) and published the front `c0b48ff81` only at 15:42:10Z;
+the front it replaced (`712d98205`) did not have the `mergeSavedRecord` fix.
+
 **Residual (LOW, latent, not fixed).** The `/defaults` callout cascade runs the same core
 callout. A new contact whose defaults include a payment method could still receive
 `ismulticurrencyenabled` from `/defaults`. On a new record this does not show as a dirty
@@ -2095,13 +2117,16 @@ existing record, so it is left as-is. Treat it as the same pattern if it ever su
 
 **Manual verification.** Open an existing contact with a customer payment method and financial
 account set. Change the payment method and save. The form must be clean right away, the Save
-button disabled, and the account empty. Repeat for the vendor payment method.
+button disabled, and the account empty. Repeat with a contact whose account is already empty
+(e.g. "Efectivo" with no account), and for the vendor payment method.
 
 **Tests.** Backend: `BusinessPartnerHandlerTest` (CALLOUT strip, write path skipped on
 callouts) and `ContactsCalloutSupportTest` (customer/vendorCreditor), plus `NeoHookDispatcherTest` (the
 `@NeoExtension` binding and a CALLOUT through the dispatcher) as the end-to-end guard for the
 backend half. SPA:
-`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier") and
-`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`), and
+`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier"),
+`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`,
+`computeDirtyHeaderFieldKeys`), and
 `windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
-form + selector + `useEntity` chain, from payment method change to a clean header after save).
+form + selector + `useEntity` chain, from payment method change to a clean header after save,
+with the account set and with the account already empty).

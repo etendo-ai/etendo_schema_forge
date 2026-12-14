@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { getInvoiceFiscalTargets, isSifEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from './fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSalesSpec, isSifEligibleByDate, isSiiInvoiceEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from './fiscalTargets.js';
 import { isSent } from './sifSending.js';
 
 // Maps em_etvfac_invoice_status DB codes to the StatusPill keys defined in FmPrimitives.jsx.
@@ -153,9 +153,10 @@ export function useFiscalStatus(invoice, specName, profile, territory = null, cu
 
     const targets = getInvoiceFiscalTargets(specName, profile, territory);
 
-    // SII books by accounting date, not invoice date (mirrors isSifEligibleByDate's
-    // doc). VERI*FACTU uses `created` — see fiscalTargets.js.
-    const siiEligible = targets.showSii && isSifEligibleByDate(invoice.accountingDate, siiCutover);
+    // ETP-6598: SII scope by date is direction-specific (sales: invoice date,
+    // purchases: accounting date) — see getSiiReferenceDate. VERI*FACTU uses
+    // `created` — see fiscalTargets.js.
+    const siiEligible = targets.showSii && isSiiInvoiceEligibleByDate(invoice, isSalesSpec(specName), siiCutover);
     const verifactuEligible = targets.showVerifactu && isVerifactuEligibleByDate(invoice.created, verifactuCutover);
 
     const sii = siiEligible ? (invoice.aeatsiiEstado ?? 'PE') : null;

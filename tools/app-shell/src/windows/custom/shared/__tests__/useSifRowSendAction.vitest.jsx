@@ -98,8 +98,9 @@ describe('buildSifRowMenuAction — gate', () => {
     expect(build({ fiscalConfig: BOTH_CONFIG, row: { ...ROW, aeatsiiIssent: true, tbaiIssent: true } })).toBeNull();
   });
 
+  // ETP-6598: a sale is in SII scope by its INVOICE date (Classic's SendInvoicesGroupsToAEAT).
   it('returns null when the document predates the adoption date', () => {
-    expect(build({ row: { ...ROW, accountingDate: '2026-10-08' } })).toBeNull();
+    expect(build({ row: { ...ROW, invoiceDate: '2026-10-08' } })).toBeNull();
   });
 
   it('returns null when there is no fiscal config at all', () => {
@@ -108,6 +109,17 @@ describe('buildSifRowMenuAction — gate', () => {
 
   it('offers the send on the adoption day itself', () => {
     expect(build()).not.toBeNull();
+  });
+  // ETP-6284: a list row carries no aeatsiiRecords, only the stored computed flag
+  // C_Invoice.EM_ETGO_Sii_Pending_Records, so the kebab must read it.
+  it('offers the send on a sent row whose SII records are pending', () => {
+    const action = build({ row: { ...ROW, aeatsiiIssent: true, eTGOSiiPendingRecords: true } });
+    expect(action).not.toBeNull();
+    expect(action.labelKey).toBe('sendToSifLabelSii');
+  });
+
+  it('returns null on a sent row with no pending SII record', () => {
+    expect(build({ row: { ...ROW, aeatsiiIssent: true, eTGOSiiPendingRecords: false } })).toBeNull();
   });
 });
 

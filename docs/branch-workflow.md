@@ -37,9 +37,9 @@ task enters `develop` through its own PR once its mini pipeline passes; the day'
 no longer a batch of feature merges but a **cut of `develop`** that reaches `main` through one PR
 with the full pipeline. (The epic tier was retired on 2026-08-30 for the **base repos**
 (`etendo_schema_forge`, `schema_forge_core`, `com.etendoerp.go`): an `epic/ETP-XXXX` branch is
-never a base or a PR target there. `etendo_core` and the "fixed on epic" modules are not affected:
-they stay positioned on `epic/ETP-3504` until they move to the `main`/`develop` model; see the
-README, "Module repos".)
+never a base or a PR target there. `etendo_core` is not affected: it stays positioned on
+`epic/ETP-3504` until it moves to the `main`/`develop` model. The epic modules already did: their
+epic work reached `develop`, and they follow the usual model; see the README, "Module repos".)
 
 ```
 main     (protected — production; PRs must be up to date)

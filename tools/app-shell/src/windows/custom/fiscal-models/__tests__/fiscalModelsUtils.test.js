@@ -118,11 +118,11 @@ describe('computeUpcomingDeadlines', () => {
     assert.equal(deadline.getMonth(), 4);
     assert.equal(deadline.getDate(), 20);
   });
-  it('monthly period 12 deadline is January 20 of next year', () => {
+  it('monthly period 12 deadline is January 30 of next year (art. 81 RIVA)', () => {
     const [{ deadline }] = computeUpcomingDeadlines([D('349', 2025, '12', 'pending')]);
     assert.equal(deadline.getFullYear(), 2026);
     assert.equal(deadline.getMonth(), 0);
-    assert.equal(deadline.getDate(), 20);
+    assert.equal(deadline.getDate(), 30);
   });
   it('sorts chronologically (earlier deadline first)', () => {
     const decls = [D('303', 2026, 'T2', 'draft'), D('303', 2026, 'T1', 'draft')];
