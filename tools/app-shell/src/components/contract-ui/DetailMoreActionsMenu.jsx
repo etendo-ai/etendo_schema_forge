@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DotsThreeVerticalIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { translateBackendError, joinWithConjunction, formatReactivateInRemittance } from '@/lib/backendErrors.js';
+import { translateBackendError, joinWithConjunction, formatReactivateInRemittance, formatReactivateVoidedPayments } from '@/lib/backendErrors.js';
 import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
 import { documentPeriodDate, periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { resolveHideMoreMenu } from './DetailView.jsx';
@@ -45,6 +45,11 @@ function notifyFiscalReactivationBlocked(data, ui) {
 function notifyReactivationBlocked(data, ui, navigate) {
   if (data.reactivationBlockedReason === 'remittance') {
     notifyRemittanceReactivationBlocked(data, ui, navigate);
+    return;
+  }
+  // ETP-6247 CP-61: voided/returned payments — a plain toast, no remittance action.
+  if (data.reactivationBlockedReason === 'voidedPayments') {
+    toast.error(formatReactivateVoidedPayments(data.reactivationBlockedPayments, ui) ?? ui('actionFailed'));
     return;
   }
   notifyFiscalReactivationBlocked(data, ui);
