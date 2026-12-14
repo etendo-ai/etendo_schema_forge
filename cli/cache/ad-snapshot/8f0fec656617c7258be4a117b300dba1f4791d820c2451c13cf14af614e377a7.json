@@ -19968,7 +19968,7 @@
       ]
     },
     "81933096771953c6cf094e465f86e91738157acf5f9d32e9a078c92c5281ca5e": {
-      "checksum": "7dd94b7fa451b414d2a551b36cc35f935d647c65659e34744c45844fb9fee7c3",
+      "checksum": "5ceba6c77c4b146434d93c1a6a1aff19678e5f07310203fc2823fd5d2e4fc550",
       "params": [
         "117"
       ],
@@ -20254,6 +20254,12 @@
           "ad_table_id": "177",
           "columnname": "EM_Etgo_Period_Status",
           "position": "990"
+        },
+        {
+          "ad_column_id": "2D5E6F959A304F31AE568CF3E243A316",
+          "ad_table_id": "177",
+          "columnname": "EM_Etgo_Is_Closed",
+          "position": "1000"
         }
       ]
     },

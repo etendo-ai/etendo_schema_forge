@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-12-14T12:36:26.823Z",
-  "checksum": "96f01b9d753ce0d6",
+  "updatedAt": "2026-12-14T13:10:43.378Z",
+  "checksum": "b1bcf42f3ec03b49",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -202,6 +202,30 @@
             "validation": {
               "maxLength": 60
             }
+          },
+          {
+            "name": "etgoIsClosed",
+            "apiKey": "etgoIsClosed",
+            "column": "EM_Etgo_Is_Closed",
+            "label": "EM_Etgo_Is_Closed",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            },
+            "defaultValue": "N",
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 1
+            }
           }
         ],
         "searchableFields": [],
@@ -211,6 +235,13 @@
             "derivation": {
               "type": "computed",
               "source": "false"
+            }
+          },
+          {
+            "name": "etgoIsClosed",
+            "derivation": {
+              "type": "computed",
+              "source": "N"
             }
           }
         ]
@@ -475,6 +506,17 @@
             "validation": {
               "maxLength": 60
             }
+          },
+          {
+            "name": "etgoIsClosed",
+            "apiKey": "etgoIsClosed",
+            "column": "EM_Etgo_Is_Closed",
+            "type": "boolean",
+            "visibility": "readOnly",
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           }
         ]
       }
@@ -617,6 +659,14 @@
         "description": "CRUD flags for 'year' should all be booleans"
       },
       {
+        "id": "t-default-value-type-year-etgoIsClosed",
+        "category": "default-value-type",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Default value for 'etgoIsClosed' in year should be a string"
+      },
+      {
         "id": "t-default-value-type-year-processNow",
         "category": "default-value-type",
         "entity": "year",
@@ -631,6 +681,14 @@
         "field": "description",
         "runner": "node",
         "description": "Field 'description' should be present in year"
+      },
+      {
+        "id": "t-field-presence-year-etgoIsClosed",
+        "category": "field-presence",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Field 'etgoIsClosed' should be present in year"
       },
       {
         "id": "t-field-presence-year-etgoPeriodStatus",
@@ -663,6 +721,14 @@
         "field": "description",
         "runner": "node",
         "description": "Field 'description' should have type 'string' in year"
+      },
+      {
+        "id": "t-field-type-year-etgoIsClosed",
+        "category": "field-type",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Field 'etgoIsClosed' should have type 'boolean' in year"
       },
       {
         "id": "t-field-type-year-etgoPeriodStatus",
@@ -883,19 +949,19 @@
       }
     ],
     "summary": {
-      "total": 39,
+      "total": 42,
       "byCategory": {
         "action-endpoint": 3,
         "crud-flags": 1,
-        "default-value-type": 1,
-        "field-presence": 4,
-        "field-type": 4,
+        "default-value-type": 2,
+        "field-presence": 5,
+        "field-type": 5,
         "rule-declared": 14,
         "system-field": 11,
         "visibility": 1
       },
       "byRunner": {
-        "node": 39,
+        "node": 42,
         "junit": 0
       }
     }

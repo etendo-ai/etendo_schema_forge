@@ -90,6 +90,12 @@
           "gridOrder": 1,
           "labelKey": "Fiscal Year"
         },
+        "etgoIsClosed": {
+          "grid": false,
+          "form": false,
+          "visibility": "readOnly",
+          "_note": "ETP-5592: stored computed C_Year.EM_Etgo_Is_Closed (com.etendoerp.go), Y once Close Year ran (AD_Org_Closing). Read by the header tag (Año cerrado) and the kebab (Cerrar / Deshacer cierre de año)."
+        },
         "etgoPeriodStatus": {
           "grid": true,
           "form": false,
