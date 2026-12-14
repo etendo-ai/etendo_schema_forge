@@ -1081,6 +1081,70 @@ function useCellAutoFocus(autoFocus) {
   return inputRef;
 }
 
+// Selector / search: use SelectorInput for pure-dropdown FK fields; use
+// InlineSearchCombo for search-type FK fields so the user can type to filter.
+// ProductSearchDrawer modal is used for fields flagged as lookup/popup (e.g., product).
+// The selector URL is derived from the entity + DB column, mirroring DataTable's pattern.
+function renderSelectorEditCell({ col, row, value, displayLabel, entity, token, apiBaseUrl, selectorContext, onCommit, locale, t, errorId, errorText }) {
+  if (!apiBaseUrl || !col.column) {
+    return <span className="text-muted-foreground/60 text-xs">—</span>;
+  }
+  const selectorUrl = `${apiBaseUrl}/${entity}/selectors/${col.column}`;
+  if (col.lookup || col.popup) {
+    return (
+      <>
+      <LookupTrigger
+        errorId={errorId}
+        field={col}
+        label={resolveColumnLabel(col, locale, t)}
+        value={value}
+        row={row}
+        displayLabel={displayLabel}
+        selectorUrl={selectorUrl}
+        selectorContext={selectorContext}
+        token={token}
+        onCommit={onCommit}
+        data-testid="LookupTrigger__3b7ec2" />
+      {errorText}
+      </>
+    );
+  }
+  return (
+    <>
+      {renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId })}
+      {errorText}
+    </>
+  );
+}
+
+/** Edit-mode cell for amount, price and other numeric columns. */
+function renderNumericEditCell({ col, value, onCommit, inputRef, isInvalid, errorId, errorText }) {
+  // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one
+  // configured decimal separator + optional leading '-') and the live
+  // thousands-grouping display for amount/price columns. `onCommit` always
+  // receives the CLEAN value (never the grouped display string), so
+  // `commitField` → `clampToMax` (both now parseLocaleNumber-aware) and the
+  // PATCH `onUpdateRow` round-trip keep working unchanged (plan §6.3.2).
+  const isTwoDecimal = TWO_DECIMAL_FIELD_TYPES.has(col.type);
+  return (
+    <>
+    <MaskedAmountInput
+      bare
+      grouping={isTwoDecimal}
+      clearZeroOnFocus
+      inputMode={col.type === 'integer' ? 'numeric' : 'decimal'}
+      inputRef={inputRef}
+      value={value}
+      onCommit={(parsed, clean) => onCommit(clean)}
+      aria-invalid={isInvalid ? true : undefined}
+      aria-describedby={errorId}
+      className={editInputClassName(true, isInvalid)}
+      data-testid={`field-${col.key}`} />
+    {errorText}
+    </>
+  );
+}
+
 function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, errorMessage, ui, locale, t }) {
   const inputRef = useCellAutoFocus(autoFocus);
 
@@ -1089,40 +1153,8 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   const errorId = isInvalid && errorMessage ? `${row.id}-${col.key}-error` : undefined;
   const errorText = errorId && <FieldErrorText id={errorId} message={errorMessage} data-testid="FieldErrorText__3b7ec2" />;
 
-  // Selector / search: use SelectorInput for pure-dropdown FK fields; use
-  // InlineSearchCombo for search-type FK fields so the user can type to filter.
-  // ProductSearchDrawer modal is used for fields flagged as lookup/popup (e.g., product).
-  // The selector URL is derived from the entity + DB column, mirroring DataTable's pattern.
   if (col.type === 'selector' || col.type === 'search') {
-    if (!apiBaseUrl || !col.column) {
-      return <span className="text-muted-foreground/60 text-xs">—</span>;
-    }
-    const selectorUrl = `${apiBaseUrl}/${entity}/selectors/${col.column}`;
-    if (col.lookup || col.popup) {
-      return (
-        <>
-        <LookupTrigger
-          errorId={errorId}
-          field={col}
-          label={resolveColumnLabel(col, locale, t)}
-          value={value}
-          row={row}
-          displayLabel={displayLabel}
-          selectorUrl={selectorUrl}
-          selectorContext={selectorContext}
-          token={token}
-          onCommit={onCommit}
-          data-testid="LookupTrigger__3b7ec2" />
-        {errorText}
-        </>
-      );
-    }
-    return (
-      <>
-        {renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId })}
-        {errorText}
-      </>
-    );
+    return renderSelectorEditCell({ col, row, value, displayLabel, entity, token, apiBaseUrl, selectorContext, onCommit, locale, t, errorId, errorText });
   }
 
   // Enum / list field — native <select> populated from the column's enumLabels
@@ -1199,30 +1231,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   const isNumeric = NUMERIC_TYPES.has(col.type);
 
   if (isNumeric) {
-    // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one
-    // configured decimal separator + optional leading '-') and the live
-    // thousands-grouping display for amount/price columns. `onCommit` always
-    // receives the CLEAN value (never the grouped display string), so
-    // `commitField` → `clampToMax` (both now parseLocaleNumber-aware) and the
-    // PATCH `onUpdateRow` round-trip keep working unchanged (plan §6.3.2).
-    const isTwoDecimal = TWO_DECIMAL_FIELD_TYPES.has(col.type);
-    return (
-      <>
-      <MaskedAmountInput
-        bare
-        grouping={isTwoDecimal}
-        clearZeroOnFocus
-        inputMode={col.type === 'integer' ? 'numeric' : 'decimal'}
-        inputRef={inputRef}
-        value={value}
-        onCommit={(parsed, clean) => onCommit(clean)}
-        aria-invalid={isInvalid ? true : undefined}
-        aria-describedby={errorId}
-        className={editInputClassName(isNumeric, isInvalid)}
-        data-testid={`field-${col.key}`} />
-      {errorText}
-      </>
-    );
+    return renderNumericEditCell({ col, value, onCommit, inputRef, isInvalid, errorId, errorText });
   }
 
   // Always `text`: the `col.type === 'date'` branch above returns EditDateCell, so a date
