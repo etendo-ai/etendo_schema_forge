@@ -566,6 +566,14 @@
           "visibility": "readOnly",
           "form": false
         },
+        "aeatsiiModified": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "eTGOSiiPendingRecords": {
+          "visibility": "readOnly",
+          "form": false
+        },
         "aeatsiiEstado": {
           "visibility": "readOnly",
           "form": false,
