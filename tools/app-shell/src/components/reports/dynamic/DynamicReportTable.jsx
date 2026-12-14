@@ -29,12 +29,17 @@ function rowDisplayName(row, ui) {
 }
 
 function VariationCells({ parts }) {
+  const ui = useUI();
   const moved = Number(parts.variationAmount) || 0;
+  // ETP-6722 obs 5: no percentage against a base of 0, so a figure that appears says "Nuevo"; no change says "—".
+  const pillText = parts.variationPct != null ? pct(parts.variationPct) : ui('dynamicReportVariationNew');
   return (
     <>
       <td className={cn(NUM, TREND_CLASS[parts.trend])} data-testid="DynamicReportTable__variation">{amount(parts.variationAmount)}</td>
       <td className={NUM} data-testid="DynamicReportTable__variationPct">
-        {parts.variationPct != null && moved !== 0 && <TrendPill trend={parts.trend} up={moved > 0} data-testid="TrendPill__2e8fe9">{pct(parts.variationPct)}</TrendPill>}
+        {moved !== 0
+          ? <TrendPill trend={parts.trend} up={moved > 0} data-testid="TrendPill__2e8fe9">{pillText}</TrendPill>
+          : <span className="text-muted-foreground">—</span>}
       </td>
     </>
   );

@@ -44,6 +44,12 @@ function Kpi({ card: { id, value, refValue, percent, delta, trend, up, tone }, l
             up={up}
             testId={`DynamicReportKpis__${id}Trend`}
             data-testid="TrendPill__5cc5db">{`${fmt(delta.amount)} ${delta.unit}`}</TrendPill>}
+          {/* ETP-6722 obs 5: against 0 there is no percentage; the figure is new. */}
+          {!delta && !percent && !refValue && Number(value) !== 0 && <TrendPill
+            trend={trend}
+            up={up}
+            testId={`DynamicReportKpis__${id}Trend`}
+            data-testid="TrendPill__5cc5db">{ui('dynamicReportVariationNew')}</TrendPill>}
           <span className="tabular-nums whitespace-nowrap">{ui('dynamicReportKpiVs', { value: text(refValue) })}</span>
         </span>
       )}
