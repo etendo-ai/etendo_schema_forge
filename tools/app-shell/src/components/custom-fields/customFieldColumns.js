@@ -37,8 +37,14 @@ export function customFieldValue(row, definitionId) {
 
 /** A number as the grid shows it: grouped, with exactly the decimals it has (never rounded). */
 function formatNumber(value) {
-  const decimals = (String(value).split('.')[1] ?? '').length;
-  return formatGroupedNumber(value, { maximumFractionDigits: decimals });
+  return formatGroupedNumber(value, { maximumFractionDigits: decimalCount(value) });
+}
+
+/** The decimals a number really has, exponent form included (`1e-7` has 7, `1.5e2` has 0); capped at 20. */
+function decimalCount(value) {
+  const [mantissa, exponent = '0'] = String(value).toLowerCase().split('e');
+  const fraction = (mantissa.split('.')[1] ?? '').length;
+  return Math.min(20, Math.max(0, fraction - Number(exponent)));
 }
 
 function cellText(def, value, locale, optionLabels) {
