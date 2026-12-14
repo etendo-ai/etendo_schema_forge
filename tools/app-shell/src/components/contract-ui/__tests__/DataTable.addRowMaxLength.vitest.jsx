@@ -153,3 +153,34 @@ describe('DataTable inline add-row — error association (ETP-4557)', () => {
     expect(screen.getByTestId('inline-add-field-quantity')).toHaveAttribute('aria-invalid', 'true');
   });
 });
+
+describe('DataTable inline add-row — error association on non-text controls (ETP-4557)', () => {
+  const required = (key, extra) => ({ key, label: key, required: true, ...extra });
+
+  it.each([
+    ['static select', required('kind', { type: 'select', options: [{ value: 'a', label: 'A' }] })],
+    ['search combo', required('partner', { type: 'search' })],
+    ['selector combo', required('tax', { type: 'selector', column: 'C_Tax_ID' })],
+    ['date picker', required('dueDate', { type: 'date' })],
+    ['lookup button', required('product', { type: 'search', lookup: true, column: 'M_Product_ID' })],
+  ])('describes a missing required %s', async (_label, field) => {
+    const fields = [{ key: 'description', label: 'Description', type: 'string' }, field];
+    render(
+      <DataTable
+        columns={fields.map((f) => ({ key: f.key, label: f.label, type: f.type }))}
+        data={[]}
+        addRow={{ active: true, fields, onAdd: vi.fn(), onCancel: vi.fn(), catalogs: {}, apiBaseUrl: '/api', entity: 'lines' }}
+        apiBaseUrl="/api"
+        entity="lines"
+        selectable={false}
+      />,
+    );
+    const control = () => screen.getByTestId(`inline-add-field-${field.key}`);
+    expect(control()).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.keyDown(screen.getByTestId('inline-add-field-description'), { key: 'Enter' });
+
+    await waitFor(() => expect(control()).toHaveAccessibleDescription('requiredFieldsMissing'));
+    expect(control()).toHaveAttribute('aria-invalid', 'true');
+  });
+});

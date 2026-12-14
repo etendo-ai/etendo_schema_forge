@@ -38,6 +38,7 @@ vi.mock('@/lib/resolveColumnLabel.js', () => ({
 }));
 
 vi.mock('@/lib/linesColumnWidth.js', () => ({
+  measureTextPx: () => 50,
   withLinesAbsorberColumn: (cols) => cols,
   columnFlex: () => '1 0 100px',
   columnMinWidthPx: () => 100,
@@ -45,7 +46,9 @@ vi.mock('@/lib/linesColumnWidth.js', () => ({
 }));
 
 vi.mock('../InlineSearchCombo.jsx', () => ({
-  InlineSearchCombo: () => <span data-testid="inline-combo" />,
+  InlineSearchCombo: ({ errorId }) => (
+    <span data-testid="inline-combo" aria-invalid={errorId ? true : undefined} aria-describedby={errorId} />
+  ),
 }));
 vi.mock('../SelectorInput.jsx', () => ({
   SelectorInput: () => <span data-testid="selector-input" />,
@@ -176,5 +179,27 @@ describe('InlineLinesPanel inline edit — phone is saved normalised (ETP-4557)'
     expect(onUpdateRow).toHaveBeenCalledTimes(1);
     expect(onUpdateRow.mock.calls[0][1]).toBe('etgoPhone');
     expect(onUpdateRow.mock.calls[0][2]).toBe('+34910565400');
+  });
+});
+
+describe('InlineLinesPanel inline edit — error association on non-text editors (ETP-4557)', () => {
+  it.each([
+    ['enum select', { key: 'kind', label: 'Kind', type: 'enum', enumLabels: { a: 'A' } }, 'field-kind'],
+    ['date picker', { key: 'dueDate', label: 'Due', type: 'date' }, 'field-dueDate'],
+    ['lookup trigger', { key: 'product', column: 'M_Product_ID', label: 'Product', type: 'selector', lookup: true }, 'field-product'],
+    ['search combo', { key: 'partner', column: 'C_BPartner_ID', label: 'Partner', type: 'search' }, 'inline-combo'],
+  ])('describes a %s the server rejected', async (_label, column, testId) => {
+    const onUpdateRow = vi.fn().mockRejectedValue(
+      Object.assign(new Error('badValue'), { userNotified: true, invalidField: column.key }),
+    );
+    renderPanel([...columns, column], onUpdateRow);
+    const row = screen.getByTestId('line-row-L1');
+    await enterEditMode(row);
+    expect(within(row).getByTestId(testId)).not.toHaveAttribute('aria-describedby');
+
+    await commit(row, 'ok@acme.com');
+
+    expect(within(row).getByTestId(testId)).toHaveAccessibleDescription('badValue');
+    expect(within(row).getByTestId(testId)).toHaveAttribute('aria-invalid', 'true');
   });
 });

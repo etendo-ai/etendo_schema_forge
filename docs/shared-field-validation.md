@@ -27,8 +27,9 @@ contract through `EntityForm.getInputType`.
 
 The grid editors use the same attributes with their own message element: the add-row and inline
 edit text and numeric inputs set `aria-invalid` and `aria-describedby`, pointing at a visually
-hidden `FieldErrorText` that carries the same message as the toast. Selectors, comboboxes, toggles
-and the date picker do not expose this association yet.
+hidden `FieldErrorText` that carries the same message as the toast. Selectors, comboboxes, lookup
+buttons and toggles take the same two attributes (`fieldErrorAria`); core's `DateField` accepts no
+ARIA props, so `DateFieldErrorAria` sets them on its text input.
 
 Generated add-row entries (`addLineFields`, detail and secondary tabs) carry the same `maxLength`
 as the form field.
@@ -42,7 +43,7 @@ as the form field.
 - Read-only / hidden fields are skipped. Optional empty values are valid. Contracts without a
   `validation` object use only the flat `maxLength` / `min` that generated forms carry.
 - Flat `max` stays a silent clamp; only a declared `validation.maximum` blocks.
-- Import phone normalisation and length come from the core's `phoneTargets` input, built by `resolvePhoneTargets` (`lib/import/fieldConstraints.js`), so import, form and grid agree on the stored phone.
+- Import phone normalisation and length come from the core's `phoneTargets` input, built by `resolvePhoneTargets` (`lib/import/fieldConstraints.js`), so import, form and grid agree on the stored phone for typed text and text cells; only import also reads numeric spreadsheet cells.
 - The adapter ignores `maxLength` / `minLength` on non-text field types (foreignKey, boolean, date, dateTime, numeric, enum), including in legacy contracts that still declare them (e.g. `bp-location` country/region); the native `maxLength` follows the same rule.
 - Email/website/phone formats are inferred from the field name (engine compat adapter, TEMPORARY)
   identically in form, grid and import; an explicit `format` wins.
@@ -54,7 +55,7 @@ as the form field.
   `etgoPhone.validation.maxLength: 15` (set in `decisions.json`), so a 16-character phone fails
   with `MAX_LENGTH` in the form, the grid and import. Phone length is measured on the normalised value (separators stripped) in every flow, and the native
   `maxLength` is not emitted for a phone, so a pasted spaced number is never truncated.
-  The value that is checked is also the value that is stored: form (create and edit), grid add-row and inline edit send a changed phone through the engine's `normalizePhone` (whitespace removed, the same function import uses), so `+34 910 56 54 00` is stored as `+34910565400` and fits the 15-character column. An untouched legacy phone is not rewritten. Declared exception to the native `maxLength` rule: phone fields. In an inline grid the cell keeps the text the user typed until the row is reloaded (it is saved normalised); the form swaps the normalised value in on blur.
+  The value that is checked is also the value that is stored: form (create and edit), grid add-row and inline edit remove the whitespace from a changed phone, so `+34 910 56 54 00` is stored as `+34910565400` and fits the 15-character column. Typed text is otherwise kept as typed (`600.000` stays `600.000`): the engine's `normalizePhone`, which also turns a float-like spreadsheet cell into integer digits (`653120012.0` → `653120012`), is for import only. An untouched legacy phone is not rewritten. Declared exception to the native `maxLength` rule: phone fields. In an inline grid the cell keeps the text the user typed until the row is reloaded (it is saved normalised); the form swaps the normalised value in on blur.
   A fixed-prefix field (`inputPrefix`, e.g. the `https://` chip on Contacts website) stores only the suffix: the format is checked on the prefixed value, the length (`maxLength`) on the stored suffix.
 - Failed responses: structured codes map to localized inline/field messages; any other message that
   looks like SQL, a stack trace or another internal detail is replaced by `backendGenericError`

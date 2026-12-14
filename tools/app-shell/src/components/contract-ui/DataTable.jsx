@@ -38,7 +38,7 @@ import { tagColumnsFromAux } from '@/lib/auxReference.js';
 import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
 import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
-import { FieldErrorText } from './FieldErrorText.jsx';
+import { FieldErrorText, DateFieldErrorAria, fieldErrorAria } from './FieldErrorText.jsx';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { parseBackendErrorMessage, translateBackendError } from '@/lib/backendErrors.js';
@@ -1027,7 +1027,7 @@ function isStaticSelectField(field) {
 function renderSelectorCell({
   catalogs, entity, field, apiBaseUrl, col, values, touchedFieldsRef,
   handleChange, handleFieldChange, handleKeyDown, isFirst, firstInputRef,
-  fieldLabel, selectorContext, token,
+  fieldLabel, selectorContext, token, error,
 }) {
   const allOptions = getCatalogOptions(catalogs, entity, field);
   const selectorUrl = buildSelectorUrl(apiBaseUrl, entity, field);
@@ -1065,7 +1065,9 @@ function renderSelectorCell({
         selectorContext={selectorContext}
         excludeId={excludeId}
         token={token}
+        errorId={error?.id}
         data-testid={"InlineSearchCombo__" + field.id} />
+      {inlineAddErrorText(error, field)}
     </TableCell>
   );
 }
@@ -1195,14 +1197,24 @@ function renderDerivedAddCell(col, values) {
   );
 }
 
+// ETP-4557 — the error node of a non-text add-row control.
+function inlineAddErrorText(error, field) {
+  return error && <FieldErrorText
+    id={error.id}
+    message={error.message}
+    data-testid={"FieldErrorText__" + field.id} />;
+}
+
 // Date cell of the inline-add row. Split out of renderInlineAddFieldControl so that
 // function stays under the cognitive-complexity budget: the dispatch chain there is long
 // enough that each branch has to earn its place, and this one is self-contained.
 // `h-8` matches the height of the other add-row controls (tailwind-merge wins over
 // DateField's own FIELD_HEIGHT).
 function renderInlineAddDateField(col, field, { values, handleFieldChange, invalidFields }) {
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
+      <DateFieldErrorAria errorId={error?.id} data-testid={"DateFieldErrorAria__" + field.id}>
       <DateField
         id={`inline-add-field-${field.key}`}
         name={field.key}
@@ -1212,6 +1224,8 @@ function renderInlineAddDateField(col, field, { values, handleFieldChange, inval
         required={field.required}
         className={`h-8${invalidFields.has(field.key) ? ' border-destructive focus-within:ring-destructive' : ''}`}
       />
+      </DateFieldErrorAria>
+      {inlineAddErrorText(error, field)}
     </TableCell>
   );
 }
@@ -1222,6 +1236,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
   values, firstInputRef, selectorContext, token, apiBaseUrl, entity, catalogs,
   handleChange, handleFieldChange, handleKeyDown, touchedFieldsRef, invalidFields, locale, specName,
 }) {
+  const error = invalidFields.get(field.key);
   if (isLookupSearchField(field)) {
     const selectorUrl = buildSelectorUrl(apiBaseUrl, entity, field);
     const displayLabel = values[field.key + '$_identifier'] || '';
@@ -1240,6 +1255,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           token={token}
           inputRef={isFirst ? firstInputRef : undefined}
           isInvalid={invalidFields.has(field.key)}
+          errorId={error?.id}
           onSelect={(item) => {
             touchedFieldsRef.current.add(field.key);
             handleChange(field.key + '$_identifier', resolveLookupItemLabel(item));
@@ -1251,6 +1267,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           drawerKey={drawerKey}
           noTruncate={isNoTruncateColumn(col)}
           data-testid="LookupField__eb5261" />
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1277,7 +1294,9 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           selectorUrl={selectorUrl}
           selectorContext={selectorContext}
           token={token}
+          errorId={error?.id}
           data-testid="InlineSearchCombo__eb5261" />
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1292,6 +1311,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           <SelectTrigger
             ref={isFirst ? firstInputRef : undefined}
             data-testid={`inline-add-field-${field.key}`}
+            {...fieldErrorAria(error?.id)}
             onKeyDown={(e) => { if (e.key === 'Escape') handleKeyDown(e); }}
             className="w-full h-8 text-sm bg-card focus:ring-2 focus:ring-primary"
           >
@@ -1307,6 +1327,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
             ))}
           </SelectContent>
         </Select>
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1314,7 +1335,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
     return renderSelectorCell({
       catalogs, entity, field, apiBaseUrl, col, values, touchedFieldsRef,
       handleChange, handleFieldChange, handleKeyDown, isFirst, firstInputRef,
-      fieldLabel, selectorContext, token,
+      fieldLabel, selectorContext, token, error,
     });
   }
   // ETP-5245 — date columns get the app's own date picker (calendar icon + masked,
@@ -1947,7 +1968,7 @@ function coerceFieldValues(valuesRef, fields) {
 /**
  * Inline field that shows selected value and opens modal on click/focus.
  */
-function LookupField({ value, committedValue = null, committedItem = null, fieldKey, placeholder, selectorUrl, selectorContext, token, onSelect, onKeyDown, inputRef, title, drawerKey = 'default', isInvalid, noTruncate = false }) {
+function LookupField({ value, committedValue = null, committedItem = null, fieldKey, placeholder, selectorUrl, selectorContext, token, onSelect, onKeyDown, inputRef, title, drawerKey = 'default', isInvalid, errorId, noTruncate = false }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const Drawer = LOOKUP_DRAWERS[drawerKey] || LOOKUP_DRAWERS.default;
@@ -1970,6 +1991,7 @@ function LookupField({ value, committedValue = null, committedItem = null, field
         // placeholder as a filled field. Presence of the attribute is the
         // signal; its value is deliberately empty.
         {...(value ? {} : { 'data-placeholder': '' })}
+        {...fieldErrorAria(errorId)}
         onClick={() => setOpen(true)}
         onKeyDown={(e) => {
           // Once a value is selected, Enter should bubble up so the row's

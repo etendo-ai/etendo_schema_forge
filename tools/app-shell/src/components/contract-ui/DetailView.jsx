@@ -32,6 +32,7 @@ import DetailProcessButtons from './DetailProcessButtons.jsx';
 import DetailDocumentButton from './DetailDocumentButton.jsx';
 import RecordToolbarRow, { RecordToolbarBadges, RecordToolbarActions } from './record-toolbar/RecordToolbarRow.jsx';
 import { translateBackendError, translateBackendErrorResponse } from '@/lib/backendErrors.js';
+import { safeBackendMessage } from '@/lib/coreValidation.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import { SummaryBar } from './SummaryBar.jsx';
@@ -976,7 +977,8 @@ export function DetailView({
   const [secondaryDeleteConfirm, setSecondaryDeleteConfirm] = useState(null);
 
   // ETP-5692 — keeps the body's messageKeys, the only translatable part of the invoice write fence.
-  const extractErrorMessage = useCallback((res) => translateBackendErrorResponse(res, ui), [ui]);
+  // ETP-4557 — an untranslated body can still be raw SQL/Java; never toast that.
+  const extractErrorMessage = useCallback(async (res) => safeBackendMessage(await translateBackendErrorResponse(res, ui), ui), [ui]);
 
   const closeSecondaryLineTimeoutRef = useRef(null);
   const closeSecondaryLine = useCallback(() => {

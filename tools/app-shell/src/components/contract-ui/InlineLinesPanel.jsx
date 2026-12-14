@@ -42,7 +42,7 @@ import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSl
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
 import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError } from './contactsFieldValidation.js';
-import { FieldErrorText } from './FieldErrorText.jsx';
+import { FieldErrorText, DateFieldErrorAria, fieldErrorAria } from './FieldErrorText.jsx';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
@@ -781,7 +781,7 @@ function withEntryMappings(cols, entryFields) {
   });
 }
 
-function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, selectorContext, token, onCommit }) {
+function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, selectorContext, token, onCommit, errorId }) {
   // `label` is the locale-resolved column label (resolveColumnLabel); `field.label` is the raw
   // English AD name and must never reach the user (ETP-5681: the popup title read "Account").
   const resolvedLabel = label || field.label || '';
@@ -800,6 +800,7 @@ function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, se
       <button
         type="button"
         data-testid={`field-${field.key}`}
+        {...fieldErrorAria(errorId)}
         onClick={() => setOpen(true)}
         className="w-full flex items-center gap-2 h-7 rounded-md border border-input bg-card px-2 text-sm text-left hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none transition-colors"
       >
@@ -995,7 +996,7 @@ function clampToMax(col, value) {
  * The `excludeId` is derived here from `col.excludeValueOf` so the derivation + render stay
  * co-located and EditCell does not carry the extra decision point.
  */
-function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t }) {
+function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId }) {
   // Exclude the option whose id equals the current value of a sibling field on this
   // row (e.g. newStorageBin can't be the same bin as storageBin).
   const excludeId = col.excludeValueOf ? (row?.[col.excludeValueOf] ?? null) : null;
@@ -1015,6 +1016,7 @@ function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, se
       excludeId={excludeId}
       token={token}
       clearOnType={false}
+      errorId={errorId}
       data-testid="InlineSearchCombo__3b7ec2" />
   );
 }
@@ -1023,8 +1025,9 @@ function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, se
  * Date cell in edit mode. Split out of EditCell to keep that dispatch chain under the
  * cognitive-complexity budget; `h-7` matches the row height of the other inline editors.
  */
-function EditDateCell({ col, value, onCommit, isInvalid }) {
+function EditDateCell({ col, value, onCommit, isInvalid, errorId }) {
   return (
+    <DateFieldErrorAria errorId={errorId} data-testid="DateFieldErrorAria__3b7ec2">
     <DateField
       id={`field-${col.key}`}
       name={col.key}
@@ -1034,6 +1037,7 @@ function EditDateCell({ col, value, onCommit, isInvalid }) {
       required={col.required}
       className={`h-7${isInvalid ? ' border-destructive focus-within:ring-destructive' : ''}`}
     />
+    </DateFieldErrorAria>
   );
 }
 
@@ -1076,6 +1080,9 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
 
   if (!isCellEditable(col)) return null;
 
+  const errorId = isInvalid && errorMessage ? `${row.id}-${col.key}-error` : undefined;
+  const errorText = errorId && <FieldErrorText id={errorId} message={errorMessage} data-testid="FieldErrorText__3b7ec2" />;
+
   // Selector / search: use SelectorInput for pure-dropdown FK fields; use
   // InlineSearchCombo for search-type FK fields so the user can type to filter.
   // ProductSearchDrawer modal is used for fields flagged as lookup/popup (e.g., product).
@@ -1087,7 +1094,9 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
     const selectorUrl = `${apiBaseUrl}/${entity}/selectors/${col.column}`;
     if (col.lookup || col.popup) {
       return (
+        <>
         <LookupTrigger
+          errorId={errorId}
           field={col}
           label={resolveColumnLabel(col, locale, t)}
           value={value}
@@ -1098,9 +1107,16 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
           token={token}
           onCommit={onCommit}
           data-testid="LookupTrigger__3b7ec2" />
+        {errorText}
+        </>
       );
     }
-    return renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t });
+    return (
+      <>
+        {renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId })}
+        {errorText}
+      </>
+    );
   }
 
   // Enum / list field — native <select> populated from the column's enumLabels
@@ -1110,6 +1126,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
     const labels = col.enumLabels || {};
     const options = Object.entries(labels);
     return (
+      <>
       <Select
         value={value || undefined}
         onValueChange={(val) => onCommit(val === '__empty__' ? '' : val)}
@@ -1118,6 +1135,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
         <SelectTrigger
           ref={inputRef}
           data-testid={`field-${col.key}`}
+          {...fieldErrorAria(errorId)}
           className="w-full h-7 text-sm bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         >
           <SelectValue data-testid="SelectValue__3b7ec2" />
@@ -1132,16 +1150,22 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
           ))}
         </SelectContent>
       </Select>
+      {errorText}
+      </>
     );
   }
 
   if (col.type === 'boolean' || col.type === 'checkbox') {
     const checked = value === true || value === 'Y' || value === 'true';
     return (
+      <>
       <PillToggle
         checked={checked}
         onCheckedChange={(next) => onCommit(next)}
+        {...fieldErrorAria(errorId)}
         data-testid={`field-${col.key}`} />
+      {errorText}
+      </>
     );
   }
 
@@ -1153,18 +1177,20 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   // `yyyy-MM-dd` — exactly what `onCommit` already PATCHes for this column type.
   if (col.type === 'date') {
     return (
+      <>
       <EditDateCell
         col={col}
         value={value}
         onCommit={onCommit}
         isInvalid={isInvalid}
+        errorId={errorId}
         data-testid="EditDateCell__3b7ec2" />
+      {errorText}
+      </>
     );
   }
 
   const isNumeric = NUMERIC_TYPES.has(col.type);
-  const errorId = isInvalid && errorMessage ? `${row.id}-${col.key}-error` : undefined;
-  const errorText = errorId && <FieldErrorText id={errorId} message={errorMessage} data-testid="FieldErrorText__3b7ec2" />;
 
   if (isNumeric) {
     // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one

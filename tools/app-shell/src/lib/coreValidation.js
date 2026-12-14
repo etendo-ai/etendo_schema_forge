@@ -12,7 +12,7 @@
 //   - the native-control attributes (`maxLength`, `min`, `max`, `inputMode`).
 // It never mutates data and contains no window-specific branch.
 import {
-  validateRecord, ERROR_CODES, inferFormatConstraints, describeValidationError, normalizePhone,
+  validateRecord, ERROR_CODES, inferFormatConstraints, describeValidationError,
 } from '@etendo-ai/app-shell-core/lib/validation/index.js';
 
 export { ERROR_CODES };
@@ -65,6 +65,15 @@ export function toDescriptor(field) {
 }
 
 /**
+ * A phone as typed into a form or grid: only the whitespace goes. The engine's `normalizePhone`
+ * also reads float-like text as a spreadsheet number ("600.000" → "600"), which is right for an
+ * imported cell (core keeps doing it there) and data loss for typed text.
+ */
+function stripPhoneWhitespace(value) {
+  return value.replace(/\s+/g, '');
+}
+
+/**
  * Validate ONE field value. Returns every engine error for it (empty array when valid).
  * @param {object} field runtime field config.
  * @param {*} value current value (the `inputPrefix`, if any, is prepended for the format check only; the length is measured on the stored value).
@@ -79,7 +88,7 @@ export function getFieldErrors(field, value, { hasPrevious = false, previous } =
   // A phone is measured like import does: separators stripped, so a spaced value that is valid
   // once normalised is not rejected here (and the native maxLength never truncates it).
   const isPhone = descriptor.validation.format === 'phone';
-  const normalise = (v) => (isPhone && typeof v === 'string' ? normalizePhone(v) : v);
+  const normalise = (v) => (isPhone && typeof v === 'string' ? stripPhoneWhitespace(v) : v);
   const run = (validation, prep) => validateRecord({
     fields: [{ ...descriptor, validation }],
     values: { [descriptor.name]: prep(value) },
@@ -249,8 +258,8 @@ export function safeBackendMessage(msg, ui) {
 }
 
 /**
- * Value as it is stored: a phone-format field loses its whitespace (the engine's `normalizePhone`,
- * the same one import uses), so the length that is checked is the length that is sent. Any other
+ * Value as it is stored: a phone-format field loses its whitespace, so the length that is checked
+ * is the length that is sent. Any other
  * field, or a non-string value, is returned unchanged.
  * @param {object} field runtime field config.
  * @param {*} value value about to be sent.
@@ -258,7 +267,7 @@ export function safeBackendMessage(msg, ui) {
  */
 export function normalizeFieldValue(field, value) {
   if (typeof value !== 'string' || toDescriptor(field).validation.format !== 'phone') return value;
-  return normalizePhone(value);
+  return stripPhoneWhitespace(value);
 }
 
 /**

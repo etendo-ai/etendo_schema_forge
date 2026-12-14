@@ -6,6 +6,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { validateRow } from '@etendo-ai/app-shell-core/lib/import/validateRows.js';
+import { normalizePhone as normalizeSpreadsheetPhone } from '@etendo-ai/app-shell-core/lib/validation';
 
 const name = { key: 'name', type: 'text', maxLength: 5 };
 const email = { key: 'etgoEmail', column: 'EM_Etgo_Email', type: 'text' };
@@ -249,4 +250,26 @@ describe('coreValidation — regenerated contract, non-text fields', () => {
       }
     });
   }
+});
+
+describe('coreValidation — a typed phone is not a spreadsheet cell (ETP-4557)', () => {
+  const phone = { key: 'etgoPhone', column: 'EM_Etgo_Phone', type: 'string', maxLength: 15 };
+
+  it.each(['600.000', '653120012.0', '6.5e8', '0034.600'])('keeps every typed character of "%s"', (typed) => {
+    expect(normalizeFieldValue(phone, typed)).toBe(typed);
+    expect(normalizePhonePayload({ etgoPhone: typed }, [phone], null).etgoPhone).toBe(typed);
+  });
+
+  it('still drops the whitespace, including NBSP', () => {
+    expect(normalizeFieldValue(phone, ' 600\u00a0000 1 ')).toBe('6000001');
+  });
+
+  it('checks the length of the value that will be sent', () => {
+    expect(getFieldError(phone, '600.000000000000').code).toBe(ERROR_CODES.MAX_LENGTH);
+  });
+
+  it('leaves real spreadsheet numeric handling to the import normalizer', () => {
+    expect(normalizeSpreadsheetPhone('653120012.0')).toBe('653120012');
+    expect(normalizeSpreadsheetPhone(653120012)).toBe('653120012');
+  });
 });

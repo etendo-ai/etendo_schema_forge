@@ -22,8 +22,9 @@ import { XIcon } from '@phosphor-icons/react';
  * @param {boolean}  disabled      - When true, the chip is read-only: no click-to-edit, no
  *                                   clear (X), dimmed text (ETP-4879 — a locked FK on a
  *                                   Processed financial-account movement).
+ * @param {object}   ariaProps     - Error attributes for the chip button (ETP-4557).
  */
-export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, clearable = true, disabled = false }) {
+export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, clearable = true, disabled = false, ariaProps }) {
   const triggerClear = (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -40,6 +41,7 @@ export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, 
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
       data-testid={testId}
+      {...ariaProps}
       className={`flex flex-1 self-stretch items-center gap-1 max-w-full min-w-0 text-sm bg-transparent ${disabled ? 'text-[hsl(var(--text-disabled))] cursor-default' : 'text-text-primary cursor-text'}`}
     >
       <span className="truncate" title={label}>{label}</span>
