@@ -79,7 +79,8 @@ describe('report-journal-entries template-excel.hbs — meta.journal branch (ETP
   it('gives one row per line for an open entry and one totals row for a closed one, raw numbers', () => {
     const out = html('template-excel.hbs', { journal: journal('') });
     assert.equal((out.match(/<tr>/g) || []).length, 1 + 2 + 1); // header + 2 lines + closed entry (header row uses <tr> too)
-    assert.match(out, /<td data-cell-type="number">50<\/td>\s*<td data-cell-type="number">40<\/td>/);
+    assert.match(out, /<table name="Journal Entries">/, 'the sheet is named after the report (ETP-6722)');
+    assert.match(out, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">50<\/td>\s*<td data-cell-type="number" data-cell-format-str="#,##0\.00">40<\/td>/);
     assert.doesNotMatch(out, /LEGACY-DOC/);
     assert.doesNotMatch(out, /GROUP-LBL/);
   });
