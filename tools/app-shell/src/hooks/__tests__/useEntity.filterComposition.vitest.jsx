@@ -263,6 +263,49 @@ describe('useEntity — list query composition', () => {
       expect(JSON.parse(params.getAll('criteria')[0])[0].fieldName).toBe('salesTransaction');
     });
   });
+
+  // ETP-6654 (#192): page 0 and the next pages must be requested with the SAME backend sort
+  // key. Page 0 goes out before the table reports its columns (UI key `salePrice`), the next
+  // page after (backend key `eTGOSalePrice`); two orderings of one list repeat and skip rows.
+  describe('one backend query for every page of a list', () => {
+    const SALE_PRICE = { salePrice: { key: 'salePrice', backendSortKey: 'eTGOSalePrice' } };
+    const page = (n) => Array.from({ length: 75 }, (_, i) => ({ id: `row-${n}-${i}` }));
+
+    it('loadMore extends the query of page 0 even when the columns arrive in between', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: page(0) } }) });
+      const { result, rerender } = renderHook(
+        ({ columnDefs }) => useEntity('header', null, { ...defaultOpts, initialSortColumn: 'salePrice', columnDefs }),
+        { initialProps: { columnDefs: {} } },
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(paramsOfCall(0).get('_sortBy')).toBe('salePrice desc');
+
+      rerender({ columnDefs: SALE_PRICE });
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+
+      expect(paramsOfCall(1).get('_startRow')).toBe('75');
+      expect(paramsOfCall(1).get('_sortBy')).toBe(paramsOfCall(0).get('_sortBy'));
+    });
+
+    it('exposes a listQueryKey that follows the resolved sort and never the row window', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: page(0) } }) });
+      const { result, rerender } = renderHook(
+        ({ columnDefs }) => useEntity('header', null, { ...defaultOpts, initialSortColumn: 'salePrice', columnDefs }),
+        { initialProps: { columnDefs: {} } },
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const provisional = result.current.listQueryKey;
+      expect(provisional).toContain('_sortBy=salePrice+desc');
+
+      rerender({ columnDefs: SALE_PRICE });
+      expect(result.current.listQueryKey).toContain('_sortBy=-eTGOSalePrice');
+      expect(result.current.listQueryKey).not.toBe(provisional);
+
+      await act(async () => { result.current.loadMore(); });
+      expect(result.current.listQueryKey).not.toMatch(/_startRow|_endRow/);
+    });
+  });
 });
 
 describe('useEntity — buildDistinctQuery', () => {

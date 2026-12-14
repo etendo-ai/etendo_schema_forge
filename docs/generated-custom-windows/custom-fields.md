@@ -5,8 +5,8 @@
 Let an administrator add their own fields to a business window — a contract number on a contact, a
 delivery preference on a sales order — without a developer. This page manages the **definitions**: which
 fields a window has, of which type, in which order, and whether they are active. Filling a value on a
-record and showing the fields as grid columns are separate surfaces (the record tab, ETP-6590, and the grid
-columns, ETP-6591).
+record and showing the fields as grid columns are separate surfaces: the **Custom fields** tab of each
+window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591).
 
 Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
 at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
@@ -85,18 +85,53 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   |---|---|---|---|---|
   | `> 0` | "· Con valor en N registros" | Editar, Desactivar/Reactivar — **no Eliminar** | — | type cards locked, hint "N registros ya tienen un valor…" |
   | `0` | — | Editar, Desactivar/Reactivar, Eliminar | plain: "Ningún registro tiene un valor…" | type cards open |
-  | absent (backend before ETP-6588) | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
+  | absent or unreadable | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
 
-  **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
-  not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
-  (422, keyed), which the page shows as it comes if a stale count lets the user try.
+  ETP-6588 is merged, so the backend sends `valueCount` on every definition read; the third row is only a
+  defensive fallback (`valueCountOf` answers `null` for anything that is not a non-negative number). The
+  backend also refuses deleting a definition with values (422, `ETGO_CustomFieldDefinitionInUse`), which the
+  page shows as it comes if a stale count lets the user try.
 - **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
 
 Explicitly **not** on this page (V1 scope):
 
 - Scoping a field to a category or another subset of records: a field applies to every record of its window.
 - Mandatory fields.
-- Viewing, filtering or sorting records by their custom values (tab and grid).
+- Filling values on a record (the window's own Custom fields tab, below) and viewing, filtering or sorting
+  records by their custom values (the grid, ETP-6591).
+
+---
+
+## Filling the values on a record (ETP-6590)
+
+The values are not filled on this page. Each window opted in with `window.customFields` gets a **Campos
+personalizables** / *Custom fields* tab in its record detail, next to Attachments
+(`tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`). What a user sees:
+
+1. Define the fields here, for example *Nº de contrato* (Texto) and *Preferencia de entrega* (Lista) on
+   **Ventas › Pedido**.
+2. Open a saved sales order: the tab lists both fields, in this page's order. On a new, unsaved order the
+   tab does not appear yet; it appears once the order is saved.
+3. Type the values: **Guardar** / **Descartar** appear in the tab while it holds changes. The tab saves on its
+   own (it is not the header's Save); leaving the record with unsaved values asks first.
+4. Complete the order: the values become read-only, with a hint that the record no longer accepts changes.
+   Reactivating it makes them editable again. Whether a record can still change is the backend's answer
+   (the window's lock rule: `DOCUMENT` for documents, `PROCESSED` for payments and inventory windows, `NONE`
+   for master data — `com.etendoerp.go` `docs/product-attributes.md`).
+5. Deactivate every field of a window here: the tab disappears from that window's records.
+
+The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
+administrator gate: any role that can read the window sees the values, and a role with read-only access to
+the window sees them read-only. Windows opted in today: the 25 listed in
+`docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
+are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
+through the API.
+
+Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
+*Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
+deactivated afterwards shows the option's key instead of its label (pending a backend fix); the product
+create popup opened from a line's product selector does not offer the tab; a field marked mandatory through
+the API only shows an asterisk, nothing enforces it yet.
 
 ---
 
@@ -142,9 +177,6 @@ duplicate.
 
 - **List limits.** The page reads at most 1000 definitions (all windows) and 500 options per field in one
   request each; beyond that the extra rows are not shown.
-- **Value count before ETP-6588.** Without `valueCount` (`attributeValue` is not readable as a list: `405 GET
-  not enabled for attributeValue`) the page cannot tell a field in use; it falls back to the warning dialog
-  described above. Closed by ETP-6588.
 
 ---
 
@@ -171,8 +203,7 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
 4. Edit the list: rename an option, reorder, add one. Reopen: the order and labels persist.
 5. Move a field up and down; reload: the order persists.
 6. Deactivate a field: it stays dimmed with *Reactivar*; the badge drops by one. Reactivate it.
-7. Delete a field with no values: the dialog says no record has a value (before ETP-6588, without
-   `valueCount`: it warns that its values go with it and offers *Desactivar en su lugar*). Give a list field a
-   value (tab or API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
+7. Delete a field with no values: the dialog says no record has a value. Give a list field a value (from the
+   window's Custom fields tab, or the API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
    are locked. Remove the used option: the backend's translated refusal (`ETGO_CustomFieldOptionInUse`) is
    shown in the dialog.

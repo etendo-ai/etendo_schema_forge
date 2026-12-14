@@ -8,6 +8,7 @@ import InventoryForm from './InventoryForm';
 import InventoryLineTable from './InventoryLineTable';
 import InventoryLineForm from './InventoryLineForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import PhysicalInventoryBottomPanel from '../../../custom/PhysicalInventoryBottomPanel';
 import InventoryMenuContent from '../../../custom/InventoryMenuContent';
 import catalogs from './mockCatalogs';
@@ -257,7 +258,7 @@ export default function InventoryPage({ windowName, recordId, ...props }) {
         hideDeleteWhenComplete
         hidePrint
         noHeaderBorder
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Inventory", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Inventory", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "physical-inventory", tableName: "M_Inventory", config: {} } }]}
         bottomSection={PhysicalInventoryBottomPanel}
         customMenuContent={InventoryMenuContent}
         menuActions={({ data, status }) => [

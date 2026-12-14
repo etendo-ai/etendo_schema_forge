@@ -9,6 +9,7 @@ import GoodsReceiptLineTable from './GoodsReceiptLineTable';
 import GoodsReceiptLineForm from './GoodsReceiptLineForm';
 import RelatedDocuments from '@/windows/custom/goods-receipt/RelatedDocuments';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import GoodsReceiptBottomPanel from '../../../custom/GoodsReceiptBottomPanel';
 import GoodsReceiptActions from '../../../custom/GoodsReceiptActions';
 import GoodsReceiptDraftChips from '../../../custom/GoodsReceiptDraftChips';
@@ -471,7 +472,7 @@ export default function GoodsReceiptPage({ windowName, recordId, ...props }) {
         hidePrint
         noHeaderBorder
         dimensionsPanelFieldKeys={["project","costcenter"]}
-        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_InOut", config: {} } }]}
+        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_InOut", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "goods-receipt", tableName: "M_InOut", config: {} } }]}
         bottomSection={GoodsReceiptBottomPanel}
         topbarRight={GoodsReceiptActions}
         topbarExtra={GoodsReceiptDraftChips}

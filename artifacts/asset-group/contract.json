@@ -1,8 +1,8 @@
 {
   "version": "0.17.0",
   "generatedAt": "2026-06-29T17:22:42.125Z",
-  "updatedAt": "2026-12-04T18:23:49.991Z",
-  "checksum": "d85f12a44aecec13",
+  "updatedAt": "2026-12-10T16:41:25.936Z",
+  "checksum": "4c3494088d2e08b9",
   "frontendContract": {
     "window": {
       "id": "252",
@@ -21,6 +21,7 @@
       },
       "detailEntity": null,
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable"
     },
@@ -347,6 +348,7 @@
       },
       "detailEntity": null,
       "noHeaderBorder": true,
+      "customFields": true,
       "linesLayout": "inlineEditable"
     },
     "entities": {

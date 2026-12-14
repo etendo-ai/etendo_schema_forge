@@ -2,10 +2,15 @@ name: MCP KR2.1 comparison
 
 # ETP-6649: the weekly Etendo GO vs Holded comparison behind KR2.1, measured without a human.
 #
-# Both targets (config.ci.toml) are reused between runs: seeded once by hand, so the comparison runs
-# with --accept-reused (a `clean` target counts as official; `dirty`/`unverified` do not). Their
-# OAuth tokens and seed manifests live in the MCP_KPIS_STATE secret (mcp-tests/scripts/ci-state.sh)
-# and are written back after every run, because a refresh may rotate the token.
+# Both targets (config.ci.toml) are prepared once by hand and snapshotted, then reused between runs,
+# so the comparison runs with --accept-reused (a `clean` target counts as official; `dirty` and
+# `unverified` do not). Their OAuth tokens and snapshots live in the MCP_KPIS_STATE secret
+# (mcp-tests/scripts/ci-state.sh) and are written back after every run (a refresh may rotate a token).
+#
+# Holded is measured only on demand (`measure_holded`): it changes far less often than Etendo GO and
+# is not ours. That run publishes its Holded side as the asset of the `holded-reference` release;
+# every other run measures only Etendo and reuses that reference probe by probe (--reference-from).
+# A probe changed since the reference is stale: not evaluable, and listed in the summary.
 #
 # The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
 # run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
@@ -31,6 +36,10 @@ on:
         description: Notify etendo-kpis to load the run
         type: boolean
         default: true
+      measure_holded:
+        description: Measure Holded too and replace the cached Holded reference
+        type: boolean
+        default: false
 
 # One comparison at a time: two runs on the same reused environments would see each other's records.
 concurrency:
@@ -38,7 +47,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write # the holded-reference release asset
   issues: write # the failure alert below
 
 jobs:
@@ -51,6 +60,8 @@ jobs:
     env:
       SUITE: ${{ inputs.suite || 'okr' }}
       REPEAT: ${{ inputs.repeat || '3' }}
+      MEASURE_HOLDED: ${{ inputs.measure_holded && 'true' || 'false' }}
+      REFERENCE_DIR: ${{ github.workspace }}/holded-reference
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -63,6 +74,17 @@ jobs:
           MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
         run: printf '%s' "$MCP_KPIS_STATE" | scripts/ci-state.sh unpack
 
+      - name: Fetch the Holded reference
+        if: env.MEASURE_HOLDED != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release download holded-reference --repo "$GITHUB_REPOSITORY" \
+               --pattern holded-reference.tar.gz --dir "$RUNNER_TEMP"; then
+            echo "::error::no Holded reference yet: run this workflow once with measure_holded=true"; exit 1
+          fi
+          tar -xzf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE"
+
       - name: Compare
         id: compare
         env:
@@ -71,8 +93,11 @@ jobs:
         # and says so. Exit 2 = refused before measuring (auth, preflight, dirty target): fail.
         run: |
           set +e
+          reuse=()
+          [ "$MEASURE_HOLDED" = true ] || reuse=(--reference-from "$REFERENCE_DIR")
           uv run python -m runner.cli --config config.ci.toml --targets ci-prod,holded \
-            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive 2>&1 | tee "$RUNNER_TEMP/compare.log"
+            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive "${reuse[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/compare.log"
           code=${PIPESTATUS[0]}
           set -e
           compare_id=$(ls runs | grep -- '-cmp-' | sort | tail -1)
@@ -83,6 +108,24 @@ jobs:
           echo "compare_id=$compare_id" >> "$GITHUB_OUTPUT"
           echo "official=$(jq -r .official "runs/$compare_id/summary.json")" >> "$GITHUB_OUTPUT"
           cat "runs/$compare_id/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the Holded reference
+        # Only a measured, official Holded side becomes the reference the weekly runs reuse.
+        if: env.MEASURE_HOLDED == 'true' && steps.compare.outputs.official == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPARE_ID: ${{ steps.compare.outputs.compare_id }}
+        run: |
+          mkdir -p "$REFERENCE_DIR/targets"
+          cp "runs/$COMPARE_ID/compare.json" "$REFERENCE_DIR/"
+          cp -r "runs/$COMPARE_ID/targets/holded" "$REFERENCE_DIR/targets/"
+          tar -czf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE" holded-reference
+          gh release view holded-reference --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create holded-reference --repo "$GITHUB_REPOSITORY" --latest=false \
+                 --title "Holded reference for the weekly MCP comparison" \
+                 --notes "Replaced by mcp-kpis.yml runs with measure_holded=true. Not a product release."
+          gh release upload holded-reference "$RUNNER_TEMP/holded-reference.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit holded-reference --repo "$GITHUB_REPOSITORY" --notes "Holded measured in $COMPARE_ID."
 
       - name: Write back CI state
         # Always: a refreshed token must survive a failed comparison too.

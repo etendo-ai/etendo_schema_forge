@@ -1,8 +1,8 @@
 {
   "version": "0.7.0",
   "generatedAt": "2026-08-13T11:56:58.444Z",
-  "updatedAt": "2026-12-10T13:40:39.085Z",
-  "checksum": "e264d00075246372",
+  "updatedAt": "2026-12-11T14:28:21.785Z",
+  "checksum": "b50a27bf19b5c8be",
   "frontendContract": {
     "window": {
       "id": "169",
@@ -63,6 +63,7 @@
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
       "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {
@@ -1065,6 +1066,7 @@
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
       "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {

@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "purchases",
     "name": "Purchase Invoice",
     "agentPrompt": "#REF#agent-prompts/purchase-invoice/spec.md",
@@ -562,6 +563,14 @@
           "form": false
         },
         "aeatsiiIssent": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "aeatsiiModified": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "eTGOSiiPendingRecords": {
           "visibility": "readOnly",
           "form": false
         },

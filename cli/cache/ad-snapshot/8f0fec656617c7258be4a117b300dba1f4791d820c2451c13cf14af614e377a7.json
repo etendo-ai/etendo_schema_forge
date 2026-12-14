@@ -7024,7 +7024,7 @@
       ]
     },
     "372af9720002cd00d7ab60cf2919961286c4022d7cae4da33f0586eff52202ca": {
-      "checksum": "633fa60f72df71bd1ee04d3bce179ac843a9bb02ed062064d9d9742063987560",
+      "checksum": "0b53e1dfee52b48e30af2192e14b5647b0e6c373fd2d139eb95bdd955d7820fd",
       "params": [
         "167"
       ],
@@ -8416,6 +8416,12 @@
           "position": "992"
         },
         {
+          "ad_column_id": "AB30E5080A2D4BE89A3BDC0D2F9D09B4",
+          "ad_table_id": "318",
+          "columnname": "EM_ETGO_Sii_Pending_Records",
+          "position": "993"
+        },
+        {
           "ad_column_id": "0DE0E9401AFB4B869A754BF45B75278E",
           "ad_table_id": "318",
           "columnname": "em_etgo_delivery_status",
@@ -8425,6 +8431,12 @@
           "ad_column_id": "F29923759F0C4CEF899EB0320D8A29E7",
           "ad_table_id": "318",
           "columnname": "em_etgo_due_date",
+          "position": null
+        },
+        {
+          "ad_column_id": "09F59E95FFFC402681D6FEABEBEE190D",
+          "ad_table_id": "318",
+          "columnname": "EM_Etgo_Import_Dua",
           "position": null
         },
         {
@@ -9410,6 +9422,18 @@
           "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
           "columnname": "Comunicacion",
           "position": "17"
+        },
+        {
+          "ad_column_id": "5B410BCCA8CD448B81D01CD690598CD1",
+          "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
+          "columnname": "Record_Type",
+          "position": "18"
+        },
+        {
+          "ad_column_id": "011F3010AF184EA79529D619594E8C99",
+          "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
+          "columnname": "Record_Number",
+          "position": "19"
         },
         {
           "ad_column_id": "EEDA1387681745A29DF477D45AAD5EF3",
@@ -11438,7 +11462,7 @@
       ]
     },
     "4bc12fadc3f4675f289d036b6b78cded78314e733c80834fa999e947d67ec251": {
-      "checksum": "35dedd19177e2db73fa35d2d84e74bd1ce63bfb5fe0c6c95c83cfc22c11037f3",
+      "checksum": "8d02ffc9c55e0581bce10d84a4825c16754ee71c6b2c50718e4e9bd6b15f6ee1",
       "params": [
         "183"
       ],
@@ -12830,6 +12854,12 @@
           "position": "992"
         },
         {
+          "ad_column_id": "AB30E5080A2D4BE89A3BDC0D2F9D09B4",
+          "ad_table_id": "318",
+          "columnname": "EM_ETGO_Sii_Pending_Records",
+          "position": "993"
+        },
+        {
           "ad_column_id": "0DE0E9401AFB4B869A754BF45B75278E",
           "ad_table_id": "318",
           "columnname": "em_etgo_delivery_status",
@@ -13746,6 +13776,18 @@
           "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
           "columnname": "Comunicacion",
           "position": "17"
+        },
+        {
+          "ad_column_id": "5B410BCCA8CD448B81D01CD690598CD1",
+          "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
+          "columnname": "Record_Type",
+          "position": "18"
+        },
+        {
+          "ad_column_id": "011F3010AF184EA79529D619594E8C99",
+          "ad_table_id": "9AA3B1645B7C4003AFE5C91099CEE222",
+          "columnname": "Record_Number",
+          "position": "19"
         },
         {
           "ad_column_id": "EEDA1387681745A29DF477D45AAD5EF3",

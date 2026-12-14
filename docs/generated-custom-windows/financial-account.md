@@ -4301,3 +4301,7 @@ for the full inventory and fallback rules.
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. `foreignConversionRate` (`Foreign_Convert_Rate`) on the `transaction` entity is now `decimal` in the backend contract. No frontend field changes.
+
+## Custom fields tab — ETP-6590
+
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.

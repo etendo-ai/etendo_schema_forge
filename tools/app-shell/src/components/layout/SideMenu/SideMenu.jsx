@@ -377,6 +377,56 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
   );
 }
 
+/**
+ * The company switcher's menu, shared by the expanded selector and the collapsed rail button:
+ * every company the user can switch to, or the current company alone when the list cannot be read.
+ */
+function CompanySwitcherMenuContent({
+  environments, currentClientId, switching, onSwitch, logoSrc, fallbackName, ui, side, align = 'start',
+}) {
+  return (
+    <DropdownMenuContent
+      side={side}
+      align={align}
+      className="w-80 max-w-[calc(100vw-2rem)]"
+      data-testid="DropdownMenuContent__247c75"
+    >
+      <DropdownMenuLabel data-testid="DropdownMenuLabel__247c75">{ui('switchCompany')}</DropdownMenuLabel>
+      <DropdownMenuSeparator data-testid="DropdownMenuSeparator__247c75" />
+      {environments.length > 0 ? (
+        environments.map((env) => (
+          <CompanyOption
+            key={env.clientId}
+            env={env}
+            isCurrent={env.clientId === currentClientId}
+            switching={switching}
+            onSwitch={onSwitch}
+            logoSrc={logoSrc}
+            ui={ui}
+            data-testid="CompanyOption__247c75" />
+        ))
+      ) : (
+        // No platform token, or the list could not be read: showing the
+        // current company alone beats an empty menu.
+        (<DropdownMenuItem disabled data-testid="DropdownMenuItem__247c75">
+          <img
+            src={logoSrc}
+            alt=""
+            className="h-5 w-5 mr-2 rounded-lg"
+          />
+          <TruncatedText
+            text={fallbackName}
+            className="flex-1 pointer-events-auto"
+            data-testid="TruncatedText__247c75" />
+        </DropdownMenuItem>)
+      )}
+    </DropdownMenuContent>
+  );
+}
+
+/** The product's brand name, shown as-is in every language (not a translatable label). */
+const ETENDO_WORDMARK_TEXT = 'etendo.ai';
+
 const COLLAPSED_W = 56;
 const EXPANDED_W = 240;
 
@@ -768,6 +818,7 @@ export default function SideMenu({
   // an account with a single company showing that company alone.
   const { environments, switchTo, switching, currentClientId } = useEnvironmentSwitch();
   const currentEnvironment = environments.find(env => env.clientId === currentClientId);
+  const currentLogoUrl = companyLogoUrl(currentEnvironment);
   // ETP-5351 — a support session cannot change company (useEnvironmentSwitch already refuses to),
   // so the company button stays as the label of where the operator is and does not open. It also
   // hides the help entry point (see SideMenuFooter below).
@@ -857,6 +908,21 @@ export default function SideMenu({
   };
 
   const width = expanded ? EXPANDED_W : COLLAPSED_W;
+  // The company the session is in; the organization name is only the fallback for a session
+  // that cannot list environments.
+  const companyName = currentEnvironment?.clientName || selectedOrg?.name || ui('yourCompany');
+  const companyMenu = (side) => (
+    <CompanySwitcherMenuContent
+      environments={environments}
+      currentClientId={currentClientId}
+      switching={switching}
+      onSwitch={switchTo}
+      logoSrc={logoSrc}
+      fallbackName={selectedOrg?.name || ui('yourCompany')}
+      ui={ui}
+      side={side}
+      data-testid="CompanySwitcherMenuContent__247c75" />
+  );
 
   return (
     <TooltipProvider data-testid="TooltipProvider__247c75">
@@ -865,9 +931,37 @@ export default function SideMenu({
         className="fixed inset-y-0 left-0 z-40 flex flex-col bg-page-bg transition-[width] duration-200 ease-in-out overflow-hidden"
         style={{ width }}
       >
-        {/* Header */}
+        {/* Header (ETP-6610, Figma Etendo AI 2026 node 2260-28849): the Etendo brand is fixed at
+            the top in both states and the current company sits below it, never in its place. */}
         {expanded ? (
-          <div className="relative flex shrink-0 items-center h-[62px] px-3 gap-2">
+          <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
+            <div className="flex items-center gap-2">
+              <img
+                src={logoSrc}
+                alt=""
+                className="h-10 w-10 shrink-0 rounded-xl"
+                data-testid="etendo-ai-logo" />
+              <span
+                className="flex-1 min-w-0 truncate text-base font-semibold tracking-[-0.01em] text-foreground"
+                data-testid="etendo-ai-wordmark"
+              >
+                {ETENDO_WORDMARK_TEXT}
+              </span>
+              {/* data-testid="sidebar-collapse" / "sidebar-expand" are the stable
+                  hooks for this pair (same contract as "company-switcher"
+                  below). The guided walkthrough's `navPath` clicks
+                  "sidebar-expand" to open the menu before clicking a section, so
+                  renaming either one breaks a shipped tour, not just a test. */}
+              <button
+                type="button"
+                onClick={onToggle}
+                aria-label={ui('collapseMenu')}
+                data-testid="sidebar-collapse"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <ArrowLineLeft className="h-5 w-5" data-testid="PanelLeftClose__247c75" />
+              </button>
+            </div>
             <DropdownMenu data-testid="DropdownMenu__247c75">
               {/* data-testid="company-switcher" is the stable E2E hook for this button.
                   aria-label is ui('switchCompany') -> the TRANSLATED string ("Cambiar
@@ -878,101 +972,32 @@ export default function SideMenu({
                   aria-label={ui('switchCompany')}
                   disabled={isSupportMode}
                   data-testid="company-switcher"
-                  className="flex flex-1 min-w-0 items-center gap-2 h-10 pl-1 pr-2 rounded-full hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
+                  className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border-control bg-card pl-1.5 pr-2 hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-card"
                 >
                   <CompanyLogo
-                    src={companyLogoUrl(currentEnvironment)}
+                    src={currentLogoUrl}
                     fallbackSrc={logoSrc}
                     alt="Etendo"
-                    className="h-8 w-8 shrink-0 rounded-lg"
+                    className="h-6 w-6 shrink-0 rounded-md"
                     data-testid="company-switcher-logo" />
-                  {/* Two lines so the name gets the whole width: the plan and commercial badges
-                      used to sit beside it and left a few characters of a 240px sidebar. The
-                      company is the client the session is in; the organization name is only the
-                      fallback for a session that cannot list environments. */}
-                  <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-                    <TruncatedText
-                      text={currentEnvironment?.clientName || selectedOrg?.name || ui('yourCompany')}
-                      className="w-full text-sm font-semibold leading-tight text-foreground"
-                      data-testid="company-switcher-name" />
-                    {/* Guarded on having resolved the environment, not on a flag: a session that
-                        cannot list environments (no platform token) has no plan to report, and
-                        environmentPlanLabelKey would otherwise label it "Demo" from a missing value
-                        rather than from a known free plan. */}
-                    {currentEnvironment && (
-                      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
-                        <span className="shrink-0 font-medium">
-                          {ui(environmentPlanLabelKey(currentEnvironment))}
-                        </span>
-                        {environmentCommercialLabel(currentEnvironment, ui) && (
-                          <span className="truncate">
-                            · {environmentCommercialLabel(currentEnvironment, ui)}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </span>
+                  {/* One line, as the Figma draws it (ETP-6610): logo, name, chevron. The plan and
+                      commercial labels are in the opened list, on each company's row. */}
+                  <TruncatedText
+                    text={companyName}
+                    className="min-w-0 flex-1 text-left text-sm font-medium leading-tight text-foreground"
+                    data-testid="company-switcher-name" />
                   {!isSupportMode && (
                     <CaretDownIcon
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
                       data-testid="ChevronDown__247c75" />
                   )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                className="w-80 max-w-[calc(100vw-2rem)]"
-                data-testid="DropdownMenuContent__247c75"
-              >
-                <DropdownMenuLabel data-testid="DropdownMenuLabel__247c75">{ui('switchCompany')}</DropdownMenuLabel>
-                <DropdownMenuSeparator data-testid="DropdownMenuSeparator__247c75" />
-                {environments.length > 0 ? (
-                  environments.map((env) => (
-                    <CompanyOption
-                      key={env.clientId}
-                      env={env}
-                      isCurrent={env.clientId === currentClientId}
-                      switching={switching}
-                      onSwitch={switchTo}
-                      logoSrc={logoSrc}
-                      ui={ui}
-                      data-testid="CompanyOption__247c75" />
-                  ))
-                ) : (
-                  // No platform token, or the list could not be read: showing the
-                  // current company alone beats an empty menu.
-                  (<DropdownMenuItem disabled data-testid="DropdownMenuItem__247c75">
-                    <img
-                      src={logoSrc}
-                      alt=""
-                      className="h-5 w-5 mr-2 rounded-lg"
-                    />
-                    <TruncatedText
-                      text={selectedOrg?.name || ui('yourCompany')}
-                      className="flex-1 pointer-events-auto"
-                      data-testid="TruncatedText__247c75" />
-                  </DropdownMenuItem>)
-                )}
-              </DropdownMenuContent>
+              {companyMenu('bottom')}
             </DropdownMenu>
-            {/* data-testid="sidebar-collapse" / "sidebar-expand" are the stable
-                hooks for this pair (same contract as "company-switcher"
-                above). The guided walkthrough's `navPath` clicks
-                "sidebar-expand" to open the menu before clicking a section, so
-                renaming either one breaks a shipped tour, not just a test. */}
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-label={ui('collapseMenu')}
-              data-testid="sidebar-collapse"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
-            >
-              <ArrowLineLeft className="h-4 w-4" data-testid="PanelLeftClose__247c75" />
-            </button>
-            <div className="absolute bottom-0 left-3 right-3 border-t border-border/50" />
           </div>
         ) : (
-          <div className="flex h-[96px] shrink-0 flex-col items-center justify-center gap-1 border-b border-[hsl(var(--border-subtle))]">
+          <div className="flex shrink-0 flex-col items-center gap-2 py-3">
             <img
               src={logoSrc}
               alt="Etendo AI"
@@ -985,18 +1010,44 @@ export default function SideMenu({
                   onClick={onToggle}
                   aria-label={ui('expandMenu')}
                   data-testid="sidebar-expand"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <ArrowLineRight className="h-5 w-5" data-testid="PanelLeftOpen__247c75" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right" data-testid="TooltipContent__247c75">{ui('expandMenu')}</TooltipContent>
             </Tooltip>
+            {/* The current company stays visible on the rail: its logo opens the same switcher,
+                to the right like the collapsed groups' popovers. */}
+            <DropdownMenu data-testid="DropdownMenu__247c75">
+              <Tooltip delayDuration={0} data-testid="Tooltip__247c75">
+                <TooltipTrigger asChild data-testid="TooltipTrigger__247c75">
+                  <DropdownMenuTrigger asChild disabled={isSupportMode} data-testid="DropdownMenuTrigger__247c75">
+                    <button
+                      type="button"
+                      aria-label={ui('switchCompany')}
+                      disabled={isSupportMode}
+                      data-testid="company-switcher-collapsed"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
+                    >
+                      <CompanyLogo
+                        src={currentLogoUrl}
+                        fallbackSrc={logoSrc}
+                        alt=""
+                        className="h-7 w-7 shrink-0 rounded-md"
+                        data-testid="company-switcher-logo-collapsed" />
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="right" data-testid="TooltipContent__247c75">{companyName}</TooltipContent>
+              </Tooltip>
+              {companyMenu('right')}
+            </DropdownMenu>
           </div>
         )}
 
         {/* Menu groups */}
-        <div className={cn('flex-1 overflow-auto sidebar-scroll', expanded ? 'py-2' : 'flex flex-col py-2 px-2 gap-3')}>
+        <div className={cn('flex-1 overflow-auto sidebar-scroll', expanded ? 'pb-2' : 'flex flex-col py-2 px-2 gap-3')}>
           {resolvedMenuGroups.map((g, gIdx) => {
             const {
               showSectionLabel,
