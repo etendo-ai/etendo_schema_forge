@@ -128,9 +128,8 @@ export default function CalendarWindow(props) {
   const [closeYearTarget, setCloseYearTarget] = useState(null);
   const [undoCloseYearTarget, setUndoCloseYearTarget] = useState(null);
 
-  // Reuses the exact same "closed iff end-year-close has closing entries" derivation as the
-  // status badge/list column — never a second, different derivation — so the visible menu
-  // action can never disagree with what the badge/column show for the same year.
+  // "Closed iff end-year-close has closing entries" (useYearCloseStatus): decides which of the
+  // two year-end actions the kebab offers.
   const closed = useYearCloseStatus(savedRecordId, endYearCloseApiBaseUrl);
 
   // "Create Periods" (`year.processNow`) should stop being offered once the year already has at

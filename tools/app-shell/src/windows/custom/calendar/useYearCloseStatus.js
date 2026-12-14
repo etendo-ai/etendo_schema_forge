@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
 /**
- * The single, canonical "is this year closed" derivation for the whole Calendar window —
- * reused by YearCloseStatusBadge (detail header pill), YearTableWithCloseStatus (list column),
- * and index.jsx's menuActions override (Cerrar Año / Deshacer Cierre de Año visibility) so none
- * of the three can ever disagree. A year is closed iff the `end-year-close` spec's `accounting`
- * endpoint returns at least one row for it (see YearAccountingHandler.java: only Fact_Acct rows
- * with a year-end closing/regularization type are returned there).
+ * Whether the year-end close ran for a year — used by index.jsx's menuActions override only
+ * (offer "Cerrar Año" or "Deshacer Cierre de Año"). Since ETP-5592 CP-1 the list column and the
+ * header pill show the year's status from its periods instead (`etgoPeriodStatus`), so this is
+ * no longer a pill. A year is closed iff the `end-year-close` spec's `accounting` endpoint
+ * returns at least one row for it (see YearAccountingHandler.java: only Fact_Acct rows with a
+ * year-end closing/regularization type are returned there).
  *
  * @param {string|undefined} yearId
  * @param {string} endYearCloseApiBaseUrl - already rewritten to the `end-year-close` spec base
