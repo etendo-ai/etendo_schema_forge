@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { POPUP_MODAL_STYLES } from './ActionChoiceModal.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
@@ -92,16 +93,14 @@ export const cardStyle = {
 // `var(--status-info-fg)` — a badge-text token, not a button-background token —
 // which rendered a saturated blue instead of the dark gray/primary fill used by
 // the real "Crear Factura"/"Confirmar" buttons (e.g. GoodsShipmentActions.jsx).
+// Footer buttons derive from the shared PopUps primitives so every pop-up footer has the same
+// height, font and padding (ETP-6575); only the colours are local.
 export const btnPrimaryStyle = {
-  padding: '5px 14px', borderRadius: 360, border: 'none',
-  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))', fontWeight: 500, fontSize: 13,
-  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
+  ...POPUP_MODAL_STYLES.primaryBtn,
+  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))',
 };
 
-export const btnSecondaryStyle = {
-  fontSize: 12, padding: '7px 14px', borderRadius: 360,
-  border: '1px solid hsl(var(--text-disabled))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer',
-};
+export const btnSecondaryStyle = { ...POPUP_MODAL_STYLES.cancelBtn };
 
 export const closeBtnStyle = {
   fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 360,

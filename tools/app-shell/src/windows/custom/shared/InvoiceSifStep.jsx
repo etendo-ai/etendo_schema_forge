@@ -728,7 +728,9 @@ export function InvoiceSifStepModal({
             onClick={onClose}
             disabled={loading}
             style={{ ...SIF_POPUP_CLOSE_STYLE, cursor: loading ? 'not-allowed' : 'pointer' }}
-            className="h-7 w-7 text-lg leading-none hover:bg-muted disabled:opacity-50"
+            onMouseEnter={e => { if (!loading) e.currentTarget.style.background = 'hsl(var(--muted))'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+            className="h-7 w-7 text-lg leading-none disabled:opacity-50"
           >
             &times;
           </button>
