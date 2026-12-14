@@ -32,7 +32,11 @@ export default function DynamicReportBalance({ balance, partial = false, product
       data-testid="ReportError__7b8cfa">{text}</ReportError>
   );
   return (
-    <ReportError tone="warning" className="mb-3" testId="DynamicReportBalance__partial">{text}</ReportError>
+    <ReportError
+      tone="warning"
+      className="mb-3"
+      testId="DynamicReportBalance__partial"
+      data-testid="ReportError__7b8cfa">{text}</ReportError>
   );
 }
 

@@ -359,7 +359,11 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
         </ReportError>
       )}
       {partial && (
-        <ReportError tone="warning" className="mb-3" testId="DynamicJournalView__partialNote">{ui('journalPartialNote')}</ReportError>
+        <ReportError
+          tone="warning"
+          className="mb-3"
+          testId="DynamicJournalView__partialNote"
+          data-testid="ReportError__360cdd">{ui('journalPartialNote')}</ReportError>
       )}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Input

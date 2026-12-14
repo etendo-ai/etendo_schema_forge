@@ -141,7 +141,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
           testId: 'accounting-panel-empty',
         }}
         data-testid="accounting-table" />
-      {Array.isArray(rows) && <AccountingTotals rows={rows} ui={ui} />}
+      {Array.isArray(rows) && <AccountingTotals rows={rows} ui={ui} data-testid="AccountingTotals__d73b6d" />}
     </div>
   );
 }
