@@ -1402,7 +1402,7 @@ sets either to a value is refused with 422 `accounting_dimension_inactive`
 still passes, reads are unchanged, active dimensions behave exactly as before (completed-invoice rules
 of ETP-5692 untouched), and the UI does not change. Same decision as the display logic, so a centrally
 maintained client is judged per document type (`ARI`, `ARC`, `ARF`, `ARI_RM`) and level. Applies to
-`sales-invoice` only; `purchase-invoice` is not wired. Mechanism: `com.etendoerp.go`
+`sales-invoice`; `purchase-invoice` follows the same rule since ETP-6709. Mechanism: `com.etendoerp.go`
 `docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
 
 ## Accounting dimension visibility per section — ETP-4529
