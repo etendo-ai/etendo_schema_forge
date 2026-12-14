@@ -329,9 +329,13 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     await waitFor(() => expect(start).toHaveValue('2026-11-20T07:00:00'));
     // The field holds date and time only; the zone is named below it, never as a GMT offset.
     expect(screen.queryByTestId('convrate-dialog-valid-from-input-suffix')).toBeNull();
-    // The read-only Zona horaria input, labelled by its field.
-    expect(screen.getByLabelText('convRateTimeZone')).toHaveValue(zone.fieldHint);
-    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveValue(expect.stringContaining('GMT'));
+    // The standalone, informational Zona horaria field: disabled select look, not an input.
+    const zoneField = screen.getByLabelText('convRateTimeZone');
+    expect(zoneField).toHaveAttribute('aria-disabled', 'true');
+    expect(zoneField).toHaveAttribute('aria-readonly', 'true');
+    expect(zoneField.tagName).not.toBe('INPUT');
+    expect(zoneField).toHaveTextContent(zone.fieldHint);
+    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveTextContent('GMT');
     expect(screen.getByText(/^convRateValidFrom$/, { selector: 'label' })).not.toHaveTextContent('GMT');
     await typeRate(user, '1,3');
     // The debounced preview asks the server with its own wall clock.
@@ -378,6 +382,16 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     }));
     expect(close).not.toHaveTextContent(zone.fieldHint);
     expect(summary).not.toHaveTextContent('GMT');
+  });
+
+  it('Modificar shows the same read-only Zona horaria field, and none without a known zone', async () => {
+    const { unmount } = renderDialog(DIALOG_MODES.EDIT, { zone });
+    expect(screen.getByLabelText('convRateTimeZone')).toHaveTextContent(zone.fieldHint);
+    expect(screen.getByText('convRateTimeZoneHelp')).toBeInTheDocument();
+    expect(screen.queryByTestId('convrate-dialog-valid-to-zone')).toBeNull();
+    unmount();
+    renderDialog(DIALOG_MODES.EDIT);
+    expect(screen.queryByTestId('Field__convrate-zone')).toBeNull();
   });
 
   it('the confirmation of Modificar names the zone of its period', async () => {

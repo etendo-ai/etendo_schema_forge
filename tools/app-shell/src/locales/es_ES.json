@@ -16756,7 +16756,7 @@
     "convRateConversionSection": "Tasa de conversión",
     "convRateNewRateSection": "Nueva tasa",
     "convRateTimeZone": "Zona horaria",
-    "convRateTimeZoneHelp": "Se utiliza la zona horaria de su navegador.",
+    "convRateTimeZoneHelp": "Se muestra según la configuración de su navegador",
     "convRateRateHelp": "Introduzca el valor de 1 {org} expresado en {currency}.",
     "invoiceInboxDropTitle": "Arrastra tus facturas aquí",
     "invoiceInboxDropSubtitle": "O selecciona los archivos desde tu equipo.",

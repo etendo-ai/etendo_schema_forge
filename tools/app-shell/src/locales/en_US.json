@@ -16520,7 +16520,7 @@
     "convRateConversionSection": "Conversion rate",
     "convRateNewRateSection": "New rate",
     "convRateTimeZone": "Time zone",
-    "convRateTimeZoneHelp": "The time zone of your browser is used.",
+    "convRateTimeZoneHelp": "The time zone is shown according to your browser settings",
     "convRateRateHelp": "Enter the value of 1 {org} expressed in {currency}.",
     "invoiceInboxDropTitle": "Drag your invoices here",
     "invoiceInboxDropSubtitle": "Or select the files from your computer.",

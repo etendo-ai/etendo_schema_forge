@@ -16725,7 +16725,7 @@
     "convRateConversionSection": "Tasa de conversión",
     "convRateNewRateSection": "Nueva tasa",
     "convRateTimeZone": "Zona horaria",
-    "convRateTimeZoneHelp": "Se utiliza la zona horaria de su navegador.",
+    "convRateTimeZoneHelp": "Se muestra según la configuración de su navegador",
     "convRateRateHelp": "Introduzca el valor de 1 {org} expresado en {currency}.",
     "bpCategoryContactType": "Tipo de contacto",
     "bpCategoryContactTypeHint": "(Lo heredan solo los contactos nuevos)",

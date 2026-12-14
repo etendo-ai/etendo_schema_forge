@@ -146,7 +146,7 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
-            className="h-8 gap-1 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-sm font-medium leading-6 text-foreground shadow-none hover:bg-muted/70"
+            className="h-8 gap-1 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-sm font-medium leading-6 text-foreground shadow-none hover:bg-[#E3E6EC]"
             data-testid={`convrate-currency-new-rate-${iso}`}>
             <PlusIcon className="!size-5 text-muted-foreground" aria-hidden="true" data-testid={`convrate-currency-new-rate-icon-${iso}`} />
             {ui('convRateNewRateLabel')}

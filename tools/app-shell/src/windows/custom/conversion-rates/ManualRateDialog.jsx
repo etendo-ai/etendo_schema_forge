@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightIcon, CalendarBlankIcon, GlobeIcon, InfoIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, GlobeIcon, InfoIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog.jsx';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
@@ -110,8 +109,7 @@ function shownTime(raw, zone) {
 /**
  * `text (hora estándar de Argentina)`: the zone of the datetimes in `text`, named lowercase as
  * every sentence of the window names it (`zone.label`); `text` alone without a zone. The
- * capitalised `zone.fieldHint` is only for the standalone helper text under the date fields
- * (QA pass 4).
+ * capitalised `zone.fieldHint` is only the value of the read-only Zona horaria field (QA pass 4).
  */
 function withSentenceZone(text, zone, ui) {
   return withZone(text, zone.label, ui);
@@ -700,29 +698,34 @@ function ValidFromField({ value, onChange, onBlur, max, inError, error, ui }) {
   );
 }
 
-const ZONE_INPUT_ID = 'convrate-dialog-zone-input';
+const ZONE_FIELD_ID = 'convrate-dialog-zone-field';
 
 /**
- * "Zona horaria" of the create dialogs: the shared `Input`, read-only, holding the browser zone name
- * (globe icon inside, on the left), labelled by its `Field`; no asterisk, not a dropdown. Dates are
- * typed in that zone and sent as the server's wall clock. Not rendered when the zone view is
- * inactive (the server zone is unknown, so nothing is converted and no zone is in use to name).
+ * "Zona horaria" of the dialogs: ONE standalone, informational field that looks like a disabled
+ * select (globe icon left, the browser zone name, caret right; box 40px, bg #F3F5F9, border #C7CBD3),
+ * labelled by its `Field`. Not editable and not focusable: `aria-disabled` / `aria-readonly`, no
+ * input behind it. Dates are typed (or shown) in that zone and sent as the server's wall clock. Not
+ * rendered when the zone view is inactive (the server zone is unknown, so nothing is converted and
+ * no zone is in use to name).
  */
 function ZoneField({ zone, ui }) {
   if (!zone.active || !zone.fieldHint) return null;
+  const label = ui('convRateTimeZone');
   return (
-    <Field label={ui('convRateTimeZone')} htmlFor={ZONE_INPUT_ID} className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-zone">
-      <div className="relative min-w-0" data-testid="convrate-dialog-zone">
-        <GlobeIcon
-          className="pointer-events-none absolute left-2 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-          data-testid="GlobeIcon__convrate" />
-        <Input
-          id={ZONE_INPUT_ID}
-          readOnly
-          value={zone.fieldHint}
-          className="truncate bg-card pl-9 leading-6 text-foreground shadow-sm hover:bg-card"
-          data-testid="convrate-dialog-valid-from-zone" />
+    <Field label={label} htmlFor={ZONE_FIELD_ID} className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-zone">
+      <div
+        id={ZONE_FIELD_ID}
+        role="textbox"
+        aria-readonly="true"
+        aria-disabled="true"
+        aria-label={label}
+        className="flex h-10 min-w-0 cursor-not-allowed items-center gap-2 rounded-lg border border-[#C7CBD3] bg-[#F3F5F9] p-2"
+        data-testid="convrate-dialog-zone">
+        <GlobeIcon className="size-5 shrink-0 text-[#C7CBD3]" aria-hidden="true" data-testid="GlobeIcon__convrate" />
+        <span className="min-w-0 flex-1 truncate text-sm font-normal leading-6 text-[#40465C]" data-testid="convrate-dialog-valid-from-zone">
+          {zone.fieldHint}
+        </span>
+        <CaretDownIcon className="size-5 shrink-0 text-[#C7CBD3]" aria-hidden="true" data-testid="CaretDownIcon__convrate" />
       </div>
       <span className={HELPER_TEXT}>{ui('convRateTimeZoneHelp')}</span>
     </Field>
@@ -730,16 +733,7 @@ function ZoneField({ zone, ui }) {
 }
 
 /**
- * The viewer's zone under a dialog date field, in the field helper style (*Hora estándar de
- * Argentina*); nothing when the view names no zone (inactive: the server zone is unknown).
- */
-function ZoneHint({ text, testId }) {
-  if (!text) return null;
-  return <span className="block text-xs font-normal text-muted-foreground" data-testid={testId}>{text}</span>;
-}
-
-/**
- * Modificar: the range of the row, read-only (in the viewer's zone, named below each field), and the
+ * Modificar: the range of the row, read-only (in the viewer's zone, named by the read-only {@link ZoneField}), and the
  * hint that only the rate can change.
  */
 function EditRangeFields({ rateField, row, zone, ui }) {
@@ -748,14 +742,13 @@ function EditRangeFields({ rateField, row, zone, ui }) {
   return (
     <>
       <div className="max-w-[240px]">{rateField}</div>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
         <Field label={fromLabel} className="min-w-0" data-testid="Field__convrate-from">
           <DateTimeField
             value={row?.validFromDate ? zone.show(row.validFromDate) : row?.validFromDate}
             readOnly
             aria-label={fromLabel}
             data-testid="convrate-dialog-valid-from" />
-          <ZoneHint text={zone.fieldHint} testId="convrate-dialog-valid-from-zone" data-testid="ZoneHint__convrate-edit-from" />
         </Field>
         <Field label={toLabel} className="min-w-0" data-testid="Field__convrate-to">
           <DateTimeField
@@ -764,11 +757,8 @@ function EditRangeFields({ rateField, row, zone, ui }) {
             placeholder={ui('convRateOpenEnd')}
             aria-label={toLabel}
             data-testid="convrate-dialog-valid-to" />
-          <ZoneHint
-            text={isOpenEnded(row?.validToDate) ? null : zone.fieldHint}
-            testId="convrate-dialog-valid-to-zone"
-            data-testid="ZoneHint__convrate-edit-to" />
         </Field>
+        <ZoneField zone={zone} ui={ui} data-testid="ZoneField__edit" />
       </div>
       <div className="-mt-1.5 text-xs text-muted-foreground" data-testid="convrate-dialog-edit-hint">
         {ui('convRateEditOnlyRate')}
