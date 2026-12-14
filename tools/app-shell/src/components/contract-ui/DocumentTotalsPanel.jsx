@@ -50,10 +50,6 @@ export const TOTALS_RIGHT_PADDING = 'clamp(0px, calc(100% - 456px), 48px)';
  *                            labelled `taxLabelWhenSplit`. Empty / all zero → one tax row.
  *   taxLabelWhenSplit      — optional label of the tax row while split rows are shown (default:
  *                            the generic "tax" label).
- *   breakdownRows          — optional [{ key, label, amount }]: informative figures shown under the
- *                            grand total in a secondary, indented style (`totals-row-breakdown-<key>`),
- *                            e.g. the "Total DUA" of a purchase invoice with DUA. They never enter
- *                            any total; a null / non-numeric amount hides its row.
  */
 // Resolves the net/tax/grand totals shown when a persisted baseline is used
 // (see the `persistedTotals` prop doc above for the full rationale). Extracted
@@ -84,11 +80,6 @@ export function splitTaxAmount(taxAmt, splitTaxRows, useBaseline) {
     : { mainTax: taxAmt, rows, addToTotal: Math.round(extra * 100) / 100 };
 }
 
-/** The informative breakdown rows that have a numeric amount. */
-export function visibleBreakdownRows(breakdownRows) {
-  return (breakdownRows ?? []).filter(r => r?.key && r.amount != null && Number.isFinite(Number(r.amount)));
-}
-
 function resolvePersistedTotals(recomputed, persistedTotals, totalDiscountPct) {
   const factor = 1 - (totalDiscountPct || 0) / 100;
   const persistedNet = persistedTotals.netSubtotal;
@@ -114,7 +105,6 @@ export default function DocumentTotalsPanel({
   persistedTotals = null,
   splitTaxRows = null,
   taxLabelWhenSplit = null,
-  breakdownRows = null,
 }) {
   const ui = useUI();
   const [totalDiscountOpen, setTotalDiscountOpen] = useState(totalDiscountPct > 0);
@@ -181,7 +171,6 @@ export default function DocumentTotalsPanel({
   const shownGrandTotal = grandTotal != null && taxSplit.addToTotal
     ? Math.round((grandTotal + taxSplit.addToTotal) * 100) / 100
     : grandTotal;
-  const breakdown = visibleBreakdownRows(breakdownRows);
 
   const liveSubtotal = totalDiscountAmt != null ? netSubtotal - totalDiscountAmt : netSubtotal;
   const displaySubtotal = useBaseline ? netSubtotal : liveSubtotal;
@@ -322,14 +311,6 @@ export default function DocumentTotalsPanel({
               </div>
             </>
           )}
-
-          {/* Informative breakdown — never part of a total; indented and secondary. */}
-          {breakdown.map(row => (
-            <div key={row.key} className="flex justify-between py-1 pl-6 pr-2 text-xs text-muted-foreground" data-testid={`totals-row-breakdown-${row.key}`}>
-              <span>{row.label}</span>
-              <span className="tabular-nums" data-testid={`totals-row-breakdown-${row.key}-value`}>{fmt(Number(row.amount))}</span>
-            </div>
-          ))}
         </div>
       </div>
     </div>
