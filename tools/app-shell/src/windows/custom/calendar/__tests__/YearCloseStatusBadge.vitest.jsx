@@ -1,103 +1,64 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+// @covers tools/app-shell/src/windows/custom/calendar/YearCloseStatusBadge.jsx
+// @covers tools/app-shell/src/windows/custom/calendar/yearPeriodStatus.jsx
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStableUseApiFetchMock } from '@/test/mockUseApiFetch.js';
 
+const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({
-  useApiFetch: createStableUseApiFetchMock(),
+  useApiFetch: () => mockApiFetch,
 }));
 
-// This test intentionally does NOT mock '@/i18n' — it renders with the real LocaleProvider
-// and the real locale JSON files, same convention as *.i18n.vitest.jsx elsewhere in this repo
-// (e.g. DefaultsTab.i18n.vitest.jsx), so a missing/misspelled translation key would actually
-// surface here instead of being silently hidden by a mocked identity `ui()`.
+// Real LocaleProvider and locale JSON (same convention as *.i18n.vitest.jsx): a missing or
+// misspelled translation key surfaces here instead of hiding behind an identity `ui()`.
 import { LocaleProvider } from '@/i18n';
-
-// Real Tag renders a plain <span> with no data-testid passthrough (it only reads
-// variant/label/children/className) — mock it the same way PeriodsExpandablePanel.vitest.jsx
-// does, so tests can assert on the rendered variant + label without depending on Tag internals.
-vi.mock('@/components/ui/tag', () => ({
-  Tag: ({ label, variant }) => <span data-testid="tag" data-variant={variant}>{label}</span>,
-}));
-
 import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const localesDir = join(__dirname, '..', '..', '..', '..', 'locales');
-const esES = JSON.parse(readFileSync(join(localesDir, 'es_ES.json'), 'utf8'));
-const enUS = JSON.parse(readFileSync(join(localesDir, 'en_US.json'), 'utf8'));
-const DICTIONARIES = { es_ES: esES, en_US: enUS };
-
-const ROW = { id: 'f1', account: '20000000', debit: '100.00', credit: '0.00', factaccttype: 'R', description: 'Year close' };
+const DICTIONARIES = {
+  es_ES: JSON.parse(readFileSync(join(localesDir, 'es_ES.json'), 'utf8')),
+  en_US: JSON.parse(readFileSync(join(localesDir, 'en_US.json'), 'utf8')),
+};
 
 function renderWithLocale(locale, ui) {
   return render(<LocaleProvider locale={locale} dictionaries={DICTIONARIES}>{ui}</LocaleProvider>);
 }
 
 describe('YearCloseStatusBadge', () => {
-  it('shows "Año cerrado" (green) when the year has at least one closing-type accounting entry', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW] }) }));
-    renderWithLocale('es_ES', <YearCloseStatusBadge recordId="year1" apiBaseUrl="https://api.test" />);
+  beforeEach(() => mockApiFetch.mockReset());
 
-    await waitFor(() => expect(screen.getByTestId('year-close-status')).toBeInTheDocument());
-    expect(global.fetch).toHaveBeenCalledWith(
-      'https://api.test/accounting?year=year1',
-      {}
-    );
-    const badge = screen.getByTestId('tag');
-    expect(badge).toHaveAttribute('data-variant', 'green');
-    expect(badge).toHaveTextContent('Año cerrado');
+  it.each([
+    ['N', 'Todos sin abrir'],
+    ['O', 'Todos abiertos'],
+    ['C', 'Todos cerrados'],
+    ['P', 'Todos cerrados permanentemente'],
+    ['M', 'Mixto'],
+  ])('shows the %s status from the record in Spanish', (code, label) => {
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: code }} />);
+
+    expect(screen.getByTestId('year-close-status')).toBeInTheDocument();
+    expect(screen.getByTestId(`year-period-status-${code}`)).toHaveTextContent(label);
   });
 
-  it('shows "Año no cerrado" (neutral) when the year has no closing-type accounting entries', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
-    renderWithLocale('es_ES', <YearCloseStatusBadge recordId="year1" apiBaseUrl="https://api.test" />);
+  it('shows the English label under en_US', () => {
+    renderWithLocale('en_US', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'P' }} />);
 
-    await waitFor(() => expect(screen.getByTestId('year-close-status')).toBeInTheDocument());
-    const badge = screen.getByTestId('tag');
-    expect(badge).toHaveAttribute('data-variant', 'neutral');
-    expect(badge).toHaveTextContent('Año no cerrado');
+    expect(screen.getByTestId('year-period-status-P')).toHaveTextContent('All permanently closed');
   });
 
-  it('shows the equivalent English labels ("Year closed" / "Year not closed") under en_US', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW] }) }));
-    renderWithLocale('en_US', <YearCloseStatusBadge recordId="year1" apiBaseUrl="https://api.test" />);
+  it('makes no request', () => {
+    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'y1', etgoPeriodStatus: 'O' }} recordId="y1" apiBaseUrl="https://api.test" />);
 
-    await waitFor(() => expect(screen.getByTestId('tag')).toHaveTextContent('Year closed'));
+    expect(mockApiFetch).not.toHaveBeenCalled();
   });
 
-  it('falls back to `data.id` when recordId is not provided', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW] }) }));
-    renderWithLocale('es_ES', <YearCloseStatusBadge data={{ id: 'year-from-data' }} apiBaseUrl="https://api.test" />);
+  it.each([[{ id: 'y1' }], [{ id: 'y1', etgoPeriodStatus: '' }], [undefined]])(
+    'renders nothing without a status (%j)', (data) => {
+      const { container } = renderWithLocale('es_ES', <YearCloseStatusBadge data={data} />);
 
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
-      'https://api.test/accounting?year=year-from-data',
-      expect.anything()
-    ));
-  });
-
-  it('renders nothing while the request is pending (no misleading placeholder)', () => {
-    global.fetch = vi.fn(() => new Promise(() => {})); // never resolves
-    const { container } = renderWithLocale('es_ES', <YearCloseStatusBadge recordId="year1" apiBaseUrl="https://api.test" />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('renders nothing (fails silently) when the request errors, rather than showing a wrong status', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
-    const { container } = renderWithLocale('es_ES', <YearCloseStatusBadge recordId="year1" apiBaseUrl="https://api.test" />);
-
-    // Give the rejected fetch a tick to resolve into the `null` (errored) state.
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('renders nothing when there is no year id at all', () => {
-    global.fetch = vi.fn();
-    const { container } = renderWithLocale('es_ES', <YearCloseStatusBadge apiBaseUrl="https://api.test" />);
-    expect(global.fetch).not.toHaveBeenCalled();
-    expect(container).toBeEmptyDOMElement();
-  });
+      expect(container).toBeEmptyDOMElement();
+    });
 });

@@ -38,7 +38,7 @@ import { login } from '../../helpers/auth.js';
  *   `{ data: [...] }` body, via AccountingPanel.jsx's own `body.data` read.
  */
 
-const YEAR_ROW = { id: 'year-001', fiscalYear: '2027', description: 'FY2027', 'calendar$_identifier': 'Standard Calendar' };
+const YEAR_ROW = { id: 'year-001', fiscalYear: '2027', description: 'FY2027', etgoPeriodStatus: 'P', 'calendar$_identifier': 'Standard Calendar' };
 
 const PERIOD_OPEN = { id: 'period-001', name: 'Jan-2027', status: 'O', periodNo: 1 };
 const PERIOD_CLOSED = { id: 'period-002', name: 'Feb-2027', status: 'C', periodNo: 2 };
@@ -115,6 +115,11 @@ test.describe('Calendar — year detail', () => {
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
   });
 
+  // ETP-5592 CP-1: the year's status comes from its record (stored column), not a per-year request.
+  test('the header pill shows the year status from its periods', async ({ page }) => {
+    await expect(page.getByTestId('year-period-status-P')).toBeVisible();
+  });
+
   test('a period row\'s Cerrar link hits the mocked openClose endpoint after confirming', async ({ page }) => {
     await page.getByTestId('tab-periods').click();
     await expect(page.getByTestId('period-name-period-001')).toBeVisible();
@@ -154,6 +159,18 @@ test.describe('Calendar — year detail', () => {
 });
 
 // ETP-5682: several periods opened from the floating selection bar, one request per period.
+test.describe('Calendar — year list status (ETP-5592)', () => {
+  test('the list row shows the status column', async ({ page }) => {
+    await login(page);
+    await installYearMock(page);
+    await installAccountingMock(page);
+    await page.goto('/calendar');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    await expect(page.locator('tbody tr').filter({ hasText: 'FY2027' }).first()).toContainText(/permanentemente|permanently/i);
+  });
+});
+
 test.describe('Calendar — bulk open periods', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
