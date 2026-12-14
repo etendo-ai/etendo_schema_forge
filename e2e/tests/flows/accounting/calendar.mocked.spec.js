@@ -117,6 +117,8 @@ test.describe('Calendar — year detail', () => {
   // ETP-5592 CP-1: the year's status comes from its record (stored column), not a per-year request.
   test('the header pill shows the year status from its periods', async ({ page }) => {
     await expect(page.getByTestId('year-period-status-P')).toBeVisible();
+    // Only the labelled tag: the generic document-status pill would repeat it as a raw code ("P").
+    await expect(page.getByTestId('ToolbarBadge__documentStatusPill')).toHaveCount(0);
   });
 
   test('a period row\'s Cerrar link hits the mocked openClose endpoint after confirming', async ({ page }) => {
