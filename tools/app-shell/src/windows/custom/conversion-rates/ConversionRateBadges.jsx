@@ -86,17 +86,22 @@ function useFlagUrl(code) {
  * `variant="code"` (the list row, Figma "Fila Divisas"): never a flag — a 40px rounded-square chip
  * with the ISO code (white, 1px border, soft shadow, Inter 12/16 semibold); no flag is loaded.
  */
-export function CurrencyIsoAvatar({ iso, size = 'md', variant = 'flag', 'data-testid': testId = 'convrate-currency-avatar' }) {
-  if (variant === 'code') {
-    return (
+export function CurrencyIsoAvatar({ variant = 'flag', ...props }) {
+  return variant === 'code' ? <CurrencyCodeChip {...props} /> : <CurrencyFlagAvatar {...props} />;
+}
+
+function CurrencyCodeChip({ iso, 'data-testid': testId = 'convrate-currency-avatar' }) {
+  return (
       <span
         aria-hidden="true"
         className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8.89px] border border-[#C7CBD3] bg-white p-[8.9px] text-center text-xs font-semibold leading-4 tracking-[-0.005em] text-[#40465C] shadow-[0_1.11px_2.22px_rgba(27,26,31,0.05)]"
         data-testid={testId}>
         {iso}
       </span>
-    );
-  }
+  );
+}
+
+function CurrencyFlagAvatar({ iso, size = 'md', 'data-testid': testId = 'convrate-currency-avatar' }) {
   const flagCode = currencyFlagCode(iso);
   const url = useFlagUrl(flagCode);
   const [failedUrl, setFailedUrl] = useState(null);
