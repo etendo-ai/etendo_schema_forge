@@ -1353,6 +1353,11 @@ before touching `estado` at all. `useSifFieldPatcher.js` computes it as `siiElig
 rule as above — superseded by ETP-6598, below) and returns it in its hook result; `SifTab.jsx`
 passes `data?.aeatsiiEstado` and the new `siiEligible` value into the badge.
 
+**Colours (ETP-6284):** the SII and VERI\*FACTU pills of the tab use the design's status-label
+palette (light fill, tinted text and border) through `FISCAL_TONE_CLS` in `FiscalStatusBadge.jsx`.
+An invoice in VERI\*FACTU scope and not sent yet reads "Pendiente" here too, as in the list and the
+preview; one created before the adoption and never sent shows a dash (`verifactuEligible`).
+
 ### SII scope by date: sales by invoice date, purchases by accounting date (ETP-6598)
 
 Only invoices from the organization's SII adoption date (`fechaAcogidaSII`, the

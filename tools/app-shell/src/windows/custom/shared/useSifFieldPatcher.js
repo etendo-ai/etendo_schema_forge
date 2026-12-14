@@ -5,7 +5,7 @@ import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
-import { getInvoiceFiscalTargets, isSalesSpec, isSiiInvoiceEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSalesSpec, isSiiInvoiceEligibleByDate, isVerifactuEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
 import { isDraftStatus } from '../../../lib/docStatus.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -126,7 +126,7 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
   const orgId = resolveInvoiceOrgId(data, selectedOrg?.id);
   const specName = apiBaseUrl?.split('/').filter(Boolean).pop() || 'sales-invoice';
 
-  const { profile, tbaiRecord, siiRecord, earliestSiiCutoverDate } = useFiscalConfig(orgId, apiBaseUrl);
+  const { profile, tbaiRecord, siiRecord, earliestSiiCutoverDate, earliestVerifactuCutoverDate } = useFiscalConfig(orgId, apiBaseUrl);
   // ETP-6284: 'IVA' | 'IGIC' (AEATSII_CONFIG.TAXTYPE), null while unknown — drives the LC prefix hint.
   const siiTaxType = siiRecord?.taxtype ? String(siiRecord.taxtype).toUpperCase() : null;
   const territory = tbaiRecord?.etsgSifTerritory ?? null;
@@ -141,6 +141,8 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
   // surfaces correctly render. ETP-6598: the reference date is direction-specific
   // (sales: invoice date, purchases: accounting date) — see `getSiiReferenceDate`.
   const siiEligible = showSii && isSiiInvoiceEligibleByDate(data, isSalesSpec(specName), earliestSiiCutoverDate);
+  // ETP-6284: same rule for VERI*FACTU (record creation vs. adoption), as in `useFiscalStatus.js`.
+  const verifactuEligible = showVerifactu && isVerifactuEligibleByDate(data?.created, earliestVerifactuCutoverDate);
   const isPurchaseInvoice = specName === 'purchase-invoice';
   const siiTypeField = isPurchaseInvoice ? 'aeatsiiClaveTipoFc' : 'aeatsiiClaveTipo';
   const siiDescriptionMasterIdentifier = isPurchaseInvoice
@@ -354,6 +356,7 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
     showTbai,
     showVerifactu,
     siiEligible,
+    verifactuEligible,
     isDraft,
     isSentToSii,
     isProcessed,

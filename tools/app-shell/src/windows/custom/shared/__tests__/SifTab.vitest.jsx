@@ -211,7 +211,11 @@ function mockFiscalConfig(profile) {
   // itself (SiiStatusBadge dash) set it explicitly — `data.invoiceDate` for a
   // sale (ETP-6598: sales are in SII scope by invoice date, purchases by
   // accounting date — see getSiiReferenceDate).
-  useFiscalConfig.mockReturnValue({ profile, earliestSiiCutoverDate: '2000-01-01T00:00:00.000Z' });
+  useFiscalConfig.mockReturnValue({
+    profile,
+    earliestSiiCutoverDate: '2000-01-01T00:00:00.000Z',
+    earliestVerifactuCutoverDate: '2000-01-01T00:00:00.000Z',
+  });
 }
 
 // ETP-4463: SifTab no longer persists fields itself — it writes into the shared
@@ -1115,9 +1119,21 @@ describe('SifTab', () => {
       expect(screen.queryByText('sifDataTabs.field.issueDetail')).not.toBeInTheDocument();
     });
 
-    it('shows VerifactuBadge as not-sent when etvfacSentToVerifac is falsy', () => {
-      render(<SifTab {...makeProps({ data: { etvfacSentToVerifac: false } })} />);
-      expect(screen.getByText('sifDataTabs.status.verifactu.notSent')).toBeInTheDocument();
+    it('shows VerifactuBadge as pending when etvfacSentToVerifac is falsy', () => {
+      render(<SifTab {...makeProps({ data: { etvfacSentToVerifac: false, created: '2026-01-01T10:00:00Z' } })} />);
+      expect(screen.getByText('sifDataTabs.status.verifactu.pending')).toBeInTheDocument();
+    });
+
+    it.each([undefined, 'PE'])('shows a dash for a never-sent invoice created before the adoption (status %s)', (etvfacInvoiceStatus) => {
+      render(<SifTab {...makeProps({ data: { etvfacInvoiceStatus, created: '1999-01-01T10:00:00Z' } })} />);
+      expect(screen.queryByText('sifDataTabs.status.verifactu.pending')).not.toBeInTheDocument();
+      const panelHeader = screen.getByText('sifDataTabs.panel.verifactu.title').parentElement.parentElement;
+      expect(panelHeader.lastElementChild).toHaveTextContent('—');
+    });
+
+    it('keeps the stored outcome of an invoice created before the adoption', () => {
+      render(<SifTab {...makeProps({ data: { etvfacInvoiceStatus: 'AC', created: '1999-01-01T10:00:00Z' } })} />);
+      expect(screen.getByText('sifDataTabs.status.verifactu.accepted')).toBeInTheDocument();
     });
 
     it('shows VerifactuBadge accepted when status is AC', () => {

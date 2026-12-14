@@ -291,3 +291,26 @@ describe('SiiMonitorSection — cutover criteria uses the direction date', () =>
     for (const fields of calls) expect(fields).toEqual(['accountingDate']);
   });
 });
+
+// An invoice in SII scope that was never sent has no stored status: it reads "Pendiente" like in
+// the invoice list, on screen and in the CSV.
+describe('SiiMonitorSection — invoice without a stored status', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads as pending from the cutover date on, in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    const getCsv = captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+
+    expect(await screen.findByTestId('status-pill')).toHaveTextContent('PE');
+    await userEvent.click(screen.getByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    expect(getCsv()).toContain('"fiscalMonitor.status.sii.PE"');
+  });
+
+  it('keeps the status empty when the organization has no cutover date', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    render(<SiiMonitorSection {...baseProps} />);
+    expect(await screen.findByTestId('status-pill')).toBeEmptyDOMElement();
+  });
+});
