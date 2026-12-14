@@ -13,7 +13,7 @@ import {
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
   canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
   normalizeGlobalDiscount, discountOutOfRange, GLOBAL_DISCOUNT_MAX,
-  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY,
+  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY, vendorAddressMissingParts, withLocalAddressBlocker,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -1386,5 +1386,119 @@ describe('vendorSimilarityPick (ETP-6361)', () => {
       assert.equal(vendorSimilarityPick(vendorView(null)), null);
       assert.equal(vendorSimilarityPick(vendorView({})), null);
     });
+  });
+});
+
+describe('vendorAddressMissingParts (ETP-6361)', () => {
+  const parts = (extracted, missing = [], structured = true, detail = null) => vendorAddressMissingParts(extracted, missing, structured, detail);
+  const NONE = { street: false, city: false, country: false, postal: false };
+
+  it('flag ON: an untouched address (nothing filled) is not painted', () => {
+    assert.deepEqual(parts({ name: 'X' }), NONE);
+    assert.deepEqual(parts({ address: '  ', city: '' }), NONE);
+  });
+
+  for (const [label, extracted, expected] of [
+    ['only the number', { buildingNumber: '12' }, { street: true, city: true, country: false, postal: false }],
+    ['only the building name', { buildingName: 'Torre' }, { street: true, city: true, country: false, postal: false }],
+    ['only the postal code', { postalCode: '28001' }, { street: true, city: true, country: false, postal: false }],
+    ['only the region', { region: 'R1' }, { street: true, city: true, country: false, postal: false }],
+    ['only a printed country', { country: 'Spain' }, { street: true, city: true, country: false, postal: false }],
+    ['only a stored country', { countryName: 'ES' }, { street: true, city: true, country: false, postal: false }],
+    ['street without city', { address: 'Calle Mayor' }, { street: false, city: true, country: false, postal: false }],
+    ['city without street', { city: 'Madrid' }, { street: true, city: false, country: false, postal: false }],
+    ['a whitespace street counts as empty', { address: '   ', city: 'Madrid' }, { street: true, city: false, country: false, postal: false }],
+    ['street and city', { address: 'Calle Mayor', city: 'Madrid' }, NONE],
+  ]) {
+    it(`flag ON: ${label}`, () => {
+      assert.deepEqual(parts(extracted), expected);
+    });
+  }
+
+  it('flag OFF: postal code and city alone are a usable address, nothing is required locally', () => {
+    assert.deepEqual(parts({ postalCode: '28001', city: 'Madrid' }, [], false), NONE);
+    assert.deepEqual(parts({ buildingName: 'Torre' }, [], false), NONE);
+  });
+
+  it('honours a bare vendorAddress code from the backend (street and city, only while empty), flag on or off', () => {
+    assert.deepEqual(parts({}, ['vendorAddress'], false), { street: true, city: true, country: false, postal: false });
+    assert.deepEqual(parts({ address: 'Calle' }, ['vendorAddress'], true), { street: false, city: true, country: false, postal: false });
+  });
+
+  it('honours the parts the backend names, in any shape, and never paints a filled one', () => {
+    assert.deepEqual(parts({}, ['vendorAddress.street'], false), { street: true, city: false, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress.streetName'], false), { street: true, city: false, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress:city'], false), { street: false, city: true, country: false, postal: false });
+    assert.deepEqual(parts({}, ['vendorAddress.country'], false), { street: false, city: false, country: true, postal: false });
+    assert.deepEqual(parts({ city: 'Madrid' }, ['vendorAddress.city'], false), NONE);
+    assert.deepEqual(parts({}, ['vendorAddress.mystery'], false), NONE);
+    assert.deepEqual(parts({}, ['vendor', 'line[0].tax'], false), NONE);
+  });
+
+  it('the server detail wins: require "all" paints each listed field that is empty (a listed country always)', () => {
+    const detail = { structured: true, require: 'all', fields: ['address', 'city', 'postalCode', 'countryName'] };
+    assert.deepEqual(parts({ address: 'Calle', country: 'Narnia' }, ['vendorAddress'], false, detail), { street: false, city: true, country: true, postal: true });
+    assert.deepEqual(parts({ address: 'Calle', city: 'M', postalCode: '1' }, ['vendorAddress'], true, { require: 'all', fields: ['address', 'city'] }), NONE);
+  });
+
+  it('the server detail with require "any" singles no field out, and an unknown field name is ignored', () => {
+    assert.deepEqual(parts({}, ['vendorAddress'], false, { require: 'any', fields: ['address', 'postalCode', 'city', 'countryName'] }), NONE);
+    assert.deepEqual(parts({}, [], false, { require: 'all', fields: ['buildingNumber', 'mystery'] }), NONE);
+  });
+
+  it('vendorView exposes the detail of the vendorAddress blocker', () => {
+    const detail = { structured: true, require: 'all', fields: ['address'] };
+    assert.deepEqual(vendorView({ validation: { missing: ['vendorAddress'], missingDetail: { vendorAddress: detail } }, header: { vendor: { state: 'new' } } }).addressDetail, detail);
+    assert.equal(vendorView({ header: { vendor: { state: 'new' } } }).addressDetail, null);
+  });
+
+  it('accepts a Set of codes and a missing extracted block', () => {
+    assert.deepEqual(vendorAddressMissingParts(undefined, new Set(['vendorAddress']), false), { street: true, city: true, country: false, postal: false });
+  });
+});
+
+describe('withLocalAddressBlocker (ETP-6361)', () => {
+  const review = (extracted, extra = {}) => ({
+    status: 'PENDING_REVIEW',
+    document: { header: { vendor: { state: 'new', extracted } }, validation: { missing: [] } },
+    ...extra,
+  });
+
+  it('adds vendorAddress to validation.missing when the structured address is incomplete, so confirm is blocked', () => {
+    const blocked = withLocalAddressBlocker(review({ buildingName: 'Torre' }), true);
+    assert.deepEqual(blocked.document.validation.missing, ['vendorAddress']);
+    assert.equal(canConfirm(blocked), false);
+    assert.deepEqual(confirmBlockers(blocked.document), ['vendorAddress']);
+    assert.equal(pendingCount(blocked.document), 1);
+  });
+
+  it('keeps what the backend already reported, without repeating the code', () => {
+    const answered = review({ buildingName: 'Torre' });
+    answered.document.validation.missing = ['vendorAddress', 'line[0].tax'];
+    assert.equal(withLocalAddressBlocker(answered, true), answered);
+    const other = review({ buildingName: 'Torre' });
+    other.document.validation.missing = ['line[0].tax'];
+    assert.deepEqual(withLocalAddressBlocker(other, true).document.validation.missing, ['line[0].tax', 'vendorAddress']);
+  });
+
+  it('does nothing without the flag, with a complete address, with another vendor state or on a settled document', () => {
+    const incomplete = review({ buildingName: 'Torre' });
+    assert.equal(withLocalAddressBlocker(incomplete, false), incomplete);
+    const complete = review({ address: 'Calle', city: 'Madrid' });
+    assert.equal(withLocalAddressBlocker(complete, true), complete);
+    const untouched = review({});
+    assert.equal(withLocalAddressBlocker(untouched, true), untouched);
+    const linked = review({ buildingName: 'Torre' });
+    linked.document.header.vendor.state = 'linked';
+    assert.equal(withLocalAddressBlocker(linked, true), linked);
+    const confirmed = review({ buildingName: 'Torre' }, { status: 'CONFIRMED' });
+    assert.equal(withLocalAddressBlocker(confirmed, true), confirmed);
+    assert.equal(withLocalAddressBlocker(null, true), null);
+    assert.equal(withLocalAddressBlocker({ status: 'PENDING_REVIEW' }, true).document, undefined);
+  });
+
+  it('a document without validation still gets the code', () => {
+    const bare = { status: 'PENDING_REVIEW', document: { header: { vendor: { state: 'new', extracted: { postalCode: '1' } } } } };
+    assert.deepEqual(withLocalAddressBlocker(bare, true).document.validation.missing, ['vendorAddress']);
   });
 });

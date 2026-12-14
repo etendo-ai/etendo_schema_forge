@@ -694,7 +694,7 @@ test.describe('Invoice Inbox — review panel editing (S2)', () => {
   test('new supplier: create it from the extracted data, then edit its fields', async ({ page }) => {
     state.reviews = {
       rev1: review('rev1', 'ERROR', { errorCode: 'MISSING_FIELDS' }, {
-        header: { vendor: { state: 'none', extracted: { name: 'Nuevo SL', taxId: 'X1', city: 'Paris' } } },
+        header: { vendor: { state: 'none', extracted: { name: 'Nuevo SL', taxId: 'X1', city: 'Paris', address: 'Rue de Rivoli 1' } } },
         validation: { missing: ['vendor'] },
       }),
     };

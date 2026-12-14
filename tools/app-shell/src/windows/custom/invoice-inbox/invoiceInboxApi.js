@@ -201,6 +201,11 @@ function failedOutcome(res, json) {
     index: Number.isInteger(details.index) ? details.index : null,
     missing: Array.isArray(details.missing) ? details.missing : null,
     documentStatus: details.documentStatus ?? null,
+    // `vendor_address_incomplete` (422) names the vendor.extracted keys it needs (`fields`) and how (`require`: all / any);
+    // `not_valid` carries the same detail per blocker (`missingDetail`).
+    fields: Array.isArray(details.fields) ? details.fields : null,
+    require: details.require ?? null,
+    missingDetail: details.missingDetail ?? null,
     // `not_valid` (422) carries the NEW token: adopt it without a reload.
     updated: details.updated ?? null,
   };

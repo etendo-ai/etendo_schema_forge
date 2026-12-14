@@ -639,7 +639,7 @@ describe('editing — vendor resolution', () => {
     fireEvent.focus(combo);
     fireEvent.click(combo);
     fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-country-FR'));
-    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor', fields: { countryName: 'Francia' } }]));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor', fields: { countryName: 'FR' } }]));
   });
 
   it('none with extracted data offers "crear proveedor nuevo"; without data it does not', async () => {
@@ -666,6 +666,21 @@ describe('editing — vendor resolution', () => {
     expect(editOps()).toEqual([]);
     fireEvent.click(within(panel).getByTestId('invoice-inbox-review-vendor-candidate-V5'));
     await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 'V5' }]));
+  });
+
+  it('linked without candidates: Cambiar offers "+ Crear proveedor", which switches to the new-vendor form; with candidates it does not (the none option creates)', async () => {
+    const linked = (candidates) => makeReview({}, {
+      header: { vendor: { state: 'linked', id: 'V0', matchedBy: 'taxId', details: { name: 'ACME SL', taxId: 'B1', city: 'M' }, candidates, extracted: { name: 'Acme' } } },
+    });
+    const { unmount } = await mountLoaded(linked([{ id: 'V0', name: 'ACME SL', taxId: 'B1', city: 'M' }, { id: 'V5', name: 'ACME SA', taxId: 'B5', city: 'S' }]));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    expect(maybe('invoice-inbox-review-vendor-change-create')).toBeNull();
+    unmount();
+    posts = [];
+    await mountLoaded(linked([]));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change-create'));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor' }]));
   });
 });
 

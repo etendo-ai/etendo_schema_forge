@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useUI } from '@/i18n';
+import { useUI, useLocaleSwitch } from '@/i18n';
 import { Input } from '@/components/ui/input';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import {
@@ -7,19 +7,19 @@ import {
   BUILDING_NUMBER_MAX_LENGTH,
   STREET_NAME_MAX_LENGTH,
 } from '@etendo-ai/app-shell-core/lib/locationAddress.js';
-import { extractedCountry } from './invoiceInboxReviewModel.js';
+import { extractedCountry, vendorAddressMissingParts } from './invoiceInboxReviewModel.js';
+import { countryDisplay, countryPickPatch, countryValueToStore, isCountryId, locationPatch } from './invoiceInboxCountry.js';
 import { ReviewField } from './InvoiceInboxReviewParts.jsx';
 import { EntityPicker } from './InvoiceInboxReviewPickers.jsx';
-import { useCountryIdByName } from './useCountryIdByName.js';
+import { useCountryByName } from './useCountryIdByName.js';
+
+/** The server refuses a city longer than 60 and a postal code longer than 10 characters (`invalid_value`). */
+const CITY_MAX_LENGTH = 60;
+const POSTAL_CODE_MAX_LENGTH = 10;
 
 /** Whether the structured address (street, number, building name) is on: the `structured-address-for-sepa` capability. */
 export function useStructuredAddress() {
   return useCapabilitiesSafe()?.structuredAddressForSepa === true;
-}
-
-/** A required address field the confirm reported as missing (`vendorAddress` blocker) and that is still empty. */
-function emptyRequired(missing, value) {
-  return missing.has('vendorAddress') && !String(value ?? '').trim();
 }
 
 /**
@@ -50,6 +50,7 @@ function RegionField({ apiBaseUrl, editable, readOnly, countryId, regionId, regi
         params={{ C_Country_ID: countryId, country: countryId }}
         placeholder={ui('regionLabel')}
         searchPlaceholder={ui('regionSearchPlaceholder')}
+        emptyLabel={ui('invoiceInboxReviewNoRegions')}
         fieldKey="inbox-vendor-region"
         onPick={onPick}
         onClear={onClear}
@@ -68,8 +69,8 @@ function RegionField({ apiBaseUrl, editable, readOnly, countryId, regionId, regi
   );
 }
 
-/** The country picker of the new vendor: it saves the country NAME, and hands its id to the region picker. */
-function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onPick }) {
+/** The country picker of the new vendor: it saves the country's ISO code, and hands its id to the region picker. */
+function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onPick, invalid = false }) {
   const ui = useUI();
   return (
     <ReviewField
@@ -77,6 +78,8 @@ function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onP
       label={ui('invoiceInboxReviewFieldCountry')}
       value={country}
       readOnly={readOnly}
+      invalid={invalid}
+      error={invalid ? ui('invoiceInboxReviewAddressCountryRequired') : null}
       testId="invoice-inbox-review-vendor-new-country"
       control={editable ? (
         <EntityPicker
@@ -94,7 +97,7 @@ function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onP
 }
 
 /** Street plus, under it, Number and Building name: the structured address of the Contacts location editor. */
-function StructuredStreet({ field, extracted, missing }) {
+function StructuredStreet({ field, parts }) {
   const ui = useUI();
   return (
     <>
@@ -102,7 +105,8 @@ function StructuredStreet({ field, extracted, missing }) {
         {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
         {field('address', ui('streetNameLabel'), {
           required: true,
-          invalid: emptyRequired(missing, extracted.address),
+          invalid: parts.street,
+          error: parts.street ? ui('invoiceInboxReviewAddressStreetRequired') : null,
           maxLength: STREET_NAME_MAX_LENGTH,
         })}
       </div>
@@ -127,7 +131,7 @@ function FlatStreet({ field }) {
   return (
     <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3">
       {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
-      {field('address', ui('invoiceInboxReviewFieldAddress'))}
+      {field('address', ui('invoiceInboxReviewFieldAddress'), { maxLength: STREET_NAME_MAX_LENGTH })}
     </div>
   );
 }
@@ -138,48 +142,73 @@ function FlatStreet({ field }) {
  * city and the country) and a row under it takes Número and Nombre del edificio (optional, the editor's caps); without
  * the flag the flat "Dirección" layout stays. Región (optional) is shown in both. Changing the country clears the region.
  *
- * `field(key, label, extra)` builds one autosaving text field of the form (the parent owns the editor); `onEdit(key, value)`
- * saves one key of the new vendor.
+ * `field(key, label, extra)` builds one autosaving text field of the form (the parent owns the editor); `onEditLocation(fields)`
+ * saves the country and the region as ONE `newVendor` patch.
  *
  * @param {{field: Function, extracted: object, missing: Set<string>, editable: boolean, readOnly: boolean,
- *   apiBaseUrl: string, onEdit: (key: string, value: string) => void}} props
+ *   apiBaseUrl: string, onEditLocation: (fields: {countryName?: string, region?: string}) => void}} props
  */
-export default function NewVendorAddress({ field, extracted, missing, editable, readOnly, apiBaseUrl, onEdit }) {
+export default function NewVendorAddress({ field, extracted, missing, detail = null, editable, readOnly, apiBaseUrl, onEditLocation }) {
   const ui = useUI();
+  const { locale } = useLocaleSwitch();
   const structured = useStructuredAddress();
-  const [pickedCountryId, setPickedCountryId] = useState(null);
+  const [picked, setPicked] = useState(null);
   const [regionLabel, setRegionLabel] = useState('');
-  const typedCountry = String(extracted.countryName ?? '').trim();
-  const country = extractedCountry(extracted) || ui('invoiceInboxReviewCountryDefault');
-  const lookedUpId = useCountryIdByName({ apiBaseUrl, name: country, enabled: editable && pickedCountryId == null });
-  const countryId = pickedCountryId ?? lookedUpId;
+  const stored = extractedCountry(extracted);
+  const countryText = stored || ui('invoiceInboxReviewCountryDefault');
+  // What the user picked holds only while the stored country is still the one it saved.
+  const pickedNow = picked && picked.value === stored ? picked : null;
+  // A country stored by id has no name the browser knows: its label always comes from the selector, even read only.
+  const lookUp = (editable || isCountryId(countryText)) && !pickedNow;
+  const found = useCountryByName({ apiBaseUrl, name: countryText, locale, enabled: lookUp });
+  const countryId = pickedNow?.id ?? found.id;
+  // The selector's label (its language), else the browser's name of the country in the UI language, else the text.
+  const country = pickedNow?.label || found.label || countryDisplay(countryText, locale);
   const regionId = String(extracted.region ?? '');
+  const parts = vendorAddressMissingParts(extracted, missing, structured, detail);
   const pickCountry = ({ id, name }) => {
-    setPickedCountryId(id);
+    const value = countryValueToStore(name, id);
+    const patch = countryPickPatch({ value, stored, regionId, same: id === countryId });
+    if (!patch) return;
+    setPicked({ id, label: name, value });
     setRegionLabel('');
-    // A region belongs to its country: the old one is cleared (only written when there was one).
-    if (regionId) onEdit('region', '');
-    onEdit('countryName', name);
+    onEditLocation(patch);
+  };
+  // The region travels with its country in ONE patch, so the server validates it against that country and a queued older write
+  // can never replay the region before it.
+  const pickRegion = ({ id, name }) => {
+    setRegionLabel(name);
+    onEditLocation(locationPatch(stored, id));
   };
   return (
     <>
       {structured
-        ? <StructuredStreet field={field} extracted={extracted} missing={missing} data-testid="StructuredStreet__3b4318" />
+        ? <StructuredStreet field={field} parts={parts} data-testid="StructuredStreet__3b4318" />
         : <FlatStreet field={field} data-testid="FlatStreet__3b4318" />}
       {/* Postal code | city | country wrap onto a second row when the pane is too narrow for the three. */}
       <div className="flex flex-wrap gap-3">
-        {field('postalCode', ui('invoiceInboxReviewFieldPostalCode'), { testSuffix: 'postalcode', className: 'min-w-[96px] flex-[1_1_96px]' })}
+        {field('postalCode', ui('invoiceInboxReviewFieldPostalCode'), {
+          testSuffix: 'postalcode',
+          className: 'min-w-[96px] flex-[1_1_96px]',
+          maxLength: POSTAL_CODE_MAX_LENGTH,
+          // DEFENSIVE: the backend never requires the postal code today, so `parts.postal` stays false (its message key is kept for it).
+          invalid: parts.postal,
+          error: parts.postal ? ui('invoiceInboxReviewAddressPostalRequired') : null,
+        })}
         {field('city', ui('invoiceInboxReviewFieldCity'), {
           className: 'min-w-[120px] flex-[2_1_120px]',
+          maxLength: CITY_MAX_LENGTH,
           required: structured,
-          invalid: structured && emptyRequired(missing, extracted.city),
+          invalid: structured && parts.city,
+          error: structured && parts.city ? ui('invoiceInboxReviewAddressCityRequired') : null,
         })}
         <CountryField
           apiBaseUrl={apiBaseUrl}
           editable={editable}
           readOnly={readOnly}
           country={country}
-          countryKey={pickedCountryId ?? `name:${typedCountry || 'default'}`}
+          countryKey={countryId ?? `name:${countryText}`}
+          invalid={parts.country}
           onPick={pickCountry}
           data-testid="CountryField__3b4318" />
       </div>
@@ -190,13 +219,10 @@ export default function NewVendorAddress({ field, extracted, missing, editable, 
         countryId={countryId}
         regionId={regionId}
         regionLabel={regionId ? (regionLabel || String(extracted.regionName ?? '')) : ''}
-        onPick={({ id, name }) => {
-          setRegionLabel(name);
-          onEdit('region', id);
-        }}
+        onPick={pickRegion}
         onClear={() => {
           setRegionLabel('');
-          onEdit('region', '');
+          onEditLocation(locationPatch(stored, ''));
         }}
         data-testid="RegionField__3b4318" />
     </>

@@ -319,7 +319,7 @@ describe('confirm keys', () => {
 
   it('the failure-identifier texts exist in the three locales; es_AR uses voseo and es_ES does not where they address the user', () => {
     const keys = Object.keys(locales.en_US.genericLabels).filter((k) => /^invoiceInboxConfirm(Detail|Step)/.test(k));
-    assert.equal(keys.length, 20);
+    assert.equal(keys.length, 24);
     for (const locale of Object.keys(locales)) {
       for (const key of keys) assert.ok(String(locales[locale].genericLabels[key] ?? '').trim(), `${locale}.${key}`);
     }

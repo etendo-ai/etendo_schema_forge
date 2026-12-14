@@ -1061,6 +1061,13 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
+  it('the vendorAddress blocker of a NEW vendor says its address is incomplete, not that the vendor has none', async () => {
+    await withConfirm(makeReview({}, { header: { vendor: { state: 'new', candidates: [], extracted: { name: 'Nuevo SL' } } }, validation: { missing: ['vendorAddress'] } }));
+    expect(tid('invoice-inbox-review-banner-blocker-vendorAddress-title')).toHaveTextContent(L('invoiceInboxBlockerVendorAddressIncompleteTitle'));
+    expect(tid('invoice-inbox-review-banner-blocker-vendorAddress-body')).toHaveTextContent(L('invoiceInboxBlockerVendorAddressIncompleteBody'));
+    expect(confirmBtn()).toBeDisabled();
+  });
+
   it('the footer keeps 76px of right padding clear of the chat bubble and its actions wrap in their own group', async () => {
     await withConfirm(makeReview());
     expect(tid('invoice-inbox-review-footer').className).toContain('pr-[76px]');

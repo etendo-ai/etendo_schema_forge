@@ -430,6 +430,8 @@ export function vendorView(document) {
     name: vendor.details?.name ?? vendor.name ?? '',
     taxId: vendor.details?.taxId ?? '',
     city: vendor.details?.city ?? '',
+    // The server's detail of the `vendorAddress` blocker (ETP-6361): which fields it needs and how (`all` / `any`).
+    addressDetail: document?.validation?.missingDetail?.vendorAddress ?? null,
   };
 }
 
@@ -852,6 +854,7 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   duplicate_invoice: 'invoiceInboxConfirmErrorDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmErrorExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmErrorVendorAddress',
+  vendor_address_incomplete: 'invoiceInboxConfirmErrorVendorAddressIncomplete',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmErrorQuota',
   price_list_tax_included: 'invoiceInboxConfirmErrorPriceListTax',
   confirm_failed: 'invoiceInboxConfirmErrorFailed',
@@ -929,6 +932,113 @@ const BLOCKER_CODES = Object.freeze({ exchangeRate: 'exchangeRate', vendorAddres
 export function confirmBlockers(document) {
   const codes = missingSet(document);
   return Object.entries(BLOCKER_CODES).filter(([, code]) => codes.has(code)).map(([kind]) => kind);
+}
+
+/** Keys of the new vendor's address a person fills: once any is filled (the country counts), street and city are required. */
+const ADDRESS_INPUT_KEYS = Object.freeze(['address', 'buildingNumber', 'buildingName', 'postalCode', 'city', 'region']);
+
+const isBlank = (value) => String(value ?? '').trim() === '';
+
+/** The part of the address a `vendorAddress…` code names (`vendorAddress.streetName` → `street`); `any` when it names none. */
+function addressPartOfCode(code) {
+  const rest = String(code).slice('vendorAddress'.length).replace(/[^A-Za-z]+/g, ' ').trim().toLowerCase();
+  if (!rest) return 'any';
+  if (rest.includes('city')) return 'city';
+  if (rest.includes('country')) return 'country';
+  if (rest.includes('street') || rest.includes('address') || rest.includes('line')) return 'street';
+  return null;
+}
+
+/**
+ * The `vendor.extracted` key the server's `missingDetail.vendorAddress.fields` names → the part of the form it paints.
+ * The backend only lists `address`, `city` and `countryName` (with `require: 'all'`); `postalCode` here and the `'any'` branch below
+ * are DEFENSIVE (another shape of the contract), never produced today.
+ */
+const ADDRESS_DETAIL_PARTS = Object.freeze({ address: 'street', city: 'city', countryName: 'country', postalCode: 'postal' });
+
+/**
+ * ETP-6361 — which required parts of the new vendor's address are still empty, to paint them and to block the confirm.
+ *
+ * The server's verdict wins when it gives one: `detail` is `validation.missingDetail.vendorAddress`
+ * (`{structured, require: 'all'|'any', fields: ['address', 'city', ...]}`, keys of `vendor.extracted`): with
+ * `require: 'all'` each listed field that is empty is painted (a listed country is painted whatever it holds: it is
+ * the printed one that matches no country); with `'any'` (flat layout, nothing printed) no field is singled out.
+ * Without the detail a bare `vendorAddress` code paints the empty street and city, and a code that names a part
+ * (`vendorAddress.street`, `.city`, `.country`) paints that part when it is empty (an older server, or another shape).
+ *
+ * With the `structured-address-for-sepa` capability (`structured`) the street and the city are required together with
+ * the country once ANY address field is filled (the server refuses the vendor otherwise, after the click); the empty
+ * ones are reported from the local state, so the answer does not depend on the server. Without the capability the
+ * layout is flat and only the server's verdict applies (postal code and city alone are a usable address).
+ *
+ * @param {object} [extracted] the `vendor.extracted` block (with the user's edits)
+ * @param {Iterable<string>} [missing] the `validation.missing` codes
+ * @param {boolean} [structured] the capability
+ * @param {{require?: string, fields?: string[]}|null} [detail] `validation.missingDetail.vendorAddress`
+ * @returns {{street: boolean, city: boolean, country: boolean, postal: boolean}}
+ */
+export function vendorAddressMissingParts(extracted, missing = [], structured = false, detail = null) {
+  const data = extracted ?? {};
+  const empty = {
+    street: isBlank(data.address), city: isBlank(data.city), country: isBlank(extractedCountry(data)), postal: isBlank(data.postalCode),
+  };
+  const parts = Array.isArray(detail?.fields) ? partsFromDetail(detail, empty) : partsFromCodes(missing, empty);
+  const filled = ADDRESS_INPUT_KEYS.some((key) => !isBlank(data[key])) || !empty.country;
+  if (structured && filled) {
+    parts.street = parts.street || empty.street;
+    parts.city = parts.city || empty.city;
+  }
+  return parts;
+}
+
+/** The parts the server's `missingDetail.vendorAddress` lists (`require: 'any'` singles none out). */
+function partsFromDetail(detail, empty) {
+  const parts = { street: false, city: false, country: false, postal: false };
+  if (detail.require === 'any') return parts;
+  for (const field of detail.fields) {
+    const part = ADDRESS_DETAIL_PARTS[field];
+    if (!part) continue;
+    // A listed country is painted whatever it holds: it is the printed one that matches no country.
+    parts[part] = part === 'country' || empty[part];
+  }
+  return parts;
+}
+
+/** The parts the bare `vendorAddress…` codes of `validation.missing` name (an older server), while they are empty. */
+function partsFromCodes(missing, empty) {
+  const reported = new Set([...missing].filter((code) => String(code).startsWith('vendorAddress')).map(addressPartOfCode));
+  const any = reported.has('any');
+  return {
+    street: empty.street && (any || reported.has('street')),
+    city: empty.city && (any || reported.has('city')),
+    country: empty.country && reported.has('country'),
+    postal: false,
+  };
+}
+
+/**
+ * ETP-6361 — the review with the address blocker of the new vendor added to `validation.missing` as `vendorAddress`
+ * when, with the `structured-address-for-sepa` capability, the vendor to create has an incomplete address (see
+ * `vendorAddressMissingParts`). The footer counter, the banner and every confirm gate (`canConfirm`) then read it like
+ * a blocker the server reported, with no round trip. The review is returned as it is when nothing is missing, the
+ * capability is off, the vendor is not a new one or the document is settled.
+ *
+ * @param {object} review the review answer (with the user's pending edits applied)
+ * @param {boolean} structured the capability
+ * @returns {object}
+ */
+export function withLocalAddressBlocker(review, structured) {
+  if (!structured || !review?.document || isSettledStatus(review.status)) return review;
+  const vendor = review.document.header?.vendor;
+  if (vendor?.state !== 'new') return review;
+  const parts = vendorAddressMissingParts(vendor.extracted, [], true);
+  if (!parts.street && !parts.city) return review;
+  const missing = Array.isArray(review.document.validation?.missing) ? review.document.validation.missing : [];
+  if (missing.includes('vendorAddress')) return review;
+  return {
+    ...review,
+    document: { ...review.document, validation: { ...review.document.validation, missing: [...missing, 'vendorAddress'] } },
+  };
 }
 
 /** Whether a line was added by the user (`manual: true`, written by the server's `addLine`); OCR and legacy lines are not. */

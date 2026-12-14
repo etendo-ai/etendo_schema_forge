@@ -57,6 +57,9 @@ function useVendorActions() {
     select: (id, hint) => editor.commit(uniqueKey('vendor'), buildOp.selectVendor(id), hint),
     createNew: () => editor.commit(uniqueKey('vendor'), buildOp.newVendor()),
     editField: (field, value) => editor.commit(`vendor:field:${field}`, buildOp.newVendor({ [field]: value })),
+    // Country and region are ONE patch under ONE key: the server checks a region against the country of the same patch, and a
+    // write queue that keeps one slot per key would otherwise replay a region before the country it belongs to (ETP-6361).
+    editLocation: (fields) => editor.commit('vendor:field:location', buildOp.newVendor(fields)),
   };
 }
 
@@ -199,6 +202,7 @@ function OtherProbableVendors({ count }) {
 
 /** The panel under a linked vendor: the vendor search and the candidates (the candidates first for a similarity choice). */
 function LinkedVendorPanel({ view, pick, apiBaseUrl, actions }) {
+  const ui = useUI();
   const search = <VendorSearch view={view} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="VendorSearch__3b4318" />;
   const radios = view.candidates.length > 0 && (
     <CandidateRadios
@@ -208,9 +212,20 @@ function LinkedVendorPanel({ view, pick, apiBaseUrl, actions }) {
       onSelect={radioHandler(view, actions)}
       data-testid="CandidateRadios__3b4318" />
   );
+  // With candidates the "none · create new" radio already creates; without them the panel offers "+ Crear proveedor" (ETP-6361).
+  const create = view.candidates.length === 0 && (
+    <div>
+      <GhostButton
+        label={ui('invoiceInboxReviewVendorCreateEntry')}
+        testId="invoice-inbox-review-vendor-change-create"
+        editable
+        onClick={actions.createNew}
+        data-testid="GhostButton__change-create" />
+    </div>
+  );
   return (
     <div className="flex flex-col gap-2" data-testid="invoice-inbox-review-vendor-change-panel">
-      {pick ? <>{radios}{search}</> : <>{search}{radios}</>}
+      {pick ? <>{radios}{search}</> : <>{search}{radios}{create}</>}
     </div>
   );
 }
@@ -410,10 +425,11 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
         field={field}
         extracted={extracted}
         missing={missing}
+        detail={view.addressDetail}
         editable={editable}
         readOnly={readOnly}
         apiBaseUrl={apiBaseUrl}
-        onEdit={actions.editField}
+        onEditLocation={actions.editLocation}
         data-testid="NewVendorAddress__3b4318" />
       <div className="grid grid-cols-2 gap-3">
         {field('email', ui('invoiceInboxReviewFieldEmail'))}

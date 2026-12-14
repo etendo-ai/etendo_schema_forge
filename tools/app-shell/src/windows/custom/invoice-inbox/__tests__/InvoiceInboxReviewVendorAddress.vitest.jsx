@@ -16,9 +16,10 @@ const L = (key, params = {}) => String(labels[key] ?? key).replace(/\{\{?\s*(\w+
 vi.mock('@/i18n', async (importOriginal) => ({
   ...(await importOriginal()),
   useUI: () => (key, params) => globalThis.__L(key, params),
-  useLocaleSwitch: () => ({ locale: 'es_ES' }),
+  useLocaleSwitch: () => ({ locale: globalThis.__locale }),
 }));
 globalThis.__L = L;
+globalThis.__locale = 'es_ES';
 const mockFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockFetch }));
 let mockCapabilities = {};
@@ -28,15 +29,16 @@ vi.mock('@/hooks/useCapabilitiesSafe.js', async () => ({
 }));
 
 import InvoiceInboxReviewVendor from '../InvoiceInboxReviewVendor.jsx';
+import { clearCountryListCache } from '../useCountryIdByName.js';
 import { ReviewEditorContext } from '../useInvoiceInboxReviewEditor.js';
-import { applyOperationLocally, missingSet, MAX_TEXT } from '../invoiceInboxReviewModel.js';
+import { applyOperationLocally, missingSet } from '../invoiceInboxReviewModel.js';
 
 const API = '/sws/neo/invoice-inbox';
 const tid = (id) => screen.getByTestId(id);
 const maybe = (id) => screen.queryByTestId(id);
 
 const COUNTRIES = [{ id: 'ES', label: 'España' }, { id: 'FR', label: 'Francia' }];
-const REGIONS = { ES: [{ id: 'R-MAD', label: 'Madrid' }, { id: 'R-BCN', label: 'Barcelona' }], FR: [{ id: 'R-IDF', label: 'Île-de-France' }] };
+const REGIONS = { ES: [{ id: 'R-MAD', label: 'Madrid' }, { id: 'R-BCN', label: 'Barcelona' }], FR: [{ id: 'R-IDF', label: 'Île-de-France' }], DE: [{ id: 'R-BAV', label: 'Baviera' }], '100': [{ id: 'R-NY', label: 'Nueva York' }], '105': [{ id: 'R-NH', label: 'Holanda Septentrional' }] };
 const jsonRes = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
 
 /** Selector calls by kind, newest last. */
@@ -79,11 +81,11 @@ function Harness({ initial }) {
   );
 }
 
-const newVendorDoc = (extracted = {}, missing = []) => ({
+const newVendorDoc = (extracted = {}, missing = [], missingDetail = undefined) => ({
   header: { vendor: { state: 'new', candidates: [], extracted: { name: 'Nuevo SL', taxId: 'X1', ...extracted } } },
-  validation: { missing },
+  validation: { missing, ...(missingDetail ? { missingDetail } : {}) },
 });
-const mount = (extracted, missing) => render(<Harness initial={newVendorDoc(extracted, missing)} />);
+const mount = (extracted, missing, missingDetail) => render(<Harness initial={newVendorDoc(extracted, missing, missingDetail)} />);
 
 /** What was saved: each commit's key and the fields of its newVendor op. */
 const saved = () => commits.map(({ key, op }) => ({ key, fields: op.fields }));
@@ -97,7 +99,9 @@ function typeAndBlur(testId, text) {
 }
 
 beforeEach(() => {
+  clearCountryListCache();
   commits = []; countryCalls = []; regionCalls = [];
+  globalThis.__locale = 'es_ES';
   countries = COUNTRIES;
   mockCapabilities = {};
   mockFetch.mockReset();
@@ -202,9 +206,11 @@ describe('new vendor address — flat layout (flag OFF)', () => {
     await waitFor(() => expect(countryCalls).toHaveLength(1));
   });
 
-  it('keeps the general text limit on the flat address', async () => {
+  it('caps the flat address and the city at 60 and the postal code at 10, as the server does', async () => {
     mount();
-    expect(tid('invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', String(MAX_TEXT));
+    expect(tid('invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', '60');
+    expect(tid('invoice-inbox-review-vendor-new-city')).toHaveAttribute('maxlength', '60');
+    expect(tid('invoice-inbox-review-vendor-new-postalcode')).toHaveAttribute('maxlength', '10');
     await waitFor(() => expect(countryCalls).toHaveLength(1));
   });
 
@@ -308,7 +314,7 @@ describe.each([['ON', { structuredAddressForSepa: true }], ['OFF', {}]])('new ve
     mount();
     await openRegion();
     fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-region-R-BCN'));
-    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:region', fields: { region: 'R-BCN' } }]));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { region: 'R-BCN' } }]));
     await waitFor(() => expect(regionField().getByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Barcelona'));
   });
 
@@ -327,7 +333,7 @@ describe.each([['ON', { structuredAddressForSepa: true }], ['OFF', {}]])('new ve
     mount({ region: 'R-MAD', regionName: 'Madrid' });
     await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
     fireEvent.mouseDown(regionField().getByLabelText(L('clear')));
-    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:region', fields: { region: '' } }]));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { region: '' } }]));
     await waitFor(() => expect(tid(REGION_FIELD)).not.toHaveTextContent('Madrid'));
   });
 });
@@ -344,13 +350,12 @@ async function pickCountry(id) {
 describe('new vendor address — changing the country', () => {
   beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; });
 
-  it('clears the region (region: "" first) and then saves the country name, in that order', async () => {
+  it('clears the region and saves the country ISO code in ONE patch (the server checks a region against the country of the same patch)', async () => {
     mount({ region: 'R-MAD', regionName: 'Madrid' });
     await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
     await pickCountry('FR');
     await waitFor(() => expect(saved()).toEqual([
-      { key: 'vendor:field:region', fields: { region: '' } },
-      { key: 'vendor:field:countryName', fields: { countryName: 'Francia' } },
+      { key: 'vendor:field:location', fields: { countryName: 'FR', region: '' } },
     ]));
     expect(regionField().queryByTestId('inline-add-field-inbox-vendor-region-chip')).toBeNull();
     expect(tid(REGION_FIELD)).not.toHaveTextContent('Madrid');
@@ -360,7 +365,7 @@ describe('new vendor address — changing the country', () => {
     mount();
     await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
     await pickCountry('FR');
-    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:countryName', fields: { countryName: 'Francia' } }]));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'FR' } }]));
     expect(savedKeys()).not.toContain('region');
   });
 
@@ -385,7 +390,7 @@ describe('new vendor address — changing the country', () => {
     await pickCountry('ES');
     await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
     expect(await screen.findByTestId('inline-add-field-inbox-vendor-region')).toBeInTheDocument();
-    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:countryName', fields: { countryName: 'España' } }]));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'ES' } }]));
   });
 });
 
@@ -401,5 +406,311 @@ describe('new vendor address — read-only section', () => {
     expect(maybe('inline-add-field-inbox-vendor-region')).toBeNull();
     await act(async () => { await Promise.resolve(); });
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('new vendor address — required parts, from the local state (flag ON, ETP-6361)', () => {
+  beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; });
+  const invalid = (id) => tid(`invoice-inbox-review-vendor-new-${id}`).getAttribute('aria-invalid') === 'true';
+  const error = (id) => maybe(`invoice-inbox-review-vendor-new-${id}-error`)?.textContent ?? null;
+
+  it('only the building name filled: street and city turn red with their localized message, the backend said nothing', async () => {
+    mount({ buildingName: 'Edificio Solo' });
+    expect(invalid('address')).toBe(true);
+    expect(invalid('city')).toBe(true);
+    expect(error('address')).toBe(L('invoiceInboxReviewAddressStreetRequired'));
+    expect(error('city')).toBe(L('invoiceInboxReviewAddressCityRequired'));
+    expect(invalid('buildingnumber')).toBe(false);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('clearing the street of a complete address paints it at once; typing it again clears the paint', async () => {
+    mount({ address: 'Calle Mayor', city: 'Madrid' });
+    expect(invalid('address')).toBe(false);
+    typeAndBlur('invoice-inbox-review-vendor-new-address', '');
+    await waitFor(() => expect(invalid('address')).toBe(true));
+    expect(invalid('city')).toBe(false);
+    typeAndBlur('invoice-inbox-review-vendor-new-address', 'Calle Larga');
+    await waitFor(() => expect(invalid('address')).toBe(false));
+    expect(error('address')).toBeNull();
+  });
+
+  it('clearing the city paints only the city', async () => {
+    mount({ address: 'Calle Mayor', city: 'Madrid', postalCode: '28001' });
+    typeAndBlur('invoice-inbox-review-vendor-new-city', '');
+    await waitFor(() => expect(invalid('city')).toBe(true));
+    expect(invalid('address')).toBe(false);
+  });
+
+  it('a street of spaces counts as empty', async () => {
+    mount({ address: '   ', city: 'Madrid' });
+    expect(invalid('address')).toBe(true);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('a country printed on the document alone is enough to require street and city', async () => {
+    mount({ country: 'Spain' });
+    expect(invalid('address')).toBe(true);
+    expect(invalid('city')).toBe(true);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('honours the parts the backend names in validation.missing', async () => {
+    mount({ address: 'Calle', city: '' }, ['vendorAddress.city']);
+    expect(invalid('city')).toBe(true);
+    expect(invalid('address')).toBe(false);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('the server detail paints the fields it lists, postal code and a printed country that matches nothing included', async () => {
+    mount({ address: 'Calle', country: 'Narnia' }, ['vendorAddress'], {
+      vendorAddress: { structured: true, require: 'all', fields: ['address', 'city', 'postalCode', 'countryName'] },
+    });
+    expect(invalid('address')).toBe(false);
+    expect(invalid('city')).toBe(true);
+    expect(invalid('postalcode')).toBe(true);
+    expect(error('postalcode')).toBe(L('invoiceInboxReviewAddressPostalRequired'));
+    expect(within(tid('invoice-inbox-review-vendor-new-country-field')).getByText(L('invoiceInboxReviewAddressCountryRequired'))).toBeInTheDocument();
+    await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+  });
+
+  it('require "any" (flag OFF, nothing printed) paints no single field', async () => {
+    mockCapabilities = {};
+    mount({}, ['vendorAddress'], { vendorAddress: { structured: false, require: 'any', fields: ['address', 'postalCode', 'city', 'countryName'] } });
+    for (const id of ['address', 'city', 'postalcode']) expect(invalid(id)).toBe(false);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('flag OFF: the same input paints nothing (postal code and city alone are allowed)', async () => {
+    mockCapabilities = {};
+    mount({ buildingName: 'Edificio Solo', postalCode: '28001' });
+    expect(invalid('address')).toBe(false);
+    expect(invalid('city')).toBe(false);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+});
+
+describe('new vendor address — country in any language (ETP-6361)', () => {
+  const EN_COUNTRIES = [{ id: 'ES', label: 'Spain' }, { id: 'FR', label: 'France' }];
+  beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; });
+
+  it.each([['Spain'], ['Espana'], ['ES'], ['España'], ['SPAIN']])('printed %s enables the region picker in es_ES, where the selector says "España"', async (printed) => {
+    mount({ country: printed });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await openRegion();
+    await waitFor(() => expect(new URL(regionCalls.at(-1), 'http://x').searchParams.get('C_Country_ID')).toBe('ES'));
+  });
+
+  it('a printed France resolves to France, not to the default', async () => {
+    mount({ country: 'France' });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await openRegion();
+    await waitFor(() => expect(new URL(regionCalls.at(-1), 'http://x').searchParams.get('C_Country_ID')).toBe('FR'));
+  });
+
+  it('a stored ISO code shows the selector label of the language of the screen, and keeps the saved region', async () => {
+    mount({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
+    expect(await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Madrid');
+    expect(within(tid('invoice-inbox-review-vendor-new-country-field')).getByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent('España');
+  });
+
+  it.each([['en_US'], ['es_AR']])('the same stored ISO code resolves in %s too (region kept, country labelled in that language)', async (locale) => {
+    globalThis.__locale = locale;
+    countries = locale === 'en_US' ? EN_COUNTRIES : COUNTRIES;
+    mount({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
+    expect(await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Madrid');
+    const expected = locale === 'en_US' ? 'Spain' : 'España';
+    expect(within(tid('invoice-inbox-review-vendor-new-country-field')).getByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent(expected);
+  });
+
+  it('a label stored by an older version ("España") still resolves in another locale', async () => {
+    globalThis.__locale = 'en_US';
+    countries = EN_COUNTRIES;
+    mount({ countryName: 'España', region: 'R-MAD', regionName: 'Madrid' });
+    expect(await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Madrid');
+  });
+
+  it('read only: the stored code is shown by name in the language of the screen, with no request', async () => {
+    const doc = newVendorDoc({ countryName: 'ES' });
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    expect(tid('invoice-inbox-review-vendor-new-country')).toHaveValue('España');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('picking the country that is already the vendor\'s (stored as its ISO code) saves nothing and keeps its region', async () => {
+    mount({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry('ES');
+    await act(async () => { await Promise.resolve(); });
+    expect(commits).toHaveLength(0);
+    expect(regionField().getByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Madrid');
+  });
+
+  it('picking the same country when it is stored as a printed name writes its ISO code and the region the server drops in ONE patch', async () => {
+    mount({ country: 'Spain', region: 'R-MAD', regionName: 'Madrid' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry('ES');
+    await waitFor(() => expect(saved()).toEqual([
+      { key: 'vendor:field:location', fields: { countryName: 'ES', region: 'R-MAD' } },
+    ]));
+  });
+
+  it('picking the same country when nothing is stored (Spain by default) saves nothing', async () => {
+    mount();
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await pickCountry('ES');
+    await act(async () => { await Promise.resolve(); });
+    expect(commits).toHaveLength(0);
+  });
+});
+
+describe('new vendor address — a printed country the tenant has no name for (ETP-6361, review B2)', () => {
+  const DE_COUNTRIES = [{ id: 'ES', label: 'España' }, { id: 'DE', label: 'Alemania' }];
+  beforeEach(() => { mockCapabilities = {}; countries = DE_COUNTRIES; });
+
+  it('a printed "Deutschland" enables the region; picking a region stores the ISO code and the region in ONE patch', async () => {
+    mount({ country: 'Deutschland' });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    expect(commits).toHaveLength(0); // showing it writes nothing
+    await openRegion();
+    fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-region-R-BAV'));
+    await waitFor(() => expect(saved()).toEqual([
+      { key: 'vendor:field:location', fields: { countryName: 'DE', region: 'R-BAV' } },
+    ]));
+  });
+
+  it('picking the country again turns the printed name into its ISO code, with no region to re-send', async () => {
+    mount({ country: 'Deutschland' });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await pickCountry('DE');
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'DE' } }]));
+  });
+
+  it('a stored ISO code is sent unchanged with the region (one patch, no extra write)', async () => {
+    mount({ countryName: 'DE' });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await openRegion();
+    fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-region-R-BAV'));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'DE', region: 'R-BAV' } }]));
+  });
+
+  it('clearing the region of a stored country keeps the country in the same patch', async () => {
+    mount({ countryName: 'DE', region: 'R-BAV', regionName: 'Baviera' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    fireEvent.mouseDown(regionField().getByLabelText(L('clear')));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'DE', region: '' } }]));
+  });
+
+  it('every country / region write shares one key, so a quick country-then-region pick can never replay in the wrong order', async () => {
+    mount({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry('DE');
+    await openRegion();
+    fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-region-R-BAV'));
+    await waitFor(() => expect(commits).toHaveLength(2));
+    expect(new Set(commits.map((c) => c.key))).toEqual(new Set(['vendor:field:location']));
+    expect(commits[1].op.fields).toEqual({ countryName: 'DE', region: 'R-BAV' });
+  });
+});
+
+describe('new vendor address — a country without regions (ETP-6361)', () => {
+  beforeEach(() => { mockCapabilities = {}; countries = [{ id: 'AD', label: 'Andorra' }]; });
+
+  it('shows "this country has no regions" when the list is empty', async () => {
+    mount({ countryName: 'Andorra' });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await openRegion();
+    expect(await screen.findByText(L('invoiceInboxReviewNoRegions'))).toBeInTheDocument();
+  });
+
+  it('Escape closes only the open list: it never reaches the listeners of the drawer around it', async () => {
+    const drawerListener = vi.fn();
+    document.addEventListener('keydown', drawerListener, true);
+    try {
+      mount({ countryName: 'Andorra' });
+      await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+      const box = await openRegion();
+      await screen.findByText(L('invoiceInboxReviewNoRegions'));
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(drawerListener).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByText(L('invoiceInboxReviewNoRegions'))).toBeNull());
+      // The list is closed: the next Escape belongs to the drawer again.
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(drawerListener).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', drawerListener, true);
+    }
+  });
+});
+
+describe('new vendor address — a country the browser cannot name is stored as id:<c_country_id> (ETP-6361, NEW-1)', () => {
+  // Real core ids: numeric legacy ones. The stored value is the marker `id:<id>`.
+  const US_ID = '100';
+  const NL_ID = '105';
+  const US = `id:${US_ID}`;
+  const NL = `id:${NL_ID}`;
+  const LISTS = {
+    es_ES: [{ id: US_ID, label: 'Estados Unidos de América' }, { id: NL_ID, label: 'Holanda' }],
+    es_AR: [{ id: US_ID, label: 'Estados Unidos de América' }, { id: NL_ID, label: 'Holanda' }],
+    en_US: [{ id: US_ID, label: 'United States of America' }, { id: NL_ID, label: 'Netherlands (Holland)' }],
+  };
+  const LABELS = { es_ES: 'Estados Unidos de América', es_AR: 'Estados Unidos de América', en_US: 'United States of America' };
+  beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; });
+
+  it.each([['es_ES'], ['es_AR'], ['en_US']])('picking the country stores id:<id>, not the %s label, in ONE patch with the cleared region', async (locale) => {
+    globalThis.__locale = locale;
+    countries = LISTS[locale];
+    mount({ countryName: US, region: 'R-NY', regionName: 'Nueva York' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry(NL_ID);
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: NL, region: '' } }]));
+  });
+
+  it.each([['es_ES'], ['es_AR'], ['en_US']])('reopened in %s: the stored marker shows the label of that locale, enables the region and keeps the saved region', async (locale) => {
+    globalThis.__locale = locale;
+    countries = LISTS[locale];
+    mount({ countryName: US, region: 'R-NY', regionName: 'Nueva York' });
+    expect(await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip')).toHaveTextContent('Nueva York');
+    expect(within(tid('invoice-inbox-review-vendor-new-country-field')).getByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent(LABELS[locale]);
+    await openRegion();
+    await waitFor(() => expect(new URL(regionCalls.at(-1), 'http://x').searchParams.get('C_Country_ID')).toBe(US_ID));
+    // The whole list is read once (to find the id), never a search by the marker text.
+    expect(countryCalls.every((url) => new URL(url, 'http://x').searchParams.get('q') !== US)).toBe(true);
+    expect(commits).toHaveLength(0);
+  });
+
+  it('picking a region of an id-stored country sends the marker unchanged with it, in one patch', async () => {
+    countries = LISTS.es_ES;
+    mount({ countryName: NL });
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    await openRegion();
+    fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-region-R-NH'));
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: NL, region: 'R-NH' } }]));
+  });
+
+  it('picking the same id-stored country again saves nothing', async () => {
+    countries = LISTS.es_ES;
+    mount({ countryName: US, region: 'R-NY', regionName: 'Nueva York' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry(US_ID);
+    await act(async () => { await Promise.resolve(); });
+    expect(commits).toHaveLength(0);
+  });
+
+  it('read only with a failing lookup: the field stays empty, never the raw marker', async () => {
+    mockFetch.mockImplementation(async () => jsonRes({}, false));
+    const doc = newVendorDoc({ countryName: US });
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(tid('invoice-inbox-review-vendor-new-country')).toHaveValue('');
+  });
+
+  it('read only: an id-stored country is shown by its label from the selector (never the raw marker)', async () => {
+    countries = LISTS.es_AR;
+    globalThis.__locale = 'es_AR';
+    const doc = newVendorDoc({ countryName: US });
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    await waitFor(() => expect(tid('invoice-inbox-review-vendor-new-country')).toHaveValue('Estados Unidos de América'));
   });
 });

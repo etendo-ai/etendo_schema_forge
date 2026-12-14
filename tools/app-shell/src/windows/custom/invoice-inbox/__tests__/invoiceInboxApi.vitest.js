@@ -429,7 +429,7 @@ describe('applyOperations / markReviewed (ETP-6050 S2)', () => {
     const body = { error: { code: 'invalid_value', field: 'quantity', index: 2, status: 422 } };
     const apiFetch = vi.fn(async () => json(body, { ok: false, status: 422 }));
     expect(await applyOperations(apiFetch, 'D1', 'u', ops)).toEqual({
-      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, params: null, missing: null, documentStatus: null, updated: null,
+      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, params: null, missing: null, documentStatus: null, updated: null, fields: null, require: null, missingDetail: null,
     });
   });
 
@@ -527,8 +527,15 @@ describe('confirmInboxDocument', () => {
     expect(await confirmInboxDocument(failed, 'D1')).toMatchObject({ code: 'confirm_failed', detail: 'No hay período abierto', detailInfo: null, updated: 'u2', invoice: null });
     const coded = vi.fn(async () => json({ error: { code: 'confirm_failed', detail: 'line 2: x', detailCode: 'step_failed', detailParams: { step: 'line', n: 2 } } }, { ok: false, status: 422 }));
     expect(await confirmInboxDocument(coded, 'D1')).toMatchObject({ code: 'confirm_failed', detailInfo: { code: 'step_failed', params: { step: 'line', n: 2 } } });
+    const address = vi.fn(async () => json({ error: { code: 'vendor_address_incomplete', fields: ['address', 'city'], require: 'all' } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(address, 'D1')).toMatchObject({ code: 'vendor_address_incomplete', fields: ['address', 'city'], require: 'all', missingDetail: null });
+    const stored = vi.fn(async () => json({ error: { code: 'confirm_failed', detailCode: 'vendor_address_incomplete', detailParams: { fields: ['address'], require: 'all' } } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(stored, 'D1')).toMatchObject({ detailInfo: { code: 'vendor_address_incomplete', params: { fields: ['address'], require: 'all' } }, fields: null });
     const invalid = vi.fn(async () => json({ error: { code: 'not_valid', missing: ['exchangeRate'] } }, { ok: false, status: 422 }));
     expect(await confirmInboxDocument(invalid, 'D1')).toMatchObject({ code: 'not_valid', missing: ['exchangeRate'] });
+    const detail = { vendorAddress: { require: 'all', fields: ['address', 'city'] } };
+    const withDetail = vi.fn(async () => json({ error: { code: 'not_valid', missing: ['vendorAddress'], missingDetail: detail } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(withDetail, 'D1')).toMatchObject({ code: 'not_valid', missing: ['vendorAddress'], missingDetail: detail });
   });
 
   it('a code-less 403 becomes access_denied; a code-less non-403 keeps a null code', async () => {

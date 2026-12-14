@@ -541,7 +541,7 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   inside a nested `genericLabels.backendError` object, which the flat `ui()` lookup never resolves; the flat keys
   now exist in en_US / es_ES / es_AR. Editing it moves it back to PENDING_REVIEW (done by the backend). Nothing was saved in
   Etendo: the vendor, products and invoice roll back with the failure.
-- **Blockers in `validation.missing`** that no input shows: `exchangeRate` (no exchange rate for the invoice
+- **Blockers in `validation.missing`** (ETP-6361: `missingDetail.vendorAddress` names the fields, see the new-vendor address section) that no input shows: `exchangeRate` (no exchange rate for the invoice
   currency and date, or a printed currency the tenant does not have: `header.currencyUnavailable`) and `vendorAddress` (a vendor without a usable address). The stored row is ERROR /
   `MISSING_FIELDS`. They show as a destructive banner (`confirmBlockers`, exact codes) and count in the
   pending counter, so Confirm stays disabled. `canConfirm` also accepts an ERROR / `MISSING_FIELDS`
@@ -702,15 +702,72 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       "Número" (optional, `buildingNumber`, max 16, placeholder "s/n") and "Nombre del edificio" (optional, `buildingName`,
       max 35); city is also marked required (street, city and country are the editor's required trio; the server fills "s/n" when the
       number is blank and a street is present). The caps are the ones the editor uses (`@etendo-ai/app-shell-core/lib/locationAddress.js`).
-      A required field that is still empty is painted invalid once the document carries the `vendorAddress` confirm blocker.
+      **Required parts are checked in the SPA (BUG-1)**: once ANY address field of the new vendor is filled (street, number, building
+      name, postal code, city, region or a printed/stored country) the street and the city must be filled too (the country has a default).
+      The empty ones turn red with "Indica la calle" / "Indica la ciudad" (`vendorAddressMissingParts`), the editor adds the `vendorAddress`
+      blocker to `validation.missing` from local state (`withLocalAddressBlocker`: banner "La dirección del proveedor está incompleta", the
+      pending counter and `canConfirm` follow, so "Confirmar factura" is disabled with no round trip). The server's own verdict is honoured
+      as well: `validation.missingDetail.vendorAddress = {structured, require: 'all'|'any', fields: [address|postalCode|city|countryName]}`
+      paints each listed empty field (a listed `countryName` is a printed country that matches no country; `any` singles none out); older
+      answers without the detail fall back to the bare `vendorAddress` code (or `vendorAddress.street|city|country`). Whitespace counts as empty.
+      With the flag OFF nothing is painted or blocked locally (postal code and city alone are an allowed address). Limits as the server's:
+      address 60, city 60, postal code 10 (`invalid_value` otherwise). A confirm refusal is localized by code, never with internal field
+      names: `vendor_address_incomplete` (`error.fields`, `error.require`) shows "La dirección del proveedor nuevo está incompleta: Calle, Ciudad."
+      (or "(al menos uno de: …)." for `require: 'any'`; a linked vendor with no address, `vendor_address_missing`, keeps its own text
+      "El proveedor no tiene una dirección utilizable."), the stored/live `confirm_failed` detail `vendor_address_incomplete` (`detailParams.fields`)
+      the same, and a raw "Missing required field(s): streetName, cityName" reason is rewritten to labels (`localizeBackendReason`).
+    - What the backend sends today: `missingDetail.vendorAddress` and `vendor_address_incomplete` only with `require: 'all'` and `fields`
+      among `address`, `city`, `countryName`. The SPA stays tolerant of more, but these paths are DEFENSIVE and unreachable today:
+      `postalCode` in the detail (the postal code is never required, so the key `invoiceInboxReviewAddressPostalRequired` is not shown),
+      `require: 'any'` and its tail "(al menos uno de: …)" (key `invoiceInboxConfirmFieldsAnyOf`). They are kept so a later backend
+      shape needs no SPA release; do not rely on them in QA.
+    - Blocker banner of the `vendorAddress` code: a NEW vendor shows "La dirección del proveedor nuevo está incompleta" /
+      "Completa la dirección para poder crear la factura." (`invoiceInboxBlockerVendorAddressIncompleteTitle` / `…Body`); a LINKED vendor
+      without address (server `addressState` MISSING) shows "El proveedor no tiene dirección" / "Completa la dirección del proveedor para
+      poder crear la factura." (`invoiceInboxBlockerVendorAddressTitle` / `…Body`, the original texts).
+    - Country and region are saved as ONE `newVendor` patch under ONE queue key (`vendor:field:location`, `fields: {countryName, region}`):
+      the server checks a region against the country of the same patch, and the write queue keeps one slot per key, so separate keys
+      could replay a region before its country (`region_country_mismatch`). `countryName` is omitted only when nothing is stored (Spain by
+      default); a printed name the browser resolves to an ISO code is sent as that code.
     - Flag OFF: the flat "Dirección" line stays; Número and Nombre del edificio are not shown and never sent.
     - Región (both layouts): an optional picker over the regions of the chosen country, DISABLED ("Selecciona un país primero") until a
       country is known. It reads `contacts/locationAddress/selectors/C_Region_ID?C_Country_ID=<id>` (the first selector the editor
       tries); the shared `LocationEditorModal` keeps its own bespoke region loader, so the inbox uses the standard `EntityPicker`
       (a new `region` kind) over the same endpoint instead of extracting it. The country id comes from the country picker
       or, for a country known only by name (read from the document, or the default), from a one-off lookup of that name in the
-      country selector (`useCountryIdByName`, EXACT match only: the label ignoring case and accents, or an ISO code when the option exposes one;
-      never a prefix, so a printed "ES" is not "Eslovaquia"; no match leaves the region disabled until the user picks a country).
+      country selector (`useCountryByName` in `useCountryIdByName.js`, EXACT match only; never a prefix, so a printed "ES" is not
+      "Eslovaquia"; no match leaves the region disabled until the user picks a country). The selector answers `{id, label}` with the label
+      TRANSLATED to the session language and NO ISO code, so the printed country (an ISO code or a name in any language: "Spain", "Espana",
+      "ES", "France") is resolved through its ISO code with the browser's `Intl.DisplayNames` over the languages en/es/fr/de/it/pt/ca/nl
+      (`invoiceInboxCountry.js`, only officially assigned ISO 3166-1 codes, a name two countries share is dropped) and the selector is asked
+      for the country's name in the UI language, then in English, then as printed; the option whose label is any known name of that ISO
+      code wins (BUG-2). No backend change is needed.
+    - Stored-value rule of `countryName` (`countryValueToStore(label, id)`): (1) the ISO code when the browser can name the picked country
+      (`"ES"`); (2) else `id:<c_country_id>` of the picked option, for ANY non-empty option id (core ids are legacy numeric: `id:100` US,
+      `id:105` NL, `id:106` ES; only a few are 32-hex), for the ~25 Etendo labels with no `Intl.DisplayNames` match such as "Estados Unidos
+      de América" or "Holanda"; (3) else the trimmed label (an option without id, or a value an older version stored). The `id:` MARKER is
+      explicit on purpose: a bare number or hex can be printed text, and the backend resolves ONLY the marker form for ids (OCR text is not
+      expected to produce it). The SPA never shows the raw marker: it reads the country selector's whole list (`limit=1000`, empty `q`; the
+      selector has no lookup by id) once per `apiBaseUrl|locale` (module-level promise cache `useCountryIdByName.js`; a failed or empty
+      answer is not kept), picks the option with that id and shows its label in the language of the session, so the region stays enabled
+      and the saved region is kept when the document is reopened in another language; a stored marker is resolved even read only. The
+      marker travels in the same one-op `{countryName, region}` patch. Needs the backend to resolve the `id:` form
+      (`InvoiceInboxConfirmSeeds.countryId`, `PurchaseInvoiceOcrVendorSimilarity.countryIdByPrinted`, `InvoiceInboxApplyVendorAddress`). The
+      pure parts (stored value, `serverCountryText`, `locationPatch`, `countryPickPatch`) live in `invoiceInboxCountry.js`.
+    - The country the SPA SAVES is the ISO code (`countryName: "ES"`), not the translated label (BUG-3): the server resolves a code
+      exactly (`InvoiceInboxConfirmSeeds.countryId`), so the saved country and its region survive a locale change (es_ES → en_US / es_AR).
+      A country the browser cannot name keeps its label. Documents already holding a label ("España") still resolve in any locale; the field
+      shows the selector's label in the language of the screen (read only: the browser's name). Picking the country the vendor already
+      has (already stored as its ISO code, or nothing stored = Spain by default) writes nothing and keeps its region. A country stored as a
+      printed name the server may not resolve (e.g. "Deutschland" when the tenant only carries English / Spanish names, which the browser
+      still resolves to DE) is normalized to its ISO code at the two moments the user acts on it: picking a region of that country first
+      writes `countryName: "DE"` together with the region in one patch (otherwise the server answers `region_country_mismatch`), and picking the same
+      country again writes the ISO code and the region (the server drops it when the country text changes) in one patch. Merely showing the
+      country writes nothing. `UK` and `EL` are read as GB and GR. ISO-style labels of the DB ("Korea, Republic of", "Viet Nam") are not
+      names the browser knows: a stored LABEL of that kind resolves only through the selector's own label (documents saved before NEW-1); a
+      country of that kind picked now is stored as `id:<c_country_id>` (see the stored-value rule above).
+    - An empty region list shows "Este país no tiene regiones" (`emptyLabel` of `InlineSearchCombo`/`EntityPicker`), and while a picker of
+      the panel is open Escape closes only its list, never the drawer (`escapeClosesList`, opt-in, default unchanged for other windows).
       The server refuses a region it does not know or one of another country with 422 `unknown_region` / `region_country_mismatch`,
       shown through `invoiceInboxSaveErrorUnknownRegion` / `invoiceInboxSaveErrorRegionCountryMismatch`. The region has the clear X
       (`EntityPicker` `onClear`); changing the country clears the region.
@@ -1219,7 +1276,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, `invoiceInboxConfirmModel.js`,
 `useInvoiceInboxConfirm.js`. Review panel (ETP-6050):
 `InvoiceInboxReviewDrawer.jsx`, `InvoiceInboxReviewHeader.jsx`, `InvoiceInboxReviewViewer.jsx`,
-`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewVendorAddress.jsx` (ETP-6361: the new-vendor address block), `useCountryIdByName.js` (ETP-6361), `InvoiceInboxReviewLines.jsx`,
+`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewVendorAddress.jsx` (ETP-6361: the new-vendor address block), `useCountryIdByName.js`, `invoiceInboxCountry.js` (ETP-6361), `InvoiceInboxReviewLines.jsx`,
 `InvoiceInboxReviewTotals.jsx`, `InvoiceInboxReviewBanners.jsx`, `InvoiceInboxReviewFooter.jsx`,
 `InvoiceInboxReviewParts.jsx`, `InvoiceInboxReviewInputs.jsx`, `InvoiceInboxReviewPickers.jsx`,
 `InvoiceInboxReviewSaveStatus.jsx`, `invoiceInboxReviewModel.js`, `useInvoiceInboxReview.js`, `useInvoiceInboxReviewEditor.js`,
@@ -1366,6 +1423,10 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
       proveedor o elegir existente"; a product with best similarity >= 70 % is "Elegido por OCR · N %" and collapsed, below 70 % (floor 50)
       the line starts expanded with nothing preselected; the new-vendor form shows Región (disabled until a country is known) and,
       with the structured-address flag ON, "Calle" + a Número / Nombre del edificio row; the patch carries `buildingNumber`, `buildingName`, `region`.
+    - Review panel (ETP-6361 address): with the flag ON, filling only Número / Nombre del edificio (or clearing Calle / Ciudad) paints Calle and
+      Ciudad red with a message and leaves "Confirmar factura" disabled; a printed country "Spain" / "France" / "ES" enables Región in es_ES;
+      the saved country is stored as its ISO code and reopens (with its region) in en_US and es_AR; a linked vendor without candidates offers
+      "+ Crear proveedor" under "Cambiar"; a country without regions says so, and Escape closes only the region list.
     - Review panel: vendor "Buscar existente" hides the OCR block, search, "+ Crear proveedor" on top, "Cancelar"; vendor
       rows show NIF · city; the line has ONE compact tax selector (IVA column) and the new-product form shows a disabled
       "Impuesto"; category / unit open as search boxes; a search with no match shows "Sin resultados"; reopening a panel
