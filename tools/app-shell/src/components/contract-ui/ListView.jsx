@@ -19,6 +19,7 @@ import {
   DownloadSimpleIcon,
   TrashIcon,
   CircleNotchIcon,
+  WarningIcon,
 } from '@phosphor-icons/react';
 import { useRegisterWindowContext } from '@/components/CurrentWindowContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -42,7 +43,10 @@ import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
-import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '@/lib/capabilityVisibility.js';
+import {
+  buildCustomFieldColumns, hasOrJunctionCustomFieldCondition, isCustomFieldKey, mergeAttrFilterSegments,
+} from '@/components/custom-fields/customFieldColumns.js';
 import {
   readListState,
   persistListState,
@@ -551,6 +555,9 @@ export function ListView({
   // `ListView.bulkDelete.vitest.jsx` asserts the button is never disabled by row eligibility.
   listViewOptions = {},
   gridColumnViewsSurface = false,
+  // ETP-6591 — the window opted into `window.customFields` (WindowLoader reads it off the contract). Its custom
+  // fields become hidden-by-default grid columns, filterable and sortable, behind `capabilities.customFields`.
+  customFieldsSurface = false,
   baseFilter = null,
   quickFilters = null,
   initialQuickFilterIndex = null,
@@ -686,13 +693,36 @@ export function ListView({
     // Explicit caller opt-in is the invariant: never infer rollout scope from
     // React function names, which minifiers may rewrite and custom tables may mimic.
     && gridColumnViewsSurface;
+  // ETP-6591 — custom-field columns. Only on a generated Table (its static `listColumns` is what the extra columns are
+  // appended to) and on a grid-view surface: the columns are hidden by default and the column chooser is the only way
+  // to show them. The definitions arrive with each list response (`attrGrid=true`), so they live in state.
+  const customFieldsEnabled = customFieldsSurface
+    && gridViewSurfaceEligible
+    && Array.isArray(Table?.listColumns)
+    && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
+  const [attrDefinitions, setAttrDefinitions] = useState(null);
+  const { locale } = useLocaleSwitch();
+  const customFieldColumns = useMemo(
+    () => (customFieldsEnabled ? buildCustomFieldColumns(attrDefinitions, locale) : []),
+    [customFieldsEnabled, attrDefinitions, locale],
+  );
+  // The Table reports back the columns it was handed (onColumnsReady), custom fields included: strip them before
+  // appending the current ones, so a deactivated definition disappears instead of lingering.
+  const listColumns = useMemo(
+    () => [...reportedColumns.filter(c => !c.customFieldId), ...customFieldColumns],
+    [reportedColumns, customFieldColumns],
+  );
+  const tableColumnsProp = useMemo(
+    () => (customFieldColumns.length > 0 ? [...Table.listColumns, ...customFieldColumns] : null),
+    [Table, customFieldColumns],
+  );
   const tableColumns = useMemo(
-    () => reportedColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
-    [reportedColumns, capabilities],
+    () => listColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
+    [listColumns, capabilities],
   );
   const gatedColumnKeys = useMemo(
-    () => new Set(reportedColumns.filter(c => !isCapabilityVisible(capabilities, c.visibleWhenCapability)).map(c => c.key)),
-    [reportedColumns, capabilities],
+    () => new Set(listColumns.filter(c => !isCapabilityVisible(capabilities, c.visibleWhenCapability)).map(c => c.key)),
+    [listColumns, capabilities],
   );
 
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -707,7 +737,6 @@ export function ListView({
     setShowImportDialog(open);
     if (!open) setImportInitialFile(null);
   }, []);
-  const { locale } = useLocaleSwitch();
 
   // `multiField` columns are opaque to the advanced filter: expand each into
   // per-part pseudo-columns so the builder and criteria composer treat every
@@ -727,7 +756,9 @@ export function ListView({
     const criteria = buildAdvancedFilterCriteria(conditions, filterColumns);
     const segments = [];
     if (criteria && criteria.length > 0) segments.push(`criteria=${encodeURIComponent(JSON.stringify(criteria))}`);
-    if (extraParams) segments.push(extraParams);
+    // ETP-6591 — every custom-field condition becomes ONE `attrFilters` param (the servlet reads one value per key).
+    const attrAndExtraParams = mergeAttrFilterSegments(extraParams);
+    if (attrAndExtraParams) segments.push(attrAndExtraParams);
     return segments.length > 0 ? segments.join('&') : null;
   }, [advancedFilter, filterColumns]);
 
@@ -900,7 +931,33 @@ export function ListView({
     // default, which `isDefaultSort` and `handleClearSort` below must keep pointing at.
     initialSortColumn: restoredListState?.sortColumn ?? initialSortColumn,
     initialSortDirection: restoredListState?.sortDirection ?? initialSortDirection,
+    // ETP-6591 — a custom-field sort is sent as attrSortDef/attrSortDir with the window's own sort as tie-break.
+    tieBreakSortColumn: initialSortColumn,
+    tieBreakSortDirection: initialSortDirection,
+    attrGrid: customFieldsEnabled,
   });
+
+  // ETP-6591 — decision D1: the backend ANDs custom-field conditions with the rest of the filter, so the builder keeps
+  // `andOnly` columns out of an OR draft. A filter that arrives already in OR with one (a saved preset, a restored
+  // session) is still applied that way, never dropped, and the toolbar says so.
+  const orJunctionCustomFieldNotice = hasOrJunctionCustomFieldCondition(advancedFilter, customFieldColumns);
+
+  // ETP-6591 — keep the last definitions the backend sent (a failed page carries none).
+  const attributeGridDefinitions = hook.meta?.attributeGrid?.definitions;
+  useEffect(() => {
+    if (Array.isArray(attributeGridDefinitions)) setAttrDefinitions(attributeGridDefinitions);
+  }, [attributeGridDefinitions]);
+
+  // ETP-6591 — a sort on a custom field that is no longer there (deactivated, or the feature is off for this session)
+  // falls back to the window default instead of ordering by a column the user cannot see.
+  useEffect(() => {
+    if (!isCustomFieldKey(hook.sortColumn) || !accessLoaded) return;
+    const pending = customFieldsEnabled && attrDefinitions == null;
+    if (pending || customFieldColumns.some(c => c.key === hook.sortColumn)) return;
+    hook.setSortColumn(initialSortColumn);
+    hook.setSortDirection(initialSortDirection);
+  }, [hook.sortColumn, hook.setSortColumn, hook.setSortDirection, accessLoaded, customFieldsEnabled, attrDefinitions,
+    customFieldColumns, initialSortColumn, initialSortDirection]);
 
   // ETP-5684 — a filter, funnel condition or sort on a capability-gated column can come
   // back from the session snapshot or a saved preset. Drop it, instead of letting it narrow
@@ -1419,7 +1476,11 @@ export function ListView({
       moveByKeyboard: gridView.moveByKeyboard,
       labelFor: gridView.labelFor,
     },
-    hiddenColumns,
+    // ETP-6591 — custom-field columns stay hidden until the personal view is loaded (it decides their visibility).
+    hiddenColumns: customFieldColumns.length > 0 && !gridView.active
+      ? [...hiddenColumns, ...customFieldColumns.map(c => c.key)]
+      : hiddenColumns,
+    ...(tableColumnsProp ? { columns: tableColumnsProp } : {}),
     emptyListContext,
   };
 
@@ -1635,6 +1696,15 @@ export function ListView({
                     deletePreset={deletePreset}
                     labelOverrides={labelOverrides}
                     data-testid="ListFilterBarSection__620cbc" />
+                  {orJunctionCustomFieldNotice && (
+                    <span
+                      role="status"
+                      className="flex shrink-0 items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800"
+                      data-testid="list-custom-fields-and-only">
+                      <WarningIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Warning__620cbc" />
+                      {ui('customFieldsFilterAlwaysAnd')}
+                    </span>
+                  )}
                   {gridView.enabled && !(viewMode === 'gallery' && galleryRenderer) && (
                     <GridViewControls
                       gridView={gridView}
@@ -1824,13 +1894,16 @@ export function ListView({
           open={showReport}
           onClose={() => setShowReport(false)}
           windowName={windowName}
-          columns={tableColumns.map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key }))}
+          columns={tableColumns
+            .filter(col => !col.customFieldId)
+            .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key }))}
           title={label}
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          sortColumn={hook.sortColumn}
-          sortDirection={hook.sortDirection}
+          // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
+          sortColumn={isCustomFieldKey(hook.sortColumn) ? initialSortColumn : hook.sortColumn}
+          sortDirection={isCustomFieldKey(hook.sortColumn) ? initialSortDirection : hook.sortDirection}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}

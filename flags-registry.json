@@ -2848,7 +2848,29 @@
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
           }
         ]
-      }
+      },
+      "deferredItems": [
+        {
+          "id": "custom-fields-or-junction",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "refs": [
+            "ListView — advancedFilterPart",
+            "AdvancedFilterBuilder",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-global-search",
+          "kind": "precondition",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "refs": [
+            "useEntity — applyFilterParams",
+            "custom-fields-or-junction",
+            "ETP-6591"
+          ]
+        }
+      ]
     },
     {
       "id": "treasury-aging-reports",

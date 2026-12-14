@@ -1,0 +1,125 @@
+/**
+ * ETP-6591 — custom fields as list columns. Pure helpers that turn `response.attributeGrid.definitions` of a header
+ * list GET (`attrGrid=true`, com.etendoerp.go `AttributeGridPayload`) into runtime grid columns, and an advanced-filter
+ * condition on one of them into the `attrFilters` entry the backend reads (`AttributeListRequest`).
+ *
+ * A column is keyed `cf:<definitionId>` and reads `row._attributes[<definitionId>].value`. It never reaches the
+ * generic `criteria=` builder: its condition leaves through `toQueryParams`, and its sort through `attrSortDef`
+ * (useEntity `buildListQuery`). Imports are relative so `node --test` can load this module.
+ */
+import { formatGroupedNumber } from '../../lib/formatCurrency.js';
+import { formatCalendarDate } from '../../lib/dateOnly.js';
+
+export const CUSTOM_FIELD_KEY_PREFIX = 'cf:';
+
+/** The list params that only the list GET (and its export) may carry: `_distinct` / `_summary` refuse them (400). */
+export const ATTR_LIST_PARAMS = Object.freeze(['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']);
+
+const ATTR_FILTERS = 'attrFilters';
+
+/** Definition `dataType` → grid column `type` (cell alignment) and AdvancedFilterBuilder `filterMode`. */
+const COLUMN_BY_DATA_TYPE = Object.freeze({
+  T: { type: 'string', filterMode: 'text' },
+  N: { type: 'decimal', filterMode: 'numeric' },
+  D: { type: 'date', filterMode: 'date' },
+  L: { type: 'string', filterMode: 'enumLabel' },
+});
+
+export function isCustomFieldKey(key) {
+  return typeof key === 'string' && key.startsWith(CUSTOM_FIELD_KEY_PREFIX);
+}
+
+/** The stored value of a definition on a list row (`null` when absent). */
+export function customFieldValue(row, definitionId) {
+  const value = row?._attributes?.[definitionId]?.value;
+  return value === undefined || value === '' ? null : value;
+}
+
+/** A number as the grid shows it: grouped, with exactly the decimals it has (never rounded). */
+function formatNumber(value) {
+  const decimals = (String(value).split('.')[1] ?? '').length;
+  return formatGroupedNumber(value, { maximumFractionDigits: decimals });
+}
+
+function cellText(def, value, locale, optionLabels) {
+  if (value == null) return '';
+  if (def.dataType === 'N') return formatNumber(value);
+  if (def.dataType === 'D') return formatCalendarDate(value, locale);
+  if (def.dataType === 'L') return optionLabels[value] ?? String(value);
+  return String(value);
+}
+
+/** One `attrFilters` entry for an advanced-filter condition (frozen contract, see the module doc). */
+export function toAttrFilter(definitionId, row) {
+  const filter = { definitionId, operator: row.operator };
+  if (row.operator === 'isNull' || row.operator === 'isNotNull') return filter;
+  if (row.operator === 'between') {
+    const [start, end] = Array.isArray(row.value) ? row.value : [];
+    return { ...filter, start, end };
+  }
+  return { ...filter, value: row.value };
+}
+
+/**
+ * The runtime columns of the window's custom fields, in the backend's display order. Hidden until the user turns them
+ * on in the column chooser (`gridDefaultHidden`, decision D4). `andOnly`: the backend ANDs attribute filters with the
+ * rest of the list filter (decision D1), see `hasOrJunctionCustomFieldCondition`.
+ */
+export function buildCustomFieldColumns(definitions, locale) {
+  if (!Array.isArray(definitions)) return [];
+  return definitions
+    .filter(def => def?.id && Object.hasOwn(COLUMN_BY_DATA_TYPE, def.dataType))
+    .map(def => {
+      const name = String(def.name ?? '');
+      const optionLabels = Object.fromEntries((Array.isArray(def.options) ? def.options : [])
+        .filter(option => option?.value != null)
+        .map(option => [option.value, String(option.label ?? option.value)]));
+      return {
+        key: `${CUSTOM_FIELD_KEY_PREFIX}${def.id}`,
+        customFieldId: def.id,
+        // A name an admin typed: pinned for every locale so no dictionary lookup "translates" it.
+        label: name,
+        labels: { [locale]: name, en_US: name },
+        ...COLUMN_BY_DATA_TYPE[def.dataType],
+        ...(def.dataType === 'L' ? { enumLabels: optionLabels } : {}),
+        gridDefaultHidden: true,
+        andOnly: true,
+        attrSortDef: def.id,
+        render: row => cellText(def, customFieldValue(row, def.id), locale, optionLabels),
+        toQueryParams: condition => `${ATTR_FILTERS}=${encodeURIComponent(JSON.stringify([toAttrFilter(def.id, condition)]))}`,
+      };
+    });
+}
+
+/**
+ * Folds the per-condition `attrFilters` segments of `extractQueryParamConditions` into ONE param: the servlet reads a
+ * single value per key, so a second `attrFilters=` would be silently dropped. Other segments pass through untouched.
+ */
+export function mergeAttrFilterSegments(extraParams) {
+  if (!extraParams) return extraParams;
+  const others = [];
+  const filters = [];
+  for (const segment of extraParams.split('&')) {
+    if (segment.startsWith(`${ATTR_FILTERS}=`)) {
+      filters.push(...JSON.parse(decodeURIComponent(segment.slice(ATTR_FILTERS.length + 1))));
+    } else if (segment) {
+      others.push(segment);
+    }
+  }
+  if (filters.length > 0) others.push(`${ATTR_FILTERS}=${encodeURIComponent(JSON.stringify(filters))}`);
+  return others.length > 0 ? others.join('&') : null;
+}
+
+/** Whether an OR advanced filter holds a custom-field condition, which the backend still ANDs (D1). */
+export function hasOrJunctionCustomFieldCondition(advancedFilter, columns) {
+  // A single condition has no junction to break.
+  if (advancedFilter?.rowOperator !== 'or' || !(advancedFilter.conditions?.length > 1)) return false;
+  const keys = new Set((columns ?? []).filter(column => column.customFieldId).map(column => column.key));
+  return advancedFilter.conditions.some(condition => keys.has(condition?.field));
+}
+
+/** `window.customFields` of the frontend contract, read with the generator's rule (`resolveCustomFieldsConfig`). */
+export function isCustomFieldsWindow(contractWindow) {
+  const cfg = contractWindow?.customFields;
+  return cfg === true || (typeof cfg === 'object' && cfg !== null && cfg.enabled !== false);
+}

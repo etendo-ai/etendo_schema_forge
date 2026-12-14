@@ -755,6 +755,7 @@ Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail vi
 - **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
 - **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
 - `layoutType: "list-modal"` has no detail view: enabling it there is a validator BLOCK (F25).
+- **Grid columns (ETP-6591):** the same opt-in adds one hidden-by-default list column per custom field (`cf:<definitionId>`), filterable and sortable. The user shows them from the column chooser. No generated code is involved: `WindowLoader` reads the opt-in off the runtime contract and passes `customFieldsSurface` to `ListView`. Gates, request params, the AND-only filter rule and the accepted gaps: `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 Full reference — generated item, options, runtime behaviour, known limitations: `docs/decisions-reference.md` → *Custom fields (`window.customFields`)*. Component: `tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`.
 

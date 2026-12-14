@@ -6,7 +6,7 @@ Let an administrator add their own fields to a business window — a contract nu
 delivery preference on a sales order — without a developer. This page manages the **definitions**: which
 fields a window has, of which type, in which order, and whether they are active. Filling a value on a
 record and showing the fields as grid columns are separate surfaces: the **Custom fields** tab of each
-window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591).
+window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591, see *Seeing the values in the list* below).
 
 Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
 at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
@@ -140,6 +140,27 @@ deactivated afterwards shows the option's key instead of its label (pending a ba
 create popup opened from a line's product selector does not offer the tab. A mandatory field shows an asterisk;
 the backend refuses a save that leaves it empty and completing the record while it is empty (ETP-6693), and the
 tab shows that refusal as it comes.
+
+---
+
+## Seeing the values in the list (ETP-6591)
+
+Each opted-in window's list can show its custom fields as columns:
+
+1. Open the list (for example **Ventas › Pedido**) and open the column chooser: every active custom field of the
+   window is there, **unticked**. The columns are hidden until the user turns them on.
+2. Tick *Nº de contrato* and save the view: the column stays for that user on that window, like any other column.
+3. Click its header to sort. Open *Filtros*: the custom fields are in the field list, with the operators of their
+   type. A list field offers its options.
+4. Custom fields only combine with *Y*: while the conditions are joined with *O* the custom fields are not offered
+   (a hint says why), and *O* cannot be picked while a condition uses one. A saved filter that already comes in *O*
+   with a custom-field condition is still applied with *Y* for that condition, and a notice next to *Filtros* says so.
+5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
+   keeps working.
+
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`) and a
+generated list table. Full behaviour and the accepted gaps (column-filter options, print, global search):
+`docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 
