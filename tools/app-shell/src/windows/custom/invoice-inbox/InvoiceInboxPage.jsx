@@ -19,8 +19,10 @@ import { discardToast, useInvoiceInboxDiscard } from './useInvoiceInboxDiscard.j
 import { reprocessableRows, useInvoiceInboxReprocess } from './useInvoiceInboxReprocess.js';
 import { useInvoiceInboxConfirm } from './useInvoiceInboxConfirm.js';
 import { useInvoiceInboxConfirmPreview } from './useInvoiceInboxConfirmPreview.js';
-import { useProcessingRowsPoll } from './useProcessingRowsPoll.js';
+import { useDocumentHidden, useProcessingRowsPoll } from './useProcessingRowsPoll.js';
 import { useInvoiceInboxReviewNav } from './useInvoiceInboxReviewNav.js';
+import { useInvoiceInboxReviewTimer } from './useInvoiceInboxReviewTimer.js';
+import { createReviewClock } from './invoiceInboxReviewClock.js';
 import { useInboxFileDrop } from './useInboxFileDrop.js';
 import { useInvoiceInboxOpenedTracking } from './useInvoiceInboxOpenedTracking.js';
 import InvoiceInboxDropZone, { InvoiceInboxFileInput } from './InvoiceInboxDropZone.jsx';
@@ -36,6 +38,8 @@ import InvoiceInboxConfirmDialog from './InvoiceInboxConfirmDialog.jsx';
 import InvoiceInboxReviewDrawer from './InvoiceInboxReviewDrawer.jsx';
 
 const NO_IDS = Object.freeze([]);
+/** Id the batch-confirm dialog's clock keeps its time under (one document at a time: this dialog). */
+const DIALOG_CLOCK_ID = 'confirm-dialog';
 
 /** Menu key of the window (`menu.json` label), also the favorites name. */
 export const INVOICE_INBOX_MENU_LABEL = 'Invoice Inbox';
@@ -188,21 +192,68 @@ function showConfirmToast(result, ui) {
  * sequential run, its toast, then `onDone(result)` (clear the selection, reload list + counters).
  * The dialog stays open, with the progress, while the run goes; an answer after leaving the page
  * does nothing.
+ *
+ * ETP-6615: the time the user spent in the dialog follows the review clock's idle rule (D5b, decided 2026-12-14 for
+ * this phase too): a second `createReviewClock` starts when the dialog opens; a click, key, wheel or scroll inside
+ * the dialog is an activity; a gap of at most 120 s counts entirely and a longer one is discarded entirely; a hidden
+ * tab pauses it. Pressing Confirm decides the last gap with the same rule and the decided time is `dialogMs`, split
+ * among the documents by `confirm`. Closing the dialog discards the clock. `settled()` (the review-time timer) goes
+ * first: the panel's closing report must land before the documents are confirmed, or the server ignores it.
  */
-function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone }) {
+function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone, settled }) {
   const { confirm, running, progress } = useInvoiceInboxConfirm(apiFetch);
-  const { preview, open, close } = useInvoiceInboxConfirmPreview(apiFetch);
+  const { preview, open: openPreview, close: closePreview } = useInvoiceInboxConfirmPreview(apiFetch);
+  // The dialog's time clock: null while the dialog is closed (it is also what says "closed" to `run`).
+  const clockRef = useRef(null);
+  const hidden = useDocumentHidden();
+  useEffect(() => {
+    if (hidden) clockRef.current?.pause();
+    else clockRef.current?.resume();
+  }, [hidden]);
+  // Busy from the press of Confirm (while the review-time reports settle) until the run ends: the dialog locks
+  // (no Cancel, no Escape, no second click) so nothing can overtake the wait or cancel a confirm that follows it.
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
+  // "Reintentar" on the preview re-opens it: the dialog was already open, so its clock keeps running.
+  const open = useCallback((rows) => {
+    if (clockRef.current === null) {
+      clockRef.current = createReviewClock();
+      clockRef.current.start(DIALOG_CLOCK_ID);
+    }
+    return openPreview(rows);
+  }, [openPreview]);
+  const close = useCallback(() => {
+    clockRef.current = null;
+    closePreview();
+  }, [closePreview]);
+  const activity = useCallback(() => clockRef.current?.activity(), []);
   const run = useCallback(async () => {
-    if (preview?.status !== 'ready') return;
-    const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked));
-    if (!result) return;
-    // The invoices exist whether or not the page is still here: the app-level toast needs no state.
-    showConfirmToast(result, ui);
-    if (!mountedRef.current) return;
-    close();
-    onDone(result);
-  }, [confirm, preview, ui, mountedRef, onDone, close]);
-  return { preview, open, close, run, running, progress };
+    if (preview?.status !== 'ready' || preparingRef.current) return;
+    preparingRef.current = true;
+    setPreparing(true);
+    try {
+      // Decides the last gap (counted only if it is at most 120 s) and hands out what the clock decided.
+      const clock = clockRef.current;
+      clock?.switchTo(null);
+      const dialogMs = clock?.take().reduce((total, entry) => total + entry.ms, 0) ?? 0;
+      await settled();
+      // Defensive: the dialog is locked while preparing, so `close()` cannot normally run here. The real guard for
+      // leaving the page during this (at most 2 s) settle window is `isActive()` in `useInvoiceInboxConfirm`: the
+      // queue sends no request, and `result.notSent` then makes the toast below warn that nothing was confirmed.
+      if (clockRef.current === null) return;
+      const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked), { dialogMs });
+      if (!result) return;
+      // The invoices exist whether or not the page is still here: the app-level toast needs no state.
+      showConfirmToast(result, ui);
+      if (!mountedRef.current) return;
+      close();
+      onDone(result);
+    } finally {
+      preparingRef.current = false;
+      if (mountedRef.current) setPreparing(false);
+    }
+  }, [confirm, preview, ui, mountedRef, onDone, close, settled]);
+  return { preview, open, close, run, running: running || preparing, progress, activity };
 }
 
 /**
@@ -381,6 +432,8 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     skipIds: confirmedIds,
   });
   const panelOpen = review.openId !== null;
+  // ETP-6615: the time spent in the panel, per document, reported to the server.
+  const reviewTimer = useInvoiceInboxReviewTimer(review.openId, apiFetch);
   // Written during render on purpose (not in an effect): the poll only reads it inside an async callback, and moving the write
   // to an effect would let a poll slip through on the render where the panel opens, before the ref is updated.
   panelOpenRef.current = panelOpen;
@@ -424,7 +477,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     clearSelection();
     refresh();
   }, [clearSelection, refresh]);
-  const confirmFlow = useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone: afterConfirm });
+  const confirmFlow = useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone: afterConfirm, settled: reviewTimer.settled });
   // The drop zone is off while the review panel or a dialog covers the page (ETP-6361).
   const dropEnabled = !panelOpen && discardFlow.targets === null && reprocessFlow.targets === null && confirmFlow.preview === null;
   const { dragging, dropProps } = useInboxFileDrop(handleFiles, { enabled: dropEnabled });
@@ -550,6 +603,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         progress={confirmFlow.progress}
         onConfirm={confirmFlow.run}
         onClose={confirmFlow.close}
+        onActivity={confirmFlow.activity}
         data-testid="InvoiceInboxConfirmDialog__3ab259" />
       <InvoiceInboxDiscardDialog
         open={discardFlow.targets !== null}
@@ -577,6 +631,8 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         discarding={discardFlow.running}
         onConfirmed={afterPanelConfirm}
         onReprocess={reprocessRow}
+        onActivity={reviewTimer.activity}
+        onBeforeConfirm={reviewTimer.settled}
         data-testid="InvoiceInboxReviewDrawer__3ab259" />
       <InvoiceInboxDragOverlay visible={dragging} data-testid="InvoiceInboxDragOverlay__3ab259" />
     </div>
