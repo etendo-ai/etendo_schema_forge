@@ -21965,6 +21965,7 @@
     "backendError.completedInvoiceFieldsLocked": "This invoice is completed, so some of your changes can no longer be saved. Refresh the invoice to see which fields are still editable.",
     "backendError.invoiceStatusDimensionsLocked": "The project and cost center cannot be changed on a voided or closed invoice. Refresh the invoice to see its current status.",
     "backendError.processedOrderDimensionsLocked": "The project and cost center cannot be changed on a confirmed order. Reactivate the order to change them.",
+    "backendError.accountingDimensionInactive": "This accounting dimension cannot be set because it is not active in the accounting schema.",
     "backendError.invoiceSiiSentReferenceLocked": "This purchase invoice has already been sent to the SII, so the supplier's invoice number can no longer be changed.",
     "listConjunctionAnd": "and",
     "backendError.invoiceReactivateFiscalRectified": "This invoice cannot be reactivated: it has already been accepted by {fiscalSystem} and is rectified by: {rectificativas}.",
