@@ -1,0 +1,165 @@
+/**
+ * @covers tools/ai-bff/src/server.js
+ * @covers tools/ai-bff/src/roadmapTool.js
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+
+// Flag `support-roadmap-tool` end to end with doubles for the core (capabilities, diagnostics, roadmap,
+// escalation, MCP) and a scripted model: the tool exists only with the flag, the turn asks the core to skip the
+// per-turn roadmap, and the model's check_roadmap -> escalate_to_person chain reaches the core as a ticket.
+
+const SESSION = '1f8fad5b-d9cb-469f-a165-70867728950e';
+const CASE_ID = '1F8FAD5BD9CB469FA16570867728950E';
+
+const core = { roadmap: false, native: true, answer: { status: 'not_found', items: [], issues: [] }, requests: [] };
+const coreServer = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', chunk => { raw += chunk; });
+  req.on('end', () => {
+    const body = raw ? JSON.parse(raw) : undefined;
+    core.requests.push({ method: req.method, url: req.url, body });
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/etendo/sws/support/capabilities') {
+      return res.end(JSON.stringify({ unifiedSupportCopilot: true, copilotNativeSupport: core.native, supportRoadmapTool: core.roadmap }));
+    }
+    if (req.url === '/etendo/sws/support/conversations') return res.end(JSON.stringify({ conversations: [] }));
+    if (req.url === '/etendo/sws/support/diagnostics') return res.end(JSON.stringify({ roadmap: [], issues: [], knownErrors: [] }));
+    if (req.url === '/etendo/sws/support/roadmap') return res.end(JSON.stringify(core.answer));
+    if (req.url === `/etendo/sws/support/conversations/${CASE_ID}/escalate`) return res.end(JSON.stringify({ ticket: 'EGS-77', alreadyEscalated: false }));
+    if (req.url === '/etendo/sws/mcp') {
+      const rpc = body || {};
+      if (rpc.id === undefined) { res.writeHead(202); return res.end(); }
+      const result = rpc.method === 'initialize'
+        ? { protocolVersion: rpc.params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } }
+        : { tools: [] };
+      return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
+    }
+    res.writeHead(404);
+    res.end('{}');
+  });
+});
+await new Promise(resolve => coreServer.listen(0, '127.0.0.1', resolve));
+process.env.ETENDO_MCP_URL = `http://127.0.0.1:${coreServer.address().port}/etendo/sws/mcp`;
+delete process.env.ETENDO_SUPPORT_URL;
+const { chatStoreKey, createServer, historyStore } = await import('../src/server.js');
+test.after(() => coreServer.close());
+
+const text = content => ({ text: content });
+const call = (name, args) => ({ toolCall: { name, args } });
+
+/** Model double: answers each request with the next scripted step (a text or one tool call) and keeps what it was sent. */
+async function scriptedModel(script) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      requests.push(body);
+      const step = script[requests.length - 1] || text('ok');
+      const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      if (step.toolCall) {
+        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: `call_${requests.length}`, type: 'function', function: { name: step.toolCall.name, arguments: JSON.stringify(step.toolCall.args) } }] } }] }));
+        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
+      } else {
+        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: step.text } }] }));
+        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+      }
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
+}
+
+async function withTurn({ roadmap, native = true, script, user, answer }, run) {
+  Object.assign(core, { roadmap, native, requests: [], answer: answer || { status: 'not_found', items: [], issues: [] } });
+  const model = await scriptedModel(script);
+  const bff = createServer();
+  await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE'];
+  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  Object.assign(process.env, { OPENCODE_API_KEY: 'configured-test-value', OPENCODE_BASE_URL: model.baseURL, AI_BFF_TRACE: 'off' });
+  const cookie = `__Host-go_session=${user}`;
+  try {
+    const answerResponse = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Go-CSRF': 'c', Origin: 'https://app.etendo.cloud', 'x-opencode-session': SESSION },
+      body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }] }], locale: 'es_AR' }),
+    });
+    await answerResponse.text();
+    await run({ model, requests: core.requests, status: answerResponse.status });
+  } finally {
+    historyStore.delete(chatStoreKey({ cookie }, SESSION));
+    bff.close(); model.server.close();
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+    }
+  }
+}
+
+const toolNames = request => (request.tools || []).map(t => t.function?.name);
+const systemOf = request => request.messages.find(m => m.role === 'system')?.content || '';
+const toCore = (requests, url) => requests.filter(r => r.url === `/etendo/sws/support${url}`);
+
+test('flag on: the model gets check_roadmap, the rules, and the turn asks the core to skip the per-turn roadmap', async () => {
+  await withTurn({ roadmap: true, user: 'roadmap-on', script: [text('ok')] }, async ({ model, requests, status }) => {
+    assert.equal(status, 200);
+    assert.ok(toolNames(model.requests[0]).includes('check_roadmap'));
+    assert.ok(toolNames(model.requests[0]).includes('escalate_to_person'));
+    assert.match(systemOf(model.requests[0]), /ALWAYS call check_roadmap BEFORE answering/);
+    assert.equal(toCore(requests, '/diagnostics')[0].body.skipRoadmap, true);
+  });
+});
+
+test('flag off (native only): no check_roadmap, the old prompt and the old diagnostics request', async () => {
+  await withTurn({ roadmap: false, user: 'roadmap-off', script: [text('ok')] }, async ({ model, requests }) => {
+    assert.ok(!toolNames(model.requests[0]).includes('check_roadmap'));
+    assert.ok(toolNames(model.requests[0]).includes('escalate_to_person'));
+    assert.doesNotMatch(systemOf(model.requests[0]), /check_roadmap|Roadmap, suggestions and reports/);
+    assert.match(systemOf(model.requests[0]), /Product feedback:/);
+    assert.equal('skipRoadmap' in toCore(requests, '/diagnostics')[0].body, false);
+    assert.equal(toCore(requests, '/roadmap').length, 0);
+  });
+});
+
+test('the core saying roadmap on without native changes nothing (the flag only counts on top of native)', async () => {
+  await withTurn({ roadmap: true, native: false, user: 'roadmap-no-native', script: [text('ok')] }, async ({ model, requests }) => {
+    assert.ok(!toolNames(model.requests[0]).includes('check_roadmap'));
+    assert.ok(!toolNames(model.requests[0]).includes('escalate_to_person'));
+    assert.equal(toCore(requests, '/diagnostics').length, 0);
+  });
+});
+
+test('nothing on the roadmap: check_roadmap reaches the core and the model passes the question to support as a suggestion ticket', async () => {
+  const script = [
+    call('check_roadmap', { topic: 'cuentas financieras en todas las monedas' }),
+    call('escalate_to_person', { reason: 'Quiere crear cuentas financieras en todas las monedas activas (ARS)', kind: 'suggestion' }),
+    text('No tengo información registrada sobre eso. Ya pasé tu consulta al equipo de soporte.'),
+  ];
+  await withTurn({ roadmap: true, user: 'roadmap-chain', script }, async ({ model, requests }) => {
+    const roadmap = toCore(requests, '/roadmap');
+    assert.equal(roadmap.length, 1);
+    assert.deepEqual(roadmap[0].body, { topic: 'cuentas financieras en todas las monedas' });
+    // The model saw the not-found answer with its guidance before it escalated.
+    const toolResult = JSON.stringify(model.requests[1].messages.filter(m => m.role === 'tool'));
+    assert.match(toolResult, /not_found/);
+    assert.match(toolResult, /escalate_to_person \(kind .{1,8}suggestion/);
+    const escalation = toCore(requests, `/conversations/${CASE_ID}/escalate`);
+    assert.equal(escalation.length, 1);
+    assert.equal(escalation[0].body.kind, 'suggestion');
+    assert.match(escalation[0].body.reason, /cuentas financieras/);
+    assert.equal(model.requests.length, 3);
+  });
+});
+
+test('a failing roadmap (the core answers 404 for the endpoint) is reported to the model as unavailable, not as an error of the turn', async () => {
+  const script = [call('check_roadmap', { topic: 'multimoneda' }), text('No pude consultarlo ahora.')];
+  await withTurn({ roadmap: true, user: 'roadmap-down', script, answer: { status: 'found', items: [], issues: [] } }, async ({ model, status }) => {
+    assert.equal(status, 200);
+    assert.match(JSON.stringify(model.requests[1].messages.filter(m => m.role === 'tool')), /not_found/);
+  });
+});

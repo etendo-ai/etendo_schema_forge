@@ -311,7 +311,10 @@ function trace(stage, payload) {
  */
 export function supportMode(capabilities) {
   const unified = capabilities?.unified === true;
-  return { unified, native: unified && capabilities?.native === true };
+  const native = unified && capabilities?.native === true;
+  // Flag `support-roadmap-tool` (check_roadmap and tickets for ideas and reports): only on top of native, and
+  // present as true only when on, so every other mode reads exactly as before.
+  return { unified, native, ...(native && capabilities?.roadmapTool === true ? { roadmapTool: true } : {}) };
 }
 
 /**
@@ -424,10 +427,11 @@ export async function handleChat(req, res) {
 
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const { unified: unifiedSupport, native: nativeSupport } = supportMode(
+  const { unified: unifiedSupport, native: nativeSupport, roadmapTool = false } = supportMode(
     isPageHelpRequest ? null : await accountCapabilities(credentials),
   );
   if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+  if (roadmapTool) trace('roadmap-tool', { on: true });
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
   // (each file part becomes a text note); they go to the support person, with the escalation or, while a
@@ -468,6 +472,7 @@ export async function handleChat(req, res) {
       baseUrl: supportBaseUrl(mcpUrl),
       question: lastUserText(body.messages),
       appContext: body.supportContext,
+      skipRoadmap: roadmapTool,
     })
     : null;
 
@@ -489,6 +494,7 @@ export async function handleChat(req, res) {
       ...supportToolSet({
         unified: unifiedSupport,
         native: nativeSupport,
+        roadmapTool,
         credentialHeaders: credentialHeaders(credentials),
         sessionKey: cacheKey,
         appContext: body.supportContext,
@@ -544,6 +550,7 @@ export async function handleChat(req, res) {
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
       system: buildSystemPrompt({
         mode: isPageHelpRequest ? 'page-help' : 'chat',
+        roadmapTool,
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,

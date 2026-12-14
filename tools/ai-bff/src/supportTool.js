@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { toWireAttachments } from './supportAttachments.js';
+import { roadmapTools } from './roadmapTool.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
@@ -178,6 +179,12 @@ export function supportTools({ credentialHeaders, sessionKey, appContext, locale
  * prompt can react to them: ok, `not_a_system_failure`, `invalid_request`, `ticket_unavailable`.
  */
 const ESCALATION_KINDS = ['person', 'system_failure'];
+/**
+ * With the flag `support-roadmap-tool` (the core says so in the capabilities) an idea or a failure the user asks
+ * to pass to the team is a support ticket too: `suggestion` (a support-type EGS request) and `bug` (a bug-type
+ * one). The core refuses both kinds without the flag.
+ */
+const USER_REPORT_KINDS = ['suggestion', 'bug'];
 
 export function escalationResult(status, payload) {
   if (status >= 200 && status < 300) return { ok: true, alreadyEscalated: payload?.alreadyEscalated === true };
@@ -196,8 +203,11 @@ function coreMessage(payload) {
 
 export function escalateTools({
   credentialHeaders, sessionKey, appContext, locale, baseUrl, fetchImpl = fetch, timeoutMs = 60_000,
-  attachments, onEscalated, log = console.warn,
+  attachments, onEscalated, log = console.warn, userReports = false,
 }) {
+  // Roadmap-tool flag: once this turn's escalation went through, a repeated call (the model insisting, or
+  // calling twice for the same message) is answered without asking the core again.
+  let escalatedThisTurn = false;
   return {
     escalate_to_person: tool({
       description: [
@@ -210,15 +220,21 @@ export function escalateTools({
         'the read tools as short `findings` (e.g. "factura FV-108 en borrador"); never put amounts, emails',
         'or personal data in them. The app context is sent by the system. Returns ok true (and',
         'alreadyEscalated when the case already had a ticket) or ok false with an error.',
+        ...(userReports ? [
+          'Two more kinds exist: "suggestion" (a product idea, or a question about a feature that the',
+          'roadmap lookup did not answer; support-type ticket) and "bug" (a failure or wrong behaviour',
+          'the user reports; bug-type ticket). They need no error in the app context.',
+        ] : []),
       ].join(' '),
       inputSchema: z.object({
         reason: z.string().min(1).max(1000),
-        kind: z.enum(ESCALATION_KINDS).optional(),
+        kind: z.enum(userReports ? [...ESCALATION_KINDS, ...USER_REPORT_KINDS] : ESCALATION_KINDS).optional(),
         findings: z.array(z.string()).max(MAX_FINDINGS).optional(),
       }),
       execute: async ({ reason, kind, findings }) => {
         const caseId = caseIdFor(sessionKey);
         if (!caseId) return { ok: false, error: 'ticket_unavailable' };
+        if (userReports && escalatedThisTurn) return { ok: true, alreadyEscalated: true };
         const cleaned = cleanFindings(findings);
         const context = buildSupportContext(appContext);
         // The files the user attached in this chat (F4): the core uploads them to the new ticket.
@@ -241,6 +257,7 @@ export function escalateTools({
           const payload = await response.json().catch(() => null);
           const result = escalationResult(response.status, payload);
           // The files went with the escalation (the core skips what it cannot use): not sent twice.
+          if (result.ok) escalatedThisTurn = true;
           if (result.ok && files.length && typeof onEscalated === 'function') onEscalated();
           // The model only sees a small stable error; without this line the core's reason (for example "the
           // user has no email to open a ticket with") is lost and the failure cannot be told apart from an outage.
@@ -259,7 +276,11 @@ export function escalateTools({
  * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
  * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
  */
-export function supportToolSet({ unified, native, ...options }) {
+export function supportToolSet({ unified, native, roadmapTool, ...options }) {
+  if (native && roadmapTool) {
+    // Flag `support-roadmap-tool`: the roadmap lookup, and ideas / failure reports that become tickets.
+    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options) };
+  }
   if (native) return escalateTools(options);
   return unified ? supportTools(options) : {};
 }
@@ -307,7 +328,8 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * (`GET /sws/support/capabilities`) with the user's own credential; the browser's opinion is never
  * asked. `unified` is the backend flag `unified-support-copilot`; `native` is `copilot-native-support`
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
- * off). Any failure reads both false (behaviour as before).
+ * off). `roadmapTool` (flag `support-roadmap-tool`) is present, as true, only when on. Any failure reads
+ * both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
   return (await readSupportCapabilities(options)).capabilities;
@@ -328,6 +350,8 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
       capabilities: {
         unified: payload.unifiedSupportCopilot === true,
         native: payload.copilotNativeSupport === true,
+        // Only present when on (flag `support-roadmap-tool`; the core already reads it off without native).
+        ...(payload.supportRoadmapTool === true ? { roadmapTool: true } : {}),
       },
       failed: false,
     };

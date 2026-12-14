@@ -2773,6 +2773,63 @@
       "deferredItems": []
     },
     {
+      "id": "support-roadmap-tool",
+      "description": "The Copilot's own roadmap lookup and tickets for ideas and reports (native support, Epic ETP-3504, 12-14). On: the Copilot gets the tool check_roadmap, which the core serves (POST /sws/support/roadmap): the whole GitHub Projects v2 roadmap (paged) and the related open issues, matched by topic with ES/EN synonyms, with the real status of each item in plain words (disponible, en pruebas, en desarrollo, planificado, en evaluación), a short description and the date / iteration / text fields the project has; a date is told, as a plan that can change, only when the project carries one. The prompt asks the Copilot to call it for any question about the future, never to claim anything about the plan the tool did not return, and, when nothing is found (or the lookup fails) or the user asks to pass a suggestion on or to report a failure, to open the EGS support ticket with escalate_to_person (kind suggestion: support request type; kind bug: bug request type); etendo_feedback stays internal telemetry and is never a promise. The per-turn roadmap block of the diagnostics is not sent. Only meaningful on top of copilot-native-support. Off: the roadmap is the short per-turn prefetch of the diagnostics (never a date), ideas go through etendo_feedback, and the escalation refuses the two new kinds.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-roadmap-tool",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-roadmap-tool",
+          "FLAG_SUPPORT_ROADMAP_TOOL",
+          "ETGO_FLAG_SUPPORT_ROADMAP_TOOL",
+          "etendo.go.flags.support-roadmap-tool",
+          "supportRoadmapTool",
+          "CAPABILITY_SUPPORT_ROADMAP_TOOL",
+          "roadmapTool",
+          "check_roadmap",
+          "ROADMAP_TOOL_RULES",
+          "NATIVE_ROADMAP_PROMPT"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags.supportRoadmapTool: native AND this flag) and publishes it as supportRoadmapTool in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-roadmap-tool=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_ROADMAP_TOOL=true.",
+        "capability": {
+          "field": "supportRoadmapTool",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportRoadmapTool, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportRoadmapTool, SupportRoadmapEndpoint (404 off), SupportDiagnosticsEndpoint (skipRoadmap honoured only on), SupportEscalationEndpoint (kinds suggestion and bug only on), AI BFF supportTool.js (supportToolSet registers check_roadmap; escalateTools userReports adds the two kinds), server.js (supportMode roadmapTool, skipRoadmap, buildSystemPrompt), systemPrompt.js (NATIVE_ROADMAP_PROMPT; off = NATIVE_SUPPORT_PROMPT byte for byte) and diagnostics.js (no roadmap block).",
+      "paths": [
+        "tools/ai-bff/src/roadmapTool.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/diagnostics.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportRoadmapTest, SupportFeatureFlagsTest, SupportConversationsServletTest, SupportJiraEscalationTest) live in that repo's contribution to this feature, in its own flags-registry.json.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/roadmapTool.test.js",
+            "expected": true,
+            "note": "check_roadmap answer validation, the tool set only with the flag, suggestion and bug kinds, the roadmap prompt rules, flag off identical."
+          },
+          {
+            "path": "tools/ai-bff/test/roadmapTool.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the tool and the rules only with the flag; nothing found leads to a suggestion ticket."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
       "id": "psd2-sync-refresh",
       "description": "Refresh first on the manual bank sync (\"Sync now\") of PSD2-connected financial accounts in Etendo (ETP-6500). Off: the sync only reads what Salt Edge already stored, which the bank updates once a night, so a payment of today shows about 24 h later. On: the sync first asks Salt Edge to refresh the connection (a user-requested refresh is not charged and does not count against the PSD2 limit of 4 per day), waits at most 20 s inside the account's sync lock, then imports what Salt Edge holds. A refresh that is refused (cooldown), already running, still running after 20 s, failed or that needs a reconnect never blocks the import; the answer adds importedCount, refreshOutcome and nextRefreshInMinutes and a translated message with a code (BANK_SYNC_NO_NEW_TRANSACTIONS, BANK_REFRESH_IN_PROGRESS, BANK_REFRESH_COOLDOWN, BANK_REFRESH_FAILED, BANK_RECONNECT_REQUIRED). Each manual sync writes one PSD2_FINACC_LOG row with source MS (Manual sync). NOT gated: the five PSD2 module messages reworded by ClassicMessageRemap (group D) on every NEO and MCP exit whether the flag is on or off (intended), the scheduled process and Classic's Get Bank Statement (never refresh), duplicate detection (unchanged), pending movements (not imported), and the MS list value and the log row of the PSD2 module, which only a refresh-first sync writes. The MCP's syncBank calls the same endpoint, so it refreshes too.",
       "owner": "Agustin-Calderon",
