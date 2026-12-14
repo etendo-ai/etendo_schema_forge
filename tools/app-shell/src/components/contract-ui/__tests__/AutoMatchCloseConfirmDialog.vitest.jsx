@@ -71,11 +71,11 @@ describe('AutoMatchCloseConfirmDialog', () => {
     expect(props.onConfirm).not.toHaveBeenCalled();
   });
 
-  it('"Cerrar" is the destructive variant and "Seguir trabajando" the outline one', () => {
+  it('"Cerrar" is the danger pop-up button and "Seguir trabajando" the secondary one', () => {
     renderDialog();
-    expect(screen.getByTestId('automatch-close-confirm-action').className).toContain('bg-destructive');
-    const keep = screen.getByTestId('automatch-close-keep').className;
-    expect(keep).not.toContain('bg-destructive');
-    expect(keep).toContain('border');
+    expect(screen.getByTestId('automatch-close-confirm-action').style.background).toContain('--destructive');
+    const keep = screen.getByTestId('automatch-close-keep').style;
+    expect(keep.background).toContain('--card');
+    expect(keep.border).toContain('--border-control');
   });
 });
