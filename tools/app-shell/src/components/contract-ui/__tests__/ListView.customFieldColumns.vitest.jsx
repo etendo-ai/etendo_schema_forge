@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   hook: null,
   tableProps: null,
   reportProps: null,
+  refresh: null,
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -87,12 +88,19 @@ vi.mock('@/hooks/useEntity', async () => {
       const [sortColumn, setSortColumn] = useState(options.initialSortColumn);
       const [sortDirection, setSortDirection] = useState(options.initialSortDirection);
       state.calls.push(options);
+      // The resolved query, as the real hook keys it: a custom-field sort whose column is not known sorts by the
+      // tie-break alone, so it resolves to the same query as the window's own sort.
+      const sortDef = options.columnDefs?.[sortColumn];
+      const resolvedSort = sortColumn?.startsWith('cf:') && !sortDef?.attrSortDef
+        ? `${options.tieBreakSortColumn}:${options.tieBreakSortDirection}`
+        : `${sortColumn}:${sortDirection}`;
       state.hook = {
         items: [],
         loading: false,
         loadingMore: false,
         hasMore: false,
-        refresh: vi.fn(),
+        listQueryKey: [resolvedSort, options.trailingFilter ?? '', JSON.stringify(options.baseFilter ?? null)].join('|'),
+        refresh: state.refresh,
         loadMore: vi.fn(),
         meta: state.meta,
         listError: state.listError,
@@ -182,6 +190,7 @@ beforeEach(() => {
     hook: null,
     tableProps: null,
     reportProps: null,
+    refresh: vi.fn(),
   });
 });
 
@@ -295,6 +304,29 @@ describe('ListView — custom-field columns', () => {
       const distinctQueries = new Set(state.calls.map((call) => call.trailingFilter ?? ''));
       expect(distinctQueries.size).toBe(2);
     });
+  });
+
+  // BUG-6 (live QA): once the reload brings the definitions, the stale-sort fallback swaps `cf:A` for the window
+  // sort. Both resolve to the same backend query, so a second, identical GET must not be sent.
+  it('after a refusal, sends no second identical request when the stale sort falls back to the window sort', () => {
+    state.restored = restoredState({
+      advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A')] },
+      sortColumn: 'cf:A',
+      sortDirection: 'asc',
+    });
+    const { rerenderSame } = renderList({ listSortBy: 'documentNo desc' });
+
+    state.listError = 400;
+    rerenderSame();
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+
+    state.listError = null;
+    state.meta = metaWith([]);
+    rerenderSame();
+    rerenderSame();
+
+    expect(state.hook.sortColumn).toBe('documentNo');
+    expect(state.refresh).toHaveBeenCalledTimes(1);
   });
 
   describe('stale custom-field references', () => {

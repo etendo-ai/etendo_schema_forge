@@ -1078,11 +1078,17 @@ export function ListView({
   // stable across renders even though `hook.refresh` does not.
   const refreshList = useCallback(() => refreshRef.current?.(), []);
 
+  // ETP-6591 — the resolved query the list last asked for. A change of the raw inputs that resolves to the same backend
+  // query (e.g. a stale custom-field sort falling back to the window sort it was already sorted by) reloads nothing.
+  const lastListQueryKeyRef = useRef(hook.listQueryKey);
+
   useEffect(() => {
     if (!didInitialFetchRef.current) {
       didInitialFetchRef.current = true;
       return;
     }
+    if (hook.listQueryKey != null && hook.listQueryKey === lastListQueryKeyRef.current) return;
+    lastListQueryKeyRef.current = hook.listQueryKey;
     refreshRef.current?.();
     // `hook.listQueryKey` (ETP-6654): the resolved backend query. It changes when the table's
     // columns arrive after the first request and turn the UI sort/filter keys into backend keys,
