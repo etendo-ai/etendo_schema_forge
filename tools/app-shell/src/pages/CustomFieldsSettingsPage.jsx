@@ -48,6 +48,43 @@ export function canManageCustomFields(capabilities) {
  * Every rule (type locked once a field has values, an option in use, a window that does not accept custom
  * fields) is the backend's: its refusal is shown as it comes, already translated.
  */
+/**
+ * The header changes of an edit and, ETP-6693, whether the field is marked mandatory only after its options are
+ * saved: a mandatory list needs an active option first, so a field becoming a mandatory list is written optional
+ * (`mandatory: false` when it was mandatory) and marked mandatory last.
+ */
+function editChanges(field, { name, dataType, mandatory }) {
+  const changes = {};
+  if (name !== field.name) changes.name = name;
+  if (dataType !== field.dataType) changes.dataType = dataType;
+  const markAfterOptions = dataType === 'L' && mandatory && !(field.mandatory && field.dataType === 'L');
+  if (markAfterOptions) {
+    if (field.mandatory) changes.mandatory = false;
+  } else if (mandatory !== Boolean(field.mandatory)) {
+    changes.mandatory = mandatory;
+  }
+  return { changes, markAfterOptions };
+}
+
+/**
+ * Saves a list's options. When that fails after the edit cleared `mandatory` (a mandatory field turned into a
+ * list), puts the field's type and `mandatory` back; `error.mandatoryCleared` says whether that restore failed too.
+ * The refusal is rethrown either way.
+ *
+ * @param field the field with its current `updated` token
+ */
+async function saveOptionsOrRestore(apiFetch, ui, field, clearedMandatory, before, after) {
+  try {
+    await saveOptions(apiFetch, ui, field.id, before, after);
+  } catch (error) {
+    if (clearedMandatory) {
+      error.mandatoryCleared = await updateField(apiFetch, ui, field, { dataType: field.dataType, mandatory: true })
+        .then(() => false, () => true);
+    }
+    throw error;
+  }
+}
+
 export default function CustomFieldsSettingsPage() {
   const ui = useUI();
   const tMenu = useMenuLabel();
@@ -192,32 +229,15 @@ export default function CustomFieldsSettingsPage() {
       toast.success(ui('customFieldsCreated', { name }));
       return;
     }
-    const changes = {};
-    if (name !== field.name) changes.name = name;
-    if (dataType !== field.dataType) changes.dataType = dataType;
-    // ETP-6693: a mandatory list needs an active option first, so it is marked mandatory after its options.
-    const markAfterOptions = dataType === 'L' && mandatory && !(field.mandatory && field.dataType === 'L');
-    if (markAfterOptions) {
-      if (field.mandatory) changes.mandatory = false;
-    } else if (mandatory !== Boolean(field.mandatory)) {
-      changes.mandatory = mandatory;
-    }
+    const { changes, markAfterOptions } = editChanges(field, { name, dataType, mandatory });
     const updated = Object.keys(changes).length ? await updateField(apiFetch, ui, field, changes) : null;
+    const updatedToken = updated?.updated ?? field.updated;
     if (dataType === 'L') {
-      try {
-        await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
-      } catch (error) {
-        // A mandatory non-list field turned into a list lost mandatory in the first update: put both back.
-        if (changes.mandatory === false) {
-          const restore = { ...field, updated: updated?.updated ?? field.updated };
-          error.mandatoryCleared = await updateField(apiFetch, ui, restore, { dataType: field.dataType, mandatory: true })
-            .then(() => false, () => true);
-        }
-        throw error;
-      }
+      const current = { ...field, updated: updatedToken };
+      await saveOptionsOrRestore(apiFetch, ui, current, changes.mandatory === false, dialogOptions, options);
     }
     if (markAfterOptions) {
-      await updateField(apiFetch, ui, { ...field, updated: updated?.updated ?? field.updated }, { mandatory: true });
+      await updateField(apiFetch, ui, { ...field, updated: updatedToken }, { mandatory: true });
     }
     toast.success(ui('customFieldsUpdated', { name }));
   };
