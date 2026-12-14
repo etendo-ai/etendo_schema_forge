@@ -4,8 +4,8 @@ import YearPage from '@generated/fiscal-calendar/generated/web/fiscal-calendar/Y
 import AccountingPanel from './AccountingPanel.jsx';
 import PeriodsExpandablePanel from './PeriodsExpandablePanel.jsx';
 import YearCloseStatusBadge from './YearCloseStatusBadge.jsx';
+import { isYearClosed } from './yearPeriodStatus.jsx';
 import YearTableWithCloseStatus, { CurrentFiscalYearContext } from './YearTableWithCloseStatus.jsx';
-import { useYearCloseStatus } from './useYearCloseStatus.js';
 import { useYearHasPeriods } from './useYearHasPeriods.js';
 import { useCalendarReview } from '@/pages/first-steps/useCalendarReview.js';
 import CloseYearModal from '@/windows/custom/fiscal-calendar/CloseYearModal';
@@ -15,10 +15,11 @@ import UndoCloseYearModal from '@/windows/custom/fiscal-calendar/UndoCloseYearMo
 // the generated `YearPage.jsx`'s own `processes` const exactly — kept in sync manually since
 // this is a hand-written override (see the `processesForCalendar` comment below for why it must
 // be a full replacement, not a merge). Update both places together if the process params change.
+// One deliberate difference: no `style: 'positive'`. Guardar is the page's primary action and
+// "Crear períodos" a secondary, outlined one (ETP-5592 CP-5).
 const CREATE_PERIODS_PROCESS = {
   name: 'processNow',
   label: 'Create Periods',
-  style: 'positive',
   params: [
     {
       key: 'FISCALYEARSTART',
@@ -91,23 +92,11 @@ function PeriodsExpandablePanelForCalendar(props) {
   );
 }
 
-// `topbarExtra` (DetailView.jsx's left-group slot, right after Cancel and the status pills — where
-// every document shows its status, ETP-5592) passes { data, recordId, token, apiBaseUrl, api, ... }
-// — `apiBaseUrl` here is DetailView's own base (`.../fiscal-calendar`), so it needs the same
-// rewrite as the secondary-tab panels above to reach the `end-year-close` spec's accounting endpoint.
-function YearCloseStatusBadgeForCalendar(props) {
-  return (
-    <YearCloseStatusBadge
-      {...props}
-      apiBaseUrl={`${rootApiBase(props.apiBaseUrl)}/end-year-close`}
-      data-testid="YearCloseStatusBadge__5e732c" />
-  );
-}
-
 export default function CalendarWindow(props) {
   const ui = useUI();
+  // `/new` routes carry the literal recordId `'new'`: no year to ask about yet (ETP-5592 CP-15).
+  const savedRecordId = props.recordId === 'new' ? undefined : props.recordId;
   const yearApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/fiscal-calendar`;
-  const endYearCloseApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/end-year-close`;
   const periodControlApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/open-close-period-control`;
   const secondaryTabs = [
     { key: 'periods', label: ui('calendarPeriodsTab'), Panel: PeriodsExpandablePanelForCalendar },
@@ -125,41 +114,37 @@ export default function CalendarWindow(props) {
   const [closeYearTarget, setCloseYearTarget] = useState(null);
   const [undoCloseYearTarget, setUndoCloseYearTarget] = useState(null);
 
-  // Reuses the exact same "closed iff end-year-close has closing entries" derivation as the
-  // status badge/list column — never a second, different derivation — so the visible menu
-  // action can never disagree with what the badge/column show for the same year.
-  const closed = useYearCloseStatus(props.recordId, endYearCloseApiBaseUrl);
-
   // "Create Periods" (`year.processNow`) should stop being offered once the year already has at
   // least one `C_Period` record — the same relationship the Periods tab (`PeriodsExpandablePanel`)
   // already fetches, via a dedicated lightweight existence check (not a full periods fetch) so
   // this header button and that tab don't share React state across specs.
-  const hasPeriods = useYearHasPeriods(props.recordId, periodControlApiBaseUrl);
+  const hasPeriods = useYearHasPeriods(savedRecordId, periodControlApiBaseUrl);
 
   // The generated `YearPage.jsx`'s own `processes` is a plain array, not a function of the
   // current record — same "wholesale override, not merge" constraint already documented above
   // for `menuActions` (props spread in YearPage.jsx overrides it entirely, it cannot be composed
-  // from outside). While the existence check is still loading (`undefined`) or failed (`null`),
-  // default to showing the button — the common case (a not-yet-populated year) — rather than
-  // hiding a valid action on a transient fetch hiccup.
+  // from outside). Once the year has periods the button stays, disabled, with the reason as its
+  // tooltip (ETP-5592 CP-5). While the check is still loading (`undefined`) or failed (`null`) it
+  // stays enabled — the common case (a not-yet-populated year).
   //
   // ETP-5577 (H1): the range preselects the start month of the calendar's current fiscal year,
   // because a new year with a different start would overlap it (the backend answers 409).
   const { fiscalYearStart, year: currentYear } = useCalendarReview();
   const processesForCalendar = useMemo(
-    () => (hasPeriods === true ? [] : [withFiscalYearStartDefault(fiscalYearStart)]),
+    () => [hasPeriods === true
+      ? { ...withFiscalYearStartDefault(fiscalYearStart), disabled: true, disabledReasonKey: 'calendarPeriodsAlreadyCreated' }
+      : withFiscalYearStartDefault(fiscalYearStart)],
     [hasPeriods, fiscalYearStart]
   );
 
+  // Which of the two year-end actions the kebab offers: the year's stored `etgoIsClosed` (Close
+  // Year ran, per core's AD_Org_Closing), the same flag as the "Año cerrado" tag.
   const menuActionsForCalendar = useCallback(({ data }) => {
-    // While the closed-status check is still loading (`undefined`) or failed (`null`), default
-    // to offering "Cerrar Año" — the common case (a not-yet-closed year) rather than showing
-    // nothing or, worse, the wrong action.
-    if (closed === true) {
+    if (isYearClosed(data)) {
       return [{ key: 'undoCloseYear', labelKey: 'undoCloseYearTitle', onClick: () => setUndoCloseYearTarget(data ?? null) }];
     }
     return [{ key: 'closeYear', labelKey: 'closeYearTitle', onClick: () => setCloseYearTarget(data ?? null) }];
-  }, [closed]);
+  }, []);
 
   return (
     <CurrentFiscalYearContext.Provider value={currentYear ?? null}>
@@ -167,10 +152,11 @@ export default function CalendarWindow(props) {
         {...props}
         apiBaseUrl={yearApiBaseUrl}
         secondaryTabs={secondaryTabs}
-        topbarExtra={YearCloseStatusBadgeForCalendar}
+        topbarExtra={YearCloseStatusBadge}
         Table={YearTableWithCloseStatus}
         menuActions={menuActionsForCalendar}
         processes={processesForCalendar}
+        newLabel={ui('calendarNewYear')}
         data-testid="CalendarPage__f478"
       />
       {closeYearTarget && (

@@ -29,7 +29,7 @@ import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
 import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
-import { committedItemFromRow } from './selectorSelection.js';
+import { committedItemFromRow, selectionChangesMappedFields } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { columnFlex, isLineGridColumn, withLinesAbsorberColumn } from '@/lib/linesColumnWidth.js';
 import { isNoTruncateColumn, withContentWidths, rowsWithDraft } from '@/lib/linesContentWidth.js';
@@ -1622,8 +1622,10 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     hasValidationErrorRef.current = false;
     setInvalidCell(null);
     const original = row[col.key];
-    // Skip if unchanged (string compare for safety against type drift).
-    if (String(original ?? '') === String(value ?? '')) return;
+    // Skip if unchanged (string compare for safety against type drift), unless the pick changes a
+    // mapped field: the stock drawer returns the same product with another bin (ETP-5948 CP-2).
+    const sameValue = String(original ?? '') === String(value ?? '');
+    if (sameValue && !selectionChangesMappedFields(col, row, extras.selectedItem)) return;
     if (isValueBelowMin(col, value)) {
       hasValidationErrorRef.current = true;
       setInvalidCell({ rowId: row.id, colKey: col.key });
@@ -1665,6 +1667,8 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
         // the callout needs (e.g. product_PSTD, product_PLIM). DetailView merges them
         // into the row snapshot before firing the callout.
         selectedItem: extras.selectedItem,
+        // Same id, other mapped values: write only those, no callout (it would reset the quantity).
+        ...(sameValue && { mappedOnly: true }),
       });
       // Per-row toast id so editing several cells of the same row in quick
       // succession collapses into one rolling toast — sonner resets the timer

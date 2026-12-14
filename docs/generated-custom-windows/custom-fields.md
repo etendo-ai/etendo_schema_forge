@@ -91,12 +91,19 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   defensive fallback (`valueCountOf` answers `null` for anything that is not a non-negative number). The
   backend also refuses deleting a definition with values (422, `ETGO_CustomFieldDefinitionInUse`), which the
   page shows as it comes if a stale count lets the user try.
-- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
+- **Mandatory (ETP-6693)**: each mandatory field shows an *Obligatorio* badge on its row (next to *Inactivo*); a *Obligatorio* switch on create and edit, with a hint that records already saved
+  are not filled in automatically. The backend enforces it (record writes, clearing a value, completion) — see
+  `com.etendoerp.go/docs/product-attributes.md` → *Mandatory fields*. The backend refuses a mandatory list
+  without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory
+  after its options (rolling the field back if that fails), the edit marks a list mandatory after saving its
+  options, and `saveOptions` deletes removed options last so a mandatory list never drops to zero mid-save.
+  Turning a mandatory text/number/date field into a list drops mandatory in the first update; if the options then
+  fail, the page puts the type and mandatory back, and if that fails too it toasts that the field is no longer
+  mandatory (`customFieldsMandatoryCleared`).
 
 Explicitly **not** on this page (V1 scope):
 
 - Scoping a field to a category or another subset of records: a field applies to every record of its window.
-- Mandatory fields.
 - Filling values on a record (the window's own Custom fields tab, below) and viewing, filtering or sorting
   records by their custom values (the grid, ETP-6591).
 
@@ -130,8 +137,9 @@ through the API.
 Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
 *Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
 deactivated afterwards shows the option's key instead of its label (pending a backend fix); the product
-create popup opened from a line's product selector does not offer the tab; a field marked mandatory through
-the API only shows an asterisk, nothing enforces it yet.
+create popup opened from a line's product selector does not offer the tab. A mandatory field shows an asterisk;
+the backend refuses a save that leaves it empty and completing the record while it is empty (ETP-6693), and the
+tab shows that refusal as it comes.
 
 ---
 
