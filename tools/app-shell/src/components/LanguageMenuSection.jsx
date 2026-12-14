@@ -1,49 +1,63 @@
-import { TranslateIcon } from '@phosphor-icons/react';
+import { CheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { CircleFlag } from '@/components/ui/circle-flag.jsx';
 
-/**
- * The languages the app offers in its user menu: one row per locale, with its flag and its own
- * name. Extracted from `UserAvatarButton` (ETP-6209) so the customer portal, which has no user
- * menu, offers exactly the same list.
- */
 export const APP_LOCALES = Object.freeze([
-  { code: 'en_US', flag: '🇺🇸', label: 'English' },
-  { code: 'es_ES', flag: '🇪🇸', label: 'Español' },
+  { code: 'en_US', label: 'English' },
+  { code: 'es_ES', label: 'Español' },
 ]);
 
+/** The language menu's order (Figma, ETP-6365): Español first. */
+const MENU_LOCALES = ['es_ES', 'en_US']
+  .map((code) => APP_LOCALES.find((entry) => entry.code === code))
+  .filter(Boolean);
+
+/** Flag (lowercase ISO 3166 region) of a locale code: `es_ES` -> `es`. No region -> `null`. */
+export function localeFlagCode(code) {
+  const region = /^[a-z]{2,3}[_-]([A-Za-z]{2})$/.exec(String(code ?? ''))?.[1];
+  return region ? region.toLowerCase() : null;
+}
+
 /**
- * The "Idioma" section of the app's user menu (`UserAvatarButton`): the `TranslateIcon` title, then one
- * row per {@link APP_LOCALES} entry; the active one on `bg-muted` and semibold. Meant to sit inside
- * a `DropdownMenuContent`.
- *
- * @param {string} locale the active locale code
- * @param {Function} setLocale switches the locale
- * @param {(code: string) => string} testIdFor each row's `data-testid`
+ * Language group of the user menu (and the portal's): "Idioma" heading with no icon, then one row
+ * per language with its round flag, label and, on the active one, a soft background and a check.
+ * Shared by `UserAvatarButton` and the portal user menu.
  */
 export function LanguageMenuSection({ locale, setLocale, testIdFor = (code) => `user-menu-language-${code}` }) {
   const ui = useUI();
   return (
-    <div className="px-2 pt-2 pb-1">
-      <p className="flex items-center gap-1.5 px-2 pb-1 text-xs font-medium text-muted-foreground">
-        <TranslateIcon className="h-3.5 w-3.5" data-testid="Languages__9f3744" />
+    <div role="group" aria-label={ui('language')} className="py-1">
+      <p className="px-4 py-1 text-xs leading-6 font-normal tracking-[-0.005em] text-[#6B7280]">
         {ui('language')}
       </p>
-      {APP_LOCALES.map((l) => (
-        <button
-          key={l.code}
-          type="button"
-          onClick={() => setLocale(l.code)}
-          data-testid={testIdFor(l.code)}
-          className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors ${
-            locale === l.code
-              ? 'bg-muted font-semibold text-foreground'
-              : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-          }`}
-        >
-          <span className="text-sm leading-none">{l.flag}</span>
-          {l.label}
-        </button>
-      ))}
+      <div className="px-2">
+        {MENU_LOCALES.map((l) => {
+          const selected = locale === l.code;
+          const flag = localeFlagCode(l.code);
+          return (
+            <button
+              key={l.code}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              onClick={() => setLocale(l.code)}
+              data-testid={testIdFor(l.code)}
+              data-selected={selected ? 'true' : undefined}
+              className={`flex h-8 w-full items-center rounded-md px-2 py-1 text-left text-sm leading-6 font-normal text-[#1B1A1F] transition-colors ${
+                selected ? 'bg-[#F3F5F9]' : 'hover:bg-muted/50'
+              }`}
+            >
+              {flag ? (
+                <span className="flex w-6 shrink-0 items-center pl-1" aria-hidden="true">
+                  <CircleFlag code={flag} className="h-5 w-5" data-testid={`${testIdFor(l.code)}-flag`} />
+                </span>
+              ) : null}
+              <span className="flex-1 px-2">{l.label}</span>
+              {selected ? <CheckIcon className="mr-1 h-5 w-5 shrink-0 text-[#325CFF]" aria-hidden="true" /> : null}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

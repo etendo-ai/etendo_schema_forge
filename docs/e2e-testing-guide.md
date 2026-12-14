@@ -1232,7 +1232,7 @@ Shared UI components (`EntityForm`, `DetailView`, `ListView`, `DataTable`) emit 
 | `topbar-quick-actions-overflow` | — | Right-side `⋯` trigger (compact breakpoint only) |
 | `topbar-quick-actions-overflow-menu` | — | Right-side `⋯` popover |
 | `user-menu-logout` | — | User menu logout button |
-| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option |
+| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option (`role=menuitemradio`, `aria-checked`; round flag inside, `<testid>-flag`) |
 | `location-field-{name}` | `location-field-city`, `location-field-postalCode` | Location modal input fields |
 | `location-country-picker` | — | Location modal country select |
 | `location-save` | — | Location modal save button |

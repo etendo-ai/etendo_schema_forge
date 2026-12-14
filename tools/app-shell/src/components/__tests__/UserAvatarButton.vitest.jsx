@@ -207,10 +207,10 @@ describe('UserAvatarButton', () => {
 
     // The menu marks the active language; the testids stay the ones the app menu always had
     // (LanguageMenuSection keeps them as its default, and the portal passes its own).
-    expect(screen.getByTestId('user-menu-language-en_US').className).toMatch(/font-semibold/);
-    expect(screen.getByTestId('user-menu-language-es_ES').className).not.toMatch(/font-semibold/);
+    expect(screen.getByTestId('user-menu-language-en_US')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('user-menu-language-es_ES')).toHaveAttribute('aria-checked', 'false');
 
-    await user.click(screen.getByRole('button', { name: /Español/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Español/ }));
 
     expect(setLocaleMock).toHaveBeenCalledWith('es_ES');
   });

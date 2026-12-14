@@ -1,6 +1,7 @@
 import { StatusTag } from '@/components/ui/status-tag';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useFlagUrl } from '@/components/ui/circle-flag.jsx';
 import { RATE_STATUS, currencyFlagCode } from './conversionRatesModel.js';
 
 /**
@@ -36,44 +37,6 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
       <StatusTag tone={def.tone} label={ui(def.key)} data-testid="StatusTag__convrate-status" />
     </span>
   );
-}
-
-/**
- * One lazy loader per round flag SVG of `circle-flags` (`flags/<code>.svg`, lowercase ISO 3166
- * alpha-2 plus regions), keyed by file name without `.svg`. Each loader is a dynamic import of
- * `<code>.svg?url`, so the build emits every flag as its own tiny chunk that resolves to the image
- * URL (a hashed asset, or a `data:` URI for SVGs under Vite's `assetsInlineLimit`, which is most
- * flags). The main bundle only carries this map of loaders, never the flags; a flag is fetched the
- * first time it is shown. This map is also the "does a flag exist" check: a code with no file has
- * no loader and keeps the ISO avatar.
- * `circle-flags-svg` is a `resolve.alias` (vite.config.js and vitest.config.js) to the package's
- * `flags` folder, resolved with `require.resolve` wherever npm installed it; `exhaustive` is
- * required because Vite skips `node_modules` in globs by default.
- */
-const FLAG_URL_LOADERS = Object.fromEntries(
-  Object.entries(import.meta.glob(
-    'circle-flags-svg/*.svg',
-    { query: '?url', import: 'default', exhaustive: true },
-  )).map(([path, load]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), load]),
-);
-
-function flagLoader(code) {
-  return Object.hasOwn(FLAG_URL_LOADERS, code) ? FLAG_URL_LOADERS[code] : null;
-}
-
-/** URL of the flag asset of `code`, or `null` while it loads, when there is none, or on failure. */
-function useFlagUrl(code) {
-  const [loaded, setLoaded] = useState({ code: null, url: null });
-  useEffect(() => {
-    const load = code ? flagLoader(code) : null;
-    if (!load) return undefined;
-    let alive = true;
-    load()
-      .then((url) => { if (alive) setLoaded({ code, url }); })
-      .catch(() => { if (alive) setLoaded({ code, url: null }); });
-    return () => { alive = false; };
-  }, [code]);
-  return loaded.code === code ? loaded.url : null;
 }
 
 /**
