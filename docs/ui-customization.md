@@ -4360,12 +4360,18 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
   `primaryTone` keeps working (`'primary'` maps to the `brand` variant, `'danger'` to `danger`).
 - Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
-  `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`). Guardrail:
+  `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`); ETP-6721 (Lote 1): `NewAccountWizard`
+  (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
+  `ImportLinesModal`, `DeleteConfirmDialog` (danger), `OAuth2ClientDialog` (footers only; strings untouched).
+  Guardrail:
   `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
-- **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog`,
-  `OAuth2ClientDialog`, `CustomFieldDialog`, `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`,
-  `ChangeSifDialog`, `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`,
-  `InvoicePickerModal`, `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
+- **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog` and
+  `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`, `InviteUserDialog`,
+  `PlanChangeDialog`, `EditDescriptionDialog`, `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,
+  `InvoicePickerModal`, `DocumentPickerModal`. Not migrated on purpose: the built-in corner X of the shared
+  `ui/dialog` primitive (`DeleteConfirmDialog`, `NewAccountWizard`) and in-body controls (wizard back arrow,
+  type/bank cards, `ImportLinesModal` select-all, the in/out toggle of `NewTransactionModal`); a raw button
+  that is body content carries a `popup-button-ok:` comment on the line above (the guardrail honours it).
 - **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with
   `PopupButton` (map the old primary to `primary`, the old cancel to `secondary`, a destructive confirm to
   `danger`), keep the `data-testid`s and handlers, drop the local button styles, then add the file to
