@@ -268,7 +268,21 @@ export const MISSING_FIELD_LABEL_KEYS = Object.freeze({
   countryName: 'invoiceInboxReviewFieldCountry',
 });
 
-const MISSING_FIELDS_TEXT = /^Missing required field\(s\):\s*(.+)$/i;
+const MISSING_FIELDS_PREFIX = 'missing required field(s):';
+const LINE_TERMINATORS = ['\n', '\r', '\u2028', '\u2029'];
+
+/**
+ * The field list after the case-insensitive "Missing required field(s):" prefix, or null when `text` is not that sentence
+ * (also null when nothing follows the prefix or the list spans several lines). Plain string ops on purpose: a regex such as
+ * `\s*(.+)$` backtracks super-linearly (Sonar javascript:S5852).
+ */
+function missingFieldsList(text) {
+  if (typeof text !== 'string' || !text.toLowerCase().startsWith(MISSING_FIELDS_PREFIX)) return null;
+  const rest = text.slice(MISSING_FIELDS_PREFIX.length);
+  // A whitespace-only list keeps its last character, so it still reads as "the sentence with no known field".
+  const body = rest.trimStart() || rest.slice(-1);
+  return body === '' || LINE_TERMINATORS.some((ch) => body.includes(ch)) ? null : body;
+}
 
 /** The labels of the known field names of a list (`['streetName', 'x']` → `['Calle']`), without repeats. */
 function missingFieldLabels(ui, names) {
@@ -294,9 +308,9 @@ export function vendorAddressFieldsTail(ui, params = {}) {
 
 /** "Missing required field(s): streetName, cityName" in the user's language, never with the internal names; null when `text` is not that sentence. */
 function localizeMissingFieldsText(ui, text) {
-  const match = MISSING_FIELDS_TEXT.exec(text);
-  if (!match) return null;
-  const labels = missingFieldLabels(ui, match[1].split(','));
+  const list = missingFieldsList(text);
+  if (list === null) return null;
+  const labels = missingFieldLabels(ui, list.split(','));
   return labels.length > 0
     ? ui('invoiceInboxConfirmDetailMissingFields', { fields: labels.join(', ') })
     : ui('invoiceInboxConfirmDetailMissingFieldsGeneric');

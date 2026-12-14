@@ -292,6 +292,14 @@ describe('the new vendor address refusal never shows internal field names (ETP-6
     assert.equal(confirmFailedDetail(uiOf('en_US'), null, 'Missing required field(s): secretColumn'), 'Required fields are missing.');
   });
 
+  it('the missing-fields sentence is matched case-insensitively, tolerates spacing, and rejects an empty or multi-line list', () => {
+    const es = uiOf('es_ES');
+    assert.equal(confirmFailedDetail(es, null, 'MISSING REQUIRED FIELD(S):    streetName'), 'Faltan datos obligatorios: Calle');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s):   '), 'Faltan datos obligatorios.');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s):'), 'Missing required field(s):');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s): streetName\ncityName'), 'Missing required field(s): streetName\ncityName');
+  });
+
   it('the missing list of the vendor address step is shown as labels, other steps keep theirs', () => {
     const info = { code: 'step_failed', params: { step: 'vendorAddress', reason: 'x', missing: ['streetName', 'weird'] } };
     assert.equal(confirmFailedDetail(uiOf('es_ES'), info), 'Dirección del nuevo proveedor: x (Calle)');
