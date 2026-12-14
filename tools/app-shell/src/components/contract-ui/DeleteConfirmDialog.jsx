@@ -82,7 +82,7 @@ export function DeleteConfirmDialog({
       data-testid={`Dialog__${scope}`}>
       <DialogContent
         // `[&>button]:hidden` hides the primitive's own corner X (DialogContent's only direct
-        // <button> child) while deleting; the footer buttons sit inside DialogFooter.
+        // button child) while deleting; the footer buttons sit inside DialogFooter.
         className={[
           'max-w-sm',
           notice ? 'bg-card' : '',

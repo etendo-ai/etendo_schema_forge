@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowRightIcon, CheckIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
-// popup-button-ok: the option cards are selectable rows, not footer/close buttons (those use PopupButton).
 import { PopupButton, POPUP_BUTTON_STYLES, POPUP_FOCUS_RING_CLS } from './PopupButton.jsx';
 
 /**
@@ -552,6 +551,7 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef, tone = 'd
     : base;
   const Icon = option.icon ?? ReceiptIcon;
   return (
+    // popup-button-ok: the option cards are selectable rows, not footer/close buttons (those use PopupButton).
     <button
       ref={buttonRef}
       type="button"

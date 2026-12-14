@@ -4364,14 +4364,14 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
   `ImportLinesModal`, `DeleteConfirmDialog` (danger), `OAuth2ClientDialog` (footers only; strings untouched).
   Guardrail:
-  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
+  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button).
 - **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog` and
   `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`, `InviteUserDialog`,
   `PlanChangeDialog`, `EditDescriptionDialog`, `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,
   `InvoicePickerModal`, `DocumentPickerModal`. Not migrated on purpose: the built-in corner X of the shared
   `ui/dialog` primitive (`DeleteConfirmDialog`, `NewAccountWizard`) and in-body controls (wizard back arrow,
   type/bank cards, `ImportLinesModal` select-all, the in/out toggle of `NewTransactionModal`); a raw button
-  that is body content carries a `popup-button-ok:` comment on the line above (the guardrail honours it).
+  that is body content carries a `popup-button-ok: <reason>` comment on the line directly above its opening tag; the guardrail exempts only that button (there is no file-level opt-out, and every listed file must still import `PopupButton`).
 - **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with
   `PopupButton` (map the old primary to `primary`, the old cancel to `secondary`, a destructive confirm to
   `danger`), keep the `data-testid`s and handlers, drop the local button styles, then add the file to

@@ -12,8 +12,9 @@ import { fileURLToPath } from 'node:url';
  * close icon of a migrated pop-up go through `<PopupButton>` (shape, size, focus ring, disabled
  * look); a raw `<button>` / ui `<Button>` there would drift from the other pop-ups again.
  * Dialogs not migrated yet are NOT listed here; add one when it adopts PopupButton.
- * Way out, deliberately visible in a diff: a `popup-button-ok: <reason>` comment in the file, or on the
- * line directly above one specific raw button that is body content (a toggle), not a footer/close button.
+ * Way out, deliberately visible in a diff: a `popup-button-ok: <reason>` comment on the line directly
+ * above ONE specific raw button that is body content (a toggle), not a footer/close button. There is no
+ * file-level opt-out: every listed file must import PopupButton and every other raw button fails.
  */
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
@@ -32,15 +33,31 @@ const MIGRATED = [
   'windows/custom/financial-account/AccountFormStep.jsx',
 ];
 
+/** Lines (1-based) of raw `<button` / `<Button` openers not exempted by `popup-button-ok:` on the line above. */
+export function findRawButtons(src) {
+  const lines = src.split('\n');
+  const found = [];
+  lines.forEach((l, i) => {
+    if (/<(button|Button)\b/.test(l) && !(lines[i - 1] ?? '').includes('popup-button-ok:')) found.push(i + 1);
+  });
+  return found;
+}
+
 describe('popup buttons policy (ETP-6575)', () => {
   for (const rel of MIGRATED) {
     it(`${rel} uses PopupButton and no raw <button>/<Button>`, () => {
       const src = readFileSync(join(SRC, rel), 'utf8');
-      if (src.includes('popup-button-ok:')) return;
       assert.match(src, /PopupButton/, `${rel} must import PopupButton`);
-      const lines = src.split('\n');
-      const raw = lines.filter((l, i) => /<(button|Button)[\s>]/.test(l) && !(lines[i - 1] ?? '').includes('popup-button-ok:'));
-      assert.deepEqual(raw, [], `${rel} has raw buttons; use <PopupButton> or add "popup-button-ok: <reason>"`);
+      assert.deepEqual(findRawButtons(src), [], `${rel} has raw buttons; use <PopupButton> or put "popup-button-ok: <reason>" on the line above`);
     });
   }
+
+  it('reports a raw multi-line <button> and honours the comment only on the line above', () => {
+    const multiLine = 'x\n<button\n  type="button"\n  onClick={f}\n>\n';
+    assert.deepEqual(findRawButtons(multiLine), [2]);
+    assert.deepEqual(findRawButtons('<Button\n  variant="outline"\n/>'), [1]);
+    assert.deepEqual(findRawButtons('// popup-button-ok: body toggle\n<button\n  type="button"\n>'), []);
+    assert.deepEqual(findRawButtons('// popup-button-ok: body toggle\n\n<button\n>'), [3]);
+    assert.deepEqual(findRawButtons('<PopupButton\n  variant="close"\n/>'), []);
+  });
 });

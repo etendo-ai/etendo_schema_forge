@@ -31,12 +31,6 @@ vi.mock('@/components/ui/dialog.jsx', () => ({
   DialogTitle: ({ children, ...rest }) => <h2 {...rest}>{children}</h2>,
 }));
 
-vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, onClick, disabled, ...rest }) => (
-    <button onClick={onClick} disabled={disabled} {...rest}>{children}</button>
-  ),
-}));
-
 vi.mock('@phosphor-icons/react', () => ({
   WarningIcon: (props) => <svg {...props} />,
   CircleNotchIcon: (props) => <svg {...props} />,
