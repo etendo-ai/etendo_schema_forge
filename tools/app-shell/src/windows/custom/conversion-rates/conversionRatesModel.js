@@ -18,6 +18,27 @@
  * viewer's previous evening west of the server, and is shown so (QA decision, ETP-6365).
  */
 
+/** The `circle-flags` file of the European Union flag (`flags/eu.svg`). */
+export const EU_FLAG_CODE = 'eu';
+
+/**
+ * The `circle-flags` file name (without `.svg`) to try for an ISO 4217 currency code, or `null`
+ * when the ISO avatar is shown without trying any. Pure: it does not know which files exist — the
+ * flag loader map of `CurrencyIsoAvatar` does, and a code with no file there shows the ISO avatar.
+ *
+ * - `EUR` → `eu` (the European Union flag).
+ * - Any `X…` code → `null`: supranational and non-country units (XOF, XAF, XCD, XPF, XAU, XDR…).
+ * - Otherwise the first two letters lowercased, which ISO 4217 takes from the ISO 3166 country
+ *   and `circle-flags` names its files by (ARS → `ar`, USD → `us`, GBP → `gb`).
+ */
+export function currencyFlagCode(iso) {
+  const code = String(iso ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return null;
+  if (code === 'EUR') return EU_FLAG_CODE;
+  if (code.startsWith('X')) return null;
+  return code.slice(0, 2).toLowerCase();
+}
+
 /** A validity end at or after this year means "no end date" (the open range, `9999-12-31`). */
 export const OPEN_END_YEAR = 2999;
 
@@ -152,6 +173,11 @@ export function validToWallClock(row) {
   return row.validToDate;
 }
 
+/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
+export function dateDotTime(text) {
+  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
+}
+
 /**
  * The "Válido hasta" text of a history row (`dd/MM/yyyy HH:mm`, see {@link validToWallClock}),
  * in the viewer's zone when `zone` (a {@link createZoneView}) is given; `null` for an open range.
@@ -272,6 +298,27 @@ function isReadableZoneName(name) {
   return typeof name === 'string' && /\p{Ll}/u.test(name) && !/^(GMT|UTC)[+-]?/.test(name);
 }
 
+/**
+ * Drops the word "estándar" / "Standard" of an `Intl` long zone name (*hora estándar de Argentina* →
+ * *hora de Argentina*, *Argentina Standard Time* → *Argentina Time*): the short name of the design.
+ */
+const STANDARD_WORDS = new Set(['estándar', 'standard']);
+
+/** Splits on whitespace without a quantified regex (Sonar S5852): one char per split, empties dropped. */
+function words(name) {
+  return name.split(/\s/u).filter(Boolean);
+}
+
+function withoutStandardWord(name) {
+  if (typeof name !== 'string') return name;
+  const parts = words(name);
+  const last = parts.length - 1;
+  // Only an inner word is dropped: it must have a word before and after it.
+  return parts
+    .filter((word, i) => i === 0 || i === last || !STANDARD_WORDS.has(word.toLowerCase()))
+    .join(' ');
+}
+
 function intlZoneName(zone, epoch, locale, style) {
   try {
     const part = new Intl.DateTimeFormat(intlLocale(locale), { timeZone: zone, timeZoneName: style })
@@ -288,8 +335,8 @@ function intlZoneName(zone, epoch, locale, style) {
  * unless nothing better exists:
  *
  * 1. a UTC zone id → `UTC`;
- * 2. `Intl` `longGeneric` when it is a readable name — *hora estándar de Argentina*, *hora de
- *    Europa central*, *Argentina Standard Time*;
+ * 2. `Intl` `longGeneric` when it is a readable name, without the word "estándar" / "Standard"
+ *    ({@link withoutStandardWord}) — *hora de Argentina*, *hora de Europa central*, *Argentina Time*;
  * 3. else `Intl` `long` when readable;
  * 4. last resort, the offset ({@link zoneOffsetLabel}, `GMT-3`) — only when `Intl` gives no
  *    readable name (an abbreviation such as `CET` / `ART`, an offset, or no support).
@@ -303,15 +350,60 @@ function intlZoneName(zone, epoch, locale, style) {
 export function zoneName(zone, { epoch = Date.now(), locale } = {}) {
   if (UTC_ZONES.has(zone)) return 'UTC';
   for (const style of ['longGeneric', 'long']) {
-    const name = intlZoneName(zone, epoch, locale, style);
+    const name = withoutStandardWord(intlZoneName(zone, epoch, locale, style));
     if (isReadableZoneName(name)) return name;
   }
   return zoneOffsetLabel(zone, epoch);
 }
 
+/** Offset of `zone` at `epoch` as `UTC`, `UTC−03:00`, `UTC+05:30` (real minus sign U+2212); null when unknown. */
+export function zoneUtcOffset(zone, epoch = Date.now()) {
+  if (!isKnownTimeZone(zone)) return null;
+  const m = /^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(zoneOffsetLabel(zone, epoch));
+  if (!m) return null;
+  if (!m[1]) return 'UTC';
+  const hh = m[2].padStart(2, '0');
+  const mm = m[3] || '00';
+  if (hh === '00' && mm === '00') return 'UTC';
+  return `UTC${m[1] === '-' ? '\u2212' : '+'}${hh}:${mm}`;
+}
+
+/** Longest first: "hora de la " must win over "hora de ". */
+const ZONE_REGION_PREFIXES = ['hora de la ', 'hora del ', 'hora de '];
+const ZONE_REGION_SUFFIX = ' time';
+
+/** The region of a readable {@link zoneName}: without its "hora de/del" prefix or "Time" suffix. */
+function zoneRegion(name) {
+  if (!isReadableZoneName(name)) return null;
+  let region = words(name).join(' ');
+  const lower = region.toLowerCase();
+  const prefix = ZONE_REGION_PREFIXES.find((p) => lower.startsWith(p));
+  if (prefix) region = region.slice(prefix.length);
+  if (region.toLowerCase().endsWith(ZONE_REGION_SUFFIX)) {
+    region = region.slice(0, region.length - ZONE_REGION_SUFFIX.length);
+  }
+  return region.trim() || null;
+}
+
+/**
+ * The zone as the one-time note of a column header: `Argentina · UTC−03:00`, `Europa central ·
+ * UTC+01:00`; `UTC` for UTC; just the offset (`UTC−03:00`) when only an offset name exists; null for
+ * an unknown zone. The offset is the one at `epoch` (now), so DST stays honest.
+ *
+ * @param {string} zone IANA zone id
+ * @param {{epoch?: number, locale?: string}} [options]
+ */
+export function zoneHeaderLabel(zone, { epoch = Date.now(), locale } = {}) {
+  const offset = zoneUtcOffset(zone, epoch);
+  if (!offset) return null;
+  if (UTC_ZONES.has(zone)) return 'UTC';
+  const region = zoneRegion(zoneName(zone, { epoch, locale }));
+  return region ? `${region} \u00b7 ${offset}` : offset;
+}
+
 /**
  * A zone name as the helper text under a date field: first letter upper-cased in the UI locale
- * (*Hora estándar de Argentina*); `null` for no name.
+ * (*Hora de Argentina*); `null` for no name.
  *
  * @param {string|null} name a {@link zoneName}
  * @param {string} [locale]
@@ -325,11 +417,13 @@ export function capitalizeZoneName(name, locale) {
  * The zone view of the window: how a server wall clock is shown and how a typed one is sent.
  *
  * - `show(raw)` server → browser wall clock; `send(raw)` browser → server wall clock;
- * - `label` the browser zone's name now (*hora estándar de Argentina*, {@link zoneName}), for
- *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora estándar
- *   de Argentina*), the helper text under the dialog's date fields;
+ * - `label` the browser zone's name now (*hora de Argentina*, {@link zoneName}), for
+ *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora de
+ *   Argentina*), the helper text under the dialog's date fields;
+ * - `headerLabel` the zone for the list column header, once (*Argentina · UTC−03:00*, {@link zoneHeaderLabel});
  * - `labelAt(shown)` the name at a shown (browser) wall clock — the same as `label` except when it
- *   falls back to the offset across a DST change — for a datetime inside a sentence.
+ *   falls back to the offset across a DST change — for a datetime inside a sentence or a compact
+ *   cell (`07:00 (hora de Argentina)`; never a short `GMT-3` / `CET` form, QA).
  *
  * Inactive (identity, no labels) when either zone is unknown, e.g. `serverClock` failed.
  *
@@ -342,7 +436,7 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
   const active = isKnownTimeZone(serverZone) && isKnownTimeZone(viewerZone);
   if (!active) {
     return {
-      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, labelAt: () => null,
+      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, headerLabel: null, labelAt: () => null,
     };
   }
   const epoch = reference.getTime();
@@ -353,6 +447,7 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
     send: (raw) => convertWallClock(raw, viewerZone, serverZone),
     label,
     fieldHint: capitalizeZoneName(label, locale),
+    headerLabel: zoneHeaderLabel(viewerZone, { epoch, locale }),
     labelAt: (shown) => {
       const p = parseWallClock(shown);
       return p ? zoneName(viewerZone, { epoch: wallClockToEpoch(p, viewerZone), locale }) : label;
@@ -363,13 +458,13 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
 /** The zone view that converts nothing (no server zone known). */
 export const NO_ZONE = createZoneView(null);
 
-/** `text (GMT-3)` through the i18n key `convRateWithZone`; `text` alone without a zone. */
+/** `text (hora de Argentina)` through the i18n key `convRateWithZone`; `text` alone without a zone. */
 export function withZone(text, zoneLabel, ui) {
   return text && zoneLabel ? ui('convRateWithZone', { text, zone: zoneLabel }) : text;
 }
 
 /**
- * A server wall clock as the viewer reads it inside a sentence: `dd/MM/yyyy HH:mm (GMT-3)`
+ * A server wall clock as the viewer reads it inside a sentence: `dd/MM/yyyy HH:mm (hora de Argentina)`
  * (no zone suffix when the view is inactive); '' when unparseable.
  */
 export function formatInZone(raw, zone, ui) {

@@ -24,10 +24,11 @@ vi.mock('@/components/ui/date-time-field', () => ({
 }));
 
 vi.mock('@/components/contract-ui/CreatableSearchSelect.jsx', () => ({
-  CreatableSearchSelect: ({ staticOptions, onChange }) => (
+  CreatableSearchSelect: ({ staticOptions, onChange, optionLeading }) => (
     <div>
       {staticOptions.map((o) => (
         <button key={o.id} type="button" data-testid={`stub-dest-${o.id}`} onClick={() => onChange(o.id)}>
+          {optionLeading?.(o)}
           {o.name}
         </button>
       ))}
@@ -45,7 +46,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../conversionRatesApi.js', () => api);
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ManualRateDialog, DIALOG_MODES, isEnterSubmitKey } from '../ManualRateDialog.jsx';
 import { createZoneView } from '../conversionRatesModel.js';
@@ -81,7 +82,7 @@ function renderDialog(mode, extra = {}) {
   const onSaved = vi.fn();
   const onClose = vi.fn();
   const apiFetch = vi.fn();
-  render(
+  const { unmount } = render(
     <ManualRateDialog
       open
       mode={mode}
@@ -95,7 +96,7 @@ function renderDialog(mode, extra = {}) {
       ui={(key) => key}
       {...extra} />,
   );
-  return { onSaved, onClose };
+  return { onSaved, onClose, unmount };
 }
 
 async function typeRate(user, text) {
@@ -230,6 +231,31 @@ describe.each([
   });
 });
 
+describe('ManualRateDialog — "Monedas" avatars', () => {
+  it('Nueva tasa: the EUR origin shows the EU flag and the USD destination the US one', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE);
+    expect(await screen.findByTestId('convrate-flag-EUR')).toHaveAttribute('alt', '');
+    expect(screen.getByTestId('convrate-dialog-origin-avatar')).toHaveAttribute('data-flag', 'eu');
+    expect(await screen.findByTestId('convrate-flag-USD')).toHaveAttribute('src');
+    expect(screen.getByTestId('convrate-dialog-destination-avatar')).toHaveAttribute('data-flag', 'us');
+  });
+
+  it('Nueva divisa: each destination option leads with its currency avatar (flag)', async () => {
+    renderDialog(DIALOG_MODES.NEW_CURRENCY);
+    const option = await screen.findByTestId('stub-dest-gbp-id');
+    expect(await within(option).findByTestId('convrate-flag-GBP')).toHaveAttribute('alt', '');
+    expect(within(option).getByTestId('convrate-dest-avatar-GBP')).toHaveAttribute('data-flag', 'gb');
+  });
+
+  it('Nueva tasa: a non-country (X…) destination keeps the ISO square', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE, { currency: { ...USD, isoCode: 'XOF', name: 'Franco CFA' } });
+    await screen.findByTestId('convrate-flag-EUR');
+    const avatar = screen.getByTestId('convrate-dialog-destination-avatar');
+    expect(avatar).toHaveTextContent('XOF');
+    expect(avatar.querySelector('img')).toBeNull();
+  });
+});
+
 describe('ManualRateDialog — Modificar tasa confirmation', () => {
   async function openConfirmation(user) {
     const handlers = renderDialog(DIALOG_MODES.EDIT);
@@ -270,13 +296,31 @@ describe('ManualRateDialog — Modificar tasa confirmation', () => {
 });
 
 describe('ManualRateDialog — times in the viewer zone', () => {
-  // Server in UTC, browser in Buenos Aires (GMT-3): the server's 10:00 is the viewer's 07:00.
+  // Server in UTC, browser in Buenos Aires (3 h behind): the server's 10:00 is the viewer's 07:00.
   // Spanish names, so the lowercase sentence label and the capitalised field hint differ.
   const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-20T10:00:00Z'), 'es_ES');
   const sentenceUi = (key, params) => {
     if (key === 'convRateWithZone') return `${params.text} (${params.zone})`;
     return params ? `${key}${JSON.stringify(params)}` : key;
   };
+
+  it('the rate in force of the Monedas block names the readable zone, never a GMT offset', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: sentenceUi });
+    const since = await screen.findByTestId('convrate-dialog-current-since');
+    // USD.validFrom 2026-11-01 00:00 UTC is 31/10/2026 21:00 in Buenos Aires.
+    expect(since).toHaveTextContent(`31/10/2026 · 21:00 (${zone.label})`);
+    expect(since).not.toHaveTextContent(/GMT/);
+    // The zone name is one unbreakable unit: no-break spaces inside the parentheses.
+    expect(since.textContent).toContain(`(${zone.label.replaceAll(' ', '\u00A0')})`);
+  });
+
+  it('with no known server zone, the Zona horaria field is not shown', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE);
+    await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue(SERVER_NOW));
+    expect(screen.queryByText('convRateTimeZone')).toBeNull();
+    expect(screen.queryByTestId('convrate-dialog-valid-from-zone')).toBeNull();
+    expect(screen.queryByText('convRateTimeZoneHelp')).toBeNull();
+  });
 
   it('starts at the server minute shown in the viewer zone and sends it back as server wall clock', async () => {
     const user = userEvent.setup();
@@ -285,9 +329,14 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     await waitFor(() => expect(start).toHaveValue('2026-11-20T07:00:00'));
     // The field holds date and time only; the zone is named below it, never as a GMT offset.
     expect(screen.queryByTestId('convrate-dialog-valid-from-input-suffix')).toBeNull();
-    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).toHaveTextContent(zone.fieldHint);
+    // The standalone, informational Zona horaria field: disabled select look, not an input.
+    const zoneField = screen.getByLabelText('convRateTimeZone');
+    expect(zoneField).toHaveAttribute('aria-disabled', 'true');
+    expect(zoneField).toHaveAttribute('aria-readonly', 'true');
+    expect(zoneField.tagName).not.toBe('INPUT');
+    expect(zoneField).toHaveTextContent(zone.fieldHint);
     expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveTextContent('GMT');
-    expect(screen.getByText(/^convRateValidFromDateTime/, { selector: 'label' })).not.toHaveTextContent('GMT');
+    expect(screen.getByText(/^convRateValidFrom$/, { selector: 'label' })).not.toHaveTextContent('GMT');
     await typeRate(user, '1,3');
     // The debounced preview asks the server with its own wall clock.
     await waitFor(() => expect(api.previewManualRate).toHaveBeenCalled());
@@ -333,6 +382,16 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     }));
     expect(close).not.toHaveTextContent(zone.fieldHint);
     expect(summary).not.toHaveTextContent('GMT');
+  });
+
+  it('Modificar shows the same read-only Zona horaria field, and none without a known zone', async () => {
+    const { unmount } = renderDialog(DIALOG_MODES.EDIT, { zone });
+    expect(screen.getByLabelText('convRateTimeZone')).toHaveTextContent(zone.fieldHint);
+    expect(screen.getByText('convRateTimeZoneHelp')).toBeInTheDocument();
+    expect(screen.queryByTestId('convrate-dialog-valid-to-zone')).toBeNull();
+    unmount();
+    renderDialog(DIALOG_MODES.EDIT);
+    expect(screen.queryByTestId('Field__convrate-zone')).toBeNull();
   });
 
   it('the confirmation of Modificar names the zone of its period', async () => {
