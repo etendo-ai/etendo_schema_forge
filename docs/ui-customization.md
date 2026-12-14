@@ -4313,6 +4313,10 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
   icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
+- Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
+  square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
+  and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
+  `primaryTone` keeps working (`'primary'` maps to the `brand` variant, `'danger'` to `danger`).
 - Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
   `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`). Guardrail:
   `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
