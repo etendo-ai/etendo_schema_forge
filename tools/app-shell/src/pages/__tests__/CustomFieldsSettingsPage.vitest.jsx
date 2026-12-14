@@ -193,6 +193,13 @@ describe('CustomFieldsSettingsPage', () => {
     });
   });
 
+  it('marks the mandatory fields in the list and only those (ETP-6693)', async () => {
+    await renderLoaded([field({ id: 'f1', name: 'Zona', mandatory: true }), field({ id: 'f2', name: 'Serie', sequenceNumber: 20 })]);
+    const badges = screen.getAllByTestId('CustomFieldsSettingsPage__mandatory');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveTextContent('customFieldsMandatory');
+  });
+
   describe('deactivate and reactivate', () => {
     it('confirms before deactivating', async () => {
       const user = await renderLoaded();
@@ -231,7 +238,7 @@ describe('CustomFieldsSettingsPage', () => {
       await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
       await user.click(screen.getByTestId('CustomFieldDialog__submit'));
       await waitFor(() => expect(createField).toHaveBeenCalledWith(apiFetch, ui, {
-        specId: 'S1', name: 'Peso', dataType: 'N', sequenceNumber: 40, options: [],
+        specId: 'S1', name: 'Peso', dataType: 'N', sequenceNumber: 40, options: [], mandatory: false,
       }));
       expect(toast.success).toHaveBeenCalledWith(ui('customFieldsCreated', { name: 'Peso' }));
     });
@@ -259,6 +266,61 @@ describe('CustomFieldsSettingsPage', () => {
         apiFetch, ui, 'f1', [expect.objectContaining({ id: 'o1' })], [{ id: 'o1', name: 'Crimson' }],
       ));
       expect(updateField).not.toHaveBeenCalled();
+    });
+
+    it('turns a list mandatory only after saving its options (ETP-6693)', async () => {
+      listOptions.mockResolvedValue([{ id: 'o1', value: 'RED', name: 'Red', sequenceNumber: 10 }]);
+      const order = [];
+      saveOptions.mockImplementation(async () => { order.push('options'); });
+      updateField.mockImplementation(async (_f, _u, target, changes) => {
+        order.push(`update ${JSON.stringify(changes)}`);
+        return { ...target, updated: 'u2' };
+      });
+      const user = await renderLoaded([field({ dataType: 'L', name: 'Color' })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await screen.findByDisplayValue('Red');
+      await user.click(screen.getByTestId('CustomFieldDialog__mandatory'));
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(order).toEqual(['options', 'update {"mandatory":true}']));
+    });
+
+    async function convertMandatoryTextToList() {
+      const user = await renderLoaded([field({ mandatory: true })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await user.click(await screen.findByTestId('CustomFieldDialog__type-L'));
+      await user.type((await screen.findAllByTestId('CustomFieldDialog__option'))[0], 'Red');
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    }
+
+    it('restores a mandatory field turned into a list when its options fail (ETP-6693)', async () => {
+      saveOptions.mockRejectedValue(new Error('Bad option'));
+      updateField.mockImplementation(async (_f, _u, target) => ({ ...target, updated: 'u2' }));
+      await convertMandatoryTextToList();
+      await waitFor(() => expect(updateField).toHaveBeenCalledTimes(2));
+      expect(updateField.mock.calls[0][3]).toEqual({ dataType: 'L', mandatory: false });
+      expect(updateField.mock.calls[1][2]).toMatchObject({ id: 'f1', updated: 'u2' });
+      expect(updateField.mock.calls[1][3]).toEqual({ dataType: 'T', mandatory: true });
+      expect(toast.error).not.toHaveBeenCalledWith(ui('customFieldsMandatoryCleared', { name: 'Serie' }), expect.anything());
+    });
+
+    it('says the field is no longer mandatory when that restore fails too (ETP-6693)', async () => {
+      saveOptions.mockRejectedValue(new Error('Bad option'));
+      updateField.mockResolvedValueOnce({ updated: 'u2' }).mockRejectedValueOnce(new Error('cannot restore'));
+      await convertMandatoryTextToList();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+        ui('customFieldsMandatoryCleared', { name: 'Serie' }), { description: 'Bad option' },
+      ));
+    });
+
+    it('turns a non list field mandatory or optional in the same update as its other changes (ETP-6693)', async () => {
+      const user = await renderLoaded([field({ mandatory: true })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await user.click(await screen.findByTestId('CustomFieldDialog__mandatory'));
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(updateField).toHaveBeenCalledWith(
+        apiFetch, ui, expect.objectContaining({ id: 'f1' }), { mandatory: false },
+      ));
+      expect(updateField).toHaveBeenCalledTimes(1);
     });
 
     it('loads the stored options of a non list field so switching back to a list diffs against them', async () => {

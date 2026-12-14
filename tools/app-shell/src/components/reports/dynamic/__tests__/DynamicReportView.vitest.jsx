@@ -2349,6 +2349,9 @@ describe('DynamicReportBalance — both balance shapes (ETP-6083, ETP-6084)', ()
     expect(screen.getByTestId('DynamicReportBalance__error')).toHaveTextContent('dynamicReportBalanceDiff:12,50,3,00');
     rerender(<DynamicReportBalance balance={off} partial />);
     expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportBalancePartial');
+    // ETP-6594 CP-11: the shared warning banner, a status that cannot be dismissed.
+    expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveAttribute('role', 'status');
+    expect(within(screen.getByTestId('DynamicReportBalance__partial')).queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('DynamicReportBalance__error')).toBeNull();
   });
 

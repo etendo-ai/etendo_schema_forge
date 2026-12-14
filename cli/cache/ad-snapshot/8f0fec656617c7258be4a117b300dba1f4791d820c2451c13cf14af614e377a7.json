@@ -19968,7 +19968,7 @@
       ]
     },
     "81933096771953c6cf094e465f86e91738157acf5f9d32e9a078c92c5281ca5e": {
-      "checksum": "e577ced972aa9d0c7a0dcdcd4916c3e9f4d5f1f547e4c8db354113bf28a4c552",
+      "checksum": "5ceba6c77c4b146434d93c1a6a1aff19678e5f07310203fc2823fd5d2e4fc550",
       "params": [
         "117"
       ],
@@ -20248,6 +20248,18 @@
           "ad_table_id": "177",
           "columnname": "Drop_Reg_Fact_Acct",
           "position": "14"
+        },
+        {
+          "ad_column_id": "117C4E6C891248D8A0446DDCC17D4A02",
+          "ad_table_id": "177",
+          "columnname": "EM_Etgo_Period_Status",
+          "position": "990"
+        },
+        {
+          "ad_column_id": "2D5E6F959A304F31AE568CF3E243A316",
+          "ad_table_id": "177",
+          "columnname": "EM_Etgo_Is_Closed",
+          "position": "1000"
         }
       ]
     },
@@ -29014,7 +29026,7 @@
       ]
     },
     "d01d6bbdb647d8f235cf05767cb7e3b8fedecd48ddc2f90a6c39a4c16b91c599": {
-      "checksum": "9f9f230fb1ef5b6025127ce3f924ace1bd5d99133dbe8384a9a14be90d63f614",
+      "checksum": "377055f26790a5ec08a1ec0c5bc486732ce88508c0913d2dab1de689c921eea5",
       "params": [
         "81AC659E93504927B459E0CAE80CE923"
       ],
@@ -29146,6 +29158,18 @@
           "position": null
         },
         {
+          "ad_column_id": "5B8CBD97A22346999E4454255757864D",
+          "ad_table_id": "1531A29104874CAF9246FC081422074A",
+          "columnname": "Extraction_Seconds",
+          "position": null
+        },
+        {
+          "ad_column_id": "8B43757327514D42A92A5584FDA2B6E5",
+          "ad_table_id": "1531A29104874CAF9246FC081422074A",
+          "columnname": "Extraction_Started",
+          "position": null
+        },
+        {
           "ad_column_id": "A90F19F4E6FD4B2781BAEEC5744C784A",
           "ad_table_id": "1531A29104874CAF9246FC081422074A",
           "columnname": "File_Name",
@@ -29185,6 +29209,18 @@
           "ad_column_id": "72BD6A48E5494E6184C260B9BD61C3C9",
           "ad_table_id": "1531A29104874CAF9246FC081422074A",
           "columnname": "Processing_Lease",
+          "position": null
+        },
+        {
+          "ad_column_id": "02A924FB52BD458591583252364D1BD8",
+          "ad_table_id": "1531A29104874CAF9246FC081422074A",
+          "columnname": "Processing_Seconds",
+          "position": null
+        },
+        {
+          "ad_column_id": "1C906A0EE9244D238A7F53458FF9E593",
+          "ad_table_id": "1531A29104874CAF9246FC081422074A",
+          "columnname": "Review_Seconds",
           "position": null
         },
         {

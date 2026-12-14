@@ -2,8 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { canPromptOnUnload } from '@/lib/unsavedChanges.js';
 import { useRecordWriteQueue } from '@/hooks/useRecordWriteQueue.js';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { applyOperations, confirmInboxDocument, markReviewed } from './invoiceInboxApi.js';
-import { applyPendingToReview, canConfirm, canMarkReviewed, isReloadCode, saveErrorKey } from './invoiceInboxReviewModel.js';
+import {
+  applyPendingToReview, canConfirm, canMarkReviewed, isReloadCode, saveErrorKey, withLocalAddressBlocker,
+} from './invoiceInboxReviewModel.js';
 import { useInvoiceInboxReview } from './useInvoiceInboxReview.js';
 
 /** "Guardado" fades back to nothing after this long. */
@@ -69,6 +72,10 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
   const savedTimerRef = useRef(null);
   const mountedRef = useRef(true);
   const serverRef = useRef(server);
+  // ETP-6361: with `structured-address-for-sepa` an incomplete address of the new vendor blocks the confirm from local state.
+  const structured = useCapabilitiesSafe()?.structuredAddressForSepa === true;
+  const structuredRef = useRef(structured);
+  structuredRef.current = structured;
   idRef.current = id;
   apiFetchRef.current = apiFetch;
   serverRef.current = server;
@@ -227,7 +234,12 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
       updated: outcome.updated ?? base.updated,
       document: {
         ...base.document,
-        validation: { ...(base.document?.validation ?? {}), valid: false, missing: outcome.missing ?? base.document?.validation?.missing ?? [] },
+        validation: {
+          ...(base.document?.validation ?? {}),
+          valid: false,
+          missing: outcome.missing ?? base.document?.validation?.missing ?? [],
+          ...(outcome.missingDetail ? { missingDetail: outcome.missingDetail } : {}),
+        },
       },
     });
   }, [replace]);
@@ -246,7 +258,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
    */
   const readyToSend = useCallback(async (gate) => {
     if (!(await flush()) || writeFailedRef.current) return false;
-    return gate(lastAnswerRef.current ?? serverRef.current);
+    return gate(withLocalAddressBlocker(lastAnswerRef.current ?? serverRef.current, structuredRef.current));
   }, [flush]);
 
   /**
@@ -320,14 +332,18 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
       return;
     }
     setSave(IDLE);
-    setRefusal({ code: outcome.code, key: saveErrorKey(outcome.code) });
+    setRefusal({ code: outcome.code, key: saveErrorKey(outcome.code), fields: outcome.fields ?? null, require: outcome.require ?? null });
   }, [reloadAfterRefusal, retryRefresh]);
 
   /**
    * ETP-6051 — confirms the open document: waits for the saves, then `confirm` with the last token.
    * Resolves the confirm answer (`{id, status: 'CONFIRMED', invoice, createdProducts, …}`) or null.
+   *
+   * ETP-6615: `beforeSend` (optional) is awaited after the saves and before the request, with `confirming`
+   * already on, so nothing can overtake it (the review-time report goes out first; it never rejects and
+   * is capped by its caller).
    */
-  const confirmNow = useCallback(async () => {
+  const confirmNow = useCallback(async ({ beforeSend } = {}) => {
     const docId = idRef.current;
     if (!docId || confirmingRef.current || markingRef.current) return null;
     confirmingRef.current = true;
@@ -336,6 +352,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     setConfirming(true);
     try {
       if (!(await readyToSend(canConfirm))) return null;
+      await beforeSend?.();
       setSave({ ...IDLE, status: 'saving' });
       const outcome = await confirmInboxDocument(apiFetchRef.current, docId, tokenRef.current);
       // A confirmed invoice EXISTS whatever the panel shows now: always hand the answer back.
@@ -367,7 +384,10 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
   const dismissRefusal = useCallback(() => setRefusal(null), []);
 
   const entries = pendingState.id === id ? pendingState.entries : NO_ENTRIES;
-  const review = useMemo(() => applyPendingToReview(server, entries), [server, entries]);
+  const review = useMemo(
+    () => withLocalAddressBlocker(applyPendingToReview(server, entries), structured),
+    [server, entries, structured],
+  );
   const hasPending = entries.length > 0;
   const saving = save.status === 'saving' || hasPending || marking || confirming;
 

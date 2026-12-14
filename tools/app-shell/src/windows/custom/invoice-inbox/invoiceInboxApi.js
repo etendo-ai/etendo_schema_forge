@@ -5,7 +5,8 @@
  * dispatches before the spec router; the spec's CRUD is read-only), the discard is the action
  * `/header/{id}/action/discard`, the review read (ETP-6050) the GET action
  * `/header/{id}/action/review`, its edits the POST actions `/header/{id}/action/apply` and
- * `/header/{id}/action/mark-reviewed`, the confirm (ETP-6051) the POST action `/header/{id}/action/confirm` (contract: docs/plans/ETP-6050-invoice-inbox-review-panel.md 9.2).
+ * `/header/{id}/action/mark-reviewed`, the confirm (ETP-6051) the POST action `/header/{id}/action/confirm` (contract: docs/plans/ETP-6050-invoice-inbox-review-panel.md 9.2),
+ * and the review-time report (ETP-6615) the built-in `/review-time` (contract: docs/plans/ETP-6615-processing-time-kpi.md 4).
  */
 import { buildListQuery, composeCriteria, COUNT_QUERIES, DEFAULT_SORT, EMPTY_VIEW, idsCriteria } from './invoiceInboxFilters.js';
 
@@ -28,7 +29,20 @@ export const REPROCESS_PATH = '/reprocess';
 /** Documents per reprocess request (`too_many_documents` over it): the UI caps its selection with it. */
 export const REPROCESS_MAX = 20;
 
+/** Built-in endpoint (like the upload) that adds review time to documents (ETP-6615). */
+export const REVIEW_TIME_PATH = '/review-time';
+/** Entries per review-time request (`invalid_request` over it). */
+export const REVIEW_TIME_MAX_ENTRIES = 50;
+/** Where the time came from: the review panel, or the share of an upload operation. */
+export const REVIEW_TIME_PANEL = 'panel';
+export const REVIEW_TIME_UPLOAD = 'upload';
+/** Browsers cap in-flight keepalive bodies at 64 KB: a bigger body goes without it (precedent: core `usageClient.js`). */
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
 const HTTP_FORBIDDEN = 403;
+const HTTP_REQUEST_TIMEOUT = 408;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR = 500;
 
 class InboxRequestError extends Error {
   constructor(status) {
@@ -201,6 +215,11 @@ function failedOutcome(res, json) {
     index: Number.isInteger(details.index) ? details.index : null,
     missing: Array.isArray(details.missing) ? details.missing : null,
     documentStatus: details.documentStatus ?? null,
+    // `vendor_address_incomplete` (422) names the vendor.extracted keys it needs (`fields`) and how (`require`: all / any);
+    // `not_valid` carries the same detail per blocker (`missingDetail`).
+    fields: Array.isArray(details.fields) ? details.fields : null,
+    require: details.require ?? null,
+    missingDetail: details.missingDetail ?? null,
     // `not_valid` (422) carries the NEW token: adopt it without a reload.
     updated: details.updated ?? null,
   };
@@ -254,16 +273,21 @@ export async function markReviewed(apiFetch, id, updated, signal) {
  * @param {Function} apiFetch
  * @param {string} id document id
  * @param {string|null} [updated] optimistic-lock token, sent only when known
+ * @param {{shareMs?: number}} [timing] ETP-6615: the batch's share of the confirm dialog time in ms
+ *   (`dialogMs / N`); sent as `{timing: {shareMs}}` only when it is above 0 (the panel confirm sends none)
  * @returns {Promise<{status: 'confirmed', result: object} | {status: 'failed', code: string|null,
  *   httpStatus: number, missing: string[]|null, updated: string|null, detail: string|null,
  *   detailInfo: {code: string, params: object}|null, invoice: object|null}>} `detail` is the English reason of
  *   `confirm_failed` and `detailInfo` its identifier (`error.detailCode` / `error.detailParams`, translated by
  *   `confirmFailedDetail`), `invoice` the existing one of `duplicate_invoice`
  */
-export async function confirmInboxDocument(apiFetch, id, updated = null) {
+export async function confirmInboxDocument(apiFetch, id, updated = null, { shareMs = 0 } = {}) {
   const path = `${LIST_PATH}/${encodeURIComponent(id)}/action/${CONFIRM_ACTION}`;
   const init = { method: 'POST', timeout: 0 };
-  if (updated != null) init.body = JSON.stringify({ updated });
+  const body = {};
+  if (updated != null) body.updated = updated;
+  if (Number.isFinite(shareMs) && shareMs > 0) body.timing = { shareMs: Math.round(shareMs) };
+  if (Object.keys(body).length) init.body = JSON.stringify(body);
   const res = await apiFetch(path, init);
   const json = await readJson(res);
   if (res.ok && json) return { status: 'confirmed', result: json };
@@ -299,6 +323,61 @@ export async function reprocessInboxDocuments(apiFetch, ids) {
   }
   const code = json?.error?.code ?? (res.status === HTTP_FORBIDDEN ? 'access_denied' : null);
   return { status: 'failed', code, httpStatus: res.status };
+}
+
+/** A refusal worth sending again later: the request may not have been processed (timeout, overload, server fault). */
+function isRetryableStatus(status) {
+  return status === HTTP_REQUEST_TIMEOUT || status === HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR;
+}
+
+/** Sends ONE review-time chunk. Never throws; `unsent` holds the chunk when sending it again could still help. */
+async function sendReviewTimeChunk(apiFetch, chunk, keepalive) {
+  const body = JSON.stringify({ entries: chunk });
+  try {
+    // A write: `timeout: 0` (docs/request-policy.md). `on401: 'ignore'`: a lapsed session is not worth a logout here.
+    const res = await apiFetch(REVIEW_TIME_PATH, {
+      method: 'POST',
+      body,
+      timeout: 0,
+      on401: 'ignore',
+      keepalive: keepalive && body.length <= KEEPALIVE_MAX_BYTES,
+    });
+    const json = await readJson(res);
+    if (res.ok && json) return { applied: Number(json.applied) || 0, ignored: Number(json.ignored) || 0, unsent: [] };
+    return { applied: 0, ignored: 0, unsent: isRetryableStatus(res.status) ? chunk : [] };
+  } catch {
+    // No HTTP answer (offline, or the session changed): the time is kept for the next report.
+    return { applied: 0, ignored: 0, unsent: chunk };
+  }
+}
+
+/**
+ * ETP-6615 — adds review time to documents: `POST /review-time` with `{entries: [{id, ms, source}]}`,
+ * `source` being `panel` (time in the review panel) or `upload` (the document's share of an upload
+ * operation). Chunks of `REVIEW_TIME_MAX_ENTRIES`, sent in parallel. Review time is a measurement, never
+ * part of what the user is doing: this NEVER throws and never shows anything. `keepalive` lets the request
+ * outlive the page (the `pagehide` flush). The server clamps the values and answers per entry (`applied` /
+ * `ignored`: a document already confirmed or discarded is ignored, which is fine).
+ *
+ * @param {Function} apiFetch
+ * @param {Array<{id: string, ms: number, source: 'panel'|'upload'}>} entries
+ * @param {{keepalive?: boolean}} [options]
+ * @returns {Promise<{applied: number, ignored: number, unsent: object[]}>} `unsent` is what did not get
+ *   through and may be sent again (no answer, timeout, overload or server fault); a refusal that would repeat
+ *   (`feature_disabled`, `access_denied`, `invalid_request`) drops its entries
+ */
+export async function reportReviewTime(apiFetch, entries, { keepalive = false } = {}) {
+  const chunks = [];
+  for (let i = 0; i < entries.length; i += REVIEW_TIME_MAX_ENTRIES) chunks.push(entries.slice(i, i + REVIEW_TIME_MAX_ENTRIES));
+  const outcomes = await Promise.all(chunks.map((chunk) => sendReviewTimeChunk(apiFetch, chunk, keepalive)));
+  return outcomes.reduce(
+    (total, outcome) => ({
+      applied: total.applied + outcome.applied,
+      ignored: total.ignored + outcome.ignored,
+      unsent: [...total.unsent, ...outcome.unsent],
+    }),
+    { applied: 0, ignored: 0, unsent: [] },
+  );
 }
 
 /** Maps `apiFetch`'s `onUploadProgress` event to a 0..1 fraction; ignored without a computable total. */

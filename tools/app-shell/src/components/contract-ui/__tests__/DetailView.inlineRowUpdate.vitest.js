@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/inlineLineUpdateHandlers.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Importing DetailView.jsx pulls in the whole component tree (router, i18n,
@@ -274,6 +275,38 @@ describe('buildInlineRowUpdateHandler — PATCH behavior', () => {
 
       const body = lastFetchBody();
       expect(body.movementQuantity).toBe(75); // the user's own edit, not forced to 0
+    });
+  });
+
+  // ETP-5948 CP-2 — `mappedOnly`: the same id re-picked with other mapped values (stock drawer, another bin).
+  describe('mappedOnly (ETP-5948 CP-2)', () => {
+    const FIELDS = [
+      { key: 'product', column: 'M_Product_ID', onSelectMappings: [{ from: '_aux._LOC', to: 'storageBin' }, { value: '0', to: 'quantity' }] },
+      { key: 'storageBin', column: 'M_Locator_ID' },
+      { key: 'quantity', column: 'Qty' },
+    ];
+    const ITEM = { id: 'P1', _aux: { _LOC: 'BIN-B' } };
+
+    it('skips the callout and PATCHes the new bin, without the literal quantity mapping', async () => {
+      const handleLineFieldChange = vi.fn(async (k, v, snap, apply) => apply({ quantity: 850 }));
+      const handler = build(makeArgs({ handleLineFieldChange, fields: FIELDS }));
+      await handler({ id: 'L1', product: 'P1', storageBin: 'BIN-A', quantity: 7 }, 'product', 'P1', { selectedItem: ITEM, mappedOnly: true });
+
+      expect(handleLineFieldChange).not.toHaveBeenCalled();
+      const body = lastFetchBody();
+      expect(body.storageBin).toBe('BIN-B');
+      expect(body.quantity).toBe(7); // neither the callout's 850 nor the literal 0
+    });
+
+    it('without mappedOnly the callout runs and the literal mapping still applies', async () => {
+      const handleLineFieldChange = vi.fn().mockResolvedValue(undefined);
+      const handler = build(makeArgs({ handleLineFieldChange, fields: FIELDS }));
+      await handler({ id: 'L1', product: 'P1', storageBin: 'BIN-A', quantity: 7 }, 'product', 'P2', { selectedItem: ITEM });
+
+      expect(handleLineFieldChange).toHaveBeenCalledTimes(1);
+      const body = lastFetchBody();
+      expect(body.storageBin).toBe('BIN-B');
+      expect(body.quantity).toBe(0);
     });
   });
 

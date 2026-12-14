@@ -3958,6 +3958,8 @@ describe('translateBackendError — invoice post/unpost refusals by identity (ET
       'This invoice is completed, so businessPartner can no longer be changed. Fields that can still be changed: accountingDate, project, costcenter, description.'],
     ['ETGO_InvoiceFieldsLockedStatus', 'backendError.invoiceStatusDimensionsLocked',
       'project cannot be changed on an invoice in status VO; only a completed invoice allows it.'],
+    ['ETGO_AccountingDimensionInactive', 'backendError.accountingDimensionInactive',
+      'project cannot be set: the accounting dimension is not active in the accounting schema.'],
     ['ETGO_InvoiceFieldsLockedSiiSent', 'backendError.invoiceSiiSentReferenceLocked',
       "This purchase invoice has already been sent to the SII, so orderReference (the supplier's invoice number) can no longer be changed."],
     ['PostedDocument', 'backendError.documentAlreadyPosted', 'Document already Posted.'],

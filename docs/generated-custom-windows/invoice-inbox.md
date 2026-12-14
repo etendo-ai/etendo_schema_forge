@@ -100,6 +100,12 @@ Two independent axes, both required, checked by the menu AND by the page:
   the list.
 - The upload is a NEO built-in endpoint (`POST /sws/neo/invoice-inbox/upload`), dispatched before the
   spec router; the read-only spec does not affect it.
+- Processing-time columns (ETP-6615), all `system` in the contract and never shown in the list or the panel:
+  `extractionSeconds` (sum of every PROCESSING pass of the document), `reviewSeconds` (panel time plus the upload
+  and confirm shares), `processingSeconds` (extraction + review, written once when the document is confirmed) and
+  `extractionStarted` (internal clock of the current pass). NULL means "not measured" (rows that predate the
+  feature), never 0. The browser only feeds `reviewSeconds`, through `POST /sws/neo/invoice-inbox/review-time` and
+  the confirm `timing` key (see "Review time (ETP-6615)" below); the other three are server side.
 - `apiBaseUrl` of the window is the spec (`/sws/neo/invoice-inbox`): the list is `apiFetch('/header?…')`,
   the upload `apiFetch('/upload', …)`, the discard `apiFetch('/header/{id}/action/discard', …)`. Every
   call goes through `useApiFetch`.
@@ -332,6 +338,19 @@ Client rules (`invoiceInboxUploadPolicy.js`), mirroring the endpoint limits:
   the picker; the card itself is not clickable, only dropping files on the page works); the e-mail card is on the right
   (about 60 / 40 split from the large breakpoint). The toolbar no longer repeats the button: the tabs are alone in their
   row and "Actualizar" (icon plus text, `invoice-inbox-refresh`) closes the filter row on the right.
+- **Upload operation time (ETP-6615):** an operation runs from the first file queued while the queue was idle until
+  it drains (files dropped meanwhile extend it; a retried file starts or extends one too). Its duration T is split
+  equally among the N documents it delivered (`accepted` with an id; refused, failed, aborted and unconfirmed files
+  are not counted): when the queue drains, `useInvoiceInboxUpload.js` sends one `reportReviewTime` with
+  `{id, ms: round(T / N), source: 'upload'}` per document. Leaving the page mid-operation, by unmounting the window
+  or by closing or reloading the tab (`pagehide`), sends what is known so far with `keepalive` and ends the
+  operation: a file delivered after that (an answer that arrives once the page left, or a page restored from the
+  back/forward cache) is not measured, and no new operation starts by itself. A report that did not get through
+  (no HTTP answer, 408, 429, 5xx) is retried twice, after 5 s and after 15 s (`REPORT_RETRY_DELAYS_MS`), and then
+  dropped; the retries still waiting when the page is left are sent once, with `keepalive`, and not retried, and a report
+  that was in flight when the page was left and fails afterwards is dropped (no retry is scheduled once the page is left).
+  Documents still PROCESSING accept it; one already confirmed or discarded ignores it. The tray and the toasts do
+  not change.
 - Triggers: the "Cargar facturas" button of the drop card, or dropping files anywhere on the page (overlay "Suelta
   para cargar las facturas"; a depth counter avoids flicker, only drags that carry files count).
   ETP-6361 (`useInboxFileDrop.js`): (a) a file dropped OUTSIDE the inbox (sidebar, top bar, any area the
@@ -440,6 +459,28 @@ documentNo, identifier}, adjusted, createdVendor, createdProducts, alreadyConfir
 `org_not_allowed`, `QUOTA_EXCEEDED` (and a code-less 403 = no access); 404 `not_found`; 409
 `not_confirmable`, `stale_document`; 422 `not_valid` (+ `missing`), `duplicate_invoice`,
 `missing_exchange_rate`, `vendor_address_missing`, `price_list_tax_included`, `confirm_failed` (+ `detail`).
+**Confirm timing (ETP-6615):** the body is `{updated?, timing?: {shareMs}}`. The batch confirm sends `timing.shareMs`
+= `round(dialogMs / N)` with every request, `dialogMs` being the time the user spent in the confirmation dialog (opened by
+"Confirmar" in the selection bar, until the user presses Confirm; "Reintentar" on a failed preview does not restart
+it) and N the documents of the run after the confirmable filter. The dialog time follows the same idle rule as the
+review panel (D5b, decided 2026-12-14): `useInboxConfirmFlow` in `InvoiceInboxPage.jsx` starts a second
+`createReviewClock` when the dialog opens; a click, key, wheel or scroll inside the dialog (capture handlers on
+`InvoiceInboxConfirmDialog`'s content, `onActivity`) is an activity; a gap of at most 120 s counts entirely and a
+longer one is discarded entirely; a hidden tab pauses it; pressing Confirm decides the last gap with the same rule,
+and closing the dialog discards the clock. So a dialog opened and confirmed within 120 s without touching anything
+counts that whole time, and one left open for 30 minutes counts none of the idle time. `dialogMs` is the decided
+time; `useInvoiceInboxConfirm.confirm(rows, {dialogMs})` splits it. The upload share does NOT follow the idle rule: it
+is the wall time of the operation.
+Before sending, the page awaits the review timer's `settled()` (flush plus every report in flight, capped at
+2 s) so the panel's closing report lands before the document is confirmed; the dialog is busy from the press of
+Confirm (Cancel, Escape and a second click are locked), so nothing can overtake that wait or cancel the confirm that
+follows it. `timing` is sent only when the share is above 0; the panel's single confirm sends none (its
+time travels through `review-time`: the editor's confirm awaits `onBeforeConfirm`, the timer's `settled()`, after
+the saves and before the request, with the panel already marked as confirming, so closing, moving on and a second
+click wait; capped at 2 s, after which the confirm goes ahead and the late time is ignored by the server). The server adds its own measured confirm
+duration. Accepted limitation (D1b, registered as feature debt): the network round trip of the confirm request itself
+(about 0.1 to 0.5 s per document) is not counted. **Deploy order:** an old backend answers 400 to a body carrying
+`timing`, so the backend must be live before this SPA ships.
 **Supplier persisted on the row (ETP-6361, live QA):** in the same transaction that links the invoice and sets
 `CONFIRMED`, `InvoiceInboxConfirmWork.link` also writes the invoice's business partner into
 `ETGO_INCOMING_DOCUMENT.C_BPARTNER_ID`, for a matched supplier AND for one created by the confirmation. Before, the
@@ -541,7 +582,7 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   inside a nested `genericLabels.backendError` object, which the flat `ui()` lookup never resolves; the flat keys
   now exist in en_US / es_ES / es_AR. Editing it moves it back to PENDING_REVIEW (done by the backend). Nothing was saved in
   Etendo: the vendor, products and invoice roll back with the failure.
-- **Blockers in `validation.missing`** that no input shows: `exchangeRate` (no exchange rate for the invoice
+- **Blockers in `validation.missing`** (ETP-6361: `missingDetail.vendorAddress` names the fields, see the new-vendor address section) that no input shows: `exchangeRate` (no exchange rate for the invoice
   currency and date, or a printed currency the tenant does not have: `header.currencyUnavailable`) and `vendorAddress` (a vendor without a usable address). The stored row is ERROR /
   `MISSING_FIELDS`. They show as a destructive banner (`confirmBlockers`, exact codes) and count in the
   pending counter, so Confirm stays disabled. `canConfirm` also accepts an ERROR / `MISSING_FIELDS`
@@ -660,7 +701,20 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     inbox documents; the inbox part is recomputed by the server every time the panel is opened, ETP-6361, nothing written, so
     a later discard of the other document clears it on the next open; never blocks the panel; not on confirmed / discarded).
   - Proveedor (`InvoiceInboxReviewVendor.jsx`): linked (card: 36px building avatar, name, mono
-    "{taxId} · {city}", the "Vinculado por NIF / nombre" tag inline, ghost inert "Cambiar");
+    "{taxId} · {city}", the "Vinculado por NIF / nombre" tag inline, ghost "Cambiar"); linked BY NAME SIMILARITY
+    (ETP-6361, `matchedBy: 'similarity'`, the best candidate of the server's name-similarity search, >= 70 %): the card
+    carries the AI chip "Elegido por OCR · {n} %" (`invoiceInboxReviewVendorLinkedBySimilarityPct`; only "Elegido por OCR" when the
+    vendor has no number) instead of the green tag, and the choice is shown among its candidates (`vendor.candidates`, up to 3, sorted
+    by similarity desc then name; the first is the chosen one, `probable: true`, and the chosen id is `vendor.id`). The initial state of the
+    candidate list depends on the BEST similarity (`vendorSimilarityPick`, `VENDOR_EXPANDED_MAX_SIMILARITY` = 80): 70-80 inclusive =
+    EXPANDED (`invoice-inbox-review-vendor-change-panel` open on its own, chosen candidate checked, each candidate with its own
+    "{n} %" under its name, `-vendor-candidate-{id}-similarity`, the vendor search under the list); above 80 = COLLAPSED (the card says "{n} otros
+    proveedores probables" / "1 otro proveedor probable", `-vendor-others`, and "Cambiar" expands it). The user's toggle wins over the
+    default. Every candidate list ends with the "create new" option, which now reads "Ninguno - crear nuevo proveedor o elegir
+    existente" (`invoiceInboxReviewVendorCreateNew`): it sends `newVendor` and opens the new-vendor form, which offers "Buscar existente".
+    Picking another candidate sends `selectVendor` (the card then reads "Elegido por ti" / ADJUSTED, and the list stays while the
+    answer keeps the candidates with their similarities). The SPA only reads `matchedBy` and the numbers: the thresholds are decided by the
+    backend (70 % to choose, at most 3 candidates) except the 80 % expand/collapse rule, which is a pure presentation rule of the SPA;
     ambiguous (one row: the "Etendo AI propone {n} proveedores" chip ("… propone 1 proveedor" for one) with sparkles and the muted
     "En el documento: «…»" with ", sin NIF legible" when no tax id was extracted; full-row
     candidate buttons with a custom radio, "Más probable" only on the candidate the server flags
@@ -672,8 +726,9 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     differs from the printed one the matcher returns "Proveedor nuevo" directly, without candidates; the destructive error "Elige uno de los
     proveedores propuestos"; disabled in S1); new (solid-border block on a muted background, user-plus
     icon, bold "Proveedor nuevo." + hint, ghost "Buscar existente", then name, NIF/CIF and
-    the address STRUCTURED: dirección, código postal, ciudad, país — the extracted country by
-    name, Spain when empty, decision 8); none (an inert field "Selecciona un proveedor de Etendo…"
+    the address — dirección, código postal, ciudad, país (the extracted country by
+    name, Spain when empty, decision 8) and, since ETP-6361, Región — laid out like the Contacts location editor
+    (`LocationEditorModal`, see "New-vendor address" below); none (an inert field "Selecciona un proveedor de Etendo…"
     and "Indica el proveedor"). A confirmed / discarded document shows the vendor as plain text.
     "Buscar existente" (ETP-6361, design `BfSupplier` while `changing`) HIDES the whole new-vendor block (the data
     read from the document, with its extra fields) and shows only the vendor selector (`VendorSelect` in
@@ -682,6 +737,84 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     selector row carries them, "NIF · ciudad"), and a ghost "Cancelar" under the box. "+ Crear proveedor" and
     "Cancelar" both go back to the new-vendor form as it was (nothing is created; creation stays deferred to the
     confirm); picking a row links that vendor (`selectVendor`).
+  - New-vendor address (ETP-6361, `InvoiceInboxReviewVendorAddress.jsx`, mirrors the Contacts location editor):
+    - Flag `capabilities.structuredAddressForSepa` ON (read with `useCapabilitiesSafe`, the same flag the editor reads): the
+      first line is labelled "Calle" (`streetNameLabel`, required, max `STREET_NAME_MAX_LENGTH` = 60, key `address`), and a NEW row under it has
+      "Número" (optional, `buildingNumber`, max 16, placeholder "s/n") and "Nombre del edificio" (optional, `buildingName`,
+      max 35); city is also marked required (street, city and country are the editor's required trio; the server fills "s/n" when the
+      number is blank and a street is present). The caps are the ones the editor uses (`@etendo-ai/app-shell-core/lib/locationAddress.js`).
+      **Required parts are checked in the SPA (BUG-1)**: once ANY address field of the new vendor is filled (street, number, building
+      name, postal code, city, region or a printed/stored country) the street and the city must be filled too (the country has a default).
+      The empty ones turn red with "Indica la calle" / "Indica la ciudad" (`vendorAddressMissingParts`), the editor adds the `vendorAddress`
+      blocker to `validation.missing` from local state (`withLocalAddressBlocker`: banner "La dirección del proveedor está incompleta", the
+      pending counter and `canConfirm` follow, so "Confirmar factura" is disabled with no round trip). The server's own verdict is honoured
+      as well: `validation.missingDetail.vendorAddress = {structured, require: 'all'|'any', fields: [address|postalCode|city|countryName]}`
+      paints each listed empty field (a listed `countryName` is a printed country that matches no country; `any` singles none out); older
+      answers without the detail fall back to the bare `vendorAddress` code (or `vendorAddress.street|city|country`). Whitespace counts as empty.
+      With the flag OFF nothing is painted or blocked locally (postal code and city alone are an allowed address). Limits as the server's:
+      address 60, city 60, postal code 10 (`invalid_value` otherwise). A confirm refusal is localized by code, never with internal field
+      names: `vendor_address_incomplete` (`error.fields`, `error.require`) shows "La dirección del proveedor nuevo está incompleta: Calle, Ciudad."
+      (or "(al menos uno de: …)." for `require: 'any'`; a linked vendor with no address, `vendor_address_missing`, keeps its own text
+      "El proveedor no tiene una dirección utilizable."), the stored/live `confirm_failed` detail `vendor_address_incomplete` (`detailParams.fields`)
+      the same, and a raw "Missing required field(s): streetName, cityName" reason is rewritten to labels (`localizeBackendReason`).
+    - What the backend sends today: `missingDetail.vendorAddress` and `vendor_address_incomplete` only with `require: 'all'` and `fields`
+      among `address`, `city`, `countryName`. The SPA stays tolerant of more, but these paths are DEFENSIVE and unreachable today:
+      `postalCode` in the detail (the postal code is never required, so the key `invoiceInboxReviewAddressPostalRequired` is not shown),
+      `require: 'any'` and its tail "(al menos uno de: …)" (key `invoiceInboxConfirmFieldsAnyOf`). They are kept so a later backend
+      shape needs no SPA release; do not rely on them in QA.
+    - Blocker banner of the `vendorAddress` code: a NEW vendor shows "La dirección del proveedor nuevo está incompleta" /
+      "Completa la dirección para poder crear la factura." (`invoiceInboxBlockerVendorAddressIncompleteTitle` / `…Body`); a LINKED vendor
+      without address (server `addressState` MISSING) shows "El proveedor no tiene dirección" / "Completa la dirección del proveedor para
+      poder crear la factura." (`invoiceInboxBlockerVendorAddressTitle` / `…Body`, the original texts).
+    - Country and region are saved as ONE `newVendor` patch under ONE queue key (`vendor:field:location`, `fields: {countryName, region}`):
+      the server checks a region against the country of the same patch, and the write queue keeps one slot per key, so separate keys
+      could replay a region before its country (`region_country_mismatch`). `countryName` is omitted only when nothing is stored (Spain by
+      default); a printed name the browser resolves to an ISO code is sent as that code.
+    - Flag OFF: the flat "Dirección" line stays; Número and Nombre del edificio are not shown and never sent.
+    - Región (both layouts): an optional picker over the regions of the chosen country, DISABLED ("Selecciona un país primero") until a
+      country is known. It reads `contacts/locationAddress/selectors/C_Region_ID?C_Country_ID=<id>` (the first selector the editor
+      tries); the shared `LocationEditorModal` keeps its own bespoke region loader, so the inbox uses the standard `EntityPicker`
+      (a new `region` kind) over the same endpoint instead of extracting it. The country id comes from the country picker
+      or, for a country known only by name (read from the document, or the default), from a one-off lookup of that name in the
+      country selector (`useCountryByName` in `useCountryIdByName.js`, EXACT match only; never a prefix, so a printed "ES" is not
+      "Eslovaquia"; no match leaves the region disabled until the user picks a country). The selector answers `{id, label}` with the label
+      TRANSLATED to the session language and NO ISO code, so the printed country (an ISO code or a name in any language: "Spain", "Espana",
+      "ES", "France") is resolved through its ISO code with the browser's `Intl.DisplayNames` over the languages en/es/fr/de/it/pt/ca/nl
+      (`invoiceInboxCountry.js`, only officially assigned ISO 3166-1 codes, a name two countries share is dropped) and the selector is asked
+      for the country's name in the UI language, then in English, then as printed; the option whose label is any known name of that ISO
+      code wins (BUG-2). No backend change is needed.
+    - Stored-value rule of `countryName` (`countryValueToStore(label, id)`): (1) the ISO code when the browser can name the picked country
+      (`"ES"`); (2) else `id:<c_country_id>` of the picked option, for ANY non-empty option id (core ids are legacy numeric: `id:100` US,
+      `id:105` NL, `id:106` ES; only a few are 32-hex), for the ~25 Etendo labels with no `Intl.DisplayNames` match such as "Estados Unidos
+      de América" or "Holanda"; (3) else the trimmed label (an option without id, or a value an older version stored). The `id:` MARKER is
+      explicit on purpose: a bare number or hex can be printed text, and the backend resolves ONLY the marker form for ids (OCR text is not
+      expected to produce it). The SPA never shows the raw marker: it reads the country selector's whole list (`limit=1000`, empty `q`; the
+      selector has no lookup by id) once per `apiBaseUrl|locale` (module-level promise cache `useCountryIdByName.js`; a failed or empty
+      answer is not kept), picks the option with that id and shows its label in the language of the session, so the region stays enabled
+      and the saved region is kept when the document is reopened in another language; a stored marker is resolved even read only. The
+      marker travels in the same one-op `{countryName, region}` patch. Needs the backend to resolve the `id:` form
+      (`InvoiceInboxConfirmSeeds.countryId`, `PurchaseInvoiceOcrVendorSimilarity.countryIdByPrinted`, `InvoiceInboxApplyVendorAddress`). The
+      pure parts (stored value, `serverCountryText`, `locationPatch`, `countryPickPatch`) live in `invoiceInboxCountry.js`.
+    - The country the SPA SAVES is the ISO code (`countryName: "ES"`), not the translated label (BUG-3): the server resolves a code
+      exactly (`InvoiceInboxConfirmSeeds.countryId`), so the saved country and its region survive a locale change (es_ES → en_US / es_AR).
+      A country the browser cannot name keeps its label. Documents already holding a label ("España") still resolve in any locale; the field
+      shows the selector's label in the language of the screen (read only: the browser's name). Picking the country the vendor already
+      has (already stored as its ISO code, or nothing stored = Spain by default) writes nothing and keeps its region. A country stored as a
+      printed name the server may not resolve (e.g. "Deutschland" when the tenant only carries English / Spanish names, which the browser
+      still resolves to DE) is normalized to its ISO code at the two moments the user acts on it: picking a region of that country first
+      writes `countryName: "DE"` together with the region in one patch (otherwise the server answers `region_country_mismatch`), and picking the same
+      country again writes the ISO code and the region (the server drops it when the country text changes) in one patch. Merely showing the
+      country writes nothing. `UK` and `EL` are read as GB and GR. ISO-style labels of the DB ("Korea, Republic of", "Viet Nam") are not
+      names the browser knows: a stored LABEL of that kind resolves only through the selector's own label (documents saved before NEW-1); a
+      country of that kind picked now is stored as `id:<c_country_id>` (see the stored-value rule above).
+    - An empty region list shows "Este país no tiene regiones" (`emptyLabel` of `InlineSearchCombo`/`EntityPicker`), and while a picker of
+      the panel is open Escape closes only its list, never the drawer (`escapeClosesList`, opt-in, default unchanged for other windows).
+      The server refuses a region it does not know or one of another country with 422 `unknown_region` / `region_country_mismatch`,
+      shown through `invoiceInboxSaveErrorUnknownRegion` / `invoiceInboxSaveErrorRegionCountryMismatch`. The region has the clear X
+      (`EntityPicker` `onClear`); changing the country clears the region.
+    - Patch keys of the new vendor (`newVendor {fields}`, one key per edit, autosaved): the existing `name`, `taxId`, `address`,
+      `postalCode`, `city`, `countryName`, `email`, `phone` plus `buildingNumber` and `buildingName` (flag on only) and `region`
+      (the `c_region` id; `""` clears it). The region name (`regionName`, optional in the answer) is only a display copy.
   - Cabecera: a 2-column grid: Nº factura | Fecha de factura * (calendar icon inside the input,
     `formatCalendarDate`; red border, the amber "Revisar" tag and "Indica la fecha de factura"
     when `validation.missing` has `invoiceDate`), then Moneda, then Condición de pago and Vencimiento (ETP-6360, see "Payment terms and due dates" below; the
@@ -717,7 +850,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
   - Líneas · {n} (`InvoiceInboxReviewLines.jsx`): columns Descripción | Cant. 62 | Precio 84 |
     IVA 78 | Importe 86 | 34, header 12/600; each line has a second full-width row: the product
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
-    icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta / Por similitud"; no "saved equivalence",
+    icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta"; no "saved equivalence",
     decision 2; collapsed by default). A product resolved from invoice history displays its name and key
     in the linked chip. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
     (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por OCR · {n} %"
@@ -726,8 +859,14 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     the name ("63 %" in es, "63%" in en; nothing when the candidate has none; `candidateSimilarity`, the
     "Más probable" tag stays), so the user sees the number that made the choice; choosing another one turns the
     line into "Elegido por ti" and marks the document adjusted, choosing the same one changes nothing.
+    ETP-6361: the 90 % auto-link is REMOVED, so new data no longer carries `matchedBy: similarity` ("Por similitud");
+    a stored row that has it is still rendered ("· Por similitud"). A `suggested` product (best candidate with whole-string
+    similarity >= 70 %, preselected by the server) starts COLLAPSED with the "Elegido por OCR · {n} %" chip; opening it lists
+    up to 3 candidates with the chosen one checked.
     ambiguous (AI chip "{n} productos posibles" ("1 producto posible" for one) + "Elige uno" in warning colour;
-    starts expanded; no longer produced by the inbox matcher, but a stored document may still carry it), new ("Producto nuevo" pill + "{category} · {uom} · se creará al confirmar"),
+    since ETP-6361 the inbox matcher produces it again: candidates exist but the best is below 70 % (floor 50 %): the line starts
+    EXPANDED, NOTHING preselected, each candidate with its %, "Ninguno · crear producto nuevo" and the search; confirming needs a choice
+    (the server keeps the `line[i].product` code in `validation.missing`), a line with no candidate >= 50 % stays "Producto nuevo"), new ("Producto nuevo" pill + "{category} · {uom} · se creará al confirmar"),
     none (red alert + "Sin producto · vincúlalo o créalo"). Panel: "En el documento: «…»", the
     candidate list ("Más probable" on the first), "Ninguno · crear producto nuevo" and the inert
     catalogue search ("Vincular a un producto existente", "Cambiar por otro producto" when
@@ -859,9 +998,9 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     purchase-invoice vendor selector (`isSOTrx=N`, `isVendor=Y`) through `EntityPicker` (the shared
     `InlineSearchCombo`); a document with NO vendor (QA D2) uses `VendorSelect` like "Buscar existente" (NIF · city sublines,
     "+ Crear proveedor" on top, check on the selected row, anchored to its field, `autoFocus={false}` so it does not open on its own;
-    `invoice-inbox-review-vendor-search`); "Buscar existente" (new, ETP-6361) uses `VendorSelect` (`CreatableSearchSelect`, same selector); candidates are live radios plus "Ninguno · crear proveedor nuevo" (`newVendor`
-    without fields); a NEW supplier's fields (name, NIF, address, postal code, city, country picker, e-mail,
-    phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
+    `invoice-inbox-review-vendor-search`); "Buscar existente" (new, ETP-6361) uses `VendorSelect` (`CreatableSearchSelect`, same selector); candidates are live radios plus "Ninguno - crear nuevo proveedor o elegir existente" (`newVendor`
+    without fields); a NEW supplier's fields (name, NIF, address (street, number and building name with the structured
+    flag), postal code, city, country picker, region picker, e-mail, phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
   - Product per line: candidates, search (purchase-invoice line product selector), "Crear producto nuevo" and,
     for a new product, name plus category and unit pickers (only ids are sent; the names come back resolved from the ids in the request language and only when the id resolves, so a committed id without a name shows "Desconocido" and stays selected) (`product` spec selectors, opening on the committed
     value) saved as `newProduct`; a new product needs category and unit to be complete.
@@ -1148,6 +1287,45 @@ from another tab, never trigger it, nor does a row that is still PROCESSING).
   row out of the active VIEW (vendor, upload date or origin filter; for example the vendor edited in a review) is not
   detected: the row stays listed until the next reload ("Actualizar", a tab / view change or an action that reloads).
 
+## Review time (ETP-6615)
+
+How long a document is reviewed in the panel is measured in the browser and reported to the server, which keeps
+it in `reviewSeconds` and turns it into the processing-time KPI (PDF vs manual). Nothing is shown to the user.
+
+- **Clock** (`invoiceInboxReviewClock.js`, pure): activity is a click, key, scroll or wheel inside the panel (React
+  capture handlers on the drawer's content, so a nested dialog counts too). Every GAP between two consecutive
+  activities is decided when it closes: at most 120 s counts entirely, more is discarded entirely (no allowance).
+  Opening a document starts the first gap. A hidden tab pauses the clock (the gap up to the hide is decided with
+  the same limit; the hidden time never counts) and showing the tab counts as an activity. When the panel switches
+  document or closes, or on `pagehide`, the trailing gap since the last activity counts only if it is at most 120 s.
+  `take()` returns only decided time: the periodic flush never reports the open gap, which is carried over.
+- **Batch-confirm dialog:** the same clock rule also measures the time in the batch confirmation dialog (a second
+  instance, started when the dialog opens; see "Confirm timing (ETP-6615)"). The upload share is the only part that
+  does not follow the idle rule.
+- **Hook** (`useInvoiceInboxReviewTimer.js`), mounted in `InvoiceInboxPage.jsx` with `review.openId`: an effect on
+  `openId` covers close, silent close after a reprocess or discard, previous / next and the auto-advance after a
+  confirm. It reports every 30 s while a document is open, on every switch or close, when the tab is hidden and on
+  `pagehide` / unmount (the last two, and the hidden one, with `keepalive`). Entries a report did not deliver (no
+  HTTP answer, 408, 429, 5xx) are put back and travel with the next one; a refusal that would repeat
+  (`feature_disabled`, `access_denied`, `invalid_request`) drops them. It never shows anything and never rejects.
+  It exposes `activity` (the drawer's `onActivity`), `flush()` (reports what is decided and waits for that report)
+  and `settled()` (flush plus every report in flight; the panel's `onBeforeConfirm` and the batch confirm await it,
+  so the panel's time, including an in-flight 30 s report, lands before the document is confirmed; afterwards the
+  server ignores it). Both resolve after 2 s at the latest (`REVIEW_WAIT_CAP_MS`) and never reject, so a hung
+  report cannot block the user's work.
+- **Request:** `reportReviewTime(apiFetch, entries, {keepalive})` in `invoiceInboxApi.js`:
+  `POST /sws/neo/invoice-inbox/review-time` with `{entries: [{id, ms, source}]}`, `source` `panel` or `upload`,
+  chunks of 50 sent in parallel, `timeout: 0`, `on401: 'ignore'`, `keepalive` only when the body is at most 60 KB.
+  Always through `apiFetch` (never `fetch` or `sendBeacon`); it never throws. `on401: 'ignore'` means a 401 neither
+  logs the user out nor retries: the entries of that request are dropped (their time is lost). The server clamps (panel 300 s per
+  report, upload 600 s per document, 4 h per document in total) and answers per entry (`applied` / `ignored`: a
+  document already confirmed or discarded, or from before the feature, ignores it).
+- **Known limitation (no idempotency):** the request carries no report id. A report whose first attempt was committed
+  by the server but whose answer was lost is sent again by the retry (the timer's restore, the upload retry) and
+  counted twice. It is bounded: the server clamps a panel report at 300 s and an upload share at 600 s, and the
+  total review time of a document at 4 h.
+- No visible strings, so no locale keys.
+
 ## Telemetry
 
 One frontend event, `invoice_inbox_opened` (ETP-6050), makes the backend-only `invoice-inbox` flag measurable.
@@ -1163,6 +1341,9 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 - Adoption = `invoice_inbox_opened` over `session_started` in Mixpanel (report not created yet, tracked in
   etendo-kpis). Emission table: `docs/ops/mixpanel-kpi-emission-spec.md`.
 - Caveats: adoption = `invoice_inbox_opened` over `session_started` in Mixpanel; since ETP-6072 the events carry `tenant_type` so demo tenants can be excluded in the query; test accounts are NOT excluded yet (the ETGO_Account test-account indicator is pending with Platform); `account_id` carries the tenant `clientId`, as in ETP-5889, while etendo-kpis notes that `etgo_account_id` replaces `account_id` for backend events (a frontend migration, if any, must move ETP-5889 and this event together).
+- ETP-6615: the backend event `backend_invoice_inbox_document_confirmed` also carries `extraction_seconds`,
+  `review_seconds` and `processing_seconds` (all three or none) for documents processed after the feature shipped; the
+  browser feeds `review_seconds` through the review-time report (see "Review time (ETP-6615)").
 - Hosted Datadog setting `invoice-inbox`: created 2026-11-13, boolean, default false, team Plataforma, server only,
   no targeting rules, disabled in Production.
 
@@ -1178,11 +1359,11 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, `invoiceInboxConfirmModel.js`,
 `useInvoiceInboxConfirm.js`. Review panel (ETP-6050):
 `InvoiceInboxReviewDrawer.jsx`, `InvoiceInboxReviewHeader.jsx`, `InvoiceInboxReviewViewer.jsx`,
-`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewLines.jsx`,
+`InvoiceInboxReviewForm.jsx`, `InvoiceInboxReviewVendor.jsx`, `InvoiceInboxReviewVendorAddress.jsx` (ETP-6361: the new-vendor address block), `useCountryIdByName.js`, `invoiceInboxCountry.js` (ETP-6361), `InvoiceInboxReviewLines.jsx`,
 `InvoiceInboxReviewTotals.jsx`, `InvoiceInboxReviewBanners.jsx`, `InvoiceInboxReviewFooter.jsx`,
 `InvoiceInboxReviewParts.jsx`, `InvoiceInboxReviewInputs.jsx`, `InvoiceInboxReviewPickers.jsx`,
 `InvoiceInboxReviewSaveStatus.jsx`, `invoiceInboxReviewModel.js`, `useInvoiceInboxReview.js`, `useInvoiceInboxReviewEditor.js`,
-`useInvoiceInboxReviewNav.js`. Telemetry (ETP-6050): `useInvoiceInboxOpenedTracking.js`. Shared touch points:
+`useInvoiceInboxReviewNav.js`. Review time (ETP-6615): `invoiceInboxReviewClock.js` (pure D5b clock), `useInvoiceInboxReviewTimer.js`, `reportReviewTime` in `invoiceInboxApi.js`. Telemetry (ETP-6050): `useInvoiceInboxOpenedTracking.js`. Shared touch points:
 `SegmentedTabs.jsx` (optional `count` per item), `menu.json` (Purchases item),
 `lib/capabilityVisibility.js` (`INVOICE_INBOX_CAPABILITY`), `windows/registry.js` (`customLoaders`).
 
@@ -1218,10 +1399,10 @@ Review panel (prefix `invoice-inbox-review-`): `-drawer`, `-veil`, `-header`, `-
 `-body`), vendor: `-vendor` (`data-state`), `-vendor-title`, `-vendor-linked`,
 `-vendor-plain`, `-vendor-name`, `-vendor-meta`, `-vendor-matched-by`, `-vendor-change`,
 `-vendor-ambiguous`, `-vendor-ambiguous-title`, `-vendor-in-document`, `-vendor-candidate-{id}`,
-`-vendor-likely-{id}`, `-vendor-none-option`, `-vendor-error`, `-vendor-new`, `-vendor-new-title`,
+`-vendor-likely-{id}`, `-vendor-candidate-{id}-similarity`, `-vendor-others`, `-vendor-none-option`, `-vendor-error`, `-vendor-new`, `-vendor-new-title`,
 `-vendor-new-hint`, `-vendor-search-existing`, `-vendor-existing` (the selector view), `-vendor-search-cancel`, `-vendor-new-{name|taxid|postalcode|address|city|country}`,
 `-vendor-none`, `-vendor-none-hint`, `-vendor-change-panel`, `-vendor-search`, `-vendor-create-new`,
-`-vendor-new-{email|phone}`, `-vendor-new-country-field`; save state: `-save-state` (`data-state`),
+`-vendor-new-{email|phone}`, `-vendor-new-country-field`, `-vendor-new-{buildingnumber|buildingname}` (structured flag only), `-vendor-new-building-row`, `-vendor-new-region` (the picker, disabled until a country is known), `-vendor-new-region-field`; save state: `-save-state` (`data-state`),
 `-save-error`, `-save-retry`; notice: `-notice`, `-notice-dismiss`; header section: `-header-section`, `-header-title`,
 `-invoice-no`, `-invoice-date` (+ `-tag`, `-error`, `-icon`, `-raw`, `-control`; each field also `…-field`), the
 currency picker (`field-currency`, `currency-rate-readonly`; ETP-6051: `-currency-wrap`, `-currency-source`,
@@ -1320,6 +1501,15 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
     - Purge: `SELECT * FROM obulog_config` has one row for `ETGO_INCOMING_DOCUMENT`; a discarded document older than 90
       days (edit `discarded_at`) disappears with its attachment only after the Log Clean Up process request runs
       (it must be scheduled by an admin; run it once from Process Request to test).
+    - Review panel (ETP-6361 thresholds): a vendor chosen by name similarity shows "Elegido por OCR · N %" with its candidate list
+      expanded at 70-80 % and collapsed above 80 % ("N otros proveedores probables"); every vendor list ends with "Ninguno - crear nuevo
+      proveedor o elegir existente"; a product with best similarity >= 70 % is "Elegido por OCR · N %" and collapsed, below 70 % (floor 50)
+      the line starts expanded with nothing preselected; the new-vendor form shows Región (disabled until a country is known) and,
+      with the structured-address flag ON, "Calle" + a Número / Nombre del edificio row; the patch carries `buildingNumber`, `buildingName`, `region`.
+    - Review panel (ETP-6361 address): with the flag ON, filling only Número / Nombre del edificio (or clearing Calle / Ciudad) paints Calle and
+      Ciudad red with a message and leaves "Confirmar factura" disabled; a printed country "Spain" / "France" / "ES" enables Región in es_ES;
+      the saved country is stored as its ISO code and reopens (with its region) in en_US and es_AR; a linked vendor without candidates offers
+      "+ Crear proveedor" under "Cambiar"; a country without regions says so, and Escape closes only the region list.
     - Review panel: vendor "Buscar existente" hides the OCR block, search, "+ Crear proveedor" on top, "Cancelar"; vendor
       rows show NIF · city; the line has ONE compact tax selector (IVA column) and the new-product form shows a disabled
       "Impuesto"; category / unit open as search boxes; a search with no match shows "Sin resultados"; reopening a panel
