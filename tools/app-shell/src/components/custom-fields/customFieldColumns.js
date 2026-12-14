@@ -61,6 +61,21 @@ export function toAttrFilter(definitionId, row) {
 }
 
 /**
+ * The query side of a custom-field column, built from its key alone: what a filter condition or a sort on `cf:<id>`
+ * sends needs no definition. Lets a restored filter or sort travel in the first request, before the definitions
+ * arrive with its response.
+ */
+export function customFieldQueryColumn(key) {
+  const id = key.slice(CUSTOM_FIELD_KEY_PREFIX.length);
+  return {
+    key,
+    customFieldId: id,
+    attrSortDef: id,
+    toQueryParams: condition => `${ATTR_FILTERS}=${encodeURIComponent(JSON.stringify([toAttrFilter(id, condition)]))}`,
+  };
+}
+
+/**
  * The runtime columns of the window's custom fields, in the backend's display order. Hidden until the user turns them
  * on in the column chooser (`gridDefaultHidden`, decision D4). `andOnly`: the backend ANDs attribute filters with the
  * rest of the list filter (decision D1), see `hasOrJunctionCustomFieldCondition`.
@@ -75,8 +90,7 @@ export function buildCustomFieldColumns(definitions, locale) {
         .filter(option => option?.value != null)
         .map(option => [option.value, String(option.label ?? option.value)]));
       return {
-        key: `${CUSTOM_FIELD_KEY_PREFIX}${def.id}`,
-        customFieldId: def.id,
+        ...customFieldQueryColumn(`${CUSTOM_FIELD_KEY_PREFIX}${def.id}`),
         // A name an admin typed: pinned for every locale so no dictionary lookup "translates" it.
         label: name,
         labels: { [locale]: name, en_US: name },
@@ -84,9 +98,7 @@ export function buildCustomFieldColumns(definitions, locale) {
         ...(def.dataType === 'L' ? { enumLabels: optionLabels } : {}),
         gridDefaultHidden: true,
         andOnly: true,
-        attrSortDef: def.id,
         render: row => cellText(def, customFieldValue(row, def.id), locale, optionLabels),
-        toQueryParams: condition => `${ATTR_FILTERS}=${encodeURIComponent(JSON.stringify([toAttrFilter(def.id, condition)]))}`,
       };
     });
 }

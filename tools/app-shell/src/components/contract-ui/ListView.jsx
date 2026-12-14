@@ -45,7 +45,8 @@ import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
 import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '@/lib/capabilityVisibility.js';
 import {
-  buildCustomFieldColumns, hasOrJunctionCustomFieldCondition, isCustomFieldKey, mergeAttrFilterSegments,
+  buildCustomFieldColumns, customFieldQueryColumn, hasOrJunctionCustomFieldCondition, isCustomFieldKey,
+  mergeAttrFilterSegments,
 } from '@/components/custom-fields/customFieldColumns.js';
 import {
   readListState,
@@ -701,6 +702,8 @@ export function ListView({
     && Array.isArray(Table?.listColumns)
     && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
   const [attrDefinitions, setAttrDefinitions] = useState(null);
+  // Set when a request carrying a restored custom-field filter or sort failed before the definitions were known.
+  const [pendingCustomFieldsFailed, setPendingCustomFieldsFailed] = useState(false);
   const { locale } = useLocaleSwitch();
   const customFieldColumns = useMemo(
     () => (customFieldsEnabled ? buildCustomFieldColumns(attrDefinitions, locale) : []),
@@ -712,6 +715,19 @@ export function ListView({
     () => [...reportedColumns.filter(c => !c.customFieldId), ...customFieldColumns],
     [reportedColumns, customFieldColumns],
   );
+  // A restored filter or sort on a custom field travels in the FIRST request, built from its `cf:<id>` key, before the
+  // definitions arrive (otherwise the user sees, and could export, an unfiltered list). While the role's access is
+  // still loading it is sent optimistically; a refusal (a deactivated definition: 400, the feature off: 403) turns
+  // this off once and the list reloads without it, see the listError effect below.
+  const customFieldsCandidate = customFieldsSurface && gridViewSurfaceEligible && Array.isArray(Table?.listColumns);
+  const pendingCustomFieldColumns = useMemo(() => {
+    if (!customFieldsCandidate || attrDefinitions != null || pendingCustomFieldsFailed) return [];
+    if (accessLoaded && !customFieldsEnabled) return [];
+    const keys = new Set([restoredListState?.sortColumn, ...(advancedFilter?.conditions ?? []).map(c => c?.field)]
+      .filter(isCustomFieldKey));
+    return [...keys].map(customFieldQueryColumn);
+  }, [customFieldsCandidate, attrDefinitions, pendingCustomFieldsFailed, accessLoaded, customFieldsEnabled,
+    restoredListState, advancedFilter]);
   const tableColumnsProp = useMemo(
     () => (customFieldColumns.length > 0 ? [...Table.listColumns, ...customFieldColumns] : null),
     [Table, customFieldColumns],
@@ -752,7 +768,10 @@ export function ListView({
     // query params instead (e.g. Users' "Rol" field → `RoleIds=`/`NoRole=`, whose
     // condition targets an N:M role-assignment collection the HQL criteria layer
     // cannot dot-path through). See `extractQueryParamConditions` in `gridQuery.js`.
-    const { conditions, extraParams } = extractQueryParamConditions(advancedFilter, filterColumns);
+    const queryColumns = pendingCustomFieldColumns.length > 0
+      ? [...filterColumns, ...pendingCustomFieldColumns]
+      : filterColumns;
+    const { conditions, extraParams } = extractQueryParamConditions(advancedFilter, queryColumns);
     const criteria = buildAdvancedFilterCriteria(conditions, filterColumns);
     const segments = [];
     if (criteria && criteria.length > 0) segments.push(`criteria=${encodeURIComponent(JSON.stringify(criteria))}`);
@@ -760,7 +779,7 @@ export function ListView({
     const attrAndExtraParams = mergeAttrFilterSegments(extraParams);
     if (attrAndExtraParams) segments.push(attrAndExtraParams);
     return segments.length > 0 ? segments.join('&') : null;
-  }, [advancedFilter, filterColumns]);
+  }, [advancedFilter, filterColumns, pendingCustomFieldColumns]);
 
   const effectiveFilter = useMemo(() => {
     // Composition here covers window-scope filters only:
@@ -837,8 +856,8 @@ export function ListView({
     return defaultColumnFilters;
   });
   const columnDefs = useMemo(
-    () => Object.fromEntries(tableColumns.map(c => [c.key, c])),
-    [tableColumns],
+    () => Object.fromEntries([...pendingCustomFieldColumns, ...tableColumns].map(c => [c.key, c])),
+    [tableColumns, pendingCustomFieldColumns],
   );
 
   const handleFilterChange = useCallback((key, parsed) => {
@@ -947,6 +966,24 @@ export function ListView({
   useEffect(() => {
     if (Array.isArray(attributeGridDefinitions)) setAttrDefinitions(attributeGridDefinitions);
   }, [attributeGridDefinitions]);
+
+  // ETP-6591 — the request with a restored custom-field filter/sort was refused: stop sending it before the definitions
+  // are known (one reload, no loop). The reload brings them; the effects below then keep what still exists.
+  useEffect(() => {
+    if (hook.listError && pendingCustomFieldColumns.length > 0) setPendingCustomFieldsFailed(true);
+  }, [hook.listError, pendingCustomFieldColumns]);
+
+  // ETP-6591 — a condition on a custom field that no longer exists (deactivated, or the feature is off for this
+  // session) is dropped from the applied filter, like a capability-gated column.
+  useEffect(() => {
+    if (!accessLoaded || (customFieldsEnabled && attrDefinitions == null)) return;
+    setAdvancedFilter(prev => {
+      if (!Array.isArray(prev?.conditions)) return prev;
+      const conditions = prev.conditions.filter(c => !isCustomFieldKey(c?.field)
+        || customFieldColumns.some(col => col.key === c.field));
+      return conditions.length === prev.conditions.length ? prev : { ...prev, conditions };
+    });
+  }, [accessLoaded, customFieldsEnabled, attrDefinitions, customFieldColumns]);
 
   // ETP-6591 — a sort on a custom field that is no longer there (deactivated, or the feature is off for this session)
   // falls back to the window default instead of ordering by a column the user cannot see.

@@ -1574,6 +1574,9 @@ export function useEntity(entity, childEntity, {
     const [completionSignal, setCompletionSignal] = useState(0);
     const [sortColumn, setSortColumn] = useState(initialSortColumn);
     const [sortDirection, setSortDirection] = useState(initialSortDirection);
+    // ETP-6591: the HTTP status of the last failed page-0 list load (null after a success), so the caller can
+    // recover from a refusal of its own params (e.g. a custom field deactivated since it was saved in a filter).
+    const [listError, setListError] = useState(null);
     const startRowRef = useRef(0);
     // ETP-6166: monotonic id of the current page-0 list load. Two loads can overlap (e.g. on
     // remount a list fetch without `criteria` is followed by one with the restored filter once
@@ -1781,6 +1784,7 @@ export function useEntity(entity, childEntity, {
         runQuery(buildListKey(), fetcher, { force })
             .then(({ rows, meta }) => {
                 if (!isCurrent()) return;
+                setListError(null);
                 setItems(rows);
                 setMeta(meta);
                 startRowRef.current = rows.length;
@@ -1790,6 +1794,7 @@ export function useEntity(entity, childEntity, {
             .catch((e) => {
                 if (!isCurrent()) return;
                 console.error('refresh error', e);
+                setListError(Number(e?.message) || 0);
                 setItems([]);
                 setMeta(null);
                 setHasMore(false);
@@ -3124,6 +3129,7 @@ export function useEntity(entity, childEntity, {
         // cache that the collection they just changed is no longer what it holds.
         invalidateChildrenCache,
         buildListQuery,
+        listError,
         listQueryKey,
         buildDistinctQuery,
         sortColumn, sortDirection, setSortColumn, setSortDirection,
