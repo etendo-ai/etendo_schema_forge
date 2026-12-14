@@ -81,6 +81,26 @@ class ReferenceTest(unittest.TestCase):
         with self.assertRaisesRegex(reference.ReferenceError, "no measured target"):
             reference.load(ref_dir, "nobody", PINS)
 
+    def test_a_catalogue_change_is_detected_with_the_tools_it_added_and_removed(self):
+        ref_dir = self.cached({})
+        (ref_dir / "targets" / "holded" / "run.json").write_text(json.dumps(
+            {"server": {"catalogue": {"sha": "aaa"}, "tools": ["list_invoices", "create_invoice"]}}), encoding="utf-8")
+        same = reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "aaa"},
+                                                              "tools": ["create_invoice", "list_invoices"]})
+        self.assertFalse(same["changed"])
+        moved = reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "bbb"},
+                                                               "tools": ["list_invoices", "list_products"]})
+        self.assertEqual((moved["changed"], moved["added"], moved["removed"]),
+                         (True, ["list_products"], ["create_invoice"]))
+        # A description or schema edit keeps the names but moves the digest: still a change.
+        reworded = reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "ccc"},
+                                                                  "tools": ["list_invoices", "create_invoice"]})
+        self.assertEqual((reworded["changed"], reworded["added"], reworded["removed"]), (True, [], []))
+
+    def test_a_reference_without_a_recorded_catalogue_counts_as_changed(self):
+        ref_dir = self.cached({})
+        self.assertTrue(reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "x"}, "tools": []})["changed"])
+
 
 if __name__ == "__main__":
     unittest.main()

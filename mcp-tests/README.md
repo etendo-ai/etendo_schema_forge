@@ -199,16 +199,20 @@ cd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo e
 Re-preparing a target (new products, a new account) means taking its snapshot again and packing
 the state again.
 
-**Holded is measured on demand, Etendo every week.** Holded changes far less often than Etendo GO
-and is not ours, so the scheduled run measures only `ci-prod` and reuses Holded's last measurement
-(`--reference-from <compareDir>`, `runner/reference.py`). Every comparison records, per target, a
-fingerprint of each probe as that platform runs it (`compare.json` `probeFingerprints`: the shared
-fields plus that platform's block). A reused probe needs the same fingerprint; one that changed is
-**stale** — its Holded side is not copied, so it is not evaluable and `summary.md` lists it — and
-a reference measured under other decisive pins (model, prompt, rule, step cap, repeat …) is refused
-outright. Running the workflow with `measure_holded=true` measures both sides and, when official,
-replaces the `holded-reference` release asset the weekly runs download. Only those runs need a
-valid Holded login.
+**Holded is measured again only when its MCP changes; Etendo every week.** Holded changes far less
+often than Etendo GO and is not ours. Every run first reads Holded's live `tools/list` — no LLM, no
+write — and compares its digest (names, descriptions and schemas) with the cached reference's
+(`python -m runner.reference check`: exit 0 unchanged, 3 changed, 2 unknown). Unchanged: only
+`ci-prod` is measured and Holded's last measurement is reused (`--reference-from <compareDir>`,
+`runner/reference.py`). Changed, no reference yet, or `measure_holded=true`: both sides are measured
+and, when official, the run replaces the `holded-reference` release asset. A catalogue that cannot
+be read (an expired Holded login) reuses the reference with a warning in the run summary.
+
+Every comparison records, per target, a fingerprint of each probe as that platform runs it
+(`compare.json` `probeFingerprints`: the shared fields plus that platform's block). A reused probe
+needs the same fingerprint; one that changed is **stale** — its Holded side is not copied, so it is
+not evaluable and `summary.md` lists it — and a reference measured under other decisive pins
+(model, prompt, rule, step cap, repeat …) is refused outright.
 
 The workflow uploads `summary.{json,md}` as the artifact `mcp-kr21-<compareId>` and notifies
 etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and ACE-v (`agentic:load`, from
