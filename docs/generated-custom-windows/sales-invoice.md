@@ -33,6 +33,8 @@ A user should be able to:
 
 The guard also changes what "Reactivar" does mechanically when it already knows the row will be refused: a read-only `reactivationBlocked` signal (plus `reactivationBlockedFiscalSystem` / `reactivationBlockedRectificativas`), enriched on GET by `InvoiceReactivationGuard#enrichReactivationBlock` in `com.etendoerp.go`, lets both the detail kebab (`DetailMoreActionsMenu.jsx`) and the list bulk bar (`makeInvoiceReactivateRowFilter` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`, shared with purchase-invoice) short-circuit before the pre-unpost step and show the error with no side effect. Previously (ETP-5302's two-step flow: un-post, then reactivate) a doomed reactivation still left the invoice un-posted — this ETP-5745 refusal reason no longer does. **This fix is scoped to the ETP-5745 refusal reason only**: a reactivation that fails for any OTHER reason still un-posts the invoice first and then fails, leaving it un-posted — that pre-existing side effect is a separate, already-flagged, out-of-scope issue left for a future ticket.
 
+**Reactivate refusal when the invoice is in a remittance (ETP-6247 CP-43):** a second, independent reason, evaluated after the fiscal one. An invoice with an active remittance line (draft or processed, any remittance not voided `AN`) cannot be reactivated: before this, the screen un-posted it, `RE` then failed on the remittance FK and the invoice stayed Completed and un-posted. GET adds `reactivationBlockedReason` (`fiscal` | `remittance`) and, for the remittance reason, `reactivationBlockedRemittances` (`[{id, documentNo, status}]`); `reactivationBlocked` stays `true` for both. The live 422 carries `ETGO_InvoiceReactivateInRemittance` with `messageParams` `remittances`, `remittanceStatus` and `remittanceId`. The sentence depends on the remittance status (`formatReactivateInRemittance` in `backendErrors.js`, keys `backendError.invoiceReactivateInRemittance.{pending,sent,collected,paid,multiple}`): Pending «Quítala de la remesa para poder editarla»; Pendiente de envío / Enviada «Reactiva la remesa y quítala…»; Cobrada / Pagada (total or partial) «La factura está cobrada/pagada en la remesa…». With 2+ remittances the `multiple` sentence lists EACH with its own status label (from the GET objects) — «La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.»; the live 422 only has numbers, so it lists them without status labels. The detail kebab (`DetailMoreActionsMenu.jsx`) toasts it BEFORE un-posting (nothing is saved or un-posted) with a «Ver remesa» action (`viewRemittance`) that navigates to the first remittance (`/remittance/<id>`) and stays up 10 s (`REMITTANCE_BLOCK_TOAST_MS`); the bulk bar (`makeInvoiceReactivateRowFilter`) shows the same sentence per row, without a link. Shared with purchase-invoice.
+
 **Over-rectification is refused on completion (ETP-5745 CP-9):** completing ("Confirmar") a rectificativa is now refused with a 422 (`backendError.invoiceRectificationExceedsOriginal`) when the sum of `ABS(GrandTotal)` of every COMPLETED rectificativa against the same origin invoice — including the one about to complete — would exceed the origin's own `ABS(GrandTotal)`. New guard, `com.etendoerp.go`'s `RectificationTotalGuard`, wired right before the real completion process runs. Applies identically to sales and purchase invoices.
 
 **The original invoice now shows its own rectifications (ETP-5745 CP-12):** before this fix, the "Rectificaciones" tab and the "Documentos relacionados" card, opened from the ORIGINAL invoice, always rendered empty — both only ever looked up what THIS invoice rectifies (`originInvoices`), never what rectifies THIS invoice. The backend now also enriches `rectifyingInvoices` (`AbstractInvoiceHeaderHandler#enrichRectifyingInvoices`, the mirror of `enrichOriginInvoice`), and `ReversedInvoicesPanel.jsx` ("Rectificaciones" tab) now lists rows in BOTH directions — reading `invoice === recordId` (outgoing: this invoice rectifies another) OR `reversedInvoice === recordId` (incoming: another invoice rectifies this one). An incoming row renders the rectificativa's own document info (not a circular self-reference) and is read-only — it is not this invoice's own child row to edit or delete. **Superseded by ETP-6002 (CP-26) for the tab:** the "Rectificaciones" tab is now shown only on a rectificative, so an original invoice no longer reaches the incoming rows through it; it sees its rectificatives as related-documents chips (`rectifyingInvoices`) instead. The panel's incoming-row rendering stays (purchase still mounts it on every invoice).
@@ -65,6 +67,7 @@ The guard also changes what "Reactivar" does mechanically when it already knows 
 - Detail behavior: the detail route keeps the generated invoice page, adds a custom top bar, custom bottom totals/documents panel, a `Related Documents` tab, a business-partner guard before adding lines, and invoice-specific extra actions such as shipment import, order import, return-shipment import, source-invoice import (rectificative invoices only — see below), and clone.
 - First lines on a new invoice (ETP-5771): the document totals are not header form fields (rendered by `DocumentTotalsPanel` in the bottom section), so they do not gate "+ Añadir líneas". The button and the import buttons appear as soon as the required header fields are filled, and clicking one saves the header itself — no manual Guardar first.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - A **SIF** tab (Suministro Inmediato de Facturación) is available in the detail tab strip whenever at least one of SII, Verifactu, or TBAI is active for the organisation; a fiscal configuration with NONE of the three active has nothing for this tab to show (see below). The tab is declared in `decisions.json → window.extraTabs` and rendered by the shared `tools/app-shell/src/windows/custom/shared/SifTab.jsx` component. Inside the tab, a left rail lists the active targets (one button per target: SII, Verifactu, TBAI); clicking a rail button shows the corresponding panel. The SII panel exposes Operation Date (editable on draft), Invoice Type selector, SII Description, Exemption Cause, Authorization checkbox, SII Year, and SII Period, with a status badge (pending / accepted / accepted with errors / rejected / error / cancelled / dropped / not registrable). The Verifactu panel shows Operation Date (shared with SII), Invoice Type selector, Operation Description, Simplified Invoice (Art. 72/73) and No Recipient ID (Art. 61.d) checkboxes (mutually exclusive by invoice type), and a Corrective Invoice Type selector, with a status badge (accepted / accepted with errors / invalid / rejected / pending / not sent). Fields that may be edited on draft are patched immediately on blur or on select-change via `PATCH /sws/neo/sales-invoice/header/{id}`. **ETP-4401:** the TBAI panel (Chain Sequence, Invoice Series, Invoice Sequence) was removed from this tab entirely, and the per-invoice TBAI fields (`tbaiIssent`, `tbaiSequence`, `tbaiInvoicenum`, `tbaiInvoiceseq`) now carry explicit `"visibility": "discarded"` overrides in `artifacts/sales-invoice/decisions.json` so they no longer reach the frontend contract at all — TBAI chaining sequences are now generated automatically per fiscal configuration by the `TbaiConfigSequenceHandler` NeoHandler instead of being tracked per invoice. **When none of SII, Verifactu, or TBAI applies to the current invoice, the SIF tab now disappears entirely from the detail tab strip** instead of rendering an empty placeholder: `SifTab.jsx` reports this via the `onVisibilityChange` callback that `tools/app-shell/src/components/contract-ui/DetailView.jsx` passes to every `placement: 'tab'` custom tab (mirroring the existing `onCountChange` pattern), and if the previously active tab is the one that hides, the view automatically redirects to the first remaining tab instead of leaving an orphaned blank pane. **ETP-4390 (later cleanup):** the panel previously also rendered five always-read-only fields — RF Generation Date, CSV, Hash, QR URL, and Issue Detail — sourced from `etvfacDateIssue`, `cdigoCSV`, `etvfacHash`, `etvfacQRURL`, and `etvfacIssueDescription`. None of these ever reached the frontend contract (the four `etvfac*` ones are caught by the `EM_*` discard pattern in `decisions.json`, and `cdigoCSV` actually belongs to the fully-excluded `siiData` entity, not Verifactu — the field was misreferenced), so the rows always rendered empty. They were removed from `SifTab.jsx` and the five fields now carry explicit `"visibility": "discarded"` overrides in `artifacts/sales-invoice/decisions.json` (four under `entities.header.fields`, `cdigoCSV` under `entities.siiData.fields`) so they stay excluded even if the AD-level column classification changes later. When no fiscal target is active for the org the tab body shows an empty-state message.
 - **Adjuntos sections inside the SIF tab (ETP-4888):** SII and TBAI attach their outbound/response XML to a fiscal sub-record — `aeatsii_facturas` and `tbai_syncinvoice` respectively — not to the invoice (`C_Invoice`) itself, so the window's generic **Attachments** tab (keyed on the invoice's own `tableName`/`recordId`) can never reach those files. Verifactu's AEAT-response leg has the same problem via `etvfac_c_invoice_verifactu`; its outbound-send leg already attaches directly to `C_Invoice` (via `GenerateRF#saveInvoiceXML`) and already shows in the standard Attachments tab, so it is deliberately not duplicated here. To close the gap, each SIF panel renders a read-only "Adjuntos" section (view/download only — these are the actual signed XML sent to AEAT and the government's response, not ad-hoc business attachments), pointed at the invoice's own sub-record:
   - **SII panel** — `aeatsii_facturas` row.
@@ -72,6 +75,7 @@ The guard also changes what "Reactivar" does mechanically when it already knows 
   - **TBAI** — ETP-4401 removed the TBAI field panel entirely; ETP-4888 reintroduces a new, deliberately minimal TBAI rail/panel whose only content is this Adjuntos section, for the `tbai_syncinvoice` row — no date/type/checkbox fields were brought back.
 
   Each sub-record id (`aeatsiiFacturaId`, `invoiceVerifactuId`, `tbaiSyncInvoiceId`) is resolved server-side (most recent active row, `ORDER BY created DESC`; since ETP-6284 SII also gets `aeatsiiFacturaIds`, every active `aeatsii_facturas` id oldest first, and the SII section merges the files of all of them into one table sorted by upload date then name, hiding "Download all (ZIP)" when the files come from more than one record because the ZIP endpoint is per record — an invoice sent as several SII records, such as a purchase invoice with DUA, has one row per record; this multi-record listing is **not** behind any feature flag — in particular not behind `sii-import-dua` — and applies to every SII invoice, sales and purchase, as Classic already does) and stamped onto the invoice header GET response by `SalesInvoiceHeaderHandler#afterHandle` via the new `SifSubRecordAttachments` helper (`com.etendoerp.go` — mirrors `InvoiceExemptTaxes`/`TbaiSyncStatusInjector`'s fail-safe pattern: a fiscal module that isn't installed simply omits that key). The frontend section (`tools/app-shell/src/windows/custom/shared/SifAttachmentsSection.jsx`) reuses the classic Attachments tab's own `useAttachments`/`AttachmentsTable` (`tools/app-shell/src/components/attachments/`) — no new fetching logic — and renders nothing until the sub-record id resolves (e.g. never sent to that target). `aeatsii_payment` and `aeatsii_cash_receipt_data` were investigated and confirmed to key on `fin_payment_id`/`aeatsii_cash_receipt_id` rather than `c_invoice_id` — they back the Payment/Cash Receipt SII windows, not this one, and are out of scope here.
+  - **Per-record SII state (ETP-6284):** the shared SIF tab also reads `aeatsiiRecords` (latest state of each SII record, stamped by `SifSubRecordAttachments`). A sales invoice is always one record, so it never has a pending record to resend; its SII Adjuntos still get the **Tipo** (invoice type only) and **Estado** columns of the record each file belongs to (the AEAT error only under the Respuesta file, each Respuesta right under its Envío) (`aeatsiiFacturaRecords`, see [`purchase-invoice.md`](purchase-invoice.md)), and "Modificada error registral" behaves as before (enabled when the record is CO / AE, via `isAnySiiRecordAccepted`), now also locked once `aeatsiiModified` (`EM_Aeatsii_Modified`, exposed read-only) is set, as in Classic. The grid row kebab reads the stored flag `eTGOSiiPendingRecords` (`EM_ETGO_Sii_Pending_Records`), always 'N' for a single-record invoice. Both `aeatsiiModified` and `eTGOSiiPendingRecords` are declared in `decisions.json` as `readOnly` / `form: false` (data only, never a form field). The multi-record rules (resend only rejected records as A0, registral A1 + A0) are described in [`purchase-invoice.md`](purchase-invoice.md). The send modal shows a warning, not "Enviado al SII correctamente.", when the AEAT accepted the record with errors (AE): `SiiSendOutcome` answers `status: 'warning'` and the modal lists "F1: <AEAT error>" (same mechanism as the partly-rejected import invoice in `purchase-invoice.md`).
 - **Line-level "tax needs SIF configuration" shortcut (ETP-4888 point 5):** on the lines grid's `tax` cell, an amber warning-color badge (`text-status-warning-foreground`) renders inline right next to the tax value itself (`InlineLinesPanel`'s `cellBadges` slot, `docs/ui-customization.md` §14e) ONLY when the selected tax is missing its TBAI/Verifactu key — never for SII, which has nothing to configure at tax level (its equivalent, `aeatsiiCauseExemption`, lives on the invoice header and is handled by the SIF tab above, unaffected by this feature). Clicking it opens `TaxSifModal.jsx` — a standalone dialog shared with purchase-invoice (own vertical layout: tax-name pill, single-line label, `EnumSearchSelect` code+description picker, caption, footer — see `docs/ui-design-guidelines.md`), that reuses `TaxSifField.jsx`'s pure `selectSifFields()` to show the same 0–2 applicable fields the Tax window's own header form would, and saves the fix directly without leaving the invoice. Gated by `decisions.json → window.lineTaxSifTrigger` (see `docs/decisions-reference.md`); the "missing" check is driven by a backend selector enrichment (`InvoiceLineTaxSifSelectorPolicy`, `com.etendoerp.go`) that projects the relevant `C_Tax` columns onto the tax selector's response, scoped to this window and purchase-invoice only — see `docs/ui-customization.md` §14e for the full mechanism. **ETP-5027 — document-direction gate:** the badge (and therefore the modal) is additionally gated by `getInvoiceFiscalTargets(specName, profile, tbaiRecord.etsgSifTerritory)`, threaded into `selectSifFields({ targets })` via `useTaxSifLineRowActions`. On a SALES document both TicketBAI and VERI*FACTU apply, so behavior here is unchanged.
 - **SIF error banner removed from the header (ETP-5057):** the invoice header no longer renders a red `SifErrorBanner` card for SII/VeriFactu submission errors — the `headerExtra.customForm: "SifErrorBanner"` wiring was removed from `decisions.json` and the (now-orphaned) `SifErrorBanner.jsx` component (both the shared implementation and the per-window re-export) was deleted. It used to print raw technical error text (`etvfacIssueDescription`) verbatim, which for VeriFactu's `AE`/`ER` states was frequently empty or stale (see the SIF tab paragraph above and ETP-4390: the header field is written only by the submission-exception path, not by the structured AEAT-rejection path the banner actually rendered for). VeriFactu and SII incident detail — rejection reasons, error codes, structured AEAT responses — now lives exclusively in the Fiscal Monitor (`/fiscal-monitor`; see `docs/generated-custom-windows/fiscal-monitor.md`, section "Verifactu section (`VerifactuMonitorSection`)"). The invoice itself still shows its existing minimal sending-status indicator unchanged by this removal: the `FiscalStatusBadge` SII/TBAI/Verifactu status pill columns in `InvoiceHeaderTable` (list) and the status badges in the SIF tab panels (detail) — no new indicator was added.
 
@@ -251,6 +255,47 @@ Verifactu config table. The other seven printables are untouched.
 
 The VERI\*FACTU logo is **not** rendered: art. 20.1.b requires the *phrase* «Factura verificable
 en la sede electrónica de la AEAT» **or** the «VERI\*FACTU» mark, and the phrase alone complies.
+
+The app's own PDF (`useInvoicePdf.js` → `DOCUMENT_TEMPLATE`, used by the preview, download, email
+and print) and the server-side render (`SalesInvoicePrintableData`, `com.etendoerp.go`) print the
+same VERI\*FACTU block from `etvfacQRURL`; the three paths and their keys are tabulated in
+`docs/document-printables.md`, "The sales invoice's fiscal QR".
+
+## TicketBAI QR and identifier on the printable — ETP-6598
+
+A sales invoice sent to a Diputación Foral prints its **TicketBAI QR** with the **TicketBAI
+identifier** above it, at the top of the invoice, on every print path. Before ETP-6598 only the
+VERI\*FACTU QR existed, so TicketBAI invoices printed no fiscal QR at all.
+
+**Where the content comes from.** As with VERI\*FACTU, nothing is built here. The classic
+TicketBAI module (`com.smf.ticketbai`, `SynchronizeUtils`) stores the QR URL in
+`C_Invoice.EM_Tbai_Url` and the identifier (`TBAI-…`) in `C_Invoice.EM_Tbai_Idtbai` when the
+invoice is sent; the printable encodes the URL verbatim and prints the identifier as text. Until
+the invoice has been sent both are empty and no TicketBAI block is printed.
+
+**TicketBAI wins over VERI\*FACTU, and only one QR is ever printed.** When `EM_Tbai_Url` is filled
+the invoice prints the TicketBAI block and never the VERI\*FACTU one, even if `EM_Etvfac_Qr_Url` is
+also filled: the two systems are mutually exclusive by territory (a Basque foral invoice is outside
+VERI\*FACTU), and the TicketBAI URL is only written once the invoice was actually sent to a
+Diputación, so it is the stronger evidence of which system the invoice belongs to. The choice is
+made from the data, not from the organization's fiscal configuration.
+
+| Path | How it gets the columns | Choice | Output |
+|---|---|---|---|
+| SPA (`useInvoicePdf.js` → `buildInvoiceData`) | `GET /sws/neo/sales-invoice/header/{id}?_extraProperties=tbaiUrl,tbaiIdtbai` — the columns have no AD field on this tab, so the spec does not serve them by default (and `etvfacQRURL` stays discarded in `decisions.json`, see above) | `selectInvoiceFiscalQr(header)` | data keys `ticketbaiQrDataUrl` + `ticketbaiId`, or `verifactuQrDataUrl`; the others `null` |
+| Server-side render (`SalesInvoicePrintableData`, `com.etendoerp.go`) | the same GET and `_extraProperties` (`HEADER_EXTRA_PROPERTIES`) | `fiscalQr(header)` | the same three keys (JSON `null` when absent) |
+| `print-sales-invoice` artifact (report server) | header SQL: `to_jsonb(i) ->> 'em_tbai_url' AS ticketbai_qr_url`, `to_jsonb(i) ->> 'em_tbai_idtbai' AS ticketbai_id` (safe without the TicketBAI module installed) | `qr_mode = 'ticketbai'` when `em_tbai_url` is non-blank, else `'verifactu'` | `header.qrDataUrl` + `header.ticketbai_id` |
+
+**Rendering.** An ISO/IEC 18004 symbol at error-correction level M, 40×40 mm with a 6 mm quiet
+zone — the VERI\*FACTU geometry, which sits inside TicketBAI's required 30–40 mm range, through
+the same `computeDocumentQrDataUrl` helper. The identifier is printed **above** the QR, centred,
+with no label or caption, as classic's `TBAI_Invoice.jrxml` does (`.inv-tbai-qr*` in
+`printableSources.js`, `.ticketbai-qr*` in `artifacts/print-sales-invoice/template.hbs`). The
+identifier is printed only when the QR was produced.
+
+The shared helper (`report-html-helpers.js`) has a copy in `schema_forge_core`
+(`cli/src/report-html-helpers.js`) that must stay identical; how the pair is guarded, the decision
+(D31) and the tests: `docs/document-printables.md`, "The sales invoice's fiscal QR".
 
 ## Follow-up shipment after Confirm — ETP-5576
 
@@ -1286,6 +1331,8 @@ siiCutoverDate)` gained a 6th parameter — `useFiscalConfig().earliestSiiCutove
 `siiEligibleByDate = showSii && isSifEligibleByDate(invoice?.accountingDate,
 siiCutoverDate)`. SII books by accounting date, not invoice date — same rule
 `useFiscalStatus.js`'s own `siiEligible` check and `isSifEligibleByDate`'s doc already use.
+**Superseded for sales invoices by ETP-6598** — see "SII scope by date: sales by invoice date,
+purchases by accounting date" below.
 Fail-safe: with no cutover date on file, SII is never pending, mirroring
 `isSifEligibleByDate`'s own default. `SendToSifButton.jsx` (removed in ETP-5700; that gate now lives in
 `useInvoiceSifSending.js`) and `useInvoicePreview.js` (both
@@ -1303,8 +1350,44 @@ cutover showed "Pendiente" here while correctly showing a dash everywhere else.
 **Fix:** `SiiStatusBadge` gained an `eligible` prop — renders a dash immediately when falsy,
 before touching `estado` at all. `useSifFieldPatcher.js` computes it as `siiEligible = showSii
 && isSifEligibleByDate(data?.accountingDate, earliestSiiCutoverDate)` (same accounting-date
-rule as above) and returns it in its hook result; `SifTab.jsx` passes `data?.aeatsiiEstado`
-and the new `siiEligible` value into the badge.
+rule as above — superseded by ETP-6598, below) and returns it in its hook result; `SifTab.jsx`
+passes `data?.aeatsiiEstado` and the new `siiEligible` value into the badge.
+
+### SII scope by date: sales by invoice date, purchases by accounting date (ETP-6598)
+
+Only invoices from the organization's SII adoption date (`fechaAcogidaSII`, the
+`earliestSiiCutoverDate` of `useFiscalConfig`) onwards go to SII. Which date of the invoice is
+compared with it **depends on the direction**, as in Classic:
+
+| Direction | Reference date | Why |
+|---|---|---|
+| Sales (`sales-invoice`, `sales-order`) | **invoice date** (`invoiceDate`, `DateInvoiced`) | Classic's scheduled send (`SendInvoicesGroupsToAEAT`) and `FacturasEventHandler.checkSalesInvoiceWindow` compare `DateInvoiced`. A sale invoiced before the adoption date but booked after it is **not** in scope |
+| Purchases (`purchase-invoice`) | **accounting date** (`accountingDate`, `DateAcct`, which `aeatsiiFechaRegCont` mirrors) | the purchase book is ordered by registration date |
+
+Until ETP-6598 every SII gate compared the accounting date in both directions (the "SII books
+by accounting date" rule of the ETP-5432 items above), so a sale invoiced before adoption and
+booked after it showed as pending and was offered to "Enviar a SIF".
+
+**One helper, every surface.** The rule lives only in `shared/fiscalTargets.js`:
+
+- `getSiiReferenceDate(invoice, isSales)` returns the date to compare
+  (`isSales ? invoiceDate : accountingDate`);
+- `isSiiInvoiceEligibleByDate(invoice, isSales, siiAdoptionDate)` applies it through
+  `isSifEligibleByDate` (same fail-safe: no adoption date or no reference date means not
+  eligible);
+- `isSalesSpec(specName)` is the single direction test (`sales-invoice`, `sales-order`), also
+  used by `getInvoiceFiscalTargets`.
+
+Every SII date gate calls `isSiiInvoiceEligibleByDate`, never `isSifEligibleByDate` with a
+hand-picked field: the send action (`getPendingSifTargets` in `sifSending.js`), the preview badge
+(`useFiscalStatus.js`), the SIF tab badge (`useSifFieldPatcher.js`), this window's list badge
+(`fiscalBadgeStatus.js`) and the purchase-invoice list columns
+(`PurchaseInvoiceHeaderTable.jsx`, `artifacts/purchase-invoice/custom/InvoiceHeaderTable.jsx`).
+The fiscal monitor follows the same split per tab (Emitidas on `invoiceDate`, Recibidas on
+`accountingDate`) — see `fiscal-monitor.md`, "Earliest-cutover-date gate on SII's
+counts/list/export". TicketBAI keeps the invoice date and VERI*FACTU `created`; neither changed.
+Tests: `shared/__tests__/fiscalTargets.test.js`, `sifSending.test.js`,
+`useFiscalStatus.vitest.jsx`, `SifTab.vitest.jsx`, `fiscalBadgeStatus.vitest.js`.
 
 ## Accounting dimension visibility per section — ETP-4529
 
@@ -2986,4 +3069,26 @@ confirmed. See the flag entry in `flags-registry.json`.
 At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
 ⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Gestionar envío". The payment status (`payment-status-badge`, every state) is an `indicator`: always visible, never counted.
 Left badges (status pill, `posted` pill, delivery %, and one fiscal pill per applicable system (`InvoiceFiscalBadges`: "SII · …", "TicketBAI · …", "Verifactu · …")): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
-panel is "Otros estados". Above 1280 px the actions are unchanged.
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.
+
+## Manual receipts and remittance methods — ETP-6247 CP-54
+
+A receipt of a sales invoice that carries a remittance method («Remesa de cobro») is only generated from a remittance.
+
+- **«Añadir cobro» opens with the method empty** when the invoice's own method is a remittance one, with the note
+  «Esta factura se cobra por remesa.» (`paymentMethodByRemittanceIn`, `cp-method-remittance-note`) under the field. The
+  `invoicePaymentMethods` action flags each method with `isRemittance`; `NewPaymentEntryModal` (`pickDefaultMethodId` /
+  `pickMethodId`) never picks one, in the invoice-method case or in the account-default fallback. With only
+  remittance methods the method stays empty and no note is shown. The user can still choose one by hand: confirming
+  it gets the 422 `ETGO_ReceiptRemittanceMethodManual` («Los cobros con método de remesa solo se generan desde una remesa.
+  Añade la factura a una remesa o elige otro método de pago.»), translated in `lib/backendErrors.js`.
+  The dialog shows it as a **toast** (`toast.error`, default duration, detected by `messageKeys`, never by text), not as
+  the inline red line; it stays open with its values, from Confirmar and from Guardar. Every other backend error keeps
+  the inline line.
+- «Devolución de remesa» is no longer offered as a method (the backend filters it out of every method list).
+- A receipt left in `RPAE` (created before this fix) reads «Pendiente de ejecución» (amber, neutral amount) instead
+  of «Cobro depositado», in the payments modal and the preview card, and no longer counts as collected; it keeps its
+  Reactivar. See `payment-in.md`.
+- **Remittance-block toast.** The toast that says an invoice cannot be reactivated because it is in a remittance
+  (`DetailMoreActionsMenu`) now stays until it is closed (`duration: Infinity`, with a close button), so there is
+  time to press «Ver remesa».

@@ -17,14 +17,14 @@ const groups = {
   Inventory: 'product product-category price-list warehouse physical-inventory goods-movements internal-consumption report-viewer-inventory',
   // ETP-6389 — Tesorería: Cobro, Pago, Cuentas, an Informes link holding only the aging reports,
   // and Condiciones de pago (moved from Settings). ETP-6247 — Remesas moved here too, after Pago.
-  Treasury: 'payment-in payment-out remittance financial-account report-viewer-treasury payment-term',
+  Treasury: 'payment-in payment-out remittance financial-account payment-term report-viewer-treasury',
   // ETP-6388 — Proceso contable moved here from Settings, after Esquema contable.
   Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration acct-process-monitor calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
   // ETP-6380 — Impuestos: the fiscal windows out of Finance, an Informes link holding only the Tax
   // Report, and Configuración fiscal (moved from Settings).
   Taxes: 'tax tax-category fiscal-monitor fiscal-config fiscal-models report-viewer-taxes',
   Connections: 'authorize',
-  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates conversion-rates',
+  Settings: 'organization document-sequence business-partner-category user roles custom-fields api-keys document-templates conversion-rates',
 };
 
 // Composition aliases documented in calendar/fiscal-monitor/fiscal-config guides.
@@ -45,6 +45,8 @@ const exceptions = {
   authorize: {},
   roles: { capability: 'isAdminOrClientAdmin' },
   'api-keys': { capability: 'isAdminOrClientAdmin', flag: 'public-api-keys' },
+  // ETP-6589 — Custom fields: a backend-only flag (capability) AND admin, the list form of `capability`.
+  'custom-fields': { capability: ['customFields', 'isAdminOrClientAdmin'] },
   // ETP-5988 — the document template selector, behind its own flag and admin-only.
   'document-templates': { capability: 'isAdminOrClientAdmin', flag: 'doc-template-selection' },
   // ETP-6051 — a real AD_Menu node under Procurement > Transactions (com.etendoerp.go AD_MENU.xml),
@@ -133,7 +135,7 @@ export const navigationProfiles = [
  * granted in that scenario, so the alternate is hidden. Idempotent.
  */
 export function withoutHiddenAlternates(entries) {
-  const granted = new Set(entries.map(entry => entry.capability).filter(Boolean));
+  const granted = new Set(entries.flatMap(entry => [entry.capability ?? []].flat()));
   return entries.filter(entry => !entry.hideWhenCapability || !granted.has(entry.hideWhenCapability));
 }
 
@@ -154,7 +156,7 @@ export function navigationPermissions(entries = defaultNavigation, tier = 'full'
     allowedIds: collectAllowedIds(entries.map(({ windowId, processId, obuiappProcessId }) => ({ windowId, processId, obuiappProcessId }))),
     windowAccess: Object.fromEntries(entries.filter(entry => entry.accessWindowId && !entry.requiresGroupReport)
       .map(entry => [entry.accessWindowId, tier])),
-    capabilities: Object.fromEntries(entries.filter(entry => entry.capability).map(entry => [entry.capability, true])),
+    capabilities: Object.fromEntries(entries.flatMap(entry => [entry.capability ?? []].flat()).map(key => [key, true])),
     reportAccess: Object.fromEntries(entries.flatMap(entry => entry.reportIds ?? []).map(id => [id, tier])),
   };
 }

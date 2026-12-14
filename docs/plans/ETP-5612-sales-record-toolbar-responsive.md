@@ -13,7 +13,7 @@ Design source: Figma "Facturas de venta Responsive" (node 2870-16593), frames 12
 
 Decisions already taken (not reopened here):
 
-- Above 1280 px: no button cap.
+- Above 1280 px: at most 5 buttons (Isa QA pass 1, CP-09; supersedes "no cap").
 - At a viewport ≤ 1280 px: at most 4 buttons = primary + up to 3 secondary. The ⋮ kebab does not
   count. The payment indicator ("Pendiente · {importe}") is always visible and does not count.
 - Space measurement is an additional safety net: if 4 still do not fit, more actions go to ⋮.

@@ -573,8 +573,9 @@ the path they can repeat by hand afterwards.
 1. **Already on the right screen → nothing happens.** If `routeMatch` matches
    the current location the whole `navPath` is skipped: no menu opening, no
    cursor, no clicks. A tutorial never animates a trip to where you already are.
-2. Otherwise the hops run **in order**: wait for the element, animate the cursor
-   to it, click it for real, next hop.
+2. Otherwise the hops run **in order**: wait for the element, scroll it into view
+   inside its scroll container (the side menu) and wait for the scroll to settle,
+   animate the cursor to it, click it for real, next hop.
 3. After the last hop the engine waits for `routeMatch` (bounded by
    `navTimeoutMs`) before resolving the step's own target.
 4. **Any hop that never appears → fall back to the plain `route` jump.** Same if
@@ -622,6 +623,16 @@ flies to the corner. The zero-rect guard is disabled under jsdom via a
 `hasLayout(doc)` probe on the root element, because jsdom reports every rect as
 `0x0` and the guard would otherwise stall every hop of every unit test.
 
+**3. A hop below the fold of a scroll container.** In a short viewport a menu
+item can sit below the visible area of the side menu. Without a scroll the cursor
+flew off screen and clicked out of sight, so the user never saw which option was
+pressed (ETP-5861). `scrollHopIntoView` calls `scrollIntoView({ block: 'nearest' })`
+on every hop before the cursor moves (a no-op for a hop already in view), then
+waits until the element's position is unchanged for two samples, capped at 1s.
+Only then is the cursor aimed at the element's centre. If the scroll never
+settles the hop is still moved to and clicked, so the tour cannot stall. Skipped
+under jsdom (no layout), like the zero-rect guard.
+
 ### Speed
 
 `500ms` per hop by default, deliberately slow enough to read. Override per flow
@@ -636,7 +647,7 @@ lives in `flowSchema.js` as `DEFAULT_NAV_PATH_SPEED_MS`.
 |---|---|
 | **Navigation only** — the tutorial never fills a field or presses Save for you | Structural, not conventional: the runner is reachable only from a step's *entry* phase and is not wired into `advance` at all. It has no way to type. |
 | A real click by the user **aborts** the animated path | The runner watches for a *trusted* click (its own clicks are synthetic, so never confused). It then falls back to the programmatic `route` and the tour continues at the step's target. Mouse **movement** is deliberately ignored — a stray movement must not kill a tour. |
-| `prefers-reduced-motion` is respected | Read live via `useReducedMotion()` (subscribed, not sampled once). When set, the cursor jumps straight to each hop with no tween; the clicks still happen, so the lesson survives and only the travel animation is dropped. |
+| `prefers-reduced-motion` is respected | Read live via `useReducedMotion()` (subscribed, not sampled once). When set, the hop is scrolled into view instantly (no smooth scroll, no settle wait) and the cursor jumps straight to it with no tween; the clicks still happen, so the lesson survives and only the travel animation is dropped. |
 | The fake cursor never interferes | `pointer-events: none` and `aria-hidden="true"`: it cannot eat a click and no screen reader announces a pointer that does not exist. |
 | No frozen application | `blockOutside` only engages on an ACTIVE step with a measured hole, so the synthetic clicks a `navPath` dispatches are never blocked, and a failed step never leaves a full-screen block behind. |
 | No stranded cursor or leaked overlay | The cursor renders as the last child of the overlay's own portal, and every exit — `Escape`, ✕, **Exit**, **Finish**, the error card, finishing the last step, unmount — goes through the engine's single `teardown()`. |

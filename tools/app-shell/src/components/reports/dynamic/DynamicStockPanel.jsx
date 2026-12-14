@@ -4,19 +4,13 @@ import { Field } from '@/components/forms/fields.jsx';
 import SegmentedTabs from '@/components/contract-ui/SegmentedTabs.jsx';
 import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx';
 import { useUI } from '@/i18n';
-import DynamicReportPanel, { EndShortcuts, FoldButtons, Section, orgOptions } from './DynamicReportPanel.jsx';
+import DynamicReportPanel, { EndShortcuts, FoldButtons, SHORT_END_SHORTCUT_KEYS, Section, orgOptions } from './DynamicReportPanel.jsx';
 import ReportSelect from './ReportSelect.jsx';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 
 const fieldId = (name) => `DynamicStockPanel__field-${name}`;
 
-// The end-date shortcuts a contract offers on the stock date (`dateTo.shortcuts`), worded for the Stock report.
-const SHORTCUT_KEYS = {
-  today: 'stockReportToday',
-  lastMonthEnd: 'stockReportLastMonthEnd',
-  lastQuarterEnd: 'stockReportLastQuarterEnd',
-  lastFiscalYearEnd: 'stockReportLastYearEnd',
-};
+const SHORTCUT_KEYS = SHORT_END_SHORTCUT_KEYS;
 const MEASURE_KEYS = { both: 'stockReportMeasureBoth', units: 'stockReportMeasureUnits', value: 'stockReportMeasureValue' };
 
 /** The query string that narrows the product picker to the chosen categories (and warehouses, and the org): `&categoryIds=…`. */
@@ -47,9 +41,10 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZe
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
+              items={state[`_items_${name}`]}
               maxItems={MAX_PICKER_IDS}
               extraQuery={picker.selector === 'product' ? productPickerQuery(state) : ''}
-              onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
+              onChange={(ids, names, list, items) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list, [`_items_${name}`]: items ?? null })}
               data-testid={`DynamicReportPanel__${name}`}
             />
           </div>

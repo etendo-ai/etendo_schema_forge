@@ -1,4 +1,5 @@
 import {
+  ArrowsClockwiseIcon,
   CaretLeftIcon,
   CaretRightIcon,
   FileTextIcon,
@@ -12,6 +13,7 @@ import { StatusTag } from '@/components/ui/status-tag';
 import { formatReceived } from './InvoiceInboxCells.jsx';
 import { statusLabelKey, STATUS_TONES } from './invoiceInboxMessages.js';
 import { isImageFileName } from './invoiceInboxUploadPolicy.js';
+import { isSelectableRow } from './invoiceInboxFilters.js';
 
 function IconButton({ label, onClick, disabled, testId, variant = 'outline', children }) {
   return (
@@ -47,12 +49,17 @@ function originLine(document, ui, received) {
  * `document` is the answer of the review read when it has arrived, else the list row: the header
  * never waits for the read.
  *
+ * ETP-6361: "Reprocesar" (design: between the save status and the position) sends the document back to
+ * the AI reader. It shows only while the document can be reprocessed (PENDING_REVIEW, READY, ERROR) and
+ * the page gave an `onReprocess`; `reprocessDisabled` blocks it while a confirm or another run is in flight.
+ *
  * @param {{document: {fileName?: string, status?: string, source?: string, sender?: string,
  *   created?: string}, position: number|null, total: number, canPrev: boolean, canNext: boolean,
- *   onPrev: () => void, onNext: () => void, saveStatus?: import('react').ReactNode}} props
+ *   onPrev: () => void, onNext: () => void, saveStatus?: import('react').ReactNode,
+ *   onReprocess?: (() => void)|null, reprocessDisabled?: boolean}} props
  */
 export default function InvoiceInboxReviewHeader({
-  document, position, total, canPrev, canNext, onPrev, onNext, saveStatus = null,
+  document, position, total, canPrev, canNext, onPrev, onNext, saveStatus = null, onReprocess = null, reprocessDisabled = false,
 }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
@@ -89,8 +96,22 @@ export default function InvoiceInboxReviewHeader({
         data-testid="invoice-inbox-review-save-status">
         {saveStatus}
       </span>
+      {onReprocess && isSelectableRow(document) && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={reprocessDisabled}
+          onClick={onReprocess}
+          title={ui('invoiceInboxReprocessHeaderTitle')}
+          className="flex-none max-[480px]:hidden"
+          data-testid="invoice-inbox-review-reprocess">
+          <ArrowsClockwiseIcon className="h-4 w-4" aria-hidden="true" data-testid="RefreshCw__review-header" />
+          {ui('invoiceInboxBulkReprocess')}
+        </Button>
+      )}
       {position != null && (
-        <span className="ml-2 flex-none whitespace-nowrap font-mono text-xs font-medium text-muted-foreground tabular-nums max-[480px]:hidden" data-testid="invoice-inbox-review-position">
+        <span className="ml-2 flex-none whitespace-nowrap tabular-nums text-xs font-medium text-muted-foreground max-[480px]:hidden" data-testid="invoice-inbox-review-position">
           {ui('invoiceInboxReviewPosition', { n: position, total })}
         </span>
       )}

@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/lib/capabilityVisibility.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   ACCOUNTING_CAPABILITY,
@@ -106,5 +107,58 @@ describe('PRODUCT_MOVEMENTS_CAPABILITY', () => {
     assert.equal(isCapabilityVisible({ productMovements: false }, PRODUCT_MOVEMENTS_CAPABILITY), false);
     assert.equal(isCapabilityVisible({}, PRODUCT_MOVEMENTS_CAPABILITY), false);
     assert.equal(isCapabilityVisible(undefined, PRODUCT_MOVEMENTS_CAPABILITY), false);
+  });
+});
+
+describe('isHiddenByCapability', () => {
+  const { isHiddenByCapability } = capabilityVisibility;
+
+  it('shows an item with no capability axis', () => {
+    assert.equal(isHiddenByCapability({}, {}), false);
+    assert.equal(isHiddenByCapability(undefined, null), false);
+  });
+
+  it('single string capability keeps the fail-closed behaviour', () => {
+    assert.equal(isHiddenByCapability({ capability: 'a' }, { a: true }), false);
+    assert.equal(isHiddenByCapability({ capability: 'a' }, { a: false }), true);
+    assert.equal(isHiddenByCapability({ capability: 'a' }, null), true);
+    assert.equal(isHiddenByCapability({ capability: 'a' }, { a: 'true' }), true);
+  });
+
+  it('list capability shows the item only when every key is true', () => {
+    const item = { capability: ['customFields', 'isAdminOrClientAdmin'] };
+    assert.equal(isHiddenByCapability(item, { customFields: true, isAdminOrClientAdmin: true }), false);
+    assert.equal(isHiddenByCapability(item, { customFields: true, isAdminOrClientAdmin: false }), true);
+    assert.equal(isHiddenByCapability(item, { customFields: true }), true);
+    assert.equal(isHiddenByCapability(item, { isAdminOrClientAdmin: true }), true);
+    assert.equal(isHiddenByCapability(item, {}), true);
+    assert.equal(isHiddenByCapability(item, null), true);
+  });
+
+  it('an empty list requires nothing', () => {
+    assert.equal(isHiddenByCapability({ capability: [] }, null), false);
+  });
+
+  it('hideWhenCapability hides on true and shows while loading or off, combined with a list', () => {
+    assert.equal(isHiddenByCapability({ hideWhenCapability: 'v2' }, { v2: true }), true);
+    assert.equal(isHiddenByCapability({ hideWhenCapability: 'v2' }, null), false);
+    assert.equal(isHiddenByCapability({ hideWhenCapability: 'v2' }, { v2: false }), false);
+    assert.equal(isHiddenByCapability({ capability: ['a', 'b'], hideWhenCapability: 'v2' }, { a: true, b: true, v2: true }), true);
+  });
+});
+
+describe('custom-fields menu entry (menu.json)', () => {
+  const menu = JSON.parse(readFileSync(new URL('../../menu.json', import.meta.url), 'utf8'));
+  const item = menu.menu.flatMap(group => group.items).find(entry => entry.name === 'custom-fields');
+
+  it('is hidden unless customFields and isAdminOrClientAdmin are both true', () => {
+    assert.ok(item, 'menu.json declares the custom-fields entry');
+    assert.equal(capabilityVisibility.isHiddenByCapability(item, null), true);
+    assert.equal(capabilityVisibility.isHiddenByCapability(item, { customFields: true }), true);
+    assert.equal(capabilityVisibility.isHiddenByCapability(item, { isAdminOrClientAdmin: true }), true);
+    assert.equal(
+      capabilityVisibility.isHiddenByCapability(item, { customFields: true, isAdminOrClientAdmin: true }),
+      false,
+    );
   });
 });

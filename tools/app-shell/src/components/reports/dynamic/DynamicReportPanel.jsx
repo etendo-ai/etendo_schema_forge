@@ -25,6 +25,13 @@ const END_SHORTCUTS = {
   lastQuarterEnd: 'dynamicReportLastQuarterEnd',
   lastFiscalYearEnd: 'dynamicReportLastFiscalYearEnd',
 };
+/** The compact end-date shortcut wording ("Fin mes ant.") of the single-date reports (Stock, Aging). */
+export const SHORT_END_SHORTCUT_KEYS = Object.freeze({
+  today: 'stockReportToday',
+  lastMonthEnd: 'stockReportLastMonthEnd',
+  lastQuarterEnd: 'stockReportLastQuarterEnd',
+  lastFiscalYearEnd: 'stockReportLastYearEnd',
+});
 const COMPARISONS = [
   ['', 'dynamicReportNoComparison'],
   ['same-last-year', 'dynamicReportSamePeriodLastYear'],
@@ -38,6 +45,8 @@ const COLUMN_OPTIONS = [
 ];
 
 const PANEL_ID = 'dynamic-report-panel';
+// The core Input fills with `bg-muted` (the grey of a form field on the page); inside this card the other controls (date, select) are white, so a number input there would read as read-only. Merged over the default by `cn`.
+export const PANEL_INPUT_CLASS = 'bg-card';
 const DEFAULT_PICKERS = Object.freeze([{ name: 'bPartnerId', selector: 'bpartner' }, { name: 'productId', selector: 'product' }]);
 // An account range bound is one account; every other filter (the ledger's account list too) takes a list.
 const maxItemsOf = ({ selector, multi }) => (selector === 'account' && !multi ? 1 : MAX_PICKER_IDS);
@@ -73,6 +82,24 @@ function ListFilter({ name, label, options, value, onChange }) {
     </fieldset>
   );
 }
+
+/** ETP-6618: a contract `select` parameter the view offers in the panel, as a single select. */
+function SelectFilter({ name, label, options, value, onChange }) {
+  return (
+    <Field label={label} htmlFor={fieldId(name)} data-testid="Field__f52339">
+      <ReportSelect
+        id={fieldId(name)}
+        value={value ?? ''}
+        onChange={(v) => onChange({ [name]: v })}
+        options={options}
+        testId={`DynamicReportPanel__select-${name}`}
+        data-testid="ReportSelect__f52339" />
+    </Field>
+  );
+}
+
+/** The `selects` of one section, in the order the view lists them. */
+const selectsIn = (selects, section) => selects.filter((s) => (s.section ?? 'filters') === section);
 
 /** The org picker's options. */
 export const orgOptions = (orgs) => orgs.map((o) => ({ value: o.id, label: o.name }));
@@ -116,12 +143,17 @@ export function EndShortcuts({ kinds, keys, shortcut, dates, onShortcut, ariaLab
  * ETP-6513: `lists` (a contract `list` parameter: `{ name, options: [{ value, label }] }`, its value the checked
  * values comma-joined, none = no filter) and `numbers` (a contract `number` parameter, digits only) add filters;
  * the account level select shows only when the report has levels.
+ *
+ * ETP-6618: `selects` (`{ name, options: [{ value, label }], section }`) adds single selects: `section: 'periodo'` at the
+ * end of the period, `'filters'` (the default) at the end of the filters, any other id in a section of its own after the
+ * filters, titled `sectionLabel(id)`. `groupByNone: false` drops the "Sin agrupar" option of the grouping (a report whose
+ * view is always grouped). Both default to what the panel did before.
  */
 export default function DynamicReportPanel({
   state, onChange, onShortcut, onPickYear, onLevel, onExpandAll, onCollapseAll, onReset,
   shortcut, yearId, years, orgs, splitDimensions, levelOptions, label, sectionLabel, noFiscalYear, selectorOf, endShortcuts = null, ledgerStart = false, compareOptions = null, endShortcutDates = {},
   offers = { columns: true, compare: true, splitBy: true }, pickers = DEFAULT_PICKERS, toggles = [], groupByOptions = null, collapsed = false, onToggleCollapsed, activeFilterCount = 0, collapseRef, expandRef,
-  side = 'left', lists = [], numbers = [],
+  side = 'left', lists = [], numbers = [], selects = [], groupByNone = true,
   customSections = null,
 }) {
   const ui = useUI();
@@ -131,6 +163,8 @@ export default function DynamicReportPanel({
   const ExpandIcon = right ? CaretLeftIcon : CaretRightIcon;
   const CollapseIcon = right ? CaretRightIcon : CaretLeftIcon;
   const toggleLabel = ui(collapsed ? 'dynamicReportShowPanel' : 'dynamicReportHidePanel');
+  const selectFilter = (sel) => <SelectFilter key={sel.name} name={sel.name} label={label(sel.name)} options={sel.options} value={state[sel.name]} onChange={onChange} data-testid="SelectFilter__f52339" />;
+  const ownSections = [...new Set(selects.map((sel) => sel.section ?? 'filters'))].filter((id) => id !== 'periodo' && id !== 'filters');
   if (collapsed) {
     // Desktop: a narrow strip; mobile: a bar across the top. Both keep the filters one click away.
     return (
@@ -228,6 +262,7 @@ export default function DynamicReportPanel({
           </Field>
         )}
         {noFiscalYear && <p className="text-xs text-muted-foreground" data-testid="DynamicReportPanel__noFiscalYear">{ui('dynamicReportNoFiscalYear')}</p>}
+        {selectsIn(selects, 'periodo').map(selectFilter)}
       </Section>
 
       <Section title={ui('filters')} data-testid="Section__f52339">
@@ -259,8 +294,11 @@ export default function DynamicReportPanel({
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
+              items={state[`_items_${name}`]}
               maxItems={maxItemsOf(picker)}
-              onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
+              paged={picker.paged !== false}
+              secondaryKey={picker.secondaryKey ?? null}
+              onChange={(ids, names, list, items) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list, [`_items_${name}`]: items ?? null })}
               data-testid={`DynamicReportPanel__${name}`}
             />
           </div>
@@ -278,6 +316,7 @@ export default function DynamicReportPanel({
                   id={fieldId(name)}
                   type="text"
                   inputMode="numeric"
+                  className={PANEL_INPUT_CLASS}
                   value={state[name] ?? ''}
                   onChange={(e) => onChange({ [name]: e.target.value.replace(/\D/g, '').slice(0, 9) })}
                   data-testid={`DynamicReportPanel__number-${name}`}
@@ -289,7 +328,14 @@ export default function DynamicReportPanel({
         {lists.map(({ name, options }) => (
           <ListFilter key={name} name={name} label={label(name)} options={options} value={state[name]} onChange={onChange} data-testid="ListFilter__f52339" />
         ))}
+        {selectsIn(selects, 'filters').map(selectFilter)}
       </Section>
+
+      {ownSections.map((id) => (
+        <Section key={id} title={sectionLabel(id)} data-testid="Section__f52339">
+          {selectsIn(selects, id).map(selectFilter)}
+        </Section>
+      ))}
 
       <Section title={sectionLabel('agrupacion')} data-testid="Section__f52339">
         {levelOptions.length > 0 && <Field
@@ -317,7 +363,7 @@ export default function DynamicReportPanel({
             id={fieldId('groupBy')}
             value={state.groupBy ?? ''}
             onChange={(v) => onChange({ groupBy: v })}
-            options={groupByOptions.some((o) => o.value === '') ? groupByOptions : [{ value: '', label: ui('dynamicReportNoGrouping') }, ...groupByOptions]}
+            options={!groupByNone || groupByOptions.some((o) => o.value === '') ? groupByOptions : [{ value: '', label: ui('dynamicReportNoGrouping') }, ...groupByOptions]}
             testId="DynamicReportPanel__groupBy"
             data-testid="ReportSelect__f52339" />
         </Field>}

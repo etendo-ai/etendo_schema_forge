@@ -7,7 +7,7 @@
  * `/header/{id}/action/review`, its edits the POST actions `/header/{id}/action/apply` and
  * `/header/{id}/action/mark-reviewed`, the confirm (ETP-6051) the POST action `/header/{id}/action/confirm` (contract: docs/plans/ETP-6050-invoice-inbox-review-panel.md 9.2).
  */
-import { buildListQuery, COUNT_QUERIES, idsCriteria } from './invoiceInboxFilters.js';
+import { buildListQuery, composeCriteria, COUNT_QUERIES, DEFAULT_SORT, EMPTY_VIEW, idsCriteria } from './invoiceInboxFilters.js';
 
 export const LIST_PATH = '/header';
 export const UPLOAD_PATH = '/upload';
@@ -23,6 +23,10 @@ export const APPLY_ACTION = 'apply';
 export const MARK_REVIEWED_ACTION = 'mark-reviewed';
 /** NEO POST action that confirms a document: creates the purchase invoice and completes it (ETP-6051). */
 export const CONFIRM_ACTION = 'confirm';
+/** Built-in endpoint (like the upload) that re-reads documents with the OCR service (ETP-6361). */
+export const REPROCESS_PATH = '/reprocess';
+/** Documents per reprocess request (`too_many_documents` over it): the UI caps its selection with it. */
+export const REPROCESS_MAX = 20;
 
 const HTTP_FORBIDDEN = 403;
 
@@ -43,31 +47,41 @@ async function readList(apiFetch, query, signal) {
 
 /**
  * Reads up to `size` rows of one stream from `startRow`. Asks for one more row than needed and
- * keeps `size`, so `more` is known without a count.
+ * keeps `size`, so `more` is known without a count. `totalRows` is the server's exact count of the
+ * whole query (ETP-6361: exact on every page of this list).
  *
- * @returns {Promise<{rows: object[], more: boolean}>}
+ * @param {Array<object>|object} criteria leaves or one AdvancedCriteria
+ * @param {{key: string, dir: 'asc'|'desc'}} [sort]
+ * @returns {Promise<{rows: object[], more: boolean, totalRows: number}>}
  */
-export async function fetchStreamPage(apiFetch, criteria, startRow, size, signal) {
-  const query = buildListQuery({ criteria, startRow, endRow: startRow + size });
-  const { data } = await readList(apiFetch, query, signal);
-  return { rows: data.slice(0, size), more: data.length > size };
+export async function fetchStreamPage(apiFetch, criteria, startRow, size, signal, sort = DEFAULT_SORT) {
+  const query = buildListQuery({ criteria, startRow, endRow: startRow + size, sort });
+  const { data, totalRows } = await readList(apiFetch, query, signal);
+  return { rows: data.slice(0, size), more: data.length > size, totalRows: Number(totalRows) || 0 };
 }
 
 /**
- * Reads the next page across ordered streams (one stream, or ERROR-then-rest for "all").
+ * Reads the next page across ordered streams (a status tab is one stream today; the loop keeps the
+ * cursor shape). Each stream's criteria is the tab's leaves plus the user's view (`composeCriteria`),
+ * ordered by `sort`; the server keeps PROCESSING rows first and the empty values last.
  *
  * @param {Function} apiFetch
  * @param {Array<Array<object>>} streams criteria of each stream, in order
  * @param {{index: number, offset: number}} cursor where the previous page stopped
  * @param {number} size rows wanted
- * @returns {Promise<{rows: object[], cursor: {index: number, offset: number}, more: boolean}>}
+ * @param {AbortSignal} [signal]
+ * @param {{view?: object, sort?: {key: string, dir: string}}} [options]
+ * @returns {Promise<{rows: object[], cursor: {index: number, offset: number}, more: boolean, totalRows: number|null}>}
+ *   `totalRows` is the exact size of the (last read) stream, null when nothing was read
  */
-export async function fetchNextPage(apiFetch, streams, cursor, size, signal) {
+export async function fetchNextPage(apiFetch, streams, cursor, size, signal, { view = EMPTY_VIEW, sort = DEFAULT_SORT } = {}) {
   const rows = [];
   let { index, offset } = cursor;
+  let totalRows = null;
   while (index < streams.length && rows.length < size) {
-    const page = await fetchStreamPage(apiFetch, streams[index], offset, size - rows.length, signal);
+    const page = await fetchStreamPage(apiFetch, composeCriteria(streams[index], view), offset, size - rows.length, signal, sort);
     rows.push(...page.rows);
+    totalRows = page.totalRows;
     if (page.more) {
       offset += page.rows.length;
     } else {
@@ -75,7 +89,7 @@ export async function fetchNextPage(apiFetch, streams, cursor, size, signal) {
       offset = 0;
     }
   }
-  return { rows, cursor: { index, offset }, more: index < streams.length };
+  return { rows, cursor: { index, offset }, more: index < streams.length, totalRows };
 }
 
 /** Exact number of rows matching `criteria` (`_noCount=false`; one row read at most). */
@@ -160,6 +174,13 @@ export async function fetchReview(apiFetch, id, signal) {
   return { status: 'failed', code: json?.error?.code ?? null, httpStatus: res.status };
 }
 
+/** The values a refusal's message interpolates: the payment term it names, or the allowed range of a value. */
+function failureParams(details) {
+  if (details.termName) return { name: details.termName, org: details.orgName ?? '' };
+  if (Number.isFinite(details.min) && Number.isFinite(details.max)) return { min: details.min, max: details.max };
+  return null;
+}
+
 /** The failed outcome every action shares: the NEO `error.code` and the details the codes carry. */
 function failedOutcome(res, json) {
   const error = json?.error ?? {};
@@ -175,7 +196,8 @@ function failedOutcome(res, json) {
     httpStatus: res.status,
     field: details.field ?? null,
     // `payment_term_out_of_org` names the existing term and its organization.
-    params: details.termName ? { name: details.termName, org: details.orgName ?? '' } : null,
+    // `invalid_discount` (422) carries the allowed range (`min`, `max`) next to the `field`.
+    params: failureParams(details),
     index: Number.isInteger(details.index) ? details.index : null,
     missing: Array.isArray(details.missing) ? details.missing : null,
     documentStatus: details.documentStatus ?? null,
@@ -255,18 +277,63 @@ export async function confirmInboxDocument(apiFetch, id, updated = null) {
 }
 
 /**
+ * ETP-6361 — sends documents back to the OCR reader: `POST /reprocess` with `{ids}` (1 to `REPROCESS_MAX`
+ * distinct ids). A built-in endpoint like the upload. The answer is per document, in request order:
+ * `{queued, skipped, results: [{id, outcome: 'queued'|'skipped', status, reason?}]}`; `reason` is
+ * `processing`, `confirmed`, `discarded`, `not_found` or `org_not_allowed`. Manual edits are kept by the
+ * server. A write: `timeout: 0`. Never throws for an HTTP answer; no HTTP answer rejects with the core
+ * `NetworkError`.
+ *
+ * @param {Function} apiFetch
+ * @param {string[]} ids
+ * @returns {Promise<{status: 'done', queued: number, skipped: number, results: object[]}
+ *   | {status: 'failed', code: string|null, httpStatus: number}>} `failed` = the whole request was refused
+ *   (`invalid_request`, `too_many_documents`, `feature_disabled`, `access_denied`: nothing was queued)
+ */
+export async function reprocessInboxDocuments(apiFetch, ids) {
+  const res = await apiFetch(REPROCESS_PATH, { method: 'POST', body: JSON.stringify({ ids }), timeout: 0 });
+  const json = await readJson(res);
+  if (res.ok && json) {
+    const results = Array.isArray(json.results) ? json.results : [];
+    return { status: 'done', queued: Number(json.queued) || 0, skipped: Number(json.skipped) || 0, results };
+  }
+  const code = json?.error?.code ?? (res.status === HTTP_FORBIDDEN ? 'access_denied' : null);
+  return { status: 'failed', code, httpStatus: res.status };
+}
+
+/** Maps `apiFetch`'s `onUploadProgress` event to a 0..1 fraction; ignored without a computable total. */
+function reportUploadProgress({ loaded, total, lengthComputable }, onProgress) {
+  const hasComputableTotal = lengthComputable && total > 0;
+  if (!hasComputableTotal) return;
+  onProgress(Math.min(1, Math.max(0, loaded / total)));
+}
+
+/**
  * Uploads ONE file. Never throws for an HTTP answer; a request with no HTTP answer rejects with
  * the core `NetworkError` (already translated message).
  *
+ * ETP-6361: `signal` aborts the request (an `AbortError`), and `onProgress` gets the share of the body the
+ * browser has handed to the network, 0..1, through the core `apiFetch` option `onUploadProgress` (an XHR
+ * transport inside `apiFetch`; every other `apiFetch` behavior is unchanged). It is called only when the
+ * browser can compute the total: with an older core, or no computable length, it is never called, and the
+ * caller must show no number.
+ *
+ * @param {{ signal?: AbortSignal, onProgress?: (fraction: number) => void }} [options] `onProgress` gets 0..1
  * @returns {Promise<{status: 'accepted', id: string} | {status: 'rejected', code: string|null}
  *   | {status: 'failed', code: string|null}>} `rejected` = the file was refused (200 answer);
  *   `failed` = the whole request was refused (non-2xx, `error.code`)
  */
-export async function uploadInboxFile(apiFetch, file) {
+export async function uploadInboxFile(apiFetch, file, { signal, onProgress } = {}) {
   const form = new FormData();
   form.append(UPLOAD_PART, file, file.name);
   // A write: no default timeout; `timeout: 0` says so explicitly (docs/request-policy.md).
-  const res = await apiFetch(UPLOAD_PATH, { method: 'POST', body: form, timeout: 0 });
+  const res = await apiFetch(UPLOAD_PATH, {
+    method: 'POST',
+    body: form,
+    timeout: 0,
+    signal,
+    ...(onProgress ? { onUploadProgress: (event) => reportUploadProgress(event, onProgress) } : {}),
+  });
   const json = await readJson(res);
   if (!res.ok) return { status: 'failed', code: json?.error?.code ?? null };
   const result = json?.results?.[0];

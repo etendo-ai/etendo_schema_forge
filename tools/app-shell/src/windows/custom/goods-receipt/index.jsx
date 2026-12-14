@@ -6,8 +6,6 @@ import GeneratedApp from '@generated/goods-receipt/generated/web/goods-receipt/i
 import GoodsReceiptBottomPanel from '@generated/goods-receipt/custom/GoodsReceiptBottomPanel';
 import GoodsReceiptSecondaryActions from '@generated/goods-receipt/custom/GoodsReceiptSecondaryActions';
 import GoodsReceiptPreview from './GoodsReceiptPreview.jsx';
-import RelatedDocuments from './RelatedDocuments.jsx';
-import { AttachmentsTab } from '@/components/attachments';
 import BulkInvoiceFromReceipt from '@generated/goods-receipt/custom/BulkInvoiceFromReceipt';
 import BulkDocumentAction, { buildInOutActions, buildPostActions, postRowFilter, buildUnpostActions, unpostRowFilter } from '@/components/contract-ui/BulkDocumentAction';
 import CopyLinkButton from '@/components/contract-ui/CopyLinkButton';
@@ -152,10 +150,9 @@ export default function GoodsReceiptWindow(props) {
     onRefresh: () => setRefreshKey(k => k + 1),
   });
 
-  const customTabs = useMemo(() => ([
-    { key: 'related', label: ui('relatedDocuments'), Component: RelatedDocuments },
-    { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: 'M_InOut', config: {} } },
-  ]), [ui]);
+  // ETP-6590 — no `customTabs` here: the generated GoodsReceiptPage already emits the same Related documents
+  // and Attachments tabs (from decisions.json), plus Custom fields and any future generated tab. Passing a
+  // hand-written list would REPLACE the generated one ({...props} is spread after it) and silently drop those.
 
   const menuActionsForForm = useCallback(({ status, data }) => {
     if (!isCompletedStatus(status)) return [];
@@ -234,7 +231,6 @@ export default function GoodsReceiptWindow(props) {
         }}
         notesField="description"
         bottomSection={GoodsReceiptBottomPanel}
-        customTabs={customTabs}
         menuActions={menuActionsForForm}
         hideMoreMenu={({ data }) => !isCompletedStatus(data?.documentStatus)}
         rowQuickActions={rowQuickActions}

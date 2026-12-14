@@ -40,7 +40,7 @@ const num = `${cell} text-right tabular-nums`;
 /** Filters the view starts on, and goes back to with "Limpiar filtros". */
 function initialState(defaultOrgId, period, pickers, lists, numbers) {
   const state = { orgId: defaultOrgId || '', dateFrom: period?.dateFrom || '', dateTo: period?.dateTo || '', groupBy: '' };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   for (const name of [...lists.map((l) => l.name), ...numbers]) state[name] = '';
   return state;
 }

@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/reports/dynamic/dynamicDates.js
 import {
-  comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
+  comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, endShortcutState, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
   previousCalendarBucket, previousPeriod, samePeriodLastYear, serializePeriods, shortcutPeriod, yearContaining,
 } from '../dynamicDates.js';
 
@@ -244,5 +244,37 @@ describe('balance at a date (ETP-6083)', () => {
     // Without a prior fiscal year the prior-close comparison falls back to the previous period.
     expect(comparedRanges({ dateFrom: '2025-04-01', dateTo: '2025-11-20' }, 'total', RULES).prev.from).not.toBe('2025-11-20');
     expect(periodBuckets({ dateFrom: '2026-04-01', dateTo: '2026-11-20' }, 'total', { rules: RULES }).total.prev).toEqual({ from: '2026-03-31', to: '2026-03-31' });
+  });
+});
+
+describe('endShortcutState', () => {
+  const FY = [
+    { id: 'A', startDate: '2025-04-01', endDate: '2026-03-31' },
+    { id: 'B', startDate: '2026-04-01', endDate: '2027-03-31' },
+  ];
+  const KINDS = ['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd'];
+
+  it('gives the date of each kind, the fiscal year end coming from the calendar', () => {
+    expect(endShortcutState(KINDS, '2026-11-20', '2026-11-20', FY, false).dates).toEqual({
+      today: '2026-11-20', lastMonthEnd: '2026-10-31', lastQuarterEnd: '2026-09-30', lastFiscalYearEnd: '2026-03-31',
+    });
+  });
+
+  it('marks active the kind dateTo equals, and none when it matches nothing', () => {
+    expect(endShortcutState(KINDS, '2026-10-31', '2026-11-20', FY, false).active).toBe('lastMonthEnd');
+    expect(endShortcutState(KINDS, '2026-03-31', '2026-11-20', FY, false).active).toBe('lastFiscalYearEnd');
+    expect(endShortcutState(KINDS, '2026-11-05', '2026-11-20', FY, false).active).toBeNull();
+  });
+
+  it('lastFiscalYearEnd falls back to 31/12 of last year when there are no years and they are not loading', () => {
+    const state = endShortcutState(KINDS, '2025-12-31', '2026-11-20', [], false);
+    expect(state.dates.lastFiscalYearEnd).toBe('2025-12-31');
+    expect(state.active).toBe('lastFiscalYearEnd');
+  });
+
+  it('lastFiscalYearEnd is null (and never active) while the years are loading', () => {
+    const state = endShortcutState(KINDS, '2025-12-31', '2026-11-20', undefined, true);
+    expect(state.dates.lastFiscalYearEnd).toBeNull();
+    expect(state.active).toBeNull();
   });
 });

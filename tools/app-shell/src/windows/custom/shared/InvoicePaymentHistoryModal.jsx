@@ -106,6 +106,20 @@ function PaymentStateTag({ status, processed, isSales, ui, payment }) {
       </StatePill>
     );
   }
+  // Confirmed but not executed yet (ETP-6247 CP-54): processed, but nothing moved, so it must not
+  // read "depositado". Same amber as the other waiting states.
+  if (state === 'awaitingExecution') {
+    return (
+      <StatePill
+        testid="PaymentStateTag__awaitingExecution"
+        bg="var(--status-warning-bg)"
+        fg="var(--status-warning-fg)"
+        dot="var(--status-warning-fg)"
+        data-testid="StatePill__b82d4f">
+        {ui('statusAwaitingExecution')}
+      </StatePill>
+    );
+  }
   // Confirmed but not withdrawn from the account yet — for a PIS transfer, authorized at the bank
   // with the funds still to land.
   if (state === 'inProgress') {
@@ -371,7 +385,7 @@ function getRowAmountMeta({ isCreditInstrument, payment, isSales }) {
   }
   // ETP-6247 — a remitted payment has not moved any money yet (the bank collects or pays the
   // remittance later), so it reads neutral: no green "+", no red "−".
-  if (state === 'remitted') {
+  if (state === 'remitted' || state === 'awaitingExecution') {
     return {
       rowValue,
       amountSign: '',

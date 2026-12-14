@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   FIRST_KEY_ACTION_MAX_AGE_MS,
+  markInternalTraffic,
   pushFirstKeyAction,
   pushLogout,
   pushOnboardingEvent,
@@ -165,5 +166,76 @@ describe('first key action', () => {
     const old = { action: 'order', at: new Date(NOW - FIRST_KEY_ACTION_MAX_AGE_MS - 1).toISOString() };
     expect(pushFirstKeyAction(ACCOUNT_ID, old, { win, storage: memoryStorage(), now: NOW })).toBe(false);
     expect(win.dataLayer).toEqual([]);
+  });
+});
+
+describe('internal traffic (ETP-6648)', () => {
+  function cookieJar() {
+    return { written: [], set cookie(value) { this.written.push(value); } };
+  }
+  const etendoWindow = () => ({
+    ...gtmWindow(),
+    location: { hostname: 'app.etendo.ai', protocol: 'https:' },
+  });
+
+  it('marks an internal account once and repeats the marker on every later event', () => {
+    const win = etendoWindow();
+    const doc = cookieJar();
+
+    expect(markInternalTraffic(true, { win, doc })).toBe(true);
+    expect(markInternalTraffic(true, { win, doc })).toBe(false);
+    pushOnboardingEvent('onboarding_run_succeeded', {}, win);
+
+    expect(win.dataLayer[0]).toEqual({ traffic_type: 'internal' });
+    expect(win.dataLayer.filter(message => message.traffic_type === 'internal' && !message.event)).toHaveLength(1);
+    expect(events(win)).toEqual([{ event: 'onboarding_complete', traffic_type: 'internal' }]);
+  });
+
+  it('writes the shared cookie with nothing personal, renewed on every load', () => {
+    const win = etendoWindow();
+    const doc = cookieJar();
+
+    markInternalTraffic(true, { win, doc });
+    markInternalTraffic(true, { win, doc });
+
+    expect(doc.written).toEqual([
+      'etendo_internal=1; Domain=.etendo.ai; Path=/; Max-Age=7776000; Secure; SameSite=Lax',
+      'etendo_internal=1; Domain=.etendo.ai; Path=/; Max-Age=7776000; Secure; SameSite=Lax',
+    ]);
+  });
+
+  it('leaves a real account untouched', () => {
+    const win = etendoWindow();
+    const doc = cookieJar();
+
+    expect(markInternalTraffic(false, { win, doc })).toBe(false);
+    expect(markInternalTraffic(undefined, { win, doc })).toBe(false);
+    pushOnboardingEvent('onboarding_run_succeeded', {}, win);
+
+    expect(doc.written).toEqual([]);
+    expect(win.dataLayer).toEqual([{ event: 'onboarding_complete' }]);
+  });
+
+  it('clears the marker on logout so the next account of the tab is not marked', () => {
+    const win = etendoWindow();
+    markInternalTraffic(true, { win, doc: cookieJar() });
+
+    pushLogout(win);
+    pushOnboardingEvent('onboarding_run_succeeded', {}, win);
+
+    expect(win.dataLayer.slice(1)).toEqual([
+      { event: 'logout', user_id: null, traffic_type: 'internal' },
+      { traffic_type: undefined },
+      { event: 'onboarding_complete' },
+    ]);
+  });
+
+  it('writes a host-only cookie outside etendo.ai, without Secure on plain http', () => {
+    const win = { ...gtmWindow(), location: { hostname: 'localhost', protocol: 'http:' } };
+    const doc = cookieJar();
+
+    markInternalTraffic(true, { win, doc });
+
+    expect(doc.written).toEqual(['etendo_internal=1; Path=/; Max-Age=7776000; SameSite=Lax']);
   });
 });

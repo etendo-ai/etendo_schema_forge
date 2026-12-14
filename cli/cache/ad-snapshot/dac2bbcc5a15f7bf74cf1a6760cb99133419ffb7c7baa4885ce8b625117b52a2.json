@@ -3621,7 +3621,7 @@
       ]
     },
     "372af9720002cd00d7ab60cf2919961286c4022d7cae4da33f0586eff52202ca": {
-      "checksum": "601dd4a5b4fb1cca71d5b6ec92fcec5a61f9f838b11be397493c513af9c52101",
+      "checksum": "e80431cf10deb5b77bea5cd74862b0594b06988b7e95a0f00e7890adfb88d0c4",
       "params": [
         "167"
       ],
@@ -4604,7 +4604,7 @@
           "displaylogic": "@AEATSII_AcogidaSII@='Y' & @em_aeatsii_issent@='Y' & (@em_aeatsii_estado@='CO' | @em_aeatsii_estado@='AE' | @DocStatus@!'VO') ",
           "field_id": "045BF24DC0464E658D787FAD99BF0DB8",
           "name": "Register Error Modified",
-          "readonlylogic": "(@em_aeatsii_estado@!'CO' & @em_aeatsii_estado@!'AE') | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
+          "readonlylogic": "@AEATSII_AnyRecordAccepted@!'Y' | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
           "tab_id": "263",
           "tab_name": "Header",
           "table_id": "318",
@@ -6721,7 +6721,7 @@
       ]
     },
     "4bc12fadc3f4675f289d036b6b78cded78314e733c80834fa999e947d67ec251": {
-      "checksum": "50ddfd693d05e69cba23fb46c798310469b27f7c4f85cdf3db18bbc6a6d21835",
+      "checksum": "1db3958bbc419592d6bfdf802b3ca5996eca4f44bc17ad0caecc3f2b70f40afb",
       "params": [
         "183"
       ],
@@ -7392,7 +7392,7 @@
           "displaylogic": "@AEATSII_AcogidaSII2@='Y' & @em_aeatsii_issent@='Y' & (@em_aeatsii_estado@='CO' | @em_aeatsii_estado@='AE' | @DocStatus@!'VO')",
           "field_id": "56FD421790FB45609E2894396561A551",
           "name": "Register Error Modified",
-          "readonlylogic": "(@em_aeatsii_estado@!'CO' & @em_aeatsii_estado@!'AE') | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
+          "readonlylogic": "@AEATSII_AnyRecordAccepted@!'Y' | @em_aeatsii_modified@='Y' | @DocStatus@='VO'",
           "tab_id": "290",
           "tab_name": "Header",
           "table_id": "318",

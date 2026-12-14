@@ -1,0 +1,199 @@
+{
+  "Name": "etendo-waf-non-prod",
+  "Id": "30be4ff1-38cd-48c4-bcbd-92b9791a306d",
+  "Scope": "REGIONAL",
+  "LockToken": "9ca41992-2498-48c2-b7f6-df27610fbea1",
+  "DefaultAction": {
+    "Allow": {}
+  },
+  "VisibilityConfig": {
+    "SampledRequestsEnabled": true,
+    "CloudWatchMetricsEnabled": true,
+    "MetricName": "etendo-waf-non-prod"
+  },
+  "OnSourceDDoSProtectionConfig": {
+    "ALBLowReputationMode": "ACTIVE_UNDER_DDOS"
+  },
+  "Rules": [
+    {
+      "Name": "AWSManagedRulesAmazonIpReputationList",
+      "Priority": 0,
+      "Statement": {
+        "ManagedRuleGroupStatement": {
+          "VendorName": "AWS",
+          "Name": "AWSManagedRulesAmazonIpReputationList"
+        }
+      },
+      "OverrideAction": {
+        "None": {}
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "etendo-nonprod-ip-reputation"
+      }
+    },
+    {
+      "Name": "RateLimitOAuth2Register",
+      "Priority": 1,
+      "Action": {
+        "Count": {}
+      },
+      "Statement": {
+        "RateBasedStatement": {
+          "Limit": 100,
+          "EvaluationWindowSec": 300,
+          "AggregateKeyType": "FORWARDED_IP",
+          "ForwardedIPConfig": {
+            "HeaderName": "X-Forwarded-For",
+            "FallbackBehavior": "NO_MATCH"
+          },
+          "ScopeDownStatement": {
+            "AndStatement": {
+              "Statements": [
+                {
+                  "ByteMatchStatement": {
+                    "SearchString": "L2V0ZW5kby9vYXV0aDIvcmVnaXN0ZXI=",
+                    "FieldToMatch": {
+                      "UriPath": {}
+                    },
+                    "TextTransformations": [
+                      {
+                        "Priority": 0,
+                        "Type": "NONE"
+                      }
+                    ],
+                    "PositionalConstraint": "STARTS_WITH"
+                  }
+                },
+                {
+                  "ByteMatchStatement": {
+                    "SearchString": "UE9TVA==",
+                    "FieldToMatch": {
+                      "Method": {}
+                    },
+                    "TextTransformations": [
+                      {
+                        "Priority": 0,
+                        "Type": "NONE"
+                      }
+                    ],
+                    "PositionalConstraint": "EXACTLY"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "etendo-nonprod-oauth2-register-rate"
+      }
+    },
+    {
+      "Name": "AllowOAuth2Endpoints",
+      "Priority": 2,
+      "Statement": {
+        "ByteMatchStatement": {
+          "SearchString": "L2V0ZW5kby9vYXV0aDIv",
+          "FieldToMatch": {
+            "UriPath": {}
+          },
+          "TextTransformations": [
+            {
+              "Priority": 0,
+              "Type": "NONE"
+            }
+          ],
+          "PositionalConstraint": "STARTS_WITH"
+        }
+      },
+      "Action": {
+        "Allow": {}
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "AllowOAuth2Endpoints"
+      }
+    },
+    {
+      "Name": "RateLimitPerIP",
+      "Priority": 3,
+      "Statement": {
+        "RateBasedStatement": {
+          "Limit": 5000,
+          "EvaluationWindowSec": 300,
+          "AggregateKeyType": "FORWARDED_IP",
+          "ForwardedIPConfig": {
+            "HeaderName": "X-Forwarded-For",
+            "FallbackBehavior": "NO_MATCH"
+          }
+        }
+      },
+      "Action": {
+        "Block": {}
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "etendo-nonprod-rate-limit"
+      }
+    },
+    {
+      "Name": "AWSManagedRulesCommonRuleSet",
+      "Priority": 4,
+      "Statement": {
+        "ManagedRuleGroupStatement": {
+          "VendorName": "AWS",
+          "Name": "AWSManagedRulesCommonRuleSet",
+          "ExcludedRules": [
+            {
+              "Name": "SizeRestrictions_BODY"
+            },
+            {
+              "Name": "SizeRestrictions_QUERYSTRING"
+            },
+            {
+              "Name": "GenericRFI_BODY"
+            },
+            {
+              "Name": "CrossSiteScripting_BODY"
+            },
+            {
+              "Name": "GenericLFI_BODY"
+            }
+          ]
+        }
+      },
+      "OverrideAction": {
+        "None": {}
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "etendo-nonprod-common-rules"
+      }
+    },
+    {
+      "Name": "AWSManagedRulesKnownBadInputsRuleSet",
+      "Priority": 5,
+      "Statement": {
+        "ManagedRuleGroupStatement": {
+          "VendorName": "AWS",
+          "Name": "AWSManagedRulesKnownBadInputsRuleSet"
+        }
+      },
+      "OverrideAction": {
+        "None": {}
+      },
+      "VisibilityConfig": {
+        "SampledRequestsEnabled": true,
+        "CloudWatchMetricsEnabled": true,
+        "MetricName": "etendo-nonprod-known-bad-inputs"
+      }
+    }
+  ]
+}

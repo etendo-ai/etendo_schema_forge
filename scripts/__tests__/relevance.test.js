@@ -16,7 +16,7 @@ function run(fn, files) {
 
 const SPEC = 'e2e/tests/flows/platform/cookie-session.mocked.spec.js';
 const EVERYTHING = 'npm testid tests regen xml pw-mocked pw-integration';
-const OTHER_SPEC = 'e2e/tests/flows/sales/sales-order-confirm-idempotency.mocked.spec.js';
+const OTHER_SPEC = 'e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js';
 
 describe('relevance_checks', () => {
   it('runs nothing for docs alone', () => {

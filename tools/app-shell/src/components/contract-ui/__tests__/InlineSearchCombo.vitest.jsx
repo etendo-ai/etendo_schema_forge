@@ -310,6 +310,77 @@ describe('InlineSearchCombo — ETP-4600 empty-search-on-open parity with the he
 // while the combo is open, so a click-to-edit never LOOKS like the value was
 // cleared (the search box itself stays empty per ETP-4600 — only the
 // placeholder changes).
+describe('InlineSearchCombo — opt-in searchPlaceholder (ETP-6361)', () => {
+  it('replaces the committed label as the placeholder of the OPEN search box', async () => {
+    const user = userEvent.setup();
+    renderCombo({ value: 'iva10', placeholder: 'Search tax', searchPlaceholder: 'Search tax rate...' });
+    await user.click(screen.getByTestId('inline-add-field-tax-chip'));
+    expect(await screen.findByTestId('inline-add-field-tax')).toHaveAttribute('placeholder', 'Search tax rate...');
+  });
+
+  it('does not touch the closed state: the chip still shows the committed label', () => {
+    renderCombo({ value: 'iva10', searchPlaceholder: 'Search tax rate...' });
+    expect(screen.getByTestId('inline-add-field-tax-chip')).toHaveTextContent('IVA 10%');
+  });
+
+  it('with no committed value the box shows the normal placeholder until it opens', () => {
+    renderCombo({ value: '', placeholder: 'Search tax', searchPlaceholder: 'Search tax rate...' });
+    expect(screen.getByTestId('inline-add-field-tax')).toHaveAttribute('placeholder', 'Search tax');
+  });
+
+  it('shows the search placeholder once an empty combo is opened', async () => {
+    const user = userEvent.setup();
+    renderCombo({ value: '', placeholder: 'Search tax', searchPlaceholder: 'Search tax rate...' });
+    await user.click(screen.getByTestId('inline-add-field-tax'));
+    await waitFor(() => expect(screen.getByTestId('inline-add-field-tax')).toHaveAttribute('placeholder', 'Search tax rate...'));
+  });
+
+  it('omitted, the existing behaviour is unchanged (the committed label)', async () => {
+    const user = userEvent.setup();
+    renderCombo({ value: 'iva10', placeholder: 'Search tax' });
+    await user.click(screen.getByTestId('inline-add-field-tax-chip'));
+    expect(await screen.findByTestId('inline-add-field-tax')).toHaveAttribute('placeholder', 'IVA 10%');
+  });
+});
+
+describe('InlineSearchCombo — opt-in noResultsLabel (ETP-6361)', () => {
+  const NO_RESULTS = 'inline-add-options-tax-no-results';
+  const typeQuery = async (text) => {
+    const user = userEvent.setup();
+    const input = screen.getByTestId('inline-add-field-tax');
+    await user.click(input);
+    await user.type(input, text);
+  };
+
+  it('with the prop, a typed query that matches nothing shows a non-selectable row with the label', async () => {
+    renderCombo({ noResultsLabel: 'No results' });
+    await typeQuery('zzz');
+    const row = await screen.findByTestId(NO_RESULTS);
+    expect(row).toHaveTextContent('No results');
+    expect(row.getAttribute('role')).not.toBe('option');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+  });
+
+  it('with the prop, a query that matches something shows the options and no row', async () => {
+    renderCombo({ noResultsLabel: 'No results' });
+    await typeQuery('IVA');
+    await screen.findByTestId('inline-add-options-tax');
+    expect(screen.queryByTestId(NO_RESULTS)).toBeNull();
+  });
+
+  it('with the prop but no typed query, nothing is rendered', async () => {
+    renderCombo({ noResultsLabel: 'No results', options: [] });
+    await userEvent.setup().click(screen.getByTestId('inline-add-field-tax'));
+    expect(screen.queryByTestId(NO_RESULTS)).toBeNull();
+  });
+
+  it('without the prop the default is unchanged: nothing is rendered', async () => {
+    renderCombo();
+    await typeQuery('zzz');
+    expect(screen.queryByTestId(NO_RESULTS)).toBeNull();
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 describe('InlineSearchCombo — ETP-5005 committed label as placeholder while open', () => {

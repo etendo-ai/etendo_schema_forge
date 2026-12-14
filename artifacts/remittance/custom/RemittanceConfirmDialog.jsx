@@ -338,7 +338,7 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
       primaryIcon="check"
       primaryTone="primary"
       optionTone="primary"
-      width={828}
+      width={920}
       aboveOptions={(
         <InfoBanner
           tone="info"

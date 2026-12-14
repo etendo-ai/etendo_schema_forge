@@ -323,7 +323,8 @@ describe('review drawer — supplier', () => {
   it('none: the vendor search and, when missing, the red error', async () => {
     await renderLoaded(makeReview({}, { header: { vendor: { state: 'none' } }, validation: { missing: ['vendor'] } }));
     expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'none');
-    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Selecciona un proveedor de Etendo…')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByTestId('invoice-inbox-review-vendor-search')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Buscar proveedor…')).toBeInTheDocument();
     expect(tid('invoice-inbox-review-vendor-error')).toHaveTextContent('Indica el proveedor');
   });
 
@@ -354,6 +355,21 @@ describe('review drawer — lines and products', () => {
     await renderLoaded(withProduct({ state: 'linked', matchedBy: 'similarity', details: { name: 'Widget A' } }));
     expect(tid('invoice-inbox-review-line-0-product')).toHaveTextContent('Por similitud');
     expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('Coincidencia exacta');
+  });
+
+  it('shows a product linked by invoice history as a resolved line', async () => {
+    await renderLoaded(withProduct({
+      state: 'linked',
+      matchedBy: 'history',
+      details: { name: 'Remembered product', searchKey: 'H-1' },
+    }, { description: 'Original OCR line' }));
+
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveTextContent('Remembered product');
+    expect(chip).toHaveTextContent('H-1');
+    expect(chip).not.toHaveTextContent('Coincidencia exacta');
+    expect(chip).not.toHaveTextContent('Elegido por OCR');
   });
 
   const suggestedProduct = (similarity) => ({
@@ -447,9 +463,9 @@ describe('review drawer — lines and products', () => {
 
   it('a line without tax shows "—" in an invalid red cell', async () => {
     await renderLoaded(makeReview({}, { lines: [line({ taxRate: null })], validation: { missing: ['line[0].tax'] } }));
-    const tax = tid('invoice-inbox-review-line-0-tax');
-    expect(tax).toHaveValue('—');
-    expect(tax).toHaveAttribute('aria-invalid', 'true');
+    const picker = tid('invoice-inbox-review-line-0-tax-picker');
+    expect(within(picker).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveAttribute('placeholder', '—');
+    expect(picker).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('numeric cells carry the full value in title, and the amount is quantity x price', async () => {
@@ -459,9 +475,8 @@ describe('review drawer — lines and products', () => {
       expect(input.title).toBe(input.value);
       expect(input.title).not.toBe('');
     }
-    // The VAT cell is a read-only display of the effective rate (the tax is chosen with the selector).
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('21%');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveAttribute('readonly');
+    // The VAT cell is ONE compact picker that shows the effective rate (the tax is chosen with the selector).
+    expect(within(tid('invoice-inbox-review-line-0-tax-picker')).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveValue('21%');
     expect(tid('invoice-inbox-review-line-0-amount')).toHaveTextContent(M(12653.63));
     expect(tid('invoice-inbox-review-line-0-amount').title).toBe(tid('invoice-inbox-review-line-0-amount').textContent);
   });

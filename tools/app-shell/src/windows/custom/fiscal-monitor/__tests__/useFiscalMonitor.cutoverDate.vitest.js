@@ -173,3 +173,40 @@ describe('useFiscalMonitor — TBAI count queries apply the cutover-date gate (E
     }
   });
 });
+
+// ETP-6598 review W4 — the SII counts compare the cutover against the same reference date as
+// getSiiReferenceDate (shared/fiscalTargets.js): issued invoices by invoice date, received
+// invoices by ACCOUNTING date (DateAcct, apiKey `accountingDate`).
+describe('useFiscalMonitor — SII count queries gate each direction on its own date', () => {
+  function buildSiiApiFetch() {
+    return vi.fn((path) => {
+      if (path.startsWith('/sii-config/')) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: { data: [{ id: 'sii-cfg', active: 'Y', fechaAcogidaSII: '2025-07-01' }], totalRows: 1 } }) });
+      }
+      if (path.startsWith('/tbai-config/') || path.startsWith('/verifactu-config/')) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: { data: [], totalRows: 0 } }) });
+      }
+      if (path.startsWith('/sii-monitor/organizations')) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: { data: [{ id: 'sii-parent', active: 'Y' }], totalRows: 1 } }) });
+      }
+      return Promise.resolve(EMPTY_COUNT);
+    });
+  }
+
+  const criteriaOf = (entity) => {
+    const url = mockApiFetch.mock.calls.map(([u]) => u).find((u) => u.startsWith(`/sii-monitor/${entity}?`));
+    expect(url).toBeDefined();
+    return JSON.parse(new URLSearchParams(url.split('?')[1]).get('criteria'));
+  };
+
+  it('filters issued invoices by invoiceDate and received invoices by accountingDate', async () => {
+    mockApiFetch.mockImplementation(buildSiiApiFetch());
+
+    const { result } = renderHook(() => useFiscalMonitor('org-1', '/api'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.earliestSiiCutoverDate).toBe('2025-07-01');
+    expect(criteriaOf('issuedInvoices')).toEqual([{ fieldName: 'invoiceDate', operator: 'greaterOrEqual', value: '2025-07-01' }]);
+    expect(criteriaOf('receivedInvoices')).toEqual([{ fieldName: 'accountingDate', operator: 'greaterOrEqual', value: '2025-07-01' }]);
+  });
+});

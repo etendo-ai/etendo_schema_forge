@@ -799,6 +799,11 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
 
   const periods = frequency === 'monthly' ? MONTHLY_PERIODS : QUARTERLY_PERIODS;
   const modelEntry = getModel(model);
+  // ETP-6598 — the "period already exists" hint names the type the duplicate must be filed as:
+  // a substitutive model (349) is re-filed as Sustitutiva, the rest (303) as rectificativa.
+  const existingPeriodHintKey = modelEntry?.duplicatePeriodType === 'substitutive'
+    ? 'fm.new_decl.period_existing_hint_substitutive'
+    : 'fm.new_decl.period_existing_hint';
   const annualOnly = isAnnualOnlyModel(modelEntry);
   const effectivePeriod = annualOnly ? ANNUAL_PERIOD : period;
   // ETP-5716 — the ordinary declaration of a single-ordinary model for the selected year, if any.
@@ -999,7 +1004,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
                 if (isDraftBlocked) {
                   periodTitle = t('fm.new_decl.period_draft_blocked_hint') ?? undefined;
                 } else if (isExisting) {
-                  periodTitle = t('fm.new_decl.period_existing_hint') ?? undefined;
+                  periodTitle = t(existingPeriodHintKey) ?? undefined;
                 } else {
                   periodTitle = undefined;
                 }

@@ -15,6 +15,24 @@ export async function clearServiceWorkerStateAndReload() {
   }
 }
 
+/**
+ * Ask the browser to check for a newer service worker. getRegistration() and
+ * update() can reject — e.g. a TypeError when the registration was uninstalled
+ * after the update was scheduled (clearServiceWorkerStateAndReload or another
+ * tab unregistered it, site data cleared, browser eviction). That is a benign
+ * race: there is nothing to update and the next route change / tab focus
+ * retries, so swallow it instead of leaking an unhandled rejection into RUM.
+ * Deliberately not logged: the RUM SDK forwards console errors, which would
+ * bring the noise back.
+ */
+function requestServiceWorkerUpdate() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return Promise.resolve();
+  return Promise.resolve()
+    .then(() => sw.getRegistration())
+    .then((reg) => reg?.update())
+    .catch(() => {});
+}
 
 /**
  * True when focus is in an editable control (text input, textarea, select, or
@@ -122,9 +140,7 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
     // Poll for updates when the tab regains focus
     function handleVisibilityChange() {
       if (document.visibilityState === 'visible') {
-        navigator.serviceWorker.getRegistration().then((reg) => {
-          reg?.update();
-        });
+        requestServiceWorkerUpdate();
       }
     }
 
@@ -145,11 +161,7 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
   const clearCacheAndReload = useCallback(() => clearServiceWorkerStateAndReload(), []);
 
   /** Manually trigger an update check (useful on route changes) */
-  const checkForUpdate = useCallback(() => {
-    navigator.serviceWorker?.getRegistration().then((reg) => {
-      reg?.update();
-    });
-  }, []);
+  const checkForUpdate = useCallback(() => requestServiceWorkerUpdate(), []);
 
   return { clearCacheAndReload, checkForUpdate };
 }

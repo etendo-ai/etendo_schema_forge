@@ -23,7 +23,8 @@ import { loadReportCli } from './report-cli.js';
 // ("Local verification of the plugin") and tasks id 458 (WU3.1/WU3.2).
 const { REPORT_UI_STRINGS, pickLabel, buildContractLabels } = await loadReportCli('report-i18n');
 // buildRenderJournal / buildRenderLedger default to null (old export) until the published core carries ETP-6513 / ETP-6512.
-const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows, buildRenderJournal = () => null, buildRenderLedger = () => null } =
+// buildRenderTaxes (ETP-6618, the Tax Report's dynamic view) likewise.
+const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows, buildRenderJournal = () => null, buildRenderLedger = () => null, buildRenderTaxes = () => null } =
   await loadReportCli('report-grouping');
 const { applyPlaceholders } = await loadReportCli('report-sql');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
@@ -566,8 +567,13 @@ export default function reportApiPlugin(options = {}) {
                 'bpartner': {
                   fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
-                  select: `SELECT c_bpartner_id AS id, name, name AS label`
+                  // ETP-6618: `identifier` (the tax id only) tells two contacts with the same name apart.
+                  select: `SELECT c_bpartner_id AS id, name, name AS label, NULLIF(taxid, '') AS identifier`
                 },
+                // ETP-6631: flagged customers / vendors plus partners with open documents on that side (mirrors the servlet's bpartner-customer / bpartner-vendor;
+                // the flag narrows the list, never an `ids` lookup, which labels a restored selection).
+                'bpartner-customer': { fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`, roleWhere: `AND (iscustomer='Y' OR EXISTS (SELECT 1 FROM c_invoice i JOIN fin_payment_schedule ps ON ps.c_invoice_id = i.c_invoice_id WHERE i.c_bpartner_id = c_bpartner.c_bpartner_id AND i.ad_client_id = c_bpartner.ad_client_id AND i.issotrx='Y' AND i.processed='Y' AND i.docstatus <> 'VO' AND ps.outstandingamt <> 0))`, orderBy: 'ORDER BY name', select: `SELECT c_bpartner_id AS id, name, name AS label` },
+                'bpartner-vendor': { fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`, roleWhere: `AND (isvendor='Y' OR EXISTS (SELECT 1 FROM c_invoice i JOIN fin_payment_schedule ps ON ps.c_invoice_id = i.c_invoice_id WHERE i.c_bpartner_id = c_bpartner.c_bpartner_id AND i.ad_client_id = c_bpartner.ad_client_id AND i.issotrx='N' AND i.processed='Y' AND i.docstatus <> 'VO' AND ps.outstandingamt <> 0))`, orderBy: 'ORDER BY name', select: `SELECT c_bpartner_id AS id, name, name AS label` },
                 'product': productQuery,
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
                 // Scoped by the product's own org and the session's role orgs below, like the servlet.
@@ -656,14 +662,22 @@ export default function reportApiPlugin(options = {}) {
                     : `ORDER BY (CASE WHEN c_currency_id = (SELECT c_currency_id FROM ad_client WHERE ad_client_id = '${clientId}') THEN 0 ELSE 1 END), iso_code`,
                   select: `SELECT c_currency_id AS id, iso_code AS name, iso_code || ' - ' || description AS label`
                 },
+                // ETP-6618: the Tax Report's tax and category filters. Taxes and categories are mostly System rows (client '0'), so
+                // both read the client's and System's; only active rows are listed (an `ids` lookup still resolves an inactive one).
+                // Mirrors ReportSelectorsServlet.buildTaxQuery / buildTaxCategoryQuery (CLIENT_OR_SYSTEM_NAME_SEARCH); keep in sync.
                 'tax': {
-                  fromWhere: `FROM c_tax WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
+                  fromWhere: `FROM c_tax WHERE isactive='Y' AND ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
                   select: `SELECT c_tax_id AS id, name, name AS label`
                 },
+                'tax-category': {
+                  fromWhere: `FROM c_taxcategory WHERE isactive='Y' AND ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
+                  orderBy: 'ORDER BY name',
+                  select: `SELECT c_taxcategory_id AS id, name, name AS label`
+                },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
-              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id' };
+              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
               const PRODUCT_SELECTORS = ['product', 'product-all'];
               const UNSTOCKED_PRODUCT_SELECTOR = PRODUCT_SELECTORS[1]; // the one with no stock clause, scoped by the product's own org
               const queryCfg = queries[type];
@@ -690,8 +704,9 @@ export default function reportApiPlugin(options = {}) {
                 }
               }
               const search = byIds ? '%' : `%${q}%`;
-              // `ids` ignores isactive like the servlet: a deactivated contact/product still resolves its name.
-              const whereFragments = [byIds ? queryCfg.fromWhere.replace("isactive='Y'", '1=1') : queryCfg.fromWhere];
+              // `ids` ignores isactive and the customer/vendor role predicate (`roleWhere`) like the servlet: a deactivated or
+              // role-less contact/product still resolves its name.
+              const whereFragments = [byIds ? queryCfg.fromWhere.replace("isactive='Y'", '1=1') : `${queryCfg.fromWhere}${queryCfg.roleWhere ? ` ${queryCfg.roleWhere}` : ''}`];
               // $1 = search; additional dynamic params start at $2
               const values = [search];
 
@@ -765,7 +780,9 @@ export default function reportApiPlugin(options = {}) {
               }
               const fullFromWhere = whereFragments.join(' ');
               const countSql = `SELECT COUNT(*)::int AS total ${fullFromWhere}`;
-              const rowsSql = `${queryCfg.select} ${fullFromWhere} ${queryCfg.orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
+              // ETP-6618: every selector query here, not only the tax ones, gets `, id` appended to its own `orderBy` (every
+              // select aliases its key column as `id`), so the paged order is total, as the servlet's ORDER_BY_ID_TIE_BREAK.
+              const rowsSql = `${queryCfg.select} ${fullFromWhere} ${queryCfg.orderBy}, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
 
               const countResult = await pool.query(countSql, values);
               const totalCount = countResult.rows[0]?.total ?? 0;
@@ -828,7 +845,8 @@ export default function reportApiPlugin(options = {}) {
           const reportId = renderMatch[1];
           let body = '';
           for await (const chunk of req) body += chunk;
-          const { format = 'html', limit, params = {}, locale = 'en_US' } = JSON.parse(body || '{}');
+          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
+          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = JSON.parse(body || '{}');
 
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must
@@ -875,6 +893,8 @@ export default function reportApiPlugin(options = {}) {
             // ETP-6084: a chart-tree report (Trial Balance) asked for the interactive view's tree
             // (it sent `expandedNodeIds`): same branch as the report-server's resolveReportData.
             let chartMeta; let chartGrouping;
+            // ETP-6618: the Tax Report's dynamic view (NEO answers an object; same branch as the report-server's).
+            const taxes = contract.body === 'taxes' && rows && !Array.isArray(rows) ? buildRenderTaxes(rows, params, contract, locale) : null;
             if (isChartTreeRender(contract, params) && Array.isArray(rows)) {
               const chart = buildRenderChartTree(rows, params, result.periodRows
                 ? { periodRows: result.periodRows, spec: result.periodSpec, compareMode: normalizeCompareMode(params.compareMode) } : null);
@@ -886,6 +906,9 @@ export default function reportApiPlugin(options = {}) {
               const groups = buildRenderGroupsTree(rows, params, contract, locale);
               rows = groups.rows;
               chartMeta = groups.meta;
+              chartGrouping = resolveGrouping(contract, { ...params, groupBy: '' }, null, locale);
+            } else if (taxes) {
+              chartMeta = { taxes };
               chartGrouping = resolveGrouping(contract, { ...params, groupBy: '' }, null, locale);
             } else if (contract.sql?.operandsQuery !== undefined && Array.isArray(rows)) {
               rows = buildRenderAccountTree(rows, operandRows, params, contract,
@@ -911,7 +934,7 @@ export default function reportApiPlugin(options = {}) {
             // ETP-6512: the General Ledger accounts as the view shows them -> `meta.ledger` (same as the report-server).
             const ledger = contract.body === 'ledger' && Array.isArray(rows) ? buildRenderLedger(rows, openingRows, params, contract, locale) : null;
             if (ledger) chartMeta = { ...chartMeta, ledger };
-            const activeFilters = filterAndTransformParams(params, contract, locale);
+            const activeFilters = filterAndTransformParams(params, contract, locale, { dynamicLabels: dynamicLabels === true });
             const artifactDir = join(ARTIFACTS_DIR, reportId);
             // Excel/CSV get their own flat, calculation-friendly template when the report
             // declares one (ETP-4898). Both recipes render whatever markup/text they're given —

@@ -192,6 +192,23 @@ describe('FmBoxes303 — editable cells', () => {
     }
   });
 
+  // ETP-5716 — casilla 112 only exists for a monthly 02-12 (DR303e26v101 page 3 Nota 2): a
+  // quarter or a monthly January shows it without a pencil and explains why on hover.
+  it.each(['01', 'T1'])('locks casilla 112 in %s with the reason as its title', (period) => {
+    const { container } = render(
+      <FmBoxes303 year={2026} period={period} boxes={{}} sectionIds={['resultado_final']} />
+    );
+    expect(screen.queryByTestId('FmBoxes303__edit_112')).toBeNull();
+    const cell = container.querySelector('[data-testid="FmBoxes303__cell_112"]');
+    expect(cell).toHaveAttribute('title', 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period');
+    expect(cell.className).toMatch(/fm-aeat-cell--disabled/);
+  });
+
+  it('keeps casilla 112 editable in a monthly 02', () => {
+    render(<FmBoxes303 year={2026} period="02" boxes={{}} sectionIds={['resultado_final']} />);
+    expect(screen.getByTestId('FmBoxes303__edit_112')).toBeInTheDocument();
+  });
+
   // ETP-5597 (CP-18) — no longer a native type="number" (whose browser-locale parsing turned
   // "12,5" into 125): the canonical MaskedAmountInput, a text input that drops letters itself.
   it('renders the editable cell input as a decimal text input that refuses letters', () => {

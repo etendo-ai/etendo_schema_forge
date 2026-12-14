@@ -9,6 +9,7 @@ import ReturnToVendorShipmentLineTable from './ReturnToVendorShipmentLineTable';
 import ReturnToVendorShipmentLineForm from './ReturnToVendorShipmentLineForm';
 import RelatedDocuments from '../../../custom/RelatedDocuments';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import ReturnToVendorShipmentBottomPanel from '../../../custom/ReturnToVendorShipmentBottomPanel';
 import ConfirmWithCreditButton from '@/windows/custom/return-to-vendor-shipment/ConfirmWithCreditButton';
 import ReturnToVendorShipmentInvoicedBadge from '../../../custom/ReturnToVendorShipmentInvoicedBadge';
@@ -326,7 +327,7 @@ export default function ReturnToVendorShipmentPage({ windowName, recordId, ...pr
         hidePrintWhen={{"documentStatus":{"notEquals":"CO"}}}
         noHeaderBorder
         notesField="description"
-        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_InOut", config: {} } }]}
+        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_InOut", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "return-to-vendor-shipment", tableName: "M_InOut", config: {} } }]}
         bottomSection={ReturnToVendorShipmentBottomPanel}
         topbarRight={ConfirmWithCreditButton}
         topbarExtra={ReturnToVendorShipmentInvoicedBadge}

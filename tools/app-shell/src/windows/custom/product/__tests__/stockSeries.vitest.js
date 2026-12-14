@@ -1,10 +1,15 @@
 /** @covers tools/app-shell/src/windows/custom/product/stockSeries.js */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import {
   dayNumber, dateFromDay, periodDayRange, buildDailyPoints, valueAtDay, dayFraction, fractionToDay,
   toMovements, buildChartModel,
 } from '../stockSeries';
 import { chartSeriesColor } from '@/lib/chartPalette';
+
+// The chart buckets movement instants by the browser's local day, so the file runs in a fixed zone (Cordoba, UTC-3).
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
 
 const d = (y, m, day) => dayNumber(new Date(y, m - 1, day));
 const START = d(2026, 1, 1);
@@ -131,10 +136,30 @@ describe('toMovements', () => {
 
   it('buckets by the day of the process timestamp (TrxProcessDate), not by the movement date', () => {
     const out = toMovements([
-      { movementDate: '2026-01-01', etgoProcessTime: '2026-04-16T23:59:59', movementQuantity: 3 },
-      { movementDate: '2026-01-01', etgoProcessTime: '2026-04-17T00:00:00', movementQuantity: 4 },
+      { movementDate: '2026-01-01', etgoProcessTime: '2026-04-16T23:59:59+00:00', movementQuantity: 3 },
+      { movementDate: '2026-01-01', etgoProcessTime: '2026-04-17T03:00:00+00:00', movementQuantity: 4 },
     ]);
     expect(out).toEqual([{ day: d(2026, 4, 16), qty: 3 }, { day: d(2026, 4, 17), qty: 4 }]);
+  });
+
+  // ETP-6620: the backend sends an instant with the server offset; the day is the browser's local day of it.
+  it('buckets an instant by its LOCAL day: 2026-12-05T01:30:00+00:00 is 04/12 in Cordoba', () => {
+    const out = toMovements([
+      { movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T01:30:00+00:00', movementQuantity: 2 },
+      { movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T02:59:59+00:00', movementQuantity: 3 },
+      { movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T03:00:00+00:00', movementQuantity: 5 },
+    ]);
+    expect(out).toEqual([{ day: d(2026, 12, 4), qty: 2 }, { day: d(2026, 12, 4), qty: 3 }, { day: d(2026, 12, 5), qty: 5 }]);
+  });
+
+  describe('in another client zone', () => {
+    afterEach(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+    it.each([['UTC', 5], ['Europe/Madrid', 5], ['Asia/Kolkata', 5], ['America/Argentina/Cordoba', 4]])(
+      'the same instant lands on the local day of %s (12/%i)', (zone, day) => {
+        process.env.TZ = zone;
+        const out = toMovements([{ etgoProcessTime: '2026-12-05T01:30:00+00:00', movementQuantity: 1 }]);
+        expect(out).toEqual([{ day: d(2026, 12, day), qty: 1 }]);
+      });
   });
 
   it('falls back to the movement date when the backend sent no usable process timestamp', () => {

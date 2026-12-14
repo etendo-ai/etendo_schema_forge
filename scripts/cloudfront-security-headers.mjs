@@ -224,10 +224,17 @@ function parseHttpsSource(source) {
   return { host: match[1].toLowerCase(), port: match[2] && match[2] !== '443' ? match[2] : '443' };
 }
 
-// Pure validator: an approved source is a plain https origin, so `'unsafe-inline'`, `*`, `https:`,
-// wildcard hosts and non-https schemes can never reach the header.
+// The one keyword approvable in script-src: WebAssembly compilation only (etendo-ai/etendo-ai#291).
+// `'unsafe-eval'` and `'unsafe-inline'` are never approvable.
+const APPROVED_SCRIPT_KEYWORDS = new Set(["'wasm-unsafe-eval'"]);
+
+// Pure validator: an approved source is a plain https origin (or, in script-src only, the exact
+// `'wasm-unsafe-eval'` keyword), so `'unsafe-inline'`, `'unsafe-eval'`, `*`, `https:`, wildcard hosts
+// and non-https schemes can never reach the header.
 export function validateApprovedOrigins(name, additional) {
-  if (!Array.isArray(additional) || !additional.every((origin) => typeof origin === 'string' && HTTPS_ORIGIN.test(origin))) {
+  const approved = (source) => typeof source === 'string'
+    && (HTTPS_ORIGIN.test(source) || (name === 'script-src' && APPROVED_SCRIPT_KEYWORDS.has(source)));
+  if (!Array.isArray(additional) || !additional.every(approved)) {
     throw new Error(`invalid approved origins for ${name}`);
   }
   return additional;

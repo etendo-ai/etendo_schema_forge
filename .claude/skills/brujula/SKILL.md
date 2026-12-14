@@ -4,10 +4,12 @@ description: >
   Personal work compass: cross the GitHub issues assigned to me with my open Jira (ETP) tasks,
   pair each issue with its sibling task (each one links the other), and list what has no
   sibling, plus status drift (a Jira task still open whose issue is closed, or an issue still
-  open whose Jira tasks are all done). Read-only report; changes nothing. Use when the user asks
-  what they have assigned, wants their tasks and issues reconciled, or before closing Jira
-  tasks. Triggers on: "brujula", "brújula", "mis tickets", "mis tareas", "qué tengo asignado",
-  "cruzar github y jira", "issues sin linkear", "tareas sin issue".
+  open whose Jira tasks are all done), and where the etendo bot (the one that classifies,
+  creates the Jira task and pre-works it) stands on each. Read-only report; changes nothing.
+  Use when the user asks what they have assigned, wants their tasks and issues reconciled, or
+  before closing Jira tasks. Triggers on: "brujula", "brújula", "mis tickets", "mis tareas",
+  "qué tengo asignado", "cruzar github y jira", "issues sin linkear", "tareas sin issue",
+  "tablero del bot", "qué espera el bot".
 ---
 
 # brujula
@@ -16,6 +18,14 @@ Reconciles the two places work is tracked: GitHub issues (public Roadmap, `etend
 and the product repos) and Jira tasks (`ETP`). By convention an accepted issue gets one or more
 Jira tasks and they link each other (see the `etendo-roadmap` skill); a Jira task needs no
 issue, so internal work legitimately has no sibling.
+
+A third source is the **etendo bot board**, [org project 3](https://github.com/orgs/etendo-ai/projects/3/views/1)
+("Etendo bots - plataforma"). Its `Status` (En cola, Corriendo, Esperando otra tarea, Requiere
+humano, Falló, Completado) is the state of the bot's run, **not of the ticket**: "Completado"
+means the bot finished its pass, and its issue stays open. The ticket state is Jira's. Its
+issues whose body says `etendo-board-sync` are mirrors of Jira tasks, so they are never paired
+as Roadmap siblings nor reported as drift; the `[Datadog]`/`[MCP]` items are real issues the bot
+works on directly.
 
 ## Run
 
@@ -42,11 +52,16 @@ Needs `gh` and `jira` authenticated (as the user) and `jq`. It reads only.
 | `JIRA_ONLY` | my open task, no issue | normal for internal work; flag only public bugs/features |
 | `GITHUB_ONLY` | my open issue, no task of mine | `mentions_etp_not_mine` shows keys of other people's tasks; `-` means no Jira at all (old issue, LOCK issue, Classic repo) |
 | `MISMATCH` | status drift | Jira open + issue closed: close or justify the task. Issue open + all its tasks done: close the issue with a "Se cierra porque…" comment |
+| `BOT` | my items (my task, my issue or assigned to me on the board) where the bot stopped: `Requiere humano`, `Falló`, `Esperando otra tarea`, with `waits_for` and the bot's `reason` | act on the reason (pick a profile, decide, unblock the task it waits for), or tell the owner |
+
+The `bot` column of `PAIRS`, `JIRA_ONLY` and `GITHUB_ONLY` is the board status of that task or
+issue; `-` means the bot never took it.
 
 ## Report to the user
 
-In Spanish, as tables: pairs (with link direction), then Jira-only, then GitHub-only, then
-mismatches with a proposed action each. Never close, transition or comment from this skill:
+In Spanish, as tables: pairs (with link direction and bot status), then Jira-only, then
+GitHub-only, then mismatches with a proposed action each, then where the bot needs me. Never
+close, transition or comment from this skill:
 propose, and on OK delegate Jira transitions and issue creation to Clerk (`workflow`). Every
 closing comment starts with "Se cierra porque".
 

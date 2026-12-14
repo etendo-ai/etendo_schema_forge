@@ -735,7 +735,28 @@ The handler delegates to the standard Etendo `AttachImplementationManager` and s
 
 `AttachmentsTable` is shared, so selection there is an **opt-in, caller-owned** capability: a caller that passes `selectedIds` + `onSelectionChange(ids)` gets the checkbox column, and a caller that does not gets no checkbox column at all. `DataTable` keeps its own checkbox state; `AttachmentsTable` pushes the caller's changes down to it (an emptied Set clears it through `clearSelectionTrigger`; a selected row that left the list is dropped through `deselectTrigger`). `SifAttachmentsSection` (the SII/TBAI/Verifactu "Adjuntos" block) is the second caller: it opts out — which also removed the checkboxes it used to show and could not act on — and keeps its own "Download all (ZIP)" control (now a link right-aligned above the grid), which is why `onDownloadAll` still exists on the table.
 
+**Extra per-file columns (`extraColumns`, ETP-6284).** `AttachmentsTable` takes an optional `extraColumns` array of `DataTable` column definitions, inserted right after the file name. Each `render(row)` receives the normalized row, which keeps every key of the original attachment object, so a caller that decorates its items can show its own facts per file. Omitted, the grid is unchanged. `SifAttachmentsSection` is the only caller today: for SII it adds **Tipo** (the record's invoice type) and **Estado** (the `SiiStatusBadge`, with the AEAT error under the Respuesta file only) — see `docs/generated-custom-windows/purchase-invoice.md`, "SII state per record".
+
 **A processed/completed document no longer blocks attachment work (ETP-5526).** `isDocumentReadOnly` — the generic lock `DetailView` wires from the document's own state — used to hide delete and disable the dropzone; it now does neither. Attachments are evidence *about* a document, not part of it, and a closed invoice is exactly when the signed copy has to be filed. The separate `readOnly` prop is unchanged: it still hides every delete action (per-row and the bar's) while leaving upload and download alone, which is what blocks deleting a non-draft fiscal declaration's justificante (ETP-5432). Consequence, known and accepted: there is currently no way to express a fully read-only attachments view through `AttachmentsTab`.
+
+---
+
+### 7.c `window.customFields` — administrator-defined fields tab (ETP-6590)
+
+Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail view, next to Attachments. It shows the fields an administrator defined for the window in **Settings › Custom fields** (`docs/generated-custom-windows/custom-fields.md`) with the current record's values, and lets the user fill them. Unlike `attachments`, it is **off by default on every layout**: a window gets the tab only when its `decisions.json` says so.
+
+```jsonc
+{ "window": { "customFields": true } }                // short form
+{ "window": { "customFields": { "tabOrder": 50 } } }  // options object (any object without enabled: false)
+```
+
+- **Who sees it:** fail-closed. The tab is emitted with `visibleWhenCapability: 'customFields'`, so DetailView shows it only when `SFWindowAccessMap` answers `capabilities.customFields === true` (the per-account `custom-fields` flag, evaluated by the backend). Otherwise the component never mounts and sends no request.
+- **When it shows:** only on a saved record (hidden while the record is new) and only when the window has active custom fields (the tab hides itself otherwise), in the main tab strip and in the `customTabsAfterBottom` strip alike.
+- **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
+- **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
+- `layoutType: "list-modal"` has no detail view: enabling it there is a validator BLOCK (F25).
+
+Full reference — generated item, options, runtime behaviour, known limitations: `docs/decisions-reference.md` → *Custom fields (`window.customFields`)*. Component: `tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`.
 
 ---
 
@@ -1686,7 +1707,7 @@ export default function MyBottomPanel(props) {
 
 **Footer layout (`LinesBottomSection`, ETP-5756).** The Totals column is `min(520px, max(320px, calc(100% - 469px)))` wide: a flat 520 px whenever the footer row leaves the left column at least 469 px (16 p-2 + 1 divider + 24 px-3 + 96 label + 12 gap + 320 content; every window without a side panel), shrinking to a 320 px floor only when the footer area itself is narrow (e.g. purchase-invoice's 320 px OCR sidebar at 1280x720). `%` follows the real container, not the viewport. `DocumentTotalsPanel` collapses its `pr-12` the same way (`clamp(0px, calc(100% - 456px), 48px)`: 48 px at the full width, 0 when narrow). The Docs and Notes rows are `flex-wrap`; their content has a 20rem (320 px) minimum, so when it no longer fits beside the 96 px label it drops under it instead of being squeezed (chips wrap, the Notes placeholder keeps its width). `DocChip` stays a single-line pill (`max-w-full`): the title is `min-w-0 truncate` (full text in its `title` attribute) while icon, amount and status badge are `shrink-0`, so the badge never drops to a second line.
 
-**Split tax rows (`LinesBottomSection` / `DocumentTotalsPanel`, ETP-6284).** Optional props `splitTaxRows` (`[{ key, label, amount }]`) and `taxLabelWhenSplit` show document-level tax amounts no line carries on rows of their own: the tax row is labelled `taxLabelWhenSplit`, each non-zero entry follows as `totals-row-tax-<key>`. On the persisted baseline they are inside the grand total, so the tax row shows the rest; the live recompute while a line is edited never contains them, so there they are added to the Total and the rows stay visible. Empty or all-zero → the single generic tax row. **Breakdown rows:** optional `breakdownRows` (`[{ key, label, amount }]`) are informative figures shown under the Total, indented and secondary (`totals-row-breakdown-<key>`), formatted with the panel's currency formatter and never summed into any total; a null / non-numeric amount hides its row. A window wrapper passes them through `LinesBottomSection` — purchase-invoice uses it for the manual import tax lines of an import with DUA (`docs/generated-custom-windows/purchase-invoice.md`).
+**Split tax rows (`LinesBottomSection` / `DocumentTotalsPanel`, ETP-6284).** Optional props `splitTaxRows` (`[{ key, label, amount }]`) and `taxLabelWhenSplit` show document-level tax amounts no line carries on rows of their own: the tax row is labelled `taxLabelWhenSplit`, each non-zero entry follows as `totals-row-tax-<key>`. On the persisted baseline they are inside the grand total, so the tax row shows the rest; the live recompute while a line is edited never contains them, so there they are added to the Total and the rows stay visible. Empty or all-zero → the single generic tax row. Purchase-invoice uses the split rows for the manual import tax lines of an import with DUA (`docs/generated-custom-windows/purchase-invoice.md`).
 
 Gate the trigger on `lines.length > 0` (with no lines, the empty state already shows its own import button) plus the trigger's own visibility conditions (draft status + business partner above), so completed documents don't render an empty strip. **Known limitations** of this path: `DetailView`'s `bottomSection` contract passes no refresh callback and no save-header hook (`onSave`), so the trigger cannot save a dirty header before importing and must refresh via `window.location.reload()` after a successful import.
 
@@ -1877,6 +1898,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
     - `CurrencyRatePicker` (Moneda on invoices, orders, quotations) — a non-paged list, so there is no walk. If the committed currency is not in the loaded list, it is pinned on top from `value` + `displayValue`. Picking the committed row again only closes the panel.
     - `SearchPopup` (the account/lookup popup behind `AccountSelect`, `AccountLookupPopup` and the report filters in `ReportViewerPage`) — callers pass `value` and `valueLabel`. It walks and pins like `InlineSearchCombo`, through an id-strict `loadPage(term, 0)`. The selector search matches each identifier column on its own, so a `"<code> - <name>"` label finds nothing as a whole. When the full label returns no row with that id, the pin retries with each ` - ` segment in turn, up to three, and stops at the first one that returns the id (`pinSearchTerms` in `selectorSelection.js`). For an account the code segment is the one that matches. For a tax label (`"21% - <name> - <category>"`) it is the name.
     - `ProductSearchDrawer` / `ProductStockSearchDrawer` (through `ProductDrawerShell`), opened from `LookupTrigger` (lines), `LookupFormField` and `PopupSearchInput` (forms). They take `value`, `valueLabel` and, for the stock drawer, `committedItem`. Pages are 30 rows (`PRODUCT_SELECTOR_PAGE_SIZE`). The walk cap counts raw backend rows, because the drawers deduplicate. A failed page ends the walk, and a page that arrives after the drawer was closed or the query changed is dropped (generation guard).
+    - `PopupMultiSelector` (the report multi-pickers: Contacto, Producto, Impuesto, Categoría de impuesto…) — a multi-select, so the marker is the checked checkbox and "on top". Reopened with no typed search, the committed rows open checked and first; a committed row the first page does not hold (a selector of hundreds of rows, such as the System taxes) is pinned in front from the names the chips already carry, through the shared `prependCurrentSelection` (ETP-6618). A typed search shows only what the server matched. With the `paged` prop (on by default for every report multi-picker; `paged={false}` opts out), later pages are appended as the list scrolls; a pinned row that a later page lists is not repeated (`prependCurrentSelection` only prepends ids the loaded pages lack). A pinned row keeps the inactive marker (`active: "N"`) through state the host carries: `onChange(ids, displayText, names, items)` hands back a 4th argument `items = [{ id, name, active? }]` (`active` only when the selector answered it), the host stores it next to `_names_<name>` as `_items_<name>` (the classic `ReportViewerPage` in a local `pickerItems` state) and passes it back as the optional `items` prop. `useRestoredPickerNames` writes `_items_<name>` from the `?ids=` lookup, so a selection restored from a link is marked too. No `items`, or no flag for that id: no marker, as before; a caller that ignores the 4th argument keeps working. `_items_*` is view state only: the URL, the request params and the export are built from whitelists that never include it.
     - The stock drawer lists one row per location, so the product id alone does not identify the saved row. `committedItemFromRow(field, row, value)` (`contract-ui/selectorSelection.js`) rebuilds the committed item by reversing the field's `onSelectMappings`, with no entity named in shared code. Generated grid columns carry no `onSelectMappings`: the inline commit applies them from the entry fields (`addRow.fields`), so `InlineLinesPanel` takes them from the same place for a column that lacks its own. While the add-row form is open the wrapper strips `addRow`, so in that state the drawer marks the product group instead. When the saved location row is loaded, it is marked. Otherwise the product group is expanded, its header gets the check, and its first row is centred.
     - Known limit: the stock walk stops as soon as the product appears. A saved location on a later page therefore falls back to the group mark.
     - **Big pages and a hold while it locates (ETP-6103).** A value that is not on the first page used to show the list from the top, stretch the scrollbar page by page and then jump, and a value among the last loaded rows jumped twice. Two rules in `useLocateCommittedValue` fix it for all four paged pickers (`SearchPopup`, `InlineSearchCombo`, `CreatableSearchSelect`, `ProductDrawerShell`):
@@ -3647,7 +3669,7 @@ Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-orde
 - **Actions (right group).** At a viewport ≤ 1280 px at most 4 buttons (primary + secondary) stay; the
   ⋮ kebab and `indicator` items do not count. Extra secondaries move into ⋮ (first those left of ⋮,
   right to left; then the rest). A width safety net moves more if 4 still do not fit. Above 1280 px
-  nothing moves. Pure rules: `record-toolbar/recordToolbarLayout.js`.
+  at most 5 buttons stay, with the same overflow order and no width safety net. Pure rules: `record-toolbar/recordToolbarLayout.js`.
 - **Badges (left group), any width.** When they do not fit, 2 stay and the rest collapse into a `+N`
   pill; hovering/focusing it opens the "Otros estados" panel (Radix Tooltip, not selectable).
 - **Making a slot button overflowable.** Wrap only the *trigger* (never the modal host, which must stay
@@ -3712,11 +3734,12 @@ I need to customize the UI of a window
 │   └─ Secondary document actions (cancel, reverse, duplicate)
 │       └─ → window.menuActions
 │
-└─ Cross-cutting behavior (notes, delete protection, related docs, attachments)
+└─ Cross-cutting behavior (notes, delete protection, related docs, attachments, custom fields)
     ├─ → window.notesField
     ├─ → window.hideDeleteWhenComplete
     ├─ → window.relatedDocuments
     ├─ → window.attachments (auto-on; set to false to opt out, object to tune limits)
+    ├─ → window.customFields (off by default; true to opt in — tab gated by the customFields capability)
     ├─ Empty state when lines tab is empty → linesEmptyState prop + addLineGuard
     ├─ Gate add-line button on header field → addLineGuard prop
     ├─ Cap line count / disable manual line creation (import-only lines) → window.maxDetailLines (0 = import-only)
@@ -3753,6 +3776,26 @@ artifacts/contacts/generated/web/contacts/
 2. Add the appropriate key to `decisions.json → window.*`
 3. Run `node cli/src/generate-frontend.js {window}` (or full pipeline)
 4. The generated `*Page.jsx` now imports and wires your component automatically
+
+## Custom list table: declare `listColumns` (ETP-6654)
+
+A custom list table (a `headerTable` component or a `Table=` override such as `ProductCustomTable`)
+should set `<Table>.listColumns = columns;` when its column array is a module-level constant:
+
+```jsx
+ProductCustomTable.listColumns = columns;
+```
+
+`ListView` reads it on its first render (`initialColumns ?? Table.listColumns`), so a restored sort
+and advanced filter go out in the first list request, already resolved against the real backend
+keys, and a gallery window does not mount the hidden `list-columns-probe` table. Generated tables
+get the line from the generator. Rules: the array must be exactly what the table passes to
+`DataTable` (that is what `onColumnsReady` reports), it must not depend on props, capabilities or
+view mode (capability gating is applied by `ListView` on top), and a table that builds its columns
+at render time (for example `UserHeaderTable`) must NOT declare it. Without `listColumns` the list
+still works: columns arrive through `onColumnsReady`, page 0 is reloaded with the resolved query
+and every later page extends it. See `docs/list-filters.md` (State persistence).
+follow-up: Declare listColumns on the custom list tables
 
 ## Custom `headerTable` toolbar & column hooks (ETP-5188, not `decisions.json` options)
 

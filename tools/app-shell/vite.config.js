@@ -39,6 +39,11 @@ function readEnvFile() {
  * In dev, the equivalent mapping happens through the Vite proxies in the
  * `server.proxy` block below (`/oauth2`, `/sws`) and the MCP retry proxy
  * (`/mcp` → `/sws/mcp` → `ETENDO_URL`).
+ *
+ * No `openid-configuration` is produced: the backend is an OAuth 2.0
+ * authorization server, not an OpenID Provider (no id_token, no userinfo, no
+ * jwks), and a third discovery document only gave clients a second, divergent
+ * issuer to pick from (ETP-6583).
  */
 function buildWellKnownPayloads(base) {
   const protectedResource = {
@@ -58,12 +63,7 @@ function buildWellKnownPayloads(base) {
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
     code_challenge_methods_supported: ['S256'],
   };
-  const openidConfiguration = {
-    ...oauthServerMeta,
-    userinfo_endpoint: `${base}/oauth2/userinfo`,
-    jwks_uri: `${base}/oauth2/jwks`,
-  };
-  return { protectedResource, oauthServerMeta, openidConfiguration };
+  return { protectedResource, oauthServerMeta };
 }
 
 /**
@@ -86,8 +86,7 @@ function mcpWellKnownPlugin() {
         const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1');
         const proto = req.headers['x-forwarded-proto'] || (isLocalhost ? 'http' : 'https');
         const base = `${proto}://${host}`;
-        const { protectedResource, oauthServerMeta, openidConfiguration } =
-          buildWellKnownPayloads(base);
+        const { protectedResource, oauthServerMeta } = buildWellKnownPayloads(base);
 
         const sendJson = (payload) => {
           res.setHeader('Content-Type', 'application/json');
@@ -100,9 +99,6 @@ function mcpWellKnownPlugin() {
         }
         if (req.url?.startsWith('/.well-known/oauth-authorization-server')) {
           return sendJson(oauthServerMeta);
-        }
-        if (req.url?.startsWith('/.well-known/openid-configuration')) {
-          return sendJson(openidConfiguration);
         }
         next();
       });
@@ -123,13 +119,11 @@ function mcpWellKnownPlugin() {
         );
       }
       const base = origin.replace(/\/+$/, '');
-      const { protectedResource, oauthServerMeta, openidConfiguration } =
-        buildWellKnownPayloads(base);
+      const { protectedResource, oauthServerMeta } = buildWellKnownPayloads(base);
 
       const assets = [
         ['.well-known/oauth-protected-resource', protectedResource],
         ['.well-known/oauth-authorization-server', oauthServerMeta],
-        ['.well-known/openid-configuration', openidConfiguration],
       ];
       for (const [fileName, payload] of assets) {
         this.emitFile({

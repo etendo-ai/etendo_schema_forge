@@ -62,6 +62,8 @@ async function installInboxMock(page, state) {
   state.inFlight = 0;
   state.maxInFlight = 0;
   state.invoiceSeq = 0;
+  state.reprocesses = [];
+  state.gates = [];
   await page.route(`**/sws/neo/${SPEC}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -93,6 +95,19 @@ async function installInboxMock(page, state) {
       });
       return;
     }
+    if (req.method() === 'POST' && url.pathname.endsWith('/reprocess')) {
+      const { ids } = JSON.parse(req.postData() ?? '{}');
+      state.reprocesses.push(ids);
+      for (const id of ids) {
+        const target = state.rows.find((r) => r.id === id);
+        if (target) { target.status = 'PROCESSING'; delete target.errorCode; }
+      }
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ queued: ids.length, skipped: 0, results: ids.map((id) => ({ id, outcome: 'queued', status: 'PROCESSING' })) }),
+      });
+      return;
+    }
     const review = url.pathname.match(/\/header\/([^/]+)\/action\/review$/);
     if (req.method() === 'GET' && review) {
       const id = decodeURIComponent(review[1]);
@@ -105,7 +120,8 @@ async function installInboxMock(page, state) {
         status: 200,
         json: {
           id, status: target.status, errorCode: target.errorCode, editable: true,
-          document: { header: {}, validation: { missing: [] } },
+          currency: { id: 'EUR1', isoCode: 'EUR', symbol: '€', scale: 2 },
+          document: { header: {}, lines: [], validation: { missing: [] }, ...state.reviewDocuments?.[id] },
         },
       });
       return;
@@ -141,14 +157,25 @@ async function installInboxMock(page, state) {
     if (req.method() === 'GET' && url.pathname.endsWith('/header')) {
       const q = url.searchParams;
       const criteria = JSON.parse(q.get('criteria') ?? '[]');
-      state.listRequests.push({ criteria, noCount: q.get('_noCount') });
+      state.listRequests.push({ criteria, noCount: q.get('_noCount'), sortBy: q.get('_sortBy') });
       const found = state.rows.filter((r) => matches(r, criteria));
       const start = Number(q.get('_startRow') ?? 0);
       const end = Number(q.get('_endRow') ?? found.length);
-      await route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({ response: { data: found.slice(start, end + 1), totalRows: found.length } }),
-      });
+      const body = JSON.stringify({ response: { data: found.slice(start, end + 1), totalRows: found.length } });
+      // The answer is computed NOW; a held request delivers it later (a late answer of a tab the user left).
+      const gate = state.gates.find((g) => !g.released && q.get('_noCount') !== 'false' && g.match(criteria, q.get('_sortBy')));
+      if (gate) {
+        gate.hits += 1;
+        await gate.promise;
+        try {
+          await route.fulfill({ status: 200, contentType: 'application/json', body });
+        } catch {
+          // The page aborted the request meanwhile: nothing to deliver.
+        }
+        gate.done = true;
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body });
       return;
     }
     await route.fallback();
@@ -168,6 +195,17 @@ async function openInbox(page, state) {
   await expect(page.getByTestId('invoice-inbox-page')).toBeVisible();
 }
 
+/** Holds the answer of every list-page request `match(criteria, sortBy)` accepts until `release()`. Count and by-id reads pass. */
+function holdList(state, match) {
+  const gate = { match, hits: 0, released: false, done: false };
+  gate.promise = new Promise((resolve) => { gate.release = () => { gate.released = true; resolve(); }; });
+  state.gates.push(gate);
+  return gate;
+}
+const hasStatus = (status) => (criteria) => criteria.some((c) => c.fieldName === 'status' && (c.operator === 'inSet' ? c.value.includes(status) : c.value === status))
+  && !criteria.some((c) => c.fieldName === 'id');
+const isByIdRead = (r) => r.criteria.some((c) => c.fieldName === 'id' && c.operator === 'inSet');
+
 const pdf = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4 ${name}`) });
 
 test.describe('Invoice Inbox', () => {
@@ -185,12 +223,133 @@ test.describe('Invoice Inbox', () => {
     expect(state.listRequests.some((r) => r.noCount === 'false')).toBe(true);
   });
 
-  test('"All" lists ERROR rows first and leaves DISCARDED out', async ({ page }) => {
+  test('"All" lists every status but DISCARDED, in the server order (newest upload first by default)', async ({ page }) => {
     await openInbox(page, state);
     const docs = page.locator('[data-testid^="invoice-inbox-document-"]');
     await expect(docs).toHaveCount(5);
-    await expect(docs.first()).toHaveAttribute('data-testid', 'invoice-inbox-document-err1');
+    await expect(page.getByTestId('invoice-inbox-document-err1')).toBeVisible();
     await expect(page.getByTestId('invoice-inbox-document-disc1')).toHaveCount(0);
+    // The order is the server's: the page asks for it with `_sortBy` (no client-side "ERROR first" any more).
+    expect(state.listRequests.some((r) => r.sortBy === '-created')).toBe(true);
+    // ...and the DOM keeps exactly the order the mock returned (every seed row but DISCARDED).
+    const expectedOrder = seedRows().filter((r) => r.status !== 'DISCARDED').map((r) => `invoice-inbox-document-${r.id}`);
+    const domOrder = await docs.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+    expect(domOrder).toEqual(expectedOrder);
+  });
+
+  test('the list header order, the tab labels and the closed date filter label follow the design', async ({ page }) => {
+    await openInbox(page, state);
+    await expect(page.getByTestId('invoice-inbox-filter-pending')).toContainText('Pendientes');
+    await expect(page.getByTestId('invoice-inbox-filter-error')).toContainText('Con errores');
+    await expect(page.getByTestId('invoice-inbox-filter-confirmed')).toContainText('Confirmadas');
+    await expect(page.getByTestId('invoice-inbox-filter-discarded')).toContainText('Descartadas');
+    await expect(page.getByTestId('invoice-inbox-filter-all')).toContainText('Todas');
+    await expect(page.getByTestId('invoice-inbox-filter-date')).toContainText('Todas las fechas de carga');
+    const expected = ['Fecha de carga', 'Documento', 'Proveedor', 'Nº factura', 'Fecha factura', 'Estado', 'Total'];
+    // The shared table does not forward its data-testid to the DOM, so scope by the (single) table element.
+    const table = page.locator('table').first();
+    await expect(table.getByRole('columnheader', { name: 'Total' })).toBeVisible();
+    const labels = await table.locator('th').evaluateAll((ths) => ths.map((th) => (th.textContent ?? '').replace(/[▲▼↑↓]/g, '').trim()).filter(Boolean));
+    // Keep each expected label once, in the order the header renders them.
+    const seen = labels.filter((l) => expected.includes(l));
+    expect([...new Set(seen)]).toEqual(expected);
+  });
+
+  test('the "Fecha de carga" sort arrow shows only for a non-default order', async ({ page }) => {
+    await openInbox(page, state);
+    const header = (name) => page.locator('table').first().getByRole('columnheader', { name: new RegExp(`^${name}`) });
+    // Default order (newest upload first): no arrow, yet the column still sorts on click.
+    await expect(header('Fecha de carga')).toBeVisible();
+    await expect(header('Fecha de carga')).not.toContainText(/[▲▼]/);
+    // Sorting by another column shows the arrow on it...
+    await header('Total').getByRole('button').click();
+    await expect(header('Total')).toContainText(/[▲▼]/);
+    // ...clicking "Fecha de carga" returns to its natural (newest first) order, which is the default again: no arrow anywhere...
+    await header('Fecha de carga').getByRole('button').click();
+    await expect(header('Total')).not.toContainText(/[▲▼]/);
+    await expect(header('Fecha de carga')).not.toContainText(/[▲▼]/);
+    // ...and clicking it once more flips to oldest first, a non-default order, so its arrow appears.
+    await header('Fecha de carga').getByRole('button').click();
+    await expect(header('Fecha de carga')).toContainText(/[▲▼]/);
+  });
+
+  test('every tab counter is a borderless rounded pill with the same accessible text', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-pending').click();
+    const selected = page.getByTestId('invoice-inbox-filter-count-pending');
+    const plain = page.getByTestId('invoice-inbox-filter-count-error');
+    await expect(selected).toBeVisible();
+    await expect(plain).toBeVisible();
+    for (const counter of [selected, plain]) {
+      await expect(counter).toHaveCSS('border-top-width', '0px');
+      const radius = await counter.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
+      expect(radius).toBeGreaterThanOrEqual(9);
+    }
+    // The number and its accessible text are kept on every tab.
+    await expect(plain).toHaveText('1');
+    await expect(page.getByTestId('invoice-inbox-filter-error')).toContainText('Con errores');
+    await expect(page.getByTestId('invoice-inbox-filter-error').getByText(/1 documento/)).toHaveCount(1);
+    // Selecting another tab keeps every counter borderless.
+    await page.getByTestId('invoice-inbox-filter-error').click();
+    await expect(page.getByTestId('invoice-inbox-filter-count-error')).toHaveCSS('border-top-width', '0px');
+    await expect(page.getByTestId('invoice-inbox-filter-count-pending')).toHaveCSS('border-top-width', '0px');
+  });
+
+  test('the view-bar filters and "Actualizar" are 40px high', async ({ page }) => {
+    await openInbox(page, state);
+    const bar = page.getByTestId('invoice-inbox-view-bar');
+    const boxes = {
+      vendor: await bar.locator('> div').first().boundingBox(),
+      date: await page.getByTestId('invoice-inbox-filter-date').boundingBox(),
+      origin: await page.getByTestId('invoice-inbox-filter-origin').boundingBox(),
+      refresh: await page.getByTestId('invoice-inbox-refresh').boundingBox(),
+    };
+    for (const [name, box] of Object.entries(boxes)) {
+      expect(box, name).not.toBeNull();
+      expect(box.height, name).toBeGreaterThanOrEqual(38);
+      expect(box.height, name).toBeLessThanOrEqual(42);
+    }
+  });
+
+  test('row metrics: 24px status tag, semibold (600) date, file name and Total, row ~57px', async ({ page }) => {
+    await openInbox(page, state);
+    const row = page.locator('tr').filter({ has: page.getByTestId('invoice-inbox-document-ready1') });
+    const tag = await row.getByTestId('invoice-inbox-status-ready1').locator('.flex > *').first().boundingBox();
+    expect(tag.height).toBeGreaterThanOrEqual(23.5);
+    expect(tag.height).toBeLessThanOrEqual(24.5);
+    await expect(row.getByTestId('invoice-inbox-received-ready1')).toHaveCSS('font-weight', '600');
+    await expect(row.getByTestId('invoice-inbox-file-name-ready1')).toHaveCSS('font-weight', '600');
+    await expect(row.locator('span.tabular-nums.font-semibold').last()).toHaveCSS('font-weight', '600');
+    const rowBox = await row.boundingBox();
+    expect(rowBox.height).toBeGreaterThanOrEqual(55);
+    expect(rowBox.height).toBeLessThanOrEqual(59);
+  });
+
+  test('keyboard: Enter on a file-name button opens the review once; PROCESSING rows expose no such button', async ({ page }) => {
+    await openInbox(page, state);
+    // A PROCESSING row keeps its name as plain text: no button inside its document cell.
+    await expect(page.getByTestId('invoice-inbox-document-proc1').getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-file-name-proc1').locator('xpath=self::button')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+    const button = page.getByTestId('invoice-inbox-file-name-ready1');
+    await expect(button).toHaveAccessibleName('Abrir revisión de ready1.pdf');
+    await button.focus();
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('invoice-inbox-review-drawer')).toHaveCount(1);
+    await expect(page.getByTestId('invoice-inbox-review-drawer')).toBeVisible();
+  });
+
+  test('the document icon follows the file type: pdf, image and generic', async ({ page }) => {
+    state.rows.push(
+      row('img1', 'READY', { fileName: 'scan.png' }),
+      row('img2', 'READY', { fileName: 'photo.jpg' }),
+    );
+    await openInbox(page, state);
+    const kindOf = (id) => page.getByTestId(`invoice-inbox-document-${id}`).locator('[data-file-kind]');
+    await expect(kindOf('ready1')).toHaveAttribute('data-file-kind', 'pdf');
+    await expect(kindOf('img1')).toHaveAttribute('data-file-kind', 'image');
+    await expect(kindOf('img2')).toHaveAttribute('data-file-kind', 'image');
   });
 
   test('a tab shows only its status', async ({ page }) => {
@@ -205,8 +364,14 @@ test.describe('Invoice Inbox', () => {
     await page.getByTestId('invoice-inbox-file-input').setInputFiles([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);
     await expect.poll(() => state.uploads.length).toBe(3);
     for (const body of state.uploads) expect(body).toContain('name="files"');
-    // Every file was delivered: the tray keeps only refused or unconfirmed lines, so it closes.
-    await expect(page.getByTestId('invoice-inbox-upload-tray')).toHaveCount(0);
+    // Every file was delivered: the tray stays with one accepted card per file and the "Completada"
+    // chip until the user closes it with the X.
+    const tray = page.getByTestId('invoice-inbox-upload-tray');
+    await expect(tray).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-upload-complete')).toBeVisible();
+    await expect(tray.locator('[data-status="accepted"]')).toHaveCount(3);
+    await page.getByTestId('invoice-inbox-upload-close').click();
+    await expect(tray).toHaveCount(0);
     for (const id of ['up1', 'up2', 'up3']) {
       await expect(page.getByTestId(`invoice-inbox-document-${id}`)).toBeVisible();
     }
@@ -308,6 +473,255 @@ test.describe('Invoice Inbox', () => {
     await expect(confirmed.getByTestId('invoice-inbox-row-discard-conf1')).toHaveCount(0);
     await expect(rowOf(page, 'proc1').getByTestId('invoice-inbox-row-actions-proc1')).toHaveCount(0);
   });
+
+  test('on hover the Total amount gives way to exactly the three actions, anchored at the cell right edge; no sideways scroll at 1440px', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    state.rows.push(
+      row('big1', 'READY', { currency: 'EUR', grandTotalAmount: 1234567.89, invoiceDate: '2026-08-01', extractedName: 'Vendor Big' }),
+      row('neg1', 'READY', { currency: 'EUR', grandTotalAmount: -1234567.89, invoiceDate: '2026-08-01', extractedName: 'Vendor Neg' }),
+    );
+    await openInbox(page, state);
+    for (const [id, text] of [['ready1', '100'], ['big1', '1.234.567,89'], ['neg1', '1.234.567,89']]) {
+      const target = rowOf(page, id);
+      const amount = target.getByTestId(`invoice-inbox-total-${id}`);
+      const band = target.getByTestId(`invoice-inbox-row-actions-${id}`);
+      // At rest: the amount shows, the band is in the DOM but transparent.
+      await page.mouse.move(0, 0);
+      await expect(amount, id).toHaveCSS('opacity', '1');
+      await expect(amount, id).toContainText(text);
+      await expect(band, id).toHaveCSS('opacity', '0');
+      // The transparent band must not swallow clicks meant for the row.
+      await expect(band, id).toHaveCSS('pointer-events', 'none');
+      // Hover: the amount is replaced (opacity 0, still in the DOM with its text) by the three buttons.
+      await target.hover();
+      await expect(amount, id).toHaveCSS('opacity', '0');
+      await expect(amount, id).toContainText(text);
+      await expect(band, id).toHaveCSS('opacity', '1');
+      await expect(band, id).toHaveCSS('pointer-events', 'auto');
+      for (const action of ['edit', 'reprocess', 'discard']) {
+        await expect(band.getByTestId(`invoice-inbox-row-${action}-${id}`), `${id} ${action}`).toBeVisible();
+      }
+      await expect(band.locator('button'), id).toHaveCount(3);
+      await expect(target.getByTestId(`invoice-inbox-row-more-${id}`), id).toHaveCount(0);
+      // The band lies inside the Total cell, anchored at its right edge.
+      const [b, c] = [await band.boundingBox(), await target.locator('td').last().boundingBox()];
+      expect(b, id).not.toBeNull();
+      expect(c, id).not.toBeNull();
+      expect(b.x, id).toBeGreaterThanOrEqual(c.x - 0.5);
+      expect(b.y, id).toBeGreaterThanOrEqual(c.y - 0.5);
+      expect(b.y + b.height, id).toBeLessThanOrEqual(c.y + c.height + 0.5);
+      // Right-anchored at the cell's content edge (its own right padding is the only gap).
+      const padRight = await target.locator('td').last().evaluate((el) => parseFloat(getComputedStyle(el).paddingRight) || 0);
+      expect(Math.abs((b.x + b.width) - (c.x + c.width - padRight)), `${id}: band ${JSON.stringify(b)} cell ${JSON.stringify(c)} padRight ${padRight}`).toBeLessThanOrEqual(1);
+    }
+    // No horizontal scroll: no ancestor of the table overflows sideways.
+    const overflow = await page.locator('table').first().evaluate((table) => {
+      const out = [];
+      for (let el = table.parentElement; el; el = el.parentElement) {
+        if (el.scrollWidth - el.clientWidth > 0) out.push(el.tagName + '.' + el.className);
+      }
+      return out;
+    });
+    expect(overflow).toEqual([]);
+  });
+
+  test('keyboard: focusing a control inside the row reveals the actions and hides the amount', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openInbox(page, state);
+    const target = rowOf(page, 'ready1');
+    const amount = target.getByTestId('invoice-inbox-total-ready1');
+    const band = target.getByTestId('invoice-inbox-row-actions-ready1');
+    await page.mouse.move(0, 0);
+    await expect(amount).toHaveCSS('opacity', '1');
+    await expect(band).toHaveCSS('opacity', '0');
+    await target.getByTestId('invoice-inbox-file-name-ready1').focus();
+    // Tab through the row: the first action button must be reachable, passing only controls of this row.
+    const path = [];
+    for (let n = 0; n < 4; n += 1) {
+      await page.keyboard.press('Tab');
+      path.push(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName));
+      if (path.at(-1) === 'invoice-inbox-row-edit-ready1') break;
+    }
+    expect(path.at(-1), `focus path: ${path.join(' > ')}`).toBe('invoice-inbox-row-edit-ready1');
+    await expect(band).toHaveCSS('opacity', '1');
+    await expect(amount).toHaveCSS('opacity', '0');
+    await expect(amount).toContainText('100');
+  });
+
+  test('CONFIRMED and DISCARDED rows offer only edit; PROCESSING keeps its amount slot and has no band', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openInbox(page, state);
+    const confirmed = rowOf(page, 'conf1');
+    await confirmed.hover();
+    const confirmedBand = confirmed.getByTestId('invoice-inbox-row-actions-conf1');
+    await expect(confirmedBand).toHaveCSS('opacity', '1');
+    await expect(confirmedBand.locator('button')).toHaveCount(1);
+    await expect(confirmed.getByTestId('invoice-inbox-row-edit-conf1')).toBeVisible();
+    await expect(confirmed.getByTestId('invoice-inbox-row-reprocess-conf1')).toHaveCount(0);
+    await expect(confirmed.getByTestId('invoice-inbox-row-discard-conf1')).toHaveCount(0);
+    const processing = rowOf(page, 'proc1');
+    await processing.hover();
+    await expect(processing.getByTestId('invoice-inbox-row-actions-proc1')).toHaveCount(0);
+    // A PROCESSING row's Total is a shimmer placeholder: it stays in place, fully opaque, on hover and on focus.
+    const procTotal = processing.getByTestId('invoice-inbox-total-proc1');
+    await expect(procTotal).toBeVisible();
+    await expect(procTotal).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    const discarded = rowOf(page, 'disc1');
+    await expect(discarded).toBeVisible();
+    await discarded.hover();
+    const discardedBand = discarded.getByTestId('invoice-inbox-row-actions-disc1');
+    await expect(discardedBand).toHaveCSS('opacity', '1');
+    await expect(discardedBand.locator('button')).toHaveCount(1);
+    await expect(discarded.getByTestId('invoice-inbox-row-edit-disc1')).toBeVisible();
+    await expect(discarded.getByTestId('invoice-inbox-row-reprocess-disc1')).toHaveCount(0);
+    await expect(discarded.getByTestId('invoice-inbox-row-discard-disc1')).toHaveCount(0);
+  });
+});
+
+test.describe('Invoice Inbox — stale list on tab / sort change and polled status changes', () => {
+  let state;
+  const docs = (page) => page.locator('[data-testid^="invoice-inbox-document-"]');
+  const skeleton = (page) => page.getByTestId('invoice-inbox-table-loading');
+  const progress = (page) => page.getByTestId('invoice-inbox-progress-bar');
+  const rowOf = (page, id) => page.locator('tr').filter({ has: page.getByTestId(`invoice-inbox-document-${id}`) });
+  test.beforeEach(() => { state = { rows: seedRows() }; });
+
+  test('a tab change drops the previous rows at once and shows the skeleton, with no progress bar', async ({ page }) => {
+    await openInbox(page, state);
+    await expect(docs(page)).toHaveCount(5);
+    const gate = holdList(state, hasStatus('DISCARDED'));
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    await expect.poll(() => gate.hits).toBe(1);
+    await expect(docs(page)).toHaveCount(0);
+    await expect(skeleton(page)).toBeVisible();
+    await expect(progress(page)).toHaveCount(0);
+    gate.release();
+    await expect(page.getByTestId('invoice-inbox-document-disc1')).toBeVisible();
+    await expect(docs(page)).toHaveCount(1);
+    await expect(skeleton(page)).toHaveCount(0);
+  });
+
+  test('a sort change drops the previous rows at once and shows the skeleton, with no progress bar', async ({ page }) => {
+    await openInbox(page, state);
+    await expect(docs(page)).toHaveCount(5);
+    const gate = holdList(state, (criteria, sortBy) => sortBy === '-grandTotalAmount');
+    await page.locator('table').first().getByRole('columnheader', { name: /^Total/ }).getByRole('button').click();
+    await expect.poll(() => gate.hits).toBe(1);
+    await expect(docs(page)).toHaveCount(0);
+    await expect(skeleton(page)).toBeVisible();
+    await expect(progress(page)).toHaveCount(0);
+    gate.release();
+    await expect(docs(page)).toHaveCount(5);
+    await expect(skeleton(page)).toHaveCount(0);
+  });
+
+  test('a late answer of the previous tab does not overwrite the current tab', async ({ page }) => {
+    await openInbox(page, state);
+    const gate = holdList(state, hasStatus('CONFIRMED'));
+    await page.getByTestId('invoice-inbox-filter-confirmed').click();
+    await expect.poll(() => gate.hits).toBe(1);
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    await expect(page.getByTestId('invoice-inbox-document-disc1')).toBeVisible();
+    gate.release();
+    await expect.poll(() => gate.done).toBe(true);
+    await expect(page.getByTestId('invoice-inbox-document-disc1')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-document-conf1')).toHaveCount(0);
+    await expect(docs(page)).toHaveCount(1);
+  });
+
+  test('a polled row that settles outside the active tab is refetched with the tab criteria and leaves without "Actualizar"', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-error').click();
+    const target = rowOf(page, 'err1');
+    await target.hover();
+    await target.getByTestId('invoice-inbox-row-reprocess-err1').click();
+    await page.getByTestId('invoice-inbox-reprocess-confirm').click();
+    await expect.poll(() => state.reprocesses).toEqual([['err1']]);
+    await page.getByTestId('invoice-inbox-filter-pending').click();
+    await expect(page.getByTestId('invoice-inbox-document-err1')).toBeVisible();
+    // The reader fails: the next poll finds ERROR, which is not a Pendientes status.
+    const before = state.listRequests.length;
+    const idx = state.rows.findIndex((r) => r.id === 'err1');
+    state.rows[idx] = row('err1', 'ERROR', { errorCode: 'UNREADABLE' });
+    await expect(page.getByTestId('invoice-inbox-document-err1')).toHaveCount(0, { timeout: 20_000 });
+    const after = state.listRequests.slice(before);
+    expect(after.some(isByIdRead)).toBe(true);
+    expect(after.some((r) => !isByIdRead(r) && r.noCount !== 'false' && hasStatus('PENDING_REVIEW')(r.criteria))).toBe(true);
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-filter-count-error')).toHaveText('1');
+  });
+
+  test('with the review panel open, a polled row that settles outside the tab only refreshes the counters; the list is refetched after closing', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-pending').click();
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-filter-count-error')).toHaveText('1');
+    await rowOf(page, 'ready1').getByTestId('invoice-inbox-document-ready1').click();
+    const drawer = page.getByTestId('invoice-inbox-review-drawer');
+    const position = page.getByTestId('invoice-inbox-review-position');
+    await expect(drawer).toBeVisible();
+    await expect(position).toHaveText('1 de 2');
+    const pageReads = () => state.listRequests.filter((r) => !isByIdRead(r) && r.noCount !== 'false' && hasStatus('PENDING_REVIEW')(r.criteria)).length;
+    const idPolls = () => state.listRequests.filter(isByIdRead).length;
+    const basePages = pageReads();
+    const basePolls = idPolls();
+    // The reader fails: the next poll finds ERROR, which is not a Pendientes status.
+    const idx = state.rows.findIndex((r) => r.id === 'proc1');
+    state.rows[idx] = row('proc1', 'ERROR', { errorCode: 'UNREADABLE' });
+    await expect(page.getByTestId('invoice-inbox-filter-count-error')).toHaveText('2', { timeout: 20_000 });
+    expect(idPolls()).toBeGreaterThan(basePolls);
+    // No page-1 reset; the open document stays open (its index may move as a row ahead of it becomes reviewable).
+    expect(pageReads()).toBe(basePages);
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+    // The settled row stays in the list (now reviewable, so the total grows) and the open document keeps its place.
+    await expect(position).toHaveText('2 de 3');
+    await expect(drawer).toBeVisible();
+    await page.getByTestId('invoice-inbox-review-close').click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toHaveCount(0, { timeout: 10_000 });
+    expect(pageReads()).toBeGreaterThan(basePages);
+    await expect(page.getByTestId('invoice-inbox-document-ready1')).toBeVisible();
+  });
+
+  test('a row that is still PROCESSING does not refetch the list on every poll', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-pending').click();
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+    await expect(skeleton(page)).toHaveCount(0);
+    const pageReads = () => state.listRequests.filter((r) => !isByIdRead(r) && r.noCount !== 'false').length;
+    const idPolls = () => state.listRequests.filter(isByIdRead).length;
+    const basePolls = idPolls();
+    const basePages = pageReads();
+    // Two polls (3 s, then 5 s), the row stays PROCESSING.
+    await expect.poll(idPolls, { timeout: 20_000 }).toBeGreaterThanOrEqual(basePolls + 2);
+    expect(pageReads()).toBe(basePages);
+    await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+  });
+
+  test('after discarding a row in Errores, Descartadas never shows Con error rows: skeleton first, then discarded rows', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-error').click();
+    await expect(page.getByTestId('invoice-inbox-document-err1')).toBeVisible();
+    const gate = holdList(state, hasStatus('DISCARDED'));
+    const target = rowOf(page, 'err1');
+    await target.hover();
+    await target.getByTestId('invoice-inbox-row-discard-err1').click();
+    await page.getByTestId('invoice-inbox-discard-confirm').click();
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    await expect.poll(() => gate.hits).toBe(1);
+    await expect(skeleton(page)).toBeVisible();
+    await expect(docs(page)).toHaveCount(0);
+    await expect(progress(page)).toHaveCount(0);
+    gate.release();
+    await expect(page.getByTestId('invoice-inbox-document-disc1')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-document-err1')).toBeVisible();
+    await expect(docs(page)).toHaveCount(2);
+    await expect(page.getByTestId('invoice-inbox-status-err1')).not.toContainText('Con error');
+    await expect(page.getByTestId('invoice-inbox-status-err1')).toContainText('Descartad');
+    expect(state.discards).toEqual(['err1']);
+  });
 });
 
 test.describe('Invoice Inbox — batch confirm', () => {
@@ -380,6 +794,22 @@ test.describe('Invoice Inbox — batch confirm', () => {
     // The unreadable row is never sent.
     expect(state.confirms).toEqual(['ready1', 'review1']);
   });
+
+  for (const [name, error, text] of [
+    ['closed period', { code: 'confirm_failed', detailCode: 'refused', detailParams: { message: 'The Period does not exist or it is not opened', messageKeys: ['PeriodNotAvailable'] } }, 'El período contable de la fecha del documento no está abierto.'],
+    ['invalid tax id', { code: 'confirm_failed', detailCode: 'step_failed', detailParams: { step: 'vendor', reason: 'The tax ID check digit does not match. Review the number.' } }, 'Nuevo proveedor: El dígito de control no coincide. Revisa el número.'],
+  ]) {
+    test(`batch confirm refused with ${name}: the toast shows the localized Spanish reason`, async ({ page }) => {
+      state.confirmRefuse = { ready1: { status: 422, error } };
+      await openInbox(page, state);
+      await pick(page, 'ready1');
+      await openConfirm(page);
+      await page.getByTestId('invoice-inbox-confirm-confirm').click();
+      const toast = toasts(page).filter({ hasText: text });
+      await expect(toast).toBeVisible();
+      await expect(toast).not.toContainText('check digit');
+    });
+  }
 
   test('a partial batch toast names the real reason (not the generic text) and is still visible after 5 seconds', async ({ page }) => {
     state.confirmRefuse = {
@@ -462,6 +892,9 @@ test.describe('Invoice Inbox — batch confirm', () => {
     state.rows.find((r) => r.id === 'ready1').totalMismatch = 'Y';
     state.createdProducts = { ready1: 2 };
     state.mismatch = new Set(['ready1']);
+    // The dialog warns from the LIVE review (printed total 121 vs lines 100 + 21 % = 121 would not): lines
+    // add up to 100, the printed total says 150.
+    state.reviewDocuments = { ready1: { header: { totalSource: 'printed', totalAmount: 150 }, lines: [{ index: 0, quantity: 1, unitPrice: 100, taxRate: 0, tax: { state: 'resolved', rate: 0 } }] } };
     await openInbox(page, state);
     await pick(page, 'ready1');
     await openConfirm(page);
@@ -471,6 +904,25 @@ test.describe('Invoice Inbox — batch confirm', () => {
     const toast = toasts(page).filter({ hasText: 'Factura registrada en Etendo' });
     await expect(toast).toContainText('2 productos creados');
     await expect(toast).toContainText('1 con total distinto al impreso');
+  });
+
+  test('a stale list-row mismatch flag does not warn when the live review lines match the printed total', async ({ page }) => {
+    state.rows.find((r) => r.id === 'ready1').totalMismatch = 'Y';
+    state.reviewDocuments = { ready1: { header: { totalSource: 'printed', totalAmount: 100 }, lines: [{ index: 0, quantity: 1, unitPrice: 100, taxRate: 0, tax: { state: 'resolved', rate: 0 } }] } };
+    await openInbox(page, state);
+    await pick(page, 'ready1');
+    await openConfirm(page);
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-confirm-mismatch')).toHaveCount(0);
+  });
+
+  test('uploading shows no "results of your uploads" panel', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles([pdf('a.pdf')]);
+    await expect.poll(() => state.uploads.length).toBe(1);
+    await expect(page.getByTestId('invoice-inbox-document-up1')).toBeVisible();
+    await expect(page.locator('[data-testid^="invoice-inbox-result"]')).toHaveCount(0);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sf:invoice-inbox:uploads:')))).toEqual([]);
   });
 
   test('rows in two currencies show one total line per currency, and each row total is formatted in its own currency', async ({ page }) => {
@@ -493,5 +945,129 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await page.getByTestId('invoice-inbox-confirm-cancel').click();
     await expect(page.getByTestId('invoice-inbox-confirm-dialog')).toHaveCount(0);
     expect(state.confirms).toEqual([]);
+  });
+});
+
+test.describe('Invoice Inbox — vendor state on the vendor cell', () => {
+  let state;
+  test.beforeEach(() => {
+    state = {
+      rows: [
+        row('vnew', 'READY', { extractedName: 'Nuevo SL', extractedTaxID: 'B11111111', vendorState: 'new' }),
+        row('vamb3', 'PENDING_REVIEW', { extractedName: 'Ambiguo SA', extractedTaxID: 'B22222222', vendorState: 'ambiguous', vendorCandidates: 3 }),
+        row('vamb1', 'PENDING_REVIEW', { extractedName: 'Ambiguo Uno SA', extractedTaxID: 'B33333333', vendorState: 'ambiguous', vendorCandidates: 1 }),
+        row('vambcap', 'PENDING_REVIEW', {
+          extractedName: 'Ambiguo Tope SA', extractedTaxID: 'B33333334', vendorState: 'ambiguous', vendorCandidates: 10, vendorCandidatesCapped: true,
+        }),
+        row('vlink', 'READY', {
+          businessPartner: 'bp1', 'businessPartner$_identifier': 'Linked SL', 'businessPartner$taxID': 'B44444444', vendorState: 'linked',
+        }),
+        row('vconf', 'CONFIRMED', { businessPartner: 'bp2', 'businessPartner$_identifier': 'Confirmed SL', 'businessPartner$taxID': 'B55555555' }),
+        row('vconfx', 'CONFIRMED', { extractedName: 'Sin Socio SL', extractedTaxID: 'B66666666' }),
+        row('vproc', 'PROCESSING'),
+        row('dnew', 'DISCARDED', { extractedName: 'Descartado Nuevo SL', extractedTaxID: 'B77777777', vendorState: 'new' }),
+        row('damb', 'DISCARDED', { extractedName: 'Descartado Ambiguo SA', extractedTaxID: 'B88888888', vendorState: 'ambiguous', vendorCandidates: 3 }),
+        row('dlink', 'DISCARDED', {
+          businessPartner: 'bp3', 'businessPartner$_identifier': 'Discarded Linked SL', 'businessPartner$taxID': 'B99999999', vendorState: 'linked',
+        }),
+      ],
+    };
+  });
+
+  const vendorOf = (page, id) => page.locator('tr').filter({ has: page.getByTestId(`invoice-inbox-document-${id}`) });
+
+  test('new: user-plus icon + "Proveedor nuevo" in #2F55E8, no tax id line', async ({ page }) => {
+    await openInbox(page, state);
+    const r = vendorOf(page, 'vnew');
+    const line = r.getByTestId('invoice-inbox-vendor-new-vnew');
+    await expect(line).toBeVisible();
+    await expect(line).toHaveText('Proveedor nuevo');
+    await expect(line).toHaveCSS('color', 'rgb(47, 85, 232)');
+    await expect(line.locator('svg')).toHaveCount(1);
+    await expect(r.getByTestId('invoice-inbox-vendor-tax-id-vnew')).toHaveCount(0);
+    await expect(r.getByTestId('invoice-inbox-vendor-ambiguous-vnew')).toHaveCount(0);
+  });
+
+  test('ambiguous with 3 candidates: magnifier + "3 Coincidencias" in #D50B3E', async ({ page }) => {
+    await openInbox(page, state);
+    const r = vendorOf(page, 'vamb3');
+    const line = r.getByTestId('invoice-inbox-vendor-ambiguous-vamb3');
+    await expect(line).toBeVisible();
+    await expect(line).toHaveText('3 Coincidencias');
+    await expect(line).toHaveCSS('color', 'rgb(213, 11, 62)');
+    await expect(line.locator('svg')).toHaveCount(1);
+    await expect(r.getByTestId('invoice-inbox-vendor-new-vamb3')).toHaveCount(0);
+    await expect(r.getByTestId('invoice-inbox-vendor-tax-id-vamb3')).toHaveCount(0);
+  });
+
+  test('ambiguous with the candidate list capped: "10+ Coincidencias"; uncapped 3 stays "3 Coincidencias"', async ({ page }) => {
+    await openInbox(page, state);
+    await expect(vendorOf(page, 'vambcap').getByTestId('invoice-inbox-vendor-ambiguous-vambcap')).toHaveText('10+ Coincidencias');
+    await expect(vendorOf(page, 'vamb3').getByTestId('invoice-inbox-vendor-ambiguous-vamb3')).toHaveText('3 Coincidencias');
+  });
+
+  test('ambiguous with 1 candidate: singular "1 Coincidencia" in #D50B3E', async ({ page }) => {
+    await openInbox(page, state);
+    const line = vendorOf(page, 'vamb1').getByTestId('invoice-inbox-vendor-ambiguous-vamb1');
+    await expect(line).toHaveText('1 Coincidencia');
+    await expect(line).toHaveCSS('color', 'rgb(213, 11, 62)');
+    await expect(line.locator('svg')).toHaveCount(1);
+  });
+
+  test('linked: link icon + tax id (gray), name from the business partner, no state line', async ({ page }) => {
+    await openInbox(page, state);
+    const r = vendorOf(page, 'vlink');
+    await expect(r.getByTestId('invoice-inbox-vendor-name-vlink')).toHaveText('Linked SL');
+    const taxId = r.getByTestId('invoice-inbox-vendor-tax-id-vlink');
+    await expect(taxId).toHaveText('B44444444');
+    const line = taxId.locator('xpath=ancestor::div[1]');
+    await expect(line.locator('svg')).toHaveCount(1);
+    for (const color of ['rgb(47, 85, 232)', 'rgb(213, 11, 62)']) await expect(taxId).not.toHaveCSS('color', color);
+    await expect(r.getByTestId('invoice-inbox-vendor-new-vlink')).toHaveCount(0);
+    await expect(r.getByTestId('invoice-inbox-vendor-ambiguous-vlink')).toHaveCount(0);
+  });
+
+  test('CONFIRMED rows without a vendorState show the tax id only, never "Proveedor nuevo"', async ({ page }) => {
+    await openInbox(page, state);
+    for (const [id, taxId] of [['vconf', 'B55555555'], ['vconfx', 'B66666666']]) {
+      const r = vendorOf(page, id);
+      await expect(r.getByTestId(`invoice-inbox-vendor-tax-id-${id}`)).toHaveText(taxId);
+      await expect(r.getByTestId(`invoice-inbox-vendor-new-${id}`)).toHaveCount(0);
+      await expect(r.getByTestId(`invoice-inbox-vendor-ambiguous-${id}`)).toHaveCount(0);
+      await expect(r).not.toContainText('Proveedor nuevo');
+      await expect(r).not.toContainText('Coincidencia');
+    }
+  });
+
+  test('a PROCESSING row (no vendorState) shows no state line', async ({ page }) => {
+    await openInbox(page, state);
+    const r = vendorOf(page, 'vproc');
+    await expect(r.getByTestId('invoice-inbox-vendor-new-vproc')).toHaveCount(0);
+    await expect(r.getByTestId('invoice-inbox-vendor-ambiguous-vproc')).toHaveCount(0);
+    await expect(r).not.toContainText('Proveedor nuevo');
+  });
+
+  test('DISCARDED rows show the tax id only, never a new/ambiguous state line', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    for (const [id, taxId] of [['dnew', 'B77777777'], ['damb', 'B88888888']]) {
+      const r = vendorOf(page, id);
+      await expect(r.getByTestId(`invoice-inbox-vendor-tax-id-${id}`)).toHaveText(taxId);
+      await expect(r.getByTestId(`invoice-inbox-vendor-new-${id}`)).toHaveCount(0);
+      await expect(r.getByTestId(`invoice-inbox-vendor-ambiguous-${id}`)).toHaveCount(0);
+      await expect(r).not.toContainText('Proveedor nuevo');
+      await expect(r).not.toContainText('Coincidencia');
+    }
+  });
+
+  test('DISCARDED row linked to a partner keeps the link icon with the tax id', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-filter-discarded').click();
+    const r = vendorOf(page, 'dlink');
+    const taxId = r.getByTestId('invoice-inbox-vendor-tax-id-dlink');
+    await expect(taxId).toHaveText('B99999999');
+    await expect(taxId.locator('xpath=ancestor::div[1]').locator('svg')).toHaveCount(1);
+    await expect(r.getByTestId('invoice-inbox-vendor-new-dlink')).toHaveCount(0);
+    await expect(r.getByTestId('invoice-inbox-vendor-ambiguous-dlink')).toHaveCount(0);
   });
 });

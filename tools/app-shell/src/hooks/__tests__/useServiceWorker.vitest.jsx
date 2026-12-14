@@ -471,6 +471,142 @@ describe('useServiceWorker', () => {
     unmount();
   });
 
+  // Failed update checks (registration uninstalled mid-check, getRegistration
+  // rejecting) must never leak an unhandled rejection into RUM. Node emits
+  // 'unhandledRejection' only after the microtask queue drains, so each test
+  // flushes one macrotask before asserting.
+  describe('rejected update checks are swallowed', () => {
+    let unhandled;
+    const onUnhandled = (reason) => unhandled.push(reason);
+    const flushMacrotask = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+    beforeEach(() => {
+      unhandled = [];
+      process.on('unhandledRejection', onUnhandled);
+    });
+    afterEach(() => {
+      process.removeListener('unhandledRejection', onUnhandled);
+    });
+
+    const uninstalledError = () =>
+      new TypeError(
+        'Failed to update the ServiceWorker for scope https://app.etendo.ai/ because the registration has been uninstalled since the update was scheduled.',
+      );
+
+    it('checkForUpdate(): swallows a rejected registration.update() (registration uninstalled)', async () => {
+      // Plain function, not vi.fn(): vitest attaches handlers to promises returned
+      // by mocks, which would mask an unhandled rejection.
+      let updateCalls = 0;
+      const update = () => {
+        updateCalls += 1;
+        return Promise.reject(uninstalledError());
+      };
+      navigator.serviceWorker.getRegistration = vi.fn(() =>
+        Promise.resolve({ update }),
+      );
+      const { result, unmount } = renderHook(() => useServiceWorker());
+
+      await act(async () => {
+        await result.current.checkForUpdate();
+      });
+      await flushMacrotask();
+
+      expect(updateCalls).toBe(1);
+      expect(unhandled).toEqual([]);
+      unmount();
+    });
+
+    it('visibilitychange: swallows a rejected registration.update()', async () => {
+      // Plain function, not vi.fn(): vitest attaches handlers to promises returned
+      // by mocks, which would mask an unhandled rejection.
+      let updateCalls = 0;
+      const update = () => {
+        updateCalls += 1;
+        return Promise.reject(uninstalledError());
+      };
+      navigator.serviceWorker.getRegistration = vi.fn(() =>
+        Promise.resolve({ update }),
+      );
+      const originalVisibility = Object.getOwnPropertyDescriptor(
+        document,
+        'visibilityState',
+      );
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      const { unmount } = renderHook(() => useServiceWorker());
+
+      await act(async () => {
+        fireDocEvent('visibilitychange');
+      });
+      await flushMacrotask();
+
+      expect(updateCalls).toBe(1);
+      expect(unhandled).toEqual([]);
+
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete document.visibilityState;
+      }
+      unmount();
+    });
+
+    it('checkForUpdate(): swallows a rejected getRegistration()', async () => {
+      navigator.serviceWorker.getRegistration = vi.fn(() =>
+        Promise.reject(new Error('SecurityError')),
+      );
+      const { result, unmount } = renderHook(() => useServiceWorker());
+
+      await act(async () => {
+        await result.current.checkForUpdate();
+      });
+      await flushMacrotask();
+
+      expect(navigator.serviceWorker.getRegistration).toHaveBeenCalledTimes(1);
+      expect(unhandled).toEqual([]);
+      unmount();
+    });
+
+    it('checkForUpdate(): swallows a synchronous throw from getRegistration()', async () => {
+      navigator.serviceWorker.getRegistration = vi.fn(() => {
+        throw new Error('sync failure');
+      });
+      const { result, unmount } = renderHook(() => useServiceWorker());
+
+      await act(async () => {
+        await result.current.checkForUpdate();
+      });
+      await flushMacrotask();
+
+      expect(unhandled).toEqual([]);
+      unmount();
+    });
+
+    it('checkForUpdate(): swallows a synchronous throw from registration.update()', async () => {
+      const update = vi.fn(() => {
+        throw uninstalledError();
+      });
+      navigator.serviceWorker.getRegistration = vi.fn(() =>
+        Promise.resolve({ update }),
+      );
+      const { result, unmount } = renderHook(() => useServiceWorker());
+
+      await act(async () => {
+        await result.current.checkForUpdate();
+      });
+      await flushMacrotask();
+
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(unhandled).toEqual([]);
+      unmount();
+    });
+  });
+
   it('clearCacheAndReload(): clears caches, unregisters the SW, and reloads', async () => {
     const cacheDelete = vi.fn(() => Promise.resolve());
     const unregister = vi.fn(() => Promise.resolve());

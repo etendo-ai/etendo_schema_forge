@@ -292,9 +292,13 @@ function DraftModeConfirmButton({ confirmParams, hook, ui, draftMode, saveBtnCls
   // opt-in `draftMode.disabledEmptyTitleKey` tooltip never disagree.
   const blockedWhenEmpty = isConfirmBlockedWhenEmpty(draftMode, hook);
   const emptyTitle = emptyConfirmTitle(draftMode, hook, ui);
+  // Opt-in `draftMode.useConfirmBlock(record)` (a stable hook per window, so safe to call unconditionally on
+  // that opt-in): returns a tooltip string when the window's own state blocks Confirm (remittance readiness).
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const externalBlockTitle = draftMode.useConfirmBlock ? draftMode.useConfirmBlock(hook.editing ?? hook.selected ?? null, ui) : null;
   const confirm = () => runDraftModeConfirm({ ...confirmParams, setCustomConfirmBusy });
-  const disabled = hook.isSaving || blockCompleteForBalance || customConfirmBusy || blockedWhenEmpty || saveGate.blocked;
-  const title = blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : (saveGate.title || emptyTitle);
+  const disabled = hook.isSaving || blockCompleteForBalance || customConfirmBusy || blockedWhenEmpty || saveGate.blocked || Boolean(externalBlockTitle);
+  const title = blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : (saveGate.title || externalBlockTitle || emptyTitle);
   const label = ui(draftMode.label) || draftMode.label || ui('process');
   return (
     <ToolbarAction id="confirm" kind="primary" label={label} icon={CheckIcon} onSelect={confirm} disabled={disabled} title={title} data-testid="ToolbarAction__confirm">

@@ -165,7 +165,8 @@ const account = (over) => ({
   groups: [{ key: '', label: '', opening: { total: 60 }, lines: [L({}), L({ entryNo: 8, document: 'CN-1', detail: 'Refund', debit: 0, credit: 30, runningBalance: 130 })], closing: { total: 130 }, debit: 100, credit: 30 }],
   debit: 100, credit: 30, movement: 70, closing: { amtacctdr: 160, amtacctcr: 30, total: 130 }, ...over,
 });
-const LABELS = { ...META_BASE.labels, ledgerEntryNo: 'ENTRYNO-LBL', ledgerDocument: 'DOC-LBL', ledgerGroupBy: 'GROUP-LBL', total: 'Saldo' };
+const LABELS = { ...META_BASE.labels, ledgerEntryNo: 'ENTRYNO-LBL', ledgerDocument: 'DOC-LBL', ledgerGroupBy: 'GROUP-LBL', total: 'Saldo',
+  ledgerAccounts: 'ACCOUNTS-LBL', ledgerBalanceHidden: 'BALANCE-HIDDEN-LBL' };
 const meta = (ledger, params = { showDimensions: 'false', groupBy: '' }) => ({
   ...META_BASE, labels: LABELS, params, generatedAt: '2026-01-15', filters: [], locale: 'es_ES',
   ui: { ...META_BASE.ui, initialBalance: 'INITIAL-UI', subtotal: 'SUBTOTAL-UI', total: 'TOTAL-UI', printedOn: 'x' },
@@ -197,9 +198,33 @@ describe('report-general-ledger template.hbs — meta.ledger branch (ETP-6512)',
     assert.match(out, /Clientes/);
     assert.match(out, /INITIAL-UI/);
     assert.match(out, /Doc INV-1/);
-    assert.match(out, /SUBTOTAL-UI/);
+    assert.doesNotMatch(out, /SUBTOTAL-UI/);
     assert.match(out, /TOTAL-UI/);
     assert.doesNotMatch(out, /LEGACY-ACCT/);
+  });
+
+  // CP-17: the PDF shows what the screen shows. Opening = balance only; one total per account with the
+  // period debit / credit and the closing balance (no cumulative opening + period row); the screen's footer.
+  it('prints the opening as a balance only and one total row per account, as the screen', () => {
+    const opening = { amtacctdr: 4643.5, amtacctcr: 4643.5, total: 0 };
+    const acct = account({ opening, debit: 11311.5, credit: 569.5, closing: { amtacctdr: 15955, amtacctcr: 5213, total: 10742 } });
+    const out = renderHtml('template.hbs', meta(ledger([acct], { totals: { accounts: 1, debit: 11311.5, credit: 569.5, closing: 10742 } })));
+    const card = out.slice(out.indexOf('acct-card"'), out.indexOf('report-table ledger-totals'));
+    const openingRow = card.match(/<tr class="acct-open">[\s\S]*?<\/tr>/)[0];
+    assert.equal((openingRow.match(/cell-amount/g) || []).length, 1);
+    assert.doesNotMatch(card, /4\.643,50/);
+    assert.doesNotMatch(card, /15\.955,00|5\.213,00/);
+    const totals = card.match(/<tr class="acct-total acct-grand-total">[\s\S]*?<\/tr>/g);
+    assert.equal(totals.length, 1);
+    assert.match(totals[0], /11\.311,50[\s\S]*569,50[\s\S]*10\.742,00/);
+    const footer = out.slice(out.indexOf('report-table ledger-totals'));
+    assert.match(footer, /TOTAL-UI · 1 ACCOUNTS-LBL/);
+    assert.match(footer, /11\.311,50[\s\S]*569,50[\s\S]*10\.742,00/);
+  });
+
+  it('under the amount order prints the note that the running balance is hidden', () => {
+    assert.match(renderHtml('template.hbs', meta(ledger([account({})], { sort: 'amount' }))), /BALANCE-HIDDEN-LBL/);
+    assert.doesNotMatch(renderHtml('template.hbs', meta(ledger([account({})]))), /BALANCE-HIDDEN-LBL/);
   });
 
   it('a closed account prints only its opening and totals, not its lines', () => {

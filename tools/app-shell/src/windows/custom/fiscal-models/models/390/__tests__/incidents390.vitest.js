@@ -339,6 +339,40 @@ describe('block 9 incidents (AEAT PAR016, ETP-5716)', () => {
     expect(text).not.toContain('"block9":"502.00"');
     expect(text).toMatch(/"block9":"502/);
     expect(incidentActions390(item)).toEqual([{ id: 'settlements', kind: 'settlements', labelKey: 'fm.m390.reconcile.view_detail' }]);
+    // No [112] on the 390: the PAR016 text stays as it was.
+    expect(text).not.toContain('FUEL_HINT');
+  });
+
+  it('BLOCK9_MISMATCH with a 390 [112] adds the hint to check it against the 303s', () => {
+    const item = { origin: 'BLOCK9_MISMATCH', severity: 'block', params: { difference: '-123.45', block9: '500.00', result: '376.55', box: 86, fuelAdvancePayment: '123.45' } };
+    const text = incidentText390(item, t);
+    expect(text).toMatch(/^fm\.m390\.incident\.BLOCK9_MISMATCH\|.* fm\.m390\.incident\.BLOCK9_MISMATCH_FUEL_HINT\|/);
+    expect(text).not.toContain('"fuelAdvancePayment":"123.45"'); // formatted as an amount
+    expect(text).toMatch(/"fuelAdvancePayment":"123/);
+    // A zero [112] or another incident never gets the hint.
+    expect(incidentText390({ ...item, params: { ...item.params, fuelAdvancePayment: '0' } }, t)).not.toContain('FUEL_HINT');
+    expect(incidentText390({ origin: 'DIFF_303', params: { fuelAdvancePayment: '1' } }, t)).not.toContain('FUEL_HINT');
+  });
+
+  // Review S1: the 390 [112] is 0 but the 303s deducted one (`fuel303`, the preload Σ[112]): a
+  // [112] left out of the 390 is a typical PAR016 cause, so the hint shows too, with both amounts.
+  it('BLOCK9_MISMATCH with a zero 390 [112] but a 303 Σ[112] still adds the hint', () => {
+    const item = { origin: 'BLOCK9_MISMATCH', severity: 'block', params: { difference: '123.45', block9: '376.55', result: '500.00', box: 86, fuelAdvancePayment: '0.00', fuel303: '123.45' } };
+    const text = incidentText390(item, t);
+    expect(text).toContain('fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT');
+    expect(text).toMatch(/"fuel303":"123/);
+  });
+
+  it('the [112] hint is translated in every locale and names the amount', () => {
+    for (const dict of [esES, enUS, esAR]) {
+      const text = dict.genericLabels?.['fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT']
+        ?? dict['fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT'];
+      expect(text).toContain('{fuelAdvancePayment}');
+      expect(text).toContain('{fuel303}');
+      expect(text).toContain('[112]');
+    }
+    expect(esAR.genericLabels?.['fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT']
+      ?? esAR['fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT']).toContain('Revisá');
   });
 });
 

@@ -8,7 +8,7 @@ import {
   AiChip, FieldError, OptionRow, ReviewField, ReviewTag, SectionTitle,
 } from './InvoiceInboxReviewParts.jsx';
 import { CommitInput } from './InvoiceInboxReviewInputs.jsx';
-import { EntityPicker } from './InvoiceInboxReviewPickers.jsx';
+import { EntityPicker, VendorSelect } from './InvoiceInboxReviewPickers.jsx';
 import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 
 const NONE_VALUE = '__none__';
@@ -97,7 +97,7 @@ function CandidateRadios({ view, readOnly, checkedId = null, noneChecked = false
             : null}
           data-testid="OptionRow__3b4318">
           <span className="block truncate text-sm font-semibold">{candidate.name}</span>
-          <span className="block truncate font-mono text-xs text-muted-foreground">
+          <span className="block truncate tabular-nums text-xs text-muted-foreground">
             {joinMeta([candidate.taxId, candidate.city])}
           </span>
         </OptionRow>
@@ -160,7 +160,7 @@ function LinkedVendor({ view, readOnly, apiBaseUrl }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold" data-testid="invoice-inbox-review-vendor-name">{view.name}</p>
           {meta && (
-            <p className="truncate font-mono text-xs text-muted-foreground" data-testid="invoice-inbox-review-vendor-meta">
+            <p className="truncate tabular-nums text-xs text-muted-foreground" data-testid="invoice-inbox-review-vendor-meta">
               {meta}
             </p>
           )}
@@ -204,7 +204,7 @@ function PlainVendor({ view }) {
     <div data-testid="invoice-inbox-review-vendor-plain">
       <p className="text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]" data-testid="invoice-inbox-review-vendor-name">{name}</p>
       {taxId && (
-        <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="invoice-inbox-review-vendor-meta">{taxId}</p>
+        <p className="tabular-nums text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="invoice-inbox-review-vendor-meta">{taxId}</p>
       )}
     </div>
   );
@@ -292,6 +292,28 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
       {...extra}
       data-testid="NewVendorField__3b4318" />
   );
+  // "Buscar existente" (ETP-6361): the data read from the document is hidden and only the vendor
+  // selector stays, with "+ Crear proveedor" on top (back to the form below) and "Cancelar".
+  if (editable && searching) {
+    return (
+      <div className="flex flex-col gap-1.5" data-testid="invoice-inbox-review-vendor-existing">
+        <VendorSelect
+          apiBaseUrl={apiBaseUrl}
+          fieldKey="inbox-vendor-existing"
+          onPick={({ id, name, option }) => actions.select(id, { name, taxId: option?.taxId, city: option?.city })}
+          onCreate={() => setSearching(false)}
+          data-testid="VendorSelect__existing" />
+        <div>
+          <GhostButton
+            label={ui('cancel')}
+            testId="invoice-inbox-review-vendor-search-cancel"
+            editable
+            onClick={() => setSearching(false)}
+            data-testid="GhostButton__3b4318" />
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className="flex flex-col gap-3 rounded-xl border border-border bg-muted/50 p-3.5"
@@ -310,12 +332,9 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
           testId="invoice-inbox-review-vendor-search-existing"
           icon={<MagnifyingGlassIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Search__review-vendor" />}
           editable={editable}
-          onClick={() => setSearching((open) => !open)}
+          onClick={() => setSearching(true)}
           data-testid="GhostButton__3b4318" />
       </div>
-      {editable && searching && (
-        <VendorSearch view={view} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="VendorSearch__3b4318" />
-      )}
       {field('name', ui('invoiceInboxReviewFieldName'), {
         required: true,
         invalid: noName,
@@ -368,7 +387,17 @@ function NoVendor({ view, missing, readOnly, apiBaseUrl }) {
   return (
     <div className="flex flex-col gap-2" data-testid="invoice-inbox-review-vendor-none">
       {editable ? (
-        <VendorSearch view={view} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="VendorSearch__3b4318" />
+        // ETP-6361 (QA D2): the same selector as "Buscar existente" (NIF · city sublines, "+ Crear proveedor" on top,
+        // anchored to its field); it does not steal the focus when the panel opens on a document without vendor.
+        <div data-testid="invoice-inbox-review-vendor-search">
+          <VendorSelect
+            apiBaseUrl={apiBaseUrl}
+            fieldKey="inbox-vendor"
+            autoFocus={false}
+            onPick={({ id, name, option }) => actions.select(id, { name, taxId: option?.taxId, city: option?.city })}
+            onCreate={actions.createNew}
+            data-testid="VendorSelect__none" />
+        </div>
       ) : (
         <Input
           readOnly
