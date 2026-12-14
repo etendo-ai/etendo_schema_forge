@@ -158,9 +158,11 @@ Each opted-in window's list can show its custom fields as columns:
 5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
    keeps working.
 
-The columns follow the same capability as the tab and need the personal column views (`grid-column-views`) and a
-generated list table. Full behaviour and the accepted gaps (column-filter options, print, global search):
-`docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
+on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
+the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
+filters, because that list filters with its own toolbar. Full behaviour and the accepted gaps (column-filter options,
+print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 
