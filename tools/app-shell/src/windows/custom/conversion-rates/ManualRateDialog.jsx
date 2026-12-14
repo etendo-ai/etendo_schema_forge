@@ -642,7 +642,8 @@ function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, u
         suffixTestId="convrate-dialog-rate-suffix"
         addonVariant="neutral"
         className={`${FIELD_HEIGHT} min-w-0 items-center rounded-lg text-sm leading-6 shadow-sm ${inError ? 'border-destructive' : 'border-[hsl(var(--border-control))]'}`}
-        testId="convrate-dialog-rate-box">
+        testId="convrate-dialog-rate-box"
+        data-testid="PrefixedInput__51f9a2">
         <MaskedAmountInput
           bare
           grouping={false}
@@ -830,7 +831,11 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
   return (
     <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-destination">
       <span className={COLUMN_LABEL}>{ui('convRateDestination')}</span>
-      <CurrencyCell iso={dest?.isoCode ?? ''} name={dest?.name} testId="convrate-dialog-destination" />
+      <CurrencyCell
+        iso={dest?.isoCode ?? ''}
+        name={dest?.name}
+        testId="convrate-dialog-destination"
+        data-testid="CurrencyCell__51f9a2" />
     </div>
   );
 }
@@ -887,7 +892,11 @@ function CurrenciesSection({ mode, noneAvailable, destinationField, orgIso, orgN
         <div className={`relative grid ${columns} rounded-lg border border-border bg-card shadow-sm`}>
           <div className={CURRENCY_COLUMN} data-testid="Field__convrate-origin">
             <span className={COLUMN_LABEL}>{ui('convRateOrigin')}</span>
-            <CurrencyCell iso={orgIso} name={orgName} testId="convrate-dialog-origin" />
+            <CurrencyCell
+              iso={orgIso}
+              name={orgName}
+              testId="convrate-dialog-origin"
+              data-testid="CurrencyCell__51f9a2" />
           </div>
           {destinationField}
           {withRate && (

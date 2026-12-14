@@ -50,7 +50,7 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
  * with the ISO code (white, 1px border, soft shadow, Inter 12/16 semibold); no flag is loaded.
  */
 export function CurrencyIsoAvatar({ variant = 'flag', ...props }) {
-  return variant === 'code' ? <CurrencyCodeChip {...props} /> : <CurrencyFlagAvatar {...props} />;
+  return variant === 'code' ? <CurrencyCodeChip {...props} data-testid="CurrencyCodeChip__deb196" /> : <CurrencyFlagAvatar {...props} data-testid="CurrencyFlagAvatar__deb196" />;
 }
 
 function CurrencyCodeChip({ iso, 'data-testid': testId = 'convrate-currency-avatar' }) {

@@ -53,7 +53,10 @@ export function LanguageMenuSection({ locale, setLocale, testIdFor = (code) => `
                 </span>
               ) : null}
               <span className="flex-1 px-2">{l.label}</span>
-              {selected ? <CheckIcon className="mr-1 h-5 w-5 shrink-0 text-[#325CFF]" aria-hidden="true" /> : null}
+              {selected ? <CheckIcon
+                className="mr-1 h-5 w-5 shrink-0 text-[#325CFF]"
+                aria-hidden="true"
+                data-testid="CheckIcon__e79f3c" /> : null}
             </button>
           );
         })}

@@ -84,7 +84,12 @@ function SinceCell({ entry, iso, zone, ui }) {
           title={title || detail}
           aria-label={detail}
           data-testid={`convrate-currency-subtitle-${iso}`}>
-          {zone.active && <ClockIcon weight="fill" size={12} color="#81848F" aria-hidden="true" />}
+          {zone.active && <ClockIcon
+            weight="fill"
+            size={12}
+            color="#81848F"
+            aria-hidden="true"
+            data-testid="ClockIcon__c0495c" />}
           {time}
         </span>
       )}
@@ -135,7 +140,12 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
         )}
       </TableCell>
       <TableCell className="whitespace-normal px-3 py-2" data-testid="TableCell__convrate-currency-since">
-        <SinceCell entry={entry} iso={iso} zone={zone} ui={ui} />
+        <SinceCell
+          entry={entry}
+          iso={iso}
+          zone={zone}
+          ui={ui}
+          data-testid="SinceCell__c0495c" />
       </TableCell>
       <TableCell className="px-3 py-0" data-testid="TableCell__convrate-currency-actions">
         {!entry.automatic && (
@@ -320,7 +330,12 @@ export function CurrencyRatesList({
                       className="flex items-center gap-1 text-xs font-normal leading-4 text-[#6B7280]"
                       title={zone.label}
                       data-testid="convrate-since-zone">
-                      <ClockIcon weight="fill" size={12} color="#81848F" aria-hidden="true" />
+                      <ClockIcon
+                        weight="fill"
+                        size={12}
+                        color="#81848F"
+                        aria-hidden="true"
+                        data-testid="ClockIcon__c0495c" />
                       {zone.headerLabel}
                     </span>
                   )}
@@ -348,11 +363,11 @@ export function CurrencyRatesList({
                       <TableCell colSpan={COL_COUNT} className="overflow-visible whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
                         <Card className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
                           <table aria-label={ui('convRateListRegion')} className={RATES_TABLE} data-testid={`convrate-rates-table-${entry.isoCode}`}>
-                            <RatesColgroup />
-                            <TableHeader>
+                            <RatesColgroup data-testid="RatesColgroup__c0495c" />
+                            <TableHeader data-testid="TableHeader__c0495c">
                               <RatesHeader entry={entry} orgIso={orgIso} ui={ui} data-testid="RatesHeader__c0495c" />
                             </TableHeader>
-                            <TableBody>
+                            <TableBody data-testid="TableBody__c0495c">
                               {entry.rows.map((row, index) => (
                                 <RateRow
                                   key={row.id}

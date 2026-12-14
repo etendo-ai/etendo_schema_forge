@@ -136,7 +136,10 @@ export function UserAvatarButton({ expanded = false }) {
         <div className="flex items-center px-2 py-1" data-testid="user-menu-header">
           <span className="flex shrink-0 items-center px-1">
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F3F5F9]">
-              <UserIcon className="h-6 w-6 text-[#9A9CA8]" aria-hidden="true" />
+              <UserIcon
+                className="h-6 w-6 text-[#9A9CA8]"
+                aria-hidden="true"
+                data-testid="UserIcon__9f3744" />
             </span>
           </span>
           <div className="min-w-0 flex-1 pl-2 pr-4">
@@ -169,7 +172,10 @@ export function UserAvatarButton({ expanded = false }) {
                     style={{ background: '#F3F5F9', color: '#40465C' }}
                     data-testid="user-menu-org"
                   >
-                    <BuildingsIcon className="h-3.5 w-3.5 shrink-0 text-[#81848F]" aria-hidden="true" />
+                    <BuildingsIcon
+                      className="h-3.5 w-3.5 shrink-0 text-[#81848F]"
+                      aria-hidden="true"
+                      data-testid="BuildingsIcon__9f3744" />
                     <span className="truncate">{selectedOrg.name}</span>
                   </Tag>
                 )}
@@ -190,7 +196,7 @@ export function UserAvatarButton({ expanded = false }) {
 
         {showEnvironmentsGroup && (
           <>
-            <DropdownMenuSeparator className={DIVIDER_CLASS} />
+            <DropdownMenuSeparator className={DIVIDER_CLASS} data-testid="DropdownMenuSeparator__9f3744" />
             <div role="group" aria-label={ui('userMenuEnvironmentsAndCompanies')}>
               <p className={GROUP_HEADING_CLASS}>{ui('userMenuEnvironmentsAndCompanies')}</p>
               <div className="px-2">
@@ -223,7 +229,7 @@ export function UserAvatarButton({ expanded = false }) {
 
         {showAccountGroup && (
           <>
-            <DropdownMenuSeparator className={DIVIDER_CLASS} />
+            <DropdownMenuSeparator className={DIVIDER_CLASS} data-testid="DropdownMenuSeparator__9f3744" />
             <div className="px-2">
               {!isSupportMode && (
                 <DropdownMenuItem
@@ -255,7 +261,7 @@ export function UserAvatarButton({ expanded = false }) {
           </>
         )}
 
-        <DropdownMenuSeparator className={DIVIDER_CLASS} />
+        <DropdownMenuSeparator className={DIVIDER_CLASS} data-testid="DropdownMenuSeparator__9f3744" />
         <div className="px-2">
           <DropdownMenuItem
             onClick={logout}
