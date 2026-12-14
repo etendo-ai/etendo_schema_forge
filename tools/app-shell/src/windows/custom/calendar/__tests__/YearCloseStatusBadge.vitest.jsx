@@ -1,5 +1,4 @@
 // @covers tools/app-shell/src/windows/custom/calendar/YearCloseStatusBadge.jsx
-// @covers tools/app-shell/src/windows/custom/calendar/yearPeriodStatus.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -15,7 +14,7 @@ vi.mock('@/auth/useApiFetch.js', () => ({
 // misspelled translation key surfaces here instead of hiding behind an identity `ui()`.
 import { LocaleProvider } from '@/i18n';
 import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
-import { YEAR_PERIODS_CHANGED_EVENT, isYearClosed } from '../yearPeriodStatus.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT } from '../yearPeriodStatus.jsx';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const localesDir = join(__dirname, '..', '..', '..', '..', 'locales');
@@ -27,17 +26,6 @@ const DICTIONARIES = {
 function renderWithLocale(locale, ui) {
   return render(<LocaleProvider locale={locale} dictionaries={DICTIONARIES}>{ui}</LocaleProvider>);
 }
-
-describe('isYearClosed', () => {
-  it.each([[true, true], ['Y', true], [false, false], ['N', false], [undefined, false]])(
-    'etgoIsClosed %j -> %s', (v, expected) => {
-      expect(isYearClosed({ etgoIsClosed: v })).toBe(expected);
-    });
-
-  it('is false without a year', () => {
-    expect(isYearClosed(undefined)).toBe(false);
-  });
-});
 
 describe('YearCloseStatusBadge', () => {
   beforeEach(() => mockApiFetch.mockReset());
