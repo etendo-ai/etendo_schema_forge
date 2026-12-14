@@ -8,6 +8,7 @@ import MovementForm from './MovementForm';
 import MovementLineTable from './MovementLineTable';
 import MovementLineForm from './MovementLineForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import GoodsMovementsBottomPanel from '../../../custom/GoodsMovementsBottomPanel';
 import catalogs from './mockCatalogs';
 
@@ -256,7 +257,7 @@ export default function MovementPage({ windowName, recordId, ...props }) {
         hidePrint
         noHeaderBorder
         whiteFormBackground
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Movement", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Movement", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "goods-movements", tableName: "M_Movement", config: {} } }]}
         bottomSection={GoodsMovementsBottomPanel}
         menuActions={({ data, status }) => [
           { key: 'post', label: 'Post', visible: !(data?.posted === 'Y' || data?.posted === true) && (data?.processed === 'Y' || data?.processed === true), labelKey: 'post', successKey: 'documentPosted', neoAction: 'post',  },

@@ -2,6 +2,7 @@
   "$schema": "decisions-v2",
   "version": 2,
   "window": {
+    "customFields": true,
     "category": "settings",
     "name": "Price List",
     "breadcrumb": "Inventory / Price List",

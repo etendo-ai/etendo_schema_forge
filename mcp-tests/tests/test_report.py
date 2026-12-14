@@ -244,6 +244,19 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(self.summary["catalogues"], {"local": {"bytes": 2000, "toolCount": 28},
                                                       "holded": {"bytes": 8000, "toolCount": 180}})
 
+    def test_a_reused_reference_and_its_stale_probes_are_named(self):
+        # ETP-6649: the weekly CI reuses Holded's last measurement; the report says which and what is stale.
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(reference={
+            "compareId": "20261215T030000-cmp-ref1", "startedAt": "2026-12-15T03:00:00Z", "target": "holded",
+            "reused": 6, "staleProbes": ["q-tokens-missing"]}))
+        summary = report.build_summary(cmp_dir)
+        self.assertEqual(summary["reference"]["staleProbes"], ["q-tokens-missing"])
+        md = report.render_markdown(summary)
+        self.assertIn("Reference **holded** reused from `20261215T030000-cmp-ref1`", md)
+        self.assertIn("1 stale, not evaluable until holded is measured again: `q-tokens-missing`", md)
+        self.assertIsNone(self.summary["reference"])
+
     @staticmethod
     def _fresh_with_unverifiable(unverifiable, status="fresh"):
         def change(compare):

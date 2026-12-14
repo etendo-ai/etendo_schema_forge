@@ -31,5 +31,10 @@ const PriceListVersionTable = forwardRef(function PriceListVersionTable(props, r
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
 
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+PriceListVersionTable.listColumns = columns;
+
 export default PriceListVersionTable;
 // @sf-generated-end component:PriceListVersionTable

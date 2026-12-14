@@ -137,7 +137,9 @@ describe('post-create tabs mirror ProductPage customTabs', () => {
 
   // Tabs the window has and the post-create dialog deliberately does not (each is justified in its own
   // test below). The two lists run in parallel, so the labelKeys are filtered by the position of the key.
-  const DELIBERATELY_OMITTED = ['movements'];
+  // customFields (ETP-6590): the create popup's second phase does not offer custom fields, and
+  // RecordCreateModal does not apply the tab's visibleWhenCapability gate.
+  const DELIBERATELY_OMITTED = ['movements', 'customFields'];
   const keep = (_, i) => !DELIBERATELY_OMITTED.includes(allPageKeys[i]);
   const pageKeys = allPageKeys.filter(keep);
   const pageLabelKeys = allPageLabelKeys.filter(keep);
