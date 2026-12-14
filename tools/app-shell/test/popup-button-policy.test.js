@@ -31,6 +31,15 @@ const MIGRATED = [
   'windows/custom/conversion-rates/ManualRateDialog.jsx',
   'windows/custom/financial-account/NewTransactionModal.jsx',
   'windows/custom/financial-account/AccountFormStep.jsx',
+  'components/attachments/ConfirmDeleteDialog.jsx',
+  'components/LocaleChangeConfirmDialog.jsx',
+  'components/SaveConflictDialog.jsx',
+  'components/UnsavedChangesNavigationDialog.jsx',
+  'components/contract-ui/AutoMatchCloseConfirmDialog.jsx',
+  'components/contract-ui/ProcessParamDialog.jsx',
+  'components/account/PlanChangeDialog.jsx',
+  'windows/custom/shared/ConfirmPaymentModal.jsx',
+  'windows/custom/shared/TaxSifModal.jsx',
 ];
 
 /** Lines (1-based) of raw `<button` / `<Button` openers not exempted by `popup-button-ok:` on the line above. */
