@@ -1216,7 +1216,7 @@ a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDim
 `fields` names them). Sending the stored value, `null` or blank still passes, reads are unchanged and
 active dimensions behave as before. Same decision as the display logic, so a centrally maintained
 client is judged per document type (`API`, `APC`) and level. A missing field in `etendo_schema` means the
-dimension is deactivated in *Accounting schema > Dimensions*. 
+dimension is deactivated in *Accounting schema > Dimensions*.
 Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
 
 ## Accounting dimension visibility per section — ETP-4529
