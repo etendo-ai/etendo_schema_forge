@@ -133,6 +133,24 @@ test.describe('Calendar — year detail', () => {
     const request = await requestPromise;
     expect(request.postDataJSON()).toEqual({ fieldValues: { openClose: 'C' } });
   });
+
+  test('a period row\'s permanent close sits in the row menu and confirms before posting P', async ({ page }) => {
+    await page.getByTestId('tab-periods').click();
+    await expect(page.getByTestId('period-name-period-001')).toBeVisible();
+
+    await page.getByTestId('row-period-001').hover();
+    await expect(page.getByTestId('period-close-permanent-period-001')).toHaveCount(0);
+    await page.getByTestId('period-row-menu-period-001').click();
+    await page.getByTestId('period-close-permanent-period-001').click();
+    await expect(page.getByTestId('periods-bulk-confirm-names')).toBeVisible();
+
+    const requestPromise = page.waitForRequest(
+      (r) => r.url().includes('/sws/neo/open-close-period-control/periodControl/period-001/action/openClose')
+        && r.method() === 'POST'
+    );
+    await page.getByTestId('periods-bulk-confirm-ok').click();
+    expect((await requestPromise).postDataJSON()).toEqual({ fieldValues: { openClose: 'P' } });
+  });
 });
 
 // ETP-5682: several periods opened from the floating selection bar, one request per period.
