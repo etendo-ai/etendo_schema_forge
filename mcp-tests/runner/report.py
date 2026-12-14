@@ -665,6 +665,8 @@ def build_summary(compare_dir: Path) -> dict[str, Any]:
         "stumbleIndicators": stumbles,
         # ETP-6649: exact catalogue sizes per target, for ACE-p in etendo-kpis.
         "catalogues": {t.name: _catalogue(t.run) for t in (subject, reference)},
+        # ETP-6649: a reference side reused from an earlier comparison, and its stale probes.
+        "reference": compare.get("reference"),
         "tasks": task_rows,
         # Plan §5.5 / S5 review: success that rests on the agent's own word (a
         # refusal with no objective check) is allowed, but never hidden in the
@@ -784,6 +786,13 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "## Freshness",
         "",
     ]
+    ref = summary.get("reference")
+    if ref:
+        stale = ref.get("staleProbes") or []
+        lines[-3:-3] = [f"Reference **{ref['target']}** reused from `{ref['compareId']}` "
+                        f"(measured {_fmt(ref.get('startedAt'))}): {ref.get('reused', 0)} probe(s)"
+                        + (f"; {len(stale)} stale, not evaluable until {ref['target']} is measured again: "
+                           + ", ".join(f"`{p}`" for p in stale) if stale else "") + ".", ""]
     if not summary["official"]:
         lines += ["Unofficial: an official number needs every target `fresh` (plan §5.9)"
                   + (", or `clean` with --accept-reused" if summary.get("freshnessPolicy") == FRESHNESS_POLICY_REUSED

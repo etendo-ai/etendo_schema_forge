@@ -32,7 +32,7 @@ describe('confirmRow', () => {
       ok: true,
       entry: { id: 'a', documentNo: 'FC1', invoiceId: 'inv-FC1', createdProducts: 2, createdVendor: true, alreadyConfirmed: false, totalMismatch: true },
     });
-    expect(mockConfirm).toHaveBeenCalledWith(apiFetch, 'a');
+    expect(mockConfirm).toHaveBeenCalledWith(apiFetch, 'a', null, { shareMs: 0 });
   });
   it('an answer with no invoice still confirms with null numbers', async () => {
     mockConfirm.mockResolvedValue({ status: 'confirmed', result: {} });
@@ -200,5 +200,76 @@ describe('useInvoiceInboxConfirm', () => {
     expect(out.notSent).toEqual(['b', 'c']);
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+});
+
+describe('useInvoiceInboxConfirm timing (ETP-6615, D1b)', () => {
+  const run = async (rows, options) => {
+    const { result } = renderHook(() => useInvoiceInboxConfirm(apiFetch));
+    await act(async () => { await result.current.confirm(rows, options); });
+  };
+
+  it('sends each document round(dialogMs / N) as shareMs', async () => {
+    mockConfirm.mockResolvedValue(OK('FC'));
+    await run([row('a'), row('b'), row('c')], { dialogMs: 10_000 });
+    expect(mockConfirm.mock.calls.map((c) => c[3])).toEqual([{ shareMs: 3333 }, { shareMs: 3333 }, { shareMs: 3333 }]);
+  });
+
+  it('N is the count after the confirmable filter', async () => {
+    mockConfirm.mockResolvedValue(OK('FC'));
+    await run([row('a'), row('b', 'CONFIRMED'), row('c', 'PROCESSING'), row('d')], { dialogMs: 8_000 });
+    expect(mockConfirm.mock.calls.map((c) => [c[1], c[3].shareMs])).toEqual([['a', 4_000], ['d', 4_000]]);
+  });
+
+  it('sends shareMs 0 (no timing) without dialogMs', async () => {
+    mockConfirm.mockResolvedValue(OK('FC'));
+    await run([row('a')]);
+    expect(mockConfirm.mock.calls[0][3]).toEqual({ shareMs: 0 });
+  });
+
+  it('sends nothing and no timing when there is no confirmable row', async () => {
+    await run([row('a', 'CONFIRMED')], { dialogMs: 5_000 });
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('useInvoiceInboxConfirm timing when one document of the batch fails (ETP-6615, edge case 12)', () => {
+  it('every request, also the ones after the failed one, carries the same round(dialogMs / N); nothing is redistributed', async () => {
+    mockConfirm
+      .mockResolvedValueOnce(OK('FC1'))
+      .mockResolvedValueOnce(fail('duplicate_invoice', 409))
+      .mockResolvedValueOnce(OK('FC3'))
+      .mockResolvedValueOnce(OK('FC4'))
+      .mockResolvedValueOnce(OK('FC5'));
+    const { result } = renderHook(() => useInvoiceInboxConfirm(apiFetch));
+    let run;
+    await act(async () => {
+      run = await result.current.confirm([row('a'), row('b'), row('c'), row('d'), row('e')], { dialogMs: 10_000 });
+    });
+    expect(run.failed.map((f) => f.id)).toEqual(['b']);
+    expect(run.ok).toHaveLength(4);
+    expect(mockConfirm.mock.calls.map((c) => [c[1], c[3]])).toEqual([
+      ['a', { shareMs: 2000 }], ['b', { shareMs: 2000 }], ['c', { shareMs: 2000 }], ['d', { shareMs: 2000 }], ['e', { shareMs: 2000 }],
+    ]);
+  });
+
+  it('N is counted after the confirmable filter, so a skipped row does not take a share', async () => {
+    mockConfirm.mockResolvedValueOnce(OK('FC1')).mockResolvedValueOnce(fail('duplicate_invoice', 409)).mockResolvedValueOnce(OK('FC3'));
+    const { result } = renderHook(() => useInvoiceInboxConfirm(apiFetch));
+    await act(async () => {
+      await result.current.confirm([row('a'), row('x', 'CONFIRMED'), row('b'), row('c')], { dialogMs: 9_000 });
+    });
+    expect(mockConfirm.mock.calls.map((c) => [c[1], c[3].shareMs])).toEqual([['a', 3000], ['b', 3000], ['c', 3000]]);
+  });
+
+  it('the failed document retried later (the panel path: no dialog time) sends no batch timing', async () => {
+    mockConfirm.mockResolvedValueOnce(OK('FC1')).mockResolvedValueOnce(fail('confirm_failed', 422));
+    const { result } = renderHook(() => useInvoiceInboxConfirm(apiFetch));
+    await act(async () => { await result.current.confirm([row('a'), row('b')], { dialogMs: 6_000 }); });
+    expect(mockConfirm.mock.calls[1][3]).toEqual({ shareMs: 3000 });
+    mockConfirm.mockResolvedValueOnce(OK('FC2'));
+    await act(async () => { await result.current.confirm([row('b', 'ERROR', { errorCode: 'CONFIRM_FAILED' })]); });
+    expect(mockConfirm.mock.calls[2][1]).toBe('b');
+    expect(mockConfirm.mock.calls[2][3]).toEqual({ shareMs: 0 });
   });
 });

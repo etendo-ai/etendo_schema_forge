@@ -79,11 +79,17 @@ function ReviewError({ errorKey, errorText, onRetry }) {
  * @param {{id: string|null, row: object|null, nav: object, apiFetch: Function, apiBaseUrl: string,
  *   token?: string|null, onClose: () => void, onDiscard: (row: object) => void,
  *   discarding?: boolean, onConfirmed?: (result: object, document: object) => void,
- *   onReprocess?: (row: object) => void}} props `nav` is the object `useInvoiceInboxReviewNav` returns; `onReprocess`
- *   (ETP-6361) opens the page's reprocess confirmation for the open document
+ *   onReprocess?: (row: object) => void, onActivity?: () => void,
+ *   onBeforeConfirm?: () => Promise<void>}} props `nav` is the object `useInvoiceInboxReviewNav` returns; `onReprocess`
+ *   (ETP-6361) opens the page's reprocess confirmation for the open document. ETP-6615: `onActivity` is called
+ *   on every click, key, scroll and wheel inside the panel (capture phase, so nothing inside can swallow it; the
+ *   review-time clock listens), and `onBeforeConfirm` is awaited by the editor's confirm after the saves and
+ *   before the request, with the panel already busy (the panel's review time is reported first, so it lands
+ *   before the document is confirmed; the page's callback is capped so a hung report cannot block the user)
  */
 export default function InvoiceInboxReviewDrawer({
   id, row, nav, apiFetch, apiBaseUrl, token = null, onClose, onDiscard, discarding = false, onConfirmed = null, onReprocess = null,
+  onActivity = null, onBeforeConfirm = null,
 }) {
   const ui = useUI();
   const orgCurrency = useCurrency();
@@ -113,10 +119,12 @@ export default function InvoiceInboxReviewDrawer({
   const reprocess = useCallback(async () => { if (!editor.confirming && (await flush())) onReprocess?.(review ?? row); }, [flush, onReprocess, review, row, editor.confirming]);
   const confirmEditor = editor.confirm;
   const confirm = useCallback(async () => {
-    const result = await confirmEditor();
+    // ETP-6615: the editor awaits `onBeforeConfirm` after the saves, already marked as confirming, so the
+    // review time of this document is reported before it is confirmed (afterwards the server ignores it).
+    const result = await confirmEditor({ beforeSend: onBeforeConfirm ?? undefined });
     setConfirmationId(null);
     if (result) onConfirmed?.(result, review ?? row);
-  }, [confirmEditor, onConfirmed, review, row]);
+  }, [confirmEditor, onBeforeConfirm, onConfirmed, review, row]);
   const headerDocument = review ?? row ?? {};
   const currency = review?.currency?.isoCode ?? orgCurrency;
   const locked = review ? isReviewReadOnly(review, false) : false;
@@ -144,6 +152,10 @@ export default function InvoiceInboxReviewDrawer({
         <DialogPrimitive.Content
           className={DRAWER_CLASS}
           onCloseAutoFocus={(event) => { event.preventDefault(); nav.restoreFocus(); }}
+          onPointerDownCapture={onActivity ?? undefined}
+          onKeyDownCapture={onActivity ?? undefined}
+          onWheelCapture={onActivity ?? undefined}
+          onScrollCapture={onActivity ?? undefined}
           data-testid="invoice-inbox-review-drawer">
         <SheetDescription className="sr-only" data-testid="SheetDescription__b26584">{ui('invoiceInboxReviewAria')}</SheetDescription>
         <InvoiceInboxReviewHeader

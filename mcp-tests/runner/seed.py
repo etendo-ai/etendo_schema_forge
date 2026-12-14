@@ -287,6 +287,33 @@ async def capture_allowlist(target: dict[str, Any], platform: str, *, out=print)
     return 0
 
 
+async def snapshot_prepared(target: dict[str, Any], platform: str, *, out=print) -> int:
+    """ETP-6649: record a PREPARED target's rows as its starting state (`.seeds/<target>.snapshot.json`).
+
+    For suites that run on a hand-prepared environment (no fixture). Creates nothing. Refused (exit 2,
+    nothing written) when a list cannot be read whole or already carries a harness marker.
+    """
+    checklist = fixtures.load_checklist(platform)
+    if checklist is None:
+        out(f"No fixtures/fresh.{platform}.yaml: nothing to snapshot.", file=sys.stderr)
+        return 2
+    live = set((await describe_server(target)).get("tools") or [])
+    async with mcp_session(target) as session:
+        async def call(tool: str, args: dict[str, Any]) -> Any:
+            return await call_tool(session, tool, args)
+
+        snapshot, problems = await fixtures.take_snapshot(checklist, call=call, tools=live, target=target,
+                                                          now=fixtures.now_iso())
+    if snapshot is None:
+        out("Snapshot refused, nothing written:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    path = fixtures.write_snapshot(target["name"], snapshot)
+    for name, ent in snapshot["entities"].items():
+        out(f"  {name}: " + (f"{len(ent['ids'])} row(s)" if "ids" in ent else ent.get("reason", "")))
+    out(f"{target['name']}: snapshot of the prepared environment -> {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mcp-seed", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -297,12 +324,16 @@ def main(argv: list[str] | None = None) -> int:
                         "Operator-declared, recorded in the manifest and in every comparison's freshness.")
     parser.add_argument("--capture-allowlist", action="store_true",
                         help="Print the master data initialization created; seeds nothing.")
+    parser.add_argument("--snapshot", action="store_true",
+                        help="Record a hand-PREPARED target's rows as its starting state; seeds nothing (ETP-6649).")
     parser.add_argument("--config", help="Path to config.toml (default: mcp-tests/config.toml)")
     parser.add_argument("--no-interactive", action="store_true", help="Never open a browser for OAuth.")
     parser.add_argument("--auth-wait", type=int, default=DEFAULT_AUTH_WAIT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
-    if not args.capture_allowlist and (not args.fixture or not args.initialized_at):
+    if args.capture_allowlist and args.snapshot:
+        parser.error("--capture-allowlist and --snapshot are separate steps")
+    if not (args.capture_allowlist or args.snapshot) and (not args.fixture or not args.initialized_at):
         parser.error("seeding needs --fixture and --initialized-at")
     try:
         config = cfg.load_config(args.config)
@@ -320,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.capture_allowlist:
         return asyncio.run(capture_allowlist(target, platform))
+    if args.snapshot:
+        return asyncio.run(snapshot_prepared(target, platform))
     return asyncio.run(seed(target, platform, fixture, initialized_at=args.initialized_at))
 
 
