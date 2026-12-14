@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
 import { createTurnRecorder, usageEndpoint } from './usage.js';
 import { buildSystemPrompt } from './systemPrompt.js';
+import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
@@ -314,7 +315,30 @@ export function supportMode(capabilities) {
   const native = unified && capabilities?.native === true;
   // Flag `support-roadmap-tool` (check_roadmap and tickets for ideas and reports): only on top of native, and
   // present as true only when on, so every other mode reads exactly as before.
-  return { unified, native, ...(native && capabilities?.roadmapTool === true ? { roadmapTool: true } : {}) };
+  return {
+    unified,
+    native,
+    ...(native && capabilities?.roadmapTool === true ? { roadmapTool: true } : {}),
+    // Epic ETP-3504 (12-14): answer-quality prompt, turn log line, stronger model and code search. Same rule as
+    // the roadmap tool: only on top of native, and present as true only when on.
+    ...(native && capabilities?.answerQuality === true ? { answerQuality: true } : {}),
+    ...(native && capabilities?.turnLogging === true ? { turnLogging: true } : {}),
+    ...(native && capabilities?.strongModel === true ? { strongModel: true } : {}),
+    ...(native && capabilities?.codeSearch === true ? { codeSearch: true } : {}),
+  };
+}
+
+/**
+ * The model of a turn. Flag `support-strong-model` on (and `SUPPORT_STRONG_MODEL` set, the intended value being
+ * `anthropic/claude-sonnet-5-5`): that one; otherwise `OPENCODE_MODEL`. The flag on without the variable is
+ * logged as a warning and the default model is used (nothing breaks for want of configuration).
+ */
+export function agentModelId({ strongModel = false, env = process.env, fallback = modelId } = {}) {
+  if (!strongModel) return fallback;
+  const strong = (env.SUPPORT_STRONG_MODEL || '').trim();
+  if (strong) return strong;
+  log('warn', 'support-strong-model is on but SUPPORT_STRONG_MODEL is not set: using the default model');
+  return fallback;
 }
 
 /**
@@ -417,21 +441,26 @@ export async function handleChat(req, res) {
   // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
   // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
   const storeKey = chatStoreKey(credentials, cacheKey);
+  // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
+  // says the account has the backend flags. Both off: everything below behaves exactly as before.
+  const {
+    unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
+    answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false,
+  } = supportMode(isPageHelpRequest ? null : await accountCapabilities(credentials));
+  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+  if (roadmapTool) trace('roadmap-tool', { on: true });
+  // The model of this turn (the strong one with its flag): the one the usage record and the turn log carry too.
+  const turnModelId = agentModelId({ strongModel });
   const usage = createTurnRecorder({
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
     sessionKey: opencodeSession,
     target: isPageHelpRequest ? 'page-help' : 'agent-chat',
-    modelId,
+    modelId: turnModelId,
   });
-
-  // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
-  // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const { unified: unifiedSupport, native: nativeSupport, roadmapTool = false } = supportMode(
-    isPageHelpRequest ? null : await accountCapabilities(credentials),
-  );
-  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
-  if (roadmapTool) trace('roadmap-tool', { on: true });
+  const turnLog = turnLogging && !isPageHelpRequest
+    ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId })
+    : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
   // (each file part becomes a text note); they go to the support person, with the escalation or, while a
@@ -483,7 +512,7 @@ export async function handleChat(req, res) {
       mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
     }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
-    const tools = isPageHelpRequest ? {} : {
+    const allTools = isPageHelpRequest ? {} : {
       ...(await mcpClient.tools()),
       ...browserTools(),
       // Native support: the Copilot answers doubts itself from the manual.
@@ -495,6 +524,7 @@ export async function handleChat(req, res) {
         unified: unifiedSupport,
         native: nativeSupport,
         roadmapTool,
+        codeSearch,
         credentialHeaders: credentialHeaders(credentials),
         sessionKey: cacheKey,
         appContext: body.supportContext,
@@ -505,6 +535,8 @@ export async function handleChat(req, res) {
         onEscalated: () => { if (storeKey) attachmentStore.clear(storeKey); },
       }),
     };
+    // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
+    const tools = turnLog ? turnLog.wrapTools(allTools) : allTools;
     trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
@@ -546,11 +578,13 @@ export async function handleChat(req, res) {
       : null;
     const stepClock = { last: Date.now() };
     const result = streamText({
-      model: provider.chatModel(modelId),
+      model: provider.chatModel(turnModelId),
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
       system: buildSystemPrompt({
         mode: isPageHelpRequest ? 'page-help' : 'chat',
         roadmapTool,
+        answerQuality,
+        codeSearch,
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,
@@ -585,6 +619,7 @@ export async function handleChat(req, res) {
       abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
         usage.track(step);
+        turnLog?.step(step);
         watchdog?.touch();
         const { text, toolCalls, toolResults, finishReason } = step;
         trace('step-timing', stepTiming(step, stepClock));
@@ -609,12 +644,14 @@ export async function handleChat(req, res) {
         res.streamError = true;
         log('error', 'model stream error', { request_id: req.requestId, error: serializeError(error) });
         usage.fail();
+        turnLog?.finish({ finishReason: 'error' });
       },
-      onAbort: event => usage.abort(event),
+      onAbort: event => { usage.abort(event); turnLog?.finish({ finishReason: 'aborted' }); },
       // Recording is fire-and-forget: usage.finish() never awaits the POST.
       onFinish: async event => {
         watchdog?.clear();
         usage.finish(event);
+        turnLog?.finish({ finishReason: event?.finishReason });
         rememberTurn(storeKey, keyMessages, modelMessages, event, nativeSupport ? { query: lastUserText(keyMessages) } : undefined);
         // This turn's files are remembered only once the turn went well (a failed or aborted one is retried with them).
         if (nativeSupport && storeKey && event?.finishReason !== 'error') attachmentTextMemory.remember(storeKey, contentParts);

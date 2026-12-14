@@ -1,0 +1,93 @@
+import { log } from './log.js';
+
+/**
+ * Flag `support-turn-logging` (Epic ETP-3504, 12-14): ONE structured JSON log line per chat turn, to see in
+ * CloudWatch what a turn did and where its time went: chat id, the model actually used, the duration, how it
+ * finished and every tool call (name, duration in ms, ok or error and, for the lookup tools, the status found
+ * and how many matches).
+ *
+ * What is never logged: the user's message or the answer, a tool's arguments or result, emails, tokens and
+ * every other piece of user data. Only names, numbers and fixed status words get in: the tool names come from
+ * the tool set and the lookup status from a closed list.
+ */
+
+/** Tools whose answer has a status and a list; their status and match count are logged (counts only, never content). */
+const LOOKUPS = {
+  check_roadmap: output => ({ status: output.status, matches: (Array.isArray(output.items) ? output.items.length : 0) + (Array.isArray(output.issues) ? output.issues.length : 0) }),
+  search_code: output => ({ status: output.status, matches: Array.isArray(output.results) ? output.results.length : 0 }),
+};
+const LOOKUP_STATUSES = new Set(['found', 'issues_only', 'not_found', 'unavailable']);
+
+/** How a tool's answer reads: `ok` and, for the lookup tools, `status` and `matches`. Never anything else of the answer. */
+export function summarizeToolOutput(name, output) {
+  const lookup = LOOKUPS[name];
+  if (lookup && output && typeof output === 'object') {
+    const { status, matches } = lookup(output);
+    const known = LOOKUP_STATUSES.has(status) ? status : 'unavailable';
+    return { ok: known !== 'unavailable', status: known, matches };
+  }
+  const failed = output && typeof output === 'object' && !Array.isArray(output)
+    && (output.ok === false || output.isError === true || typeof output.error === 'string');
+  return { ok: !failed };
+}
+
+/**
+ * @param {{chatId?: string, model: string, requestId?: string, now?: () => number, write?: Function}} options
+ *   `model` is the model id really used for the turn (the strong one when that flag is on).
+ */
+export function createTurnLog({ chatId, model, requestId, now = Date.now, write = log } = {}) {
+  const startedAt = now();
+  const calls = new Map(); // toolCallId (or a counter) -> record, in call order
+  let counter = 0;
+  let steps = 0;
+  let emitted = false;
+  return {
+    /** Times every tool that runs here (MCP, support, manual); a throw reads as an error and is re-thrown. */
+    wrapTools(tools) {
+      return Object.fromEntries(Object.entries(tools).map(([name, t]) => [
+        name,
+        typeof t?.execute === 'function'
+          ? {
+            ...t,
+            execute: async (input, options) => {
+              const id = options?.toolCallId || `#${counter++}`;
+              const start = now();
+              try {
+                const output = await t.execute(input, options);
+                calls.set(id, { name, durationMs: now() - start, ...summarizeToolOutput(name, output) });
+                return output;
+              } catch (error) {
+                calls.set(id, { name, durationMs: now() - start, ok: false });
+                throw error;
+              }
+            },
+          }
+          : t,
+      ]));
+    },
+    /** One finished model step: the calls the browser runs (no execute here) are listed too, without a duration. */
+    step(step) {
+      steps += 1;
+      for (const call of step?.toolCalls || []) {
+        const id = call?.toolCallId;
+        if (id && !calls.has(id) && typeof call.toolName === 'string') {
+          calls.set(id, { name: call.toolName, durationMs: null, ok: null, side: 'browser' });
+        }
+      }
+    },
+    /** Writes the line, once, however the turn ended (`finishReason`: the SDK's, or "error" / "aborted"). */
+    finish({ finishReason } = {}) {
+      if (emitted) return;
+      emitted = true;
+      write('info', 'turn', {
+        chat_id: chatId,
+        model,
+        duration_ms: now() - startedAt,
+        finish_reason: finishReason ?? 'unknown',
+        steps,
+        tool_calls: [...calls.values()],
+        ...(requestId ? { request_id: requestId } : {}),
+      });
+    },
+  };
+}

@@ -2774,7 +2774,7 @@
     },
     {
       "id": "support-roadmap-tool",
-      "description": "The Copilot's own roadmap lookup and tickets for ideas and reports (native support, Epic ETP-3504, 12-14). On: the Copilot gets the tool check_roadmap, which the core serves (POST /sws/support/roadmap): the whole GitHub Projects v2 roadmap (paged) and the related open issues, matched by topic with ES/EN synonyms, with the real status of each item in plain words (disponible, en pruebas, en desarrollo, planificado, en evaluación), a short description and the date / iteration / text fields the project has; a date is told, as a plan that can change, only when the project carries one. The prompt asks the Copilot to call it for any question about the future, never to claim anything about the plan the tool did not return, and, when nothing is found (or the lookup fails) or the user asks to pass a suggestion on or to report a failure, to open the EGS support ticket with escalate_to_person (kind suggestion: support request type; kind bug: bug request type); etendo_feedback stays internal telemetry and is never a promise. The per-turn roadmap block of the diagnostics is not sent. Only meaningful on top of copilot-native-support. Off: the roadmap is the short per-turn prefetch of the diagnostics (never a date), ideas go through etendo_feedback, and the escalation refuses the two new kinds.",
+      "description": "The Copilot's own roadmap lookup and tickets for ideas and reports (native support, Epic ETP-3504, 12-14). On: the Copilot gets the tool check_roadmap, which the core serves (POST /sws/support/roadmap): the whole GitHub Projects v2 roadmap (paged) and the related open issues, matched by topic with ES/EN synonyms, with the real status of each item in plain words (disponible, en pruebas, en desarrollo, planificado, en evaluación), a short description and the date / iteration / text fields the project has; a date is told, as a plan that can change, only when the project carries one. The lookup also searches the open issues and the open pull requests of the whole organization (an open pull request that matches means 'en desarrollo'; each match is returned with its kind, title, state and a short plain summary, never a number, link or repository, and the prompt says to describe it in product terms with no ticket or GitHub reference). A suggestion or bug ticket does NOT hand the chat to a person: the agent keeps answering (only kinds person and system_failure hand over). The prompt asks the Copilot to call it for any question about the future, never to claim anything about the plan the tool did not return, and, when nothing is found (or the lookup fails) or the user asks to pass a suggestion on or to report a failure, to open the EGS support ticket with escalate_to_person (kind suggestion: support request type; kind bug: bug request type); etendo_feedback stays internal telemetry and is never a promise. The per-turn roadmap block of the diagnostics is not sent. Only meaningful on top of copilot-native-support. Off: the roadmap is the short per-turn prefetch of the diagnostics (never a date), ideas go through etendo_feedback, and the escalation refuses the two new kinds.",
       "owner": "lucas-palacios",
       "jira": "ETP-6521",
       "created": "2026-12-14",
@@ -2823,6 +2823,224 @@
             "path": "tools/ai-bff/test/roadmapTool.server.test.js",
             "expected": true,
             "note": "End to end with a scripted model: the tool and the rules only with the flag; nothing found leads to a suggestion ticket."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-answer-quality",
+      "description": "Answer-quality rules in the Copilot's native-support prompt (Epic ETP-3504, 12-14), from what a manager saw in the production test: read the whole message (text in quotes or after 'pregunta:' is the question; never claim a message was lost when its text is in the conversation), check the current configuration with the read tools before recommending a change and never contradict an earlier statement, do not close every answer with an offer (only when it clearly helps), and never state what the team knows or plans unless a tool returned it. Only meaningful on top of copilot-native-support. Off: the prompt is byte for byte the old one.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-answer-quality",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-answer-quality",
+          "FLAG_SUPPORT_ANSWER_QUALITY",
+          "ETGO_FLAG_SUPPORT_ANSWER_QUALITY",
+          "etendo.go.flags.support-answer-quality",
+          "supportAnswerQuality",
+          "supportAnswerQuality",
+          "CAPABILITY_SUPPORT_ANSWER_QUALITY",
+          "answerQuality",
+          "ANSWER_QUALITY_RULES"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportAnswerQuality in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-answer-quality=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_ANSWER_QUALITY=true.",
+        "capability": {
+          "field": "supportAnswerQuality",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportAnswerQuality, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportAnswerQuality, AI BFF supportTool.js (readSupportCapabilities answerQuality), server.js (supportMode, buildSystemPrompt) and systemPrompt.js (extraRules appends ANSWER_QUALITY_RULES; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "Off: the prompt is the old one byte for byte; on: the rules are appended after it."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the rules reach the model only with the flag."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-turn-logging",
+      "description": "One structured JSON log line per chat turn in the AI BFF (Epic ETP-3504, 12-14), to diagnose slow or wrong turns in CloudWatch: msg 'turn' with chat id, the model actually used, duration, finish reason, steps and the list of tool calls (name, duration in ms, ok or error and, for check_roadmap and search_code, the status found / issues_only / not_found / unavailable and the number of matches). Never the user's message or the answer, tool arguments or results, emails or tokens. Only meaningful on top of copilot-native-support. Off: no extra line, no tool wrapping.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-turn-logging",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-turn-logging",
+          "FLAG_SUPPORT_TURN_LOGGING",
+          "ETGO_FLAG_SUPPORT_TURN_LOGGING",
+          "etendo.go.flags.support-turn-logging",
+          "supportTurnLogging",
+          "supportTurnLogging",
+          "CAPABILITY_SUPPORT_TURN_LOGGING",
+          "turnLogging",
+          "createTurnLog"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportTurnLogging in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-turn-logging=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_TURN_LOGGING=true.",
+        "capability": {
+          "field": "supportTurnLogging",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportTurnLogging, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportTurnLogging, AI BFF supportTool.js (readSupportCapabilities turnLogging), server.js (supportMode, createTurnLog wraps the tools and writes the line on finish, error or abort) and turnLog.js.",
+      "paths": [
+        "tools/ai-bff/src/turnLog.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "The turn line, durations and outcomes of each tool, once only, errors still thrown, no arguments or messages in it."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: exactly one turn line with the model used and the tool calls, and no user text, email, token or answer in the log."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-strong-model",
+      "description": "The Copilot's native support runs on a stronger model (Epic ETP-3504, 12-14): with the flag on and the environment variable SUPPORT_STRONG_MODEL set (intended value anthropic/claude-sonnet-5-5, no default in code), the agent uses that model id instead of OPENCODE_MODEL; the usage record and the turn log carry the model actually used. The flag on without the variable logs a warning and keeps the default model. Only meaningful on top of copilot-native-support; page help never uses it. Off: OPENCODE_MODEL, as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-strong-model",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-strong-model",
+          "FLAG_SUPPORT_STRONG_MODEL",
+          "ETGO_FLAG_SUPPORT_STRONG_MODEL",
+          "etendo.go.flags.support-strong-model",
+          "supportStrongModel",
+          "supportStrongModel",
+          "CAPABILITY_SUPPORT_STRONG_MODEL",
+          "strongModel",
+          "SUPPORT_STRONG_MODEL",
+          "agentModelId"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportStrongModel in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-strong-model=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_STRONG_MODEL=true.",
+        "capability": {
+          "field": "supportStrongModel",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportStrongModel, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportStrongModel, AI BFF supportTool.js (readSupportCapabilities strongModel) and server.js (supportMode, agentModelId picks the model of the turn, also for the usage record).",
+      "paths": [
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/supportTool.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "The model id: strong only with the flag and the variable; otherwise the default."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: the model request carries SUPPORT_STRONG_MODEL with the flag, the default without it, and a warning when the variable is missing."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-code-search",
+      "description": "Read-only code access for the Copilot's native support (Epic ETP-3504, 12-14). On: the AI BFF gets the internal tool search_code, served by the core (POST /sws/support/code-search: GitHub code search restricted to the product organization, at most 5 results as repo, path and a short fragment, credentials and secret-looking files masked, same token ETGO_SUPPORT_GITHUB_TOKEN as the other GitHub lookups; a 401 / 403 / 422 reads unavailable and logs a warning, the token may lack contents:read). The prompt rules say the agent uses it only to understand how a feature behaves (which values or currencies are allowed, whether a behaviour is a failure) and NEVER shows code, paths, repositories or class names to the user: it translates what it learned into plain product language. Only meaningful on top of copilot-native-support. Off: no tool, no rules, and the endpoint answers 404.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-code-search",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-code-search",
+          "FLAG_SUPPORT_CODE_SEARCH",
+          "ETGO_FLAG_SUPPORT_CODE_SEARCH",
+          "etendo.go.flags.support-code-search",
+          "supportCodeSearch",
+          "supportCodeSearch",
+          "CAPABILITY_SUPPORT_CODE_SEARCH",
+          "codeSearch",
+          "search_code",
+          "CODE_SEARCH_RULES"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportCodeSearch in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-code-search=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_CODE_SEARCH=true.",
+        "capability": {
+          "field": "supportCodeSearch",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportCodeSearch, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportCodeSearch, SupportCodeSearchEndpoint (404 off), AI BFF supportTool.js (supportToolSet registers search_code; readSupportCapabilities codeSearch), server.js (supportMode, buildSystemPrompt), codeSearchTool.js and systemPrompt.js (CODE_SEARCH_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/codeSearchTool.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/codeSearchTool.test.js",
+            "expected": true,
+            "note": "Answer validation, unavailable on every failure (warning on 401/403/422), the tool set and capability only with the flag, the rules only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: the tool and its rules exist only with the flag and the query reaches the core."
           }
         ],
         "e2e": []

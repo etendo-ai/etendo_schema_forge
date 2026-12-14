@@ -75,7 +75,7 @@ test('the data is capped and cleaned: no delimiters, control characters, more it
       campos: [...Array.from({ length: 9 }, (_, i) => ({ nombre: `c${i}`, tipo: i === 0 ? 'rara' : 'fecha', valor: '2026-01-01' })), { nombre: '', tipo: 'texto', valor: 'sin nombre' }] }, ...many(9)],
     issues: many(6).map(i => ({ titulo: i.titulo, extracto: 'y'.repeat(500) })),
   });
-  assert.equal(out.items.length, 5);
+  assert.equal(out.items.length, 8);
   assert.equal(out.issues.length, 3);
   assert.doesNotMatch(out.items[0].titulo, /[<>\u0007]/);
   assert.equal(out.items[0].descripcion.length, 400);
@@ -172,7 +172,7 @@ test('a suggestion and a bug are escalated to the chat case with their kind', as
   for (const kind of ['suggestion', 'bug']) {
     const { tool, calls } = escalate({ userReports: true });
     const out = await tool.execute({ reason: 'Que las cuentas financieras admitan ARS', kind });
-    assert.deepEqual(out, { ok: true, alreadyEscalated: false });
+    assert.deepEqual(out, { ok: true, alreadyEscalated: false, handedToPerson: false });
     assert.equal(calls[0].url, `${BASE}/conversations/${'1F8FAD5BD9CB469FA16570867728950E'}/escalate`);
     assert.equal(calls[0].body.kind, kind);
     assert.equal(calls[0].body.reason, 'Que las cuentas financieras admitan ARS');
@@ -181,15 +181,15 @@ test('a suggestion and a bug are escalated to the chat case with their kind', as
 
 test('once per idea: after an escalation went through, the same turn does not ask the core again', async () => {
   const { tool, calls } = escalate({ userReports: true });
-  assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false });
-  assert.deepEqual(await tool.execute({ reason: 'idea otra vez', kind: 'suggestion' }), { ok: true, alreadyEscalated: true });
+  assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false, handedToPerson: false });
+  assert.deepEqual(await tool.execute({ reason: 'idea otra vez', kind: 'suggestion' }), { ok: true, alreadyEscalated: true, handedToPerson: false });
   assert.equal(calls.length, 1);
 });
 
 test('a failed escalation is not remembered: the model may try again, and the error stays visible to it', async () => {
   const { tool, calls } = escalate({ userReports: true, responses: [{ status: 503, payload: { error: 'ticket_unavailable' } }, { status: 200, payload: { ticket: 'EGS-9' } }] });
   assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: false, error: 'ticket_unavailable' });
-  assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false });
+  assert.deepEqual(await tool.execute({ reason: 'idea', kind: 'suggestion' }), { ok: true, alreadyEscalated: false, handedToPerson: false });
   assert.equal(calls.length, 2);
 });
 
@@ -233,7 +233,8 @@ test('flag on: nothing found or a failed lookup is said plainly and passed to su
   const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
   assert.match(on, /status "not_found", "issues_only" or "unavailable", or it fails/);
   assert.match(on, /pass the request to support yourself in the same turn: call escalate_to_person with kind "suggestion"/);
-  assert.match(on, /Then say that a person from the support team will answer in this same chat/);
+  assert.match(on, /Then say briefly that you have passed it on\. This is NOT a hand-off: the chat stays with you/);
+  assert.doesNotMatch(on, /Then say that a person from the support team will answer in this same chat/);
   assert.doesNotMatch(on, /do not call escalate_to_person/);
 });
 
@@ -244,6 +245,7 @@ test('flag on: "pass this suggestion to the team" and "report this failure" crea
   assert.match(on, /kind "suggestion" for an idea, or kind "bug" for a failure or wrong behaviour/);
   assert.match(on, /ONE call per message/);
   assert.match(on, /If the user insists on something already passed, do not call it again/);
+  assert.match(on, /A suggestion or report is a ticket, not a hand-off[\s\S]*never say that a person will answer here or take over the chat/);
   assert.match(on, /etendo_feedback is internal usage telemetry and never reaches the team/);
   assert.match(on, /NEVER tell the user that you passed something to the team, that it is recorded or that the team will see it unless escalate_to_person returned ok/);
   // The old promise (an etendo_feedback call that "passes the idea to the product team") is gone.
@@ -287,4 +289,18 @@ test('diagnostics ask the core to skip the roadmap only with the flag', async ()
     await fetchDiagnostics({ credentialHeaders: HEADERS, baseUrl: BASE, question: 'hola', skipRoadmap, fetchImpl: impl });
     assert.equal(calls[0].body.skipRoadmap, skipRoadmap ? true : undefined);
   }
+});
+
+test('flag on: an open change means "en desarrollo", described in product terms, with no ticket, GitHub or team reference; a suggestion ticket is not a hand-off', () => {
+  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
+  assert.match(on, /An item of tipo "pr" means a change for that feature is already being developed \("en desarrollo"\)/);
+  assert.match(on, /ya está en desarrollo una mejora para elegir cualquier moneda activa en las cuentas/);
+  assert.match(on, /Never mention ticket, issue or pull request numbers, links, GitHub, repositories, code, internal teams, people's names or the tool/);
+  assert.doesNotMatch(on, /you may say the team has an open request/);
+  assert.match(on, /Exception: kinds "suggestion" and "bug" do not hand the chat to a person/);
+  assert.match(on, /A suggestion or report is a ticket, not a hand-off[\s\S]*Only the cases of kind "person" and "system_failure" are handed to a person/);
+  // Flag off: the hand-off sentence of the native prompt is untouched.
+  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  assert.match(off, /After escalate_to_person returns ok, say briefly that a person from the support team will answer in this same chat/);
+  assert.doesNotMatch(off, /Exception: kinds "suggestion" and "bug"/);
 });

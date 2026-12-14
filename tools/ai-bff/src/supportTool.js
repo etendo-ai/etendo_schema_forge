@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { toWireAttachments } from './supportAttachments.js';
 import { roadmapTools } from './roadmapTool.js';
+import { codeSearchTools } from './codeSearchTool.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
@@ -223,7 +224,8 @@ export function escalateTools({
         ...(userReports ? [
           'Two more kinds exist: "suggestion" (a product idea, or a question about a feature that the',
           'roadmap lookup did not answer; support-type ticket) and "bug" (a failure or wrong behaviour',
-          'the user reports; bug-type ticket). They need no error in the app context.',
+          'the user reports; bug-type ticket). They need no error in the app context. They only create the',
+          'ticket: the chat is NOT handed to a person (handedToPerson false in the result), you keep answering.',
         ] : []),
       ].join(' '),
       inputSchema: z.object({
@@ -234,7 +236,9 @@ export function escalateTools({
       execute: async ({ reason, kind, findings }) => {
         const caseId = caseIdFor(sessionKey);
         if (!caseId) return { ok: false, error: 'ticket_unavailable' };
-        if (userReports && escalatedThisTurn) return { ok: true, alreadyEscalated: true };
+        // Suggestions and reports are a ticket, not a hand-off (the core keeps the chat with the agent): said in the result.
+        const handoff = userReports && USER_REPORT_KINDS.includes(kind) ? { handedToPerson: false } : {};
+        if (userReports && escalatedThisTurn) return { ok: true, alreadyEscalated: true, ...handoff };
         const cleaned = cleanFindings(findings);
         const context = buildSupportContext(appContext);
         // The files the user attached in this chat (F4): the core uploads them to the new ticket.
@@ -262,7 +266,7 @@ export function escalateTools({
           // The model only sees a small stable error; without this line the core's reason (for example "the
           // user has no email to open a ticket with") is lost and the failure cannot be told apart from an outage.
           if (!result.ok) log(`[ai-bff:escalate] core answered ${response.status} -> ${result.error}: ${coreMessage(payload)}`);
-          return result;
+          return result.ok ? { ...result, ...handoff } : result;
         } catch (e) {
           log(`[ai-bff:escalate] request failed -> ticket_unavailable: ${e?.message || e}`);
           return { ok: false, error: 'ticket_unavailable' };
@@ -276,12 +280,14 @@ export function escalateTools({
  * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
  * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
  */
-export function supportToolSet({ unified, native, roadmapTool, ...options }) {
+export function supportToolSet({ unified, native, roadmapTool, codeSearch, ...options }) {
+  // Flag `support-code-search`: the internal, read-only code lookup (native support only).
+  const code = native && codeSearch ? codeSearchTools(options) : {};
   if (native && roadmapTool) {
     // Flag `support-roadmap-tool`: the roadmap lookup, and ideas / failure reports that become tickets.
-    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options) };
+    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options), ...code };
   }
-  if (native) return escalateTools(options);
+  if (native) return { ...escalateTools(options), ...code };
   return unified ? supportTools(options) : {};
 }
 
@@ -328,7 +334,9 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * (`GET /sws/support/capabilities`) with the user's own credential; the browser's opinion is never
  * asked. `unified` is the backend flag `unified-support-copilot`; `native` is `copilot-native-support`
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
- * off). `roadmapTool` (flag `support-roadmap-tool`) is present, as true, only when on. Any failure reads
+ * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
+ * (`support-turn-logging`), `strongModel` (`support-strong-model`) and `codeSearch` (`support-code-search`) are
+ * present, as true, only when on. Any failure reads
  * both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
@@ -352,6 +360,11 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         native: payload.copilotNativeSupport === true,
         // Only present when on (flag `support-roadmap-tool`; the core already reads it off without native).
         ...(payload.supportRoadmapTool === true ? { roadmapTool: true } : {}),
+        // Epic ETP-3504 (12-14), same rule: each present, as true, only when on (all backend flags of native support).
+        ...(payload.supportAnswerQuality === true ? { answerQuality: true } : {}),
+        ...(payload.supportTurnLogging === true ? { turnLogging: true } : {}),
+        ...(payload.supportStrongModel === true ? { strongModel: true } : {}),
+        ...(payload.supportCodeSearch === true ? { codeSearch: true } : {}),
       },
       failed: false,
     };

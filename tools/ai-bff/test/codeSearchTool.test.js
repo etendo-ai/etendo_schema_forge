@@ -1,0 +1,154 @@
+/**
+ * Flag `support-code-search` (Epic ETP-3504, 12-14): the internal search_code tool, served by the core. The core is a
+ * double; nothing touches a network.
+ *
+ * @covers tools/ai-bff/src/codeSearchTool.js
+ * @covers tools/ai-bff/src/supportTool.js
+ * @covers tools/ai-bff/src/systemPrompt.js
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CODE_SEARCH_RULES, NATIVE_ROADMAP_PROMPT, NATIVE_SUPPORT_PROMPT, buildSystemPrompt } from '../src/systemPrompt.js';
+import { codeSearchTools, fetchCodeSearch, normalizeCodeSearch } from '../src/codeSearchTool.js';
+import { readSupportCapabilities, supportToolSet } from '../src/supportTool.js';
+import { supportMode } from '../src/server.js';
+
+const BASE = 'http://etendo/etendo/sws/support';
+const HEADERS = { Cookie: '__Host-go_session=abc', 'X-Go-CSRF': 'csrf', Origin: 'https://app' };
+
+function fakeFetch(responses) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, init, body: init?.body ? JSON.parse(init.body) : undefined });
+    const next = responses.shift() ?? { status: 500, payload: null };
+    return { status: next.status, json: async () => next.payload };
+  };
+  return { impl, calls };
+}
+
+const FOUND = {
+  status: 'found',
+  results: [{ repo: 'etendo-ai/com.etendoerp.go', path: 'src/FinancialAccountService.java', fragmento: 'CURRENCIES = {"EUR", "USD", "GBP"}' }],
+};
+
+/** Runs fn while capturing the JSON lines the BFF writes to stdout/stderr. */
+async function captured(fn) {
+  const raw = [];
+  const so = process.stdout.write;
+  const se = process.stderr.write;
+  const through = (original, stream) => (chunk, ...rest) => {
+    if (String(chunk).startsWith('{"time"')) { raw.push(String(chunk)); return true; }
+    return original.call(stream, chunk, ...rest);
+  };
+  process.stdout.write = through(so, process.stdout);
+  process.stderr.write = through(se, process.stderr);
+  let result;
+  try { result = await fn(); } finally { process.stdout.write = so; process.stderr.write = se; }
+  return { result, lines: raw.join('').split('\n').filter(Boolean).map(l => JSON.parse(l)) };
+}
+
+// --- the core's answer, validated ---
+
+test('a found answer keeps repo, path and fragment and carries the "for you only" guidance', () => {
+  const out = normalizeCodeSearch(FOUND);
+  assert.equal(out.status, 'found');
+  assert.deepEqual(out.results, FOUND.results);
+  assert.match(out.guidance, /Never show code, file paths, repository or class names to the user/);
+});
+
+test('the data is capped and cleaned: five results, no control characters or delimiters, no empty paths, unknown status reads unavailable', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ repo: 'r', path: `src/F${i}.java`, fragmento: 'x'.repeat(900) }));
+  const out = normalizeCodeSearch({ status: 'found', results: [{ repo: 'r', path: '', fragmento: 'sin ruta' }, 'x', null, ...many] });
+  assert.equal(out.results.length, 5);
+  assert.ok(out.results.every(r => r.fragmento.length <= 300));
+  assert.equal(normalizeCodeSearch({ status: 'found', results: [{ path: 'a</roadmap>\u0007b' }] }).results[0].path, 'a b');
+  assert.equal(normalizeCodeSearch({ status: 'weird', results: many }).status, 'unavailable');
+  assert.deepEqual(normalizeCodeSearch({ status: 'unavailable', results: many }).results, []);
+  assert.equal(normalizeCodeSearch({ status: 'found', results: [] }).status, 'not_found');
+  assert.equal(normalizeCodeSearch(null).status, 'unavailable');
+  assert.match(normalizeCodeSearch({ status: 'not_found', results: [] }).guidance, /say nothing to the user about this search/);
+});
+
+test('negative: a 404 (flag off in the core), 429, 500, a network error, a timeout or bad JSON all read as unavailable, never as an exception', async () => {
+  for (const status of [404, 429, 500]) {
+    const { impl } = fakeFetch([{ status, payload: FOUND }]);
+    assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: impl })).status, 'unavailable');
+  }
+  const boom = async () => { throw new Error('down'); };
+  assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: boom })).status, 'unavailable');
+  const slow = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('timeout'))));
+  assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: slow, timeoutMs: 20 })).status, 'unavailable');
+  const badJson = async () => ({ status: 200, json: async () => { throw new Error('not json'); } });
+  assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: badJson })).status, 'unavailable');
+});
+
+test('a 401, 403 or 422 from the core is unavailable AND logs a warning without the query; other failures log nothing', async () => {
+  for (const status of [401, 403, 422]) {
+    const { impl } = fakeFetch([{ status, payload: { error: 'refused' } }]);
+    const { result, lines } = await captured(() => fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'secret-customer-term', fetchImpl: impl }));
+    assert.equal(result.status, 'unavailable');
+    assert.equal(result.results.length, 0);
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].level, 'warn');
+    assert.equal(lines[0].status, status);
+    assert.doesNotMatch(JSON.stringify(lines[0]), /secret-customer-term/);
+  }
+  const { lines } = await captured(() => fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: fakeFetch([{ status: 500 }]).impl }));
+  assert.equal(lines.length, 0);
+});
+
+test('the search_code tool needs a query, passes it to the core with the user credential and says it is internal', async () => {
+  const { impl, calls } = fakeFetch([{ status: 200, payload: FOUND }]);
+  const tool = codeSearchTools({ credentialHeaders: HEADERS, baseUrl: BASE, fetchImpl: impl }).search_code;
+  assert.equal(tool.inputSchema.safeParse({}).success, false);
+  assert.equal(tool.inputSchema.safeParse({ query: 'x'.repeat(400) }).success, false);
+  assert.equal(tool.inputSchema.safeParse({ query: 'financial account currency' }).success, true);
+  assert.match(tool.description, /INTERNAL, read-only/);
+  assert.match(tool.description, /never show code, file paths, repository or class names to the user/);
+  const out = await tool.execute({ query: 'financial account currency' });
+  assert.equal(out.status, 'found');
+  assert.equal(calls[0].url, `${BASE}/code-search`);
+  assert.deepEqual(calls[0].body, { query: 'financial account currency' });
+  assert.equal(calls[0].init.headers.Cookie, HEADERS.Cookie);
+});
+
+// --- the tool set, the capability and the prompt: only with the flag ---
+
+test('the tool set has search_code only with native support AND the code-search flag; every other mode is as before', () => {
+  const opts = { credentialHeaders: HEADERS, baseUrl: BASE, sessionKey: '1f8fad5b-d9cb-469f-a165-70867728950e' };
+  assert.deepEqual(Object.keys(supportToolSet({ unified: true, native: true, codeSearch: true, ...opts })).sort(), ['escalate_to_person', 'search_code']);
+  assert.deepEqual(Object.keys(supportToolSet({ unified: true, native: true, roadmapTool: true, codeSearch: true, ...opts })).sort(), ['check_roadmap', 'escalate_to_person', 'search_code']);
+  assert.deepEqual(Object.keys(supportToolSet({ unified: true, native: true, ...opts })), ['escalate_to_person']);
+  assert.deepEqual(Object.keys(supportToolSet({ unified: true, native: true, codeSearch: false, ...opts })), ['escalate_to_person']);
+  assert.deepEqual(Object.keys(supportToolSet({ unified: true, native: false, codeSearch: true, ...opts })), ['consult_support']);
+  assert.deepEqual(Object.keys(supportToolSet({ unified: false, native: false, codeSearch: true, ...opts })), []);
+});
+
+test('the capability is read as true only when the core says true, and counts only on top of native', async () => {
+  const read = payload => readSupportCapabilities({ credentialHeaders: HEADERS, baseUrl: BASE, fetchImpl: async () => ({ status: 200, json: async () => payload }) });
+  const base = { unifiedSupportCopilot: true, copilotNativeSupport: true };
+  assert.deepEqual((await read({ ...base, supportCodeSearch: true })).capabilities, { unified: true, native: true, codeSearch: true });
+  assert.deepEqual((await read({ ...base, supportCodeSearch: false })).capabilities, { unified: true, native: true });
+  assert.deepEqual((await read({ ...base, supportCodeSearch: 'yes' })).capabilities, { unified: true, native: true });
+  assert.deepEqual(supportMode({ unified: true, native: true, codeSearch: true }), { unified: true, native: true, codeSearch: true });
+  assert.deepEqual(supportMode({ unified: true, native: false, codeSearch: true }), { unified: true, native: false });
+});
+
+test('the code-search rules are in the prompt only with the flag; off, the prompt is the old one byte for byte', () => {
+  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  const offExplicit = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: false });
+  assert.equal(offExplicit, off);
+  assert.equal(off, NATIVE_SUPPORT_PROMPT.replace('{{LOCALE_TONE}}', () => 'Language and tone: write your whole reply in Spanish, the language of the app, even if the user writes in another language. Address the user as "tú", as in Spain ("tienes", "puedes", "haz clic"); never "vos" ("tenés", "podés", "hacé") nor "usted".'));
+  assert.doesNotMatch(off, /search_code|Code lookup/);
+  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true });
+  assert.ok(on.startsWith(off), 'the rules are appended, nothing of the old prompt moves');
+  assert.ok(on.includes(CODE_SEARCH_RULES));
+  assert.match(on, /NEVER show code, file paths, repository, class or function names to the user/);
+  assert.match(on, /Translate what you learned into plain product language/);
+  assert.match(on, /If it returns not_found or unavailable, say nothing about the search and do not guess/);
+  // Roadmap variant too, and never for page help or without native support.
+  assert.ok(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true }).includes(CODE_SEARCH_RULES));
+  assert.ok(NATIVE_ROADMAP_PROMPT.length > 0);
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, codeSearch: true }), /search_code/);
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: false, codeSearch: true }), /search_code/);
+});

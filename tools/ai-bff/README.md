@@ -318,6 +318,7 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 | `model stream error` | `error` | same as above |
 | `bad request` | `warn` | `request_id`, `error` `{name,message}` |
 | `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
+| `turn` | `info` | only with the backend flag `support-turn-logging`: `chat_id`, `model` (the one really used), `duration_ms`, `finish_reason` (`stop`, `error`, `aborted`...), `steps`, `tool_calls` (`name`, `durationMs`, `ok`; for `check_roadmap` / `search_code` also `status` and `matches`; browser tools have `durationMs: null`), `request_id`. Never the message text, tool arguments, emails or tokens |
 | `listening` | `info` | `port` |
 
 - `GET /health` writes no line (it is the target group's health check).
@@ -328,6 +329,9 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
   (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
   `AI_RetryError`'s `lastError`).
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
+- `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
+  native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the
+  account. Flag on without the variable: a `warn` line and the default model.
 - This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
   Datadog rule that matched that text must match `"msg":"model stream error"` instead.
 
