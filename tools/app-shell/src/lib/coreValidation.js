@@ -177,6 +177,15 @@ export function getNativeInputProps(field, error, errorId = `error-${field?.key}
   return props;
 }
 
+/** `[field, firstError]` pairs from either backend payload shape. */
+function collectBackendErrorEntries(body) {
+  if (Array.isArray(body?.fieldErrors)) return body.fieldErrors.map((e) => [e?.field, e]);
+  if (!body?.errors || typeof body.errors !== 'object') return [];
+  return Object.entries(body.errors)
+    .filter(([, list]) => Array.isArray(list) && list[0])
+    .map(([field, list]) => [field, list[0]]);
+}
+
 /**
  * Map a backend structured validation payload (`{ fieldErrors: [{ field, code, ...params }] }` or
  * `{ errors: { field: [{code}] } }`) onto `{ [fieldKey]: { key, params } }`. Anything without a
@@ -187,15 +196,7 @@ export function getNativeInputProps(field, error, errorId = `error-${field?.key}
  */
 export function mapBackendFieldErrors(payload) {
   const out = {};
-  const entries = [];
-  const body = payload?.error ?? payload;
-  if (Array.isArray(body?.fieldErrors)) {
-    for (const e of body.fieldErrors) entries.push([e?.field, e]);
-  } else if (body?.errors && typeof body.errors === 'object') {
-    for (const [field, list] of Object.entries(body.errors)) {
-      if (Array.isArray(list) && list[0]) entries.push([field, list[0]]);
-    }
-  }
+  const entries = collectBackendErrorEntries(payload?.error ?? payload);
   for (const [field, e] of entries) {
     if (typeof field !== 'string' || !field || !ERROR_CODES[e?.code]) continue;
     if (!out[field]) out[field] = toErrorDescriptor(e);

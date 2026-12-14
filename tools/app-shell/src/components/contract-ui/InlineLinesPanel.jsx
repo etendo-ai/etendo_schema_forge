@@ -1064,7 +1064,8 @@ export function editTextMaxLength(maxLength, value) {
   return Math.max(limit, String(value ?? '').length);
 }
 
-function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, errorMessage, ui, locale, t }) {
+/** Ref for an edit cell's control, focused on mount when `autoFocus` is set and nothing else has focus. */
+function useCellAutoFocus(autoFocus) {
   const inputRef = useRef(null);
   useEffect(() => {
     // Only steal focus on initial mount when nothing else is focused. Cells re-mount
@@ -1077,6 +1078,11 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
       inputRef.current.select?.();
     }
   }, [autoFocus]);
+  return inputRef;
+}
+
+function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, errorMessage, ui, locale, t }) {
+  const inputRef = useCellAutoFocus(autoFocus);
 
   if (!isCellEditable(col)) return null;
 
