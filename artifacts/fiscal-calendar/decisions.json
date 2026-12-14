@@ -17,10 +17,22 @@
             "label": "Fiscal Year Range",
             "required": true,
             "options": [
-              { "value": "JANUARY", "label": "January - December" },
-              { "value": "APRIL", "label": "April - March" },
-              { "value": "JULY", "label": "July - June" },
-              { "value": "OCTOBER", "label": "October - September" }
+              {
+                "value": "JANUARY",
+                "label": "January - December"
+              },
+              {
+                "value": "APRIL",
+                "label": "April - March"
+              },
+              {
+                "value": "JULY",
+                "label": "July - June"
+              },
+              {
+                "value": "OCTOBER",
+                "label": "October - September"
+              }
             ]
           },
           {
@@ -29,16 +41,30 @@
             "label": "Create Adjustment Period",
             "required": false,
             "options": [
-              { "value": "N", "label": "No" },
-              { "value": "Y", "label": "Yes" }
+              {
+                "value": "N",
+                "label": "No"
+              },
+              {
+                "value": "Y",
+                "label": "Yes"
+              }
             ]
           }
         ]
       }
     },
     "menuActions": [
-      { "key": "closeYear", "labelKey": "closeYearTitle", "component": "CloseYearModal" },
-      { "key": "undoCloseYear", "labelKey": "undoCloseYearTitle", "component": "UndoCloseYearModal" }
+      {
+        "key": "closeYear",
+        "labelKey": "closeYearTitle",
+        "component": "CloseYearModal"
+      },
+      {
+        "key": "undoCloseYear",
+        "labelKey": "undoCloseYearTitle",
+        "component": "UndoCloseYearModal"
+      }
     ],
     "labelOverrides": {
       "es_ES": {
@@ -64,11 +90,18 @@
           "gridOrder": 1,
           "labelKey": "Fiscal Year"
         },
+        "etgoPeriodStatus": {
+          "grid": true,
+          "form": false,
+          "visibility": "readOnly",
+          "gridOrder": 2,
+          "_note": "ETP-5592 CP-1/CP-2: stored computed C_Year.EM_Etgo_Period_Status (com.etendoerp.go), status of the year from its periods. The custom list (YearTableWithCloseStatus) renders it as the status column."
+        },
         "description": {
           "grid": true,
           "form": true,
           "visibility": "editable",
-          "gridOrder": 2
+          "gridOrder": 3
         },
         "calendar": {
           "visibility": "system",

@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-12-04T18:23:55.058Z",
-  "checksum": "b04f3a2b6bde7397",
+  "updatedAt": "2026-12-14T12:36:26.823Z",
+  "checksum": "96f01b9d753ce0d6",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -121,7 +121,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "gridOrder": 2,
+            "gridOrder": 3,
             "validation": {
               "maxLength": 255
             }
@@ -144,6 +144,63 @@
             "defaultValue": "N",
             "validation": {
               "maxLength": 1
+            }
+          },
+          {
+            "name": "etgoPeriodStatus",
+            "apiKey": "etgoPeriodStatus",
+            "column": "EM_Etgo_Period_Status",
+            "label": "EM_Etgo_Period_Status",
+            "type": "enum",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "enumValues": [
+              {
+                "value": "C",
+                "name": "All Closed",
+                "labels": {
+                  "es_ES": "Todos cerrados"
+                }
+              },
+              {
+                "value": "N",
+                "name": "All Never Opened",
+                "labels": {
+                  "es_ES": "Ningún periodo abierto."
+                }
+              },
+              {
+                "value": "O",
+                "name": "All Opened",
+                "labels": {
+                  "es_ES": "Todos abiertos"
+                }
+              },
+              {
+                "value": "P",
+                "name": "All Permanently Closed",
+                "labels": {
+                  "es_ES": "Todos permanentemente cerrados"
+                }
+              },
+              {
+                "value": "M",
+                "name": "Mixed",
+                "labels": {
+                  "es_ES": "Mixto"
+                }
+              }
+            ],
+            "gridOrder": 2,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 60
             }
           }
         ],
@@ -407,6 +464,17 @@
               "required": true,
               "maxLength": 22
             }
+          },
+          {
+            "name": "etgoPeriodStatus",
+            "apiKey": "etgoPeriodStatus",
+            "column": "EM_Etgo_Period_Status",
+            "type": "enum",
+            "visibility": "readOnly",
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           }
         ]
       }
@@ -565,6 +633,14 @@
         "description": "Field 'description' should be present in year"
       },
       {
+        "id": "t-field-presence-year-etgoPeriodStatus",
+        "category": "field-presence",
+        "entity": "year",
+        "field": "etgoPeriodStatus",
+        "runner": "node",
+        "description": "Field 'etgoPeriodStatus' should be present in year"
+      },
+      {
         "id": "t-field-presence-year-fiscalYear",
         "category": "field-presence",
         "entity": "year",
@@ -587,6 +663,14 @@
         "field": "description",
         "runner": "node",
         "description": "Field 'description' should have type 'string' in year"
+      },
+      {
+        "id": "t-field-type-year-etgoPeriodStatus",
+        "category": "field-type",
+        "entity": "year",
+        "field": "etgoPeriodStatus",
+        "runner": "node",
+        "description": "Field 'etgoPeriodStatus' should have type 'string' in year"
       },
       {
         "id": "t-field-type-year-fiscalYear",
@@ -799,19 +883,19 @@
       }
     ],
     "summary": {
-      "total": 37,
+      "total": 39,
       "byCategory": {
         "action-endpoint": 3,
         "crud-flags": 1,
         "default-value-type": 1,
-        "field-presence": 3,
-        "field-type": 3,
+        "field-presence": 4,
+        "field-type": 4,
         "rule-declared": 14,
         "system-field": 11,
         "visibility": 1
       },
       "byRunner": {
-        "node": 37,
+        "node": 39,
         "junit": 0
       }
     }

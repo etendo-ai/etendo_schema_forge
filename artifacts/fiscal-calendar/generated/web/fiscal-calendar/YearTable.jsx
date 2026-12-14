@@ -4,6 +4,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 // @sf-generated-start columns:year
 const columns = [
   { key: 'fiscalYear', column: 'Year', type: 'string', label: 'Fiscal Year', required: true, maxLength: 10 },
+  { key: 'etgoPeriodStatus', column: 'EM_Etgo_Period_Status', type: 'status', label: 'EM_Etgo_Period_Status', enumLabels: { 'C': 'emEtgoPeriodStatusC', 'N': 'emEtgoPeriodStatusN', 'O': 'emEtgoPeriodStatusO', 'P': 'emEtgoPeriodStatusP', 'M': 'emEtgoPeriodStatusM' }, computed: {"mode":"stored","refresh":"synchronous"} },
   { key: 'description', column: 'Description', type: 'string', label: 'Description', maxLength: 255 },
 ];
 // @sf-generated-end columns:year

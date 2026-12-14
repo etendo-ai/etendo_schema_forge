@@ -19968,7 +19968,7 @@
       ]
     },
     "81933096771953c6cf094e465f86e91738157acf5f9d32e9a078c92c5281ca5e": {
-      "checksum": "e577ced972aa9d0c7a0dcdcd4916c3e9f4d5f1f547e4c8db354113bf28a4c552",
+      "checksum": "7dd94b7fa451b414d2a551b36cc35f935d647c65659e34744c45844fb9fee7c3",
       "params": [
         "117"
       ],
@@ -20248,6 +20248,12 @@
           "ad_table_id": "177",
           "columnname": "Drop_Reg_Fact_Acct",
           "position": "14"
+        },
+        {
+          "ad_column_id": "117C4E6C891248D8A0446DDCC17D4A02",
+          "ad_table_id": "177",
+          "columnname": "EM_Etgo_Period_Status",
+          "position": "990"
         }
       ]
     },

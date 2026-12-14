@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-07-13T18:35:22.869Z",
-  "contractChecksum": "b04f3a2b6bde7397",
+  "updatedAt": "2026-12-14T12:36:26.823Z",
+  "contractChecksum": "96f01b9d753ce0d6",
   "apiPrediction": {
     "specName": "fiscal-calendar",
     "baseUrl": "/sws/neo/fiscal-calendar",
@@ -144,6 +144,9 @@
           "description": {},
           "processNow": {
             "defaultValue": "N"
+          },
+          "etgoPeriodStatus": {
+            "readOnly": true
           }
         }
       }
@@ -204,5 +207,5 @@
     "knownLimitations": [],
     "dangerousOperations": []
   },
-  "checksum": "6e9f2614bff9da8e"
+  "checksum": "9ec5cf5803a19bec"
 }
