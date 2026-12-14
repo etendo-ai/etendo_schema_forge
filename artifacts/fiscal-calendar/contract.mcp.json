@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
   "updatedAt": "2026-12-14T13:10:43.378Z",
-  "contractChecksum": "c2fa6a4ad4afc273",
+  "contractChecksum": "bba1b22f4d8d64c6",
   "apiPrediction": {
     "specName": "fiscal-calendar",
     "baseUrl": "/sws/neo/fiscal-calendar",

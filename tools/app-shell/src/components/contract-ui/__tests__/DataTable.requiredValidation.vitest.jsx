@@ -235,7 +235,8 @@ describe('DataTable inline add-row — phone-format validation', () => {
     fireEvent.change(screen.getByTestId('inline-add-field-phone'), { target: { value: '+34 600 123 456' } });
     fireEvent.keyDown(screen.getByTestId('inline-add-field-phone'), { key: 'Enter' });
     await waitFor(() => expect(onAdd).toHaveBeenCalled());
-    expect(onAdd.mock.calls[0][0].phone).toBe('+34 600 123 456');
+    // ETP-4557 — the value sent is the stored one: whitespace removed, as import does.
+    expect(onAdd.mock.calls[0][0].phone).toBe('+34600123456');
     expect(toast.error).not.toHaveBeenCalledWith('phoneInvalidChars');
   });
 
