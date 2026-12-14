@@ -28,7 +28,15 @@
 -- depend on the System rows, because a SKIPPED_NOT_NEEDED would move the watermark past this fix
 -- forever. When a System twin is missing or inactive, @apply raises, which records FAILED (the
 -- watermark does not advance) and the next run retries; the client never loses its only options.
--- To unblock it, run R40-aeatsii-cause-exemption-catalog with --client 0.
+-- FAILED also halts that client's chain: its later fixes do not run until this one succeeds.
+--
+-- Before deploying, check that the six active System rows exist (expected: E1-E6):
+--   SELECT key, name, taxtype FROM aeatsii_cause_exemption
+--   WHERE ad_client_id = '0' AND isactive = 'Y' ORDER BY key;
+-- If they are absent, run R40-aeatsii-cause-exemption-catalog with --client 0 before the full run.
+-- R40 only checks (ad_client_id, key), so it helps only when the System row is ABSENT. If R40 reports
+-- SKIPPED_NOT_NEEDED and this fix still raises, a System row is inactive or has another name or
+-- taxtype than the list below: correct that row by hand, then run again.
 --
 -- A client with only customised rows has no standard copy: @check returns no row and it is recorded
 -- SKIPPED_NOT_NEEDED. `ad_client_id <> '0'` keeps an explicit --client 0 run from deactivating the
@@ -81,7 +89,7 @@ BEGIN
         WHERE sys.ad_client_id = '0' AND sys.isactive = 'Y'
           AND sys.key = e.key AND sys.name = e.name AND sys.taxtype = e.taxtype)
   ) THEN
-    RAISE EXCEPTION 'R61: active System SII exemption causes missing. Run R40-aeatsii-cause-exemption-catalog with --client 0 first';
+    RAISE EXCEPTION 'R61: active System SII exemption causes missing. Run R40-aeatsii-cause-exemption-catalog with --client 0 first. If R40 reports SKIPPED_NOT_NEEDED, a System row is inactive or differs in name or taxtype: correct it by hand';
   END IF;
 END $$;
 

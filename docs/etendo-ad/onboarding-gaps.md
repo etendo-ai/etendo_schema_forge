@@ -3114,7 +3114,7 @@ Confirmed live on the shared dev DB (2026-09-24): exactly one `ad_client_id`
 (`802509E12436405C86BA1FD5B1DF508C`, GOClient) had rows before this ticket — every other tenant's
 selector was empty.
 
-**Relationship to R17 / ETP-4751.** `R17-sii-cause-exemption` (2026-08-03) already closed a version of
+**Relationship to R17 / ETP-4751.** `R17-sii-cause-exemption` (2026-08-03; retired later, ETP-6720) already closed a version of
 this gap, but only for tenants matching its `@check` (SII-configured, proxied by `EXISTS
 aeatsii_description` for the client) that had not yet received their own copy — a **per-tenant**
 private-row design mirrored from the accounting `_acct` pattern. That fix is immutable and already
@@ -3185,8 +3185,20 @@ creating copies after R40 ran. Two changes:
 - `20261214T150000Z__R61-sii-cause-exemption-dedupe.sql`, a per-tenant chain fix, deactivates (never
   deletes) the client's active, non-default standard copies that have an active System row with the
   same key, name and taxtype. Invoices and taxes keep their reference to the inactive row, whose key
-  is the same. Rows the client customised stay active and are listed in `@report`. If a System twin is
-  missing the fix is recorded `FAILED` and retried: run R40 with `--client 0` first.
+  is the same. Rows the client customised stay active and are listed in `@report`. If an
+  active System twin is missing the fix is recorded `FAILED`, which halts that client's chain (its
+  later fixes do not run) until a later run succeeds.
+
+**Before deploying R61**, check that the six active System rows exist (E1-E6):
+
+```sql
+SELECT key, name, taxtype FROM aeatsii_cause_exemption
+WHERE ad_client_id = '0' AND isactive = 'Y' ORDER BY key;
+```
+
+If they are absent, run R40 with `--client 0` before the full run. R40 only checks
+`(ad_client_id, key)`: if it reports `SKIPPED_NOT_NEEDED` and R61 still fails, a System row is inactive
+or differs in name or taxtype and must be corrected by hand.
 
 `ONBOARDING_PROVISIONED_THROUGH` does not move: onboarding does not import this table, so a new tenant
 has no copies and R61 is recorded `SKIPPED_NOT_NEEDED`.
