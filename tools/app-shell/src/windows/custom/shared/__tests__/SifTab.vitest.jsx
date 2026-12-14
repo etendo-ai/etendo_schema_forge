@@ -191,6 +191,7 @@ import { toast } from 'sonner';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import SifTab, { siiRecordFieldsById } from '../SifTab.jsx';
+import { verifactuInvTypeOptionsFor } from '../useSifFieldPatcher.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -1316,6 +1317,18 @@ describe('SifTab', () => {
 
     // ETP-6419: a stored value outside the ordinary set (Classic F3, or a stray R2) is shown as the
     // current value, not blanked, even though it is not offered.
+    // ETP-6419: the split itself, including the unknown branch — an invoice whose kind is not
+    // known yet (isRectificative absent) is offered every code, as the backend does when it
+    // cannot resolve the document type.
+    it('verifactuInvTypeOptionsFor splits by kind and offers every code when it is unknown', () => {
+      const codes = isRect => verifactuInvTypeOptionsFor(isRect).map(o => o.value);
+      expect(codes(true)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+      expect(codes(false)).toEqual(['F1', 'F2']);
+      [undefined, null].forEach((unknown) => {
+        expect(codes(unknown)).toEqual(['F1', 'F2', 'R1', 'R2', 'R3', 'R4', 'R5']);
+      });
+    });
+
     it('shows a stored value outside the F1/F2 set on an ordinary invoice', () => {
       render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false, etvfacInvType: 'F3' } })} />);
       expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('F3');
