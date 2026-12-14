@@ -82,7 +82,7 @@ function renderDialog(mode, extra = {}) {
   const onSaved = vi.fn();
   const onClose = vi.fn();
   const apiFetch = vi.fn();
-  render(
+  const { unmount } = render(
     <ManualRateDialog
       open
       mode={mode}
@@ -96,7 +96,7 @@ function renderDialog(mode, extra = {}) {
       ui={(key) => key}
       {...extra} />,
   );
-  return { onSaved, onClose };
+  return { onSaved, onClose, unmount };
 }
 
 async function typeRate(user, text) {
