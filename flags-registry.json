@@ -2869,6 +2869,26 @@
             "custom-fields-or-junction",
             "ETP-6591"
           ]
+        },
+        {
+          "id": "custom-fields-needs-grid-column-views",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D4; Román kept this dependency on 2026-12-14): custom-field columns are hidden by default and the column chooser is the only way to show them, so ListView adds them only where the grid-column-views flag is on for the user. Therefore, if custom-fields is turned on alone, the grid columns silently never show (the Custom fields tab still works). The ETP-6592 rollout must turn grid-column-views on for the same users/tenants as custom-fields; this item closes when that is part of the rollout plan, or when grid-column-views is retired.",
+          "refs": [
+            "ListView — customFieldsEnabled",
+            "useGridView — gridDefaultHidden",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-field-list-distinct-400",
+          "kind": "cosmetic",
+          "note": "ETP-6591: the advanced-filter value picker of a list custom field requests _distinct=cf:<id>; the backend answers 400 (unknown field) and the picker falls back to the column's declared options. Therefore the user sees the right options, but every time the picker opens it sends one failing request, which is noise in logs and monitoring. Fix in core (the picker skips _distinct when the column declares enumLabels) or in the backend (_distinct understands cf:<id>).",
+          "refs": [
+            "AdvancedFilterBuilder — DistinctEnumPicker",
+            "customFieldColumns — buildCustomFieldColumns",
+            "ETP-6591"
+          ]
         }
       ]
     },
