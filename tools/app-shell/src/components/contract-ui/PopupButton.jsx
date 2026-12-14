@@ -27,18 +27,18 @@ const primary = {
   height: 40, padding: '8px 20px 8px 12px', borderRadius: 360, border: 'none',
   background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
-  cursor: 'pointer',
+  cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
 };
 
 export const POPUP_BUTTON_STYLES = Object.freeze({
   primary,
   brand: { ...primary, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
   danger: { ...primary, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
-  secondary: { ...MODAL_STYLES.btnCancel, width: 'auto', padding: '8px 20px', lineHeight: '24px' },
+  secondary: { ...MODAL_STYLES.btnCancel, width: 'auto', padding: '8px 20px', lineHeight: '24px', whiteSpace: 'nowrap', flexShrink: 0 },
   close: {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
-    color: 'hsl(var(--sf-icon-outline-secondary))', cursor: 'pointer',
+    color: 'hsl(var(--sf-icon-outline-secondary))', cursor: 'pointer', flexShrink: 0,
   },
 });
 
@@ -76,7 +76,7 @@ export const PopupButton = forwardRef(function PopupButton(
   );
 });
 
-/** Pop-up footer row: right-aligned, wraps on a narrow screen. Pass `style` to change layout. */
+/** Pop-up footer row: right-aligned; whole buttons wrap to the next row when they do not fit (a pill's label never wraps). Pass `style` to change layout. */
 export function PopupFooter({ style, children, ...rest }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, ...style }} {...rest}>

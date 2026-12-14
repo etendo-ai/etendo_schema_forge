@@ -4354,6 +4354,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
   `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
   icon on the left. `loading` / `disabled` turn the solid variants (`primary`, `brand`, `danger`) light grey (`--sf-primary-gray-disabled`, #D1D4DB, dark value in `index.css`) with white text (`--sf-on-primary-gray-disabled`) and `not-allowed`, no opacity dimming (Figma Button / Pill / Primary / Disabled); `secondary` and `close` only get `cursor: not-allowed` (Figma defines no other disabled look for them).
+- A pop-up pill never wraps its label or shrinks (`white-space: nowrap`, `flex-shrink: 0`). Footers therefore use `PopupFooter` (`flex-wrap`), so when the buttons do not fit whole buttons wrap to the next row; size the `DialogContent` so the usual footer fits on one row (`UnsavedChangesNavigationDialog` and `LocaleChangeConfirmDialog` use `sm:max-w-lg`, `SaveConflictDialog` `sm:max-w-xl`).
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
 - The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
   `--sf-icon-outline-secondary` (#828FA3 light). Pass a 20px icon (`<XIcon size={20} />` / `h-5 w-5`) and position it

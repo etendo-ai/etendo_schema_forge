@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
@@ -58,7 +57,7 @@ export function UnsavedChangesNavigationDialog() {
       open={open}
       onOpenChange={(next) => { if (!next) cancelPendingNavigation(); }}
       data-testid="Dialog__unsaved-navigation">
-      <DialogContent className="sm:max-w-md" data-testid="unsaved-navigation-dialog">
+      <DialogContent className="sm:max-w-lg" data-testid="unsaved-navigation-dialog">
         <DialogHeader data-testid="DialogHeader__unsaved-navigation">
           <DialogTitle data-testid="DialogTitle__unsaved-navigation">
             {ui('unsavedNavigationTitle')}
@@ -67,7 +66,7 @@ export function UnsavedChangesNavigationDialog() {
             {ui('unsavedNavigationBody')}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter data-testid="DialogFooter__unsaved-navigation">
+        <PopupFooter data-testid="DialogFooter__unsaved-navigation">
           <PopupButton
             variant="secondary"
             onClick={cancelPendingNavigation}
@@ -92,7 +91,7 @@ export function UnsavedChangesNavigationDialog() {
               {saving ? ui('saving') : ui('unsavedNavigationSaveAction')}
             </PopupButton>
           )}
-        </DialogFooter>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

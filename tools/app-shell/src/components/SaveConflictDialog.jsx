@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
-import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
@@ -49,7 +48,7 @@ export function SaveConflictDialog() {
       open={open}
       onOpenChange={(next) => { if (!next) dismissSaveConflict(); }}
       data-testid="Dialog__save-conflict">
-      <DialogContent className="sm:max-w-lg" data-testid="save-conflict-dialog">
+      <DialogContent className="sm:max-w-xl" data-testid="save-conflict-dialog">
         <DialogHeader data-testid="DialogHeader__save-conflict">
           <DialogTitle data-testid="DialogTitle__save-conflict">
             {ui('saveConflictTitle')}
@@ -58,7 +57,7 @@ export function SaveConflictDialog() {
             {ui('saveConflictRecordChanged')}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter data-testid="DialogFooter__save-conflict">
+        <PopupFooter data-testid="DialogFooter__save-conflict">
           <PopupButton
             variant="secondary"
             onClick={dismissSaveConflict}
@@ -74,7 +73,7 @@ export function SaveConflictDialog() {
               {ui('saveConflictDiscardAndReload')}
             </PopupButton>
           )}
-        </DialogFooter>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
