@@ -8,6 +8,7 @@ import { SelectorInput } from '@/components/contract-ui/SelectorInput.jsx';
 import {
   useSifFieldPatcher,
   VERIFACTU_INV_TYPE_OPTIONS,
+  verifactuInvTypeOptionsFor,
   SII_MOTIVO_RECTIF_OPTIONS,
   TBAI_REVERSEINVOICECODE_OPTIONS,
 } from '@/windows/custom/shared/useSifFieldPatcher.js';
@@ -592,12 +593,11 @@ export default function SifTab({
   const siiTypeSelectOptions = data?.isRectificative && !isPurchaseInvoice
     ? siiTypeOptions.filter(o => o.value === 'R')
     : siiTypeOptions;
-  // ETP-5747 CP-6: a rectificative invoice can only be an R1-R5 for VERI*FACTU, so the dropdown
-  // offers only those. A non-R value it may still hold (legacy or Classic) keeps its label above,
+  // ETP-5747 CP-6 / ETP-6419: a rectificative invoice can only be an R1-R5 for VERI*FACTU and an
+  // ordinary one only an F1/F2, so the dropdown offers only those (the backend refuses the rest).
+  // A value outside the set it may still hold (legacy or Classic, e.g. F3) keeps its label above,
   // looked up in the full list, so the trigger never goes blank.
-  const vfInvTypeOptions = data?.isRectificative
-    ? VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('R'))
-    : VERIFACTU_INV_TYPE_OPTIONS;
+  const vfInvTypeOptions = verifactuInvTypeOptionsFor(data?.isRectificative);
 
   // Report up to DetailView whether the SIF tab has anything to show at all. ETP-4888
   // reintroduces a minimal TBAI rail (Adjuntos only — see the "tbai" panel below), so a
