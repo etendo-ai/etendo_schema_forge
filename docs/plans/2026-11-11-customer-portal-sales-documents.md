@@ -859,7 +859,7 @@ mobile headers, as the boards do; the shell is only the sidebar and the bottom b
   rounded tile (`object-contain` on the card background, initials when there is none); the footer
   is a top rule with the language trigger and "Creado con etendo.ai" with the etendo.ai mark. The
   language works as in the app: the trigger (`Languages` icon, current flag and name) opens the
-  app's `DropdownMenu` with the user menu's own "Idioma" section (`LanguageMenuSection`, extracted
+  app's `DropdownMenu` with the user menu's own "Idioma" section (`LanguageMenuSection`, aligned to Figma in ETP-6365: round flags, check on the active row, no heading icon; extracted
   from `UserAvatarButton` with its `APP_LOCALES`: English, Español); on mobile the same trigger
   sits in the top bar. The design's user (the sidebar's user row, the mobile "VG" avatar) shows the
   customer the link belongs to (`/me` `businessPartnerName`): a person icon and the name (ellipsis,

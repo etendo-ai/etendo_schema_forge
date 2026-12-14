@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { InfoIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
 
 /**
  * Generic, reusable notice banner.
@@ -50,10 +51,22 @@ const TONES = {
   warning: { container: 'border-status-warning-border bg-status-warning', icon: 'text-status-warning-foreground', text: 'text-status-warning-foreground', dismiss: 'text-status-warning-foreground hover:bg-status-warning-border/20' },
   success: { container: 'border-status-success-border bg-status-success', icon: 'text-status-success-foreground', text: 'text-status-success-foreground', dismiss: 'text-status-success-foreground hover:bg-status-success-border/20' },
   danger: { container: 'border-destructive bg-destructive/10', icon: 'text-destructive', text: 'text-destructive', dismiss: 'text-destructive hover:bg-destructive/10' },
+  // ETP-6365: the Figma info message (blue accent background, primary left border and icon) — the
+  // same blue pair as the `blue` StatusTag, so both read from one token.
+  blue: { container: 'border-primary', icon: 'text-primary', text: '', dismiss: 'hover:bg-primary/10', style: { background: TONE_STYLES.blue.background, color: TONE_STYLES.blue.color } },
 };
 
+/**
+ * Coloured banner with a left accent border, an icon, the message and an optional action / dismiss.
+ *
+ * Optional, additive (ETP-6365): `title` puts a medium-weight heading above the message; the
+ * message is then normal weight and rendered in a `div` (so it can hold blocks), the icon aligns to
+ * the first line. Without `title` the message stays the single medium `<p>` it always was.
+ * `tone="blue"` is the Figma info message (dialog summaries).
+ */
 export function InfoBanner({
   children,
+  title,
   tone = 'info',
   icon: Icon = InfoIcon,
   dismissible = true,
@@ -62,6 +75,7 @@ export function InfoBanner({
   action,
   dismissTestId = 'info-banner-dismiss',
   className = '',
+  style,
   ...rest
 }) {
   const ui = useUI();
@@ -71,13 +85,23 @@ export function InfoBanner({
   // Uncontrolled only: still closed while the signal is the one it was closed at.
   if (!isControlled && dismissedAt !== NOT_DISMISSED && Object.is(dismissedAt, reopenSignal)) return null;
   const handleDismiss = isControlled ? onDismiss : () => setDismissedAt(reopenSignal);
+  const titled = title != null && title !== '';
+  const layout = titled ? 'items-start py-4' : 'items-center py-2';
   return (
     <div
-      className={`flex min-h-14 items-center gap-3 rounded-[0_8px_8px_0] border-l-2 px-4 py-2 ${t.container} ${className}`}
+      className={`flex min-h-14 ${layout} gap-3 rounded-[0_8px_8px_0] border-l-2 px-4 ${t.container} ${className}`}
+      style={t.style || style ? { ...t.style, ...style } : undefined}
       {...rest}
     >
-      {Icon && <Icon className={`h-5 w-5 shrink-0 ${t.icon}`} data-testid="Icon__f7c55d" />}
-      <p className={`flex-1 text-sm font-medium leading-6 ${t.text}`}>{children}</p>
+      {Icon && <Icon className={`h-5 w-5 shrink-0 ${titled ? 'mt-0.5' : ''} ${t.icon}`} data-testid="Icon__f7c55d" />}
+      {titled ? (
+        <div className={`flex min-w-0 flex-1 flex-col text-sm leading-6 ${t.text}`}>
+          <div className="font-medium" data-testid="InfoBanner__title">{title}</div>
+          {children}
+        </div>
+      ) : (
+        <p className={`flex-1 text-sm font-medium leading-6 ${t.text}`}>{children}</p>
+      )}
       {action && <div className="shrink-0">{action}</div>}
       {dismissible && (
         <button

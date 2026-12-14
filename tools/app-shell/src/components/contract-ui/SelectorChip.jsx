@@ -23,8 +23,10 @@ import { XIcon } from '@phosphor-icons/react';
  *                                   clear (X), dimmed text (ETP-4879 — a locked FK on a
  *                                   Processed financial-account movement).
  * @param {object}   ariaProps     - Error attributes for the chip button (ETP-4557).
+ * @param {import('react').ReactNode} [leading] - Optional decorative node rendered before the
+ *                                   label (e.g. a currency flag, ETP-6365). Omitted = label only.
  */
-export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, clearable = true, disabled = false, ariaProps }) {
+export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, clearable = true, disabled = false, leading = null, ariaProps }) {
   const triggerClear = (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -44,6 +46,7 @@ export function SelectorChip({ label, onClick, onClear, clearAriaLabel, testId, 
       {...ariaProps}
       className={`flex flex-1 self-stretch items-center gap-1 max-w-full min-w-0 text-sm bg-transparent ${disabled ? 'text-[hsl(var(--text-disabled))] cursor-default' : 'text-text-primary cursor-text'}`}
     >
+      {leading}
       <span className="truncate" title={label}>{label}</span>
       {clearable && !disabled && (
         <span

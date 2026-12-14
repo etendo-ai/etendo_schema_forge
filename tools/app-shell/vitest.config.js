@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { CIRCLE_FLAGS_DIR } from './vite-plugins/circle-flags-dir.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -33,6 +34,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@generated', replacement: resolve(__dirname, '../../artifacts') },
+      { find: 'circle-flags-svg', replacement: CIRCLE_FLAGS_DIR },
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       // Mirrors the vite.config.js LOCAL_CORE alias block (incl. the etendo-go-core
