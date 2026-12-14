@@ -210,7 +210,13 @@ export default function CreateInvoiceConfirmModal({
           <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
             {sif.active ? ui('invoiceSifStep.title') : (title ?? ui('soManageDocsTitle'))}
           </div>
-          <PopupButton variant="close" onClick={dismiss} disabled={loading} aria-label={ui('close')} style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}>&times;</PopupButton>
+          <PopupButton
+            variant="close"
+            onClick={dismiss}
+            disabled={loading}
+            aria-label={ui('close')}
+            style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}
+            data-testid="PopupButton__e6fb8b">&times;</PopupButton>
         </div>
 
         {sif.active && (
@@ -276,8 +282,14 @@ export default function CreateInvoiceConfirmModal({
           {subtitle}
         </div>}
 
-        <PopupFooter style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
-          <PopupButton variant="secondary" onClick={onClose} disabled={loading || sif.loading}>
+        <PopupFooter
+          style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}
+          data-testid="PopupFooter__e6fb8b">
+          <PopupButton
+            variant="secondary"
+            onClick={onClose}
+            disabled={loading || sif.loading}
+            data-testid="PopupButton__e6fb8b">
             {ui('cancel')}
           </PopupButton>
           {sif.active && (

@@ -178,7 +178,12 @@ export default function ConfirmDocumentModal({
           <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
             {ui(titleKey)}
           </div>
-          <PopupButton variant="close" onClick={onClose} aria-label={ui('close')} style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}>&times;</PopupButton>
+          <PopupButton
+            variant="close"
+            onClick={onClose}
+            aria-label={ui('close')}
+            style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}
+            data-testid="PopupButton__cdf8d1">&times;</PopupButton>
         </div>
 
         {docInfo && (docInfo.bpName || docInfo.documentNo) && (
@@ -221,11 +226,21 @@ export default function ConfirmDocumentModal({
           </div>
         )}
 
-        <PopupFooter style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
-          <PopupButton variant="secondary" onClick={onClose} disabled={loading}>
+        <PopupFooter
+          style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}
+          data-testid="PopupFooter__cdf8d1">
+          <PopupButton
+            variant="secondary"
+            onClick={onClose}
+            disabled={loading}
+            data-testid="PopupButton__cdf8d1">
             {ui('cancel')}
           </PopupButton>
-          <PopupButton labelOnly={!loading} onClick={handleConfirm} loading={loading}>
+          <PopupButton
+            labelOnly={!loading}
+            onClick={handleConfirm}
+            loading={loading}
+            data-testid="PopupButton__cdf8d1">
             {loading && <Spinner data-testid="Spinner__cdf8d1" />}
             {ui(confirmBtnKey)}
           </PopupButton>

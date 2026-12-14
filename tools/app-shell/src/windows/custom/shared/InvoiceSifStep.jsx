@@ -737,7 +737,9 @@ export function InvoiceSifStepModal({
           </div>
         )}
         {/* Wraps on a narrow screen instead of squeezing the primary label onto two lines. */}
-        <PopupFooter className="px-5 py-3 border-t border-border/40">
+        <PopupFooter
+          className="px-5 py-3 border-t border-border/40"
+          data-testid="PopupFooter__89f3e2">
           <PopupButton
             variant="secondary"
             data-testid="invoice-sif-step-modal-cancel"

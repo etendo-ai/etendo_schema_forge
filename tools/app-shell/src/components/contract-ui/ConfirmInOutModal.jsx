@@ -281,7 +281,7 @@ export default function ConfirmInOutModal({
             onClick={onClose}
             aria-label={ui('close')}
             style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, fontSize: 20, lineHeight: 1 }}
-          >
+            data-testid="PopupButton__3b3aca">
             &times;
           </PopupButton>
         </div>
@@ -362,7 +362,9 @@ export default function ConfirmInOutModal({
         </div>
 
         {/* Footer */}
-        <PopupFooter style={{ gap: 10, padding: '12px 20px', background: 'hsl(var(--muted))', borderTop: '1px solid hsl(var(--border-subtle))' }}>
+        <PopupFooter
+          style={{ gap: 10, padding: '12px 20px', background: 'hsl(var(--muted))', borderTop: '1px solid hsl(var(--border-subtle))' }}
+          data-testid="PopupFooter__3b3aca">
           <PopupButton
             variant="secondary"
             data-testid="confirm-modal-cancel-btn"

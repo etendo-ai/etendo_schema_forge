@@ -180,10 +180,13 @@ export default function SifSendingModal({
               {ui(bodyKey)}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <PopupButton variant="secondary" onClick={handleClose}>
+              <PopupButton
+                variant="secondary"
+                onClick={handleClose}
+                data-testid="PopupButton__1be271">
                 {ui('cancel')}
               </PopupButton>
-              <PopupButton labelOnly onClick={handleSend}>
+              <PopupButton labelOnly onClick={handleSend} data-testid="PopupButton__1be271">
                 {ui('sendToSifConfirm')}
               </PopupButton>
             </div>
@@ -244,7 +247,10 @@ export default function SifSendingModal({
               )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <PopupButton variant="secondary" onClick={handleClose}>
+              <PopupButton
+                variant="secondary"
+                onClick={handleClose}
+                data-testid="PopupButton__1be271">
                 {ui('close')}
               </PopupButton>
             </div>

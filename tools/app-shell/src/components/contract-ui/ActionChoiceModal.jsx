@@ -349,7 +349,7 @@ export default function ActionChoiceModal({
           disabled={loading}
           aria-label={ui('close')}
           style={closeBtnPosition}
-        >
+          data-testid="PopupButton__6f7a22">
           <XIcon size={20} data-testid="X__6f7a22" />
         </PopupButton>
 
@@ -375,7 +375,11 @@ export default function ActionChoiceModal({
             {error && <div role="alert" style={errorStyle}>{error}</div>}
 
             <div style={footerStyle}>
-              <PopupButton variant="secondary" onClick={onCancel} disabled={loading}>
+              <PopupButton
+                variant="secondary"
+                onClick={onCancel}
+                disabled={loading}
+                data-testid="PopupButton__6f7a22">
                 {cancelLabel ?? ui('cancel')}
               </PopupButton>
               <PopupButton
