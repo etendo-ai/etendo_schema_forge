@@ -27561,6 +27561,7 @@
     "dynamicReportCredit": "Credit",
     "dynamicReportClosing": "Closing balance",
     "dynamicReportMovement": "Period movement",
+    "dynamicReportSignNote": "Opening, closing and movement use the report sign (credit balances shown as positive); debit and credit are shown as posted.",
     "dynamicReportSearchLines": "Search lines",
     "dynamicReportBadge": "Interactive",
     "dynamicReportBadgeHint": "Live filters, foldable tree and drill-down to the entry",

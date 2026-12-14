@@ -27799,6 +27799,7 @@
     "dynamicReportCredit": "Haber",
     "dynamicReportClosing": "Saldo final",
     "dynamicReportMovement": "Movimiento del período",
+    "dynamicReportSignNote": "Saldo inicial, saldo final y movimiento usan el signo del informe (saldos acreedores en positivo); Debe y Haber se muestran tal como se contabilizaron.",
     "dynamicReportSearchLines": "Buscar líneas",
     "dynamicReportBadge": "Interactivo",
     "dynamicReportBadgeHint": "Filtros en vivo, árbol plegable y detalle hasta el asiento",

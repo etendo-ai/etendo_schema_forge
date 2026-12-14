@@ -500,11 +500,14 @@ describe('DynamicReportView — drill-down (F9)', () => {
       acctSchemaId: 'S1', orgId: 'O1', dateFrom: '2026-07-01', dateTo: '2026-11-03', bPartnerId: '', productId: '',
       accountId: 'S1', fromAccountId: '700', toAccountId: '700',
     });
-    expect(await screen.findByTestId('DynamicDrillPanel__opening')).toHaveTextContent('-200,00');
+    // Opening, closing and movement are signed like the row (700 is a credit account, ETP-6722 CP-16);
+    // debit and credit stay as posted, and a note says so.
+    expect(await screen.findByTestId('DynamicDrillPanel__opening')).toHaveTextContent(/^200,00/);
     expect(screen.getByTestId('DynamicDrillPanel__debit')).toHaveTextContent('50,00');
     expect(screen.getByTestId('DynamicDrillPanel__credit')).toHaveTextContent('1.050,00');
-    expect(screen.getByTestId('DynamicDrillPanel__closing')).toHaveTextContent('-1.200,00');
-    // Signed like the row (700 is a credit account): equals its 1.000,00 in the report.
+    expect(screen.getByTestId('DynamicDrillPanel__closing')).toHaveTextContent(/^1\.200,00/);
+    expect(screen.getByTestId('DynamicDrillPanel__signNote')).toBeInTheDocument();
+    // Equals its 1.000,00 in the report.
     expect(screen.getByTestId('DynamicDrillPanel__movement')).toHaveTextContent('1.000,00');
     // The day the server meant, not the UTC day before.
     expect(screen.getAllByTestId('DynamicDrillPanel__openEntry').map((b) => b.textContent)).toEqual(['15/09/2026', '02/10/2026']);

@@ -82,12 +82,13 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   const rows = useMemo(() => (capped ? loaded.slice(0, LEDGER_LINE_CAP) : loaded), [capped, loaded]);
   const summary = useMemo(() => ledgerSummary(rows, data?.openingRows, sign), [rows, data, sign]);
   const shown = useMemo(() => filterLedgerRows(rows, search), [rows, search]);
-  // A balance AT A DATE (ETP-6083) shows opening and closing with the row's sign: the closing is the amount clicked.
+  // Opening, closing and movement carry the report row's sign (ETP-6722 CP-16), so they read like the report;
+  // debit and credit stay raw. For a balance AT A DATE (ETP-6083) the closing is the amount clicked.
   const totals = [
-    ['opening', 'dynamicReportOpening', atDate ? summary.openingSigned : summary.opening],
+    ['opening', 'dynamicReportOpening', summary.openingSigned],
     ['debit', 'dynamicReportDebit', summary.debit],
     ['credit', 'dynamicReportCredit', summary.credit],
-    ['closing', 'dynamicReportClosing', atDate ? summary.closingSigned : summary.closing],
+    ['closing', 'dynamicReportClosing', summary.closingSigned],
     ['movement', 'dynamicReportMovement', summary.movement],
   ].filter(([key]) => !capped || key === 'opening'); // the sums of a capped ledger would be wrong
   return (
@@ -102,6 +103,9 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
             </div>
           ))}
         </dl>
+      )}
+      {data && sign === 'C' && (
+        <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__signNote">{ui('dynamicReportSignNote')}</p>
       )}
       {atDate && data && !capped && clicked != null && (
         <p
