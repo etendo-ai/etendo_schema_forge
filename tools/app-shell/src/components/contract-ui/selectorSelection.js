@@ -164,6 +164,26 @@ export function committedItemFromRow(field, row, value) {
   return item;
 }
 
+/**
+ * ETP-5948 CP-2 — the mirror of `committedItemFromRow`: does picking `item` change a field its `from`
+ * mappings write? A lookup can return the same id with other mapped values (the stock drawer: same
+ * product, another bin), which an id-only "unchanged" check would drop. Literal `value` mappings are
+ * left out: they fire on every pick, so counting them would turn a re-pick into a write.
+ *
+ * @param {{ onSelectMappings?: Array<{from?: string, to?: string, value?: unknown}> }} field
+ * @param {object} row the saved row
+ * @param {object} [item] the picked item
+ * @returns {boolean}
+ */
+export function selectionChangesMappedFields(field, row, item) {
+  if (!item || typeof item !== 'object') return false;
+  return (field?.onSelectMappings ?? []).some((m) => {
+    if (!m?.from || !m.to || m.value !== undefined) return false;
+    const picked = m.from.split('.').reduce((obj, key) => obj?.[key], item);
+    return picked != null && String(picked) !== String(row?.[m.to] ?? '');
+  });
+}
+
 /** Most label segments a pin lookup tries after the full label (one request each, on a miss). */
 const PIN_MAX_SEGMENTS = 3;
 

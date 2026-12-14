@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { CheckIcon, CircleNotchIcon, ArrowUUpLeftIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
 import { toast } from '@/lib/notify.jsx';
@@ -24,6 +24,21 @@ export default function DetailProcessButtons({
   detailProcesses, selectedChildRows, selectedLine, executingDetailProcess,
   setDetailParamDialogProcess, detailProcessDeps,
 }) {
+  // ETP-5592 CP-20: another part of the page (a secondary tab's empty state) can ask for a header
+  // process with `neo:runProcess` { recordId, name }; it runs exactly as its toolbar button would,
+  // and only when that button is shown and enabled for this record.
+  const runnersRef = useRef(new Map());
+  runnersRef.current = new Map();
+  const recordId = data?.id;
+  useEffect(() => {
+    if (isNew || recordId == null) return undefined;
+    function onRunProcess(e) {
+      if (String(e?.detail?.recordId) !== String(recordId)) return;
+      runnersRef.current.get(e?.detail?.name)?.();
+    }
+    window.addEventListener('neo:runProcess', onRunProcess);
+    return () => window.removeEventListener('neo:runProcess', onRunProcess);
+  }, [isNew, recordId]);
   return (
     <>
               {!isNew && !windowReadOnly && processes
@@ -57,6 +72,11 @@ export default function DetailProcessButtons({
                         if (!canProceed) return;
                         dispatchProcessAction(p, processCtx);
                       };
+                  // ETP-5592 CP-5: a process can stay visible but disabled, with the reason as its tooltip.
+                  const blocked = p.disabled === true;
+                  const blockedTitle = blocked && p.disabledReasonKey ? ui(p.disabledReasonKey) : undefined;
+                  const isDisabled = isRunning || hook.isSaving || blocked;
+                  if (!isDisabled) runnersRef.current.set(p.name, runProcess);
                   // ETP-5612: positive processes are the toolbar's primary action; the rest may overflow into ⋮.
                   return (
                     <ToolbarAction
@@ -66,13 +86,15 @@ export default function DetailProcessButtons({
                       label={tMenu(resolveProcessLabel(p, data))}
                       icon={isDangerProcess(p) ? ArrowUUpLeftIcon : undefined}
                       onSelect={runProcess}
-                      disabled={isRunning || hook.isSaving}
+                      disabled={isDisabled}
+                      title={blockedTitle}
                       data-testid="ToolbarAction__process">
                     <Button
                       variant={getProcessButtonVariant(p)}
                       size="default"
                       className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={isRunning || hook.isSaving}
+                      disabled={isDisabled}
+                      title={blockedTitle}
                       onClick={runProcess}
                       data-testid="Button__fa3275">
                       {isRunning

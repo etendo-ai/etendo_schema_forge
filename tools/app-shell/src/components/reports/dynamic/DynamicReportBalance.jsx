@@ -1,4 +1,4 @@
-import { CheckCircleIcon, WarningIcon } from '@phosphor-icons/react';
+import { CheckCircleIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { ReportError } from './reportChrome.jsx';
@@ -6,7 +6,7 @@ import { ReportError } from './reportChrome.jsx';
 /**
  * ETP-6084 D8 — the Trial Balance's check, from the answer's `balance` ({ balanced, debitCreditDiff, closingDiff }):
  * total debit = total credit and the closing balances add up to zero. With a dimension filter or an account range
- * (`partial`) a mismatch is expected, so it is a note, not an error.
+ * (`partial`) a mismatch is expected, so it is a warning banner, not an error.
  *
  * ETP-6083: a balance sheet's check ({ balanced, activo, pnPasivo, diff }, core `balanceCheck`): assets = equity and
  * liabilities. With a filter the result is partial; with a product filter (`productFiltered`) the opening balances
@@ -24,7 +24,7 @@ export default function DynamicReportBalance({ balance, partial = false, product
     );
   }
   const text = sheet ? sheetText(balance, partial, productFiltered, ui) : trialText(balance, partial, ui);
-  // A real mismatch is an error banner; a partial result (filters) is only a note.
+  // A real mismatch is an error banner; a partial result (filters) is a warning banner.
   if (!partial) return (
     <ReportError
       className="mb-3"
@@ -32,10 +32,11 @@ export default function DynamicReportBalance({ balance, partial = false, product
       data-testid="ReportError__7b8cfa">{text}</ReportError>
   );
   return (
-    <p className="flex items-start gap-1.5 text-xs mb-3 text-muted-foreground" data-testid="DynamicReportBalance__partial">
-      <WarningIcon className="w-4 h-4 shrink-0" data-testid="Warning__balance" />
-      <span>{text}</span>
-    </p>
+    <ReportError
+      tone="warning"
+      className="mb-3"
+      testId="DynamicReportBalance__partial"
+      data-testid="ReportError__7b8cfa">{text}</ReportError>
   );
 }
 
