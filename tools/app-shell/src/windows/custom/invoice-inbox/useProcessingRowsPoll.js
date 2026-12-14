@@ -14,7 +14,7 @@ function isDocumentHidden() {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
-function useDocumentHidden() {
+export function useDocumentHidden() {
   const [hidden, setHidden] = useState(isDocumentHidden);
   useEffect(() => {
     const onChange = () => setHidden(isDocumentHidden());

@@ -9,6 +9,7 @@ import ReconciliationsForm from './ReconciliationsForm';
 import ClearedItemsTable from './ClearedItemsTable';
 import ClearedItemsForm from './ClearedItemsForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -724,7 +725,7 @@ export default function AccountPage({ windowName, recordId, ...props }) {
         ]}
         hidePrint
         hideMoreMenu
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "FIN_Financial_Account", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "FIN_Financial_Account", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "financial-account", tableName: "FIN_Financial_Account", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         {...props} window={effectiveWindow}
       />

@@ -13,6 +13,55 @@ export function isSent(value) {
   return value === true || value === 'Y';
 }
 
+const SII_ACCEPTED_STATUSES = ['CO', 'AE'];
+
+/**
+ * ETP-6284 — the SII records of an invoice, as `com.etendoerp.go` stamps them on the detail
+ * header (`aeatsiiRecords`: the latest state of each record, e.g. the forwarder's F1 and one F5
+ * per DUA of an import invoice). Empty when the invoice has no identified record (sent before
+ * records were identified, never sent, or a list row, which does not carry them).
+ *
+ * @param {object} invoice the invoice record
+ * @returns {Array<{type: string, number: string, estado: string, motivo: string,
+ *   accepted: boolean, pending: boolean}>}
+ */
+export function getSiiRecords(invoice) {
+  return Array.isArray(invoice?.aeatsiiRecords) ? invoice.aeatsiiRecords : [];
+}
+
+/**
+ * ETP-6284 — true when at least one SII record never reached the AEAT: "Enviar a SII" then
+ * re-sends those records (and only those) as new registrations (A0), even though the invoice
+ * is already sent. The backend decides `pending` (`SIIRecordStatus`), so a record rejected after
+ * having been accepted (a failed modification) is not pending.
+ *
+ * A list row carries no `aeatsiiRecords` (they are read per invoice, in the detail view only):
+ * it carries `eTGOSiiPendingRecords`, the stored computed column
+ * `C_Invoice.EM_ETGO_Sii_Pending_Records` that applies the same rule in SQL. The records win
+ * when both are present.
+ */
+export function hasPendingSiiRecords(invoice) {
+  const records = getSiiRecords(invoice);
+  if (records.length > 0) {
+    return records.some(record => record?.pending === true);
+  }
+  return isSent(invoice?.eTGOSiiPendingRecords);
+}
+
+/**
+ * ETP-6284 — mirror of the Classic rule behind "Modificada error registral" (auxiliary input
+ * `AEATSII_AnyRecordAccepted`) and of `AEATSII_REACTIVATE_INV`: true when the latest state of at
+ * least one SII record is accepted (CO / AE), even if the header shows the worst one (IN). Without
+ * per-record data it reads the header status, as before.
+ */
+export function isAnySiiRecordAccepted(invoice) {
+  const records = getSiiRecords(invoice);
+  if (records.length > 0) {
+    return records.some(record => SII_ACCEPTED_STATUSES.includes(record?.estado));
+  }
+  return SII_ACCEPTED_STATUSES.includes(invoice?.aeatsiiEstado ?? '');
+}
+
 /**
  * @param {string} specName kebab-case spec (`sales-invoice`, `purchase-invoice`, ...)
  * @param {string|null|undefined} profile active fiscal profile from `useFiscalConfig`
@@ -54,9 +103,13 @@ export function getPendingSifTargets(specName, profile, invoice, territory = nul
   // `true` forever — the classic backend never resets it after the correction cycle).
   // Without this OR, the "Send to SIF" button never reappears for a corrected invoice.
   const pendingRegistralCorrection = isSent(invoice?.aeatsiiErrorRegistral);
+  // ETP-6284 (CP-43): an invoice sent as several records (import F1 + F5) with a record the AEAT
+  // rejected is sent again — only that record, as A0 — without reactivating it.
+  const pendingSiiRecords = hasPendingSiiRecords(invoice);
 
   return {
-    sendSii: siiEligibleByDate && (!isSent(invoice?.aeatsiiIssent) || pendingRegistralCorrection),
+    sendSii: siiEligibleByDate
+      && (!isSent(invoice?.aeatsiiIssent) || pendingRegistralCorrection || pendingSiiRecords),
     sendTbai: tbaiEligibleByDate && !isSent(invoice?.tbaiIssent),
   };
 }
@@ -95,6 +148,41 @@ export function getSifButtonLabelKey(specName, { sendSii, sendTbai } = {}) {
   if (sendSii && sendTbai) return isPurchase ? 'sendToSifLabelBothPurchase' : 'sendToSifLabelBoth';
   if (sendTbai) return isPurchase ? 'sendToSifLabelTbaiPurchase' : 'sendToSifLabelTbai';
   return 'sendToSifLabelSii';
+}
+
+/**
+ * ETP-6284 — the outcome of an "Enviar a SII" call that answered 2xx. The Classic process counts
+ * successes per AEAT response line, so a send whose F1 was rejected and whose F5 was accepted used
+ * to read as a plain success. `com.etendoerp.go` (`SiiSendOutcome`) now answers
+ * `status: 'warning'` with `siiRecordIssues` (`[{type, number, estado, motivo}]`, rejected `IN`
+ * first, then accepted-with-errors `AE`) and a worded `message`. The body is read at the top level
+ * or under `response`, the two shapes a NEO action answer takes.
+ *
+ * @param {object|null|undefined} body the parsed response body
+ * @returns {{ok: true, warning?: {rejected: object[], withErrors: object[], message: string}}}
+ *   `ok` is always true (the invoice was sent); `warning` is present when the AEAT rejected, or
+ *   accepted with errors, at least one record
+ */
+export function readSiiSendOutcome(body) {
+  const payload = body?.response && typeof body.response === 'object' ? body.response : body;
+  if (payload?.status !== 'warning') return { ok: true };
+  const issues = Array.isArray(payload.siiRecordIssues) ? payload.siiRecordIssues : [];
+  return {
+    ok: true,
+    warning: {
+      rejected: issues.filter(issue => issue?.estado === 'IN'),
+      withErrors: issues.filter(issue => issue?.estado !== 'IN'),
+      message: typeof payload.message === 'string' ? payload.message : '',
+    },
+  };
+}
+
+/** ETP-6284 — one issue as the modal lists it: "F1: <AEAT error>". */
+export function formatSiiRecordIssue(issue) {
+  const type = issue?.type || '';
+  const motivo = issue?.motivo || '';
+  if (!type) return motivo;
+  return motivo ? `${type}: ${motivo}` : type;
 }
 
 /**

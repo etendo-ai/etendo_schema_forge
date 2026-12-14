@@ -475,6 +475,23 @@ function extractCriteriaFromFilter(filterStr, queryParams) {
 }
 
 /**
+ * The page request of a list query: the resolved query (`buildListQuery`) plus its row window.
+ * Param order is kept (_sortBy, _startRow, _endRow, then the filters).
+ *
+ * @param {URLSearchParams} query  the resolved page-0 query (`buildListQuery`)
+ * @param {number} start  first row of the page
+ * @returns {URLSearchParams}
+ */
+function withRowWindow(query, start) {
+    const params = new URLSearchParams();
+    params.append('_sortBy', query.get('_sortBy'));
+    params.append('_startRow', String(start));
+    params.append('_endRow', String(start + BATCH_SIZE - 1));
+    for (const [k, v] of query) if (k !== '_sortBy') params.append(k, v);
+    return params;
+}
+
+/**
  * Merge all filter layers into a single `criteria=...` param.
  *
  * Composition order (all AND):
@@ -1557,6 +1574,8 @@ export function useEntity(entity, childEntity, {
     // response resolves last wins and an unfiltered page can overwrite the filtered one.
     // loadMore captures it too, so a page of a superseded query is never appended.
     const listSeqRef = useRef(0);
+    // Resolved query (no row window) of the page 0 currently loaded; loadMore extends it.
+    const listQueryRef = useRef(null);
     const sampleRowRef = useRef(null);
     // Keys returned by the backend /defaults endpoint for the current new-record session.
     const backendDefaultKeysRef = useRef(new Set());
@@ -1656,15 +1675,6 @@ export function useEntity(entity, childEntity, {
         return fetcher();
     }, [dataCache]);
 
-    // Full identity of the page-0 list query: sort + all filter layers.
-    const buildListKey = useCallback(() => {
-        if (!cacheScope) return null;
-        return createQueryKey({
-            ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity,
-            filters: { baseFilter, columnFilters, trailingFilter, sortColumn, sortDirection },
-        });
-    }, [cacheScope, apiBaseUrl, specName, entity, baseFilter, columnFilters, trailingFilter, sortColumn, sortDirection]);
-
     /**
      * The list query minus its row window: the sort plus every filter layer, composed exactly
      * as the list loader composes it.
@@ -1682,6 +1692,21 @@ export function useEntity(entity, childEntity, {
         applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
         return queryParams;
     }, [sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter]);
+
+    // ETP-6654: the resolved list query (sort key + filters, no row window) as a string. It is
+    // the identity of the list: it changes when the backend key of the sort or of a filter
+    // changes (e.g. the table's columns arrive after the first request), and never per page.
+    const listQueryKey = useMemo(() => buildListQuery().toString(), [buildListQuery]);
+
+    // Full identity of the page-0 list query. Keyed on the RESOLVED query, not on the raw
+    // sort column, so a page fetched with a provisional key is never a hit for the final one.
+    const buildListKey = useCallback(() => {
+        if (!cacheScope) return null;
+        return createQueryKey({
+            ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity,
+            filters: { query: listQueryKey },
+        });
+    }, [cacheScope, apiBaseUrl, specName, entity, listQueryKey]);
 
     /**
      * The filter layers of the list query as a plain URL-params string, WITHOUT sort or paging
@@ -1714,15 +1739,10 @@ export function useEntity(entity, childEntity, {
         setHasMore(true);
         setLoading(true);
 
-        const colDef = columnDefs[sortColumn] || { key: sortColumn };
-        const sortKey = resolveBackendSort(colDef, sortDirection);
-
-        const queryParams = new URLSearchParams();
-        queryParams.append('_sortBy', sortKey);
-        queryParams.append('_startRow', '0');
-        queryParams.append('_endRow', String(BATCH_SIZE - 1));
-
-        applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
+        // One query per logical list: page 0 stores it and every loadMore extends it (ETP-6654).
+        const listQuery = buildListQuery();
+        listQueryRef.current = listQuery;
+        const queryParams = withRowWindow(listQuery, 0);
 
         const fetcher = (signal) => apiFetch(`/${entity}?${queryParams.toString()}`, { signal })
             .then(res => {
@@ -1751,7 +1771,7 @@ export function useEntity(entity, childEntity, {
                 setHasMore(false);
                 setLoading(false);
             });
-    }, [apiBaseUrl, entity, apiFetch, sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter, runQuery, buildListKey]);
+    }, [apiBaseUrl, entity, apiFetch, buildListQuery, runQuery, buildListKey]);
 
     // Explicit reload always forces a network round-trip.
     const refresh = useCallback(() => loadList(true), [loadList]);
@@ -1780,15 +1800,9 @@ export function useEntity(entity, childEntity, {
         const listSeqAtStart = listSeqRef.current;
         const isCurrentList = () => listSeqRef.current === listSeqAtStart;
 
-        const colDef = columnDefs[sortColumn] || { key: sortColumn };
-        const sortKey = resolveBackendSort(colDef, sortDirection);
-
-        const queryParams = new URLSearchParams();
-        queryParams.append('_sortBy', sortKey);
-        queryParams.append('_startRow', String(start));
-        queryParams.append('_endRow', String(start + BATCH_SIZE - 1));
-
-        applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
+        // Extend the exact query of the page 0 already shown, never re-derive it from the
+        // columns known now: a sort key resolved differently would repeat and skip rows.
+        const queryParams = withRowWindow(listQueryRef.current ?? buildListQuery(), start);
 
         apiFetch(`/${entity}?${queryParams.toString()}`)
             .then(res => {
@@ -1813,7 +1827,7 @@ export function useEntity(entity, childEntity, {
                 console.error('loadMore error', e);
                 setHasMore(false);
             });
-    }, [entity, sortColumn, sortDirection, hasMore, loadingMore, loading, baseFilter, columnFilters, columnDefs, trailingFilter, apiFetch]);
+    }, [entity, hasMore, loadingMore, loading, buildListQuery, apiFetch]);
 
     // List fetch is a mount-time decision. Flipping skipListFetch after mount
     // (e.g. a detail view whose recordId goes 'new' → ':id') must NOT retroactively
@@ -3086,6 +3100,7 @@ export function useEntity(entity, childEntity, {
         // cache that the collection they just changed is no longer what it holds.
         invalidateChildrenCache,
         buildListQuery,
+        listQueryKey,
         buildDistinctQuery,
         sortColumn, sortDirection, setSortColumn, setSortDirection,
     };

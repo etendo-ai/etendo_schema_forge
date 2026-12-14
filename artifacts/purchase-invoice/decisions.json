@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "purchases",
     "name": "Purchase Invoice",
     "agentPrompt": "#REF#agent-prompts/purchase-invoice/spec.md",
@@ -565,6 +566,14 @@
           "visibility": "readOnly",
           "form": false
         },
+        "aeatsiiModified": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "eTGOSiiPendingRecords": {
+          "visibility": "readOnly",
+          "form": false
+        },
         "aeatsiiEstado": {
           "visibility": "readOnly",
           "form": false,
@@ -656,6 +665,9 @@
     },
     "lines": {
       "javaQualifier": "invoiceLineHandler",
+      "ocrMemory": {
+        "sourceTextColumn": "EM_Etgo_OcrMemory"
+      },
       "fields": {
         "lineNo": {
           "visibility": "system"

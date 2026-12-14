@@ -1,7 +1,8 @@
 // @covers tools/app-shell/src/layout/AppLayout.jsx
 // @covers tools/app-shell/src/components/access/SessionConflictNotice.jsx
 // @covers tools/app-shell/src/hooks/useEnvironmentListFreshness.js
-import { fireEvent, render, screen } from '@testing-library/react';
+// @covers tools/app-shell/src/components/upgrade/TrialExpiredScreen.jsx
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import enUS from '@/locales/en_US.json';
@@ -88,6 +89,14 @@ vi.mock('@/components/access/SubscriptionReactivation.jsx', () => ({
   ),
   ReactivationPendingNotice: ({ requestId }) => (
     <div data-testid="blocked-access-reactivating">{requestId}</div>
+  ),
+}));
+// GT-69 — an expired demo trial shows the plans (TrialExpiredScreen, its own suite:
+// TrialExpiredScreen.vitest.jsx). Here only AppLayout's choice of screen is under test, and that it
+// hands the screen the company switcher and logout.
+vi.mock('@/components/upgrade/TrialExpiredScreen.jsx', () => ({
+  TrialExpiredScreen: ({ accountActions }) => (
+    <div data-testid="trial-expired-screen">{accountActions}</div>
   ),
 }));
 vi.mock('@/components/copilot/copilotApi.js', async (importOriginal) => ({
@@ -277,6 +286,7 @@ vi.mock('@/components/ui/dropdown-menu.jsx', async () => {
     DropdownMenuItem: ({ children, onSelect, disabled, ...props }) => (
       <button type="button" disabled={disabled} onClick={onSelect} {...props}>{children}</button>
     ),
+    DropdownMenuSeparator: () => <hr />,
   };
 });
 
@@ -1205,7 +1215,7 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     withEnvironments([]);
   });
 
-  it('renders the demo-expired blocked screen (and not NoAccessScreen/sidebar/Outlet) when the decision is DEMO_TRIAL_EXPIRED', () => {
+  it('renders the plans screen (and not NoAccessScreen/sidebar/Outlet) when the decision is DEMO_TRIAL_EXPIRED', () => {
     vi.mocked(useEnvironmentAccessGate).mockReturnValue('DEMO_TRIAL_EXPIRED');
     // The 402 that produces this decision also fails windowaccessmap, which useRoleMenu
     // folds into the same confirmed-empty-Set shape as a genuinely zero-access role.
@@ -1213,25 +1223,46 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
 
     render(<AppLayout {...defaultProps} />);
 
-    expect(screen.getByTestId('BlockedAccessScreen__488148')).toBeInTheDocument();
-    expect(screen.getByTestId('blocked-access-title')).toHaveTextContent(LABELS.blockedAccessDemoExpiredTitle);
-    expect(screen.getByTestId('blocked-access-message')).toHaveTextContent(LABELS.blockedAccessDemoExpiredMessage);
-    expect(screen.getByTestId('blocked-access-cta')).toHaveTextContent(LABELS.blockedAccessUpgradeCta);
+    // GT-69 — the plans themselves, not the "Upgrade plan" button one click before them.
+    expect(screen.getByTestId('trial-expired-screen')).toBeInTheDocument();
+    expect(screen.queryByTestId('blocked-access-cta')).not.toBeInTheDocument();
 
     expect(screen.queryByTestId('NoAccessScreen__488148')).not.toBeInTheDocument();
     expect(screen.queryByTestId('side-menu')).not.toBeInTheDocument();
     expect(screen.queryByTestId('outlet')).not.toBeInTheDocument();
   });
 
-  it('navigates to /upgrade when the demo-expired CTA is clicked', async () => {
+  it('puts the company and the logout in one account menu on the plans screen (GT-69 design)', () => {
     vi.mocked(useEnvironmentAccessGate).mockReturnValue('DEMO_TRIAL_EXPIRED');
     vi.mocked(useRoleMenu).mockReturnValue(new Set());
-    const user = userEvent.setup();
 
     render(<AppLayout {...defaultProps} />);
-    await user.click(screen.getByTestId('blocked-access-cta'));
 
-    expect(navigateMock).toHaveBeenCalledWith('/upgrade');
+    const screenEl = screen.getByTestId('trial-expired-screen');
+    expect(within(screenEl).getByTestId('blocked-access-company-trigger')).toBeInTheDocument();
+    // The logout lives inside the menu, not as a separate button beside it.
+    const logout = within(screen.getByTestId('no-access-company-menu')).getByTestId('BlockedAccessScreenLogout__488148');
+    expect(logout).toHaveTextContent(LABELS.logout);
+  });
+
+  it('keeps the plain demo-expired explanation, with no purchase CTA, in a support session', () => {
+    applySupportSessionFromServer(
+      { clientId: 'CLIENT-ACME', clientName: 'Acme Corp', expiresAt: '2026-10-05T11:00:00Z' },
+      { storage: localStorage },
+    );
+    vi.mocked(useEnvironmentAccessGate).mockReturnValue('DEMO_TRIAL_EXPIRED');
+    vi.mocked(useRoleMenu).mockReturnValue(new Set());
+
+    try {
+      render(<AppLayout {...defaultProps} />);
+
+      expect(screen.getByTestId('BlockedAccessScreen__488148')).toBeInTheDocument();
+      expect(screen.getByTestId('blocked-access-title')).toHaveTextContent(LABELS.blockedAccessDemoExpiredTitle);
+      expect(screen.queryByTestId('blocked-access-cta')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('trial-expired-screen')).not.toBeInTheDocument();
+    } finally {
+      resetSupportSessionForTests();
+    }
   });
 
   it('renders the subscription-required blocked screen (and not NoAccessScreen) when the decision is SUBSCRIPTION_REQUIRED', () => {
@@ -1273,7 +1304,7 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     expect(screen.queryByTestId('BlockedAccessScreen__488148')).not.toBeInTheDocument();
   });
 
-  it('keeps the environment switcher and logout available on the blocked screen', async () => {
+  it('keeps the environment switcher and logout available on the trial-expired plans screen', async () => {
     vi.mocked(useEnvironmentAccessGate).mockReturnValue('DEMO_TRIAL_EXPIRED');
     vi.mocked(useRoleMenu).mockReturnValue(new Set());
     withEnvironments([CURRENT, OTHER]);
@@ -1281,9 +1312,10 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
 
     render(<AppLayout {...defaultProps} />);
 
-    const block = screen.getByTestId('blocked-access-company-switch');
-    expect(block).toHaveTextContent(LABELS.switchCompany);
-    expect(screen.getByTestId('blocked-access-company-trigger')).toHaveTextContent('Current Corp');
+    // GT-69 design: both live in the account menu of the plans screen's header.
+    const trigger = screen.getByTestId('blocked-access-company-trigger');
+    expect(screen.getByTestId('trial-expired-screen')).toContainElement(trigger);
+    expect(trigger).toHaveTextContent('Current Corp');
     expect(screen.getByTestId('blocked-access-company-CLIENT-OTHER')).toHaveTextContent('Other Corp');
     expect(screen.getByTestId('blocked-access-company-CLIENT-CURRENT')).toBeDisabled();
 

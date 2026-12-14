@@ -5,6 +5,7 @@ import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import CostCenterTable from './CostCenterTable';
 import CostCenterForm from './CostCenterForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -117,7 +118,7 @@ export default function CostCenterPage({ windowName, recordId, ...props }) {
       api={api}
         hidePrint
         noHeaderBorder
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Costcenter", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Costcenter", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "cost-center", tableName: "C_Costcenter", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         labelOverrides={labelOverrides}
         {...props} window={effectiveWindow}
