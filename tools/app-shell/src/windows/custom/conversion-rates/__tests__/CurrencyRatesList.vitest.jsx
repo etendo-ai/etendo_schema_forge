@@ -150,29 +150,22 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
   });
 });
 
-describe('CurrencyRatesList — currency avatar', () => {
-  it('a country currency shows its round flag as is, decorative, with no border of its own', async () => {
-    renderList({ entry: { ...ENTRY, isoCode: 'ARS', name: 'Peso argentino' } });
-    const flag = await screen.findByTestId('convrate-flag-ARS');
-    expect(flag).toHaveAttribute('src');
-    expect(flag).toHaveAttribute('alt', '');
-    const avatar = screen.getByTestId('convrate-currency-avatar-ARS');
-    expect(avatar).toHaveAttribute('data-flag', 'ar');
-    expect(avatar.classList.contains('rounded-full')).toBe(true);
-    expect(avatar.classList.contains('border')).toBe(false);
-  });
-
-  it.each([
-    ['a non-country (X…) currency', 'XOF'],
-    ['a code with no circle-flags file (no loader in the real map)', 'QQQ'],
-  ])('%s keeps the bordered ISO circle', async (_label, iso) => {
+describe('CurrencyRatesList — currency chip', () => {
+  it.each(['ARS', 'XOF', 'QQQ'])('%s shows its ISO code in a decorative chip, never a flag', async (iso) => {
     renderList({ entry: { ...ENTRY, isoCode: iso, name: iso } });
-    // Let any (wrongly) started loader settle before asserting the fallback.
+    // Let any (wrongly) started flag loader settle before asserting.
     await new Promise((r) => { setTimeout(r, 50); });
-    const avatar = screen.getByTestId(`convrate-currency-avatar-${iso}`);
-    expect(avatar).toHaveTextContent(iso);
-    expect(avatar.querySelector('img')).toBeNull();
-    expect(avatar.classList.contains('rounded-full') && avatar.classList.contains('border')).toBe(true);
+    const chip = screen.getByTestId(`convrate-currency-avatar-${iso}`);
+    expect(chip).toHaveTextContent(iso);
+    expect(chip).toHaveAttribute('aria-hidden', 'true');
+    expect(chip.querySelector('img')).toBeNull();
+    expect(chip).not.toHaveAttribute('data-flag');
+    expect(screen.queryByTestId(`convrate-flag-${iso}`)).toBeNull();
+    expect(chip.className).toContain('h-10');
+    expect(chip.className).toContain('w-10');
+    expect(chip.className).toContain('bg-white');
+    expect(chip.className).toContain('rounded-[8.89px]');
+    expect(chip.classList.contains('rounded-full')).toBe(false);
   });
 });
 

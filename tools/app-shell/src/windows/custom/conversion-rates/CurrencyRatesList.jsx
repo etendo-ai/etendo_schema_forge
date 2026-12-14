@@ -112,7 +112,7 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
           data-testid={`convrate-currency-toggle-${iso}`} />
       </TableCell>
       <TableCell className="py-2 pl-3 pr-0" data-testid="TableCell__convrate-avatar">
-        <CurrencyIsoAvatar iso={iso} data-testid={`convrate-currency-avatar-${iso}`} />
+        <CurrencyIsoAvatar iso={iso} variant="code" data-testid={`convrate-currency-avatar-${iso}`} />
       </TableCell>
       <TableCell className="whitespace-normal px-3 py-2" data-testid="TableCell__convrate-currency">
         <div className="flex min-w-0 flex-col items-start gap-0.5">

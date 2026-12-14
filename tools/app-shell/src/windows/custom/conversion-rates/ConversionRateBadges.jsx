@@ -82,9 +82,21 @@ function useFlagUrl(code) {
  * one, otherwise a circle with the ISO code ("XOF"), bordered like the app's avatars. The ISO
  * circle is also what shows while the flag loads and if the image fails. Decorative (`aria-hidden`, `alt=""`): the row names the currency in text (name,
  * and the ISO code next to the avatar in the dialog / after the rate in the list).
- * `size`: `md` 40px (list), `sm` 32px, `xs` 24px (dialog).
+ * `size`: `md` 40px, `sm` 32px, `xs` 24px (dialog).
+ * `variant="code"` (the list row, Figma "Fila Divisas"): never a flag — a 40px rounded-square chip
+ * with the ISO code (white, 1px border, soft shadow, Inter 12/16 semibold); no flag is loaded.
  */
-export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'convrate-currency-avatar' }) {
+export function CurrencyIsoAvatar({ iso, size = 'md', variant = 'flag', 'data-testid': testId = 'convrate-currency-avatar' }) {
+  if (variant === 'code') {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8.89px] border border-[#C7CBD3] bg-white p-[8.9px] text-center text-xs font-semibold leading-4 tracking-[-0.005em] text-[#40465C] shadow-[0_1.11px_2.22px_rgba(27,26,31,0.05)]"
+        data-testid={testId}>
+        {iso}
+      </span>
+    );
+  }
   const flagCode = currencyFlagCode(iso);
   const url = useFlagUrl(flagCode);
   const [failedUrl, setFailedUrl] = useState(null);
