@@ -153,6 +153,7 @@ function PortalUserMenu({ identity, align = 'end', side = 'bottom', children }) 
           <LanguageMenuSection
             locale={locale}
             setLocale={setLocale}
+            className="py-1"
             testIdFor={(code) => `portal-language-${code.slice(0, 2).toLowerCase()}`}
             data-testid="LanguageMenuSection__a5d12f" />
         ) : null}

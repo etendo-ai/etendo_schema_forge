@@ -1233,6 +1233,7 @@ Shared UI components (`EntityForm`, `DetailView`, `ListView`, `DataTable`) emit 
 | `topbar-quick-actions-overflow-menu` | — | Right-side `⋯` popover |
 | `user-menu-logout` | — | User menu logout button |
 | `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option (`role=menuitemradio`, `aria-checked`; round flag inside, `<testid>-flag`) |
+| `user-menu-header` / `user-menu-email` / `user-menu-role` / `user-menu-org` | — | User menu header (ETP-6365, Figma): name, email (only if the session exposes one), role and organization pills. Menu groups: language, environments and companies (`menu-my-companies`, `menu-tenant-upgrade`), account (`menu-account`, `menu-cookie-settings`), logout (`user-menu-logout`); a divider is drawn only between non-empty groups |
 | `location-field-{name}` | `location-field-city`, `location-field-postalCode` | Location modal input fields |
 | `location-country-picker` | — | Location modal country select |
 | `location-save` | — | Location modal save button |

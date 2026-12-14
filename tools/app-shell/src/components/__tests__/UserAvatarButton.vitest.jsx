@@ -197,7 +197,7 @@ describe('UserAvatarButton', () => {
     // disappeared on hover. Dark mode was already using a 20% tint and read fine.
     const logoutItem = screen.getByTestId('user-menu-logout');
     expect(logoutItem.className).not.toMatch(/focus:bg-destructive(?![/-])/);
-    expect(logoutItem.className).toMatch(/focus:bg-destructive\/10/);
+    expect(logoutItem.className).toMatch(/text-\[#F53D6B\]/);
   });
 
   it('switches the locale when a language option is clicked', async () => {
@@ -225,8 +225,8 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText(`role: ${longRole}`)).toHaveAttribute('title', longRole);
-    expect(screen.getByText(`organization: ${longOrg}`)).toHaveAttribute('title', longOrg);
+    expect(screen.getByText(longRole)).toHaveAttribute('title', longRole);
+    expect(screen.getByTestId('user-menu-org')).toHaveAttribute('title', longOrg);
   });
 
   // ETP-5329. The role line wraps long joined names instead of clipping them with an ellipsis
@@ -242,11 +242,11 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    const roleLine = screen.getByText(/^role: /);
+    const roleLine = screen.getByTestId('user-menu-role');
     expect(roleLine.className).toMatch(/\bbreak-words\b/);
     expect(roleLine.className).not.toMatch(/\btruncate\b/);
 
-    const orgLine = screen.getByText(/^organization: /);
+    const orgLine = screen.getByText('Some Organization');
     expect(orgLine.className).toMatch(/\btruncate\b/);
   });
 
@@ -263,7 +263,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Finanzas-Ventas')).toHaveAttribute('title', 'Finanzas-Ventas');
+    expect(screen.getByText('Finanzas-Ventas')).toHaveAttribute('title', 'Finanzas-Ventas');
     expect(screen.queryByText(/Personal – x/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Finance-Sales/)).not.toBeInTheDocument();
   });
@@ -278,7 +278,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Finanzas')).toHaveAttribute('title', 'Finanzas');
+    expect(screen.getByText('Finanzas')).toHaveAttribute('title', 'Finanzas');
   });
 
   // ETP-5329. Same single-role-name shape as above, exercised with a different translatable
@@ -291,7 +291,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Ventas')).toHaveAttribute('title', 'Ventas');
+    expect(screen.getByText('Ventas')).toHaveAttribute('title', 'Ventas');
     expect(screen.queryByText(/Sales/)).not.toBeInTheDocument();
     expect(screen.queryByText(/roleNameSales/)).not.toBeInTheDocument();
   });
@@ -305,7 +305,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: CustomTemplateRole')).toHaveAttribute(
+    expect(screen.getByText('CustomTemplateRole')).toHaveAttribute(
       'title',
       'CustomTemplateRole'
     );
@@ -320,7 +320,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Ventas-CustomTemplateRole')).toHaveAttribute(
+    expect(screen.getByText('Ventas-CustomTemplateRole')).toHaveAttribute(
       'title',
       'Ventas-CustomTemplateRole'
     );
@@ -333,7 +333,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Personal Role')).toHaveAttribute('title', 'Personal Role');
+    expect(screen.getByText('Personal Role')).toHaveAttribute('title', 'Personal Role');
   });
 
   it('falls back to the personal-role name when effectiveRoleNames is absent', () => {
@@ -343,7 +343,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Personal Role')).toHaveAttribute('title', 'Personal Role');
+    expect(screen.getByText('Personal Role')).toHaveAttribute('title', 'Personal Role');
   });
 
   it('renders the expanded sidebar-footer row with username and chevron', () => {
@@ -394,7 +394,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Administrador')).toHaveAttribute('title', 'Administrador');
+    expect(screen.getByText('Administrador')).toHaveAttribute('title', 'Administrador');
     expect(screen.queryByText(/Google SL Admin/)).not.toBeInTheDocument();
     expect(screen.queryByText(/roleNameAdmin/)).not.toBeInTheDocument();
   });
@@ -406,7 +406,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Administrador')).toBeInTheDocument();
+    expect(screen.getByText('Administrador')).toBeInTheDocument();
     expect(screen.queryByText(/Ventas/)).not.toBeInTheDocument();
   });
 
@@ -417,7 +417,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Ventas')).toBeInTheDocument();
+    expect(screen.getByText('Ventas')).toBeInTheDocument();
     expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument();
   });
 
@@ -440,7 +440,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.getByText('role: Administrator')).toHaveAttribute('title', 'Administrator');
+    expect(screen.getByText('Administrator')).toHaveAttribute('title', 'Administrator');
     expect(screen.queryByText(/Google SL Admin/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument();
   });
@@ -452,9 +452,20 @@ describe('UserAvatarButton', () => {
 
     expect(() => render(<UserAvatarButton />)).not.toThrow();
 
-    expect(screen.getByText('role: Google SL Admin')).toHaveAttribute('title', 'Google SL Admin');
+    expect(screen.getByText('Google SL Admin')).toHaveAttribute('title', 'Google SL Admin');
     expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument();
     expect(screen.getByText('G')).toBeInTheDocument();
+  });
+
+  it('shows the account email under the name only when the session exposes one', () => {
+    authOverrides = { account: { id: 'a1', email: 'isaias@example.com' } };
+    const { unmount } = render(<UserAvatarButton />);
+    expect(screen.getByTestId('user-menu-email')).toHaveTextContent('isaias@example.com');
+    unmount();
+
+    authOverrides = {};
+    render(<UserAvatarButton />);
+    expect(screen.queryByTestId('user-menu-email')).not.toBeInTheDocument();
   });
 
   it('hides the language section when locale switching is unavailable', () => {
@@ -462,7 +473,7 @@ describe('UserAvatarButton', () => {
 
     render(<UserAvatarButton />);
 
-    expect(screen.queryByText('language')).not.toBeInTheDocument();
+    expect(screen.queryByText('userMenuLanguages')).not.toBeInTheDocument();
   });
   // ETP-5351 — the plan and the account settings belong to the customer, not to an operator in a
   // support session; both entries go, while logout (the way out) stays.

@@ -19,16 +19,16 @@ export function localeFlagCode(code) {
 }
 
 /**
- * Language group of the user menu (and the portal's): "Idioma" heading with no icon, then one row
+ * Language group of the user menu (and the portal's): "Idiomas" heading with no icon, then one row
  * per language with its round flag, label and, on the active one, a soft background and a check.
  * Shared by `UserAvatarButton` and the portal user menu.
  */
-export function LanguageMenuSection({ locale, setLocale, testIdFor = (code) => `user-menu-language-${code}` }) {
+export function LanguageMenuSection({ locale, setLocale, testIdFor = (code) => `user-menu-language-${code}`, className = '' }) {
   const ui = useUI();
   return (
-    <div role="group" aria-label={ui('language')} className="py-1">
+    <div role="group" aria-label={ui('userMenuLanguages')} className={className}>
       <p className="px-4 py-1 text-xs leading-6 font-normal tracking-[-0.005em] text-[#6B7280]">
-        {ui('language')}
+        {ui('userMenuLanguages')}
       </p>
       <div className="px-2">
         {MENU_LOCALES.map((l) => {
