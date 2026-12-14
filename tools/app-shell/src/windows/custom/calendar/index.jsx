@@ -92,19 +92,6 @@ function PeriodsExpandablePanelForCalendar(props) {
   );
 }
 
-// `topbarExtra` (DetailView.jsx's left-group slot, right after Cancel and the status pills — where
-// every document shows its status, ETP-5592) passes { data, recordId, token, apiBaseUrl, api, ... }
-// — `apiBaseUrl` here is DetailView's own base (`.../fiscal-calendar`), so it needs the same
-// rewrite as the secondary-tab panels above to reach the `end-year-close` spec's accounting endpoint.
-function YearCloseStatusBadgeForCalendar(props) {
-  return (
-    <YearCloseStatusBadge
-      {...props}
-      apiBaseUrl={`${rootApiBase(props.apiBaseUrl)}/end-year-close`}
-      data-testid="YearCloseStatusBadge__5e732c" />
-  );
-}
-
 export default function CalendarWindow(props) {
   const ui = useUI();
   // `/new` routes carry the literal recordId `'new'`: no year to ask about yet (ETP-5592 CP-15).
@@ -165,7 +152,7 @@ export default function CalendarWindow(props) {
         {...props}
         apiBaseUrl={yearApiBaseUrl}
         secondaryTabs={secondaryTabs}
-        topbarExtra={YearCloseStatusBadgeForCalendar}
+        topbarExtra={YearCloseStatusBadge}
         Table={YearTableWithCloseStatus}
         menuActions={menuActionsForCalendar}
         processes={processesForCalendar}

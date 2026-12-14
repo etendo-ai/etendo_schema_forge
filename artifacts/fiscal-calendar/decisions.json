@@ -2,6 +2,8 @@
   "$schema": "decisions-v2",
   "version": 2,
   "window": {
+    "statusField": "none",
+    "_statusFieldNote": "ETP-5592: etgoPeriodStatus is a status-type column, which the generator would pick as the document status and render as a raw-code pill (P). The header shows it with labels through topbarExtra (YearCloseStatusBadge) instead.",
     "category": "finance",
     "name": "Fiscal Calendar",
     "detailEntity": null,

@@ -1,8 +1,8 @@
 {
   "version": "0.7.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-12-14T13:10:43.378Z",
-  "checksum": "b1bcf42f3ec03b49",
+  "updatedAt": "2026-12-14T13:18:08.176Z",
+  "checksum": "c2fa6a4ad4afc273",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -69,6 +69,7 @@
         }
       },
       "detailEntity": null,
+      "statusField": "none",
       "listSortBy": "fiscalYear desc",
       "labelOverrides": {
         "es_ES": {
@@ -314,6 +315,7 @@
         }
       },
       "detailEntity": null,
+      "statusField": "none",
       "listSortBy": "fiscalYear desc",
       "labelOverrides": {
         "es_ES": {

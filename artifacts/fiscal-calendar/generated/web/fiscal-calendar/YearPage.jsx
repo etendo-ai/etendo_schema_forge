@@ -19,7 +19,7 @@ const summary = [
 
 ];
 
-const statusField = 'etgoPeriodStatus';
+const statusField = null;
 // @sf-generated-end summary:year
 
 // @sf-generated-start extraBadges:year

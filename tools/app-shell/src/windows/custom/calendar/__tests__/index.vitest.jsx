@@ -74,6 +74,7 @@ vi.mock('@/windows/custom/fiscal-calendar/UndoCloseYearModal', () => ({
 import { screen } from '@testing-library/react';
 import CalendarWindow from '../index.jsx';
 import YearTableWithCloseStatus from '../YearTableWithCloseStatus.jsx';
+import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
 
 describe('CalendarWindow', () => {
   it('passes the expected secondaryTabs to YearPage', () => {
@@ -118,14 +119,6 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.topbarRight).toBeUndefined();
   });
 
-  it('rewrites the injected apiBaseUrl to end-year-close for the year-close status badge', () => {
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe('https://api.test/end-year-close');
-    expect(globalThis.__lastYearCloseStatusBadgeProps.recordId).toBe('year1');
-  });
-
   it('sends the header, Accounting tab, and Periods tab to three distinct spec bases', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
     const AccountingPanelForCalendar = globalThis.__lastCalendarPageProps.secondaryTabs[1].Panel;
@@ -155,16 +148,9 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.apiBaseUrl).toBe('/fiscal-calendar');
   });
 
-  it('routes the status badge to the same end-year-close spec as the Accounting tab (never re-derived)', () => {
-    // The status pill and the Contabilidad tab must read from the exact same accounting
-    // endpoint so they can never disagree with each other about whether a year is closed.
+  it('passes YearCloseStatusBadge itself as topbarExtra (it reads the record, no endpoint to rewrite)', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
-    const AccountingPanelForCalendar = globalThis.__lastCalendarPageProps.secondaryTabs[1].Panel;
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<AccountingPanelForCalendar parentId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe(globalThis.__lastAccountingPanelProps.apiBaseUrl);
+    expect(globalThis.__lastCalendarPageProps.topbarExtra).toBe(YearCloseStatusBadge);
   });
 
   it('passes YearTableWithCloseStatus as the list Table override (no wrapper needed — the apiBaseUrl rewrite for the status column happens inside its own col.render)', () => {
