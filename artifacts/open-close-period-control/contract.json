@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "generatedAt": "2026-06-25T12:12:33.694Z",
-  "updatedAt": "2026-10-22T17:16:47.786Z",
-  "checksum": "4690ffca1435bb92",
+  "updatedAt": "2026-12-04T18:23:51.570Z",
+  "checksum": "2f441d2907f3078d",
   "frontendContract": {
     "window": {
       "id": "E66E701CCBA14B8BA480CBDE37C50D7A",
@@ -895,7 +895,10 @@
             "column": "Status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -903,7 +906,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "calendar",
@@ -911,7 +918,11 @@
             "column": "C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "organization",
@@ -919,7 +930,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "year",
@@ -927,7 +942,11 @@
             "column": "C_Year_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "periodNo",
@@ -935,7 +954,11 @@
             "column": "PeriodNo",
             "type": "integer",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "name",
@@ -943,7 +966,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "startingDate",
@@ -951,7 +978,11 @@
             "column": "StartDate",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "endingDate",
@@ -959,7 +990,10 @@
             "column": "EndDate",
             "type": "date",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "periodType",
@@ -967,7 +1001,11 @@
             "column": "PeriodType",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "processNow",
@@ -975,7 +1013,10 @@
             "column": "Processing",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "closingFactAcctGroupID",
@@ -983,7 +1024,10 @@
             "column": "Close_Fact_Acct_Group_ID",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "regularizationFactAcctGroupID",
@@ -991,7 +1035,10 @@
             "column": "Reg_Fact_Acct_Group_ID",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "divideupFactAcctGroupID",
@@ -999,7 +1046,10 @@
             "column": "Divideup_Fact_Acct_Group_ID",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "openFactAcctGroupID",
@@ -1007,7 +1057,10 @@
             "column": "Open_Fact_Acct_Group_ID",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "openClose",
@@ -1015,7 +1068,11 @@
             "column": "OpenClose",
             "type": "button",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "client",
@@ -1023,7 +1080,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -1031,7 +1092,11 @@
             "column": "C_Period_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1039,7 +1104,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1047,7 +1116,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -1055,7 +1128,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1063,7 +1140,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ]
       },
@@ -1078,7 +1159,11 @@
             "column": "C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "periodStatus",
@@ -1086,7 +1171,10 @@
             "column": "PeriodStatus",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "active",
@@ -1094,7 +1182,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "documentCategory",
@@ -1102,7 +1194,11 @@
             "column": "DocBaseType",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "id",
@@ -1110,7 +1206,11 @@
             "column": "C_PeriodControl_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "organization",
@@ -1118,7 +1218,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "period",
@@ -1126,7 +1230,11 @@
             "column": "C_Period_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "periodAction",
@@ -1134,7 +1242,11 @@
             "column": "PeriodAction",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "processNow",
@@ -1142,7 +1254,10 @@
             "column": "Processing",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "openClose",
@@ -1150,7 +1265,11 @@
             "column": "OpenClose",
             "type": "button",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "client",
@@ -1158,7 +1277,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "creationDate",
@@ -1166,7 +1289,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1174,7 +1301,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -1182,7 +1313,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1190,7 +1325,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "year",
@@ -1198,7 +1337,11 @@
             "column": "C_Year_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ],
         "javaQualifier": "period-control-doc-openclose"

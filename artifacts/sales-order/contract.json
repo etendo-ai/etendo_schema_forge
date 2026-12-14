@@ -1,15 +1,15 @@
 {
-  "version": "0.44.0",
+  "version": "0.45.0",
   "generatedAt": "2026-05-12T16:47:39.614Z",
-  "updatedAt": "2026-12-02T18:02:39.513Z",
-  "checksum": "786e21d4e8d682a3",
+  "updatedAt": "2026-12-11T14:28:23.216Z",
+  "checksum": "625a5e008b44271d",
   "frontendContract": {
     "window": {
       "id": "143",
       "name": "Sales Order",
       "primaryEntity": "header",
       "category": "sales",
-      "agentPrompt": "Sales orders: orders from customers. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
+      "agentPrompt": "Sales orders: orders from customers. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_upload {purpose:\"attachment\", spec, id, name}, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -59,6 +59,8 @@
       },
       "dateFilterKey": "orderDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {
@@ -1266,7 +1268,7 @@
       "name": "Sales Order",
       "primaryEntity": "header",
       "category": "sales",
-      "agentPrompt": "Sales orders: orders from customers. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
+      "agentPrompt": "Sales orders: orders from customers. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_upload {purpose:\"attachment\", spec, id, name}, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -1316,6 +1318,8 @@
       },
       "dateFilterKey": "orderDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {
@@ -1338,7 +1342,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "transactionDocument",
@@ -1346,7 +1354,11 @@
             "column": "C_DocTypeTarget_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "documentNo",
@@ -1354,7 +1366,11 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 30
+            }
           },
           {
             "name": "cReturnReasonID",
@@ -1362,7 +1378,10 @@
             "column": "C_Return_Reason_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "orderDate",
@@ -1370,7 +1389,11 @@
             "column": "DateOrdered",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "businessPartner",
@@ -1378,7 +1401,11 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "partnerAddress",
@@ -1386,7 +1413,11 @@
             "column": "C_BPartner_Location_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "rMPickFromShipment",
@@ -1394,7 +1425,10 @@
             "column": "RM_PickFromShipment",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "priceList",
@@ -1402,7 +1436,11 @@
             "column": "M_PriceList_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "scheduledDeliveryDate",
@@ -1410,7 +1448,11 @@
             "column": "DatePromised",
             "type": "date",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "rMReceiveMaterials",
@@ -1418,7 +1460,10 @@
             "column": "RM_ReceiveMaterials",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "paymentMethod",
@@ -1426,7 +1471,10 @@
             "column": "FIN_Paymentmethod_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "rMCreateInvoice",
@@ -1434,7 +1482,10 @@
             "column": "RM_CreateInvoice",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "paymentTerms",
@@ -1442,7 +1493,11 @@
             "column": "C_PaymentTerm_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "warehouse",
@@ -1450,7 +1505,11 @@
             "column": "M_Warehouse_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "invoiceTerms",
@@ -1458,7 +1517,11 @@
             "column": "InvoiceRule",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "documentStatus",
@@ -1466,7 +1529,11 @@
             "column": "DocStatus",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "grandTotalAmount",
@@ -1474,7 +1541,11 @@
             "column": "GrandTotal",
             "type": "amount",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "summedLineAmount",
@@ -1482,7 +1553,11 @@
             "column": "TotalLines",
             "type": "amount",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "currency",
@@ -1490,7 +1565,11 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "userContact",
@@ -1498,7 +1577,10 @@
             "column": "AD_User_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "documentType",
@@ -1506,7 +1588,11 @@
             "column": "C_DocType_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "reservationStatus",
@@ -1514,7 +1600,10 @@
             "column": "SO_Res_Status",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "orderReference",
@@ -1522,7 +1611,10 @@
             "column": "POReference",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "salesRepresentative",
@@ -1530,7 +1622,10 @@
             "column": "SalesRep_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "description",
@@ -1538,7 +1633,10 @@
             "column": "Description",
             "type": "text",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "invoiceAddress",
@@ -1546,7 +1644,11 @@
             "column": "BillTo_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "deliveryLocation",
@@ -1554,7 +1656,10 @@
             "column": "Delivery_Location_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "aPRMAddPayment",
@@ -1562,7 +1667,10 @@
             "column": "EM_APRM_AddPayment",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "documentAction",
@@ -1570,7 +1678,11 @@
             "column": "DocAction",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "copyFrom",
@@ -1578,7 +1690,10 @@
             "column": "CopyFrom",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "copyFromPO",
@@ -1586,7 +1701,10 @@
             "column": "CopyFromPO",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "deliveryMethod",
@@ -1594,7 +1712,11 @@
             "column": "DeliveryViaRule",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "shippingCompany",
@@ -1602,7 +1724,10 @@
             "column": "M_Shipper_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "deliveryTerms",
@@ -1610,7 +1735,11 @@
             "column": "DeliveryRule",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "freightCostRule",
@@ -1618,7 +1747,11 @@
             "column": "FreightCostRule",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "freightAmount",
@@ -1626,7 +1759,11 @@
             "column": "FreightAmt",
             "type": "amount",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "printDiscount",
@@ -1634,7 +1771,11 @@
             "column": "IsDiscountPrinted",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "priority",
@@ -1642,7 +1783,11 @@
             "column": "PriorityRule",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "salesCampaign",
@@ -1650,7 +1795,10 @@
             "column": "C_Campaign_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "chargeAmount",
@@ -1658,7 +1806,10 @@
             "column": "ChargeAmt",
             "type": "amount",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "charge",
@@ -1666,7 +1817,10 @@
             "column": "C_Charge_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "activity",
@@ -1674,7 +1828,10 @@
             "column": "C_Activity_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "trxOrganization",
@@ -1682,7 +1839,10 @@
             "column": "AD_OrgTrx_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "deliveryStatus",
@@ -1690,7 +1850,10 @@
             "column": "DeliveryStatus",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "quotation",
@@ -1698,7 +1861,10 @@
             "column": "Quotation_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "cashVAT",
@@ -1706,7 +1872,11 @@
             "column": "Iscashvat",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "invoiceStatus",
@@ -1714,7 +1884,10 @@
             "column": "InvoiceStatus",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "calculatePromotions",
@@ -1722,7 +1895,10 @@
             "column": "Calculate_Promotions",
             "type": "button",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "rMAddOrphanLine",
@@ -1730,7 +1906,10 @@
             "column": "RM_AddOrphanLine",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "createOrder",
@@ -1738,7 +1917,10 @@
             "column": "Convertquotation",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "rejectReason",
@@ -1746,7 +1928,10 @@
             "column": "C_Reject_Reason_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "validUntil",
@@ -1754,7 +1939,10 @@
             "column": "validuntil",
             "type": "date",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 19
+            }
           },
           {
             "name": "cancelledorder",
@@ -1762,7 +1950,10 @@
             "column": "Cancelledorder_id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "replacedorder",
@@ -1770,7 +1961,10 @@
             "column": "Replacedorder_id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "replacementorderID",
@@ -1778,7 +1972,10 @@
             "column": "Replacementorder_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "isCanceled",
@@ -1786,7 +1983,11 @@
             "column": "Iscancelled",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "externalBusinessPartnerReference",
@@ -1794,7 +1995,10 @@
             "column": "BPartner_ExtRef",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 256
+            }
           },
           {
             "name": "aeatsiiFechaOperacion",
@@ -1802,7 +2006,10 @@
             "column": "EM_Aeatsii_Fecha_Operacion",
             "type": "date",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 19
+            }
           },
           {
             "name": "aeatsiiDescripcionSii",
@@ -1810,7 +2017,10 @@
             "column": "EM_Aeatsii_Descripcion_Sii",
             "type": "text",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "project",
@@ -1818,7 +2028,10 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "costcenter",
@@ -1826,7 +2039,10 @@
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "asset",
@@ -1834,7 +2050,10 @@
             "column": "A_Asset_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "stDimension",
@@ -1842,7 +2061,10 @@
             "column": "User1_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "ndDimension",
@@ -1850,7 +2072,10 @@
             "column": "User2_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "cancelAndReplace",
@@ -1858,7 +2083,10 @@
             "column": "Cancelandreplace",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "paymentStatus",
@@ -1866,7 +2094,10 @@
             "column": "PaymentStatus",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "confirmCancelAndReplace",
@@ -1874,7 +2105,10 @@
             "column": "Confirmcancelandreplace",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "etvfacReversedInvoice",
@@ -1882,7 +2116,10 @@
             "column": "EM_Etvfac_Reversed_Invoice",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "etgoTotalDiscount",
@@ -1890,7 +2127,10 @@
             "column": "EM_Etgo_Total_Discount",
             "type": "decimal",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -1898,7 +2138,11 @@
             "column": "C_Order_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -1906,7 +2150,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "active",
@@ -1914,7 +2162,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "delivered",
@@ -1922,7 +2174,11 @@
             "column": "IsDelivered",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "reinvoice",
@@ -1930,7 +2186,11 @@
             "column": "IsInvoiced",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "print",
@@ -1938,7 +2198,11 @@
             "column": "IsPrinted",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "accountingDate",
@@ -1946,7 +2210,11 @@
             "column": "DateAcct",
             "type": "date",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "processNow",
@@ -1954,7 +2222,10 @@
             "column": "Processing",
             "type": "button",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "processed",
@@ -1962,7 +2233,11 @@
             "column": "Processed",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "datePrinted",
@@ -1970,7 +2245,10 @@
             "column": "DatePrinted",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "salesTransaction",
@@ -1978,7 +2256,11 @@
             "column": "IsSOTrx",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "formOfPayment",
@@ -1986,7 +2268,11 @@
             "column": "PaymentRule",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "posted",
@@ -1994,7 +2280,11 @@
             "column": "Posted",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "priceIncludesTax",
@@ -2002,7 +2292,10 @@
             "column": "IsTaxIncluded",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "selected",
@@ -2010,7 +2303,11 @@
             "column": "IsSelected",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "dropShipContact",
@@ -2018,7 +2315,10 @@
             "column": "DropShip_User_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "dropShipPartner",
@@ -2026,7 +2326,10 @@
             "column": "DropShip_BPartner_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "dropShipLocation",
@@ -2034,7 +2337,10 @@
             "column": "DropShip_Location_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "selfService",
@@ -2042,7 +2348,11 @@
             "column": "IsSelfService",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "generateTemplate",
@@ -2050,7 +2360,10 @@
             "column": "Generatetemplate",
             "type": "button",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "deliveryNotes",
@@ -2058,7 +2371,10 @@
             "column": "Deliverynotes",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "incoterms",
@@ -2066,7 +2382,10 @@
             "column": "C_Incoterms_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "iNCOTERMSDescription",
@@ -2074,7 +2393,10 @@
             "column": "Incotermsdescription",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "createPOLines",
@@ -2082,7 +2404,10 @@
             "column": "Create_POLines",
             "type": "button",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "creationDate",
@@ -2090,7 +2415,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -2098,7 +2427,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "deliveryStatusPurchase",
@@ -2106,7 +2439,10 @@
             "column": "DeliveryStatusPurchase",
             "type": "integer",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "fINPaymentPriorityID",
@@ -2114,7 +2450,10 @@
             "column": "FIN_Payment_Priority_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "rMPickfromreceipt",
@@ -2122,7 +2461,10 @@
             "column": "RM_Pickfromreceipt",
             "type": "button",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "updated",
@@ -2130,7 +2472,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -2138,7 +2484,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "psd2GenerateBankPayment",
@@ -2146,7 +2496,10 @@
             "column": "EM_Psd2_Generate_Bank_Payment",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "eTGOCurrencyRate",
@@ -2154,7 +2507,10 @@
             "column": "EM_ETGO_Currency_Rate",
             "type": "decimal",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "eTPRRemovePayment",
@@ -2162,7 +2518,11 @@
             "column": "EM_Etpr_Remove_Payment",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "eTGODeliveryStatus",
@@ -2170,7 +2530,10 @@
             "column": "EM_ETGO_Delivery_Status",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "eTGODelivStatusPurchase",
@@ -2178,7 +2541,10 @@
             "column": "EM_ETGO_Deliv_Status_Purchase",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           },
           {
             "name": "eTGOInvoiceStatus",
@@ -2186,7 +2552,10 @@
             "column": "EM_ETGO_Invoice_Status",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 4
+            }
           }
         ]
       },
@@ -2202,6 +2571,10 @@
             "type": "foreignKey",
             "visibility": "editable",
             "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            },
             "order": 1
           },
           {
@@ -2211,6 +2584,9 @@
             "type": "text",
             "visibility": "editable",
             "required": false,
+            "validation": {
+              "maxLength": 2000
+            },
             "order": 2
           },
           {
@@ -2220,6 +2596,10 @@
             "type": "quantity",
             "visibility": "editable",
             "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            },
             "order": 3
           },
           {
@@ -2229,6 +2609,10 @@
             "type": "price",
             "visibility": "editable",
             "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            },
             "order": 4
           },
           {
@@ -2238,6 +2622,11 @@
             "type": "decimal",
             "visibility": "editable",
             "required": false,
+            "validation": {
+              "maxLength": 22,
+              "minimum": 0,
+              "maximum": 100
+            },
             "order": 5
           },
           {
@@ -2247,6 +2636,10 @@
             "type": "foreignKey",
             "visibility": "editable",
             "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            },
             "order": 6
           },
           {
@@ -2256,6 +2649,9 @@
             "type": "amount",
             "visibility": "readOnly",
             "required": false,
+            "validation": {
+              "maxLength": 2
+            },
             "order": 7
           },
           {
@@ -2264,7 +2660,11 @@
             "column": "Line",
             "type": "integer",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "operativeQuantity",
@@ -2272,7 +2672,10 @@
             "column": "Aumqty",
             "type": "quantity",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2
+            }
           },
           {
             "name": "operativeUOM",
@@ -2280,7 +2683,10 @@
             "column": "C_Aum",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "goodsShipmentLine",
@@ -2288,7 +2694,10 @@
             "column": "M_Inoutline_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "uOM",
@@ -2296,7 +2705,11 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "attributeSetValue",
@@ -2304,7 +2717,10 @@
             "column": "M_AttributeSetInstance_ID",
             "type": "productAttribute",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "cReturnReasonID",
@@ -2312,7 +2728,10 @@
             "column": "C_Return_Reason_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "unitPrice",
@@ -2320,7 +2739,11 @@
             "column": "PriceActual",
             "type": "price",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "grossUnitPrice",
@@ -2328,7 +2751,10 @@
             "column": "Gross_Unit_Price",
             "type": "price",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2
+            }
           },
           {
             "name": "lineNetAmount",
@@ -2336,7 +2762,11 @@
             "column": "LineNetAmt",
             "type": "amount",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "grossListPrice",
@@ -2344,7 +2774,10 @@
             "column": "GrossPriceList",
             "type": "decimal",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "warehouseRule",
@@ -2352,7 +2785,10 @@
             "column": "M_Warehouse_Rule_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "replacedorderline",
@@ -2360,7 +2796,10 @@
             "column": "Replacedorderline_id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "stockReservation",
@@ -2368,7 +2807,10 @@
             "column": "Create_Reservation",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "taxableAmount",
@@ -2376,7 +2818,10 @@
             "column": "Taxbaseamt",
             "type": "amount",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "invoicedQuantity",
@@ -2384,7 +2829,11 @@
             "column": "QtyInvoiced",
             "type": "quantity",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "deliveredQuantity",
@@ -2392,7 +2841,11 @@
             "column": "QtyDelivered",
             "type": "quantity",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "orderDate",
@@ -2400,7 +2853,11 @@
             "column": "DateOrdered",
             "type": "date",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "scheduledDeliveryDate",
@@ -2408,7 +2865,10 @@
             "column": "DatePromised",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "warehouse",
@@ -2416,7 +2876,11 @@
             "column": "M_Warehouse_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "reservedQuantity",
@@ -2424,7 +2888,11 @@
             "column": "QtyReserved",
             "type": "quantity",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "shippingCompany",
@@ -2432,7 +2900,10 @@
             "column": "M_Shipper_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "businessPartner",
@@ -2440,7 +2911,10 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "directShipment",
@@ -2448,7 +2922,11 @@
             "column": "DirectShip",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "freightAmount",
@@ -2456,7 +2934,11 @@
             "column": "FreightAmt",
             "type": "amount",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "partnerAddress",
@@ -2464,7 +2946,10 @@
             "column": "C_BPartner_Location_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "cancelPriceAdjustment",
@@ -2472,7 +2957,10 @@
             "column": "CANCELPRICEAD",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 0
+            }
           },
           {
             "name": "orderUOM",
@@ -2480,7 +2968,10 @@
             "column": "M_Product_Uom_Id",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "orderQuantity",
@@ -2488,7 +2979,10 @@
             "column": "QuantityOrder",
             "type": "quantity",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "baseGrossUnitPrice",
@@ -2496,7 +2990,11 @@
             "column": "grosspricestd",
             "type": "price",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "standardPrice",
@@ -2504,7 +3002,11 @@
             "column": "PriceStd",
             "type": "price",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "editLineAmount",
@@ -2512,7 +3014,10 @@
             "column": "Iseditlinenetamt",
             "type": "boolean",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "quotationLine",
@@ -2520,7 +3025,10 @@
             "column": "Quotationline_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "reservationStatus",
@@ -2528,7 +3036,10 @@
             "column": "SO_Res_Status",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "manageReservation",
@@ -2536,7 +3047,10 @@
             "column": "Manage_Reservation",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "printDescription",
@@ -2544,7 +3058,11 @@
             "column": "Print_Description",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "overdueReturnDays",
@@ -2552,7 +3070,10 @@
             "column": "Overdue_Return_Days",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "organization",
@@ -2560,7 +3081,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "project",
@@ -2568,7 +3093,10 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "costcenter",
@@ -2576,7 +3104,10 @@
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "asset",
@@ -2584,7 +3115,10 @@
             "column": "A_Asset_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "stDimension",
@@ -2592,7 +3126,10 @@
             "column": "User1_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "ndDimension",
@@ -2600,7 +3137,10 @@
             "column": "User2_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "explode",
@@ -2608,7 +3148,10 @@
             "column": "Explode",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "bOMParentID",
@@ -2616,7 +3159,10 @@
             "column": "BOM_Parent_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "selectOrderLine",
@@ -2624,7 +3170,11 @@
             "column": "Relate_Orderline",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "id",
@@ -2632,7 +3182,11 @@
             "column": "C_OrderLine_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -2640,7 +3194,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "active",
@@ -2648,7 +3206,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "salesOrder",
@@ -2656,7 +3218,11 @@
             "column": "C_Order_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "dateDelivered",
@@ -2664,7 +3230,10 @@
             "column": "DateDelivered",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "invoiceDate",
@@ -2672,7 +3241,10 @@
             "column": "DateInvoiced",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "currency",
@@ -2680,7 +3252,11 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "chargeAmount",
@@ -2688,7 +3264,10 @@
             "column": "ChargeAmt",
             "type": "amount",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "charge",
@@ -2696,7 +3275,10 @@
             "column": "C_Charge_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "priceLimit",
@@ -2704,7 +3286,11 @@
             "column": "PriceLimit",
             "type": "price",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "resourceAssignment",
@@ -2712,7 +3298,10 @@
             "column": "S_ResourceAssignment_ID",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "sOPOReference",
@@ -2720,7 +3309,10 @@
             "column": "Ref_OrderLine_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "cOrderDiscountID",
@@ -2728,7 +3320,10 @@
             "column": "C_Order_Discount_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "priceAdjustment",
@@ -2736,7 +3331,10 @@
             "column": "M_Offer_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "descriptionOnly",
@@ -2744,7 +3342,11 @@
             "column": "IsDescription",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "managePrereservation",
@@ -2752,7 +3354,10 @@
             "column": "Manage_Prereservation",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "creationDate",
@@ -2760,7 +3365,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -2768,7 +3377,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "returnline",
@@ -2776,7 +3389,10 @@
             "column": "Returnline",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "updated",
@@ -2784,7 +3400,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -2792,7 +3412,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ],
         "javaQualifier": "orderLineHandler"

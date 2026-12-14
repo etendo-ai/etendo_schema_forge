@@ -9,9 +9,21 @@ import { fileURLToPath } from 'node:url';
 import { readOrderPendingDocs } from '../../../../tools/app-shell/src/windows/custom/shared/orderPendingDocs.js';
 import { ETGO_DTO_PRODUCT_ID } from '../../../../tools/app-shell/src/lib/documentTotals.js';
 import { translateBackendErrorBody } from '../../../../tools/app-shell/src/lib/backendErrors.js';
+import { isDraftStatus } from '../../../../tools/app-shell/src/lib/docStatus.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, '..', 'OrderCreateInvoice.jsx'), 'utf8');
+
+/**
+ * Evaluates the REAL `orderSummaryAmounts(d)` of the source (the totals both popups show) with
+ * the real `isDraftStatus` it imports, so the arithmetic is executed rather than pinned as text.
+ */
+function evaluateOrderSummaryAmounts(d) {
+  const m = src.match(/function orderSummaryAmounts\(d\) \{[\s\S]*?\n\}/);
+  assert.ok(m, 'could not locate function orderSummaryAmounts(d) in the source');
+  // eslint-disable-next-line no-new-func -- deliberately eval'ing the literal source under test
+  return new Function('isDraftStatus', 'd', `${m[0]}\nreturn orderSummaryAmounts(d);`)(isDraftStatus, d);
+}
 
 describe('OrderCreateInvoice', () => {
   it('exports a default function component', () => {
@@ -51,8 +63,14 @@ describe('OrderCreateInvoice', () => {
     assert.match(src, /document\.body/);
   });
 
-  it('ConfirmModal exposes shipment + invoice optional checkboxes', () => {
-    assert.match(src, /<SoCheckboxCard/);
+  // ETP-6575 — the hand-made SoCheckboxCard is gone: both popups render their shipment/invoice
+  // choice as cards of the shared ActionChoiceModal in multiple-selection mode. The behaviour
+  // (ticking, locking, the request sequence) is covered by the vitest suites under
+  // tools/app-shell/src/windows/custom/sales-order/__tests__/.
+  it('ConfirmModal and CreateDocsModal offer shipment + invoice as ActionChoiceModal checkbox cards', () => {
+    assert.match(src, /import ActionChoiceModal from '@\/components\/contract-ui\/ActionChoiceModal\.jsx'/);
+    assert.equal((src.match(/<ActionChoiceModal[\s\S]*?selectionMode="multiple"/g) || []).length, 2);
+    assert.doesNotMatch(src, /SoCheckboxCard/);
     assert.match(src, /soCreateShipmentTitle/);
     assert.match(src, /soCreateInvoiceTitle/);
   });
@@ -159,11 +177,16 @@ describe('OrderCreateInvoice', () => {
   });
 
   describe('ConfirmModal total-discount preview (ETP-4006)', () => {
-    it('applies the total-discount factor only while the order is still in DR', () => {
-      assert.match(src, /const discountPct\s*=\s*Number\(d\.etgoTotalDiscount \?\? 0\)/);
-      assert.match(src, /const isPreCompletion\s*=\s*d\.documentStatus === 'DR'/);
-      assert.match(src, /const discountFactor\s*=\s*\(isPreCompletion && discountPct > 0\) \? \(1 - discountPct \/ 100\) : 1/);
-    });
+    // ETP-6575 — the totals moved into the module-level `orderSummaryAmounts(d)` shared by both
+    // popups, and the draft check now goes through `isDraftStatus`. Evaluated, not pinned as text.
+    for (const [status, expectedSubtotal] of [['DR', 90], ['CO', 100]]) {
+      it(`applies the total-discount factor to the subtotal only while the order is in draft (${status})`, () => {
+        const { totalLines } = evaluateOrderSummaryAmounts({
+          documentStatus: status, etgoTotalDiscount: 10, grandTotalAmount: 90, summedLineAmount: 100,
+        });
+        assert.equal(totalLines, expectedSubtotal);
+      });
+    }
 
     it('computes grandTotal as grossBase directly, not totalLines + a re-derived tax delta (ETP-5132 double-discount fix, supersedes ETP-4017)', () => {
       // ETP-5132 (confirm-modal double-discount regression — see
@@ -196,32 +219,18 @@ describe('OrderCreateInvoice', () => {
   // file — so this test tracks the actual arithmetic/branching and fails if
   // the double-discount regression is reintroduced.
   describe('ConfirmModal grandTotal numeric proof (ETP-5132 double-discount fix)', () => {
-    function extractTotalsBlock(source) {
-      const re = /const discountPct[\s\S]*?const grandTotal\s*=\s*grossBase;/;
-      const m = source.match(re);
-      assert.ok(m, 'could not locate the totals computation block (const discountPct … const grandTotal = grossBase;)');
-      return m[0];
-    }
-
-    function evaluate(d) {
-      const block = extractTotalsBlock(src);
-      // eslint-disable-next-line no-new-func -- deliberately eval'ing the literal source under test
-      const fn = new Function('d', `${block}\nreturn { discountFactor, totalLines, grandTotal };`);
-      return fn(d);
-    }
 
     it('does not double-discount a Draft order whose grandTotalAmount is already GET-time-compensated (ETP-5132)', () => {
       // grossBase simulates ETP-4029's GET-time compensation: the backend
       // already applied the pending 10% total discount to grandTotalAmount
       // (100 -> 90). netBase (summedLineAmount) simulates the raw,
       // never-backend-compensated line total (100).
-      const { discountFactor, totalLines, grandTotal } = evaluate({
+      const { totalLines, grandTotal } = evaluateOrderSummaryAmounts({
         documentStatus: 'DR',
         etgoTotalDiscount: 10,
         grandTotalAmount: 90,
         summedLineAmount: 100,
       });
-      assert.equal(discountFactor, 0.9);
       assert.equal(totalLines, 90, 'Subtotal row still applies the client-side factor to the raw netBase');
       assert.equal(grandTotal, 90, 'Total row must equal grossBase as-is — not double-discounted');
       // Regression guard: the superseded ETP-4017 formula would have produced
@@ -334,16 +343,15 @@ describe('OrderCreateInvoice', () => {
       assert.match(src, /onConfirmed\(\{\s*shipment:\s*finalShipment,\s*invoice:\s*finalInvoice,\s*\}\);/);
     });
 
-    it('locks the shipment checkbox once the shipment was created', () => {
-      assert.match(src, /checked=\{createShipment\s*\|\|\s*Boolean\(shipmentResult\)\}/);
-      assert.match(src, /onChange=\{\(\)\s*=>\s*!shipmentResult\s*&&\s*setCreateShipment/);
-      assert.match(src, /disabled=\{Boolean\(shipmentResult\)\}/);
+    // ETP-6575 — a created document's card is passed to ActionChoiceModal as `locked` (rendered
+    // checked, disabled, not toggleable — proven in ActionChoiceModal.vitest.jsx; the retry flow
+    // is driven end-to-end in OrderCreateInvoice.confirmModalLifecycle.vitest.jsx).
+    it('locks the shipment card once the shipment was created', () => {
+      assert.match(src, /locked: Boolean\(shipmentResult\)/);
     });
 
-    it('locks the invoice checkbox once the invoice was created', () => {
-      assert.match(src, /checked=\{createInvoice\s*\|\|\s*Boolean\(invoiceResult\)\}/);
-      assert.match(src, /onChange=\{\(\)\s*=>\s*!invoiceResult\s*&&\s*setCreateInvoice/);
-      assert.match(src, /disabled=\{Boolean\(invoiceResult\)\}/);
+    it('locks the invoice card once the invoice was created', () => {
+      assert.match(src, /locked: Boolean\(invoiceResult\)/);
     });
 
     it('shows soAlreadyCreated label on the locked card subtitle', () => {
@@ -378,8 +386,12 @@ describe('OrderCreateInvoice', () => {
       );
     });
 
-    it('renders the error region with whiteSpace: pre-line so multiple errors keep their newline', () => {
-      assert.match(src, /whiteSpace:\s*'pre-line'/);
+    // ETP-6575 — the multi-line rendering (whiteSpace: pre-line) now belongs to the shared
+    // ActionChoiceModal / InvoiceSifStepModal, covered in ActionChoiceModal.vitest.jsx; here only
+    // the wiring: the joined errors reach both dialogs.
+    it('hands the joined error to both the choice popup and the fiscal step', () => {
+      const confirm = src.slice(src.indexOf('export function ConfirmModal'), src.indexOf('export function CreateDocsModal'));
+      assert.equal((confirm.match(/error=\{error\}/g) || []).length, 2);
     });
 
     it('routes close-after-partial-success through onConfirmed so the page reloads on the result modal', () => {
@@ -388,38 +400,18 @@ describe('OrderCreateInvoice', () => {
         src,
         /const handleClose\s*=\s*\(\)\s*=>\s*\{[\s\S]*?if\s*\(orderConfirmed\s*\|\|\s*shipmentResult\s*\|\|\s*invoiceResult\)[\s\S]*?onConfirmed\(\{[\s\S]*?shipment:\s*shipmentResult[\s\S]*?invoice:\s*invoiceResult[\s\S]*?\}\)[\s\S]*?return;[\s\S]*?\}[\s\S]*?onClose\(\);/,
       );
-      // Cancel button + X button + overlay click all use handleClose, not onClose directly
-      assert.match(src, /<div data-testid="sales-order-confirm-modal" onClick=\{handleClose\} style=\{overlayStyle\}>/);
-      assert.match(src, /onClick=\{handleClose\} style=\{closeBtn\}/);
-      assert.match(src, /onClick=\{handleClose\} disabled=\{loading\}/);
+      // Cancel, X, Esc and the backdrop all go through the dialogs' own cancel/close props, so
+      // both the choice popup and the fiscal step must be wired to handleClose, not onClose.
+      const confirm = src.slice(src.indexOf('export function ConfirmModal'), src.indexOf('export function CreateDocsModal'));
+      assert.match(confirm, /<ActionChoiceModal[\s\S]*?onCancel=\{handleClose\}/);
+      assert.match(confirm, /<InvoiceSifStepModal[\s\S]*?onClose=\{handleClose\}/);
     });
   });
 
-  describe('SoCheckboxCard — disabled (already-done) treatment', () => {
-    it('accepts a disabled prop', () => {
-      assert.match(src, /function SoCheckboxCard\(\{[^}]*disabled[^}]*\}\)/);
-    });
-
-    // ETP-5381: the click gate moved from `disabled` to `interactive` (= !disabled && !implied).
-    // A disabled card must still be inert — that is what this test has always guarded — and an
-    // implied card must be inert too: it renders no tick box, so a click could only do nothing.
-    // The `interactive` VALUE is proven for all four (disabled, implied) combinations in
-    // "ETP-5381 … / SoCheckboxCard — an implied card is inert" below; what is pinned here is that
-    // the handler is wired to that value instead of re-deriving its own gate.
-    it('blocks onClick when the card is not interactive (disabled or implied)', () => {
-      assert.match(src, /onClick=\{interactive \? onChange : undefined\}/);
-    });
-
-    it('switches to semantic success roles when disabled', () => {
-      assert.match(src, /disabled\s*\?\s*'2px solid var\(--status-success-border\)'/);
-      assert.match(src, /background:\s*disabled\s*\?\s*'var\(--status-success-bg\)'/);
-      assert.match(src, /color:\s*disabled\s*\?\s*'var\(--status-success-fg\)'/);
-    });
-
-    it('renders the checkmark for both checked and disabled states', () => {
-      assert.match(src, /\(checked\s*\|\|\s*disabled\)\s*&&\s*\(/);
-    });
-  });
+  // ETP-6575 — the 'SoCheckboxCard — disabled (already-done) treatment' block is gone with the
+  // component. Its behavioural content (a created document's card is checked and inert) is the
+  // `locked` option of ActionChoiceModal, covered in ActionChoiceModal.vitest.jsx; its colour
+  // tokens have no equivalent (the shared card has one fixed style).
 
   // ETP-5381 — "Gestionar documentos" on a COMPLETED order (CreateDocsModal). When only ONE
   // action is still pending there is nothing to choose between: the dialog's only button already
@@ -469,9 +461,8 @@ describe('OrderCreateInvoice', () => {
       return m[0];
     }
 
-    const cardSrc = sliceBetween(src, 'function SoCheckboxCard({', 'export function CreateDocsModal');
     const createDocsSrc = src.slice(idxOf(src, 'export function CreateDocsModal'));
-    const confirmSrc = sliceBetween(src, 'export function ConfirmModal', '// ── SoCheckboxCard');
+    const confirmSrc = sliceBetween(src, 'export function ConfirmModal', 'export function CreateDocsModal');
 
     /**
      * Evaluate CreateDocsModal's real decision chain for a given modal state, plus the three
@@ -499,34 +490,14 @@ describe('OrderCreateInvoice', () => {
       return fn(needsShip, needsInvoice, createShipment, createInvoice, loading);
     }
 
-    describe('SoCheckboxCard — an implied card is inert', () => {
-      function interactive(disabled, implied) {
-        // eslint-disable-next-line no-new-func -- deliberately eval'ing the literal source under test
-        return new Function('disabled', 'implied',
-          `${grabDecl(cardSrc, 'interactive')}\nreturn Boolean(interactive);`)(disabled, implied);
-      }
-
-      it('is inert when implied, inert when disabled, and clickable otherwise', () => {
-        assert.equal(interactive(false, true), false, 'an implied card must not be clickable');
-        assert.equal(interactive(true, false), false, 'a disabled card must not be clickable');
-        assert.equal(interactive(true, true), false);
-        assert.equal(interactive(false, false), true, 'an ordinary card must still toggle');
-      });
-
-      it('wires the click handler to that value rather than re-deriving a gate', () => {
-        assert.match(cardSrc, /onClick=\{interactive \? onChange : undefined\}/);
-      });
-
-      it('omits the tick box entirely when implied — it is not merely hidden or greyed', () => {
-        const gateIdx = cardSrc.indexOf('{!implied && (');
-        assert.ok(gateIdx !== -1, 'the tick box must be gated on !implied');
-        const boxIdx = cardSrc.indexOf('width: 18, height: 18');
-        assert.ok(boxIdx > gateIdx, 'the 18x18 tick box must sit inside the !implied gate');
-      });
-
-      it('exposes the implied state to the DOM for the e2e specs', () => {
-        assert.match(cardSrc, /data-implied=\{implied \? 'true' : 'false'\}/);
-      });
+    // ETP-6575 — an implied (sole) action is no longer a SoCheckboxCard with its tick box removed:
+    // CreateDocsModal passes only the pending actions as options, and with ONE option
+    // ActionChoiceModal renders its static single-option card (no checkbox, primary live on open).
+    // Driven in GeneratedOrderCreateInvoice.manageDocsLauncher.vitest.jsx.
+    it('offers only the pending actions as options', () => {
+      assert.match(createDocsSrc, /needsShip && \{\s*id: OPTION_SHIPMENT/);
+      assert.match(createDocsSrc, /needsInvoice && \{\s*id: OPTION_INVOICE/);
+      assert.match(createDocsSrc, /\]\.filter\(Boolean\)/);
     });
 
     describe('CreateDocsModal — both actions pending (a real choice, unchanged)', () => {
@@ -563,10 +534,6 @@ describe('OrderCreateInvoice', () => {
         assert.equal(r.canCreate, true);
         assert.equal(r.postsShipment, false);
         assert.equal(r.postsInvoice, true);
-      });
-
-      it('renders both cards with a tick box, since implied tracks soleAction', () => {
-        assert.equal((createDocsSrc.match(/implied=\{soleAction\}/g) || []).length, 2);
       });
 
       it('keeps the "(optional)" section label while there is something to opt out of', () => {
@@ -611,10 +578,10 @@ describe('OrderCreateInvoice', () => {
 
         it('hides the button behind loading, not behind a tick', () => {
           assert.equal(docsDecision({ ...state, loading: true }).bailsOut, true);
-          // ETP-6179: the gate also waits for the "Datos fiscales" step; loading and !canCreate
-          // still disable it.
-          assert.match(createDocsSrc, /data-testid="sales-order-manage-docs-submit"[\s\S]*?disabled=\{submitDisabled\}/);
-          assert.match(createDocsSrc, /const submitDisabled = loading \|\| !canCreate \|\|/);
+          // ETP-6575: ActionChoiceModal disables the primary while `loading` (or the fiscal
+          // preview) runs, and on `primaryDisabled` — which is !canCreate, never a tick.
+          assert.match(createDocsSrc, /primaryDisabled=\{!canCreate\}/);
+          assert.match(createDocsSrc, /loading=\{loading \|\| sif\.loading\}/);
         });
       });
     }
@@ -623,9 +590,10 @@ describe('OrderCreateInvoice', () => {
     // user never asked for — far worse than the redundant tick this ticket removed. There both
     // actions are genuinely optional, which is the distinction drawn in a84798d2a.
     describe('ConfirmModal — both checkboxes stay, and still gate creation', () => {
-      it('renders two cards, neither of them implied', () => {
-        assert.equal((confirmSrc.match(/<SoCheckboxCard/g) || []).length, 2);
-        assert.doesNotMatch(confirmSrc, /implied/);
+      it('always offers both cards, never filtered down to a sole action', () => {
+        assert.match(confirmSrc, /id: OPTION_SHIPMENT/);
+        assert.match(confirmSrc, /id: OPTION_INVOICE/);
+        assert.doesNotMatch(confirmSrc, /\.filter\(Boolean\)/);
       });
 
       it('has no soleAction shortcut of its own', () => {
@@ -640,8 +608,9 @@ describe('OrderCreateInvoice', () => {
       it('starts with both boxes unticked', () => {
         assert.match(confirmSrc, /const \[createShipment,\s+setCreateShipment\]\s+=\s+useState\(false\)/);
         assert.match(confirmSrc, /const \[createInvoice,\s+setCreateInvoice\]\s+=\s+useState\(false\)/);
-        assert.match(confirmSrc, /setCreateShipment\(v => !v\)/);
-        assert.match(confirmSrc, /setCreateInvoice\(v => !v\)/);
+        // ETP-6575: the ticks follow ActionChoiceModal's reported selection.
+        assert.match(confirmSrc, /setCreateShipment\(ids\.includes\(OPTION_SHIPMENT\)\)/);
+        assert.match(confirmSrc, /setCreateInvoice\(ids\.includes\(OPTION_INVOICE\)\)/);
       });
 
       it('creates no document when neither box was ticked', () => {
@@ -669,13 +638,11 @@ describe('OrderCreateInvoice', () => {
   });
 
   describe('semantic color roles (ETP-4767)', () => {
-    it('uses foreground roles for selected and completed checkbox indicators', () => {
-      assert.match(src, /background:\s*disabled\s*\?\s*'var\(--status-success-fg\)'\s*:\s*\(checked\s*\?\s*'var\(--status-info-fg\)'/);
-    });
-
-    it('uses semantic surface roles for the confirmation summary and warning', () => {
-      assert.match(src, /background: 'var\(--status-info-bg\)', border: '0\.5px solid var\(--status-info-border\)'/);
-      assert.match(src, /background: 'var\(--status-warning-bg\)', border: '1px solid var\(--status-warning-border\)'/);
+    // ETP-6575 — the checkbox and summary surfaces belong to ActionChoiceModal now (theme tokens,
+    // covered there). What stays local is the lock warning, delegated to the semantic banner.
+    it('renders the confirmation warning through the warning-toned InfoBanner', () => {
+      assert.match(src, /<InfoBanner\s+tone="warning"/);
+      assert.doesNotMatch(src, /'var\(--status-warning-bg\)'/);
     });
   });
 
@@ -775,15 +742,11 @@ describe('OrderCreateInvoice', () => {
       );
     });
 
-    it('renders grandTotal unconditionally via formatCurrency in both ConfirmModal and CreateDocsModal', () => {
-      const unconditionalOccurrences = (
-        src.match(/\{formatCurrency\(currency, grandTotal\)\}/g) || []
-      ).length;
-      assert.equal(
-        unconditionalOccurrences,
-        2,
-        'expected exactly 2 unconditional formatCurrency(currency, grandTotal) renders: ConfirmModal + CreateDocsModal',
-      );
+    // ETP-6575 — both popups now build their summary through the one `orderSummary`, so the
+    // unconditional render lives there once and both modals must use it.
+    it('renders grandTotal unconditionally via formatCurrency in the summary both modals share', () => {
+      assert.equal((src.match(/total: formatCurrency\(currency, grandTotal\)/g) || []).length, 1);
+      assert.equal((src.match(/= orderSummary\(ui, d, lineCount/g) || []).length, 2);
     });
   });
 

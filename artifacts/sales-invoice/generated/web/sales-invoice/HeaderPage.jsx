@@ -12,11 +12,12 @@ import ExchangeRatesTable from './ExchangeRatesTable';
 import ExchangeRatesForm from './ExchangeRatesForm';
 import RelatedDocuments from '../../../custom/RelatedDocuments';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import SifTab from '@/windows/custom/shared/SifTab.jsx';
 import SalesRectificationsTab from '@/windows/custom/sales-invoice/SalesRectificationsTab.jsx';
 import InvoiceBottomPanel from '../../../custom/InvoiceBottomPanel';
 import InvoiceTopbarExtra from '../../../custom/InvoiceTopbarExtra';
-import InvoiceDeliveryBadge from '../../../custom/InvoiceDeliveryBadge';
+import InvoiceTopbarBadges from '../../../custom/InvoiceTopbarBadges';
 import SifSendMenuItem from '../../../custom/SifSendMenuItem';
 import catalogs from './mockCatalogs';
 
@@ -789,12 +790,13 @@ export default function HeaderPage({ windowName, recordId, ...props }) {
         hideDeleteWhenComplete
         hidePrintWhen={{"documentStatus":{"notEquals":"CO"}}}
         noHeaderBorder
+        recordToolbarOverflow
         notesField="description"
         dimensionsPanelFieldKeys={["project","costcenter"]}
-        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Invoice", config: {} } }, { key: 'sif', labelKey: 'sifDataTabs.sectionTitle', Component: SifTab, placement: 'tab' }, { key: 'reversedInvoices', labelKey: 'rectificationsTab', Component: SalesRectificationsTab, placement: 'tab' }]}
+        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Invoice", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "sales-invoice", tableName: "C_Invoice", config: {} } }, { key: 'sif', labelKey: 'sifDataTabs.sectionTitle', Component: SifTab, placement: 'tab' }, { key: 'reversedInvoices', labelKey: 'rectificationsTab', Component: SalesRectificationsTab, placement: 'tab' }]}
         bottomSection={InvoiceBottomPanel}
         topbarRight={InvoiceTopbarExtra}
-        topbarExtra={InvoiceDeliveryBadge}
+        topbarExtra={InvoiceTopbarBadges}
         customMenuContent={SifSendMenuItem}
         menuActions={({ data, status }) => [
           { key: 'reactivate', label: 'Reactivate', visible: status === 'CO', labelKey: 'reactivate', successKey: 'reactivated', documentAction: 'RE',  },

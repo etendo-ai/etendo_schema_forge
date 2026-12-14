@@ -7,7 +7,6 @@ import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { PRODUCT_MOVEMENTS_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatStockQuantity } from './stockQuantityFormat';
-import { formatCalendarDate } from '@/lib/dateOnly';
 import { getRouterBase } from '@/lib/deploymentBasePath';
 import { DateRangePopover } from '@/components/ui/date-range-popover.jsx';
 import { Tag } from '@/components/ui/tag';
@@ -29,8 +28,7 @@ import {
   buildMovementsQuery,
   buildTypeLabelOrder,
   extractMovementTotals,
-  formatProcessTime,
-  movementDateTime,
+  formatMovementDateTime,
   isMovementsSortKey,
   isStorableProduct,
   isUnfilteredMovements,
@@ -110,13 +108,13 @@ function DocumentLink({ row, label, openInNewTab }) {
 function MovementRow({ row, ui, currency }) {
   const { labelKey, tone } = resolveMovementType(row);
   const typeLabel = labelKey ? ui(labelKey) : (row['movementType$_identifier'] ?? row.movementType ?? '—');
-  const time = formatProcessTime(row.etgoProcessTime);
+  const { date, time } = formatMovementDateTime(row);
   const hasDocument = row.etgoDocWindow && row.etgoDocHeaderId && row.etgoDocLabel;
 
   return (
     <div role="row" className={`${GRID} border-b border-border/50 px-3 py-2 text-sm`} data-testid="product-movements-row">
       <div role="cell" className="flex items-baseline gap-2 whitespace-nowrap">
-        <span className="font-medium tabular-nums">{formatCalendarDate(movementDateTime(row))}</span>
+        <span className="font-medium tabular-nums">{date}</span>
         {time ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="product-movements-time">{time}</span> : null}
       </div>
       <div role="cell" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">

@@ -323,7 +323,8 @@ describe('review drawer — supplier', () => {
   it('none: the vendor search and, when missing, the red error', async () => {
     await renderLoaded(makeReview({}, { header: { vendor: { state: 'none' } }, validation: { missing: ['vendor'] } }));
     expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'none');
-    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Selecciona un proveedor de Etendo…')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByTestId('invoice-inbox-review-vendor-search')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Buscar proveedor…')).toBeInTheDocument();
     expect(tid('invoice-inbox-review-vendor-error')).toHaveTextContent('Indica el proveedor');
   });
 
@@ -354,6 +355,21 @@ describe('review drawer — lines and products', () => {
     await renderLoaded(withProduct({ state: 'linked', matchedBy: 'similarity', details: { name: 'Widget A' } }));
     expect(tid('invoice-inbox-review-line-0-product')).toHaveTextContent('Por similitud');
     expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('Coincidencia exacta');
+  });
+
+  it('shows a product linked by invoice history as a resolved line', async () => {
+    await renderLoaded(withProduct({
+      state: 'linked',
+      matchedBy: 'history',
+      details: { name: 'Remembered product', searchKey: 'H-1' },
+    }, { description: 'Original OCR line' }));
+
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveTextContent('Remembered product');
+    expect(chip).toHaveTextContent('H-1');
+    expect(chip).not.toHaveTextContent('Coincidencia exacta');
+    expect(chip).not.toHaveTextContent('Elegido por OCR');
   });
 
   const suggestedProduct = (similarity) => ({
@@ -447,9 +463,9 @@ describe('review drawer — lines and products', () => {
 
   it('a line without tax shows "—" in an invalid red cell', async () => {
     await renderLoaded(makeReview({}, { lines: [line({ taxRate: null })], validation: { missing: ['line[0].tax'] } }));
-    const tax = tid('invoice-inbox-review-line-0-tax');
-    expect(tax).toHaveValue('—');
-    expect(tax).toHaveAttribute('aria-invalid', 'true');
+    const picker = tid('invoice-inbox-review-line-0-tax-picker');
+    expect(within(picker).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveAttribute('placeholder', '—');
+    expect(picker).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('numeric cells carry the full value in title, and the amount is quantity x price', async () => {
@@ -459,9 +475,8 @@ describe('review drawer — lines and products', () => {
       expect(input.title).toBe(input.value);
       expect(input.title).not.toBe('');
     }
-    // The VAT cell is a read-only display of the effective rate (the tax is chosen with the selector).
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('21%');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveAttribute('readonly');
+    // The VAT cell is ONE compact picker that shows the effective rate (the tax is chosen with the selector).
+    expect(within(tid('invoice-inbox-review-line-0-tax-picker')).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveValue('21%');
     expect(tid('invoice-inbox-review-line-0-amount')).toHaveTextContent(M(12653.63));
     expect(tid('invoice-inbox-review-line-0-amount').title).toBe(tid('invoice-inbox-review-line-0-amount').textContent);
   });
@@ -1067,5 +1082,116 @@ describe('review drawer — confirm', () => {
   it('a CONFIRMED document without an invoice id shows no link', async () => {
     await renderLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { documentNo: '10000007' } }));
     expect(maybe('invoice-inbox-review-invoice-link')).toBeNull();
+  });
+});
+
+// ── ETP-6615: review-time activity capture and the confirm hand-off ─────────────────────────────
+describe('review drawer — review time hooks (ETP-6615)', () => {
+  const CONFIRMED_BODY = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+
+  it('reports an activity for a pointer, key, wheel and scroll event inside the panel', async () => {
+    const onActivity = vi.fn();
+    await renderLoaded(makeReview(), { onActivity });
+    const form = tid('invoice-inbox-review-form');
+    fireEvent.pointerDown(form);
+    expect(onActivity).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(form, { key: 'a' });
+    expect(onActivity).toHaveBeenCalledTimes(2);
+    fireEvent.wheel(form);
+    expect(onActivity).toHaveBeenCalledTimes(3);
+    fireEvent.scroll(form);
+    expect(onActivity).toHaveBeenCalledTimes(4);
+  });
+
+  it('reports the activity of a picker panel opened from inside the drawer (capture reaches nested and portaled content)', async () => {
+    const onActivity = vi.fn();
+    await renderLoaded(makeReview(), { onActivity });
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    onActivity.mockClear();
+    const panel = tid('invoice-inbox-review-vendor-change-panel');
+    fireEvent.keyDown(panel, { key: 'b' });
+    fireEvent.pointerDown(panel);
+    expect(onActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('works without onActivity (nothing to call, nothing breaks)', async () => {
+    await renderLoaded(makeReview());
+    fireEvent.pointerDown(tid('invoice-inbox-review-form'));
+    expect(tid('invoice-inbox-review-form')).toBeInTheDocument();
+  });
+
+  it('awaits onBeforeConfirm before the confirm request is sent', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const onBeforeConfirm = vi.fn(() => gate);
+    confirmAnswer = { body: CONFIRMED_BODY };
+    await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(onBeforeConfirm).toHaveBeenCalledTimes(1));
+    const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+    expect(confirmCalls()).toHaveLength(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the panel confirm sends no timing', async () => {
+    confirmAnswer = { body: CONFIRMED_BODY };
+    await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm: vi.fn(async () => {}) });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => /\/action\/confirm$/.test(url))).toBe(true));
+    const [, init] = apiFetch.mock.calls.find(([url]) => /\/action\/confirm$/.test(url));
+    expect(JSON.parse(init.body)).toEqual({ updated: 'T0' });
+  });
+});
+
+describe('review drawer — the confirm wait is a locked state (ETP-6615)', () => {
+  const CONFIRMED_BODY = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+  const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+
+  async function startHeldConfirm(props = {}) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const onBeforeConfirm = vi.fn(() => gate);
+    confirmAnswer = { body: CONFIRMED_BODY };
+    const utils = await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm, onReprocess: vi.fn(), ...props });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(onBeforeConfirm).toHaveBeenCalledTimes(1));
+    return { ...utils, release, onBeforeConfirm };
+  }
+
+  it('during the wait close, previous, next, discard and reprocess do nothing and the confirm is not repeated', async () => {
+    const { release, onBeforeConfirm, onClose, onDiscard, nav } = await startHeldConfirm();
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(tid('invoice-inbox-review-close'));
+    fireEvent.click(tid('invoice-inbox-review-prev'));
+    fireEvent.click(tid('invoice-inbox-review-next'));
+    fireEvent.click(tid('invoice-inbox-review-discard'));
+    fireEvent.click(tid('invoice-inbox-review-reprocess'));
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    await act(async () => { await Promise.resolve(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(nav.goPrev).not.toHaveBeenCalled();
+    expect(nav.goNext).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onBeforeConfirm).toHaveBeenCalledTimes(1);
+    expect(confirmCalls()).toHaveLength(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the confirm still goes out when the wait ends (it resolves, never rejects)', async () => {
+    const { release } = await startHeldConfirm();
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the request that follows the wait carries the document token', async () => {
+    const { release } = await startHeldConfirm();
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+    expect(JSON.parse(confirmCalls()[0][1].body)).toEqual({ updated: 'T0' });
   });
 });

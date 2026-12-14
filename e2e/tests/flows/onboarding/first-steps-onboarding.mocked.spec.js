@@ -1,3 +1,6 @@
+// @covers tools/app-shell/src/pages/FirstStepsPage.jsx
+// @covers tools/app-shell/src/pages/DashboardPage.jsx
+// @covers tools/app-shell/src/components/layout/SideMenu/SideMenu.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -97,7 +100,7 @@ const progress = (page) => page.getByTestId('first-steps-progress');
  * popover that mounts on hover, and the `x/8` badge is replaced by a different element
  * (`menu-first-steps-progress-collapsed`, just the outstanding count — `3/7` does not fit in a
  * 40px tile). So neither `menu-first-steps-progress` nor `menu-item-first-steps` is in the DOM
- * until this runs. Same helper as `window-visibility-etp4249.mocked.spec.js`, kept local for
+ * until this runs. Same helper as `system/window-visibility.mocked.spec.js`, kept local for
  * the same reason it is there: it is two lines and anchoring it on the translated aria-label
  * is the only stable handle.
  */

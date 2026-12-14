@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUI, useMenuLabel } from '@/i18n';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import InvoicePaymentHistoryModal from '@/windows/custom/shared/InvoicePaymentHistoryModal.jsx';
 import SendDocumentModal from '@/components/contract-ui/SendDocumentModal';
 import { useInvoicePdf } from '@/windows/custom/shared/useInvoicePdf.js';
@@ -13,6 +14,13 @@ import {
   installmentFreeAmount,
   installmentRemittedAmount,
 } from '@/windows/custom/shared/invoiceRemittance.js';
+
+// ETP-5612 — in a responsive record toolbar the payment status is the always-visible indicator:
+// never counted in the button cap and never moved into ⋮. Applies to every variant (pending,
+// partial, overdue, remitted, paid, credit balance, fully applied, loading).
+function PaymentIndicator({ children }) {
+  return <ToolbarAction id="paymentStatus" kind="indicator" data-testid="ToolbarAction__paymentStatus">{children}</ToolbarAction>;
+}
 
 function fmt(val, curr) {
   const n = typeof val === 'string' ? parseFloat(val) : (val ?? 0);
@@ -252,7 +260,7 @@ export default function InvoiceTopbarExtra({ data, recordId, token, apiBaseUrl }
       onClose={() => setShowSendModal(false)}
       data-testid="SendDocumentModal__329004" />
   );
-  const withSendModal = (node) => (<>{node}{sendModal}</>);
+  const withSendModal = (node) => (<>{node && <PaymentIndicator data-testid="PaymentIndicator__329004">{node}</PaymentIndicator>}{sendModal}</>);
 
   // Credit instruments — mirror the grid's "Saldo pendiente" cell: green "Aplicada"
   // once fully consumed, else a "Saldo a favor · remaining" badge that opens the same
@@ -291,6 +299,7 @@ export default function InvoiceTopbarExtra({ data, recordId, token, apiBaseUrl }
     // opens when it genuinely truncates.
     return (
       <>
+        <PaymentIndicator data-testid="PaymentIndicator__329004">
         <button
           type="button"
           data-testid="payment-status-badge"
@@ -304,6 +313,7 @@ export default function InvoiceTopbarExtra({ data, recordId, token, apiBaseUrl }
             text={fmt(outstandingAbs, currency)}
             data-testid="TruncatedText__329004" />
         </button>
+        </PaymentIndicator>
         {showPaymentsModal && (
           <InvoicePaymentHistoryModal
             invoiceId={recordId}
@@ -381,6 +391,7 @@ export default function InvoiceTopbarExtra({ data, recordId, token, apiBaseUrl }
   return (
     <>
       {/* Badge pill — sole entry point to payments modal */}
+      <PaymentIndicator data-testid="PaymentIndicator__329004">
       <button
         type="button"
         data-testid="payment-status-badge"
@@ -397,6 +408,7 @@ export default function InvoiceTopbarExtra({ data, recordId, token, apiBaseUrl }
         {badgeInfo.label}
         <span style={{ opacity: 0.6, marginLeft: 4 }}>{ui('view')} &rarr;</span>
       </button>
+      </PaymentIndicator>
 
       {/* View payments modal — installment breakdown */}
       {showPaymentsModal && (

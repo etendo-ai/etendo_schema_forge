@@ -161,4 +161,10 @@ const ProductCustomTable = forwardRef(function ProductCustomTable(props, ref) {
   );
 });
 
+// ETP-6654 — the module-level array above is the whole column set (it never depends on props,
+// capabilities or view mode), so ListView can read it on its first render: the restored sort and
+// filter already travel in the first request, resolved against the real backend keys, and the
+// catalog gallery needs no hidden probe table.
+ProductCustomTable.listColumns = columns;
+
 export default ProductCustomTable;

@@ -24,6 +24,9 @@ vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicJournalView from '../DynamicJournalView.jsx';
 
 const FAMILIES = ['invoice', 'goods', 'payment'].map((value) => ({ value, label: { es_ES: `Fam-${value}` } }));

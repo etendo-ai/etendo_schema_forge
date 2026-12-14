@@ -88,7 +88,7 @@ function buildColumns(ui, locale) {
  * full page reload passes `reloadsAfterSuccess`: the toast is then parked (`notifyAfterReload`) and shown by the
  * reloaded page.
  */
-export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle, onClose, onSuccess, reloadsAfterSuccess = false }) {
+export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle, expectedDate, onClose, onSuccess, reloadsAfterSuccess = false }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -98,6 +98,7 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [laterDues, setLaterDues] = useState(0);
   const requestRef = useRef(0);
   const rowsRef = useRef([]);
 
@@ -106,7 +107,7 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
     const first = pageIndex === FIRST_PAGE;
     if (first) setLoading(true); else setLoadingMore(true);
     try {
-      const { items, total } = await fetchDueItemsPage(apiFetch, remittanceId, {
+      const { items, total, laterDues: later = 0 } = await fetchDueItemsPage(apiFetch, remittanceId, {
         search: query, page: pageIndex, pageSize: DUE_ITEMS_PAGE_SIZE,
       });
       // A newer search superseded this response: drop it.
@@ -114,6 +115,7 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
       const next = first ? items : [...rowsRef.current, ...items];
       rowsRef.current = next;
       setRows(next);
+      if (first) setLaterDues(later);
       setHasMore(total == null ? items.length === DUE_ITEMS_PAGE_SIZE : next.length < total);
       setPage(pageIndex);
     } catch (err) {
@@ -157,12 +159,22 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
     }
   };
 
+  // ETP-6247 — an empty list is usually the expected date: only dues expiring on or before it are
+  // offered. Say so (with how many are left out, when the backend counted them) instead of the
+  // bare «no pending invoices». A search with no match keeps the generic sentence.
+  const emptyMessage = !search && expectedDate
+    ? (laterDues > 0
+      ? ui('remittanceNoDueItemsLater', { date: formatCalendarDate(expectedDate, locale), count: laterDues })
+      : ui('remittanceNoDueItemsUntil', { date: formatCalendarDate(expectedDate, locale) }))
+    : null;
+
   return (
     <DocumentPickerModal
       titleKey="remittanceSelectDueItemsTitle"
       subtitle={subtitle}
       searchPlaceholderKey="remittanceSearchDueItems"
       emptyKey="remittanceNoDueItems"
+      emptyMessage={emptyMessage}
       noticeTitleKey="remittanceDueItemsNoticeTitle"
       noticeBodyKey="remittanceDueItemsNoticeBody"
       confirmKey="remittanceDueItemsConfirm"

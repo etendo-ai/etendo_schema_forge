@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { CaretRightIcon, CircleNotchIcon } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { cn } from '@/lib/utils';
@@ -8,6 +9,7 @@ import { canDrill } from './drillDown.js';
 import { cellParts, columnCount } from './reportColumns.js';
 import { rowShares, splitShares } from './reportVisuals.js';
 import StickyHScroll from './StickyHScroll.jsx';
+import { REPORT_TABLE } from './reportChrome.jsx';
 import { TrendPill } from './DynamicReportKpis.jsx';
 
 // Amounts are in the schema's currency, which the tree does not name: plain grouped numbers, as the PDF.
@@ -44,14 +46,9 @@ function AmountCell({ value, share, className, onOpen }) {
   return (
     <td className={cn(NUM, className)}>
       {onOpen && Number(value) !== 0 ? (
-        <button
-          type="button"
-          className="text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary"
-          onClick={onOpen}
-          data-testid="DynamicReportTable__cellLedger"
-        >
+        <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpen} data-testid="DynamicReportTable__cellLedger">
           {amount(value)}
-        </button>
+        </Button>
       ) : amount(value)}
       {share > 0 && (
         <span className="mt-1 ml-auto block h-0.5 w-20 rounded-full bg-muted" aria-hidden="true">
@@ -139,9 +136,11 @@ function RowToggle({ row, name, open, split, splittable, onToggle, onToggleSplit
   if (parent) label = ui(open ? 'dynamicReportCollapseRow' : 'dynamicReportExpandRow', { name });
   const rotated = parent ? open : Boolean(split);
   return (
-    <button
+    <Button
       type="button"
-      className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted"
+      variant="ghost"
+      size="icon"
+      className={REPORT_TABLE.toggle}
       aria-expanded={rotated}
       aria-label={label}
       onClick={() => (parent ? onToggle(row.node_id) : onToggleSplit(row))}
@@ -150,7 +149,7 @@ function RowToggle({ row, name, open, split, splittable, onToggle, onToggleSplit
       <CaretRightIcon
         className={cn('w-3.5 h-3.5 transition-transform', rotated && 'rotate-90')}
         data-testid="ChevronRight__2e8fe9" />
-    </button>
+    </Button>
   );
 }
 
@@ -158,14 +157,9 @@ function RowToggle({ row, name, open, split, splittable, onToggle, onToggleSplit
 function RowName({ drillable, name, onOpenLedger }) {
   if (!(onOpenLedger && drillable)) return <span>{name}</span>;
   return (
-    <button
-      type="button"
-      className="text-left text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary"
-      onClick={onOpenLedger}
-      data-testid="DynamicReportTable__ledger"
-    >
+    <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpenLedger} data-testid="DynamicReportTable__ledger">
       {name}
-    </button>
+    </Button>
   );
 }
 
@@ -203,7 +197,7 @@ function cellOpener({ row, group, which, explainable, drillable, mode, onOpenRes
 export default function DynamicReportTable({ rows, groups, mode, expanded, onToggle, splitBy, splits, onToggleSplit, onOpenLedger, onOpenResult = null, totals = null }) {
   const ui = useUI();
   const shares = useMemo(() => rowShares(rows), [rows]);
-  const th = 'px-3 py-2 font-medium uppercase tracking-wide';
+  const th = REPORT_TABLE.cell;
   const amountsMode = groups.some((g) => g.amounts);
   const withSubLabels = !amountsMode || groups.some((g) => g.columns.length > (g.amounts?.length ?? 1));
   const periodRow = !amountsMode || groups.length > 1;
@@ -213,29 +207,29 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
     <StickyHScroll data-testid="StickyHScroll__2e8fe9">
       <table className="w-full border-collapse text-sm" data-testid="DynamicReportTable">
         <thead>
-          <tr className="text-xs text-muted-foreground bg-muted border-b border-border/60">
+          <tr className="text-xs font-semibold text-text-primary bg-muted border-b border-border-subtle">
             <th scope="col" rowSpan={headRows} className={cn(th, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[16rem]')}>{ui('dynamicReportConcept')}</th>
             {periodRow && groups.map((g) => (
-              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border/60 whitespace-nowrap')} data-testid="DynamicReportTable__group">{g.label}</th>
+              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__group">{g.label}</th>
             ))}
             {!periodRow && groups.flatMap((g) => g.amounts.map((a) => (
-              <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border/60 whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
+              <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
             )))}
           </tr>
           {periodRow && amountsMode && (
-            <tr className="text-xs text-muted-foreground bg-muted/60 border-b border-border/60">
+            <tr className="text-xs font-semibold text-text-primary bg-muted/60 border-b border-border-subtle">
               {groups.flatMap((g) => g.amounts.map((a) => (
-                <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border/60 whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
+                <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
               )))}
             </tr>
           )}
           {withSubLabels && (
-            <tr className="text-xs text-muted-foreground bg-muted/40 border-b border-border">
+            <tr className="text-xs font-semibold text-text-primary bg-muted/40 border-b border-border">
               {groups.map((g) => (g.amounts ?? [{ field: 'amount', columns: g.columns }]).map((a) => a.columns.map((c, i) => (
-                <th key={`${g.pos}-${a.field}-${c}`} scope="col" className={cn(th, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border/60')}>
+                <th key={`${g.pos}-${a.field}-${c}`} scope="col" className={cn(th, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border-subtle')}>
                   {subLabels[c]}{c === 'compared' && g.comparedLabel ? ' ' : ''}
                   {c === 'compared' && g.comparedLabel && (
-                    <span className="block text-[10px] font-normal normal-case tracking-normal" data-testid="DynamicReportTable__comparedLabel">({g.comparedLabel})</span>
+                    <span className="block text-xs font-normal" data-testid="DynamicReportTable__comparedLabel">({g.comparedLabel})</span>
                   )}
                 </th>
               ))))}
@@ -257,7 +251,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
               <tr
                 key={row.node_id}
                 className={cn(
-                  'group border-b border-border/40 transition-colors hover:bg-primary/[0.03]',
+                  'group transition-colors', REPORT_TABLE.row,
                   row.elementlevel === 'E' && 'font-semibold',
                   // Section mark: a top-level line opens a block of the report.
                   row.depth === 0 && !row.isFormula && 'shadow-[inset_2px_0_0_hsl(var(--primary)/0.35)]',

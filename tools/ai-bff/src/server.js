@@ -11,6 +11,7 @@ import { createTurnRecorder, usageEndpoint } from './usage.js';
 import { buildSystemPrompt } from './systemPrompt.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
+import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
@@ -300,7 +301,7 @@ export function browserTools() {
  */
 function trace(stage, payload) {
   if (process.env.AI_BFF_TRACE === 'off') return;
-  console.log(`[ai-bff:${stage}]`, JSON.stringify(payload, null, 2).slice(0, Number(process.env.AI_BFF_TRACE_MAX || 1500)));
+  log('info', 'trace', { stage, payload: JSON.stringify(payload).slice(0, Number(process.env.AI_BFF_TRACE_MAX || 1500)) });
 }
 
 /**
@@ -452,7 +453,7 @@ export async function handleChat(req, res) {
       }
     } catch (error) {
       // Support unreachable: let the Copilot answer (it can still call consult_support).
-      console.error('[ai-bff] hand-off check failed:', error instanceof Error ? error.message : error);
+      log('warn', 'hand-off check failed', { request_id: req.requestId, error: { message: error instanceof Error ? error.message : String(error) } });
     }
   }
 
@@ -596,16 +597,10 @@ export async function handleChat(req, res) {
         });
       },
       onError: ({ error }) => {
-        console.error('[ai-bff] model stream error:', error instanceof Error ? error.stack : error);
-        // An AI_APICallError wraps the upstream status in a generic "Provider
-        // returned error". Log only the URL and status code: the response body
-        // can echo conversation content, so it is deliberately never written.
-        if (error && typeof error === 'object' && 'responseBody' in error) {
-          console.error('[ai-bff] provider response:', {
-            url: error.url,
-            statusCode: error.statusCode,
-          });
-        }
+        // serializeError keeps the provider's url and statusCode and never its
+        // responseBody, which can echo conversation content.
+        res.streamError = true;
+        log('error', 'model stream error', { request_id: req.requestId, error: serializeError(error) });
         usage.fail();
       },
       onAbort: event => usage.abort(event),
@@ -627,6 +622,7 @@ export async function handleChat(req, res) {
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});
+    log('error', 'chat request failed', { request_id: req.requestId, error: serializeError(error) });
     json(res, 502, { error: error instanceof Error ? error.message : 'AI request failed' });
   }
 }
@@ -722,12 +718,18 @@ export function stepTiming(step, clock = { last: Date.now() }, now = Date.now) {
   };
 }
 
+const ROUTES = { 'POST /api/ai/chat': '/api/ai/chat' };
+
 export function createServer() {
   return http.createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true });
+  const isHealth = req.method === 'GET' && req.url === '/health';
+  const id = attachRequestLog(req, res, ROUTES, isHealth);
+  if (isHealth) return json(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/api/ai/chat') {
     try { return await handleChat(req, res); } catch (error) {
-      return json(res, 400, { error: error instanceof Error ? error.message : 'Request failed' });
+      const message = error instanceof Error ? error.message : 'Request failed';
+      log('warn', 'bad request', { request_id: id, error: { name: error?.name, message } });
+      return json(res, 400, { error: message });
     }
   }
   json(res, 404, { error: 'Not found' });
@@ -735,5 +737,5 @@ export function createServer() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createServer().listen(port, () => console.log(`[ai-bff] listening on http://localhost:${port}`));
+  createServer().listen(port, () => log('info', 'listening', { port }));
 }

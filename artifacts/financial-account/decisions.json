@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "agentPrompt": "#REF#agent-prompts/financial-account/spec.md",
     "category": "finance",
     "name": "Accounts",

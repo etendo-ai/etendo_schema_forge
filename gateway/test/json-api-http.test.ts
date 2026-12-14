@@ -1,6 +1,7 @@
 // @covers gateway/src/public-api/json-api-http.ts
 // @covers gateway/src/public-api/public-api.controller.ts
 // @covers gateway/src/public-api/public-api-throttler.guard.ts
+// @covers gateway/src/logging/json-logger.ts
 import 'reflect-metadata';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,8 +26,31 @@ import {
   toErrorDocument,
   upstreamException,
 } from '../src/public-api/json-api-http.ts';
+import { JsonLogger } from '../src/logging/json-logger.ts';
 
 Logger.overrideLogger(false);
+
+test('an unhandled exception is logged as one JSON line with its request id and stack', () => {
+  const lines: string[] = [];
+  const realWrite = process.stderr.write;
+  process.stderr.write = ((chunk: unknown) => { lines.push(String(chunk)); return true; }) as typeof process.stderr.write;
+  Logger.overrideLogger(new JsonLogger());
+  try {
+    const { status } = toErrorDocument(new Error('boom'), 'rid-1');
+    assert.equal(status, 500);
+  } finally {
+    Logger.overrideLogger(false);
+    process.stderr.write = realWrite;
+  }
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].slice(0, -1).includes('\n'), false);
+  const parsed = JSON.parse(lines[0]);
+  assert.equal(parsed.level, 'error');
+  assert.equal(parsed.msg, 'unhandled exception');
+  assert.equal(parsed.request_id, 'rid-1');
+  assert.equal(parsed.error.message, 'boom');
+  assert.match(parsed.error.stack, /Error: boom/);
+});
 
 test('Accept: absent, wildcard, json and an explicit JSON:API type are answered', () => {
   for (const accept of [undefined, '', '*/*', 'application/*', 'application/json', 'application/vnd.api+json', 'text/html, application/vnd.api+json;q=0.9', 'application/vnd.api+json; ext="https://example.com/x"']) {

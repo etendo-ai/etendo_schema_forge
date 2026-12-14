@@ -53,11 +53,13 @@ const FISCAL_DECL_TABLE = 'ETGO_Fiscal_Decl';
 // fiscalModelsUtils.js (ETP-5272 pt.6) — shared with FmListPage.jsx so the
 // override-merge + derived-box formula lives in exactly one place.
 
-function applyBoxChange(prev, boxNum, value, fallbackBoxes, identChecks) {
+// `box112Ctx` = the declaration's `{ period, year }` (`recomputeDerivedBoxes` drops casilla 112
+// where it does not exist, ETP-5716).
+function applyBoxChange(prev, boxNum, value, fallbackBoxes, identChecks, box112Ctx) {
   const base = prev != null ? toBoxArray(prev) : toBoxArray(fallbackBoxes);
   const filtered = base.filter(b => b.num !== boxNum);
   const updated = value != null ? [...filtered, { num: boxNum, value }] : filtered;
-  return recomputeDerivedBoxes(updated, identChecks);
+  return recomputeDerivedBoxes(updated, identChecks, box112Ctx);
 }
 
 // ETP-5431 pt.2 — mirrors box 111's freshly-`recomputeDerivedBoxes`-derived value into
@@ -122,10 +124,12 @@ function parseBoxInput(rawValue) {
 // every call site (there is no caller that supplies some but not others), so they are grouped
 // into a single `setters` object rather than five separate parameters. Pure refactor: each
 // setter is destructured immediately below and used exactly as before.
-function applyComputeResult(res, manualOverrides, identChecks, setters) {
+// ETP-5716 — `box112Ctx` (the declaration's `{ period, year }`, last and optional) reaches
+// `recomputeDerivedBoxes`, which drops casilla 112 where it does not exist.
+function applyComputeResult(res, manualOverrides, identChecks, setters, box112Ctx) {
   const { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes } = setters;
   if (!res) return manualOverrides;
-  const mergedBoxes = recomputeDerivedBoxes(applyOverrides(res.boxes, manualOverrides), identChecks);
+  const mergedBoxes = recomputeDerivedBoxes(applyOverrides(res.boxes, manualOverrides), identChecks, box112Ctx);
   setLiveBoxes(mergedBoxes);
   // ETP-5456 — an AUTOCALCULATED box (69, 71, or any other `recomputeDerivedBoxes` formula
   // result) can overflow the AEAT record-length ceiling exactly like a manual value can; the
@@ -474,7 +478,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     const baseBoxes = clearedBoxes.length > 0
       ? toBoxArray(currentBoxes).filter(b => !clearedBoxes.includes(b.num))
       : currentBoxes;
-    const recomputed = recomputeDerivedBoxes(baseBoxes, nextIdentChecks);
+    const recomputed = recomputeDerivedBoxes(baseBoxes, nextIdentChecks, { period: decl.period, year: decl.year });
     setManualOverrides(prev => syncBox111Override(prev, recomputed));
     setLiveBoxes(recomputed);
     // ETP-5456 — an ident-checks edit can change box 111's formula inputs (rectificativa/motivo),
@@ -673,7 +677,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // updater read — nothing else touches `liveBoxes` state between here and that call — so this
     // is not a behavior change for box78/69/71, only a relocation of where the same computation
     // happens.
-    const applied = applyBoxChange(currentBoxes, boxNum, value, fallback, identChecks);
+    const applied = applyBoxChange(currentBoxes, boxNum, value, fallback, identChecks, { period: decl.period, year: decl.year });
     const finalBoxes = !box78WasClamped
       ? applied
       // applyBoxChange already ran recomputeDerivedBoxes once, but it did so against the
@@ -682,7 +686,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       // Splice in the corrected box78 and recompute a SECOND time so 69/71/111 all reflect the
       // final, clamped figure instead of a materially wrong one that would otherwise only
       // self-heal on the next edit.
-      : recomputeDerivedBoxes(applied.map(b => (b.num === 78 ? { ...b, value: nextBox78 } : b)), identChecks);
+      : recomputeDerivedBoxes(applied.map(b => (b.num === 78 ? { ...b, value: nextBox78 } : b)), identChecks, { period: decl.period, year: decl.year });
 
     setManualOverrides(prev => {
       let next = { ...prev, [boxNum]: value };
@@ -783,7 +787,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     setComputing(true);
     try {
       const res = await computeBoxes303(decl, { token, apiBaseUrl });
-      return applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      return applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     } finally {
       setComputing(false);
     }
@@ -807,7 +811,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       if (res?.boxes == null) return;
       setCachedFiscalCompute(declId, res);
       if (isCancelled()) return;
-      applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(res, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     } finally {
       if (!isCancelled()) setComputing(false);
     }
@@ -875,7 +879,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // derivation behave exactly as for a live compute), with no compute call and no
     // sessionStorage involvement. Checked first so nothing below can ever recompute it.
     if (isSubmitted && submittedSnapshot?.boxes != null) {
-      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
       return;
     }
     // ETP-5272 pt.6 — `decl._precomputed` is the RAW, override-free auto-compute result
@@ -886,7 +890,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // initial state above and the user's saved manual edits are invisible until they
     // manually re-run "Calcular". No new network call: this reuses the payload we already have.
     if (decl._precomputed?.boxes != null) {
-      applyComputeResult(decl._precomputed, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(decl._precomputed, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
       return;
     }
     if (liveBoxes != null) return;
@@ -905,7 +909,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     if (isSubmitted) {
       const cached = getCachedFiscalCompute(decl.id);
       if (cached?.boxes != null) {
-        applyComputeResult(cached, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setOutOfRangeBoxes });
+        applyComputeResult(cached, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
         return;
       }
       let cancelled = false;
@@ -924,7 +928,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   // payload through the same `applyComputeResult`), so the double application is harmless.
   useEffect(() => {
     if (isSubmitted && submittedSnapshot?.boxes != null) {
-      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submittedSnapshot]);
@@ -1345,7 +1349,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
     // echoes the snapshot), through the same helper a live compute uses, so the page matches
     // what the list and every later reopen will show.
     if (result?.submittedSnapshot?.boxes != null) {
-      applyComputeResult(result.submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes });
+      applyComputeResult(result.submittedSnapshot, manualOverrides, identChecks, { setLiveBoxes, setLiveSummary, setLiveSources, setManualOverrides, setOutOfRangeBoxes }, { period: decl.period, year: decl.year });
     }
   }
 

@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicJournalView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -114,7 +115,7 @@ test.describe('Journal Entries — interactive view (ETP-6513)', () => {
     await expect(page.getByTestId('DynamicJournalView__line')).toHaveCount(0);
 
     await expect(page.getByTestId('DynamicJournalView__group')).toHaveCount(0);
-    await page.getByTestId('DynamicReportPanel__groupBy').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__groupBy', 'month');
     await expect(page.getByTestId('DynamicJournalView__group')).toHaveCount(2);
     await expect(page.getByTestId('DynamicReportView__chip-groupBy')).toContainText(t('journalGroupMonth'));
 

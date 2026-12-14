@@ -89,6 +89,7 @@ export function DocumentPickerModal({
   subtitle,
   searchPlaceholderKey,
   emptyKey,
+  emptyMessage = null,
   noticeTitleKey,
   noticeBodyKey,
   confirmKey,
@@ -137,6 +138,10 @@ export function DocumentPickerModal({
     setCommitted((prev) => new Map([...prev, ...initial]));
     setSelected((prev) => new Map([...prev, ...initial]));
   }, [rows, amounts, getRowId, isCommitted, getInitialAmount]);
+
+  // The notice explains committed (already-included) rows: with none in the list it is noise, and
+  // under the empty state it is wrong. Pickers without `isCommitted` keep showing it as before.
+  const showNotice = Boolean(noticeTitleKey) && (!isCommitted || rows.some((row) => isCommitted(row)));
 
   const rowById = useMemo(() => new Map(rows.map((row) => [String(getRowId(row)), row])), [rows, getRowId]);
   const invalidIds = useMemo(() => [...selected.keys()].filter((id) => {
@@ -286,7 +291,7 @@ export function DocumentPickerModal({
       );
     }
     if (rows.length === 0) {
-      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{ui(emptyKey)}</p>;
+      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{emptyMessage || ui(emptyKey)}</p>;
     }
     return (
       <>
@@ -385,7 +390,7 @@ export function DocumentPickerModal({
           <div ref={listRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[hsl(var(--border-subtle))]" data-testid="document-picker-list">
             {renderList()}
           </div>
-          {noticeTitleKey && (
+          {showNotice && (
             <div className="box-border shrink-0 pt-3" style={{ height: NOTICE_HEIGHT }} data-testid="document-picker-notice">
               <ImportNotice tone="neutral" title={ui(noticeTitleKey)} body={noticeBodyKey ? ui(noticeBodyKey) : undefined} data-testid="ImportNotice__document-picker" />
             </div>

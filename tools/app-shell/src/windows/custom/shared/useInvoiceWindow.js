@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 // (Vite's alias resolution is unavailable there), and postedStatus.js is a
 // dependency-free leaf module, so the relative path costs nothing.
 import { isPosted as isRowPosted } from '../../../lib/postedStatus.js';
-import { joinWithConjunction } from '../../../lib/backendErrors.js';
+import { joinWithConjunction, formatReactivateInRemittance } from '../../../lib/backendErrors.js';
 import { SEND_VISIBLE_WHEN_CONFIRMED } from './sendActionVisibility.js';
 import { buildMenuActionExecutedHandler } from './buildDocumentRowQuickActions.js';
 // Plain (hook-free) module, never the `@/auth/api.js` barrel — see
@@ -220,6 +220,12 @@ export const makeInvoiceReactivateRowFilter = ({ apiBaseUrl, token }) => async (
     const json = await res.json().catch(() => null);
     const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? null;
     if (!record?.reactivationBlocked) return true;
+    // ETP-6247 CP-43: blocked by a remittance — same sentence as the form view and the live 422.
+    if (record.reactivationBlockedReason === 'remittance') {
+      const remittances = Array.isArray(record.reactivationBlockedRemittances) ? record.reactivationBlockedRemittances : [];
+      return formatReactivateInRemittance(remittances, remittances[0]?.status, ui)
+        ?? ui('actionFailed');
+    }
     // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
     // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
     // preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).

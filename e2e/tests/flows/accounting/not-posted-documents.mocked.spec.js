@@ -167,7 +167,7 @@ test.describe('Not Posted Documents — bulk post', () => {
   test('selecting rows shows the floating toolbar; its "Contabilizar" fires bulk-post', async ({ page }) => {
     await openPage(page);
     // `force`: the shared Checkbox draws its box over a visually hidden input (same as
-    // matched-purchase-invoices.mocked.spec.js).
+    // return-bulk-unpost.mocked.spec.js).
     await row(page, ROWS[0].documentId).getByRole('checkbox').click({ force: true });
     await row(page, ROWS[1].documentId).getByRole('checkbox').click({ force: true });
 

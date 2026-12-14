@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "generatedAt": "2026-09-08T16:52:49.566Z",
-  "updatedAt": "2026-11-12T11:01:42.179Z",
-  "checksum": "6ddbe2ca814e70de",
+  "updatedAt": "2026-12-04T18:23:49.746Z",
+  "checksum": "fc4e58690e7b1ec6",
   "frontendContract": {
     "window": {
       "id": "112",
@@ -238,7 +238,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -246,7 +250,11 @@
             "column": "AD_Sequence_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "name",
@@ -254,7 +262,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -262,7 +274,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -270,7 +285,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "autoNumbering",
@@ -278,7 +296,11 @@
             "column": "IsAutoSequence",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "incrementBy",
@@ -286,7 +308,11 @@
             "column": "IncrementNo",
             "type": "integer",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "nextAssignedNumber",
@@ -294,7 +320,11 @@
             "column": "CurrentNext",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "startingNo",
@@ -302,7 +332,11 @@
             "column": "StartNo",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "prefix",
@@ -310,7 +344,10 @@
             "column": "Prefix",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "suffix",
@@ -318,7 +355,10 @@
             "column": "Suffix",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "currentNextSystem",
@@ -326,7 +366,11 @@
             "column": "CurrentNextSys",
             "type": "integer",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "restartSequenceEveryYear",
@@ -334,7 +378,10 @@
             "column": "StartNewYear",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "valueFormat",
@@ -342,7 +389,10 @@
             "column": "VFormat",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "documentType",
@@ -350,7 +400,10 @@
             "column": "C_Doctype_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "mask",
@@ -358,7 +411,10 @@
             "column": "Mask",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "aDTableID",
@@ -366,7 +422,10 @@
             "column": "AD_Table_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "aDColumnID",
@@ -374,7 +433,10 @@
             "column": "AD_Column_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "etsgIsRectificative",
@@ -382,7 +444,11 @@
             "column": "EM_Etsg_Isrectificative",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "etaskTaskTypeID",
@@ -390,7 +456,10 @@
             "column": "EM_Etask_Task_Type_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -398,7 +467,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "usedForRecordID",
@@ -406,7 +479,10 @@
             "column": "IsTableID",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "creationDate",
@@ -414,7 +490,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -422,7 +502,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -430,7 +514,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -438,7 +526,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ]
       }

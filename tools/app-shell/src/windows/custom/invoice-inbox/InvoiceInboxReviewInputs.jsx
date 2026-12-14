@@ -24,13 +24,13 @@ const INVALID_CLASS = 'border-destructive bg-[var(--status-destructive-bg)] text
  *
  * @param {{value: *, display: (value: *) => string, plain?: (value: *) => string,
  *   parse?: (text: string) => {ok: boolean, value?: *}, same?: (a: *, b: *) => boolean,
- *   onCommit: (value: *) => void, readOnly?: boolean, disabled?: boolean, invalid?: boolean,
+ *   onDraftChange?: (text: string|null) => void, skipText?: string|null, onCommit: (value: *) => void, readOnly?: boolean, disabled?: boolean, invalid?: boolean,
  *   title?: string, ariaLabel?: string, className?: string, inputRef?: object,
  *   testId: string, id?: string}} props
  */
 export function CommitInput({
   value, display, plain = display, parse = (text) => ({ ok: true, value: text }),
-  same = (a, b) => a === b, onCommit, readOnly = false, disabled = false, invalid = false,
+  same = (a, b) => a === b, onCommit, onDraftChange = null, skipText = null, readOnly = false, disabled = false, invalid = false,
   title, ariaLabel, className = '', inputRef = null, testId, id,
   'data-testid': _codemodTestId, // the id the data-testid codemod adds to a component usage: `testId` is the input's
   ...rest
@@ -42,13 +42,15 @@ export function CommitInput({
   const draftRef = useRef(null);
   const timerRef = useRef(null);
   const latest = useRef({});
-  latest.current = { value, parse, same, onCommit };
+  latest.current = { value, parse, same, onCommit, skipText };
 
   const settle = useCallback(() => {
     clearTimeout(timerRef.current);
     timerRef.current = null;
     const text = draftRef.current;
     if (text == null) return;
+    // `skipText`: the text the server just refused; sending it again (a blur or Enter on it) would only be refused again.
+    if (latest.current.skipText != null && text === latest.current.skipText) return;
     const parsed = latest.current.parse(text);
     if (!parsed.ok) {
       setRejected(true);
@@ -93,11 +95,13 @@ export function CommitInput({
         const text = plain(value);
         draftRef.current = text;
         setDraft(text);
+        onDraftChange?.(text);
       }}
       onChange={(event) => {
         const text = event.target.value;
         draftRef.current = text;
         setDraft(text);
+        onDraftChange?.(text);
         clearTimeout(timerRef.current);
         timerRef.current = setTimeout(settle, AUTOSAVE_DEBOUNCE_MS);
       }}
@@ -106,6 +110,7 @@ export function CommitInput({
         draftRef.current = null;
         setDraft(null);
         setRejected(false);
+        onDraftChange?.(null);
       }}
       onKeyDown={(event) => { if (event.key === 'Enter') settle(); }}
       data-testid={testId}

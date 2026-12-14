@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportTable.jsx
@@ -153,7 +154,7 @@ test.describe('Profit & Loss — interactive view (ETP-6080)', () => {
     expect(queries['profit-loss']).toHaveLength(sent);
 
     // Last year, not Mes: in January "this month" equals the opening period and sends nothing.
-    await page.getByTestId('DynamicReportPanel__year').selectOption('Y0');
+    await chooseReportOption(page, 'DynamicReportPanel__year', 'Y0');
     await expect.poll(() => queries['profit-loss'].length).toBeGreaterThan(sent);
     expect(queries['profit-loss'].at(-1).dateFrom.slice(0, 4)).toBe(String(new Date().getFullYear() - 1));
   });
@@ -208,9 +209,9 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     const queries = await installMocks(page);
     await page.goto(REPORT);
     await expect(page.getByTestId('DynamicReportTable__row')).toHaveCount(2);
-    await page.getByTestId('DynamicReportPanel__year').selectOption('Y0');
+    await chooseReportOption(page, 'DynamicReportPanel__year', 'Y0');
     await expect.poll(() => queries['profit-loss'].at(-1).dateFrom.slice(0, 4)).toBe(String(new Date().getFullYear() - 1));
-    await page.getByTestId('DynamicReportPanel__columns').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__columns', 'month');
     await expect.poll(() => queries['profit-loss'].at(-1).columns).toBe('month');
     await expect(groups(page)).toHaveCount(13);
     return queries;
@@ -229,7 +230,7 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     // Mes hid the panel: the select is reached by showing it again.
     await page.getByTestId('DynamicReportPanel__expand').click();
     const sent = queries['profit-loss'].length;
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('previous');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous');
     // 2 rows x 7 groups of Importe / Comparado / Var. EUR / Var. %
     await expect(page.getByTestId('DynamicReportTable__variation')).toHaveCount(2 * 7);
     await expect(page.getByTestId('DynamicReportTable__variationPct')).toHaveCount(2 * 7);
@@ -244,16 +245,15 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     await expect(note).toHaveCount(0);
     await page.getByTestId('DynamicReportPanel__expand').click();
     const sent = queries['profit-loss'].length;
-    const compare = page.getByTestId('DynamicReportPanel__compare');
     // Comparing halves the periods shown: 6 months + Total, and 6 months hidden.
-    await compare.selectOption('same-last-year');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
     await expect(groups(page)).toHaveCount(7);
     await expect(variation).toHaveCount(2 * 7);
     await expect(note).toHaveText(t('dynamicReportHiddenPeriods', { count: 6 }));
-    await compare.selectOption('previous');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous');
     await expect(groups(page)).toHaveCount(7);
     await expect(note).toHaveText(t('dynamicReportHiddenPeriods', { count: 6 }));
-    await compare.selectOption('');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', '');
     await expect(groups(page)).toHaveCount(13);
     await expect(variation).toHaveCount(0);
     await expect(note).toHaveCount(0);
@@ -287,7 +287,7 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
 
     // Expand (saved as expanded), then Mes hides the panel for the session only.
     await page.getByTestId('DynamicReportPanel__expand').click();
-    await page.getByTestId('DynamicReportPanel__columns').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__columns', 'month');
     await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
     await expect(page.getByTestId('DynamicReportPanel__expand')).toBeFocused();
     // ETP-6239: Mes is in the URL, so a reload restores it and hides the panel again for the session...

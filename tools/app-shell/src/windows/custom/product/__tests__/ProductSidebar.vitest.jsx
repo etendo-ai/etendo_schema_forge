@@ -62,6 +62,12 @@ import ProductSidebar from '../ProductSidebar.jsx';
 import { SIDEBAR_COLLAPSED_KEY } from '../useSidebarCollapsed';
 import { chartSeriesColor } from '@/lib/chartPalette';
 
+// The history query carries the client's UTC offset (ETP-6620) and the chart buckets by the local day, so the file runs
+// in a fixed zone: Cordoba, UTC-3, no DST.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
+
 // --- Helpers ---
 
 const defaultProps = {
@@ -694,7 +700,7 @@ describe('ProductSidebar', () => {
       expect(tx).toHaveLength(1);
       const params = new URL(tx[0], 'http://x').searchParams;
       expect(params.get('_sortBy')).toMatch(/^-transactionProcessDate/);
-      expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2025-10-15' }]);
+      expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2025-10-15', minutesTimezoneOffset: -180 }]);
       expect(globalThis.fetch.mock.calls.filter(c => c[0].includes('/stock'))).toHaveLength(1);
     });
 

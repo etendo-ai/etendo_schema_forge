@@ -5,9 +5,10 @@
  * dispatches before the spec router; the spec's CRUD is read-only), the discard is the action
  * `/header/{id}/action/discard`, the review read (ETP-6050) the GET action
  * `/header/{id}/action/review`, its edits the POST actions `/header/{id}/action/apply` and
- * `/header/{id}/action/mark-reviewed`, the confirm (ETP-6051) the POST action `/header/{id}/action/confirm` (contract: docs/plans/ETP-6050-invoice-inbox-review-panel.md 9.2).
+ * `/header/{id}/action/mark-reviewed`, the confirm (ETP-6051) the POST action `/header/{id}/action/confirm` (contract: docs/plans/ETP-6050-invoice-inbox-review-panel.md 9.2),
+ * and the review-time report (ETP-6615) the built-in `/review-time` (contract: docs/plans/ETP-6615-processing-time-kpi.md 4).
  */
-import { buildListQuery, COUNT_QUERIES, idsCriteria } from './invoiceInboxFilters.js';
+import { buildListQuery, composeCriteria, COUNT_QUERIES, DEFAULT_SORT, EMPTY_VIEW, idsCriteria } from './invoiceInboxFilters.js';
 
 export const LIST_PATH = '/header';
 export const UPLOAD_PATH = '/upload';
@@ -23,8 +24,25 @@ export const APPLY_ACTION = 'apply';
 export const MARK_REVIEWED_ACTION = 'mark-reviewed';
 /** NEO POST action that confirms a document: creates the purchase invoice and completes it (ETP-6051). */
 export const CONFIRM_ACTION = 'confirm';
+/** Built-in endpoint (like the upload) that re-reads documents with the OCR service (ETP-6361). */
+export const REPROCESS_PATH = '/reprocess';
+/** Documents per reprocess request (`too_many_documents` over it): the UI caps its selection with it. */
+export const REPROCESS_MAX = 20;
+
+/** Built-in endpoint (like the upload) that adds review time to documents (ETP-6615). */
+export const REVIEW_TIME_PATH = '/review-time';
+/** Entries per review-time request (`invalid_request` over it). */
+export const REVIEW_TIME_MAX_ENTRIES = 50;
+/** Where the time came from: the review panel, or the share of an upload operation. */
+export const REVIEW_TIME_PANEL = 'panel';
+export const REVIEW_TIME_UPLOAD = 'upload';
+/** Browsers cap in-flight keepalive bodies at 64 KB: a bigger body goes without it (precedent: core `usageClient.js`). */
+export const KEEPALIVE_MAX_BYTES = 60_000;
 
 const HTTP_FORBIDDEN = 403;
+const HTTP_REQUEST_TIMEOUT = 408;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR = 500;
 
 class InboxRequestError extends Error {
   constructor(status) {
@@ -43,31 +61,41 @@ async function readList(apiFetch, query, signal) {
 
 /**
  * Reads up to `size` rows of one stream from `startRow`. Asks for one more row than needed and
- * keeps `size`, so `more` is known without a count.
+ * keeps `size`, so `more` is known without a count. `totalRows` is the server's exact count of the
+ * whole query (ETP-6361: exact on every page of this list).
  *
- * @returns {Promise<{rows: object[], more: boolean}>}
+ * @param {Array<object>|object} criteria leaves or one AdvancedCriteria
+ * @param {{key: string, dir: 'asc'|'desc'}} [sort]
+ * @returns {Promise<{rows: object[], more: boolean, totalRows: number}>}
  */
-export async function fetchStreamPage(apiFetch, criteria, startRow, size, signal) {
-  const query = buildListQuery({ criteria, startRow, endRow: startRow + size });
-  const { data } = await readList(apiFetch, query, signal);
-  return { rows: data.slice(0, size), more: data.length > size };
+export async function fetchStreamPage(apiFetch, criteria, startRow, size, signal, sort = DEFAULT_SORT) {
+  const query = buildListQuery({ criteria, startRow, endRow: startRow + size, sort });
+  const { data, totalRows } = await readList(apiFetch, query, signal);
+  return { rows: data.slice(0, size), more: data.length > size, totalRows: Number(totalRows) || 0 };
 }
 
 /**
- * Reads the next page across ordered streams (one stream, or ERROR-then-rest for "all").
+ * Reads the next page across ordered streams (a status tab is one stream today; the loop keeps the
+ * cursor shape). Each stream's criteria is the tab's leaves plus the user's view (`composeCriteria`),
+ * ordered by `sort`; the server keeps PROCESSING rows first and the empty values last.
  *
  * @param {Function} apiFetch
  * @param {Array<Array<object>>} streams criteria of each stream, in order
  * @param {{index: number, offset: number}} cursor where the previous page stopped
  * @param {number} size rows wanted
- * @returns {Promise<{rows: object[], cursor: {index: number, offset: number}, more: boolean}>}
+ * @param {AbortSignal} [signal]
+ * @param {{view?: object, sort?: {key: string, dir: string}}} [options]
+ * @returns {Promise<{rows: object[], cursor: {index: number, offset: number}, more: boolean, totalRows: number|null}>}
+ *   `totalRows` is the exact size of the (last read) stream, null when nothing was read
  */
-export async function fetchNextPage(apiFetch, streams, cursor, size, signal) {
+export async function fetchNextPage(apiFetch, streams, cursor, size, signal, { view = EMPTY_VIEW, sort = DEFAULT_SORT } = {}) {
   const rows = [];
   let { index, offset } = cursor;
+  let totalRows = null;
   while (index < streams.length && rows.length < size) {
-    const page = await fetchStreamPage(apiFetch, streams[index], offset, size - rows.length, signal);
+    const page = await fetchStreamPage(apiFetch, composeCriteria(streams[index], view), offset, size - rows.length, signal, sort);
     rows.push(...page.rows);
+    totalRows = page.totalRows;
     if (page.more) {
       offset += page.rows.length;
     } else {
@@ -75,7 +103,7 @@ export async function fetchNextPage(apiFetch, streams, cursor, size, signal) {
       offset = 0;
     }
   }
-  return { rows, cursor: { index, offset }, more: index < streams.length };
+  return { rows, cursor: { index, offset }, more: index < streams.length, totalRows };
 }
 
 /** Exact number of rows matching `criteria` (`_noCount=false`; one row read at most). */
@@ -160,6 +188,13 @@ export async function fetchReview(apiFetch, id, signal) {
   return { status: 'failed', code: json?.error?.code ?? null, httpStatus: res.status };
 }
 
+/** The values a refusal's message interpolates: the payment term it names, or the allowed range of a value. */
+function failureParams(details) {
+  if (details.termName) return { name: details.termName, org: details.orgName ?? '' };
+  if (Number.isFinite(details.min) && Number.isFinite(details.max)) return { min: details.min, max: details.max };
+  return null;
+}
+
 /** The failed outcome every action shares: the NEO `error.code` and the details the codes carry. */
 function failedOutcome(res, json) {
   const error = json?.error ?? {};
@@ -175,7 +210,8 @@ function failedOutcome(res, json) {
     httpStatus: res.status,
     field: details.field ?? null,
     // `payment_term_out_of_org` names the existing term and its organization.
-    params: details.termName ? { name: details.termName, org: details.orgName ?? '' } : null,
+    // `invalid_discount` (422) carries the allowed range (`min`, `max`) next to the `field`.
+    params: failureParams(details),
     index: Number.isInteger(details.index) ? details.index : null,
     missing: Array.isArray(details.missing) ? details.missing : null,
     documentStatus: details.documentStatus ?? null,
@@ -232,16 +268,21 @@ export async function markReviewed(apiFetch, id, updated, signal) {
  * @param {Function} apiFetch
  * @param {string} id document id
  * @param {string|null} [updated] optimistic-lock token, sent only when known
+ * @param {{shareMs?: number}} [timing] ETP-6615: the batch's share of the confirm dialog time in ms
+ *   (`dialogMs / N`); sent as `{timing: {shareMs}}` only when it is above 0 (the panel confirm sends none)
  * @returns {Promise<{status: 'confirmed', result: object} | {status: 'failed', code: string|null,
  *   httpStatus: number, missing: string[]|null, updated: string|null, detail: string|null,
  *   detailInfo: {code: string, params: object}|null, invoice: object|null}>} `detail` is the English reason of
  *   `confirm_failed` and `detailInfo` its identifier (`error.detailCode` / `error.detailParams`, translated by
  *   `confirmFailedDetail`), `invoice` the existing one of `duplicate_invoice`
  */
-export async function confirmInboxDocument(apiFetch, id, updated = null) {
+export async function confirmInboxDocument(apiFetch, id, updated = null, { shareMs = 0 } = {}) {
   const path = `${LIST_PATH}/${encodeURIComponent(id)}/action/${CONFIRM_ACTION}`;
   const init = { method: 'POST', timeout: 0 };
-  if (updated != null) init.body = JSON.stringify({ updated });
+  const body = {};
+  if (updated != null) body.updated = updated;
+  if (Number.isFinite(shareMs) && shareMs > 0) body.timing = { shareMs: Math.round(shareMs) };
+  if (Object.keys(body).length) init.body = JSON.stringify(body);
   const res = await apiFetch(path, init);
   const json = await readJson(res);
   if (res.ok && json) return { status: 'confirmed', result: json };
@@ -255,18 +296,118 @@ export async function confirmInboxDocument(apiFetch, id, updated = null) {
 }
 
 /**
+ * ETP-6361 — sends documents back to the OCR reader: `POST /reprocess` with `{ids}` (1 to `REPROCESS_MAX`
+ * distinct ids). A built-in endpoint like the upload. The answer is per document, in request order:
+ * `{queued, skipped, results: [{id, outcome: 'queued'|'skipped', status, reason?}]}`; `reason` is
+ * `processing`, `confirmed`, `discarded`, `not_found` or `org_not_allowed`. Manual edits are kept by the
+ * server. A write: `timeout: 0`. Never throws for an HTTP answer; no HTTP answer rejects with the core
+ * `NetworkError`.
+ *
+ * @param {Function} apiFetch
+ * @param {string[]} ids
+ * @returns {Promise<{status: 'done', queued: number, skipped: number, results: object[]}
+ *   | {status: 'failed', code: string|null, httpStatus: number}>} `failed` = the whole request was refused
+ *   (`invalid_request`, `too_many_documents`, `feature_disabled`, `access_denied`: nothing was queued)
+ */
+export async function reprocessInboxDocuments(apiFetch, ids) {
+  const res = await apiFetch(REPROCESS_PATH, { method: 'POST', body: JSON.stringify({ ids }), timeout: 0 });
+  const json = await readJson(res);
+  if (res.ok && json) {
+    const results = Array.isArray(json.results) ? json.results : [];
+    return { status: 'done', queued: Number(json.queued) || 0, skipped: Number(json.skipped) || 0, results };
+  }
+  const code = json?.error?.code ?? (res.status === HTTP_FORBIDDEN ? 'access_denied' : null);
+  return { status: 'failed', code, httpStatus: res.status };
+}
+
+/** A refusal worth sending again later: the request may not have been processed (timeout, overload, server fault). */
+function isRetryableStatus(status) {
+  return status === HTTP_REQUEST_TIMEOUT || status === HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR;
+}
+
+/** Sends ONE review-time chunk. Never throws; `unsent` holds the chunk when sending it again could still help. */
+async function sendReviewTimeChunk(apiFetch, chunk, keepalive) {
+  const body = JSON.stringify({ entries: chunk });
+  try {
+    // A write: `timeout: 0` (docs/request-policy.md). `on401: 'ignore'`: a lapsed session is not worth a logout here.
+    const res = await apiFetch(REVIEW_TIME_PATH, {
+      method: 'POST',
+      body,
+      timeout: 0,
+      on401: 'ignore',
+      keepalive: keepalive && body.length <= KEEPALIVE_MAX_BYTES,
+    });
+    const json = await readJson(res);
+    if (res.ok && json) return { applied: Number(json.applied) || 0, ignored: Number(json.ignored) || 0, unsent: [] };
+    return { applied: 0, ignored: 0, unsent: isRetryableStatus(res.status) ? chunk : [] };
+  } catch {
+    // No HTTP answer (offline, or the session changed): the time is kept for the next report.
+    return { applied: 0, ignored: 0, unsent: chunk };
+  }
+}
+
+/**
+ * ETP-6615 — adds review time to documents: `POST /review-time` with `{entries: [{id, ms, source}]}`,
+ * `source` being `panel` (time in the review panel) or `upload` (the document's share of an upload
+ * operation). Chunks of `REVIEW_TIME_MAX_ENTRIES`, sent in parallel. Review time is a measurement, never
+ * part of what the user is doing: this NEVER throws and never shows anything. `keepalive` lets the request
+ * outlive the page (the `pagehide` flush). The server clamps the values and answers per entry (`applied` /
+ * `ignored`: a document already confirmed or discarded is ignored, which is fine).
+ *
+ * @param {Function} apiFetch
+ * @param {Array<{id: string, ms: number, source: 'panel'|'upload'}>} entries
+ * @param {{keepalive?: boolean}} [options]
+ * @returns {Promise<{applied: number, ignored: number, unsent: object[]}>} `unsent` is what did not get
+ *   through and may be sent again (no answer, timeout, overload or server fault); a refusal that would repeat
+ *   (`feature_disabled`, `access_denied`, `invalid_request`) drops its entries
+ */
+export async function reportReviewTime(apiFetch, entries, { keepalive = false } = {}) {
+  const chunks = [];
+  for (let i = 0; i < entries.length; i += REVIEW_TIME_MAX_ENTRIES) chunks.push(entries.slice(i, i + REVIEW_TIME_MAX_ENTRIES));
+  const outcomes = await Promise.all(chunks.map((chunk) => sendReviewTimeChunk(apiFetch, chunk, keepalive)));
+  return outcomes.reduce(
+    (total, outcome) => ({
+      applied: total.applied + outcome.applied,
+      ignored: total.ignored + outcome.ignored,
+      unsent: [...total.unsent, ...outcome.unsent],
+    }),
+    { applied: 0, ignored: 0, unsent: [] },
+  );
+}
+
+/** Maps `apiFetch`'s `onUploadProgress` event to a 0..1 fraction; ignored without a computable total. */
+function reportUploadProgress({ loaded, total, lengthComputable }, onProgress) {
+  const hasComputableTotal = lengthComputable && total > 0;
+  if (!hasComputableTotal) return;
+  onProgress(Math.min(1, Math.max(0, loaded / total)));
+}
+
+/**
  * Uploads ONE file. Never throws for an HTTP answer; a request with no HTTP answer rejects with
  * the core `NetworkError` (already translated message).
  *
+ * ETP-6361: `signal` aborts the request (an `AbortError`), and `onProgress` gets the share of the body the
+ * browser has handed to the network, 0..1, through the core `apiFetch` option `onUploadProgress` (an XHR
+ * transport inside `apiFetch`; every other `apiFetch` behavior is unchanged). It is called only when the
+ * browser can compute the total: with an older core, or no computable length, it is never called, and the
+ * caller must show no number.
+ *
+ * @param {{ signal?: AbortSignal, onProgress?: (fraction: number) => void }} [options] `onProgress` gets 0..1
  * @returns {Promise<{status: 'accepted', id: string} | {status: 'rejected', code: string|null}
  *   | {status: 'failed', code: string|null}>} `rejected` = the file was refused (200 answer);
  *   `failed` = the whole request was refused (non-2xx, `error.code`)
  */
-export async function uploadInboxFile(apiFetch, file) {
+export async function uploadInboxFile(apiFetch, file, { signal, onProgress } = {}) {
   const form = new FormData();
   form.append(UPLOAD_PART, file, file.name);
   // A write: no default timeout; `timeout: 0` says so explicitly (docs/request-policy.md).
-  const res = await apiFetch(UPLOAD_PATH, { method: 'POST', body: form, timeout: 0 });
+  const res = await apiFetch(UPLOAD_PATH, {
+    method: 'POST',
+    body: form,
+    timeout: 0,
+    signal,
+    ...(onProgress ? { onUploadProgress: (event) => reportUploadProgress(event, onProgress) } : {}),
+  });
   const json = await readJson(res);
   if (!res.ok) return { status: 'failed', code: json?.error?.code ?? null };
   const result = json?.results?.[0];

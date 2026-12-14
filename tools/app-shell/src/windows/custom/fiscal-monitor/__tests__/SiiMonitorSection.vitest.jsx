@@ -24,7 +24,7 @@ vi.mock('@/components/ui/checkbox', () => ({
 vi.mock('../FmPrimitives.jsx', () => ({
   StatusPill: ({ estado, onClick }) => <button data-testid="status-pill" onClick={onClick}>{estado}</button>,
   NumFactura: ({ n, onOpen }) => <button onClick={onOpen}>{n}</button>,
-  ScrollSentinel: () => null,
+  ScrollSentinel: ({ hasMore, onVisible }) => (hasMore ? <button data-testid="load-more" onClick={onVisible}>more</button> : null),
   isErrorStatus: estado => estado === 'Error',
   isPendingStatus: estado => estado === 'Pendiente',
   fmtDate: (d) => d ?? '',
@@ -46,11 +46,13 @@ vi.mock('../useFiscalMonitor.js', () => ({
   SII_RECIBIDAS_ANT_ENTITY: 'receivedInvoices(previousPeriod)',
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 }));
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
+import { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
+import { makeFakeNeoList } from './testHelpers/fakeNeoList.js';
 
 const baseProps = {
   orgId: 'org-1',
@@ -84,6 +86,22 @@ describe('SiiMonitorSection', () => {
     render(<SiiMonitorSection {...baseProps} mockRows={[]} />);
     expect(screen.getByText('fiscalMonitor.sii.tab.issued')).toBeInTheDocument();
     expect(screen.getByText('fiscalMonitor.sii.tab.received')).toBeInTheDocument();
+  });
+
+  // ETP-6598: the tab badges count the current period only — the rows the list can show —
+  // so previous-period counts (issuedPrevious/receivedPrevious) must not be added in.
+  it('tab badges show current-period counts only, ignoring previous-period kpis', () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={[]}
+      kpis={{ sii: { issued: 3, received: 2, issuedPrevious: 4, receivedPrevious: 6 } }} />);
+    const counts = [...document.querySelectorAll('.tab-count')].map((el) => el.textContent);
+    expect(counts).toEqual(['3', '2']);
+  });
+
+  it('compact badges show current-period counts only, ignoring previous-period kpis', () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={[]} compact
+      kpis={{ sii: { issued: 3, received: 2, issuedPrevious: 4, receivedPrevious: 6 } }} />);
+    const counts = [...document.querySelectorAll('.pill-count')].map((el) => el.textContent);
+    expect(counts).toEqual(['3', '2']);
   });
 
   it('shows empty state when mockRows is empty', () => {
@@ -188,5 +206,60 @@ describe('SiiMonitorSection personal columns', () => {
     await screen.findByText('INV-1');
     expect(screen.getAllByRole('columnheader')).toHaveLength(9);
     expect(screen.getByText('fiscalMonitor.col.csv')).toBeInTheDocument();
+  });
+});
+
+// ETP-6598 — NEO pages with an INCLUSIVE `_startRow`/`_endRow` and an ESTIMATED totalRows.
+// Paging 0..20, 20..40 repeated the boundary row, and `rows.length < totalRows` stopped the
+// list after page 2. Real backend contract via makeFakeNeoList.
+describe('SiiMonitorSection — scroll paging against the inclusive NEO range', () => {
+  const ALL = Array.from({ length: 45 }, (_, i) => ({
+    id: `inv-${i}`, documentNo: `EV-${String(i).padStart(3, '0')}`, aeatsiiEstado: 'CO',
+  }));
+
+  beforeEach(() => {
+    const list = makeFakeNeoList(ALL);
+    stableApiFetch.mockImplementation((url) => (String(url).includes('SiiData')
+      ? Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) })
+      : list(url)));
+  });
+  afterEach(() => {
+    stableApiFetch.mockImplementation(() => Promise.resolve({ ok: true, json: async () => ({ response: { data: [], totalRows: 0 } }) }));
+  });
+
+  it('loads every row once, page by page, until the last short page', async () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={null} />);
+    await waitFor(() => expect(screen.getByText('EV-019')).toBeInTheDocument());
+    expect(screen.queryByText('EV-020')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-039')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-044')).toBeInTheDocument());
+
+    expect(screen.queryByTestId('load-more')).toBeNull();
+    for (const row of ALL) expect(screen.getAllByText(row.documentNo)).toHaveLength(1);
+  });
+
+  // Review W1: rows leave the set between two reads, so the next `_startRow` is past the end and
+  // Classic answers with the rows from 0 — all already shown, peek row included. The list must
+  // stop asking instead of firing the sentinel forever.
+  it('stops paging when the next page only repeats rows already shown', async () => {
+    let current = ALL;
+    const list = makeFakeNeoList(() => current);
+    stableApiFetch.mockImplementation((url) => (String(url).includes('SiiData')
+      ? Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) })
+      : list(url)));
+    render(<SiiMonitorSection {...baseProps} mockRows={null} />);
+    await waitFor(() => expect(screen.getByText('EV-019')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-039')).toBeInTheDocument());
+
+    current = ALL.slice(0, 30);
+    const callsBefore = list.mock.calls.length;
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.queryByTestId('load-more')).toBeNull());
+    expect(list.mock.calls.length).toBe(callsBefore + 1);
+    expect(screen.getAllByText('EV-000')).toHaveLength(1);
   });
 });

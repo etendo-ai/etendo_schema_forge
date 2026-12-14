@@ -9,7 +9,7 @@ const columns = [
   { key: 'businessPartner', column: 'C_BPartner_ID', type: 'selector', labels: {"es_ES":"Cliente/Proveedor","es_AR":"Cliente/Proveedor","en_US":"Customer/Supplier"}, label: 'Customer/Supplier' },
   { key: 'status', column: 'Status', type: 'status', labels: {"es_ES":"Estado del recibo","es_AR":"Estado del recibo","en_US":"Receipt status"}, label: 'Receipt Status', enumLabels: { 'RPAP': 'statusRpap', 'RPAE': 'statusRpae', 'RPVOID': 'remittanceReceiptReturned', 'REM_SENT': 'statusRemSent', 'PPM': 'statusPpm', 'RPR': 'statusRpr', 'REM_CANCEL': 'statusRemCancel', 'RDNC': 'statusRdnc', 'PWNC': 'statusPwnc', 'RPPC': 'statusRppc', 'ETGOERR': 'statusEtgoerr' } },
   { key: 'invoiceGrandTotal', column: 'GrandTotal', type: 'amount', labels: {"es_ES":"Total factura","es_AR":"Total factura","en_US":"Invoice total"}, label: 'Invoice Total', currencyField: 'currency' },
-  { key: 'invoiceOutstanding', column: 'OutstandingAmt', type: 'amount', labels: {"es_ES":"Pendiente","es_AR":"Pendiente","en_US":"Outstanding"}, label: 'Outstanding', currencyField: 'currency' },
+  { key: 'dueOutstanding', column: 'Amount', type: 'amount', labels: {"es_ES":"Pendiente","es_AR":"Pendiente","en_US":"Outstanding"}, label: 'Outstanding', currencyField: 'currency' },
   { key: 'amount', column: 'Amount', type: 'amount', labels: {"es_ES":"A remesar","es_AR":"A remesar","en_US":"To remit"}, label: 'Amount', required: true, currencyField: 'currency', editInPlace: {"resetToField":"dueOutstanding","maxField":"dueOutstanding"} },
 ];
 // @sf-generated-end columns:lines
@@ -37,6 +37,11 @@ const LinesTable = forwardRef(function LinesTable(props, ref) {
   }
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
+
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+LinesTable.listColumns = columns;
 
 export default LinesTable;
 // @sf-generated-end component:LinesTable

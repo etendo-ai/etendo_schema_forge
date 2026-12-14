@@ -8,7 +8,7 @@ import {
   Sheet, SheetDescription, SheetOverlay, SheetPortal,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { canConfirm, isReviewReadOnly } from './invoiceInboxReviewModel.js';
+import { canConfirm, isReviewReadOnly, reviewDocumentTotal, reviewTotalMismatch } from './invoiceInboxReviewModel.js';
 import { useInvoiceInboxReviewEditor } from './useInvoiceInboxReviewEditor.js';
 import InvoiceInboxReviewHeader from './InvoiceInboxReviewHeader.jsx';
 import InvoiceInboxReviewSaveStatus from './InvoiceInboxReviewSaveStatus.jsx';
@@ -78,10 +78,18 @@ function ReviewError({ errorKey, errorText, onRetry }) {
  *
  * @param {{id: string|null, row: object|null, nav: object, apiFetch: Function, apiBaseUrl: string,
  *   token?: string|null, onClose: () => void, onDiscard: (row: object) => void,
- *   discarding?: boolean, onConfirmed?: (result: object, document: object) => void}} props `nav` is the object `useInvoiceInboxReviewNav` returns
+ *   discarding?: boolean, onConfirmed?: (result: object, document: object) => void,
+ *   onReprocess?: (row: object) => void, onActivity?: () => void,
+ *   onBeforeConfirm?: () => Promise<void>}} props `nav` is the object `useInvoiceInboxReviewNav` returns; `onReprocess`
+ *   (ETP-6361) opens the page's reprocess confirmation for the open document. ETP-6615: `onActivity` is called
+ *   on every click, key, scroll and wheel inside the panel (capture phase, so nothing inside can swallow it; the
+ *   review-time clock listens), and `onBeforeConfirm` is awaited by the editor's confirm after the saves and
+ *   before the request, with the panel already busy (the panel's review time is reported first, so it lands
+ *   before the document is confirmed; the page's callback is capped so a hung report cannot block the user)
  */
 export default function InvoiceInboxReviewDrawer({
-  id, row, nav, apiFetch, apiBaseUrl, token = null, onClose, onDiscard, discarding = false, onConfirmed = null,
+  id, row, nav, apiFetch, apiBaseUrl, token = null, onClose, onDiscard, discarding = false, onConfirmed = null, onReprocess = null,
+  onActivity = null, onBeforeConfirm = null,
 }) {
   const ui = useUI();
   const orgCurrency = useCurrency();
@@ -107,12 +115,16 @@ export default function InvoiceInboxReviewDrawer({
   const goPrev = useCallback(async () => { if (!editor.confirming && (await flush())) nav.goPrev(); }, [flush, nav, editor.confirming]);
   const goNext = useCallback(async () => { if (!editor.confirming && (await flush())) nav.goNext(); }, [flush, nav, editor.confirming]);
   const discard = useCallback(async () => { if (!editor.confirming && (await flush())) onDiscard(review ?? row); }, [flush, onDiscard, review, row, editor.confirming]);
+  // ETP-6361: reprocess the open document: the saves land first (what the user typed is kept by the server).
+  const reprocess = useCallback(async () => { if (!editor.confirming && (await flush())) onReprocess?.(review ?? row); }, [flush, onReprocess, review, row, editor.confirming]);
   const confirmEditor = editor.confirm;
   const confirm = useCallback(async () => {
-    const result = await confirmEditor();
+    // ETP-6615: the editor awaits `onBeforeConfirm` after the saves, already marked as confirming, so the
+    // review time of this document is reported before it is confirmed (afterwards the server ignores it).
+    const result = await confirmEditor({ beforeSend: onBeforeConfirm ?? undefined });
     setConfirmationId(null);
     if (result) onConfirmed?.(result, review ?? row);
-  }, [confirmEditor, onConfirmed, review, row]);
+  }, [confirmEditor, onBeforeConfirm, onConfirmed, review, row]);
   const headerDocument = review ?? row ?? {};
   const currency = review?.currency?.isoCode ?? orgCurrency;
   const locked = review ? isReviewReadOnly(review, false) : false;
@@ -123,8 +135,11 @@ export default function InvoiceInboxReviewDrawer({
     status: review.status,
     errorCode: review.errorCode,
     currency: review.currency?.isoCode ?? row?.currency,
-    grandTotalAmount: review.document?.totals?.grandTotal ?? row?.grandTotalAmount,
+    // The total the panel shows now (pending edits and global discount included), not the list row's.
+    grandTotalAmount: reviewDocumentTotal(review),
     proposedPaymentTerms: review.document?.header?.proposedPaymentTerms,
+    // From the document the panel holds now, as its banner does; the list row's flag may be stale.
+    totalMismatch: Boolean(reviewTotalMismatch(review)),
   }] : [];
 
   return (
@@ -137,6 +152,10 @@ export default function InvoiceInboxReviewDrawer({
         <DialogPrimitive.Content
           className={DRAWER_CLASS}
           onCloseAutoFocus={(event) => { event.preventDefault(); nav.restoreFocus(); }}
+          onPointerDownCapture={onActivity ?? undefined}
+          onKeyDownCapture={onActivity ?? undefined}
+          onWheelCapture={onActivity ?? undefined}
+          onScrollCapture={onActivity ?? undefined}
           data-testid="invoice-inbox-review-drawer">
         <SheetDescription className="sr-only" data-testid="SheetDescription__b26584">{ui('invoiceInboxReviewAria')}</SheetDescription>
         <InvoiceInboxReviewHeader
@@ -147,6 +166,8 @@ export default function InvoiceInboxReviewDrawer({
           canNext={nav.canNext && !nav.advancing && !editor.confirming}
           onPrev={goPrev}
           onNext={goNext}
+          onReprocess={onReprocess ? reprocess : null}
+          reprocessDisabled={editor.confirming || editor.marking}
           saveStatus={<InvoiceInboxReviewSaveStatus save={editor.save} onRetry={editor.retry} data-testid="InvoiceInboxReviewSaveStatus__drawer" />}
           data-testid="InvoiceInboxReviewHeader__drawer" />
         <div className="flex min-h-0 flex-1">

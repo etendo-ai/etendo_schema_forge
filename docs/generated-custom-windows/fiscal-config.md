@@ -57,9 +57,43 @@ Territory groups and their regimes:
 |--------|-------------|-------------------|
 | `sii_foral` | Navarra | None (always SII) |
 | `tbai` | Álava, Bizkaia, Gipuzkoa | `askNational`: also SII national? |
-| `siiver` | España/Baleares, Canarias, Ceuta/Melilla | `askVolume`: billing > or ≤ 6.010.121 € |
+| `siiver` | España/Baleares, Canarias | `askVolume`: "¿Estás obligado al SII?" (see below) |
+| `siiver` | Ceuta/Melilla | None — `askVolume: false` in `fiscalCatalog.js`; the catalog allows VERI\*FACTU only (see "Territory→system restriction") |
 
-`resolveSystem({ regime, alsoNational, volume, lowChoice })` in `fiscalConfig.utils.js` is the pure function that maps those answers to a final system (`SII`, `TBAI`, `SII+TBAI`, or `VERIFACTU`).
+**The SII-obligation sub-question (`askVolume`).** For España/Baleares and Canarias the wizard
+asks **"¿Estás obligado al SII?"** (`fiscal.onboarding.subq.obligation.title`, `SubquestionScreen`
+in `OnboardingWizard.jsx`) — it no longer asks for the annual billing volume (> / ≤ 6.010.121 €;
+replaced in ETP-4130). The subtitle explains that SII is mandatory for large companies, VAT groups
+and companies registered in REDEME. Two cards (`ObligationCard`):
+
+| Card | i18n key | Internal answer |
+|------|----------|-----------------|
+| "Sí, estoy obligado al SII" (+ info: a company that exceeds the threshold in one year is a Large Company from the next) | `fiscal.onboarding.subq.obligation.yes.*` | `volume = 'high'` (and `lowChoice` reset to `null`) → system `SII` |
+| "No, no estoy obligado al SII" (up to 6.010.121,04 € and not in REDEME or a VAT group; may choose voluntary SII or VERI\*FACTU) | `fiscal.onboarding.subq.obligation.no.*` | `volume = 'low'` → opens the second question |
+
+With "No", a second block appears: **"Si no estás obligado al SII, ¿qué opción prefieres?"**
+(`fiscal.onboarding.subq.choice.title|subtitle`) with the cards "SII voluntario" and "VERI\*FACTU"
+(`BulletOptionCard__sii` / `BulletOptionCard__verifactu`) → `lowChoice = 'sii' | 'verifactu'`,
+followed by the note that opting into SII, mandatory or voluntary, leaves the company outside
+VERI\*FACTU (`fiscal.onboarding.subq.important.note`). "Continuar" is enabled once the answer is
+complete: "Sí", or "No" plus a choice.
+
+**Identifiers kept from the volume question.** The code still names this answer after the old
+question: the territory flag is `askVolume`, the state is `volume` with the values `'high'`
+("obligated to SII") and `'low'` ("not obligated"), and the follow-up is `lowChoice`. Only the
+copy changed, so read `volume === 'high'` as "obligated to SII". The former volume keys
+(`fiscal.onboarding.subq.volume.*`, `fiscal.onboarding.confirm.row.volume*` / `row.choice*`) are
+still in the locale files but no component reads them.
+
+`resolveSystem({ regime, alsoNational, volume, lowChoice, allowedSystems })` in `fiscalConfig.utils.js` is the pure function that maps those answers to a final system (`SII`, `TBAI`, `SII+TBAI`, or `VERIFACTU`): for `siiver`, `volume: 'high'` → `SII`; `volume: 'low'` → `SII` or `VERIFACTU` per `lowChoice`; and a territory whose catalog entry excludes SII (Ceuta/Melilla) → `VERIFACTU` whatever the answers.
+
+**Confirmation screen.** `ConfirmScreen` lists three rows, each with an edit link: **Territorio**
+(`fiscal.onboarding.confirm.row.territory`), **Hacienda** (`…row.hacienda`, the territory's
+`systemLong`) and **Sistema fiscal** (`…row.system`, the resolved system's long name). The first
+two are omitted when no territory is selected. The sub-question answers (national operation, SII
+obligation, choice) are not shown as rows; they are reflected only in the resolved system. The
+"Sistema fiscal" edit link goes back to the manual screen when the system was picked there, to the
+sub-question when the territory asks one, and otherwise to the territory screen.
 
 The manual screen still enforces territory-driven compatibility, but it no longer requires a prior selection on the first screen. Users can open manual mode directly, pick a territory there, and then choose one of the compatible systems. If they had already chosen a territory on the first screen, that territory appears preselected in the manual screen.
 
@@ -67,14 +101,14 @@ The manual screen still enforces territory-driven compatibility, but it no longe
 
 | Place | Options (order shown) |
 |---|---|
-| Sub-question, billing ≤ 6.010.121 € (`siiver` territories, `lowChoice`) | SII, VERI\*FACTU (was VERI\*FACTU, SII — reordered in ETP-5597) |
+| Sub-question, "No, no estoy obligado al SII" → "¿qué opción prefieres?" (España/Baleares and Canarias, `lowChoice`) | SII voluntario, VERI\*FACTU (was VERI\*FACTU, SII — reordered in ETP-5597) |
 | Manual screen, "Sistema fiscal" (`allowedSystemsFor(catalog, territory)`, from the backend catalog since ETP-6053) | Navarra: SII · Álava/Bizkaia/Gipuzkoa: TicketBAI, SII + TicketBAI · Baleares/Canarias: SII, VERI\*FACTU · Ceuta/Melilla: VERI\*FACTU |
 | Territory screen groups (by regime) | SII (Navarra), TicketBAI (País Vasco), SII / VERI\*FACTU (rest) |
 | Detail/config tabs for SII + TicketBAI | SII, TicketBAI |
 
-Only the low-volume sub-question changed in code; the other rows already followed that order. In particular the Basque territories (Álava, Bizkaia, Gipuzkoa) keep **TicketBAI, SII + TicketBAI** unchanged — SII is not offered there on its own, so there is nothing to move ahead of TicketBAI. The two low-volume cards now render the test ids `BulletOptionCard__sii` / `BulletOptionCard__verifactu` on their `<button>` (`BulletOptionCard` → `SelectableCard` forward `data-testid`; before, the id was passed but never reached the DOM).
+Only that choice (the `volume: 'low'` branch of the sub-question) changed in code; the other rows already followed that order. In particular the Basque territories (Álava, Bizkaia, Gipuzkoa) keep **TicketBAI, SII + TicketBAI** unchanged — SII is not offered there on its own, so there is nothing to move ahead of TicketBAI. The two choice cards now render the test ids `BulletOptionCard__sii` / `BulletOptionCard__verifactu` on their `<button>` (`BulletOptionCard` → `SelectableCard` forward `data-testid`; before, the id was passed but never reached the DOM).
 
-Changing the territory in either the main wizard screen or the manual screen resets the auto-flow answers (`alsoNational`, billing volume, and low-volume choice) so stale answers from a previous territory cannot leak into the confirmation summary. When the user reaches confirmation from manual mode, the back button returns to the manual screen rather than to the automatic sub-question flow.
+Changing the territory in either the main wizard screen or the manual screen resets the auto-flow answers (`alsoNational`, the SII-obligation answer `volume`, and the `lowChoice` choice; `handleTerritorySelection` in `OnboardingWizard.jsx`) so stale answers from a previous territory cannot leak into the resolved system shown on the confirmation screen. When the user reaches confirmation from manual mode, the back button returns to the manual screen rather than to the automatic sub-question flow.
 
 ## Profile detection
 
@@ -515,11 +549,13 @@ an alternate path:
 2. **Automatic territory→system resolution** (`resolveSystem` in `fiscalConfig.utils.js`) —
    now takes an optional `territory` argument; for the `siiver` regime, when
    `getAllowedSystemsForTerritory(territory)` excludes `'SII'`, it returns `'VERIFACTU'`
-   unconditionally, regardless of the billing-volume sub-question answers. Backward
-   compatible: omitting `territory` preserves the old regime-only behavior.
-3. **The billing-volume sub-question itself is skipped for Ceuta/Melilla** —
+   unconditionally, regardless of the `askVolume` sub-question answers. Backward
+   compatible: omitting `territory` preserves the old regime-only behavior. (Since ETP-6053
+   the veto reads the backend catalog: `resolveSystem({ …, allowedSystems })`.)
+3. **The `askVolume` sub-question itself is skipped for Ceuta/Melilla** —
    `TERRITORY_META.ceuta.askVolume` is now `false` (was `true`). Since SII cannot apply to
-   this territory at all, asking "¿Cuál es su volumen de facturación anual?" would be moot
+   this territory at all, asking the question (worded at the time as a billing-volume
+   question; today it is "¿Estás obligado al SII?", see "Wizard screens") would be moot
    (the answer never changes the outcome), and the previous copy for the "high volume" path
    explicitly said *"Gran Empresa · SII obligatorio... no aplica VERI*FACTU"* — legally wrong
    for an IPSI taxpayer. The territory screen now routes Ceuta/Melilla straight from
@@ -543,7 +579,9 @@ sharing `fiscal.territory.system.siiver` with `baleares`/`canarias`.
 facturación"*) still describes the group as a whole rather than per-territory — restructuring
 the group itself (splitting Ceuta/Melilla into its own group row) is a larger structural/visual
 change than this fix warrants and was left out of scope; only the per-territory badge on the
-individual card was corrected.
+individual card was corrected. Note that this group hint
+(`fiscal.territory.group.siiver.desc`) still mentions the billing volume, while the question it
+announces is now "¿Estás obligado al SII?".
 
 ### Error-message bug — investigated, NOT fixed here (out of scope)
 
@@ -691,7 +729,8 @@ environment, enrollment dates or submission cadences.
 ## Manual verification
 
 1. Delete any existing SII/TBAI/Verifactu records for the test org, open `/fiscal-config`, and confirm the wizard territory screen appears.
-2. Select "España/Baleares", confirm the volume sub-question appears, choose "≤ 6M€", choose "Verifactu", advance to confirm, and verify the summary shows Verifactu before pressing "Confirmar".
+2. Select "España/Baleares", confirm the sub-question "¿Estás obligado al SII?" appears, choose "No, no estoy obligado al SII", confirm the question "Si no estás obligado al SII, ¿qué opción prefieres?" appears, choose "VERI\*FACTU", advance to confirm, and verify the "Sistema fiscal" row shows VERI\*FACTU before pressing "Confirmar". Going back and choosing "Sí, estoy obligado al SII" instead must hide the second question and resolve to SII.
+2a. Select "Ceuta / Melilla" and confirm the wizard goes straight to the confirm screen (no sub-question) with VERI\*FACTU as the system.
 3. After confirmation, verify the detail screen shows the Verifactu form. Press "Guardar" and confirm the wizard gives way to the configured page with the "Estado" panel on the right (ETP-5831: no applied screen).
 4. Select "Álava" and choose "SII + TicketBAI", advance to confirm. After confirmation, verify both SiiSection and TbaiSection appear in the detail screen.
 5. Upload a `.p12` certificate in the CertModal; confirm the stepper advances through pick → verify → done (or through the confirmNif step if the org has no taxid). Close and reopen the window — the "Certificado cargado" state should still show (persisted via GET endpoint).
@@ -733,7 +772,7 @@ environment, enrollment dates or submission cadences.
 - `tools/app-shell/src/windows/custom/fiscal-config/FiscalConfigPage.jsx` — ETP-5272 follow-up: forwards `forceTestMode` to `OnboardingWizard` (the `'unconfigured'`-profile early return renders the wizard before the page's own banner/lock branch, so the wizard owns its own equivalent banner/lock rather than inheriting the page's).
 - `tools/app-shell/src/windows/custom/fiscal-config/__tests__/OnboardingWizard.vitest.jsx` — ETP-5272 follow-up: banner shown/hidden by `forceTestMode`; territory→confirm navigation unaffected (browsing is not blocked); confirm/activate button disabled when locked and enabled when not; `createRecords()` never calls the API when locked; default (`forceTestMode` omitted) behaves as unlocked.
 - `tools/app-shell/src/windows/custom/fiscal-config/__tests__/FiscalConfigPage.vitest.jsx` — ETP-5272 follow-up: `forceTestMode` is forwarded to `OnboardingWizard` as a prop (both `true` and `false`); the page's own `FiscalConfigPage__testModeBanner` correctly does NOT render in the `'unconfigured'` branch (that banner belongs to the configured-profile branch — the wizard renders its own).
-- DB triggers (com.etendoerp.go SIF modules) — `AEATSII_ONE_ACTIVE_CONFIG_TRG`, `TBAI_ONE_ACTIVE_CONFIG_TRG`, `ETVFAC_ONE_ACTIVE_CONFIG_TRG` enforce one *active* config per org (relaxed from one config per org).
+- DB triggers (SIF modules) — `AEATSII_ONE_ACTIVE_CONFIG_TRG` and `ETVFAC_ONE_ACTIVE_CONFIG_TRG` enforce one *active* config per org (relaxed from one config per org); TicketBAI's `TBAI_ONE_ACTIVE_CONFIG_TRG` was dropped (ETP-4783) and the rule is enforced by `FiscalSifGuard` in com.etendoerp.go (see "One active config per org").
 - `tools/app-shell/src/windows/custom/fiscal-config/__tests__/fiscalConfig.utils.vitest.js` — the pure helpers: boolean/date normalization, Verifactu tax type and update payload, `allowedSystemsFor` / `territoryOfRecords` against the backend catalog golden, `resolveSystem` (with the allowed-systems veto), `detectProfile`, `getFiscalRecordId`, `mapSiiRecordToForm`, the Change SIF helpers, `parseApiError` and the environment helpers. (It replaced `cli/test/fiscal-config.utils.test.js`; the onboarding-payload cases went with `buildOnboardingPayloads` in ETP-6053 and are covered in com.etendoerp.go.)
 - `tools/app-shell/src/windows/custom/fiscal-config/useFiscalConfig.js` — parallel fetcher hook for the 3 config records; filters inactive trace rows (`activeOrNull`) before `detectProfile` so a "Change SIF" leftover never masks the live config. `fetchAllRows` and `earliestCutoverDate` (previously private; the latter returns the earliest row's raw value since ETP-5700) are now **exported** so other fiscal windows reuse the same "all config rows, earliest-ever cutover" mechanism instead of duplicating it — first reused by `fiscal-monitor/useFiscalMonitor.js` for the TBAI monitor's earliest-cutover gate (ETP-5229, item #13; see `fiscal-monitor.md`).
 - `tools/app-shell/src/windows/custom/fiscal-config/__tests__/useFiscalConfig.vitest.js` — the hook without an org, a successful fetch, API errors and non-ok answers, `refetch`, `earliestCutoverDate`, and `createComplementary` ("Añadir SII" through `configureFiscalSystem`, and the state/profile update to SII + TicketBAI without a refetch).

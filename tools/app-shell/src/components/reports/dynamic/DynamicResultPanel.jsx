@@ -63,15 +63,11 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
         )}
         <p className="text-xs text-muted-foreground">{ui('dynamicReportResultNote')}</p>
         <div className="flex flex-col gap-2 items-start">
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md border border-input bg-background text-sm hover:bg-muted"
-            data-testid="DynamicResultPanel__openPnl"
-          >
-            <ArrowSquareOutIcon className="w-4 h-4" data-testid="ExternalLink__result" />{ui('dynamicReportOpenPnl')}
-          </a>
+          <Button asChild variant="outline" data-testid="Button__3e9653">
+            <a href={href} target="_blank" rel="noopener noreferrer" data-testid="DynamicResultPanel__openPnl">
+              <ArrowSquareOutIcon data-testid="ExternalLink__result" />{ui('dynamicReportOpenPnl')}
+            </a>
+          </Button>
           {onOpenLedger && info && (
             <Button variant="ghost" className="h-9 text-sm" onClick={() => onOpenLedger(info.row, info.range, parts?.posted ?? null)} data-testid="DynamicResultPanel__openLedger">
               {ui('dynamicReportResultPostedLedger')}

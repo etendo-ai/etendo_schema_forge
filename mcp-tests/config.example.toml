@@ -108,8 +108,10 @@ platform = "etendo-go"
 # like Etendo Go (decided 2026-10-23, supersedes plan §9 decision 7). Verified
 # against the live server on 2026-10-23: the 401 points at
 # https://app.holded.com, which advertises PKCE S256, public clients and
-# dynamic registration. Holded ignores `scope` and grants no refresh_token, so
-# an expired token means `make mcp-login TARGET=holded` again.
+# dynamic registration. Holded ignores `scope`. Its metadata advertises the
+# `refresh_token` grant and its tokens carry one (checked 2026-12-10), so an
+# expired access token is refreshed silently; `make mcp-login TARGET=holded`
+# again only when the refresh itself is refused.
 [targets.holded]
 url  = "https://mcp.holded.com/mcp"
 auth = "oauth"

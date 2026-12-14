@@ -505,6 +505,21 @@ describe('report-trial-balance chart tree queries', () => {
     assert.doesNotMatch(query, /__PERIODS__/);
   });
 
+  it('keeps sql.query scoped to the schema account element on both elementvalue joins', () => {
+    const scope = "(SELECT ase.c_element_id FROM c_acctschema_element ase WHERE ase.c_acctschema_id = '__ACCTSCHEMAID__' AND ase.elementtype = 'AC' LIMIT 1)";
+    const count = (hay, needle) => hay.split(needle).length - 1;
+    const evJoin = `JOIN c_elementvalue ev ON ev.c_elementvalue_id = a.anc_id AND ev.c_element_id = ${scope}`;
+    const ancJoin = `JOIN c_elementvalue anc_ev ON anc_ev.c_elementvalue_id = eu.anc_id AND anc_ev.c_element_id = ${scope}`;
+    assert.equal(count(query, evJoin), 1);
+    assert.equal(count(query, ancJoin), 1);
+  });
+
+  it('leaves treeQuery and periodQuery elementvalue joins unscoped by the schema account element', () => {
+    for (const sql of [treeQuery, periodQuery]) {
+      assert.doesNotMatch(sql, /JOIN c_elementvalue ev ON ev\.c_elementvalue_id = [^\n]*?AND ev\.c_element_id = \(SELECT ase\./);
+    }
+  });
+
   it('treeQuery returns chart nodes plus leaf x dimension rows, not filtered by account level', () => {
     for (const col of ['node_id', 'parent_id', 'elementlevel', 'sort_path', 'dimension_id', 'dimension_name']) {
       assert.match(treeQuery, new RegExp(`AS ${col}\\b`), col);

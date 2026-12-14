@@ -92,6 +92,12 @@ import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 import esAR from '@/locales/es_AR.json';
 
+// A row's time and day are the process instant in the browser's zone, and the period criteria carry the client's
+// offset (ETP-6620), so the file runs in a fixed zone: Cordoba, UTC-3, no DST.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
+
 const storable = { id: 'p1', productType: 'I', stocked: true };
 
 const row = (overrides = {}) => ({
@@ -266,6 +272,8 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     const [from, to] = criteria.map((c) => new Date(`${c.value}T00:00:00`));
     expect(Math.round((to - from) / 86400000)).toBe(6);
     expect(criteria.map((c) => `${c.fieldName}:${c.operator}`)).toEqual(['transactionProcessDate:greaterOrEqual', 'transactionProcessDate:lessOrEqual']);
+    // The days are the user's: core reads them in the client's zone through the offset (Cordoba is -180).
+    expect(criteria.map((c) => c.minutesTimezoneOffset)).toEqual([-180, -180]);
   });
 
   it('tells the tracking hook it is active only while it is shown for a stocked product', async () => {
@@ -353,10 +361,10 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     expect(lines[1]).toHaveTextContent('productMovementsTypeTransfer');
   });
 
-  it('shows the time of day next to the date on the same line, straight from etgoProcessTime', async () => {
+  it('shows the time of day next to the date on the same line, from etgoProcessTime in the local zone', async () => {
     route({ pages: [[
-      row({ etgoProcessTime: '2026-11-03T09:05:07' }),
-      row({ etgoProcessTime: '2026-11-03T16:21:43' }),
+      row({ etgoProcessTime: '2026-11-03T12:05:07+00:00' }),
+      row({ etgoProcessTime: '2026-11-03T19:21:43+00:00' }),
     ]], total: 2 });
     render(<ProductMovementsTab data={storable} isActive />);
 
@@ -370,6 +378,26 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     // The day comes from the same timestamp as the time (TrxProcessDate), not from the row's movementDate (20/10/2026).
     expect(timeEl.parentElement).toHaveTextContent('03/11/2026');
     expect(timeEl.parentElement).not.toHaveTextContent('20/10/2026');
+  });
+
+  // ETP-6620: the instant is converted to the browser's zone, so the day moves with the time.
+  it('shows 04/12/2026 22:30 for a movement processed at 2026-12-05T01:30:00+00:00 (Cordoba, UTC-3)', async () => {
+    route({ pages: [[row({ movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T01:30:00+00:00' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+
+    const time = await screen.findByTestId('product-movements-time');
+    expect(time).toHaveTextContent('22:30');
+    expect(time.parentElement).toHaveTextContent('04/12/2026');
+    expect(time.parentElement).not.toHaveTextContent('05/12/2026');
+  });
+
+  it('reads a process time with no zone (an older backend) as UTC, like the rest of the app', async () => {
+    route({ pages: [[row({ etgoProcessTime: '2026-12-05T01:30:00' })]], total: 1 });
+    render(<ProductMovementsTab data={storable} isActive />);
+
+    const time = await screen.findByTestId('product-movements-time');
+    expect(time).toHaveTextContent('22:30');
+    expect(time.parentElement).toHaveTextContent('04/12/2026');
   });
 
   it('gives the type pill priority: it never shrinks, the document link compacts (min 40 px, truncated label, full name in title)', async () => {
@@ -535,8 +563,8 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     const criteria = JSON.parse(query(pageRequests()[1]).get('criteria'));
     const { start, end } = computePeriodRange(6, new Date());
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: iso(start) });
-    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: iso(end) });
+    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: iso(start), minutesTimezoneOffset: -180 });
+    expect(criteria).toContainEqual({ fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: iso(end), minutesTimezoneOffset: -180 });
   });
 
   it('makes the scroll box a containing block so sr-only rows cannot grow the page scroll', async () => {

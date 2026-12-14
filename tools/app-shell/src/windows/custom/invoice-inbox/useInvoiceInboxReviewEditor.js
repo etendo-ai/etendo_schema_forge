@@ -122,6 +122,11 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null, params: error.params ?? null });
   }, [syncPending]);
 
+  /** Hides a refusal shown in the save slot once the input it belongs to moved on (ETP-6361: the discount's 422). */
+  const dismissSaveError = useCallback((code) => {
+    setSave((prev) => (prev.status === 'error' && prev.code === code ? IDLE : prev));
+  }, []);
+
   /** The document changed under us: reload it, drop the local edits, tell the user. */
   const reloadAfter = useCallback(async (code) => {
     failuresRef.current += 1;
@@ -321,8 +326,12 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
   /**
    * ETP-6051 — confirms the open document: waits for the saves, then `confirm` with the last token.
    * Resolves the confirm answer (`{id, status: 'CONFIRMED', invoice, createdProducts, …}`) or null.
+   *
+   * ETP-6615: `beforeSend` (optional) is awaited after the saves and before the request, with `confirming`
+   * already on, so nothing can overtake it (the review-time report goes out first; it never rejects and
+   * is capped by its caller).
    */
-  const confirmNow = useCallback(async () => {
+  const confirmNow = useCallback(async ({ beforeSend } = {}) => {
     const docId = idRef.current;
     if (!docId || confirmingRef.current || markingRef.current) return null;
     confirmingRef.current = true;
@@ -331,6 +340,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     setConfirming(true);
     try {
       if (!(await readyToSend(canConfirm))) return null;
+      await beforeSend?.();
       setSave({ ...IDLE, status: 'saving' });
       const outcome = await confirmInboxDocument(apiFetchRef.current, docId, tokenRef.current);
       // A confirmed invoice EXISTS whatever the panel shows now: always hand the answer back.
@@ -392,6 +402,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     refusal,
     dismissRefusal,
     commit,
+    dismissSaveError,
     registerFlush,
     flush,
     markReviewed: markReviewedNow,

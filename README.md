@@ -109,7 +109,7 @@ Things to know:
 
 - Repos not named at creation are **frozen APFS copies** of the main checkout. Commit only in repos you named (`--module` / `--repo`).
 - Lifecycle commands (`up`, `stop`, `sync`, `export`, `./gradlew`) run **inside** the environment. Only `worktree` / `worktree rm` run from the main checkout.
-- Modules must match what `com.etendoerp.go` expects (epic branch for most, e.g. `epic/ETP-3504`), otherwise `update.database` fails on a missing `AD_COLUMN`.
+- Modules must match what `com.etendoerp.go` expects (`develop`, pulled to its latest commit; only `etendo_core` is still on `epic/ETP-3504`), otherwise `update.database` fails on a missing `AD_COLUMN`.
 - Pushing NEO config (`sf-push-neo`) lives only in the environment's DB until `local-env export`.
 - The bundled PostgreSQL has **no pgvector**: vector search in the CommandPalette does not work there.
 - Skip the SPA for one run: `local-env up --skip-plugin=etendo-go`.
@@ -131,7 +131,7 @@ git checkout epic/ETP-3504
 **Branch model.** Two kinds of repos:
 
 1. **Base repos** (`etendo_schema_forge`, `schema_forge_core`, `com.etendoerp.go`): sit on `main` (= production) or `develop` (= experimental/staging). Work goes through `feature/ETP-XXXX` cut from `develop`.
-2. **Everything else** (`etendo_core` and all the module repos): for now they are positioned on the epic `epic/ETP-3504` (ask the team if it moved). Gradually they move to the usual `main`/`develop` model. The ones that will go **at most to the epic** are the **"fixed on epic"** ones in the tables below.
+2. **Everything else** (`etendo_core` and all the module repos): `etendo_core` is still positioned on the epic `epic/ETP-3504` (ask the team if it moved) and is the only **"fixed on epic"** repo in the tables below. The module repos already moved to the usual `main`/`develop` model: the epic reached their `develop`, and they live under GitHub `etendo-ai`.
 
 #### Base repos
 
@@ -146,51 +146,52 @@ git checkout epic/ETP-3504
 
 #### Module repos
 
-Branch state of every module repo on the remote. **Fixed on epic** = the module's work lives on `epic/ETP-3504` and does not go beyond it (yet). "Ahead" = commits on the epic not in `develop`. "CI list" = where CI clones the module from source: `SF+GO` = `etendo_schema_forge/pipelines/extra-modules.txt` and the GO job's `jenkinsExtraModules.txt`; `GO` = only the latter. Anything not in those lists is resolved as a published JAR.
+Branch state of every module repo on the remote. **Fixed on epic** = the repo's work lives on `epic/ETP-3504` and does not go beyond it (yet); today that is only `etendo_core`. The epic modules reached `develop` and now follow the usual model (the "ahead" column says `0 (epic reached develop)` for them). "Ahead" = commits on the epic not in `develop`. "CI list" = where CI clones the module from source: `SF+GO` = `etendo_schema_forge/pipelines/extra-modules.txt` and the GO job's `jenkinsExtraModules.txt`; `GO` = only the latter. Anything not in those lists is resolved as a published JAR.
 
 | Module | Remote | `main` | `develop` | Epic ahead of `develop` | CI list | Policy |
 |---|---|---|---|---|---|---|
 | `etendo_core` (Etendo Core) | GitHub etendo-ai | yes | yes | +118 (vs `main`: +124) | pipeline pin (`pipelines/Jenkinsfile`, `TODO: Remove this block`) | fixed on epic |
-| `com.etendoerp.sif.general` | Bitbucket koodu_software | yes | yes | +43 | SF+GO | fixed on epic |
-| `com.smf.ticketbai` | Bitbucket koodu_software | no | yes | +71 | SF+GO | fixed on epic |
-| `com.etendoerp.verifactu` | Bitbucket koodu_software | no | yes | +84 | SF+GO | fixed on epic |
-| `org.openbravo.module.aeat347apr.es` | Bitbucket koodu_software | no | yes | +7 | SF+GO | fixed on epic |
-| `org.openbravo.module.aeat390.es` | Bitbucket koodu_software | no | yes | +3 | SF+GO | fixed on epic |
-| `org.openbravo.module.intrastat` | Bitbucket koodu_software | no | yes | +3 | SF+GO | fixed on epic |
-| `org.openbravo.module.sii` | Bitbucket koodu_software | no | yes | +50 | SF+GO | fixed on epic |
-| `org.openbravo.module.taxreportlauncher` | Bitbucket koodu_software | no | yes | +14 | SF+GO | fixed on epic |
-| `org.openbravo.module.aeat303.es` | Bitbucket koodu_software | no | yes | +61 | GO | fixed on epic |
-| `org.openbravo.module.aeat349.es` | Bitbucket koodu_software | no (`master`) | yes | 0 (epic cut from `develop` for ETP-5059; push pending) | GO | fixed on epic |
-| `org.openbravo.module.bptaxidkey` | Bitbucket koodu_software | no | yes | +8 | GO | fixed on epic |
-| `com.smf.currency.apiconfig` | Bitbucket koodu_software | no | yes | +8 | GO | fixed on epic |
-| `com.smf.currency.conversionrate` | Bitbucket koodu_software | no | yes | +15 | GO | fixed on epic |
-| `com.etendoerp.psd2.bank.integration` | GitHub etendo-ai | no | yes | +186 | GO | fixed on epic |
-| `com.etendoerp.copilot` | GitHub etendosoftware | no | yes | +31 | GO | fixed on epic |
-| `com.etendoerp.db.extended` | GitHub etendosoftware | yes | yes | +107 | GO | fixed on epic |
-| `com.etendoerp.go.template` | GitHub etendo-ai | yes | yes | +3 | GO | fixed on epic |
-| `com.etendoerp.go.localization.es.data` | GitHub etendosoftware | yes | yes | 0 | GO | fixed on epic |
-| `org.openbravo.sepa.iso20022` | Bitbucket koodu_software | no (`master`) | yes | +8 | GO | fixed on epic |
-| `org.openbravo.sepa.iso20022.template` | GitHub etendosoftware | yes | yes | +3 | GO | fixed on epic |
-| `org.openbravo.sepa.iso20022.credittransfer.customertobank` | Bitbucket koodu_software | no (`master`) | yes | +8 | GO | fixed on epic |
-| `org.openbravo.sepa.iso20022.coredirectdebit.customertobank` | Bitbucket koodu_software | no (`master`) | yes | +7 | GO | fixed on epic |
-| `org.openbravo.module.remittance` | Bitbucket koodu_software | no (`master`) | yes (= `master`) | +4 (ETP-6148 merged; ETP-6247 adds its commits once its PR merges) | GO | fixed on epic: ETP-6148 adds `REM_REMITTANCE.REMITTANCE_STATUS` (reference `REM_RemittanceStatus`). ETP-6247 adds the SEPA settings of a remittance: `REM_REMITTANCE.IBAN`, `DD_SCHEME` (AD list `REM_DirectDebitScheme`: `CORE`/`B2B`), `ISFINANCED` and `CREDITOR_IDENTIFIER`; `FIN_FINANCIAL_ACCOUNT.EM_REM_CREDITOR_IDENTIFIER`; the status `SB` (Sent to bank) in `REM_RemittanceStatus`; `REM_REMITTANCE_TRG` freezing those SEPA values once the remittance is processed; and the Classic callout `RemittanceSepaDefaultsCallout` (proposes the IBAN and creditor identifier from the financial account). `com.etendoerp.go` reads all of them before any published remittance JAR carries them. Each REM PR (`feature/ETP-6148`, merged; `feature/ETP-6247`) targets `epic/ETP-3504`, and CI clones the module from source (GO's `jenkinsExtraModules.txt`: the PR branch when it exists, else the epic). Its version is bumped when the module is published, and `com.etendoerp.go`'s `module.remittance` floor (`[5.1.1,)`) is raised to that version in the same release |
-| `com.etendoerp.service.integration.amazon.s3` | Bitbucket koodu_software | no (`master`) | no | no `develop`; `epic` = `master`, 0 ahead | GO | fixed on epic |
+| `com.etendoerp.sif.general` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `com.smf.ticketbai` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.verifactu` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.aeat347apr.es` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.aeat390.es` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.intrastat` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.sii` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.taxreportlauncher` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.aeat303.es` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.aeat349.es` | GitHub etendo-ai | no (`master`) | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.bptaxidkey` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.smf.currency.apiconfig` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.smf.currency.conversionrate` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.psd2.bank.integration` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.copilot` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.db.extended` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.go.template` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.go.localization.es.data` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.sepa.iso20022` | GitHub etendo-ai | no (`master`) | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.sepa.iso20022.template` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.sepa.iso20022.credittransfer.customertobank` | GitHub etendo-ai | no (`master`) | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.sepa.iso20022.coredirectdebit.customertobank` | GitHub etendo-ai | no (`master`) | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `org.openbravo.module.remittance` | GitHub etendo-ai | no (`master`) | yes (= `master`) | 0 (epic reached `develop`; historical, before that: +4, ETP-6148 merged, ETP-6247 adding its commits once its PR merged) | GO | usual model (left the epic: its work is on `develop`). ETP-6148 adds `REM_REMITTANCE.REMITTANCE_STATUS` (reference `REM_RemittanceStatus`). ETP-6247 adds the SEPA settings of a remittance: `REM_REMITTANCE.IBAN`, `DD_SCHEME` (AD list `REM_DirectDebitScheme`: `CORE`/`B2B`), `ISFINANCED` and `CREDITOR_IDENTIFIER`; `FIN_FINANCIAL_ACCOUNT.EM_REM_CREDITOR_IDENTIFIER`; the status `SB` (Sent to bank) in `REM_RemittanceStatus`; `REM_REMITTANCE_TRG` freezing those SEPA values once the remittance is processed; and the Classic callout `RemittanceSepaDefaultsCallout` (proposes the IBAN and creditor identifier from the financial account). `com.etendoerp.go` reads all of them before any published remittance JAR carries them. GO needs this module built from source (CI clones it, see GO's `jenkinsExtraModules.txt`). *(Historical, before the epic reached `develop`: each REM PR (`feature/ETP-6148`, merged; `feature/ETP-6247`) targeted `epic/ETP-3504`, and CI cloned the PR branch when it existed, else the epic. Check `jenkinsExtraModules.txt` for the branch CI uses today.)* Its version is bumped when the module is published, and `com.etendoerp.go`'s `module.remittance` floor (`[5.1.1,)`) is raised to that version in the same release |
+| `com.etendoerp.service.integration.amazon.s3` | GitHub etendo-ai | no (`master`) | yes | 0 (epic reached `develop`) | GO | usual model (left the epic: its work is on `develop`) |
+| `com.etendoerp.copilot.toolpack` | GitHub etendo-ai | yes | yes | +6 (ETP-3652 `SimpleOcrTool`, PR #65, still epic-only; `develop` has 34 commits the epic lacks) | GO | usual model (on `develop`). **Heads-up:** its `origin/epic/ETP-3504` still carries 6 commits that `develop` does not (ETP-3652 SimpleOcrTool, PR #65) and `com.etendoerp.go` references that tool (`schemaforge/ocr/ocr-config.json`), so a checkout of `develop` does not have it until that epic work is merged to `develop` |
 | `com.etendoerp.tomcat` | GitHub etendosoftware | yes | yes | 0 | none | usual model (epic exists, nothing ahead) |
 | `com.etendoerp.docker`, `com.etendoerp.copilot.devassistant` | GitHub etendosoftware | yes | yes | no epic | none | usual model; not tied to the DB model GO depends on |
 | `com.etendoerp.webhookevents` | GitHub etendosoftware | no | yes | no epic | none | usual model |
 | `org.openbravo.utility.hqlquerytool` | GitHub etendosoftware | yes | no | no epic | none | usual model |
 | `com.etendoerp.openapi` | GitHub etendosoftware | — | — | — | none | only if the build asks for it; `main` |
 | `org.openbravo.module.remittance.template` | Bitbucket koodu_software | no (`master`) | yes (= `master`) | no epic | none | usual model; dependency of `org.openbravo.module.remittance` (`build.gradle`, 3.2.0), not modified by the epic, so CI resolves it as the published JAR even when the remittance module is built from source |
-| `com.etendoerp.automated.remittance` | Bitbucket koodu_software | yes | yes (= `main`) | 0 (epic cut at `d441d3b`, 3.2.0; ETP-6247 adds +1 once its PR merges) | GO | fixed on epic, **checkout required**: ETP-6247 adds the public method `RemittanceProcessHookImpl.settleOnDueDate(Remittance)` (settles a processed remittance's payments on its due date) and the remittance type parameter `ETAR_SETTLE_ON_DUEDATE`. `com.etendoerp.go` calls that method from the remittance `markCollected` step (`RemittanceStatusAction`), so **GO does not compile against the published 3.2.0 JAR**: the method exists only on the module's `feature/ETP-6247` branch, and on `epic/ETP-3504` once its PR merges. The `feature/ETP-6247` PR targets `epic/ETP-3504`, and CI must build the module from source (GO's `jenkinsExtraModules.txt` already lists it: the PR branch when it exists, else the epic). The checkout stays required until a version containing the method is published and `com.etendoerp.go`'s `build.gradle` floor `com.etendoerp:automated.remittance:[3.2.0,)` is raised to it. Its version is not bumped by ETP-6247; it is bumped when the module is published. Already a dependency because ETP-6148 references its `EM_Etar_*` columns from the `remittance` spec |
+| `com.etendoerp.automated.remittance` | GitHub etendo-ai | yes | yes (= `main`) | 0 (epic reached `develop`; historical, before that: epic cut at `d441d3b`, 3.2.0; ETP-6247 adding +1 once its PR merged) | GO | usual model (left the epic: its work is on `develop`), **checkout required**: ETP-6247 adds the public method `RemittanceProcessHookImpl.settleOnDueDate(Remittance)` (settles a processed remittance's payments on its due date) and the remittance type parameter `ETAR_SETTLE_ON_DUEDATE`. `com.etendoerp.go` calls that method from the remittance `markCollected` step (`RemittanceStatusAction`), so **GO does not compile against the published 3.2.0 JAR**: the method exists only on the module's `feature/ETP-6247` branch until its PR merges. CI must build the module from source (GO's `jenkinsExtraModules.txt` already lists it). *(Historical, before the epic reached `develop`: the PR targeted `epic/ETP-3504`, and CI cloned the PR branch when it existed, else the epic; the method was to land on the epic. Check `jenkinsExtraModules.txt` for the branch CI uses today.)* The checkout stays required until a version containing the method is published and `com.etendoerp.go`'s `build.gradle` floor `com.etendoerp:automated.remittance:[3.2.0,)` is raised to it. Its version is not bumped by ETP-6247; it is bumped when the module is published. Already a dependency because ETP-6148 references its `EM_Etar_*` columns from the `remittance` spec |
 
-Rule: **"fixed on epic" modules must be on the epic branch, pulled to its latest commit** (or on a branch cut from it). If one lags, `update.database` fails on a missing `AD_COLUMN` that an `ETGO_SF_FIELD` row references, or smartbuild fails on a missing getter. This table is a snapshot: when a module's epic work merges into `develop`/`main`, it leaves the "fixed on epic" group.
+Rule: **a "fixed on epic" repo (today only `etendo_core`) must be on the epic branch, pulled to its latest commit** (or on a branch cut from it); every module repo follows the usual model: `develop` (or `main`), pulled to its latest commit (or a `feature/*` / `hotfix/*` cut from the right base). If a module lags, `update.database` fails on a missing `AD_COLUMN` that an `ETGO_SF_FIELD` row references, or smartbuild fails on a missing getter. This table is a snapshot: when a repo's epic work merges into `develop`/`main`, it leaves the "fixed on epic" group (the 25 epic modules did, and now sit on `develop` under GitHub etendo-ai).
 
 **Your own branches.** You will usually be on a `feature/*` or `hotfix/*` branch, not on the base branch itself. It must have been cut from the right base:
 
 | Repo kind | `feature/*` cut from | `hotfix/*` cut from |
 |---|---|---|
-| Fixed on epic (`etendo_core` + the epic modules) | `epic/ETP-3504` | `epic/ETP-3504` |
-| Base repos and modules outside the epic | `develop` | `main` |
+| Fixed on epic (`etendo_core`) | `epic/ETP-3504` | `epic/ETP-3504` |
+| Base repos and every module | `develop` | `main` |
 
 **Check everything with one command** (from this repo):
 
@@ -205,10 +206,10 @@ make check-modules ROOT=../../.worktrees/ETP-1234,../../.worktrees/ETP-5640   # 
 make check-modules ALL_ENVS=1                                            # main checkout + every ../.worktrees/*
 ```
 
-To move the base repos and the fixed-on-epic modules to their branch: `develop` for base repos and `epic/ETP-3504` for the epic modules by default; usual modules are left alone. Repos with uncommitted changes are skipped, never stashed; no feature branch is created. Every repo is processed even if another one fails; the run ends with a report listing all failures in full.
+To move the base repos and the fixed-on-epic repos to their branch: `develop` for base repos and `epic/ETP-3504` for the fixed-on-epic repos (today only `etendo_core`) by default; usual modules are left alone, so they stay on whatever branch they are on (`develop` for the former epic modules). Repos with uncommitted changes are skipped, never stashed; no feature branch is created. Every repo is processed even if another one fails; the run ends with a report listing all failures in full.
 
 ```bash
-make checkout-modules                              # checkout only (BASE_MOD=develop, EPIC_MOD=epic/ETP-3504)
+make checkout-modules                              # checkout only (BASE_MOD=develop, EPIC_MOD=epic/ETP-3504, the latter applies to etendo_core)
 make checkout-modules PULL=1                       # checkout, then pull --ff-only
 make checkout-modules PULL=1 BASE_MOD=main         # base repos to main instead of develop
 make checkout-modules PULL=1 EPIC_MOD=epic/XYZ FETCH=0 ONLY=com.etendoerp.go
@@ -234,54 +235,45 @@ cd /path/to/etendo_core/modules
 # Runtime (develop)
 git clone -b develop git@github.com:etendo-ai/com.etendoerp.go.git
 
-# GitHub modules on the epic
-git clone -b epic/ETP-3504 git@github.com:etendo-ai/com.etendoerp.go.template.git
-git clone -b epic/ETP-3504 git@github.com:etendosoftware/com.etendoerp.go.localization.es.data.git
-git clone -b epic/ETP-3504 git@github.com:etendosoftware/com.etendoerp.db.extended.git
-git clone -b epic/ETP-3504 git@github.com:etendosoftware/com.etendoerp.copilot.git
-git clone -b epic/ETP-3504 git@github.com:etendosoftware/org.openbravo.sepa.iso20022.template.git
-git clone -b epic/ETP-3504 git@github.com:etendo-ai/com.etendoerp.psd2.bank.integration.git
+# Modules (develop). The epic modules reached develop and live under GitHub etendo-ai.
+for m in com.etendoerp.go.template com.etendoerp.go.localization.es.data \
+         com.etendoerp.db.extended com.etendoerp.copilot com.etendoerp.copilot.toolpack \
+         org.openbravo.sepa.iso20022.template com.etendoerp.psd2.bank.integration; do
+  git clone -b develop git@github.com:etendo-ai/$m.git
+done
 
-# Bitbucket SSH lives at ssh.bitbucket.org: the old bitbucket.org host refuses SSH. A module cloned
-# from the old host cannot fetch; fix it with
-#   git -C <module> remote set-url origin git@ssh.bitbucket.org:koodu_software/<module>.git
-# (`make check-modules` flags it and prints that command).
-
-# Bitbucket modules on the epic: localization (ES)
+# Localization (ES), currency conversion rates, SEPA ISO 20022, remittances: also on develop, GitHub etendo-ai.
 for m in com.etendoerp.sif.general com.smf.ticketbai com.etendoerp.verifactu \
          org.openbravo.module.aeat347apr.es org.openbravo.module.aeat390.es \
          org.openbravo.module.aeat303.es org.openbravo.module.aeat349.es \
          org.openbravo.module.intrastat \
          org.openbravo.module.sii org.openbravo.module.taxreportlauncher \
-         org.openbravo.module.bptaxidkey; do
-  git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/$m.git
-done
-
-# Bitbucket modules on the epic: currency conversion rates
-for m in com.smf.currency.conversionrate com.smf.currency.apiconfig; do
-  git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/$m.git
-done
-
-# Bitbucket modules on the epic: SEPA ISO 20022 (structured address / SEPA direct debit & credit transfer)
-for m in org.openbravo.sepa.iso20022 \
+         org.openbravo.module.bptaxidkey \
+         com.smf.currency.conversionrate com.smf.currency.apiconfig \
+         org.openbravo.sepa.iso20022 \
          org.openbravo.sepa.iso20022.credittransfer.customertobank \
          org.openbravo.sepa.iso20022.coredirectdebit.customertobank; do
-  git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/$m.git
+  git clone -b develop git@github.com:etendo-ai/$m.git
 done
 
-# Bitbucket module on the epic: SEPA remittances (ETP-6148 adds REM_REMITTANCE.REMITTANCE_STATUS;
-# ETP-6247 adds the remittance SEPA settings IBAN / DD_SCHEME / ISFINANCED / CREDITOR_IDENTIFIER,
-# FIN_FINANCIAL_ACCOUNT.EM_REM_CREDITOR_IDENTIFIER and the 'SB' (Sent to bank) status)
-git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/org.openbravo.module.remittance.git
-# Already cloned on develop? Switch it to the epic:
-#   git -C org.openbravo.module.remittance fetch origin && git -C org.openbravo.module.remittance checkout epic/ETP-3504
+# SEPA remittances (REM_REMITTANCE.REMITTANCE_STATUS, the SEPA settings IBAN / DD_SCHEME / ISFINANCED /
+# CREDITOR_IDENTIFIER, FIN_FINANCIAL_ACCOUNT.EM_REM_CREDITOR_IDENTIFIER and the 'SB' (Sent to bank) status
+# that com.etendoerp.go reads) and automated remittances (RemittanceProcessHookImpl.settleOnDueDate(Remittance),
+# which com.etendoerp.go calls, so GO does not compile against the published 3.2.0 JAR until a version with
+# the method is published): checkout REQUIRED, on develop.
+git clone -b develop git@github.com:etendo-ai/org.openbravo.module.remittance.git
+git clone -b develop git@github.com:etendo-ai/com.etendoerp.automated.remittance.git
+# Already cloned on the epic (or on main/master)? Switch it to develop:
+#   git -C <module> fetch origin && git -C <module> checkout develop
 
-# Bitbucket module on the epic, checkout REQUIRED: automated remittances (ETP-6247 adds
-# RemittanceProcessHookImpl.settleOnDueDate(Remittance), which com.etendoerp.go calls, so GO does
-# not compile against the published 3.2.0 JAR until a version with the method is published)
-git clone -b epic/ETP-3504 git@ssh.bitbucket.org:koodu_software/com.etendoerp.automated.remittance.git
-# Already cloned on main? Switch it to the epic:
-#   git -C com.etendoerp.automated.remittance fetch origin && git -C com.etendoerp.automated.remittance checkout epic/ETP-3504
+# Optional: without a checkout, the build resolves it as a published JAR.
+git clone -b develop git@github.com:etendo-ai/com.etendoerp.service.integration.amazon.s3.git
+
+# Bitbucket SSH lives at ssh.bitbucket.org: the old bitbucket.org host refuses SSH. A module cloned
+# from the old host cannot fetch; fix it with
+#   git -C <module> remote set-url origin git@ssh.bitbucket.org:koodu_software/<module>.git
+# (`make check-modules` flags it and prints that command). Only the module below still comes from Bitbucket
+# (its org is not verified yet).
 
 # Bitbucket module on the usual model (no epic branch). Optional: without a checkout, the build
 # resolves it as a published JAR.
@@ -300,7 +292,7 @@ for d in */; do d=${d%/}; [ -e "$d/.git" ] || continue; git -C "$d" fetch -q ori
     "$([ -n "$u" ] && git -C "$d" rev-list --count HEAD.."$u" || echo '?')"; done
 ```
 
-The epic list changes over time: the modules whose branch is `epic/*` in a healthy checkout are the source of truth. SWS must be configured from the Client window for the pipeline to reach the backend.
+Only `etendo_core` is still on the epic; the module repos follow `develop`/`main`. If that changes again, a repo whose branch is `epic/*` in a healthy checkout is the source of truth. SWS must be configured from the Client window for the pipeline to reach the backend.
 
 #### 2. Clone Schema Forge (and optionally the core)
 
@@ -354,10 +346,10 @@ ETENDO_SOURCE_DIR=../src
 etendo_core/                     ← branch: epic/ETP-3504
 ├── modules/
 │   ├── com.etendoerp.go/        ← develop
-│   ├── com.etendoerp.go.template/   ← epic/ETP-3504
-│   ├── com.etendoerp.go.localization.es.data/ ← epic/ETP-3504
+│   ├── com.etendoerp.go.template/   ← develop
+│   ├── com.etendoerp.go.localization.es.data/ ← develop
 │   ├── com.etendoerp.openapi/   ← main (if needed)
-│   └── ...                      ← other localization / currency / PSD2 modules, epic/ETP-3504
+│   └── ...                      ← other localization / currency / PSD2 modules, develop
 ├── etendo_schema_forge/         ← develop
 ├── schema_forge_core/           ← optional, core developers only
 └── gradle.properties

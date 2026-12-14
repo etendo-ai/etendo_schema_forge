@@ -215,6 +215,8 @@ describe('FiscalMonitorPage — TopBar record count follows the loaded KPIs (ETP
     ['sii-navarra', SII_KPIS, 3],
     ['tbai', TBAI_KPIS, 5],
     ['sii+tbai', { ...SII_KPIS, ...TBAI_KPIS }, 8],
+    // ETP-6598: the SII total counts the current period only, like the list it summarises.
+    ['sii', { sii: { issued: 2, received: 1, issuedPrevious: 4, receivedPrevious: 5 } }, 3],
   ])('publishes the %s total once the KPIs arrive', async (profile, kpis, expected) => {
     activeUi = realUiEs;
     activeProfile = profile;

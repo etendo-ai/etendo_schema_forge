@@ -475,6 +475,23 @@ function extractCriteriaFromFilter(filterStr, queryParams) {
 }
 
 /**
+ * The page request of a list query: the resolved query (`buildListQuery`) plus its row window.
+ * Param order is kept (_sortBy, _startRow, _endRow, then the filters).
+ *
+ * @param {URLSearchParams} query  the resolved page-0 query (`buildListQuery`)
+ * @param {number} start  first row of the page
+ * @returns {URLSearchParams}
+ */
+function withRowWindow(query, start) {
+    const params = new URLSearchParams();
+    params.append('_sortBy', query.get('_sortBy'));
+    params.append('_startRow', String(start));
+    params.append('_endRow', String(start + BATCH_SIZE - 1));
+    for (const [k, v] of query) if (k !== '_sortBy') params.append(k, v);
+    return params;
+}
+
+/**
  * Merge all filter layers into a single `criteria=...` param.
  *
  * Composition order (all AND):
@@ -1303,11 +1320,44 @@ export function mergeSavedRecord(prev, saved) {
     const merged = { ...prev, ...saved };
     for (const [key, value] of Object.entries(saved || {})) {
         const companion = `${key}$_identifier`;
-        if ((value == null || value === '') && !(companion in saved) && merged[companion] != null) {
+        if (isEmptyFieldValue(value) && !(companion in saved) && merged[companion] != null) {
             merged[companion] = null;
         }
     }
     return merged;
+}
+
+/** A header value that holds nothing: `null`, `undefined` (key absent) or `''`. `0`/`false` are values. */
+function isEmptyFieldValue(value) {
+    return value == null || value === '';
+}
+
+/**
+ * The header keys whose edited value diverges from the last saved state; `isDirtyHeader` is
+ * "this list is not empty". New record (`selected` null): every non-id key that holds a value.
+ * Saved record: every non-id key whose value differs from `selected`.
+ *
+ * ETP-5673 (third cause) — two EMPTY values never differ, whatever their encoding. Core serialises
+ * an empty FK as `account: null` with NO `account$_identifier` key, while the form writes the
+ * cleared label as `null` (or `''`, EntityForm's selector clear). On a contact whose account was
+ * already empty, changing the payment method cleared it again: `editing['account$_identifier']`
+ * became `null`, `selected` never had the key, and no save response carries it, so `null !==
+ * undefined` kept Save enabled and the unsaved-changes prompt up after every save. Saving such a
+ * difference changes nothing (an empty value stays empty; a `$_identifier` is never even sent),
+ * so it is not an unsaved change.
+ *
+ * @param {object|null} editing   the form state
+ * @param {object|null} selected  the last saved state, null for a new record
+ * @returns {string[]} the dirty keys, in `editing` key order
+ */
+export function computeDirtyHeaderFieldKeys(editing, selected) {
+    if (!selected) {
+        return Object.keys(editing || {}).filter(k => k !== 'id' && !isEmptyFieldValue(editing[k]));
+    }
+    return Object.entries(editing || {})
+        .filter(([key, val]) => key !== 'id' && val !== selected[key]
+            && !(isEmptyFieldValue(val) && isEmptyFieldValue(selected[key])))
+        .map(([key]) => key);
 }
 
 // ETP-4830 — stable id for the generic post-save toast. Any caller that needs to
@@ -1524,6 +1574,8 @@ export function useEntity(entity, childEntity, {
     // response resolves last wins and an unfiltered page can overwrite the filtered one.
     // loadMore captures it too, so a page of a superseded query is never appended.
     const listSeqRef = useRef(0);
+    // Resolved query (no row window) of the page 0 currently loaded; loadMore extends it.
+    const listQueryRef = useRef(null);
     const sampleRowRef = useRef(null);
     // Keys returned by the backend /defaults endpoint for the current new-record session.
     const backendDefaultKeysRef = useRef(new Set());
@@ -1578,19 +1630,11 @@ export function useEntity(entity, childEntity, {
 
     // ETP-4839 follow-up: the field-level keys behind isDirtyHeader below, generalized
     // from a boolean to a list so a caller (DetailView's completed-document save gate)
-    // can tell WHICH fields are dirty, not just whether any are. Same divergence rule
-    // as before, unchanged: for new records (selected === null), dirty as soon as any
-    // non-id field has a value; otherwise, dirty when editing[key] !== selected[key].
-    const dirtyHeaderFieldKeys = useMemo(() => {
-        if (!selected) {
-            return Object.keys(editing || {}).filter(
-                k => k !== 'id' && editing[k] != null && editing[k] !== ''
-            );
-        }
-        return Object.entries(editing || {})
-            .filter(([key, val]) => key !== 'id' && val !== selected[key])
-            .map(([key]) => key);
-    }, [editing, selected]);
+    // can tell WHICH fields are dirty, not just whether any are. Rule: computeDirtyHeaderFieldKeys.
+    const dirtyHeaderFieldKeys = useMemo(
+        () => computeDirtyHeaderFieldKeys(editing, selected),
+        [editing, selected],
+    );
 
     // True when editing has diverged from the last-saved selected state.
     const isDirtyHeader = useMemo(() => dirtyHeaderFieldKeys.length > 0, [dirtyHeaderFieldKeys]);
@@ -1631,15 +1675,6 @@ export function useEntity(entity, childEntity, {
         return fetcher();
     }, [dataCache]);
 
-    // Full identity of the page-0 list query: sort + all filter layers.
-    const buildListKey = useCallback(() => {
-        if (!cacheScope) return null;
-        return createQueryKey({
-            ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity,
-            filters: { baseFilter, columnFilters, trailingFilter, sortColumn, sortDirection },
-        });
-    }, [cacheScope, apiBaseUrl, specName, entity, baseFilter, columnFilters, trailingFilter, sortColumn, sortDirection]);
-
     /**
      * The list query minus its row window: the sort plus every filter layer, composed exactly
      * as the list loader composes it.
@@ -1657,6 +1692,21 @@ export function useEntity(entity, childEntity, {
         applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
         return queryParams;
     }, [sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter]);
+
+    // ETP-6654: the resolved list query (sort key + filters, no row window) as a string. It is
+    // the identity of the list: it changes when the backend key of the sort or of a filter
+    // changes (e.g. the table's columns arrive after the first request), and never per page.
+    const listQueryKey = useMemo(() => buildListQuery().toString(), [buildListQuery]);
+
+    // Full identity of the page-0 list query. Keyed on the RESOLVED query, not on the raw
+    // sort column, so a page fetched with a provisional key is never a hit for the final one.
+    const buildListKey = useCallback(() => {
+        if (!cacheScope) return null;
+        return createQueryKey({
+            ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity,
+            filters: { query: listQueryKey },
+        });
+    }, [cacheScope, apiBaseUrl, specName, entity, listQueryKey]);
 
     /**
      * The filter layers of the list query as a plain URL-params string, WITHOUT sort or paging
@@ -1689,15 +1739,10 @@ export function useEntity(entity, childEntity, {
         setHasMore(true);
         setLoading(true);
 
-        const colDef = columnDefs[sortColumn] || { key: sortColumn };
-        const sortKey = resolveBackendSort(colDef, sortDirection);
-
-        const queryParams = new URLSearchParams();
-        queryParams.append('_sortBy', sortKey);
-        queryParams.append('_startRow', '0');
-        queryParams.append('_endRow', String(BATCH_SIZE - 1));
-
-        applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
+        // One query per logical list: page 0 stores it and every loadMore extends it (ETP-6654).
+        const listQuery = buildListQuery();
+        listQueryRef.current = listQuery;
+        const queryParams = withRowWindow(listQuery, 0);
 
         const fetcher = (signal) => apiFetch(`/${entity}?${queryParams.toString()}`, { signal })
             .then(res => {
@@ -1726,7 +1771,7 @@ export function useEntity(entity, childEntity, {
                 setHasMore(false);
                 setLoading(false);
             });
-    }, [apiBaseUrl, entity, apiFetch, sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter, runQuery, buildListKey]);
+    }, [apiBaseUrl, entity, apiFetch, buildListQuery, runQuery, buildListKey]);
 
     // Explicit reload always forces a network round-trip.
     const refresh = useCallback(() => loadList(true), [loadList]);
@@ -1755,15 +1800,9 @@ export function useEntity(entity, childEntity, {
         const listSeqAtStart = listSeqRef.current;
         const isCurrentList = () => listSeqRef.current === listSeqAtStart;
 
-        const colDef = columnDefs[sortColumn] || { key: sortColumn };
-        const sortKey = resolveBackendSort(colDef, sortDirection);
-
-        const queryParams = new URLSearchParams();
-        queryParams.append('_sortBy', sortKey);
-        queryParams.append('_startRow', String(start));
-        queryParams.append('_endRow', String(start + BATCH_SIZE - 1));
-
-        applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
+        // Extend the exact query of the page 0 already shown, never re-derive it from the
+        // columns known now: a sort key resolved differently would repeat and skip rows.
+        const queryParams = withRowWindow(listQueryRef.current ?? buildListQuery(), start);
 
         apiFetch(`/${entity}?${queryParams.toString()}`)
             .then(res => {
@@ -1788,7 +1827,7 @@ export function useEntity(entity, childEntity, {
                 console.error('loadMore error', e);
                 setHasMore(false);
             });
-    }, [entity, sortColumn, sortDirection, hasMore, loadingMore, loading, baseFilter, columnFilters, columnDefs, trailingFilter, apiFetch]);
+    }, [entity, hasMore, loadingMore, loading, buildListQuery, apiFetch]);
 
     // List fetch is a mount-time decision. Flipping skipListFetch after mount
     // (e.g. a detail view whose recordId goes 'new' → ':id') must NOT retroactively
@@ -3061,6 +3100,7 @@ export function useEntity(entity, childEntity, {
         // cache that the collection they just changed is no longer what it holds.
         invalidateChildrenCache,
         buildListQuery,
+        listQueryKey,
         buildDistinctQuery,
         sortColumn, sortDirection, setSortColumn, setSortDirection,
     };

@@ -15,7 +15,7 @@ describe('toolbarClasses', () => {
   });
 
   it('sizes the save button at 40px with the Figma line height and 20px icons', () => {
-    expect(getSaveBtnCls()).toBe('h-10 gap-2 leading-6 [&_svg]:size-5');
+    expect(getSaveBtnCls()).toBe('h-10 gap-2 rounded-lg leading-6 [&_svg]:size-5');
     expect(getSaveBtnCls('sm')).toBe(getSaveBtnCls());
   });
 });

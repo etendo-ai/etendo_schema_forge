@@ -34,12 +34,20 @@ function errorCodeOf(status, body) {
  * `debounceMs` is the wait after the last change: filters keep the default; a drill-down click passes 0,
  * since it is one deliberate action and the wait would outlast the query itself.
  *
+ * ETP-6618: `endpoint` (optional) sends the same debounced, aborting request somewhere else: `{ url, baseUrl, body, select }`,
+ * where `body(params, { locale, limit })` builds the JSON sent and `select(answer)` picks the data out of the answer (the
+ * Tax Report POSTs straight to its NEO handler, which `/query` cannot run). Absent: `/api/reports/:id/query`, unchanged.
+ *
  * Returns `{ data, loading, error, errorCode, settled }`: `error` is a displayable message (a network failure
  * carries its own translated one), `errorCode` the class (`network`, `org_access_denied`, `http_500`),
  * `settled` a counter that moves once per answered request (success or failure), never on abort.
  */
-export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS } = {}) {
+export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS, endpoint = null } = {}) {
   const apiFetch = useApiFetch('');
+  // Read when the request fires, like the params: a view rebuilds the object on every render.
+  const endpointRef = useRef(endpoint);
+  endpointRef.current = endpoint;
+  const endpointUrl = endpoint?.url ?? null;
   const [state, setState] = useState({ data: null, loading: false, error: null, errorCode: null, settled: 0 });
   // Params compared by value: the view rebuilds the object on every render.
   const paramsKey = JSON.stringify(params ?? {});
@@ -57,10 +65,11 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
     setState((s) => ({ ...s, loading: true }));
     const timer = setTimeout(async () => {
       try {
-        const res = await apiFetch(`/api/reports/${reportId}/query`, {
+        const target = endpointRef.current;
+        const res = await apiFetch(target?.url ?? `/api/reports/${reportId}/query`, {
           method: 'POST',
-          baseUrl: '',
-          body: JSON.stringify({ params: paramsRef.current, locale, limit }),
+          baseUrl: target?.baseUrl ?? '',
+          body: JSON.stringify(target?.body ? target.body(paramsRef.current, { locale, limit }) : { params: paramsRef.current, locale, limit }),
           signal: controller.signal,
         });
         const body = await res.json().catch(() => null);
@@ -69,7 +78,8 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
           setState((s) => ({ ...s, loading: false, error: body?.error || `HTTP ${res.status}`, errorCode: errorCodeOf(res.status, body), settled: s.settled + 1 }));
           return;
         }
-        setState((s) => ({ data: body, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
+        const data = target?.select ? target.select(body) : body;
+        setState((s) => ({ data, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
       } catch (err) {
         if (controller.signal.aborted || err?.name === 'AbortError') return;
         setState((s) => ({
@@ -85,7 +95,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
       clearTimeout(timer);
       controller.abort();
     };
-  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs]);
+  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs, endpointUrl]);
 
   return state;
 }

@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/pages/ReportViewerPage.jsx
+// @covers tools/app-shell/src/components/reports/dynamic/dynamicReports.js
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFullReportAccess } from './reportViewerTestHelpers.js';
@@ -170,10 +172,10 @@ async function pickGroupBy(user) {
   await user.click(option);
 }
 
-function installMocks() {
+function installMocks(reports = [TRIAL_BALANCE_REPORT]) {
   const renderCalls = [];
   globalThis.fetch = vi.fn().mockImplementation((url, opts) => {
-    if (url === '/api/reports') return Promise.resolve(makeReportsListResponse([TRIAL_BALANCE_REPORT]));
+    if (url === '/api/reports') return Promise.resolve(makeReportsListResponse(reports));
     if (typeof url === 'string' && url.includes('/render')) {
       renderCalls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
       return Promise.resolve(makeRenderResponse());
@@ -304,5 +306,34 @@ describe('ReportViewerPage — submitParams blanks hidden/visibleIf-gated params
     expect(renderCalls[0].body.params.internalFlag).toBe('secret-value');
     // Sanity: a visible sibling param in the same section IS present with its real value.
     expect('showZero' in renderCalls[0].body.params).toBe(true);
+  });
+});
+
+// ETP-6618: with `dynamic-tax-report` on, the Tax Report handler may answer only the dynamic view; the classic viewer
+// sends the view's default fold so its preview and exports print that view instead of an empty classic layout.
+describe('ReportViewerPage — classic viewer render body of a body:"taxes" report (ETP-6618)', () => {
+  const TAX_REPORT = {
+    id: 'tax-report',
+    body: 'taxes',
+    title: { en_US: 'Tax Report' },
+    type: 'listing',
+    outputs: ['pdf'],
+    sections: [{ id: 'periodo', label: { en_US: 'Period' } }],
+    parameters: [{ name: 'dateFrom', type: 'date', label: { en_US: 'Date From' }, section: 'periodo' }],
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sends the default fold (expandedGroups) with the render request', async () => {
+    mockSearchParams = new URLSearchParams({ report: 'tax-report' });
+    const user = userEvent.setup();
+    const renderCalls = installMocks([TAX_REPORT]);
+    render(<ReportViewerPage />);
+    await user.click(await screen.findByText('runReport'));
+    await waitFor(() => expect(renderCalls).toHaveLength(1));
+    expect(renderCalls[0].url).toContain('tax-report');
+    expect(renderCalls[0].body.params.expandedGroups).toBe('default');
   });
 });

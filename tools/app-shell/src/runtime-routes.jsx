@@ -38,6 +38,7 @@ const MyCompaniesPage = lazy(() => import('./pages/MyCompaniesPage.jsx'));
 const InviteAcceptancePage = lazy(() => import('./pages/InviteAcceptancePage.jsx'));
 const DevLifecyclePage = import.meta.env.DEV
   ? lazy(() => import('./pages/DevLifecyclePage.jsx')) : null;
+const CustomFieldsSettingsPage = lazy(() => import('./pages/CustomFieldsSettingsPage.jsx'));
 const PortalPage = lazy(() => import('./pages/PortalPage.jsx'));
 const PortalDecisionPage = lazy(() => import('./pages/PortalDecisionPage.jsx'));
 const SupportAccessPage = lazy(() => import('./pages/SupportAccessPage.jsx'));
@@ -154,6 +155,10 @@ export function buildRuntimeRoutes({ windowMap, apiBaseUrl }) {
     // and the backend authorizes every read and write.
     lazyRoute('document-templates', DocumentTemplatesPage),
     lazyRoute('roles', RolesOverviewPage),
+    // ETP-6589. Registered unconditionally; the page gates itself on the `customFields` capability (the
+    // backend-only `custom-fields` flag) and `isAdminOrClientAdmin`, like its menu entry, and the
+    // `attribute-definition` spec refuses and authorizes every call on its own.
+    lazyRoute('custom-fields', CustomFieldsSettingsPage),
     // ETP-5269. Registered unconditionally, like 'upgrade' below. The menu entry is gated by the
     // isAdminOrClientAdmin capability and SFAcctProcessMonitor enforces admin access itself.
     lazyRoute('acct-process-monitor', AcctProcessMonitorPage),

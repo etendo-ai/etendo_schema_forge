@@ -6,6 +6,7 @@
   "source": "neo",
   "title": { "en_US": "Aging of Payables", "es_ES": "Antigüedad de Pagos" },
   "orientation": "landscape",
+  "body": "aging",
   "neo": {
     "endpoint": "/sws/neo/aging-payable",
     "method": "POST",
@@ -30,14 +31,16 @@
   "sections": [
     { "id": "periodo", "label": { "en_US": "Period", "es_ES": "Periodo" } },
     { "id": "alcance", "label": { "en_US": "Scope", "es_ES": "Alcance" } },
-    { "id": "tramos", "label": { "en_US": "Aging Brackets", "es_ES": "Tramos de antigüedad" } }
+    { "id": "tramos", "label": { "en_US": "Aging Brackets", "es_ES": "Tramos de antigüedad" } },
+    { "id": "detalle", "label": { "en_US": "Detail", "es_ES": "Detalle" }, "dynamicOnly": true }
   ],
   "parameters": [
     { "name": "orgId", "label": { "en_US": "Organization", "es_ES": "Organización" }, "type": "search", "selector": "org", "inputStyle": "popup-single", "required": true, "hidden": true, "autoDefault": true },
     { "name": "glId", "label": { "en_US": "General Ledger", "es_ES": "Libro Mayor" }, "type": "search", "selector": "acctschema", "inputStyle": "popup-single", "required": true, "hidden": true, "autoDefault": true, "section": "alcance" },
-    { "name": "currentDate", "label": { "en_US": "As of Date", "es_ES": "Fecha hasta" }, "type": "date", "required": true, "section": "periodo" },
-    { "name": "bPartnerId", "label": { "en_US": "Contact", "es_ES": "Contacto" }, "type": "search", "selector": "bpartner", "inputStyle": "popup", "section": "alcance" },
+    { "name": "currentDate", "label": { "en_US": "As of Date", "es_ES": "Fecha hasta" }, "dynamicLabel": { "en_US": "Until", "es_ES": "Hasta" }, "type": "date", "shortcuts": ["today", "lastMonthEnd", "lastQuarterEnd", "lastFiscalYearEnd"], "required": true, "section": "periodo" },
+    { "name": "bPartnerId", "label": { "en_US": "Contact", "es_ES": "Contacto" }, "type": "search", "selector": "bpartner-vendor", "inputStyle": "popup", "section": "alcance" },
     { "name": "showDetails", "label": { "en_US": "Show Details", "es_ES": "Mostrar Detalles" }, "type": "toggle", "section": "alcance" },
+    { "name": "docWindow", "label": { "en_US": "Invoice window", "es_ES": "Ventana de facturas" }, "type": "string", "hidden": true, "dynamicOnly": true, "default": "purchase-invoice" },
     { "name": "column1", "label": { "en_US": "Number Of Days Overdue: Group One", "es_ES": "Días Tramo 1" }, "type": "number", "section": "tramos", "default": 30 },
     { "name": "column2", "label": { "en_US": "Number Of Days Overdue: Group Two", "es_ES": "Días Tramo 2" }, "type": "number", "section": "tramos", "default": 60 },
     { "name": "column3", "label": { "en_US": "Number Of Days Overdue: Group Three", "es_ES": "Días Tramo 3" }, "type": "number", "section": "tramos", "default": 90 },

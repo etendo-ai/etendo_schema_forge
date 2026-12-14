@@ -1,6 +1,7 @@
 import { CheckCircleIcon, WarningIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { ReportError } from './reportChrome.jsx';
 
 /**
  * ETP-6084 D8 — the Trial Balance's check, from the answer's `balance` ({ balanced, debitCreditDiff, closingDiff }):
@@ -22,12 +23,18 @@ export default function DynamicReportBalance({ balance, partial = false, product
       </p>
     );
   }
+  const text = sheet ? sheetText(balance, partial, productFiltered, ui) : trialText(balance, partial, ui);
+  // A real mismatch is an error banner; a partial result (filters) is only a note.
+  if (!partial) return (
+    <ReportError
+      className="mb-3"
+      testId="DynamicReportBalance__error"
+      data-testid="ReportError__7b8cfa">{text}</ReportError>
+  );
   return (
-    <p role={partial ? undefined : 'alert'} className={`flex items-start gap-1.5 text-xs mb-3 ${partial ? 'text-muted-foreground' : 'text-destructive'}`} data-testid={partial ? 'DynamicReportBalance__partial' : 'DynamicReportBalance__error'}>
+    <p className="flex items-start gap-1.5 text-xs mb-3 text-muted-foreground" data-testid="DynamicReportBalance__partial">
       <WarningIcon className="w-4 h-4 shrink-0" data-testid="Warning__balance" />
-      <span>
-        {sheet ? sheetText(balance, partial, productFiltered, ui) : trialText(balance, partial, ui)}
-      </span>
+      <span>{text}</span>
     </p>
   );
 }

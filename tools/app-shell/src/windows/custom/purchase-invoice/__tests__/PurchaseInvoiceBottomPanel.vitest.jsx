@@ -45,17 +45,22 @@ vi.mock('@/components/contract-ui', () => ({
 }));
 
 // ETP-6284 — the import-with-DUA block and the hooks feeding the totals split.
+const importDuaLinesProps = { last: null };
 vi.mock('@/windows/custom/purchase-invoice/ImportDuaLinesSection.jsx', () => ({
-  default: () => <div data-testid="import-dua-lines-section" />,
+  default: (props) => {
+    importDuaLinesProps.last = props;
+    return <div data-testid="import-dua-lines-section" />;
+  },
 }));
-const importDua = { enabled: true, manualTax: 0, duaTotal: null };
+const importDua = { enabled: true, manualTax: 0, applyRows: () => {} };
 vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', () => ({
   useSiiImportDuaEnabled: () => importDua.enabled,
 }));
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', () => ({
-  useImportTaxSummary: ({ enabled }) => (enabled
-    ? { taxAmount: importDua.manualTax, duaTotal: importDua.duaTotal }
-    : { taxAmount: 0, duaTotal: null }),
+  useImportTaxSummary: ({ enabled }) => ({
+    taxAmount: enabled ? importDua.manualTax : 0,
+    applyRows: importDua.applyRows,
+  }),
 }));
 
 vi.mock('@/windows/custom/purchase-invoice/RelatedDocuments.jsx', () => ({
@@ -292,8 +297,9 @@ describe('PurchaseInvoiceBottomPanel — import with DUA (ETP-6284)', () => {
   beforeEach(() => {
     importDua.enabled = true;
     importDua.manualTax = 0;
-    importDua.duaTotal = null;
+    importDua.applyRows = vi.fn();
     linesBottomProps.last = null;
+    importDuaLinesProps.last = null;
   });
 
   it('shows the Importación con DUA block on a regular invoice', () => {
@@ -316,29 +322,21 @@ describe('PurchaseInvoiceBottomPanel — import with DUA (ETP-6284)', () => {
     expect(linesBottomProps.last.taxLabelWhenSplit).toBe('lineTaxesTotalsRow');
   });
 
-  // The block's "Total DUA" also reaches the totals summary, as an informative breakdown row.
-  it('passes the Total DUA as a breakdown row while the check is on', () => {
-    importDua.duaTotal = 6050;
+  // QA CP-41: the block's "Total DUA" read as one more amount to pay under the grand total; it
+  // stays inside the import block only.
+  it('passes no Total DUA row to the totals summary, with the check on and import rows (QA CP-41)', () => {
+    importDua.manualTax = 1050;
     render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
-    expect(linesBottomProps.last.breakdownRows).toEqual([
-      { key: 'duaTotal', label: 'sifDataTabs.importTaxes.duaTotal', amount: 6050 },
+    expect(linesBottomProps.last.splitTaxRows).toEqual([
+      { key: 'importDua', label: 'importDuaTaxesTotalsRow', amount: 1050 },
     ]);
+    expect(JSON.stringify(linesBottomProps.last)).not.toContain('duaTotal');
   });
 
-  it('passes no Total DUA row with the check off, on a rectificativa, with the capability off or without import rows', () => {
-    importDua.duaTotal = 6050;
-    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: false }} />);
-    expect(linesBottomProps.last.breakdownRows).toBeNull();
-    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS}
-      data={{ ...FAC_DRAFT, etgoImportDua: true, apInvoiceSubtype: 'RECTIFICATIVA' }} />);
-    expect(linesBottomProps.last.breakdownRows).toBeNull();
-    importDua.enabled = false;
+  // QA CP-40: the rows the block re-reads after each write feed the totals split directly.
+  it('hands the summary hook applyRows to the import block as onTaxRowsLoaded (QA CP-40)', () => {
     render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
-    expect(linesBottomProps.last.breakdownRows).toBeNull();
-    importDua.enabled = true;
-    importDua.duaTotal = null;
-    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
-    expect(linesBottomProps.last.breakdownRows).toBeNull();
+    expect(importDuaLinesProps.last.onTaxRowsLoaded).toBe(importDua.applyRows);
   });
 
   it('passes no split without manual tax lines or with the capability off', () => {

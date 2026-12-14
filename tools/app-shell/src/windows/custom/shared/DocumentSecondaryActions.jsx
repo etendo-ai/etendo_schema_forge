@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { CopyIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useUI } from '@/i18n';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import CopyRecordLinkButton from '@/components/contract-ui/CopyRecordLinkButton';
 import CloneOrderModal from '@/components/contract-ui/CloneOrderModal';
 import { SendDocumentButton } from '@/components/contract-ui/SendDocumentModal';
@@ -104,14 +106,19 @@ export default function DocumentSecondaryActions({
       {showCopyLink && (
         <CopyRecordLinkButton recordId={recordId} windowName={windowName} data-testid="DocumentSecondaryActions__copyLink" />
       )}
+      {/* ETP-5612: Clone and Send are overflowable secondaries of the responsive record toolbar. */}
       {cloneConfig && (
+        <ToolbarAction id="clone" label={ui(cloneConfig.titleKey || 'cloneOrderBtn')} icon={CopyIcon} onSelect={() => setShowCloneModal(true)} data-testid="ToolbarAction__clone">
         <CloneButton
           onClick={() => setShowCloneModal(true)}
           title={ui(cloneConfig.titleKey || 'cloneOrderBtn')}
           data-testid="DocumentSecondaryActions__clone" />
+        </ToolbarAction>
       )}
       {showSend && !windowReadOnly && (
+        <ToolbarAction id="sendEmail" label={ui('quickAction.email')} icon={EnvelopeSimpleIcon} onSelect={onSendClick} data-testid="ToolbarAction__sendEmail">
         <SendDocumentButton onClick={onSendClick} data-testid="DocumentSecondaryActions__send" />
+        </ToolbarAction>
       )}
       {children}
       {cloneConfig && showCloneModal && createPortal(
