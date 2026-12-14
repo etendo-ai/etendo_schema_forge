@@ -13,7 +13,7 @@ import DynamicStockKpis from './DynamicStockKpis.jsx';
 import DynamicStockDrillPanel from './DynamicStockDrillPanel.jsx';
 import { ExportButtons, ReportChips, ReportError, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 import { useReportQuery } from './useReportQuery.js';
-import { useReportPanelCollapsed } from './useReportPanelCollapsed.js';
+import { useReportLayout } from './useReportLayout.js';
 import { useReportDefaults } from './useReportDefaults.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
 import { useProductsPrunedToCategories } from './usePruneProductsToCategories.js';
@@ -29,8 +29,6 @@ import {
 /** The Stock report names itself so in telemetry, whatever its contract id is (ETP-6417). */
 const TELEMETRY_SPEC_NAME = 'stock_report';
 const STOCK_REQUIRED_PARAMS = Object.freeze(['orgId', 'dateTo']);
-// Below this width a comparison (twelve columns with "Uds. y valor") no longer fits next to the open panel.
-const NARROW_VIEWPORT = 1440;
 const DEFAULT_SHORTCUTS = Object.freeze(['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd']);
 // The order of the scope pickers in the panel (the contract lists them in another one).
 const PICKER_ORDER = Object.freeze(['warehouse', 'product-category', 'product', 'product-all']);
@@ -123,8 +121,10 @@ function restoredState(initial, search, report, orgIds, today) {
  * warehouse / category / product (two levels at most), with a comparison against another date, the summary strip, the
  * drill-down to a product's movements and exports that print what the screen shows. Every control applies on change
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
- * "Nivel" opens the groups down to a level (the first group level on load). Turning a comparison on folds the panel when
- * both measures are shown on a narrow screen (the columns need the room), with a toast saying so.
+ * "Nivel" opens the groups down to a level (the first group level on load). Turning a comparison on folds the panel, at any
+ * width and with any measure (the compared columns need the room), with a toast saying so: the contract's
+ * `layout.autoCollapseOn: ['compare']`, run by the engine's `useReportLayout`. A page that opens with a comparison in the URL
+ * folds it too (silently, session only).
  */
 export default function DynamicStockView({ report, onBack, selectedOrgId, roleOrgs = [], source = 'deep_link', search, onSearchChange }) {
   const ui = useUI();
@@ -171,20 +171,10 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, required: STOCK_REQUIRED_PARAMS });
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode, specName: TELEMETRY_SPEC_NAME });
 
-  // The panel hides on a button or when a comparison turns on; the button the user was on disappears, so focus moves.
-  const panel = useReportPanelCollapsed();
-  const collapseRef = useRef(null);
-  const expandRef = useRef(null);
-  const focusAfter = useRef(null);
-  const togglePanel = (collapsed, trigger, opts) => {
-    telemetry.emit(REPORT_EVENTS.PANEL_TOGGLED, { panelState: collapsed ? 'collapsed' : 'expanded', trigger: trigger ?? 'user', outcome: 'success' });
-    focusAfter.current = collapsed ? expandRef : collapseRef;
-    panel.setCollapsed(collapsed, opts);
-  };
-  useEffect(() => {
-    focusAfter.current?.current?.focus();
-    focusAfter.current = null;
-  }, [panel.collapsed]);
+  // The template's state (ETP-6511): the panel hides on a button or when a comparison turns on (the contract's
+  // `layout.autoCollapseOn: ['compare']`); the button the user was on disappears, so focus moves. A page that opens with a
+  // comparison already on (reload, shared link) folds the panel silently, once, for the session (`restored`).
+  const tpl = useReportLayout(report, { emit: telemetry.emit, restored: { compare: Boolean(initialRestore.state.compare) } });
 
   // Folding: a level (the groups above it are open) plus the rows the user flipped since, applied to every answer.
   const [fold, setFold] = useState(() => ({ level: defaultStockLevel(state), flipped: new Set() }));
@@ -217,10 +207,11 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     const type = filterTypeOf(patch, STOCK_FILTER_TYPES);
     if ('measure' in patch) telemetry.emit(REPORT_EVENTS.FILTER_APPLIED, { type, outcome: 'success' });
     else if (JSON.stringify(nextParams) !== paramsKey) telemetry.markFilter(type);
-    // Turning a comparison on folds the panel when twelve columns would not fit beside it (this session only, nothing is saved).
+    // Turning a comparison on folds the panel so the compared columns fit, at any width and with any measure (this session only,
+    // nothing is saved). A comparison that was already on, or a change that does not turn one on, leaves it as it is.
     const turnsComparisonOn = compareDateOf(next.compare, next.dateTo, next.compareDate) && !compareDate;
-    if (turnsComparisonOn && next.measure === 'both' && window.innerWidth < NARROW_VIEWPORT && !panel.collapsed) {
-      togglePanel(true, 'auto_comparison', { persist: false });
+    if (turnsComparisonOn && tpl.layout.autoCollapseOn.includes('compare') && !tpl.collapsed) {
+      tpl.autoCollapse('compare');
       toast(ui('stockReportPanelFolded'));
     }
     // A new first level opens on its first group level; a second level keeps the level (or the first when it was opened by hand).
@@ -319,11 +310,11 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
           onExpandAll={() => changeLevel(levels)}
           onCollapseAll={() => changeLevel(1)}
           onReset={reset}
-          collapsed={panel.collapsed}
-          onToggleCollapsed={togglePanel}
+          collapsed={tpl.collapsed}
+          onToggleCollapsed={tpl.onToggleCollapsed}
           activeFilterCount={activeFilterCount}
-          collapseRef={collapseRef}
-          expandRef={expandRef}
+          collapseRef={tpl.collapseRef}
+          expandRef={tpl.expandRef}
           data-testid="DynamicStockPanel__c51cea" />
 
         <main className="flex-1 min-w-0 overflow-auto p-4">

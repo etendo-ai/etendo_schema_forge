@@ -1,4 +1,6 @@
 // @covers tools/app-shell/src/pages/UpgradePage.jsx
+// @covers tools/app-shell/src/components/upgrade/PlanCatalog.jsx
+// @covers tools/app-shell/src/lib/upgrade/upgradeTracking.js
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -14,6 +16,7 @@ vi.mock('@/i18n', () => {
     'upgradePlanPriceMonthly', 'upgradePlanPriceYearly', 'upgradePlanYearlyNote',
     'upgradePlanFeaturePerYear', 'upgradePlanFeatureSeats', 'upgradePlanFeatureSeatsOne',
     'upgradePlanYearlyBadge', 'upgradePlanYearlyBanner',
+    'upgradePlanYearlyPromotion', 'upgradePlanYearlySaving', 'upgradeChargeToday', 'upgradeChargeFirst',
   ]);
   return {
   useUI: () => (key, options) => {
@@ -67,6 +70,8 @@ import enUs from '@/locales/en_US.json';
 import esEs from '@/locales/es_ES.json';
 import esAr from '@/locales/es_AR.json';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { SALES_CONTACT_URL, toCalendarDay } from '@/lib/upgrade/pricing.js';
 // `track` is imported (not just `vi.mock`ed above) so `trackedEvents` below can
 // read `.mock.calls` off the same singleton — see OnboardingPage.vitest.jsx /
 // health-events.vitest.js for the identical pattern elsewhere in this repo.
@@ -733,25 +738,26 @@ describe('UpgradePage — plan catalog', () => {
   const features = plan => within(within(card(plan)).getByTestId('upgrade-plan-features'))
     .getAllByRole('listitem').map(item => displayed(item.textContent));
 
-  it('lists the plan quotas, API access and the shared features, in storefront order', async () => {
+  it('lists the plan quotas, API access and the shared features, in the design order', async () => {
     const start = { ...PRO_MONTHLY, planKey: 'start', name: 'Start', includesApi: false, highlight: null,
       quotas: [{ ...QUOTAS[0], includedQty: 250 }, { ...QUOTAS[1], includedQty: 1 }] };
     installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [start, PRO_MONTHLY] });
     await renderUpgradePage({ advanceCheckout: false });
 
+    // GT-69 design order: seats, quotas (invoices count sales and purchases), all functions, MCP, API.
     expect(features(PRO_MONTHLY)).toEqual([
-      displayed(`upgradePlanFeaturePerYear ${formatGroupedNumber(3000)} quotaUnitSalesInvoices`),
-      'upgradePlanFeatureAllFeatures',
-      'upgradePlanFeatureApi',
-      'upgradePlanFeatureMcp',
       'upgradePlanFeatureSeats 4',
+      displayed(`upgradePlanFeaturePerYear ${formatGroupedNumber(3000)} quotaUnitSalesInvoicesupgradePlanFeatureInvoicesBothSides`),
+      'upgradePlanFeatureAllFeatures',
+      'upgradePlanFeatureMcp',
+      'upgradePlanFeatureApi',
     ]);
     // No API line without the flag, and the singular for a single seat.
     expect(features(start)).toEqual([
-      'upgradePlanFeaturePerYear 250 quotaUnitSalesInvoices',
+      'upgradePlanFeatureSeatsOne 1',
+      'upgradePlanFeaturePerYear 250 quotaUnitSalesInvoicesupgradePlanFeatureInvoicesBothSides',
       'upgradePlanFeatureAllFeatures',
       'upgradePlanFeatureMcp',
-      'upgradePlanFeatureSeatsOne 1',
     ]);
   });
 
@@ -796,7 +802,8 @@ describe('UpgradePage — plan catalog', () => {
     await user.click(screen.getByTestId('upgrade-plan-interval-year'));
     const banner = screen.getByTestId('upgrade-plan-yearly-banner');
     expect(banner).toHaveTextContent('upgradePlanYearlyBadge 2');
-    expect(banner).toHaveTextContent('upgradePlanYearlyBanner 10');
+    // GT-69 — the single payment and the months it gives free, as the storefront says it.
+    expect(banner).toHaveTextContent('upgradePlanYearlyPromotion 10 2');
   });
 
   it.each([
@@ -1239,7 +1246,9 @@ describe('UpgradePage — checkout funnel tracking', () => {
     await user.click(screen.getByTestId('upgrade-submit'));
 
     await waitFor(() => expect(assignMock).toHaveBeenCalled());
-    expect(trackedEvents('upgrade_checkout_submitted')).toEqual([{ upgradeAction: 'create-productive' }]);
+    expect(trackedEvents('upgrade_checkout_submitted')).toEqual([{
+      upgradeAction: 'create-productive', plan: 'productive-monthly', billingInterval: 'month',
+    }]);
   });
 
   // ETP-4576 — an absent local token is no longer "session expired": under the cookie scheme
@@ -1266,7 +1275,9 @@ describe('UpgradePage — checkout funnel tracking', () => {
     await user.click(screen.getByTestId('upgrade-submit'));
 
     await waitFor(() => expect(assignMock).toHaveBeenCalledWith('https://checkout.stripe.test/session-1'));
-    expect(trackedEvents('upgrade_checkout_submitted')).toEqual([{ upgradeAction: 'create-productive' }]);
+    expect(trackedEvents('upgrade_checkout_submitted')).toEqual([{
+      upgradeAction: 'create-productive', plan: 'productive-monthly', billingInterval: 'month',
+    }]);
   });
 
   it('never fires the payment-declined event on a normal submission — Stripe owns card entry now', async () => {
@@ -2285,5 +2296,176 @@ describe('UpgradePage — environment lookup failure (ETP-4985)', () => {
 
     expect(screen.queryByTestId('upgrade-environments-unavailable')).not.toBeInTheDocument();
     expect(screen.queryByTestId('upgrade-target-choice')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * GT-69 — the plan screen redesigned after etendo.ai/precios: the trial-expired screen hands over the
+ * chosen plan (`?plan=`), the add-ons step draws no placeholder cards, the yearly card shows what it
+ * saves, the Payment step says what is paid today and when the first charge comes, Enterprise and
+ * the header lead to the storefront in a new tab, and the plan funnel is tracked.
+ */
+describe('UpgradePage — plan screen after the storefront (GT-69)', () => {
+  const QUOTAS = [
+    { resourceKey: 'SALES_INVOICES', resourceName: 'Facturas', unitLabel: 'facturas', includedQty: 3000, kind: 'perYear' },
+  ];
+  const PRO = {
+    planKey: 'pro', name: 'Pro', displayPrice: '45.0000', currency: 'EUR', billingInterval: 'month',
+    includesApi: true, highlight: 'popular', quotas: QUOTAS, freeTrialDays: 30,
+  };
+  const PRO_ANNUAL = { ...PRO, planKey: 'pro-annual', displayPrice: '450.0000', billingInterval: 'year', freeTrialDays: 0 };
+  const card = plan => screen.getByTestId(`upgrade-plan-card-${plan.planKey}`);
+
+  function withPlanDeepLink(planKey) {
+    vi.stubGlobal('location', { ...globalThis.location, search: `?plan=${planKey}`, assign: assignMock });
+  }
+
+  it('opens on the add-ons step with the plan chosen on the trial-expired screen', async () => {
+    const user = userEvent.setup();
+    withPlanDeepLink('pro-annual');
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    await waitFor(() => expect(screen.getByTestId('upgrade-addons-continue')).toBeInTheDocument());
+    expect(screen.queryByTestId('upgrade-plan-catalog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('upgrade-checkout-summary-plan')).toHaveTextContent('Pro');
+
+    // The Plan step stays one click away, with the linked plan selected.
+    await user.click(screen.getByTestId('upgrade-checkout-step-plan'));
+    expect(card(PRO_ANNUAL)).toHaveAttribute('data-selected', 'true');
+    // Already reported where the plan was chosen: no second "plan selected" here.
+    expect(trackedEvents('upgrade_plan_selected')).toEqual([]);
+  });
+
+  it('ignores a linked plan the catalog no longer sells and opens on the Plan step', async () => {
+    withPlanDeepLink('retired-plan');
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    expect(screen.getByTestId('upgrade-plan-catalog')).toBeInTheDocument();
+    expect(screen.queryByTestId('upgrade-addons-continue')).not.toBeInTheDocument();
+  });
+
+  it('draws no placeholder add-on cards', async () => {
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }] });
+    await renderUpgradePage({ advanceAddons: false });
+
+    expect(screen.getByTestId('upgrade-data-transfer')).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^upgrade-addon-skeleton-/)).toEqual([]);
+  });
+
+  it('strikes the monthly price through on a yearly card and states the months paid', async () => {
+    const user = userEvent.setup();
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    // A monthly card has nothing to strike through.
+    expect(within(card(PRO)).queryByTestId('upgrade-plan-price-struck')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('upgrade-plan-interval-year'));
+
+    const struck = within(card(PRO_ANNUAL)).getByTestId('upgrade-plan-price-struck');
+    expect(struck.querySelector('s')).toHaveTextContent(
+      displayed(formatCurrency('EUR', '45.0000', { minimumFractionDigits: 0, maximumFractionDigits: 0 })),
+    );
+    expect(within(card(PRO_ANNUAL)).getByTestId('upgrade-plan-yearly-saving'))
+      .toHaveTextContent('upgradePlanYearlySaving 10');
+  });
+
+  it('states the monthly free first month next to the monthly plans only', async () => {
+    const user = userEvent.setup();
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    expect(screen.getByTestId('upgrade-plan-monthly-promotion')).toHaveTextContent('upgradePlanMonthlyPromotion');
+    await user.click(screen.getByTestId('upgrade-plan-interval-year'));
+    expect(screen.queryByTestId('upgrade-plan-monthly-promotion')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of a free month once the account has used its trial', async () => {
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [{ ...PRO, freeTrialDays: 0 }] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    expect(screen.queryByTestId('upgrade-plan-monthly-promotion')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing due today and the first charge when the free month ends', async () => {
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO] });
+    await renderUpgradePage();
+
+    const today = new Date();
+    const firstCharge = toCalendarDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30));
+    expect(screen.getByTestId('upgrade-charge-today'))
+      .toHaveTextContent(displayed(`upgradeChargeToday ${formatCurrency('EUR', '0')}`));
+    expect(screen.getByTestId('upgrade-charge-first')).toHaveTextContent(displayed(
+      `upgradeChargeFirst ${formatCurrency('EUR', '45.0000')} ${formatCalendarDate(firstCharge, 'es_ES',
+        { day: 'numeric', month: 'long', year: 'numeric' })}`,
+    ));
+  });
+
+  it('charges a yearly plan in full today and repeats its single-payment promotion', async () => {
+    withPlanDeepLink('pro-annual');
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+    await userEvent.setup().click(await screen.findByTestId('upgrade-addons-continue'));
+
+    expect(screen.getByTestId('upgrade-charge-today'))
+      .toHaveTextContent(displayed(`upgradeChargeToday ${formatCurrency('EUR', '450.0000')}`));
+    expect(screen.getByTestId('upgrade-yearly-promotion')).toHaveTextContent('upgradePlanYearlyPromotion 10 2');
+    expect(screen.queryByTestId('upgrade-monthly-promotion')).not.toBeInTheDocument();
+  });
+
+  it('leads Enterprise and the header links to the storefront in a new tab', async () => {
+    const user = userEvent.setup();
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    // Beside the title, not under the self-serve plans.
+    expect(within(screen.getByTestId('upgrade-plan-heading-aside')).getByTestId('upgrade-plan-enterprise'))
+      .toBeInTheDocument();
+    expect(screen.getAllByTestId('upgrade-plan-enterprise')).toHaveLength(1);
+    const enterprise = within(screen.getByTestId('upgrade-plan-enterprise')).getByRole('link');
+    expect(enterprise).toHaveAttribute('href', SALES_CONTACT_URL);
+    expect(enterprise).toHaveAttribute('target', '_blank');
+    expect(enterprise.getAttribute('rel')).toContain('noopener');
+    for (const link of within(screen.getByTestId('upgrade-header-links')).getAllByRole('link')) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+    }
+
+    await user.click(enterprise);
+    expect(trackedEvents('upgrade_sales_contact_clicked')).toEqual([{ source: 'upgrade', trigger: 'enterprise' }]);
+  });
+
+  it('tracks the plans viewed once and the plan chosen with its interval', async () => {
+    const user = userEvent.setup();
+    installFetch({ environments: [{ clientName: EXISTING_TENANT }], plans: [PRO, PRO_ANNUAL] });
+    await renderUpgradePage({ advanceCheckout: false });
+
+    await waitFor(() => expect(trackedEvents('upgrade_plans_viewed')).toEqual([{ source: 'upgrade' }]));
+    await user.click(screen.getByTestId('upgrade-plan-interval-year'));
+    await user.click(within(card(PRO_ANNUAL)).getByTestId('upgrade-plan-select'));
+
+    expect(trackedEvents('upgrade_plan_selected')).toEqual([
+      { source: 'upgrade', plan: 'pro-annual', billingInterval: 'year' },
+    ]);
+    // Coming back to the Plan step is the same visit.
+    await user.click(screen.getByTestId('upgrade-checkout-step-plan'));
+    expect(trackedEvents('upgrade_plans_viewed')).toHaveLength(1);
+  });
+
+  it('reports the completed payment with the plan bought, once the backend confirms it', async () => {
+    setupCheckoutReturn({ tenantName: 'Acme Productive', upgradeAction: 'create-productive' });
+    sessionStorage.setItem('sf_pending_checkout_plan', JSON.stringify({
+      planKey: 'pro-annual', planName: 'Pro', billingInterval: 'year', value: 450, currency: 'EUR',
+    }));
+    installFetch({
+      environments: [{ clientName: EXISTING_TENANT }],
+      statuses: ['paid'],
+      onboarding: () => successStream(),
+    });
+    await renderUpgradePage();
+
+    await screen.findByTestId('upgrade-success');
+    expect(trackedEvents('upgrade_payment_completed')).toEqual([{ plan: 'pro-annual', billingInterval: 'year' }]);
   });
 });

@@ -10,6 +10,8 @@ const fields = [
   { key: 'estadoCuadre', column: 'Estado_Cuadre', type: 'select', label: 'SII assort status', section: 'other', options: [{ value: '1', label: '1 - Not contrastable', labels: {"es_ES":"1 - No contrastable"} }, { value: '2', label: '2 - In contrasting process', labels: {"es_ES":"2 - En proceso de contraste"} }, { value: '3', label: '3 - Not contrasted', labels: {"es_ES":"3 - No contrastada"} }, { value: '4', label: '4 - Partially contrasted', labels: {"es_ES":"4 - Parcialmente constrastada"} }, { value: '5', label: '5 - Contrasted', labels: {"es_ES":"5 - Contrastada"} }] },
   { key: 'fechaCuadre', column: 'Fecha_Cuadre', type: 'date', label: 'SII assort date', section: 'other' },
   { key: 'fechaltimaModificacinSII', column: 'Fecha_Ultima_Modif_Sii', type: 'date', label: 'SII last modification date', section: 'other' },
+  { key: 'recordNumber', column: 'Record_Number', type: 'text', label: 'Record number', section: 'other', maxLength: 60 },
+  { key: 'recordType', column: 'Record_Type', type: 'text', label: 'Record type', section: 'other', maxLength: 60 },
 ];
 // @sf-generated-end fields:siiData
 

@@ -194,6 +194,7 @@ Plans follow a lifecycle: active in `plans/`, completed in `plans/completed/YYYY
 | [plans/2026-03-05-vertical-slice-design.md](plans/2026-03-05-vertical-slice-design.md) | Vertical slice design |
 | [plans/2026-03-05-vertical-slice-plan.md](plans/2026-03-05-vertical-slice-plan.md) | Vertical slice execution plan |
 | [plans/ETP-4214-saas-kpi-instrumentation-plan.md](plans/ETP-4214-saas-kpi-instrumentation-plan.md) | Etendo SaaS KPI instrumentation execution plan and Jira task breakdown |
+| [plans/ETP-6615-processing-time-kpi.md](plans/ETP-6615-processing-time-kpi.md) | ETP-6615 — Invoice inbox processing-time KPI (PDF vs manual): extraction and review clocks, review-time endpoint, confirm freeze, telemetry properties, Mixpanel report and etendo-kpis KPI. **Approved 2026-12-13**; backend, SPA and etendo-kpis parts implemented on `feature/ETP-6615` and awaiting review and deploy (not deployed; the Mixpanel report is not created yet) |
 | [plans/evaluations/architecture-review.md](plans/evaluations/architecture-review.md) | Architecture review |
 | [plans/evaluations/day-1-decisions.md](plans/evaluations/day-1-decisions.md) | Day 1 decisions |
 | [plans/evaluations/decisions-resolved.md](plans/evaluations/decisions-resolved.md) | Resolved design decisions |

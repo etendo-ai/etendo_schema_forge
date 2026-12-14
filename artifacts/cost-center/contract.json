@@ -1,8 +1,8 @@
 {
   "version": "0.4.0",
   "generatedAt": "2026-08-13T18:05:12.953Z",
-  "updatedAt": "2026-12-04T18:23:50.426Z",
-  "checksum": "a94e89a8aca6429a",
+  "updatedAt": "2026-12-10T16:41:28.293Z",
+  "checksum": "2ceb32757be656ca",
   "frontendContract": {
     "window": {
       "id": "79FC23AB84F04384B4B7CCCADCDD2942",
@@ -20,6 +20,7 @@
         }
       },
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default"
     },
     "entities": {
@@ -151,7 +152,8 @@
           "Isactive": "Activo"
         }
       },
-      "noHeaderBorder": true
+      "noHeaderBorder": true,
+      "customFields": true
     },
     "entities": {
       "costCenter": {

@@ -8,9 +8,13 @@
  * - `attributeDefinition` — one custom field of a window (name, type, order, active);
  * - `enumOption` — one option of a list field (`value` is the stored key, `name` the label);
  *
- * `attributeValue` (the values themselves) is not read here. Whether a field has values comes from
- * `attributeDefinition.valueCount` (ETP-6588); while the backend does not send it the page treats the count as
- * unknown (see `docs/generated-custom-windows/custom-fields.md`).
+ * `attributeValue` (the values themselves) is not read by the Settings page. Whether a field has values comes from
+ * `attributeDefinition.valueCount`, which the backend sends since ETP-6588. A row without it (an unexpected answer)
+ * is treated as an unknown count, a defensive fallback only (see `docs/generated-custom-windows/custom-fields.md`).
+ *
+ * ETP-6590 — the record-level calls (`readRecordFields` / `writeRecordFields`) back the generic "Custom fields" tab
+ * of a window's detail (`components/custom-fields/CustomFieldsTab.jsx`): one record's definitions, values and
+ * whether its window's lock rule still lets them change (contract frozen in ETP-6588).
  */
 import {
   extractBackendErrorCode, extractBackendMessageKeys, hasMappedMessageKey, isDuplicateConflict, translateBackendErrorBody,
@@ -18,6 +22,7 @@ import {
 
 const DEFINITIONS = '/attribute-definition/attributeDefinition';
 const OPTIONS = '/attribute-definition/enumOption';
+const RECORD_VALUES = '/attribute-definition/attributeValue';
 const LOAD_FAILED = { fallbackKey: 'customFieldsLoadFailed' };
 
 /** The four field types the backend stores (`ConfigurableAttributeRules`). */
@@ -38,17 +43,28 @@ export function rowsOf(payload) {
 }
 
 /**
+ * The key of the request a refusal is tied to (`error.field`, ETP-6588: the definition id of a record write), or
+ * `null` when the refusal names none.
+ */
+export function refusedFieldOf(body) {
+  const field = body?.error?.field ?? body?.response?.error?.field;
+  return typeof field === 'string' && field !== '' ? field : null;
+}
+
+/**
  * Throws an Error carrying the backend's (translated) message when the answer is not a success. A refusal with
  * no message of its own gets `fallbackKey` (never a bare "Error 500"); an unmapped duplicate-key conflict gets
- * `duplicateKey` (never the raw database sentence).
+ * `duplicateKey` (never the raw database sentence). The error carries `status` and, when the refusal names one,
+ * `field` (see `refusedFieldOf`).
  */
-async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', duplicateKey = null } = {}) {
+export async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', duplicateKey = null } = {}) {
   if (res.ok) {
     const payload = await res.json().catch(() => ({}));
     if (payload?.response?.status !== undefined && payload.response.status !== 0) {
       const message = payload.response?.error?.message || payload.response?.message;
       const error = new Error(message || ui(fallbackKey));
       error.status = res.status;
+      error.field = refusedFieldOf(payload);
       throw error;
     }
     return payload;
@@ -58,14 +74,15 @@ async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', du
     && !hasMappedMessageKey(extractBackendMessageKeys(body));
   const error = new Error(duplicate ? ui(duplicateKey) : translateBackendErrorBody(body, ui, ui(fallbackKey)));
   error.status = res.status;
+  error.field = refusedFieldOf(body);
   throw error;
 }
 
 const idOf = (reference) => (reference && typeof reference === 'object' ? reference.id : reference) ?? null;
 
 /**
- * How many records hold a value of the field: `definition.valueCount` (ETP-6588), or `null` while the backend
- * does not send it. The page then falls back to warning on delete instead of deciding for the user.
+ * How many records hold a value of the field: `definition.valueCount` (sent since ETP-6588), or `null` when the
+ * row unexpectedly lacks a usable count — a defensive fallback: the page then warns on delete instead of deciding.
  */
 export function valueCountOf(raw) {
   const count = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
@@ -83,6 +100,7 @@ export function toField(row) {
     searchKey: row.searchKey ?? '',
     dataType: row.dataType,
     active: row.active !== false,
+    mandatory: row.mandatory === true,
     sequenceNumber: Number(row.sequenceNumber ?? 0),
     specId: idOf(row.spec),
     updated: row.updated,
@@ -181,27 +199,32 @@ async function write(apiFetch, ui, path, method, body) {
  * Creates a field; for a list, its options too (`options`: `{ name }` in order). The writes are not one
  * transaction: when an option fails, the new field is deleted again (best effort) so a retry does not leave a
  * duplicate behind, and the option's refusal is thrown.
+ *
+ * ETP-6693: the backend refuses a mandatory list field without an active option, so a mandatory list is created
+ * optional and marked mandatory once its options exist (a failure there rolls back the same way). Marking a field
+ * mandatory never fills the records that already lack it.
  */
-export async function createField(apiFetch, ui, { specId, name, dataType, sequenceNumber, options = [] }) {
+export async function createField(apiFetch, ui, { specId, name, dataType, sequenceNumber, options = [], mandatory = false }) {
+  const isList = dataType === 'L';
   const created = await write(apiFetch, ui, DEFINITIONS, 'POST', {
     searchKey: fieldSearchKey(name),
     name,
     spec: specId,
     dataType,
-    mandatory: false,
+    mandatory: Boolean(mandatory) && !isList,
     sequenceNumber,
   });
   if (!created?.id) throw new Error(ui('customFieldsRequestFailed'));
-  if (dataType === 'L') {
-    try {
-      await saveOptions(apiFetch, ui, created.id, [], options.map(({ name: label }) => ({ name: label })));
-    } catch (error) {
-      // The rollback can fail too: then the field exists with some options, and the page must say so.
-      error.partialCreate = await deleteField(apiFetch, ui, created).then(() => false, () => true);
-      throw error;
-    }
+  if (!isList) return toField(created);
+  try {
+    await saveOptions(apiFetch, ui, created.id, [], options.map(({ name: label }) => ({ name: label })));
+    const marked = mandatory ? await updateField(apiFetch, ui, created, { mandatory: true }) : null;
+    return toField(marked ?? created);
+  } catch (error) {
+    // The rollback can fail too: then the field exists with some options, and the page must say so.
+    error.partialCreate = await deleteField(apiFetch, ui, created).then(() => false, () => true);
+    throw error;
   }
-  return toField(created);
 }
 
 /** Updates the given properties of a field (`updated` guards against a concurrent edit). */
@@ -212,8 +235,8 @@ export function updateField(apiFetch, ui, field, changes) {
 }
 
 /**
- * Deletes a field. Before ETP-6588 the backend deletes the values with it (the page warns); with ETP-6588 it
- * refuses a field that has values (422), and the page only offers deleting a field with `valueCount === 0`.
+ * Deletes a field. The backend refuses a field that has values (422, ETP-6588), and the page only offers deleting
+ * a field with `valueCount === 0`.
  */
 export function deleteField(apiFetch, ui, field) {
   return write(apiFetch, ui, `${DEFINITIONS}/${field.id}`, 'DELETE');
@@ -224,13 +247,13 @@ export function deleteField(apiFetch, ui, field) {
  * created (their key derived from the label), renamed or moved ones updated, missing ones deleted. The backend
  * refuses to delete or deactivate an option that values use; that refusal is thrown as is.
  *
+ * Deletes run last (ETP-6693): a mandatory list must keep an active option at every step, so replacing every
+ * option creates the new ones before the old ones go.
+ *
  * @param {Array<{id?: string, value?: string, name: string}>} after
  */
 export async function saveOptions(apiFetch, ui, fieldId, before, after) {
   const keep = new Set(after.map(option => option.id).filter(Boolean));
-  for (const option of before) {
-    if (!keep.has(option.id)) await write(apiFetch, ui, `${OPTIONS}/${option.id}`, 'DELETE');
-  }
   const taken = new Set(before.map(option => option.value));
   for (const [index, option] of after.entries()) {
     const sequenceNumber = (index + 1) * SEQUENCE_STEP;
@@ -248,6 +271,9 @@ export async function saveOptions(apiFetch, ui, fieldId, before, after) {
       });
     }
   }
+  for (const option of before) {
+    if (!keep.has(option.id)) await write(apiFetch, ui, `${OPTIONS}/${option.id}`, 'DELETE');
+  }
 }
 
 /**
@@ -260,4 +286,27 @@ export async function swapOrder(apiFetch, ui, first, second) {
   if (firstSequence === secondSequence) secondSequence = firstSequence + 1;
   await updateField(apiFetch, ui, first, { sequenceNumber: secondSequence });
   await updateField(apiFetch, ui, second, { sequenceNumber: firstSequence });
+}
+
+/**
+ * ETP-6590 — one record's custom fields: `{ id, spec, editable, definitions, _attributes }` (ETP-6588), or `null`
+ * when the answer carries no record. `editable` is the server's answer to the window's lock rule (DOCUMENT,
+ * PROCESSED or NONE); the caller must not second-guess it from the record's status.
+ */
+export async function readRecordFields(apiFetch, ui, spec, recordId) {
+  const params = new URLSearchParams({ attrSpec: spec, attrRecord: recordId });
+  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?${params}`), ui, LOAD_FAILED);
+  return rowsOf(payload)[0] ?? null;
+}
+
+/**
+ * ETP-6590 — writes some custom field values of one record. Merge semantics: only the keys of `values` (definition
+ * ids) change, `null` deletes a value. Answers the record as `readRecordFields` does. A refusal tied to one key
+ * throws with `error.field` set to that definition id.
+ */
+export async function writeRecordFields(apiFetch, ui, spec, recordId, values) {
+  const payload = await ensureOk(await apiFetch(RECORD_VALUES, {
+    method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ attrSpec: spec, recordId, values }),
+  }), ui, { fallbackKey: 'customFieldsSaveFailed' });
+  return rowsOf(payload)[0] ?? null;
 }

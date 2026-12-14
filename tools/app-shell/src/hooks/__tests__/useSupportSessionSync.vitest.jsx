@@ -15,7 +15,8 @@ vi.mock('@/lib/supportSession.js', async (importOriginal) => ({
 }));
 
 const pushFirstKeyAction = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/marketing/dataLayer.js', () => ({ pushFirstKeyAction }));
+const markInternalTraffic = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/marketing/dataLayer.js', () => ({ pushFirstKeyAction, markInternalTraffic }));
 
 import { useSupportSessionSync } from '../useSupportSessionSync.js';
 
@@ -43,6 +44,17 @@ describe('useSupportSessionSync', () => {
     });
     renderHook(() => useSupportSessionSync());
     await waitFor(() => expect(pushFirstKeyAction).toHaveBeenCalledWith('A1', firstKeyAction));
+  });
+
+  it('marks internal traffic from the same /me read, before the first key action (ETP-6648)', async () => {
+    fetchSupportSession.mockImplementation(async ({ onAccount }) => {
+      onAccount({ id: 'A1', isInternal: true });
+      return null;
+    });
+    renderHook(() => useSupportSessionSync());
+    await waitFor(() => expect(markInternalTraffic).toHaveBeenCalledWith(true));
+    expect(markInternalTraffic.mock.invocationCallOrder[0])
+      .toBeLessThan(pushFirstKeyAction.mock.invocationCallOrder[0]);
   });
 
   it('does not read /me when anonymous', () => {

@@ -32,18 +32,18 @@ vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 import DynamicStockView from '../DynamicStockView.jsx';
 
 const REPORT = {
-  id: contract.reportId, category: contract.category, title: contract.title, parameters: contract.parameters, sections: contract.sections, tree: contract.tree,
+  id: contract.reportId, category: contract.category, title: contract.title, parameters: contract.parameters, sections: contract.sections, tree: contract.tree, layout: contract.layout,
 };
 const json = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
-const group = (over) => ({ type: 'group', level: 0, groupType: 'warehouse', parentId: null, childCount: 1, itemCount: 1, soldOut: false, qty_ref: null, value_ref: null, qtyVariation: null, valueVariation: null, ...over });
-const item = (over) => ({ type: 'item', level: 1, parentId: 'warehouse:W1', warehouse_id: 'W1', warehouse_name: 'Almacén 1', product_id: 'P1', product_value: 'SK-1', product_name: 'Silla', name: 'Silla', unit_cost: 10, soldOut: false, qty_ref: null, value_ref: null, ...over });
+const group = (over) => ({ type: 'group', uom: 'Ud', level: 0, groupType: 'warehouse', parentId: null, childCount: 1, itemCount: 1, soldOut: false, qty_ref: null, value_ref: null, qtyVariation: null, valueVariation: null, ...over });
+const item = (over) => ({ type: 'item', uom: 'Ud', level: 1, parentId: 'warehouse:W1', warehouse_id: 'W1', warehouse_name: 'Almacén 1', product_id: 'P1', product_value: 'SK-1', product_name: 'Silla', name: 'Silla', unit_cost: 10, soldOut: false, qty_ref: null, value_ref: null, ...over });
 const STOCK = {
   kind: 'tree', shape: 'groups', groupBy: 'warehouse', thenBy: 'none', compare: false,
   rows: [
     group({ node_id: 'warehouse:W1', id: 'W1', name: 'Almacén 1', qty: 5, value: 50 }),
     item({ node_id: 'warehouse:W1|item:W1:P1', qty: 5, value: 50 }),
   ],
-  totals: { qty: 5, value: 50, qty_ref: null, value_ref: null },
+  totals: { qty: 5, value: 50, qty_ref: null, value_ref: null, uom: 'Ud' },
   kpis: { stockValue: 50, units: 5, stockValueRef: null, unitsRef: null, productCount: 1, productsWithStock: 1, productsWithoutStock: 0 },
 };
 const MOVEMENTS = {
@@ -124,6 +124,36 @@ describe('DynamicStockView', () => {
     expect(screen.getByTestId('DynamicReportPanel__strip')).toBeInTheDocument();
   });
 
+  // CP-22: every summary card compares, "Productos sin stock" included.
+  it('with a comparison the three KPI cards show the compared value and the difference, "sin stock" included', async () => {
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    stockAnswer = {
+      ...STOCK, compare: true,
+      rows: STOCK.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20 })),
+      kpis: { ...STOCK.kpis, productCount: 5, productsWithStock: 2, productsWithoutStock: 3, stockValueRef: 70, unitsRef: 7, productsWithStockRef: 4, productsWithoutStockRef: 1 },
+    };
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+    await screen.findByTestId('DynamicStockKpis__withoutStockRef');
+    // No units card: the quantities of different units of measure cannot be added up (CP-26).
+    expect(screen.queryByTestId('DynamicStockKpis__units')).toBeNull();
+    expect(screen.getByTestId('DynamicStockKpis').children).toHaveLength(3);
+    for (const id of ['stockValue', 'withStock', 'withoutStock']) {
+      expect(screen.getByTestId(`DynamicStockKpis__${id}Ref`)).toHaveTextContent('dynamicReportKpiVs');
+      expect(screen.getByTestId(`DynamicStockKpis__${id}Delta`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('DynamicStockKpis__withoutStockRef')).toHaveTextContent('dynamicReportKpiVs:1');
+    expect(screen.getByTestId('DynamicStockKpis__withoutStockDelta')).toHaveTextContent('+2');
+    expect(screen.getByTestId('DynamicStockKpis__withStockDelta')).toHaveTextContent('-2');
+  });
+
+  it('without a comparison the "sin stock" card shows no compared value', async () => {
+    renderView();
+    await screen.findByTestId('DynamicStockKpis__withoutStockValue');
+    expect(screen.queryByTestId('DynamicStockKpis__withoutStockRef')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicStockKpis__withoutStockDelta')).not.toBeInTheDocument();
+  });
+
   it('a click on the units of a product opens its movements, whose closing stock matches the report; telemetry names stock_report', async () => {
     renderView();
     fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
@@ -197,6 +227,7 @@ describe('DynamicStockView', () => {
     expect(screen.getByTestId('DynamicStockTable__sku')).toHaveTextContent('SK-1');
     expect(screen.getByTestId('DynamicStockTable__noStock')).toBeInTheDocument();
     expect(screen.getByTestId('DynamicStockTable__avgCostHead')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicStockTable__avgCostHead')).toHaveTextContent('stockReportCost'); // "Coste", no longer "Coste medio" (CP-27)
     stockAnswer = { ...stockAnswer, compare: true, rows: stockAnswer.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -7, valueVariation: -70, qtyVariationPct: -100, valueVariationPct: -100 })) };
     fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct').length).toBeGreaterThan(0));
@@ -248,7 +279,7 @@ describe('DynamicStockView', () => {
     expect(tag).toHaveClass(toneClass);
   });
 
-  it('the value header names the currency symbol of the report, and a zero change reads "0,0 %" with no arrow', async () => {
+  it('the value header names the currency symbol of the report, and a zero change reads "—" in Var. % like in Var.', async () => {
     stockAnswer = { ...STOCK, kpis: { ...STOCK.kpis, currency: 'EUR' } };
     renderView();
     await screen.findByTestId('DynamicStockTable');
@@ -257,7 +288,8 @@ describe('DynamicStockView', () => {
     fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct').length).toBeGreaterThan(0));
     const pct = screen.getAllByTestId('DynamicStockTable__valueVariationPct')[0];
-    expect(pct.textContent).toMatch(/^0,0 %$/);
+    expect(pct.textContent).toBe('—'); // Var. shows "—" for no change, so Var. % does too (not "0,0 %")
+    expect(screen.getAllByTestId('DynamicStockTable__valueVariation')[0].textContent).toBe('—');
     expect(screen.getByTestId('DynamicStockTable__value-var')).toHaveTextContent('stockReportVariationValue:€');
   });
 
@@ -334,7 +366,8 @@ describe('DynamicStockView', () => {
     const onSearchChange = vi.fn();
     renderView({ search: '?dateTo=2026-11-10&compare=custom&compareDate=2026-12-31', onSearchChange });
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ dateTo: '2026-11-10', compareDate: '2026-11-10' }));
-    expect(screen.getByTestId('DynamicReportPanel__compareHint')).toHaveTextContent('stockReportCompareClamped');
+    fireEvent.click(await screen.findByTestId('DynamicReportPanel__expand')); // the link's comparison folds the panel
+    expect(await screen.findByTestId('DynamicReportPanel__compareHint')).toHaveTextContent('stockReportCompareClamped');
     await waitFor(() => expect(onSearchChange.mock.calls.some(([q]) => String(q).includes('compareDate=2026-11-10') && !String(q).includes('2026-12-31'))).toBe(true));
   });
 
@@ -402,12 +435,234 @@ describe('DynamicStockView', () => {
     expect(rowOf('Mesa').querySelector('[data-testid="DynamicStockTable__noStock"]')).toBeNull();
     expect(rowOf('Mesa').querySelector('[data-testid="DynamicStockTable__unitsVariation"]').textContent).toBe('-40');
   });
+
+  // QA 2026-12-04: the headline value keeps the currency's decimals; the footer of the drill counts what is shown.
+  describe('QA fixes', () => {
+    it('the stock value card, its compared value and its delta keep the cents: 37,50 is not "38"', async () => {
+      stockAnswer = { ...STOCK, kpis: { ...STOCK.kpis, stockValue: 37.5, currency: 'EUR' } };
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      expect(screen.getByTestId('DynamicStockKpis__stockValueValue').textContent).toMatch(/37[.,]50/);
+      stockAnswer = { ...STOCK, compare: true, kpis: { ...STOCK.kpis, stockValue: 37.5, stockValueRef: 40.25, currency: 'EUR' }, rows: STOCK.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20 })) };
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+      await screen.findByTestId('DynamicStockKpis__stockValueRef');
+      expect(screen.getByTestId('DynamicStockKpis__stockValueRef').textContent).toMatch(/40[.,]25/);
+      expect(screen.getByTestId('DynamicStockKpis__stockValueDelta').textContent).toMatch(/2[.,]75/);
+      expect(screen.getByTestId('DynamicStockKpis__stockValueValue').textContent).not.toMatch(/\b38\b/);
+    });
+
+    it('a figure that is not a zero change keeps its % and its arrow (only the zero change became "—")', async () => {
+      stockAnswer = { ...STOCK, compare: true, rows: STOCK.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20, qtyVariationPct: -28.6, valueVariationPct: -28.6 })) };
+      renderView({ search: '?compare=previous-month' });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct').length).toBeGreaterThan(0));
+      expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct')[0].textContent).toBe('▼ 28,6 %');
+    });
+
+    it('with units as the only measure a zero change is "—" in Var. % too', async () => {
+      stockAnswer = { ...STOCK, compare: true, rows: STOCK.rows.map((r) => ({ ...r, qty_ref: 5, value_ref: 50, qtyVariation: 0, valueVariation: 0, qtyVariationPct: 0, valueVariationPct: 0 })) };
+      renderView({ search: '?compare=previous-month&measure=units' });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__unitsVariationPct').length).toBeGreaterThan(0));
+      expect(screen.getAllByTestId('DynamicStockTable__unitsVariationPct')[0].textContent).toBe('—');
+    });
+
+    const MANY = {
+      ...MOVEMENTS,
+      rows: [
+        ...MOVEMENTS.rows,
+        { ...MOVEMENTS.rows[0], transaction_id: 'T2', movement_date: '2026-03-02', doc_type_name: 'Albarán de salida', doc_kind: 'goods-shipment', document_no: 'GS-1', qty_in: 0, qty_out: 2, running_qty: 3, qty: -2, source_doc_id: 'DOC2' },
+        { ...MOVEMENTS.rows[0], transaction_id: 'T3', movement_date: '2026-03-03', document_no: 'GR-2', qty_in: 1, running_qty: 4, qty: 1, source_doc_id: 'DOC3' },
+      ],
+    };
+
+    it('the drill footer counts the movements, and with the type filter or the search on it says how many are shown out of all', async () => {
+      movementsAnswer = MANY;
+      renderView();
+      fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(3));
+      expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountMany:3');
+      fireEvent.change(screen.getByTestId('DynamicStockDrill__type'), { target: { value: 'in' } });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(2));
+      expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountFiltered:2,3');
+      fireEvent.change(screen.getByTestId('DynamicStockDrill__type'), { target: { value: '' } });
+      fireEvent.change(screen.getByTestId('DynamicStockDrill__search'), { target: { value: 'GS-1' } });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1));
+      expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountFiltered:1,3');
+      // Nothing matches: the empty line speaks, there is no footer pointing at rows that do not exist.
+      fireEvent.change(screen.getByTestId('DynamicStockDrill__search'), { target: { value: 'zzz' } });
+      await waitFor(() => expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0));
+      expect(screen.queryByTestId('DynamicStockDrill__count')).toBeNull();
+    });
+  });
+
+  // CP-27: the cost column is "Coste" and a product with no stock still shows what it costs.
+  describe('cost column', () => {
+    const rowOf = (id) => screen.getAllByTestId('DynamicStockTable__row').find((r) => r.dataset.nodeId === id);
+    const costOf = (id) => rowOf(id).querySelector('[data-testid="DynamicStockTable__avgCost"]');
+    const ZERO = {
+      ...STOCK,
+      rows: [
+        group({ node_id: 'warehouse:W1', id: 'W1', name: 'Almacén 1', qty: 5, value: 50, childCount: 3 }),
+        item({ node_id: 'warehouse:W1|item:W1:P1', qty: 5, value: 50, unit_cost: 10 }),
+        item({ node_id: 'warehouse:W1|item:W1:P2', product_id: 'P2', product_value: 'SK-2', product_name: 'Mesa', name: 'Mesa', qty: 0, value: 0, unit_cost: 12.5 }),
+        item({ node_id: 'warehouse:W1|item:W1:P3', product_id: 'P3', product_value: 'SK-3', product_name: 'Banco', name: 'Banco', qty: 0, value: null, unit_cost: null }),
+      ],
+    };
+
+    it('a zero-stock product shows its cost, one with no cost shows "—", a group stays blank, and the value of the zero-stock one is 0', async () => {
+      stockAnswer = ZERO;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      expect(costOf('warehouse:W1|item:W1:P1').textContent).toMatch(/10/);
+      expect(costOf('warehouse:W1|item:W1:P2').textContent).toMatch(/12[.,]5/);
+      expect(costOf('warehouse:W1|item:W1:P3')).toHaveTextContent('—');
+      expect(costOf('warehouse:W1')).toHaveTextContent(/^$/);
+      expect(rowOf('warehouse:W1|item:W1:P2').querySelector('[data-testid="DynamicStockTable__noStock"]')).not.toBeNull();
+      expect(rowOf('warehouse:W1|item:W1:P2').textContent).toMatch(/0[.,]00/); // the value of a product with no stock stays 0,00
+    });
+
+    it('the cost column stays hidden with a comparison and with a single measure', async () => {
+      stockAnswer = ZERO;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'units' } });
+      await waitFor(() => expect(screen.queryByTestId('DynamicStockTable__avgCostHead')).toBeNull());
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'value' } });
+      await waitFor(() => expect(screen.queryByTestId('DynamicStockTable__sort-qty')).toBeNull());
+      expect(screen.queryByTestId('DynamicStockTable__avgCostHead')).toBeNull();
+      expect(screen.queryAllByTestId('DynamicStockTable__avgCost')).toHaveLength(0);
+    });
+  });
+
+  // CP-26: the quantity is never summed across units of measure; each row names its unit, a mixed group shows "—".
+  describe('unit of measure', () => {
+    // Almacén 1 mixes units and kg (3.723 + 2,5), Almacén 2 only units; the value (in money) always sums.
+    const MIXED = {
+      ...STOCK,
+      rows: [
+        group({ node_id: 'warehouse:W1', id: 'W1', name: 'Almacén 1', qty: 3725.5, value: 3748, uom: null, childCount: 2 }),
+        item({ node_id: 'warehouse:W1|item:W1:P1', qty: 3723, value: 3723, uom: 'Ud' }),
+        item({ node_id: 'warehouse:W1|item:W1:P2', product_id: 'P2', product_value: 'SK-2', product_name: 'Queso', name: 'Queso', qty: 2.5, value: 25, uom: 'Kg' }),
+        group({ node_id: 'warehouse:W2', id: 'W2', name: 'Almacén 2', qty: 15, value: 20, uom: 'Ud' }),
+        item({ node_id: 'warehouse:W2|item:W2:P3', warehouse_id: 'W2', parentId: 'warehouse:W2', product_id: 'P3', product_value: 'SK-3', product_name: 'Agua', name: 'Agua', qty: 15, value: 20, uom: 'Ud' }),
+      ],
+      totals: { qty: 3740.5, value: 3768, qty_ref: null, value_ref: null, uom: null },
+      kpis: { ...STOCK.kpis, stockValue: 3768, units: 3740.5, productCount: 3, productsWithStock: 3 },
+    };
+    const rowOf = (id) => screen.getAllByTestId('DynamicStockTable__row').find((r) => r.dataset.nodeId === id);
+    const cell = (row, testId) => row.querySelector(`[data-testid="${testId}"]`);
+
+    it('the quantity column is "Cantidad" and the unit of each product follows it; there is no Unidades card', async () => {
+      stockAnswer = MIXED;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      expect(screen.getByTestId('DynamicStockTable__sort-qty')).toHaveTextContent('stockReportQuantity');
+      expect(screen.getByTestId('DynamicStockTable__uomHead')).toHaveTextContent('stockReportUom');
+      expect(screen.queryByTestId('DynamicStockKpis__units')).toBeNull();
+      expect(cell(rowOf('warehouse:W1|item:W1:P1'), 'DynamicStockTable__uom')).toHaveTextContent('Ud');
+      expect(cell(rowOf('warehouse:W1|item:W1:P2'), 'DynamicStockTable__uom')).toHaveTextContent('Kg');
+    });
+
+    it('a group whose items share one unit shows its quantity and that unit', async () => {
+      stockAnswer = MIXED;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      const w2 = rowOf('warehouse:W2');
+      expect(cell(w2, 'DynamicStockTable__unitsDrill') ?? w2.querySelectorAll('td')[1]).toHaveTextContent('15');
+      expect(cell(w2, 'DynamicStockTable__uom')).toHaveTextContent('Ud');
+      expect(cell(w2, 'DynamicStockTable__unitsMixed')).toBeNull();
+    });
+
+    it('a group that mixes units shows "—" instead of the sum and no unit, while its value still sums', async () => {
+      stockAnswer = MIXED;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      const w1 = rowOf('warehouse:W1');
+      expect(cell(w1, 'DynamicStockTable__unitsMixed')).toHaveTextContent('—');
+      expect(cell(w1, 'DynamicStockTable__unitsMixed')).toHaveAttribute('title', 'stockReportMixedUom');
+      expect(w1.textContent).not.toMatch(/3[.,]?725/);
+      expect(cell(w1, 'DynamicStockTable__uom')).toHaveTextContent(/^$/);
+      expect(w1.textContent).toContain('3');
+      expect(w1.textContent).toMatch(/3[.,]?748/);
+    });
+
+    it('the totals row follows the same rule: "—" when the whole answer mixes units, the sum when it shares one', async () => {
+      stockAnswer = MIXED;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      const totals = screen.getByTestId('DynamicStockTable__totals');
+      expect(cell(totals, 'DynamicStockTable__unitsMixed')).toHaveTextContent('—');
+      expect(totals.textContent).toMatch(/3[.,]?768/);
+      cleanup();
+      stockAnswer = { ...MIXED, rows: MIXED.rows.filter((r) => !r.node_id.startsWith('warehouse:W1')), totals: { ...MIXED.totals, qty: 15, value: 20, uom: 'Ud' } };
+      renderView();
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__row')).toHaveLength(2));
+      const shared = screen.getByTestId('DynamicStockTable__totals');
+      expect(cell(shared, 'DynamicStockTable__unitsMixed')).toBeNull();
+      expect(cell(shared, 'DynamicStockTable__uom')).toHaveTextContent('Ud');
+    });
+
+    it('the "Mostrar" options read Cantidad, unidad y valor / Cantidad y unidad / Valor, with the same values as ever', async () => {
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      const options = [...screen.getByTestId('DynamicReportPanel__measure').querySelectorAll('option')];
+      expect(options.map((o) => [o.value, o.textContent])).toEqual([['both', 'Cantidad, unidad y valor'], ['units', 'Cantidad y unidad'], ['value', 'Valor']]);
+    });
+
+    it('with only the quantity shown the unit stays beside it; with only the value shown there is no unit column', async () => {
+      stockAnswer = MIXED;
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'units' } });
+      await waitFor(() => expect(screen.queryByTestId('DynamicStockTable__sort-value')).toBeNull());
+      expect(screen.getByTestId('DynamicStockTable__uomHead')).toBeInTheDocument();
+      expect(cell(rowOf('warehouse:W1|item:W1:P2'), 'DynamicStockTable__uom')).toHaveTextContent('Kg');
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'value' } });
+      await waitFor(() => expect(screen.queryByTestId('DynamicStockTable__sort-qty')).toBeNull());
+      expect(screen.queryByTestId('DynamicStockTable__uomHead')).toBeNull();
+      expect(screen.queryAllByTestId('DynamicStockTable__uom')).toHaveLength(0);
+      // The value of the mixed group is there to read.
+      expect(rowOf('warehouse:W1').textContent).toMatch(/3[.,]?748/);
+    });
+
+    it('with a comparison a mixed group has "—" for the quantity, its reference and its change; the value keeps all of them', async () => {
+      stockAnswer = {
+        ...MIXED, compare: true,
+        rows: MIXED.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20, valueVariationPct: -22.2 })),
+        totals: { ...MIXED.totals, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20 },
+      };
+      renderView({ search: '?compare=previous-month' });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__unitsVariation').length).toBeGreaterThan(0));
+      const w1 = rowOf('warehouse:W1');
+      for (const id of ['unitsMixed', 'unitsRef', 'unitsVariation']) expect(cell(w1, `DynamicStockTable__${id}`)).toHaveTextContent('—');
+      expect(cell(w1, 'DynamicStockTable__valueVariation')).toHaveTextContent('-20');
+      // A product of the same group keeps its own change, and the group of one unit keeps its figures.
+      expect(cell(rowOf('warehouse:W1|item:W1:P2'), 'DynamicStockTable__unitsVariation')).toHaveTextContent('-2');
+      expect(cell(rowOf('warehouse:W2'), 'DynamicStockTable__unitsVariation')).toHaveTextContent('-2');
+      expect(cell(screen.getByTestId('DynamicStockTable__totals'), 'DynamicStockTable__unitsRef')).toHaveTextContent('—');
+    });
+
+    it('a zero-stock product keeps its unit and its "Sin stock" mark', async () => {
+      stockAnswer = { ...STOCK, rows: [STOCK.rows[0], item({ node_id: 'warehouse:W1|item:W1:P1', qty: 0, value: 0, uom: 'Kg' })] };
+      renderView();
+      await screen.findByTestId('DynamicStockTable__noStock');
+      expect(cell(rowOf('warehouse:W1|item:W1:P1'), 'DynamicStockTable__uom')).toHaveTextContent('Kg');
+    });
+
+    it('an answer whose groups carry no unit at all (an older server) still shows the quantity', async () => {
+      stockAnswer = { ...STOCK, rows: STOCK.rows.map(({ uom, ...r }) => r), totals: { qty: 5, value: 50, qty_ref: null, value_ref: null } };
+      renderView();
+      await screen.findByTestId('DynamicStockTable');
+      expect(screen.queryAllByTestId('DynamicStockTable__unitsMixed')).toHaveLength(0);
+      expect(screen.getAllByTestId('DynamicStockTable__unitsDrill').length).toBeGreaterThan(0);
+    });
+  });
 });
 
 const eventsNamed = (name) => trackMock.mock.calls.filter(([n]) => n === name).map(([, props]) => props);
 
 describe('DynamicStockView telemetry', () => {
   beforeEach(() => { try { localStorage.clear(); } catch { /* storage not available */ } });
+  afterEach(() => { window.innerWidth = 1024; });
 
   // Each user change of the Stock report emits one report_filter_applied with its KPI filter type.
   it.each([
@@ -465,12 +720,74 @@ describe('DynamicStockView telemetry', () => {
     expect(toggles[1]).toMatchObject({ panelState: 'expanded', trigger: 'user', outcome: 'success' });
   });
 
-  it('turning a comparison on folds a narrow panel by itself and says so: report_panel_toggled trigger auto_comparison', async () => {
+  it('turning a comparison on folds the panel by itself and says so: report_panel_toggled trigger auto_compare', async () => {
     renderView();
     await screen.findByTestId('DynamicStockTable');
     fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
     await screen.findByTestId('DynamicReportPanel__strip');
-    expect(eventsNamed('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_comparison', outcome: 'success' })]);
+    expect(eventsNamed('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_compare', outcome: 'success' })]);
+  });
+
+  // CP-21: the fold does not depend on the width or on the measure shown (the engine's `layout.autoCollapseOn` includes 'compare').
+  it.each([
+    [1920, 'both'], [1920, 'units'], [1920, 'value'], [1024, 'units'], [1024, 'value'],
+  ])('turning a comparison on folds the panel at %i px with the "%s" measure, session only', async (width, measure) => {
+    window.innerWidth = width;
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    if (measure !== 'both') fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: measure } });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+    await screen.findByTestId('DynamicReportPanel__strip');
+    expect(eventsNamed('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_compare', outcome: 'success' })]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:'))).toHaveLength(0);
+  });
+
+  // CP-21: a page that opens with a comparison in the URL (reload, shared link) is folded too, silently and for the session only.
+  it.each([
+    ['?compare=previous-month'], ['?compare=same-last-year'], ['?dateTo=2026-11-10&compare=custom&compareDate=2026-10-01'],
+  ])('opening the page with a comparison in the URL (%s) folds the panel, silently and not persisted', async (search) => {
+    renderView({ search });
+    await screen.findByTestId('DynamicStockTable');
+    await screen.findByTestId('DynamicReportPanel__strip');
+    expect(eventsNamed('report_panel_toggled')).toHaveLength(0);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:'))).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__expand'));
+    await screen.findByTestId('DynamicReportPanel__collapse');
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'units' } });
+    await waitFor(() => expect(stockQueries().at(-1)).toBeDefined());
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
+  });
+
+  it('opening the page without a comparison leaves the panel open', async () => {
+    renderView({ search: '?measure=units' });
+    await screen.findByTestId('DynamicStockTable');
+    expect(screen.getByTestId('DynamicReportPanel__collapse')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
+  });
+
+  it('a comparison that was already on does not fold the panel again: changing its mode keeps it open', async () => {
+    window.innerWidth = 1920;
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+    fireEvent.click(await screen.findByTestId('DynamicReportPanel__expand'));
+    await screen.findByTestId('DynamicReportPanel__collapse');
+    trackMock.mockClear();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ compareDate: '2025-11-15' }));
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
+    expect(eventsNamed('report_panel_toggled')).toHaveLength(0);
+  });
+
+  it('a change that is not turning a comparison on (the measure, the grouping) never folds the panel', async () => {
+    window.innerWidth = 1024;
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__measure'), { target: { value: 'units' } });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__groupBy'), { target: { value: 'category' } });
+    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ groupBy: 'category' }));
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).not.toBeInTheDocument();
+    expect(eventsNamed('report_panel_toggled')).toHaveLength(0);
   });
 
   it('a movements query that fails emits report_drilldown type movements with outcome error', async () => {
