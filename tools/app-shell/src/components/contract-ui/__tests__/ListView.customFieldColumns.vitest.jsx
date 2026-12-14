@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
 // @covers tools/app-shell/src/components/custom-fields/customFieldColumns.js
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 
 /**
  * Custom fields as list columns: the gates, the first request carrying a restored custom-field filter or sort,
@@ -337,6 +337,29 @@ describe('ListView — custom-field columns', () => {
     rerenderSame();
 
     expect(state.hook.sortColumn).toBe('documentNo');
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // The dedupe by `listQueryKey` must only swallow a repeat of the query already asked for, never a real change.
+  it('reloads once per distinct resolved query, including a return to an earlier one (A -> B -> A)', () => {
+    renderList({ listSortBy: 'documentNo desc' });
+    expect(state.refresh).not.toHaveBeenCalled();
+
+    act(() => state.hook.setSortColumn('name'));
+    expect(state.hook.listQueryKey).toContain('name:');
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+
+    act(() => state.hook.setSortColumn('documentNo'));
+    expect(state.hook.listQueryKey).toContain('documentNo:');
+    expect(state.refresh).toHaveBeenCalledTimes(2);
+
+    act(() => state.hook.setSortColumn('name'));
+    expect(state.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it('reloads when only the sort direction changes (same column, different key)', () => {
+    renderList({ listSortBy: 'documentNo desc' });
+    act(() => state.hook.setSortDirection('asc'));
     expect(state.refresh).toHaveBeenCalledTimes(1);
   });
 
