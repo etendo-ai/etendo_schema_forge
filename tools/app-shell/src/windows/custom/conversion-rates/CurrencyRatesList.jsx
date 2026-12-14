@@ -148,7 +148,10 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
-            className="h-8 gap-1 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-sm font-medium leading-6 text-foreground shadow-none hover:bg-[#E3E6EC]"
+            className={`h-8 gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-sm font-medium leading-6 text-foreground shadow-none hover:bg-[#E3E6EC] ${
+              // On an open row (muted background) the button turns white with a hairline so it stays visible.
+              expanded ? 'border border-border bg-card' : 'bg-muted'
+            }`}
             data-testid={`convrate-currency-new-rate-${iso}`}>
             <PlusIcon className="!size-5 text-muted-foreground" aria-hidden="true" data-testid={`convrate-currency-new-rate-icon-${iso}`} />
             {ui('convRateNewRateLabel')}
@@ -177,7 +180,7 @@ function RatesHeader({ entry, orgIso, ui }) {
 
 /**
  * Fixed widths of the rate table (Figma): Válido desde 220, Válido hasta 220, Estado 180, rates 200 + 200,
- * Acciones 136 — the "Sticky Acciones" band (`ROW_STICKY_ACTIONS`) is as wide as this cell.
+ * Acciones takes the free width of the card (so the row background and hover fill it) — the "Sticky Acciones" band (`ROW_STICKY_ACTIONS`) is as wide as this cell.
  */
 function RatesColgroup() {
   return (
@@ -187,7 +190,7 @@ function RatesColgroup() {
       <col style={{ width: 180 }} />
       <col style={{ width: 200 }} />
       <col style={{ width: 200 }} />
-      <col style={{ width: 136 }} />
+      <col />
     </colgroup>
   );
 }
@@ -283,7 +286,7 @@ function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, z
  * `1 EUR =`, `1 <ISO> =` and the hover actions of manual rows.
  *
  * Built with the shared `Table` / `TableRow` / `TableHead` / `TableCell` primitives
- * (`@/components/ui/table`) and `RowExpandToggle` (compact), inside the shared `Card`. Datetimes are
+ * (`@/components/ui/table`) and `RowExpandToggle` (compact), flat in the page (no outer card). Datetimes are
  * shown in the viewer's zone; the zone is named ONCE, in the Vigente desde column header
  * (`Argentina · UTC−03:00`), and the rows show the time only. The expanded rate table headers do not
  * name it.
@@ -296,15 +299,16 @@ export function CurrencyRatesList({
   return (
     <>
       {loading && loaded ? <ListProgressBar testId="convrate-list-progress" data-testid="ListProgressBar__c0495c" /> : null}
-      <Card className="overflow-hidden" data-testid="convrate-list-card">
+      <div data-testid="convrate-list-card">
         <Table aria-label={ui('convRateListRegion')} className={`w-full table-fixed text-sm ${dimWhileRefreshing}`} data-testid="convrate-list-table">
           <colgroup>
             <col style={{ width: 32 }} />
             <col style={{ width: 52 }} />
             <col style={{ width: 220 }} />
             <col style={{ width: 264 }} />
-            {/* Vigente desde: 240, so `00:00 (hora de Europa central)` fits on one line (truncated + title beyond). */}
-            <col style={{ width: 240 }} />
+            {/* Vigente desde: 204 (Figma); the zone is named once in the header, rows show the time only. */}
+            <col style={{ width: 204 }} />
+            {/* Acciones takes the free width, so narrow screens shrink it first and nothing overlaps. */}
             <col />
           </colgroup>
           <TableHeader data-testid="TableHeader__convrate">
@@ -391,7 +395,7 @@ export function CurrencyRatesList({
             )}
           </TableBody>
         </Table>
-      </Card>
+      </div>
     </>
   );
 }

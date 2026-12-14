@@ -137,6 +137,20 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
     expect(button.className).not.toContain('hover:bg-muted/70');
   });
 
+  it('on an open (muted) row the "+ Nueva tasa" button turns white with a hairline to stay visible', () => {
+    renderList();
+    const button = screen.getByTestId('convrate-currency-new-rate-USD');
+    expect(screen.getByTestId('convrate-currency-USD').getAttribute('data-expanded')).toBe('true');
+    expect(button.className).toContain('bg-card');
+    expect(button.className).toContain('border-border');
+  });
+
+  it('the list is flat in the page: no outer card around the table', () => {
+    renderList();
+    const wrapper = screen.getByTestId('convrate-list-card');
+    expect(wrapper.className).not.toMatch(/border|shadow|rounded/);
+  });
+
   it('an automatic currency has no "+ Nueva tasa" button at all', () => {
     renderList({ entry: { ...ENTRY, automatic: true, rows: [SYNCED_ROW] } });
     expect(screen.queryByTestId('convrate-currency-new-rate-USD')).toBeNull();
