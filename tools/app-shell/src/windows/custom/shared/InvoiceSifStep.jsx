@@ -15,7 +15,8 @@ import {
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
-import { isOwnEscape, useDialogFocusTrap, POPUP_MODAL_STYLES } from '@/components/contract-ui/ActionChoiceModal.jsx';
+import { isOwnEscape, useDialogFocusTrap } from '@/components/contract-ui/ActionChoiceModal.jsx';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import {
   isRectificationCodeField,
   isSifFieldRequired,
@@ -659,15 +660,6 @@ export function InvoiceSifStepPanel({ sif, readOnly = false, notice, 'data-testi
   return hostTestId ? <div data-testid={hostTestId}>{panel}</div> : panel;
 }
 
-// Pop-up buttons are rounded (pill), app buttons square: reuse the shared PopUps primitives.
-const SIF_POPUP_CLOSE_STYLE = { ...POPUP_MODAL_STYLES.closeBtn, position: 'static', padding: 0 };
-const SIF_POPUP_PRIMARY_STYLE = {
-  ...POPUP_MODAL_STYLES.primaryBtn,
-  padding: '8px 20px',
-  background: 'hsl(var(--primary))',
-  color: 'hsl(var(--primary-foreground))',
-};
-
 /**
  * The step as a dialog of its own, for a flow whose first step is a shared modal it cannot
  * extend (the quotation's ActionChoiceModal). Same panel, with Back / Confirm.
@@ -721,19 +713,16 @@ export function InvoiceSifStepModal({
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-border/40">
           <span className="text-[15px] font-semibold text-foreground">{ui('invoiceSifStep.title')}</span>
-          <button
-            type="button"
+          <PopupButton
+            variant="close"
             data-testid="invoice-sif-step-modal-close"
             aria-label={ui('close')}
             onClick={onClose}
             disabled={loading}
-            style={{ ...SIF_POPUP_CLOSE_STYLE, cursor: loading ? 'not-allowed' : 'pointer' }}
-            onMouseEnter={e => { if (!loading) e.currentTarget.style.background = 'hsl(var(--muted))'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-            className="h-7 w-7 text-lg leading-none disabled:opacity-50"
+            style={{ width: 28, height: 28, fontSize: 18, lineHeight: 1 }}
           >
             &times;
-          </button>
+          </PopupButton>
         </div>
         <div ref={bodyRef} className="px-5 py-4 overflow-y-auto">
           <InvoiceSifStepPanel
@@ -748,40 +737,34 @@ export function InvoiceSifStepModal({
           </div>
         )}
         {/* Wraps on a narrow screen instead of squeezing the primary label onto two lines. */}
-        <div className="flex flex-wrap justify-end gap-2 px-5 py-3 border-t border-border/40">
-          <button
-            type="button"
+        <PopupFooter className="px-5 py-3 border-t border-border/40">
+          <PopupButton
+            variant="secondary"
             data-testid="invoice-sif-step-modal-cancel"
             onClick={onCancel ?? onClose}
             disabled={loading}
-            style={{ ...POPUP_MODAL_STYLES.cancelBtn, cursor: loading ? 'not-allowed' : 'pointer' }}
-            className="whitespace-nowrap disabled:opacity-50"
           >
             {ui('cancel')}
-          </button>
+          </PopupButton>
           {!onCancel && (
-            <button
-              type="button"
+            <PopupButton
+              variant="secondary"
               data-testid="invoice-sif-step-modal-back"
               onClick={sif.back}
               disabled={loading}
-              style={{ ...POPUP_MODAL_STYLES.cancelBtn, cursor: loading ? 'not-allowed' : 'pointer' }}
-              className="whitespace-nowrap disabled:opacity-50"
             >
               {ui('back')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button"
+          <PopupButton
+            labelOnly
             data-testid="invoice-sif-step-modal-confirm"
             onClick={onConfirm}
             disabled={disabled}
-            style={{ ...SIF_POPUP_PRIMARY_STYLE, cursor: disabled ? 'not-allowed' : 'pointer' }}
-            className="whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {loading ? ui('soProcessing') : confirmLabel}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>
   );

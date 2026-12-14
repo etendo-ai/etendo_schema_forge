@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowRightIcon, CheckIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
+// popup-button-ok: the option cards are selectable rows, not footer/close buttons (those use PopupButton).
+import { PopupButton, POPUP_BUTTON_STYLES, POPUP_FOCUS_RING_CLS } from './PopupButton.jsx';
 
 /**
  * Generic "summary + pick one option" confirmation modal (ETP-5398, Figma frame "PopUps").
@@ -341,16 +343,15 @@ export default function ActionChoiceModal({
         onKeyDown={(e) => { if (isOwnEscape(e, dialogRef.current)) { e.stopPropagation(); cancelUnlessLoading(); } }}
         style={width ? { ...dialogStyle, width } : dialogStyle}
       >
-        <button
-          type="button"
+        <PopupButton
+          variant="close"
           onClick={cancelUnlessLoading}
           disabled={loading}
           aria-label={ui('close')}
-          className={FOCUS_RING_CLS}
-          style={closeBtnStyle}
+          style={closeBtnPosition}
         >
           <XIcon size={20} data-testid="X__6f7a22" />
-        </button>
+        </PopupButton>
 
         <div style={headerStyle}>
           <h2 id={titleId} style={titleStyle}>{title}</h2>
@@ -374,23 +375,23 @@ export default function ActionChoiceModal({
             {error && <div role="alert" style={errorStyle}>{error}</div>}
 
             <div style={footerStyle}>
-              <button type="button" onClick={onCancel} disabled={loading} className={FOCUS_RING_CLS} style={cancelBtnStyle}>
+              <PopupButton variant="secondary" onClick={onCancel} disabled={loading}>
                 {cancelLabel ?? ui('cancel')}
-              </button>
-              <button
+              </PopupButton>
+              <PopupButton
                 ref={primaryRef}
-                type="button"
+                variant={PRIMARY_TONE_VARIANT[primaryTone] ?? 'primary'}
+                labelOnly={(Boolean(singleOption) || noOptions) && !loading && !primaryIcon}
                 data-testid={primaryTestId}
                 onClick={() => onContinue(currentSelection)}
-                disabled={loading || primaryBlocked}
-                className={FOCUS_RING_CLS}
-                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone, Boolean(primaryIcon))}
+                disabled={primaryBlocked}
+                loading={loading}
               >
                 <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} icon={primaryIcon} data-testid="PrimaryIcon__6f7a22" />
                 {loading
                   ? (loadingLabel ?? ui('soProcessing'))
                   : (singleOption?.actionLabel ?? primaryLabel ?? ui('continue'))}
-              </button>
+              </PopupButton>
             </div>
           </div>
         </div>
@@ -604,17 +605,8 @@ function PrimaryIcon({ loading, showArrow, icon }) {
   return <ArrowRightIcon size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
 }
 
-// Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
-// while loading, when the spinner takes the arrow's place on the left.
-function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
-  const tonal = PRIMARY_BTN_TONE_STYLES[tone] ?? primaryBtnStyle;
-  // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
-  const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
-  if (loading || disabled) {
-    return { ...base, opacity: 0.6, cursor: 'not-allowed' };
-  }
-  return base;
-}
+// Tone -> PopupButton variant; a missing/unknown tone keeps the default (foreground) pill.
+const PRIMARY_TONE_VARIANT = { danger: 'danger', primary: 'brand' };
 
 /* ── Styles (Figma "PopUps" — Confirmar) ─────────────────────────── */
 
@@ -631,7 +623,7 @@ const overlayStyle = {
 // Inline styles cannot express :focus-visible, so the keyboard focus outline is a Tailwind
 // utility (outline, not ring: Tailwind's ring is a box-shadow and the cards' own inline
 // box-shadow would override it). The colour is the theme's focus-ring token.
-const FOCUS_RING_CLS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--focus-ring))]';
+const FOCUS_RING_CLS = POPUP_FOCUS_RING_CLS;
 
 const dialogStyle = {
   ...MODAL_STYLES.dialog,
@@ -644,12 +636,8 @@ const dialogStyle = {
   fontFamily: FONT_FAMILY,
 };
 
-const closeBtnStyle = {
-  position: 'absolute', top: 6, right: 8,
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
-  color: 'hsl(var(--icon-secondary))', cursor: 'pointer',
-};
+const closeBtnPosition = { position: 'absolute', top: 6, right: 8 };
+const closeBtnStyle = { ...POPUP_BUTTON_STYLES.close, ...closeBtnPosition };
 
 const headerStyle = {
   display: 'flex', flexDirection: 'column', gap: 2,
@@ -802,24 +790,8 @@ const errorStyle = {
 
 const footerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 };
 
-const cancelBtnStyle = {
-  ...MODAL_STYLES.btnCancel,
-  width: 'auto', padding: '8px 20px', lineHeight: '24px',
-};
-
-const primaryBtnStyle = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-  height: 40, padding: '8px 20px 8px 12px', borderRadius: 360, border: 'none',
-  background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
-  fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
-  cursor: 'pointer',
-};
-
-// Tone -> primary button colours; a missing/unknown tone keeps the default (foreground) pill.
-const PRIMARY_BTN_TONE_STYLES = {
-  danger: { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
-  primary: { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
-};
+const cancelBtnStyle = POPUP_BUTTON_STYLES.secondary;
+const primaryBtnStyle = POPUP_BUTTON_STYLES.primary;
 
 /**
  * ETP-5576 — the Figma "PopUps" primitives of this modal, exported read-only so a modal that
@@ -829,7 +801,9 @@ const PRIMARY_BTN_TONE_STYLES = {
  * implements the same PopUps design on its own, so it does not consume these.)
  */
 // Design rule (ETP-6575): pop-up buttons are rounded (pill, borderRadius 360); app buttons are
-// square (8px). Any dialog footer / close × should spread these rather than re-style.
+// square (8px). New pop-up footer buttons and close icons must use <PopupButton> (./PopupButton.jsx),
+// which owns shape, size, colours, focus ring and disabled look; cancelBtn/primaryBtn/closeBtn here
+// are just its styles, kept for compatibility. The rest are the shell pieces (overlay, dialog, cards...).
 export const POPUP_MODAL_STYLES = Object.freeze({
   overlay: overlayStyle,
   dialog: dialogStyle,

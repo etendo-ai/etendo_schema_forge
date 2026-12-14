@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { POPUP_MODAL_STYLES } from '@/components/contract-ui/ActionChoiceModal.jsx';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getSifTbaiSuccessKey, getSifTbaiErrorKey } from './sifSending.js';
@@ -136,20 +136,12 @@ export default function SifSendingModal({
               {ui(bodyKey)}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={handleClose}
-                style={POPUP_MODAL_STYLES.cancelBtn}
-              >
+              <PopupButton variant="secondary" onClick={handleClose}>
                 {ui('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleSend}
-                style={{ ...POPUP_MODAL_STYLES.primaryBtn, background: 'var(--status-info-fg)', color: 'hsl(var(--card))' }}
-              >
+              </PopupButton>
+              <PopupButton labelOnly onClick={handleSend}>
                 {ui('sendToSifConfirm')}
-              </button>
+              </PopupButton>
             </div>
           </>
         )}
@@ -205,13 +197,9 @@ export default function SifSendingModal({
               )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={handleClose}
-                style={POPUP_MODAL_STYLES.cancelBtn}
-              >
+              <PopupButton variant="secondary" onClick={handleClose}>
                 {ui('close')}
-              </button>
+              </PopupButton>
             </div>
           </>
         )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { POPUP_MODAL_STYLES } from './ActionChoiceModal.jsx';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
@@ -87,24 +87,6 @@ export const cardStyle = {
   maxHeight: '85vh', display: 'flex', flexDirection: 'column',
   overflow: 'hidden', borderRadius: 12, backgroundColor: 'hsl(var(--card))',
   boxShadow: '0 8px 30px hsl(var(--foreground) / 0.12)', border: '0.5px solid hsl(var(--border-subtle))',
-};
-
-// Fix (ETP-5410 follow-up, same pattern as ETP-4781/ETP-5260): was
-// `var(--status-info-fg)` — a badge-text token, not a button-background token —
-// which rendered a saturated blue instead of the dark gray/primary fill used by
-// the real "Crear Factura"/"Confirmar" buttons (e.g. GoodsShipmentActions.jsx).
-// Footer buttons derive from the shared PopUps primitives so every pop-up footer has the same
-// height, font and padding (ETP-6575); only the colours are local.
-export const btnPrimaryStyle = {
-  ...POPUP_MODAL_STYLES.primaryBtn,
-  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))',
-};
-
-export const btnSecondaryStyle = { ...POPUP_MODAL_STYLES.cancelBtn };
-
-export const closeBtnStyle = {
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 360,
-  background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))',
 };
 
 // ── ConfirmDocumentModal ───────────────────────────────────────────────────────
@@ -196,7 +178,7 @@ export default function ConfirmDocumentModal({
           <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
             {ui(titleKey)}
           </div>
-          <button type="button" onClick={onClose} style={closeBtnStyle}>&times;</button>
+          <PopupButton variant="close" onClick={onClose} aria-label={ui('close')} style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}>&times;</PopupButton>
         </div>
 
         {docInfo && (docInfo.bpName || docInfo.documentNo) && (
@@ -239,20 +221,15 @@ export default function ConfirmDocumentModal({
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
-          <button type="button" onClick={onClose} disabled={loading} style={{ ...btnSecondaryStyle, opacity: loading ? 0.5 : 1 }}>
+        <PopupFooter style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
+          <PopupButton variant="secondary" onClick={onClose} disabled={loading}>
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={loading}
-            style={{ ...btnPrimaryStyle, opacity: loading ? 0.6 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
-          >
+          </PopupButton>
+          <PopupButton labelOnly={!loading} onClick={handleConfirm} loading={loading}>
             {loading && <Spinner data-testid="Spinner__cdf8d1" />}
             {ui(confirmBtnKey)}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>,
     document.body,

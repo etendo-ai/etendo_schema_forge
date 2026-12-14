@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { POPUP_MODAL_STYLES } from './ActionChoiceModal.jsx';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { extractBackendMessageKeys, quotaRefusalFields, translateBackendError } from '@/lib/backendErrors.js';
@@ -118,9 +118,6 @@ function buildBackendError(body, status) {
   return err;
 }
 
-// Footer button colours. Cancel/Back come from POPUP_MODAL_STYLES.cancelBtn (no hover change, as
-// in ActionChoiceModal); Confirm hovers to the same --primary-hover the primary toolbar buttons use.
-const CONFIRM_HOVER_BG = 'var(--primary-hover)';
 
 /**
  * Generic confirm modal for InOut documents (goods-receipt, goods-shipment, return-receipt).
@@ -247,7 +244,6 @@ export default function ConfirmInOutModal({
   const busy = loading || sif.loading;
 
   const confirmDisabled = busy || !canConfirm || (sif.active && !sif.valid);
-  const confirmRestBg = confirmDisabled ? 'var(--status-info-border)' : 'var(--status-info-fg)';
 
   return createPortal(
     <div
@@ -280,15 +276,14 @@ export default function ConfirmInOutModal({
             </div>
             <DocInfoSubtitle parts={subtitleParts} data-testid="DocInfoSubtitle__3b3aca" />
           </div>
-          <button
-            type="button"
+          <PopupButton
+            variant="close"
             onClick={onClose}
-            style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 360, border: 'none', background: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 20, lineHeight: 1 }}
-            onMouseEnter={e => { e.currentTarget.style.background = 'hsl(var(--muted))'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}
+            aria-label={ui('close')}
+            style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, fontSize: 20, lineHeight: 1 }}
           >
             &times;
-          </button>
+          </PopupButton>
         </div>
 
         {/* Body */}
@@ -367,43 +362,37 @@ export default function ConfirmInOutModal({
         </div>
 
         {/* Footer */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10, padding: '12px 20px', background: 'hsl(var(--muted))', borderTop: '1px solid hsl(var(--border-subtle))' }}>
-          <button
-            type="button"
+        <PopupFooter style={{ gap: 10, padding: '12px 20px', background: 'hsl(var(--muted))', borderTop: '1px solid hsl(var(--border-subtle))' }}>
+          <PopupButton
+            variant="secondary"
             data-testid="confirm-modal-cancel-btn"
             onClick={onClose}
             disabled={busy}
-            style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.5 : 1 }}
           >
             {cancelLabel}
-          </button>
+          </PopupButton>
           {sif.active && (
-            <button
-              type="button"
+            <PopupButton
+              variant="secondary"
               data-testid="confirm-modal-sif-back-btn"
               onClick={sif.back}
               disabled={loading}
-              style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.5 : 1 }}
             >
               {ui('back')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button"
+          <PopupButton
             data-testid="confirm-modal-confirm-btn"
             onClick={onPrimary}
             disabled={confirmDisabled}
-            style={{ ...POPUP_MODAL_STYLES.primaryBtn, whiteSpace: 'nowrap', background: confirmRestBg, cursor: confirmDisabled ? 'not-allowed' : 'pointer', transition: 'background .15s' }}
-            onMouseEnter={e => { if (!confirmDisabled) e.currentTarget.style.background = CONFIRM_HOVER_BG; }}
-            onMouseLeave={e => { e.currentTarget.style.background = confirmRestBg; }}
           >
             <ConfirmButtonContent
               busy={busy}
               label={primaryLabel}
               processingLabel={processingLabel}
               data-testid="ConfirmButtonContent__3b3aca" />
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>,
     document.body,

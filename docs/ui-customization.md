@@ -4292,18 +4292,35 @@ Dismissible), centred at the bottom.
 ## App buttons square, pop-up buttons rounded (ETP-6575)
 
 Design decision (Figma): buttons of the **app** (record toolbar, tables, forms) are square (8px radius);
-buttons of a **pop-up** (modal / dialog footer actions and its close ×) are rounded (pill,
-`borderRadius: 360`). Criterion for any new or touched dialog: app = square, pop-up = rounded.
+buttons of a **pop-up** (the footer actions and the close icon of a modal / dialog) are rounded (pill,
+`borderRadius: 360`). Criterion for any new or touched dialog: app = square, pop-up = rounded. Do not round
+toolbar, table or form buttons, even when they open a pop-up.
 
-- Reuse the primitives instead of re-styling: `POPUP_MODAL_STYLES` (`cancelBtn`, `primaryBtn`, `closeBtn`)
-  exported by `components/contract-ui/ActionChoiceModal.jsx`, or `MODAL_STYLES.btnCancel` from
-  `components/contract-ui/modal-styles.js`. `ConfirmDocumentModal`'s `btnPrimaryStyle` /
-  `btnSecondaryStyle` / `closeBtnStyle` are pill too.
-- Do not round toolbar, table or form buttons, even when they open a pop-up.
-- Aligned so far: the choice popup, the «Datos fiscales» step (`InvoiceSifStepModal`), `ConfirmInOutModal`,
-  `CreateInvoiceConfirmModal` and `SifSendingModal`.
-- Pending follow-up (still square footers; they mostly use the shared `ui/Button`, so the fix is a shared
-  variant, not per-dialog styles): `ChangePasswordDialog`, `OAuth2ClientDialog`, `CustomFieldDialog`,
-  `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`, `ChangeSifDialog`,
-  `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`, `InvoicePickerModal`,
-  `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
+**One place:** `components/contract-ui/PopupButton.jsx` exports `PopupButton` and `PopupFooter`.
+`PopupButton` owns the pill shape, 40px height, 14/500 font, padding, colours per variant, the shared
+keyboard focus ring and the disabled look, and has **no hover change** (as the Figma «PopUps» buttons).
+`ActionChoiceModal` is built on it, so every pop-up using it matches by construction.
+
+```jsx
+<PopupFooter>
+  <PopupButton variant="secondary" onClick={onCancel} disabled={busy}>{ui('cancel')}</PopupButton>
+  <PopupButton data-testid="x-confirm" onClick={onConfirm} loading={busy}>{ui('confirm')}</PopupButton>
+</PopupFooter>
+<PopupButton variant="close" aria-label={ui('close')} onClick={onClose}>&times;</PopupButton>
+```
+
+- Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
+  `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
+  icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
+- Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
+- Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
+  `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`). Guardrail:
+  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
+- **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog`,
+  `OAuth2ClientDialog`, `CustomFieldDialog`, `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`,
+  `ChangeSifDialog`, `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`,
+  `InvoicePickerModal`, `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
+- **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with
+  `PopupButton` (map the old primary to `primary`, the old cancel to `secondary`, a destructive confirm to
+  `danger`), keep the `data-testid`s and handlers, drop the local button styles, then add the file to
+  `MIGRATED` in the policy test.

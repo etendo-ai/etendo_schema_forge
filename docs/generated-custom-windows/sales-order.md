@@ -586,9 +586,11 @@ in both popups; «Atrás» returns to the choice popup with the ticks kept. Requ
 accumulation, retry and close routing are unchanged.
 
 The popup buttons are rounded (pill, `borderRadius: 360`), as the design says «app = square,
-pop-up = rounded»: the choice popup, the «Datos fiscales» step (`InvoiceSifStepModal`, which now
-reuses `POPUP_MODAL_STYLES` for × / Cancel / Atrás / Confirm), the delivery-confirm popup, the
-create-invoice popup and the SIF sending popup (`SifSendingModal`). See `docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
+pop-up = rounded». They all come from the shared `PopupButton` / `PopupFooter`
+(`components/contract-ui/PopupButton.jsx`): the choice popup, the «Datos fiscales» step
+(`InvoiceSifStepModal`), the delivery-confirm popup, the create-invoice popup and the SIF sending popup
+(`SifSendingModal`) have the same button height, font, focus ring and no hover change. See
+`docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
 
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
