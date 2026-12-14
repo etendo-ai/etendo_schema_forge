@@ -116,6 +116,9 @@ const FIXES_WITH_REPORT = new Set([
   // plan, where the plan came from and whether the Stripe ids were copied; and the
   // ETGO_TenantPlan retirement line, driven by ad_client, so the detail is never empty on APPLIED.
   '20261202T180000Z__R60-tenant-subscription-backfill',
+  // R62 (ETP-6722) lists the Expense default accounts left outside P.G.4 (the chart has none) and the Memo
+  // accounts that still hold a balance (each keeps that tenant's year close failing).
+  '20261214T120000Z__R62-cogs-ipv-expense-under-pg4',
   // R38 (ETP-5352) backfills AD_ORG.AD_LEGALENTITY_ORG_ID, but only on organizations that
   // finished provisioning (isready='Y'). Its @report lists the legal-entity orgs left
   // untouched because isready='N' — an org whose alta never completed is missing far more

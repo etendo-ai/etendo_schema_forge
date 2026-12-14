@@ -48,11 +48,12 @@ describe('R60 tenant subscription backfill — header and catalog position', () 
     assert.match(rawText, /^-- @gap: S1$/m);
   });
 
-  it('sorts after every other fix in the catalog (the watermark trap)', () => {
+  it('sorts after every fix it landed with, R1..R59 (the watermark trap); later fixes may sort after it', () => {
     const ts = parseFixTimestamp(FIX_FILE).getTime();
-    const others = readdirSync(SQL_DIR).filter(f => f.endsWith('.sql') && f !== FIX_FILE);
-    const newer = others.filter(f => parseFixTimestamp(f) && parseFixTimestamp(f).getTime() >= ts);
-    assert.deepEqual(newer, [], 'R60 must be strictly newer than every fix it lands with');
+    const rNumber = (f) => Number(/__R(\d+)-/.exec(f)?.[1] ?? Infinity);
+    const landedWith = readdirSync(SQL_DIR).filter(f => f.endsWith('.sql') && f !== FIX_FILE && rNumber(f) < 60);
+    const newer = landedWith.filter(f => parseFixTimestamp(f) && parseFixTimestamp(f).getTime() >= ts);
+    assert.deepEqual(newer, [], 'R60 must be strictly newer than every earlier-numbered fix');
   });
 
   it('retires R37 in the same change, superseded by R60', async () => {

@@ -830,6 +830,13 @@ describe('balance-sheet helpers.js', () => {
 });
 
 describe('balance-sheet template-csv.hbs', () => {
+  it('separates the filter lines from the column header with one blank line (ETP-6722)', () => {
+    const lines = renderCsv({ compareTo: false }).split('\n');
+    const afterFilters = 1 + META_BASE.filters.length;
+    assert.equal(lines[afterFilters], '');
+    assert.match(lines[afterFilters + 1], /^Group,Level,Type,/);
+  });
+
   it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
@@ -1265,6 +1272,13 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
   it('the subtitle reads "As of <Hasta>" / "a <Hasta>" in the locale date format', () => {
     assert.match(render('en_US', { dateTo: '2026-12-31' }), /<div class="report-subtitle">As of 12\/31\/2026<\/div>/);
     assert.match(render('es_ES', { dateTo: '2026-12-31' }), /<div class="report-subtitle">a 31\/12\/2026<\/div>/);
+  });
+
+  it('the filter grid names the compared range from `periods`, only when comparing (ETP-6722 CP-12)', () => {
+    const periods = '2026-01-01..2026-12-31|2025-01-01..2025-12-31|2024-01-01..2024-12-31';
+    assert.match(render('en_US', { columns: 'total', compareMode: 'sly', periods }), /<span>Compared with: <\/span><strong>01\/01\/2025 – 12\/31\/2025<\/strong>/);
+    assert.match(render('es_ES', { columns: 'total', compareMode: 'prev', periods }), /<span>Comparado con: <\/span><strong>01\/01\/2024 – 31\/12\/2024<\/strong>/);
+    assert.doesNotMatch(render('en_US', { columns: 'total', compareMode: 'none', periods }), /Compared with:/);
   });
 
   it('no subtitle when the render carries no Hasta', () => {

@@ -625,6 +625,13 @@ function renderCsv({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
 }
 
 describe('profit-loss template-csv.hbs', () => {
+  it('separates the filter lines from the column header with one blank line (ETP-6722)', () => {
+    const lines = renderCsv({ compareTo: false }).split('\n');
+    const afterFilters = 1 + META_BASE.filters.length;
+    assert.equal(lines[afterFilters], '');
+    assert.match(lines[afterFilters + 1], /^Group,Level,Type,/);
+  });
+
   it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
@@ -986,6 +993,14 @@ describe('profit-loss exports — headline cards and compared period (ETP-6239)'
     assert.match(prev, /Compared<span class="cmp-against">\(Dec 25\)<\/span>/);
     assert.match(prev, /Compared<span class="cmp-against">\(11\/01\/2025 – 12\/31\/2025\)<\/span>/);
     assert.doesNotMatch(pdf('es_ES', { columns: 'month', compareMode: 'none' }), /class="cmp-against"/);
+  });
+
+  it('PDF: the filter grid names the compared range from `periods`, and only when comparing (ETP-6722 CP-12)', () => {
+    const sly = pdf('en_US', { columns: 'total', compareMode: 'sly' });
+    assert.match(sly, /<span>Compared with: <\/span><strong>01\/01\/2025 – 02\/28\/2025<\/strong>/);
+    const prev = pdf('es_ES', { columns: 'total', compareMode: 'prev' });
+    assert.match(prev, /<span>Comparado con: <\/span><strong>01\/11\/2025 – 31\/12\/2025<\/strong>/);
+    assert.doesNotMatch(pdf('en_US', { columns: 'total', compareMode: 'none' }), /Compared with:/);
   });
 
   it('Excel / CSV: the same text inside the one header cell, CSV through csvField', () => {
