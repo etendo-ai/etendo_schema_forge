@@ -80,6 +80,7 @@ Per-locale field label overrides. When the simplified interface needs to rename 
 | `secondaryTabs` | object | `null` | See below | Declares one or more custom Panel/Form/Table tabs beside the lines tab (Accounting, Tax, Payment Plan, etc.). See the `secondaryTabs` subsection below. |
 | `relatedDocuments` | boolean | `false` | — | Enables the Related Documents footer in the detail view. Requires a hand-written `RelatedDocuments.jsx` in `artifacts/{window}/custom/`. The generator emits the import and `customTabs` prop automatically. |
 | `attachments` | boolean \| object | `true` | See below | Adds an "Attachments" tab to the detail view. Auto-enabled on every window with `layoutType: "default"`. Set to `false` to opt out; pass an object to tune client-side limits. See the Attachments subsection below. |
+| `customFields` | boolean \| object | `false` | See below | Adds the generic "Custom fields" tab to the detail view (ETP-6590). Off by default on every layout; shown only to sessions with `capabilities.customFields === true` (fail-closed). See the Custom fields subsection below. |
 | `notesField` | string | `null` | Any entity field name | Field to display as a notes/description panel in the detail view footer (e.g., `"description"`). Rendered as an expandable text input. |
 | `detailVisibleWhenCapability` | string | `null` | A capability key, e.g. `"showAccountingFields"` | **(ETP-5648)** Gates the WHOLE detail (lines) tab of `detailEntity` behind a capability from the `SFWindowAccessMap` `capabilities` map. When it resolves `false` for the current role, DetailView treats the window as having no detail entity: no tab, no children fetch, no `evaluate-display`, no line callouts (`gateDetailTab` in `detailViewHelpers.jsx`). Opt-in — absent means always visible. The server enforces the same rule on its own (`NeoAccountingAccessPolicy`, `com.etendoerp.go/docs/neo-headless.md` §7 item 4b); this flag only keeps the UI from showing an empty tab and firing requests that would be refused. Used by `product-category` and `business-partner-category`, whose detail entity is their accounting tab. A `customLinesComponent` replaces that same tab, so it is gated too (ETP-5791). |
 | `customLinesComponent` | string | `null` | Component name | Replaces the detail (lines) tab with a hand-written component: the generator emits `CustomLines={X}` on `DetailView` and drops the generated `DetailTable`/`DetailForm`/`addLineFields` (`detailEntity` is still emitted). File: `artifacts/{window}/custom/{value}.jsx` (resolved by `resolveCustomImport`). Props: `recordId`, `data` (the header's LIVE editing record — unsaved edits included), `status`, `token`, `apiBaseUrl`, `api`, `editing`, `catalogs`, `entity` (the `detailEntity`), `isNew`, `onCountChange(n)` (tab badge), `onRefresh()`, `onSave()`. The component loads and writes its own rows. An optional static `tabIcon` on the component (an icon component) sets that tab's icon in the tab strip — the tab key is `customLines` in every window, so `TAB_ICONS` cannot do it per window (ETP-5791, see `docs/ui-customization.md` → *Bottom tab-strip icons*). Gated by `detailVisibleWhenCapability` like the tab it replaces. Users: `amortization` (`AmortizationLinesTable`). The same `CustomLines` prop can also be passed at runtime by a window wrapper (props passed to a generated page win over its own): `business-partner-category` declares no `customLinesComponent` and its wrapper (`tools/app-shell/src/windows/custom/business-partner-category/index.jsx`) swaps the generated Accounting table for `BpCategoryAccountingPanel` only while the `contact-category-type` flag is on (ETP-5791). |
@@ -449,6 +450,59 @@ buys nothing. To change what the whole app accepts, edit `NeoAttachmentPolicy.ja
 per-window `decisions.json`, which can only narrow.
 
 **Note:** the frontend resolves the target `tableName` from `frontendContract.entities.header.tableName` automatically — you do **not** configure it in `decisions.json`. The full list is fetched lazily on activation (no list request until the user opens the tab, ETP-4564). The tab label still shows the **real number of attachments as soon as the record opens**: while the tab is inactive the frontend calls the lightweight `GET /sws/neo/attachments/{tableName}/{recordId}/count` endpoint, and switches to the list length once the list has been read (ETP-5526). If the count cannot be fetched, the label shows **no number** (never a placeholder `0`) until the tab is opened, with no error toast. That covers a `404`/`405`, a network error, and a backend that predates the endpoint: such a backend does not answer `404` but ignores the unknown `/count` segment and returns the full list (`200 { items }`, so one full list read per record open there), which the SPA rejects as an invalid count. Backend storage uses the standard Etendo `AttachImplementationManager` and the `C_FILE` table.
+
+### Custom fields (`window.customFields`)
+
+**(ETP-6590)** Adds a generic "Custom fields" tab to the detail view, next to Attachments. Unlike `attachments`, it is **off by default on every layout**: no window gets the tab unless its `decisions.json` turns it on. There is no list of windows in the generator — the opt-in lives only here.
+
+**Short form:**
+```json
+{ "window": { "customFields": true } }
+```
+
+**Extended form** (options object — any object without `enabled: false` turns the tab on):
+```json
+{ "window": { "customFields": { "tabOrder": 50 } } }
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | boolean | `true` (inside an object) | Master toggle. `{ "enabled": false }` has the same effect as `customFields: false` or omitting the key. |
+| `tabOrder` | number | _absent_ | Position in the sorted detail tab strip (see `detailTabOrder`). Emitted on the tab item and stripped from the forwarded `config`. Ignored under `customTabsAfterBottom` (validator rule F22). |
+
+Any other key is forwarded verbatim to the component as `config`.
+
+**What the generator emits** when enabled — the import `import { CustomFieldsTab } from '@/components/custom-fields';` and this `customTabs` item:
+
+```js
+{ key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab',
+  visibleWhenCapability: 'customFields', /* tabOrder, when declared */
+  props: { spec: '<spec name>', tableName: '<header tableName>', config: { /* options minus tabOrder */ } } }
+```
+
+- `spec` is the window's spec name (`apiPrediction.specName`) and `tableName` comes from `frontendContract.entities.<header>.tableName` — neither is configured in `decisions.json`. The record id reaches the component through the same channel DetailView uses for every custom tab (as with `AttachmentsTab`).
+- **Fail-closed capability gate:** `visibleWhenCapability: 'customFields'` makes DetailView show the tab only when `capabilities.customFields === true`, as served by `SFWindowAccessMap` (the backend evaluates the per-account `custom-fields` feature flag; the browser never does). An unloaded or absent capability hides it. A hidden tab is dropped before render (`splitCustomTabsByPlacement` in `detailViewHelpers.jsx`), so the component never mounts and never calls the backend.
+- **No `tableName` → no tab:** if the header entity has no `tableName` in the contract, the generator disables the tab and logs a `console.warn`, exactly like `attachments`.
+- **Layout gate:** the tab lives in the DetailView, so it is generated on every layout that renders one. `layoutType: "list-modal"` has no detail view; enabling `customFields` there is flagged by validator rule **F25** (`docs/pipeline-validator-reference.md`).
+- **A window must also be accepted by the backend.** `com.etendoerp.go` keeps the allowlist of windows that take custom fields (`CustomFieldTargets`, each with its lock rule — `docs/product-attributes.md` there). Opting in a window the backend does not accept generates a tab whose record read answers 400 `custom_fields_window_not_allowed`, so the tab shows a load error instead of hiding. Of the 28 allowlisted windows, 25 opt in today; `payment-term`, `return-from-customer` and `return-to-vendor` do not (see *Known limitations* below).
+
+**Runtime behaviour of the tab** (`tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`):
+
+- Reads `GET /sws/neo/attribute-definition/attributeDefinition?attrSpec=<spec>&attrRecord=<recordId>` when the record opens (not lazily: the answer decides whether the tab is shown), and again when the record's `updated` changes or the document's lock flips (complete / reactivate).
+- **Hides itself** (`onVisibilityChange(false)`) when the window has no active custom fields.
+- **Read-only is the server's answer** (`editable`), which applies the window's lock rule (`DOCUMENT` / `PROCESSED` / `NONE`, see `com.etendoerp.go` `docs/product-attributes.md`); the tab does not derive it from the document status. While locked, a short hint says the values can no longer change. A role with read-only access to the window also sees the values read-only (without the hint).
+- One input per type through `EntityForm` (text, number, date, list with the shared searchable selector), in `sequenceNumber` order, then by name. Edits stay in a local draft; **Save** / **Discard** appear while there are changes. Save posts only the changed keys to `POST /sws/neo/attribute-definition/attributeValue` (`null` deletes a value). A refusal naming one field (`error.field`) is shown under that input; any other refusal as a toast with the backend's translated message, after which the tab reads the record again (the refusal may be the lock rule closing the record meanwhile). Unsaved edits are registered with the unsaved-changes guard, so leaving the record asks first and can save them.
+- **No client-side mandatory rule.** A definition with `mandatory: true` shows the asterisk only (`requiredVisual`, not `required`: `required` would drop the empty option of a list and set the native `required` attribute). Clearing any value sends `null`. Enforcing `mandatory` is the backend's job, and the backend does not enforce it yet (`com.etendoerp.go` `docs/product-attributes.md`, debt `mandatory-not-enforced`); the Settings page creates every field with `mandatory: false`, so the asterisk only appears for definitions written through the API.
+- A new (unsaved) record: the tab is **hidden** (static `hiddenWhileNew` on the component, read by `isCustomTabShown` in `detailViewHelpers.jsx`) and appears once the record is saved, if the window has custom fields.
+- The same visibility rule (`isCustomTabShown`) drives both the main tab strip and the `customTabsAfterBottom` strip, so the tab hides itself in either mode.
+
+**Known limitations (ETP-6590):**
+
+- **Whitespace-only text clears the value.** Values are trimmed before they are compared and sent, so a text field holding only spaces is sent as `null` and the stored value is deleted (the backend refuses a blank text anyway, `ETGO_CustomFieldValueEmpty`).
+- **A deactivated list option shows its key.** A value that still points at a list option deactivated afterwards is displayed by its internal key instead of its label. Pending a backend fix.
+- **Three allowlisted windows are not covered:** `payment-term`, `return-from-customer` and `return-to-vendor` accept custom fields in the backend (and are offered in Settings), but their `decisions.json` does not opt in, so their values are reachable only through the API.
+- **Not offered in the product create popup.** The popup that creates a product from a line's product selector (`docs/ui-customization.md` section 19) does not offer the Custom fields tab; fill the values afterwards from the Products window.
+
 
 ### Custom Panel Tabs (`window.customPanelTabs`)
 

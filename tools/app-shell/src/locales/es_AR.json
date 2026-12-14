@@ -21823,6 +21823,8 @@
     "sendToSifConfirm": "Enviar",
     "sendToSifSending": "Enviando… esto puede tardar unos segundos.",
     "sendToSifSuccessSii": "Enviado al SII correctamente.",
+    "sendToSifPartialSii": "Enviado al SII, pero la AEAT rechazó algunos registros:",
+    "sendToSifAcceptedWithErrorsSii": "Enviado al SII, pero la AEAT aceptó algunos registros con errores:",
     "sendToSifSuccessTbai": "Enviado a TicketBAI correctamente.",
     "sendToSifSuccessTbaiPurchase": "Enviado a Batuz correctamente.",
     "sendToSifErrorSii": "Error al enviar al SII.",
@@ -23730,7 +23732,10 @@
     "customFieldsOptionsLoadFailed": "No se pudieron cargar las opciones de este campo. Reintentá antes de guardar.",
     "customFieldsPartiallyCreated": "Puede que «{name}» se haya creado sin todas sus opciones. Revisalo en la lista.",
     "customFieldsTypeUnknown": "Tipo desconocido ({type})",
-    "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambiá la etiqueta y volvé a intentarlo."
+    "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambiá la etiqueta y volvé a intentarlo.",
+    "customFields": "Campos personalizables",
+    "customFieldsTabSaved": "Campos personalizables guardados",
+    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizables."
   },
   "menus": {
     "Public API Keys": {

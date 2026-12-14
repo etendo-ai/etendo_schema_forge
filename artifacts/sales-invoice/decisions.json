@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Sales Invoice",
@@ -549,6 +550,14 @@
           "form": false
         },
         "aeatsiiIssent": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "aeatsiiModified": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "eTGOSiiPendingRecords": {
           "visibility": "readOnly",
           "form": false
         },

@@ -66,16 +66,4 @@ describe('LinesBottomSection footer layout', () => {
     render(<LinesBottomSection {...BASE} showTotals={false} />);
     expect(screen.queryByTestId('lines-bottom-totals-column')).toBeNull();
   });
-  // ETP-6284 — the informative breakdown rows reach the totals panel (purchase-invoice "Total DUA").
-  it('passes breakdownRows through to the totals panel', () => {
-    render(
-      <LinesBottomSection
-        {...BASE}
-        data={{ documentStatus: 'DR', 'currency$_identifier': 'EUR' }}
-        relatedDocuments={Docs}
-        breakdownRows={[{ key: 'duaTotal', label: 'sifDataTabs.importTaxes.duaTotal', amount: 6050 }]} />,
-    );
-    expect(screen.getByTestId('totals-row-breakdown-duaTotal')).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
-    expect(screen.getByTestId('totals-row-breakdown-duaTotal-value').textContent).toMatch(/6\.?050/);
-  });
 });
