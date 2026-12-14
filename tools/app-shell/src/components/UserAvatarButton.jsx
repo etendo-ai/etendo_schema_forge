@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { BuildingsIcon, CaretRightIcon, CookieIcon, PlusCircleIcon, SignOutIcon, UserCircleIcon, UserIcon } from '@phosphor-icons/react';
+import { BuildingsIcon, CaretRightIcon, CookieIcon, PlusIcon, SignOutIcon, UserCircleIcon, UserIcon } from '@phosphor-icons/react';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useUI } from '@/i18n';
 import { useLocaleSwitch } from '@/i18n/index.js';
@@ -218,7 +218,7 @@ export function UserAvatarButton({ expanded = false }) {
                   data-testid="menu-tenant-upgrade"
                 >
                   <span className={ICON_CELL_CLASS}>
-                    <PlusCircleIcon className={ICON_CLASS} data-testid="PlusCircle__9f3744" />
+                    <PlusIcon className={ICON_CLASS} data-testid="Plus__9f3744" />
                   </span>
                   {ui('upgradeMenuAction')}
                 </DropdownMenuItem>
