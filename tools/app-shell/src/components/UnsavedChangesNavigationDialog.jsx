@@ -76,7 +76,8 @@ export function UnsavedChangesNavigationDialog() {
             {ui('cancel')}
           </PopupButton>
           <PopupButton
-            variant="secondary"
+            variant="danger"
+            labelOnly
             onClick={confirmPendingNavigation}
             disabled={saving}
             data-testid="unsaved-navigation-discard">
