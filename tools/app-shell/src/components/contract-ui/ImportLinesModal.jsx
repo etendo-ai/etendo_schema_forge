@@ -19,6 +19,7 @@ import { formatCurrency, formatPlainDecimal } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { translateMappedImportRefusal, translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 import { cn } from '@/lib/utils';
+import { PopupButton } from './PopupButton.jsx';
 
 // A draft is valid when it parses to a finite magnitude in (0, maxQty]. Sign is
 // intentionally ignored — matches the existing Math.abs behavior for negativeQuantity mode.
@@ -76,7 +77,6 @@ const SHADOW_XS = 'shadow-[var(--sf-shadow-xs)]';
 const CONTROL_BORDER = 'border-[hsl(var(--sf-border-input))]';
 const ICON_COLOR = 'text-[hsl(var(--sf-icon-outline-secondary))]';
 
-const PILL_BASE = 'inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium leading-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2';
 
 /**
  * The notice of an import popup (Figma «Alert», node 2702-6462): a 2 px left bar, a 24 × 24 icon
@@ -769,15 +769,15 @@ export default function ImportLinesModal({
           maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)',
         }}
       >
-        <button
-          type="button"
+        <PopupButton
+          variant="close"
           onClick={onClose}
           aria-label={ui('close')}
           data-testid="ImportLinesModal__close"
-          className={cn('absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted', ICON_COLOR)}
+          style={{ position: 'absolute', right: 4, top: 4, width: 32, height: 32 }}
         >
           <XIcon size={20} aria-hidden="true" data-testid="X__b0ad7a" />
-        </button>
+        </PopupButton>
 
         <div className="flex shrink-0 flex-col gap-0.5 py-3 pl-7 pr-12">
           <span className="font-['Plus_Jakarta_Sans',Inter,sans-serif] text-xl font-semibold leading-7 tracking-[-0.005em] text-foreground">
@@ -807,6 +807,7 @@ export default function ImportLinesModal({
                 )}
               />
             </label>
+            {/* popup-button-ok: body "select all" toggle, not a footer or close button */}
             <button
               type="button"
               onClick={toggleSelectAll}
@@ -848,24 +849,21 @@ export default function ImportLinesModal({
             {renderFooterHint()}
           </span>
           <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
+            <PopupButton
+              variant="secondary"
               onClick={onClose}
               data-testid="ImportLinesModal__cancel"
-              className={cn(PILL_BASE, 'bg-transparent text-foreground hover:bg-muted')}
             >
               {ui('cancel')}
-            </button>
-            <button
-              type="button"
+            </PopupButton>
+            <PopupButton
+              labelOnly
               onClick={handleImport}
               disabled={importDisabled}
               data-testid="ImportLinesModal__import"
-              // ETP-5651 (Figma): black while enabled, grey while nothing is selected.
-              className={cn(PILL_BASE, 'bg-foreground text-background enabled:hover:bg-foreground/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground')}
             >
               {importing ? ui('importing') : ui(importButtonKey, { count: selectionSize > 0 ? ` (${selectionSize})` : '' })}
-            </button>
+            </PopupButton>
           </div>
         </div>
       </div>

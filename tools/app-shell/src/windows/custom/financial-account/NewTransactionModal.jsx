@@ -30,13 +30,7 @@ import { useGLItemLookup, useBPartnerLookup, useDimensionLookup } from '@/hooks/
 import { Field, DateInput, MaskedAmountInput, ChipSelect } from '@/components/forms/fields';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { todayCalendarISO as todayISO } from '@/lib/dateOnly.js';
-
-const BTN_PRIMARY =
-  'inline-flex h-9 items-center gap-2 rounded-lg bg-[hsl(var(--text-primary))] px-[18px] text-sm font-semibold text-primary-foreground transition-colors hover:bg-accent-highlight hover:text-accent-highlight-foreground disabled:opacity-45 disabled:pointer-events-none';
-const BTN_SECONDARY =
-  'inline-flex h-9 items-center gap-2 rounded-lg border border-[hsl(var(--border-control))] bg-card px-[18px] text-sm font-semibold text-[hsl(var(--text-secondary))] transition-colors hover:bg-[hsl(var(--page-bg))] disabled:opacity-45 disabled:pointer-events-none';
-const BTN_GHOST =
-  'inline-flex h-9 items-center gap-2 rounded-lg px-[18px] text-sm font-semibold text-[hsl(var(--text-secondary))] hover:bg-[hsl(var(--page-bg))]';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 
 // Per-dimension lookup hooks. Defined at module scope (function declarations are
 // hoisted) so each is a valid custom hook — a dimension's `useLookup` can then be
@@ -66,6 +60,7 @@ function DirectionToggle({ value, onChange, disabled }) {
       {options.map((o) => {
         const on = value === o.id;
         return (
+          // popup-button-ok: in/out direction toggle in the form body, not a footer or close button
           <button
             key={o.id}
             type="button"
@@ -249,14 +244,14 @@ export function NewTransactionModal({ open, accountId, accountName = '', account
               <p className="mt-[3px] text-xs leading-4 text-[hsl(var(--text-secondary))]">{subtitle}</p>
             </DialogDescription>
           </div>
-          <button
-            type="button"
+          <PopupButton
+            variant="close"
             onClick={onClose}
             aria-label={ui('financeAccountTxNewCancel')}
             data-testid="tx-new-close"
-            className="mt-0.5 text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--text-primary))]">
+            style={{ marginTop: 2 }}>
             <XIcon className="h-5 w-5" data-testid="X__tx" />
-          </button>
+          </PopupButton>
         </div>
 
         {/* Body */}
@@ -351,31 +346,31 @@ export function NewTransactionModal({ open, accountId, accountName = '', account
         </div>
 
         {/* Footer — Guardar (Draft) + Confirmar (create/update + process) */}
-        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] px-6 py-3.5">
-          <button type="button" className={BTN_GHOST} onClick={onClose} data-testid="tx-new-cancel">
+        <PopupFooter
+          className="shrink-0 border-t border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] px-6 py-3.5"
+          style={{ flexWrap: 'nowrap' }}
+          data-testid="PopupFooter__9a0423">
+          <PopupButton variant="secondary" onClick={onClose} data-testid="tx-new-cancel">
             {ui('financeAccountTxNewCancel')}
-          </button>
-          <button
-            type="button"
-            className={BTN_SECONDARY}
+          </PopupButton>
+          <PopupButton
+            variant="secondary"
             disabled={!valid || busy}
             onClick={() => handleSave(false)}
             data-testid="tx-new-save">
             <FloppyDiskIcon className="h-[14px] w-[14px]" data-testid="Save__tx" />
             {busy ? ui('financeAccountTxNewSaving') : ui('financeAccountTxNewSave')}
-          </button>
+          </PopupButton>
           {!lockWhileProcessed && (
-            <button
-              type="button"
-              className={BTN_PRIMARY}
+            <PopupButton
               disabled={!valid || busy}
               onClick={() => handleSave(true)}
               data-testid="tx-new-confirm">
               <CheckIcon className="h-[14px] w-[14px]" data-testid="Check__tx" />
               {busy ? ui('financeAccountTxNewSaving') : ui('financeAccountTxNewConfirm')}
-            </button>
+            </PopupButton>
           )}
-        </div>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

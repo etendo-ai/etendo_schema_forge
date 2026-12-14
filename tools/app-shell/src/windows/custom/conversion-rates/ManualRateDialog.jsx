@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
@@ -221,14 +221,17 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
             </DialogDescription>
           </div>
         </div>
-        <div className="flex justify-end gap-2.5 px-[22px] py-[18px]">
-          <Button type="button" variant="outline" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
+        <PopupFooter
+          className="px-[22px] py-[18px]"
+          style={{ flexWrap: 'nowrap' }}
+          data-testid="PopupFooter__51f9a2">
+          <PopupButton variant="secondary" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
             {ui('convRateConfirmBack')}
-          </Button>
-          <Button type="button" onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
+          </PopupButton>
+          <PopupButton labelOnly onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
             {saving ? ui('saving') : ui('convRateConfirmSubmit')}
-          </Button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
@@ -594,14 +597,17 @@ function originText(orgIso, orgName) {
 
 function DialogFooterButtons({ submitting, canSubmit, submitLabel, onClose, ui }) {
   return (
-    <div className="flex justify-end gap-2.5 border-t border-border px-[22px] py-3.5">
-      <Button type="button" variant="outline" onClick={onClose} disabled={submitting} data-testid="convrate-dialog-cancel">
+    <PopupFooter
+      className="border-t border-border px-[22px] py-3.5"
+      style={{ flexWrap: 'nowrap' }}
+      data-testid="PopupFooter__51f9a2">
+      <PopupButton variant="secondary" onClick={onClose} disabled={submitting} data-testid="convrate-dialog-cancel">
         {ui('cancel')}
-      </Button>
-      <Button type="submit" disabled={!canSubmit} data-testid="convrate-dialog-submit">
+      </PopupButton>
+      <PopupButton type="submit" labelOnly disabled={!canSubmit} data-testid="convrate-dialog-submit">
         {submitting ? ui('saving') : submitLabel}
-      </Button>
-    </div>
+      </PopupButton>
+    </PopupFooter>
   );
 }
 
@@ -909,18 +915,15 @@ export function ManualRateDialog({
               <DialogTitle className="m-0 text-[17px] font-semibold" data-testid="convrate-dialog-title">{title}</DialogTitle>
               <OriginBadge automatic={false} ui={ui} data-testid="convrate-dialog-badge" />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
+            <PopupButton
+              variant="close"
               onClick={onClose}
               disabled={writes.submitting}
               aria-label={ui('close')}
               title={ui('close')}
-              className="h-11 w-11 rounded-full text-muted-foreground"
               data-testid="convrate-dialog-close">
               <XIcon className="h-[18px] w-[18px]" aria-hidden="true" data-testid="XIcon__convrate" />
-            </Button>
+            </PopupButton>
           </DialogHeader>
           <DialogDescription className="sr-only" data-testid="DialogDescription__51f9a2">{ui('convRateDialogDescription')}</DialogDescription>
 

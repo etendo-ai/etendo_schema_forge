@@ -2,7 +2,7 @@ import { CircleNotchIcon } from '@phosphor-icons/react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from '@/components/ui/dialog.jsx';
-import { Button } from '@/components/ui/button.jsx';
+import { PopupButton } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /** Radix dismissal events (Escape, click on the scrim, focus leaving the dialog) are cancelled
@@ -115,15 +115,14 @@ export function DeleteConfirmDialog({
         )}
         <DialogFooter data-testid={`DialogFooter__${scope}`}>
           <DialogClose asChild data-testid={`DialogClose__${scope}`}>
-            <Button
-              variant="outline"
-              size="sm"
+            <PopupButton
+              variant="secondary"
               disabled={deleting}
-              data-testid={`Button__${scope}-cancel`}>{ui('cancel')}</Button>
+              data-testid={`Button__${scope}-cancel`}>{ui('cancel')}</PopupButton>
           </DialogClose>
-          <Button
-            variant="destructive"
-            size="sm"
+          <PopupButton
+            variant="danger"
+            labelOnly={!deleting}
             disabled={deleting}
             data-testid={`${scope}-confirm`}
             onClick={onConfirm}
@@ -137,7 +136,7 @@ export function DeleteConfirmDialog({
                 data-testid={`${scope}-spinner`} />
             )}
             {deleting ? ui('bulkDeleteInProgress') : ui('delete')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
