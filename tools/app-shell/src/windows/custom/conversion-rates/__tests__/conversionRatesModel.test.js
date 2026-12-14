@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // @covers tools/app-shell/src/windows/custom/conversion-rates/conversionRatesModel.js
 import {
   isOpenEnded, displayValidTo, formatWallClock, formatInZone, convertWallClock, createZoneView,
-  zoneName, overlapMessage, capitalizeZoneName, currencyFlagCode,
+  zoneName, zoneHeaderLabel, overlapMessage, capitalizeZoneName, currencyFlagCode,
 } from '../conversionRatesModel.js';
 
 describe('currencyFlagCode', () => {
@@ -172,5 +172,28 @@ describe('overlapMessage (QA CP-13)', () => {
 
   it('answers null without details, so the server text is kept', () => {
     assert.equal(overlapMessage(null, { fromIso: 'EUR', toIso: 'CHF' }, view, ui), null);
+  });
+});
+
+describe('zoneHeaderLabel', () => {
+  const summer = Date.UTC(2026, 6, 15, 12);
+  const winter = Date.UTC(2026, 10, 25, 12);
+  it('names the region and the offset with a real minus sign', () => {
+    assert.equal(zoneHeaderLabel('America/Argentina/Buenos_Aires', { epoch: winter, locale: 'es_ES' }), 'Argentina \u00b7 UTC\u221203:00');
+    assert.equal(zoneHeaderLabel('America/Argentina/Buenos_Aires', { epoch: winter, locale: 'en_US' }), 'Argentina \u00b7 UTC\u221203:00');
+  });
+  it('keeps DST honest: Madrid is +02:00 in summer and +01:00 in winter', () => {
+    assert.match(zoneHeaderLabel('Europe/Madrid', { epoch: summer, locale: 'es_ES' }), /^Europa central \u00b7 UTC\+02:00$/);
+    assert.match(zoneHeaderLabel('Europe/Madrid', { epoch: winter, locale: 'es_ES' }), /^Europa central \u00b7 UTC\+01:00$/);
+  });
+  it('shows half-hour offsets', () => {
+    assert.match(zoneHeaderLabel('Asia/Kolkata', { epoch: winter, locale: 'es_ES' }), /UTC\+05:30$/);
+  });
+  it('UTC is just UTC', () => {
+    assert.equal(zoneHeaderLabel('UTC', { epoch: winter, locale: 'es_ES' }), 'UTC');
+  });
+  it('an unknown zone has no header label', () => {
+    assert.equal(zoneHeaderLabel('Not/AZone', { epoch: winter }), null);
+    assert.equal(createZoneView('Not/AZone', 'America/Argentina/Buenos_Aires').headerLabel, null);
   });
 });

@@ -209,15 +209,24 @@ describe('CurrencyRatesList — hovered row inside the rounded card', () => {
 });
 
 describe('CurrencyRatesList — Vigente desde cell', () => {
-  it('names the readable zone after the time, on one truncated line with the full text as tooltip', () => {
+  it('shows the time only in the row (clock icon, no zone) with the full text as accessible tooltip', () => {
     const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-26T15:00:00Z'), 'es_ES');
     const ui = (key, p) => (key === 'convRateWithZone' ? `${p.text} (${p.zone})` : key);
     renderList({ entry: { ...ENTRY, validFrom: '2026-11-18T14:30:00' }, zone, ui });
     const line = screen.getByTestId('convrate-currency-subtitle-USD');
-    expect(line).toHaveTextContent(`11:30 (${zone.label})`);
-    expect(line).not.toHaveTextContent(/GMT/);
-    expect(line).toHaveAttribute('title', line.textContent);
+    expect(line).toHaveTextContent(/^11:30$/);
+    expect(line).toHaveAttribute('title', `11:30 (${zone.label})`);
     expect(line.classList.contains('truncate')).toBe(true);
+  });
+
+  it('names the zone once, in the column header, and not at all without an active zone', () => {
+    const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-26T15:00:00Z'), 'es_ES');
+    renderList({ entry: ENTRY, zone });
+    expect(screen.getByTestId('convrate-since-zone')).toHaveTextContent(zone.headerLabel);
+    expect(screen.getByTestId('convrate-since-zone')).toHaveAttribute('title', zone.label);
+    cleanup();
+    renderList({ entry: ENTRY });
+    expect(screen.queryByTestId('convrate-since-zone')).toBeNull();
   });
 });
 

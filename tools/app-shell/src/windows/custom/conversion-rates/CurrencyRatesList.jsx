@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { PlusIcon } from '@phosphor-icons/react';
+import { ClockIcon, PlusIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -70,20 +70,22 @@ export function currencySubtitle(entry, ui, today = wallClockDate(nowWallClock()
  */
 function SinceCell({ entry, iso, zone, ui }) {
   const shown = entry.validFrom ? zone.show(entry.validFrom) : null;
-  const detail = shown ? withZone(wallClockTime(shown), zone.labelAt(shown), ui) : null;
+  const time = shown ? wallClockTime(shown) : null;
+  // Accessible full text (`10:28 (hora de Argentina)`); the zone is named once in the column header.
+  const detail = shown ? withZone(time, zone.labelAt(shown), ui) : null;
   // The download sentence of an automatic currency is the tooltip, not a third line of the cell.
   const title = entry.automatic ? currencySubtitle(entry, ui, undefined, zone) : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-0.5" title={title || undefined} data-testid={`convrate-currency-since-${iso}`}>
-      <span className="text-sm leading-5 text-foreground">{shown ? formatWallClockDate(shown) : '—'}</span>
+      <span className="text-sm leading-5 text-foreground">{shown ? formatWallClockDate(shown) : '\u2014'}</span>
       {detail && (
         <span
-          className="truncate whitespace-nowrap text-xs leading-4 text-muted-foreground"
-          // Full text on hover when truncated; an automatic currency keeps its download sentence
-          // (which already names the time and the zone) as the tooltip.
+          className="flex items-center gap-1 truncate whitespace-nowrap text-xs leading-4 text-muted-foreground"
           title={title || detail}
+          aria-label={detail}
           data-testid={`convrate-currency-subtitle-${iso}`}>
-          {detail}
+          {zone.active && <ClockIcon weight="fill" size={12} color="#81848F" aria-hidden="true" />}
+          {time}
         </span>
       )}
     </div>
@@ -282,8 +284,9 @@ function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, z
  *
  * Built with the shared `Table` / `TableRow` / `TableHead` / `TableCell` primitives
  * (`@/components/ui/table`) and `RowExpandToggle` (compact), inside the shared `Card`. Datetimes are
- * shown in the viewer's zone, the readable zone name in parentheses after the time; headers never
- * name the zone.
+ * shown in the viewer's zone; the zone is named ONCE, in the Vigente desde column header
+ * (`Argentina · UTC−03:00`), and the rows show the time only. The expanded rate table headers do not
+ * name it.
  */
 export function CurrencyRatesList({
   entries, orgIso, expanded, onToggle, loading, loaded, error,
@@ -308,7 +311,20 @@ export function CurrencyRatesList({
             <TableRow className={HEADER_ROW} data-testid="convrate-list-header">
               <TableHead colSpan={3} className="!pl-11" data-testid="TableHead__convrate-currency">{ui('convRateCurrency')}</TableHead>
               <TableHead data-testid="TableHead__convrate-currency-rate">{ui('convRateExchangeRate')}</TableHead>
-              <TableHead data-testid="TableHead__convrate-currency-since">{ui('convRateValidSince')}</TableHead>
+              <TableHead data-testid="TableHead__convrate-currency-since">
+                <div className="flex flex-col">
+                  <span>{ui('convRateValidSince')}</span>
+                  {zone.active && zone.headerLabel && (
+                    <span
+                      className="flex items-center gap-1 text-xs font-normal leading-4 text-[#6B7280]"
+                      title={zone.label}
+                      data-testid="convrate-since-zone">
+                      <ClockIcon weight="fill" size={12} color="#81848F" aria-hidden="true" />
+                      {zone.headerLabel}
+                    </span>
+                  )}
+                </div>
+              </TableHead>
               <TableHead data-testid="TableHead__convrate-currency-actions">{ui('convRateActions')}</TableHead>
             </TableRow>
           </TableHeader>

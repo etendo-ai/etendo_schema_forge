@@ -344,6 +344,41 @@ export function zoneName(zone, { epoch = Date.now(), locale } = {}) {
   return zoneOffsetLabel(zone, epoch);
 }
 
+/** Offset of `zone` at `epoch` as `UTC`, `UTC−03:00`, `UTC+05:30` (real minus sign U+2212); null when unknown. */
+export function zoneUtcOffset(zone, epoch = Date.now()) {
+  if (!isKnownTimeZone(zone)) return null;
+  const m = /^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(zoneOffsetLabel(zone, epoch));
+  if (!m) return null;
+  if (!m[1]) return 'UTC';
+  const hh = m[2].padStart(2, '0');
+  const mm = m[3] || '00';
+  if (hh === '00' && mm === '00') return 'UTC';
+  return `UTC${m[1] === '-' ? '\u2212' : '+'}${hh}:${mm}`;
+}
+
+/** The region of a readable {@link zoneName}: without its "hora de/del" prefix or "Time" suffix. */
+function zoneRegion(name) {
+  if (!isReadableZoneName(name)) return null;
+  const region = name.replace(/^hora\s+(?:de\s+la|del|de)\s+/iu, '').replace(/\s+time$/iu, '').trim();
+  return region || null;
+}
+
+/**
+ * The zone as the one-time note of a column header: `Argentina · UTC−03:00`, `Europa central ·
+ * UTC+01:00`; `UTC` for UTC; just the offset (`UTC−03:00`) when only an offset name exists; null for
+ * an unknown zone. The offset is the one at `epoch` (now), so DST stays honest.
+ *
+ * @param {string} zone IANA zone id
+ * @param {{epoch?: number, locale?: string}} [options]
+ */
+export function zoneHeaderLabel(zone, { epoch = Date.now(), locale } = {}) {
+  const offset = zoneUtcOffset(zone, epoch);
+  if (!offset) return null;
+  if (UTC_ZONES.has(zone)) return 'UTC';
+  const region = zoneRegion(zoneName(zone, { epoch, locale }));
+  return region ? `${region} \u00b7 ${offset}` : offset;
+}
+
 /**
  * A zone name as the helper text under a date field: first letter upper-cased in the UI locale
  * (*Hora de Argentina*); `null` for no name.
@@ -363,6 +398,7 @@ export function capitalizeZoneName(name, locale) {
  * - `label` the browser zone's name now (*hora de Argentina*, {@link zoneName}), for
  *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora de
  *   Argentina*), the helper text under the dialog's date fields;
+ * - `headerLabel` the zone for the list column header, once (*Argentina · UTC−03:00*, {@link zoneHeaderLabel});
  * - `labelAt(shown)` the name at a shown (browser) wall clock — the same as `label` except when it
  *   falls back to the offset across a DST change — for a datetime inside a sentence or a compact
  *   cell (`07:00 (hora de Argentina)`; never a short `GMT-3` / `CET` form, QA).
@@ -378,7 +414,7 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
   const active = isKnownTimeZone(serverZone) && isKnownTimeZone(viewerZone);
   if (!active) {
     return {
-      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, labelAt: () => null,
+      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, headerLabel: null, labelAt: () => null,
     };
   }
   const epoch = reference.getTime();
@@ -389,6 +425,7 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
     send: (raw) => convertWallClock(raw, viewerZone, serverZone),
     label,
     fieldHint: capitalizeZoneName(label, locale),
+    headerLabel: zoneHeaderLabel(viewerZone, { epoch, locale }),
     labelAt: (shown) => {
       const p = parseWallClock(shown);
       return p ? zoneName(viewerZone, { epoch: wallClockToEpoch(p, viewerZone), locale }) : label;
