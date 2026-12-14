@@ -33,7 +33,27 @@ describe('CustomFieldDialog', () => {
     await user.type(screen.getByTestId('CustomFieldDialog__name'), '  Serie ');
     await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Serie', dataType: 'N', options: [] });
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Serie', dataType: 'N', mandatory: false, options: [] });
+  });
+
+  it('submits the Mandatory switch and explains that existing records are not filled in (ETP-6693)', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    expect(screen.getByTestId('CustomFieldDialog__mandatoryHint')).toHaveTextContent('customFieldsMandatoryHint');
+    expect(screen.getByTestId('CustomFieldDialog__mandatory')).toHaveAttribute('aria-describedby', 'custom-field-mandatory-hint');
+    await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Zona');
+    await user.click(screen.getByTestId('CustomFieldDialog__mandatory'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: true, options: [] });
+  });
+
+  it('opens an existing mandatory field with the switch on and can turn it off (ETP-6693)', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', mandatory: true, valueCount: 3 } });
+    expect(screen.getByTestId('CustomFieldDialog__mandatory')).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByTestId('CustomFieldDialog__mandatory'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: false, options: [] });
   });
 
   it('blocks a list without options and says so', async () => {
@@ -56,7 +76,7 @@ describe('CustomFieldDialog', () => {
     await user.type(screen.getAllByTestId('CustomFieldDialog__option')[2], ' Blue ');
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
     expect(onSubmit).toHaveBeenCalledWith({
-      name: 'Color', dataType: 'L', options: [{ id: undefined, name: 'Red' }, { id: undefined, name: 'Blue' }],
+      name: 'Color', dataType: 'L', mandatory: false, options: [{ id: undefined, name: 'Red' }, { id: undefined, name: 'Blue' }],
     });
   });
 
@@ -69,7 +89,7 @@ describe('CustomFieldDialog', () => {
     await user.click(screen.getAllByTestId('CustomFieldDialog__optionDown')[0]);
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
     expect(onSubmit).toHaveBeenCalledWith({
-      name: 'Color', dataType: 'L', options: [{ id: 'o2', name: 'Blue' }, { id: 'o1', name: 'Red' }],
+      name: 'Color', dataType: 'L', mandatory: false, options: [{ id: 'o2', name: 'Blue' }, { id: 'o1', name: 'Red' }],
     });
   });
 

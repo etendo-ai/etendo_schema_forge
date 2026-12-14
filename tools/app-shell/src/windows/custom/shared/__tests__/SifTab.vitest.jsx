@@ -188,9 +188,10 @@ vi.mock('@/components/contract-ui/SelectorInput.jsx', () => ({
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import SifTab, { siiRecordFieldsById } from '../SifTab.jsx';
+import { verifactuInvTypeOptionsFor } from '../useSifFieldPatcher.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -1301,6 +1302,39 @@ describe('SifTab', () => {
       expect(screen.queryByText(/^F[1-3] - sifDataTabs\.option\.vf/)).not.toBeInTheDocument();
       // ETP-6179's mandatory mark still renders with the filtered list.
       expect(screen.getByTestId('RequiredMark__sif_sif-vfInvType')).toBeInTheDocument();
+    });
+
+    // ETP-6419 (QA CP-5): an ordinary invoice is only ever F1/F2 for VERI*FACTU — R1-R5 belong to
+    // a rectificative document type, and the backend refuses them on an ordinary one.
+    it('offers only F1 and F2 on an ordinary (non-rectificative) invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false } })} />);
+      ['F1', 'F2'].forEach((v) => {
+        expect(screen.getByText(`${v} - sifDataTabs.option.vf${v}`)).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/^R[1-5] - sifDataTabs\.option\.vf/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^F3 - /)).not.toBeInTheDocument();
+    });
+
+    // ETP-6419: a stored value outside the ordinary set (Classic F3, or a stray R2) is shown as the
+    // current value, not blanked, even though it is not offered.
+    // ETP-6419: the split itself, including the unknown branch — an invoice whose kind is not
+    // known yet (isRectificative absent) is offered every code, as the backend does when it
+    // cannot resolve the document type.
+    it('verifactuInvTypeOptionsFor splits by kind and offers every code when it is unknown', () => {
+      const codes = isRect => verifactuInvTypeOptionsFor(isRect).map(o => o.value);
+      expect(codes(true)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+      expect(codes(false)).toEqual(['F1', 'F2']);
+      [undefined, null].forEach((unknown) => {
+        expect(codes(unknown)).toEqual(['F1', 'F2', 'R1', 'R2', 'R3', 'R4', 'R5']);
+      });
+    });
+
+    it('shows a stored value outside the F1/F2 set on an ordinary invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false, etvfacInvType: 'F3' } })} />);
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('F3');
+      cleanup();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false, etvfacInvType: 'R2' } })} />);
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('R2 - sifDataTabs.option.vfR2');
     });
 
     // A legacy F1 still stored on a rectificative keeps its label on the trigger, not blank.
