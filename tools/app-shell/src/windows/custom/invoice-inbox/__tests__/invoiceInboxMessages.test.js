@@ -6,7 +6,7 @@ import {
   DISCARD_ERROR_LABEL_KEYS, DISCARD_FALLBACK_KEY, DISCARD_STOPPING_CODES,
   discardFailureCode, discardReasonKey,
   CONFIRM_ERROR_LABEL_KEYS, CONFIRM_FALLBACK_KEY, CONFIRM_SEVERAL_KEY, CONFIRM_STOPPING_CODES, confirmReasonKey,
-  CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail,
+  CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail, vendorAddressFieldsTail,
   reprocessToast, reprocessSkipKey, reprocessErrorKey, REPROCESS_SKIP_LABEL_KEYS, REPROCESS_ERROR_LABEL_KEYS,
   REPROCESS_SKIP_FALLBACK_KEY, REPROCESS_ERROR_FALLBACK_KEY,
 } from '../invoiceInboxMessages.js';
@@ -109,7 +109,7 @@ describe('confirmFailedDetail (the failure identifier, ETP-6051)', () => {
 
   it('every code the backend writes and every step has a translation in the three locales', () => {
     const codes = ['no_lookups', 'completion_error', 'no_vendor_category', 'no_product_sequence', 'no_file', 'attach_failed',
-      'currency_mismatch', 'total_mismatch', 'step_failed', 'search_key_exists', 'payment_term_mismatch', 'refused', 'step_refused_status'];
+      'currency_mismatch', 'total_mismatch', 'step_failed', 'search_key_exists', 'payment_term_mismatch', 'refused', 'step_refused_status', 'vendor_address_incomplete', 'vendor_address_missing'];
     assert.deepEqual(Object.keys(CONFIRM_FAILED_DETAIL_KEYS).sort(), [...codes].sort());
     assert.deepEqual(Object.keys(CONFIRM_STEP_KEYS).sort(), ['creation', 'header', 'line', 'paymentTerm', 'product', 'vendor', 'vendorAddress']);
     for (const locale of Object.keys(locales)) {
@@ -263,5 +263,89 @@ describe('reprocessToast (ETP-6361)', () => {
     for (const [code, key] of Object.entries(REPROCESS_ERROR_LABEL_KEYS)) assert.equal(reprocessErrorKey(code), key);
     assert.deepEqual(Object.keys(REPROCESS_SKIP_LABEL_KEYS).sort(), ['confirmed', 'discarded', 'not_found', 'org_not_allowed', 'processing']);
     assert.deepEqual(Object.keys(REPROCESS_ERROR_LABEL_KEYS).sort(), ['access_denied', 'feature_disabled', 'invalid_request', 'too_many_documents']);
+  });
+});
+
+describe('the new vendor address refusal never shows internal field names (ETP-6361)', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const locales = Object.fromEntries(['en_US', 'es_ES', 'es_AR'].map((l) => [
+    l, JSON.parse(readFileSync(join(here, '..', '..', '..', '..', 'locales', `${l}.json`), 'utf8')).genericLabels,
+  ]));
+  const uiOf = (locale) => (key, params = {}) => String(locales[locale][key] ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '');
+  const RAW = 'Missing required field(s): streetName, cityName';
+
+  it('step_failed on the vendor address step translates the stored English reason', () => {
+    const info = { code: 'step_failed', params: { step: 'vendorAddress', reason: RAW } };
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), info), 'Dirección del nuevo proveedor: Faltan datos obligatorios: Calle, Ciudad');
+    assert.equal(confirmFailedDetail(uiOf('es_AR'), info), 'Dirección del nuevo proveedor: Faltan datos obligatorios: Calle, Ciudad');
+    assert.equal(confirmFailedDetail(uiOf('en_US'), info), 'New vendor address: Required fields are missing: Street, City');
+  });
+
+  it('the legacy text and an unknown code with that reason are translated too', () => {
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), null, RAW), 'Faltan datos obligatorios: Calle, Ciudad');
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), { code: 'brand_new', params: { reason: RAW } }), 'Faltan datos obligatorios: Calle, Ciudad');
+  });
+
+  it('a field name nobody knows is dropped, never shown; with none known the sentence is generic', () => {
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), null, 'Missing required field(s): streetName, secretColumn'), 'Faltan datos obligatorios: Calle');
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), null, 'Missing required field(s): secretColumn'), 'Faltan datos obligatorios.');
+    assert.equal(confirmFailedDetail(uiOf('en_US'), null, 'Missing required field(s): secretColumn'), 'Required fields are missing.');
+  });
+
+  it('the missing-fields sentence is matched case-insensitively, tolerates spacing, and rejects an empty or multi-line list', () => {
+    const es = uiOf('es_ES');
+    assert.equal(confirmFailedDetail(es, null, 'MISSING REQUIRED FIELD(S):    streetName'), 'Faltan datos obligatorios: Calle');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s):   '), 'Faltan datos obligatorios.');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s):'), 'Missing required field(s):');
+    assert.equal(confirmFailedDetail(es, null, 'Missing required field(s): streetName\ncityName'), 'Missing required field(s): streetName\ncityName');
+  });
+
+  it('the missing list of the vendor address step is shown as labels, other steps keep theirs', () => {
+    const info = { code: 'step_failed', params: { step: 'vendorAddress', reason: 'x', missing: ['streetName', 'weird'] } };
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), info), 'Dirección del nuevo proveedor: x (Calle)');
+  });
+
+  it('the stored detail vendor_address_incomplete names its fields as labels (all) or "at least one of" (any)', () => {
+    const all = { code: 'vendor_address_incomplete', params: { fields: ['address', 'city'], require: 'all' } };
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), all), 'La dirección del proveedor nuevo está incompleta: Calle, Ciudad.');
+    assert.equal(confirmFailedDetail(uiOf('en_US'), all), "The new vendor's address is incomplete: Street, City.");
+    const any = { code: 'vendor_address_incomplete', params: { fields: ['address', 'postalCode', 'city', 'countryName'], require: 'any' } };
+    assert.equal(confirmFailedDetail(uiOf('es_AR'), any), 'La dirección del proveedor nuevo está incompleta (al menos uno de: Calle, Código postal, Ciudad, País).');
+    assert.equal(confirmFailedDetail(uiOf('en_US'), { code: 'vendor_address_incomplete', params: { fields: ['internalName'] } }), "The new vendor's address is incomplete.");
+  });
+
+  it('vendorAddressFieldsTail never shows an unknown field name', () => {
+    const ui = uiOf('en_US');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: ['countryName'] }), ': Country');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: ['x'] }), '');
+    assert.equal(vendorAddressFieldsTail(ui, {}), '');
+    assert.equal(vendorAddressFieldsTail(ui, undefined), '');
+  });
+
+  it('a vendor_address_missing detail code (a linked vendor with no address) never says the new vendor\'s address is incomplete', () => {
+    for (const locale of Object.keys(locales)) {
+      const text = confirmFailedDetail(uiOf(locale), { code: 'vendor_address_missing', params: { missing: ['streetName', 'cityName'] } });
+      assert.equal(text, locales[locale].invoiceInboxConfirmDetailVendorAddressMissing, locale);
+      assert.doesNotMatch(text, /streetName|cityName/, locale);
+      assert.notEqual(text, locales[locale].invoiceInboxConfirmDetailVendorAddressIncomplete.replace('{fields}', ''), locale);
+    }
+    assert.equal(confirmFailedDetail(uiOf('en_US'), { code: 'vendor_address_missing', params: {} }), 'The vendor has no usable address. Complete the address.');
+  });
+
+  it('vendor_address_missing and vendor_address_incomplete refuse with two different texts that both end with a period', () => {
+    for (const locale of Object.keys(locales)) {
+      const l = locales[locale];
+      assert.notEqual(l.invoiceInboxConfirmErrorVendorAddress, l.invoiceInboxConfirmErrorVendorAddressIncomplete.replace('{fields}', ''), locale);
+      for (const key of ['invoiceInboxConfirmErrorVendorAddress', 'invoiceInboxConfirmErrorVendorAddressIncomplete', 'invoiceInboxConfirmDetailVendorAddressMissing', 'invoiceInboxConfirmDetailVendorAddressIncomplete']) {
+        assert.match(l[key], /\.$/, `${locale}.${key}`);
+      }
+    }
+  });
+
+  it('the confirm refusal code vendor_address_missing has a localized text in the three locales', () => {
+    for (const locale of Object.keys(locales)) {
+      assert.ok(locales[locale].invoiceInboxConfirmErrorVendorAddress.length > 10, locale);
+      assert.doesNotMatch(locales[locale].invoiceInboxConfirmErrorVendorAddress, /streetName|cityName/);
+    }
   });
 });

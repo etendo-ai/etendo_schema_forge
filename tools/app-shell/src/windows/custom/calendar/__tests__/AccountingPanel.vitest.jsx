@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/calendar/AccountingPanel.jsx
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 beforeAll(installPointerCaptureStubs);
@@ -10,7 +10,7 @@ let gridColumnViewsEnabled = false;
 vi.mock('@/auth/useApiFetch.js', async () => (await import('@/test/gridViewTestDoubles.jsx')).apiFetchHookMock(() => apiFetchMock));
 vi.mock('@/lib/flags', async () => (await import('@/test/gridViewTestDoubles.jsx')).gridFlagsMock(() => gridColumnViewsEnabled));
 
-import AccountingPanel from '../AccountingPanel.jsx';
+import AccountingPanel, { accountingTotals } from '../AccountingPanel.jsx';
 import { installPointerCaptureStubs } from '@/test/gridViewTestDoubles.jsx';
 
 const ROW = {
@@ -128,5 +128,73 @@ describe('AccountingPanel', () => {
     apiFetchMock = vi.fn(() => Promise.reject(new Error('network down')));
     render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" data-testid="AccountingPanel__network" />);
     await waitFor(() => expect(screen.getByTestId('accounting-panel-error')).toBeInTheDocument());
+  });
+});
+
+describe('AccountingPanel — unsaved year, column order and totals (ETP-5592)', () => {
+  it('on an unsaved year (no parentId) fetches nothing and shows the save-first state, no skeleton (CP-15)', async () => {
+    render(<AccountingPanel apiBaseUrl="https://api.test" />);
+    expect(await screen.findByTestId('accounting-panel-unsaved')).toBeInTheDocument();
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('accounting-panel-loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('accounting-totals')).not.toBeInTheDocument();
+  });
+
+  it('orders the columns account, description, debit, credit with the accounting wording (CP-16)', async () => {
+    render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
+    await screen.findByTestId('accounting-account-f1');
+    const headers = ['account', 'description', 'debit', 'credit'].map((k) => screen.getByTestId(`column-header-${k}`));
+    for (let i = 1; i < headers.length; i += 1) {
+      expect(headers[i - 1].compareDocumentPosition(headers[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(screen.getByTestId('column-header-debit')).toHaveTextContent('dynamicReportDebit');
+    expect(screen.getByTestId('column-header-credit')).toHaveTextContent('dynamicReportCredit');
+  });
+
+  it('shows the Total line with an unbalanced badge when debit differs from credit (CP-18)', async () => {
+    render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
+    const line = await screen.findByTestId('accounting-total-EUR');
+    expect(within(line).getByTestId('accounting-balance-error')).toBeInTheDocument();
+    expect(within(line).queryByTestId('accounting-balance-ok')).not.toBeInTheDocument();
+    expect(within(line).getByTestId('accounting-total-debit')).toHaveTextContent(/1[.,]?234[.,]50/);
+  });
+
+  it('shows the balanced badge when debit equals credit', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW, { ...ROW, id: 'f2', debit: 0, credit: 1234.5 }] }) }));
+    render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
+    const line = await screen.findByTestId('accounting-total-EUR');
+    expect(within(line).getByTestId('accounting-balance-ok')).toBeInTheDocument();
+  });
+
+  it('shows no Total line when there are no rows', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
+    render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
+    await screen.findByTestId('accounting-panel-empty');
+    expect(screen.queryByTestId('accounting-totals')).not.toBeInTheDocument();
+  });
+});
+
+describe('accountingTotals', () => {
+  it('sums debit and credit per currency, in order of first appearance', () => {
+    const rows = [
+      { 'currency$_identifier': 'EUR', debit: 100, credit: 0 },
+      { 'currency$_identifier': 'USD', debit: 5, credit: 5 },
+      { 'currency$_identifier': 'EUR', debit: 0, credit: 40 },
+    ];
+    expect(accountingTotals(rows)).toEqual([
+      { currency: 'EUR', debit: 100, credit: 40, diff: 60, balanced: false },
+      { currency: 'USD', debit: 5, credit: 5, diff: 0, balanced: true },
+    ]);
+  });
+
+  it('treats a difference under half a cent as balanced and a cent as not', () => {
+    expect(accountingTotals([{ 'currency$_identifier': 'EUR', debit: 10.004, credit: 10 }])[0].balanced).toBe(true);
+    expect(accountingTotals([{ 'currency$_identifier': 'EUR', debit: 10.01, credit: 10 }])[0].balanced).toBe(false);
+  });
+
+  it('coerces strings, ignores non-numeric amounts and returns [] for no rows', () => {
+    expect(accountingTotals([{ 'currency$_identifier': 'EUR', debit: '12.5', credit: 'x' }])[0]).toMatchObject({ debit: 12.5, credit: 0 });
+    expect(accountingTotals([])).toEqual([]);
+    expect(accountingTotals(undefined)).toEqual([]);
   });
 });
