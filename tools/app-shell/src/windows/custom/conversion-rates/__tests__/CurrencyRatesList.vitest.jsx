@@ -137,12 +137,14 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
     expect(button.className).not.toContain('hover:bg-muted/70');
   });
 
-  it('on an open (muted) row the "+ Nueva tasa" button turns white with a hairline to stay visible', () => {
+  it('the "+ Nueva tasa" button looks the same on an open row as on a closed one', () => {
     renderList();
     const button = screen.getByTestId('convrate-currency-new-rate-USD');
     expect(screen.getByTestId('convrate-currency-USD').getAttribute('data-expanded')).toBe('true');
-    expect(button.className).toContain('bg-card');
-    expect(button.className).toContain('border-border');
+    expect(button.className).toContain('bg-muted');
+    expect(button.className).toContain('hover:bg-[#E3E6EC]');
+    expect(button.className).not.toContain('bg-card');
+    expect(button.className).not.toMatch(/\bborder\b/);
   });
 
   it('the list is flat in the page: no outer card around the table', () => {
