@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { WarningIcon } from '@phosphor-icons/react';
+import { WarningIcon, XIcon } from '@phosphor-icons/react';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { DateField } from '@/components/ui/date-field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -829,6 +830,7 @@ function ExcessBand({ balance, currency, ui, canLeaveCredit }) {
     );
   }
   const card = (mode, title, hint, testid) => (
+    // popup-button-ok: selectable excess-mode card in the body, not a footer button
     <button
       type="button"
       data-testid={testid}
@@ -898,6 +900,7 @@ function Psd2InactiveWarning({ ui, accountId }) {
     >
       <span>{ui('cpPsd2InactiveBody')}</span>
       {accountId && (
+        // popup-button-ok: inline text link in the warning banner, not a footer button
         <button
           type="button"
           onClick={() => navigate(`/financial-account/${accountId}?edit=true`)}
@@ -1076,7 +1079,11 @@ function PaymentModalFooter({
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderTop: `1px solid ${BORDER1}`, background: 'hsl(var(--card))', flexShrink: 0 }}>
-      <button type="button" onClick={requestClose} disabled={saving} style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: 'none', outline: 'none', background: 'transparent', color: INK, font: '500 14px/24px Inter', cursor: 'pointer' }}>{ui('cancel')}</button>
+      <PopupButton
+        variant="secondary"
+        onClick={requestClose}
+        disabled={saving}
+        data-testid="PopupButton__7727b3">{ui('cancel')}</PopupButton>
       {pisPolling ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }} data-testid="cp-pis-waiting">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, font: '500 14px/24px Inter', color: INK }}>
@@ -1097,32 +1104,23 @@ function PaymentModalFooter({
             {pisWaitingLabel(pisPolling, pisWindowClosed, ui, pisChecking)}
           </span>
           {pisWindowClosed && (
-            <button
-              type="button" data-testid="cp-pis-reopen"
-              onClick={onReopenPis}
-              className="bg-[hsl(var(--foreground))] text-primary-foreground"
-              style={{ height: 32, padding: '0 12px', borderRadius: 360, border: 'none', outline: 'none', font: '500 14px/24px Inter', cursor: 'pointer' }}
-            >
+            <PopupButton data-testid="cp-pis-reopen" labelOnly onClick={onReopenPis}>
               {ui('cpPisReopen')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button" data-testid="cp-pis-cancel-wait"
-            onClick={cancelPisWait}
-            style={{ height: 32, padding: '0 12px', borderRadius: 360, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', color: INK, font: '500 14px/24px Inter', cursor: 'pointer' }}
-          >
+          <PopupButton variant="secondary" data-testid="cp-pis-cancel-wait" onClick={cancelPisWait}>
             {ui('cpPisCancelWait')}
-          </button>
+          </PopupButton>
         </div>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" data-testid="cp-save-draft" onClick={onSaveDraft} disabled={saveDisabled} style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', boxShadow: '0 1px 2px hsl(var(--foreground) / .05)', color: INK, font: '500 14px/24px Inter', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: saveDisabled ? 'not-allowed' : 'pointer', opacity: saveDisabled ? 0.5 : 1 }}>
+          <PopupButton variant="secondary" data-testid="cp-save-draft" onClick={onSaveDraft} disabled={saveDisabled}>
             {floppy}{ui('save')}
-          </button>
-          <button type="button" data-testid="cp-confirm" onClick={onConfirm} disabled={confirmDisabled} className="bg-[hsl(var(--foreground))] text-primary-foreground hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] transition-colors" style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: 'none', outline: 'none', font: '500 14px/24px Inter', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: confirmDisabled ? 'not-allowed' : 'pointer', opacity: confirmDisabled ? 0.45 : 1 }}>
+          </PopupButton>
+          <PopupButton data-testid="cp-confirm" onClick={onConfirm} disabled={confirmDisabled}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
             {confirmLabel}
-          </button>
+          </PopupButton>
         </div>
       )}
     </div>
@@ -1941,10 +1939,10 @@ export default function NewPaymentEntryModal({
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '8px 20px', minHeight: 44, flexShrink: 0 }}>
           <h2 style={{ margin: 0, font: '600 20px/28px Inter', color: INK }}>{title}</h2>
         </div>
-        <button
-          type="button" onClick={requestClose} aria-label={ui('close')} data-testid="cp-cancel"
-          style={{ position: 'absolute', top: 6, right: 8, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 360, color: FG4, cursor: 'pointer', background: 'none', border: 'none', outline: 'none', fontSize: 20, lineHeight: 1, zIndex: 1 }}
-        >×</button>
+        <PopupButton
+          variant="close" onClick={requestClose} aria-label={ui('close')} data-testid="cp-cancel"
+          style={{ position: 'absolute', top: 6, right: 8, zIndex: 1 }}
+        ><XIcon size={20} aria-hidden="true" data-testid="XIcon__7727b3" /></PopupButton>
 
         {/* body */}
         <div
@@ -2090,6 +2088,7 @@ export default function NewPaymentEntryModal({
               <div><div style={{ font: '400 12px/16px Inter', color: FG2 }}>{ui('cpApplied')}</div><div style={{ font: '500 14px/20px Inter' }}><MoneyAmount value={balance.funds} currency={currency} tone="neutral" currencyDisplay="narrowSymbol" data-testid="MoneyAmount__cp-applied" /></div></div>
               <div style={{ flex: 1 }} />
               <div style={{ textAlign: 'right' }} data-testid="cp-delta-cell"><div style={{ font: '400 12px/16px Inter', color: FG2 }}>{deltaLabel}</div><div style={{ font: '600 14px/20px Inter' }}><MoneyAmount value={Math.abs(balance.diff)} currency={currency} tone="neutral" className={balance.isPartial ? 'text-[hsl(var(--destructive))]' : 'text-[var(--status-success-fg)]'} currencyDisplay="narrowSymbol" data-testid="MoneyAmount__cp-delta" /></div></div>
+              {/* popup-button-ok: in-body equalize action (8px control in the amounts panel), not a footer button */}
               <button type="button" data-testid="cp-equalize" onClick={balance.equalize} style={{ height: 32, padding: '0 12px', borderRadius: 8, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', boxShadow: '0 1px 2px hsl(var(--foreground) / .05)', cursor: 'pointer', color: INK, font: '500 14px/24px Inter' }}>{ui('cpEqualize')}</button>
             </div>
             {/* ETP-4797 — sits directly under the amount strip, which already spells out the

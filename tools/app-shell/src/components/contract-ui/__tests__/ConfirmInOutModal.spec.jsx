@@ -123,7 +123,7 @@ describe('ConfirmInOutModal', () => {
 
   it('calls onClose when × close button is clicked', () => {
     render(<ConfirmInOutModal {...BASE_PROPS} />);
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(BASE_PROPS.onClose).toHaveBeenCalled();
   });
 

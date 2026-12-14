@@ -40,6 +40,7 @@ const MIGRATED = [
   'components/account/PlanChangeDialog.jsx',
   'windows/custom/shared/ConfirmPaymentModal.jsx',
   'windows/custom/shared/TaxSifModal.jsx',
+  'windows/custom/shared/NewPaymentEntryModal.jsx',
 ];
 
 /** Lines (1-based) of raw `<button` / `<Button` openers not exempted by `popup-button-ok:` on the line above. */

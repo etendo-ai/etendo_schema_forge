@@ -4358,9 +4358,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
 - The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
   `--sf-icon-outline-secondary` (#828FA3 light). Pass a 20px icon (`<XIcon size={20} />` / `h-5 w-5`) and position it
-  with `style` only; do not add a larger hit area or recolour it per dialog. The four ETP-6575 pop-ups that still
-  render a `&times;` text glyph (`ConfirmInOutModal`, `ConfirmDocumentModal`, `CreateInvoiceConfirmModal`,
-  `InvoiceSifStep`) keep the shared colour and box but not yet the 20px icon.
+  with `style` only; do not add a larger hit area or recolour it per dialog. Every pop-up close now renders the 20px icon (`ConfirmInOutModal`, `ConfirmDocumentModal`, `CreateInvoiceConfirmModal`, `InvoiceSifStep`, `InvoicePaymentHistoryModal`, `InvoicePickerModal`, `NewPaymentEntryModal`); none keeps the `&times;` glyph or its own size.
 - Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
   square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
   and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
@@ -4368,7 +4366,7 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
   `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`); ETP-6721 (Lote 1): `NewAccountWizard`
   (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
-  `ImportLinesModal`, `DeleteConfirmDialog` (danger); ETP-6721 (Lote 2A, app-level confirms): `attachments/ConfirmDeleteDialog` (confirm button `danger` by default; `confirmVariant` prop: `'destructive'` (default) = `danger`, any other value = `primary`), `LocaleChangeConfirmDialog` (Discard danger), `SaveConflictDialog` (danger), `UnsavedChangesNavigationDialog` (Cancel secondary, Discard danger, Save primary), `AutoMatchCloseConfirmDialog` (danger), `ProcessParamDialog` (Cancel was ghost, now secondary), `PlanChangeDialog` (footer only; in-body retry, payment link and plan rows keep `popup-button-ok`), `ConfirmPaymentModal`, `TaxSifModal`, `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
+  `ImportLinesModal`, `DeleteConfirmDialog` (danger); `NewPaymentEntryModal` (close X, footer; ETP-6721), ETP-6721 (Lote 2A, app-level confirms): `attachments/ConfirmDeleteDialog` (confirm button `danger` by default; `confirmVariant` prop: `'destructive'` (default) = `danger`, any other value = `primary`), `LocaleChangeConfirmDialog` (Discard danger), `SaveConflictDialog` (danger), `UnsavedChangesNavigationDialog` (Cancel secondary, Discard danger, Save primary), `AutoMatchCloseConfirmDialog` (danger), `ProcessParamDialog` (Cancel was ghost, now secondary), `PlanChangeDialog` (footer only; in-body retry, payment link and plan rows keep `popup-button-ok`), `ConfirmPaymentModal`, `TaxSifModal`, `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
   body keeps raw buttons).
   Guardrail:
   `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button).
