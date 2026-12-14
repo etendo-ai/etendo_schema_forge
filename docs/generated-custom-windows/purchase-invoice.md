@@ -1207,6 +1207,18 @@ Scope: purchase invoices only. Bank accounts in EUR (SEPA), USD (DOMESTIC) or GB
 may be in **any** currency with a conversion rate (ETP-5084). Out of scope: receipts, batch/multi-invoice
 PIS, bank accounts in other currencies, scheduled payments.
 
+## Inactive accounting dimensions on REST and MCP — ETP-6709
+
+The UI hides `project` / `costcenter` (header and lines) when the dimension is deactivated in the
+accounting schema. With the dimension inactive for the caller's client and organization,
+`etendo_schema` omits both fields on `header` and `lines`, and a create or update that sets either to
+a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDimensionInactive`,
+`fields` names them). Sending the stored value, `null` or blank still passes, reads are unchanged and
+active dimensions behave as before. Same decision as the display logic, so a centrally maintained
+client is judged per document type (`API`, `APC`) and level. A missing field in `etendo_schema` means the
+dimension is deactivated in *Accounting schema > Dimensions*. 
+Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
+
 ## Accounting dimension visibility per section — ETP-4529
 
 | Field | Header | Lines |
