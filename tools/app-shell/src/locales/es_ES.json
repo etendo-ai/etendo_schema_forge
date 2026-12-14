@@ -17640,6 +17640,7 @@
     "closeYearTitle": "Cerrar Año",
     "closeYearBody": "Cerrar el año crea los asientos contables de cierre y apertura del siguiente año fiscal. Los períodos abiertos se cierran antes.",
     "closeYearOpenPeriodsWarning": "Períodos sin cerrar que se cerrarán: {count}",
+    "yearClosedStatus": "Año cerrado",
     "undoCloseYearTitle": "Deshacer Cierre de Año",
     "undoCloseYearBody": "Esto revertirá todos los asientos contables creados por el proceso de Cierre de Año.",
     "calendarAccountingTab": "Contabilidad",

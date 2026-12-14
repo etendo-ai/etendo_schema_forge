@@ -4,8 +4,8 @@ import YearPage from '@generated/fiscal-calendar/generated/web/fiscal-calendar/Y
 import AccountingPanel from './AccountingPanel.jsx';
 import PeriodsExpandablePanel from './PeriodsExpandablePanel.jsx';
 import YearCloseStatusBadge from './YearCloseStatusBadge.jsx';
+import { isYearClosed } from './yearPeriodStatus.jsx';
 import YearTableWithCloseStatus, { CurrentFiscalYearContext } from './YearTableWithCloseStatus.jsx';
-import { useYearCloseStatus } from './useYearCloseStatus.js';
 import { useYearHasPeriods } from './useYearHasPeriods.js';
 import { useCalendarReview } from '@/pages/first-steps/useCalendarReview.js';
 import CloseYearModal from '@/windows/custom/fiscal-calendar/CloseYearModal';
@@ -110,7 +110,6 @@ export default function CalendarWindow(props) {
   // `/new` routes carry the literal recordId `'new'`: no year to ask about yet (ETP-5592 CP-15).
   const savedRecordId = props.recordId === 'new' ? undefined : props.recordId;
   const yearApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/fiscal-calendar`;
-  const endYearCloseApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/end-year-close`;
   const periodControlApiBaseUrl = `${rootApiBase(props.apiBaseUrl)}/open-close-period-control`;
   const secondaryTabs = [
     { key: 'periods', label: ui('calendarPeriodsTab'), Panel: PeriodsExpandablePanelForCalendar },
@@ -127,10 +126,6 @@ export default function CalendarWindow(props) {
   // independently orchestrated here rather than left to the generated page.
   const [closeYearTarget, setCloseYearTarget] = useState(null);
   const [undoCloseYearTarget, setUndoCloseYearTarget] = useState(null);
-
-  // "Closed iff end-year-close has closing entries" (useYearCloseStatus): decides which of the
-  // two year-end actions the kebab offers.
-  const closed = useYearCloseStatus(savedRecordId, endYearCloseApiBaseUrl);
 
   // "Create Periods" (`year.processNow`) should stop being offered once the year already has at
   // least one `C_Period` record — the same relationship the Periods tab (`PeriodsExpandablePanel`)
@@ -155,15 +150,14 @@ export default function CalendarWindow(props) {
     [hasPeriods, fiscalYearStart]
   );
 
+  // Which of the two year-end actions the kebab offers: the year's stored `etgoIsClosed` (Close
+  // Year ran, per core's AD_Org_Closing), the same flag as the "Año cerrado" tag.
   const menuActionsForCalendar = useCallback(({ data }) => {
-    // While the closed-status check is still loading (`undefined`) or failed (`null`), default
-    // to offering "Cerrar Año" — the common case (a not-yet-closed year) rather than showing
-    // nothing or, worse, the wrong action.
-    if (closed === true) {
+    if (isYearClosed(data)) {
       return [{ key: 'undoCloseYear', labelKey: 'undoCloseYearTitle', onClick: () => setUndoCloseYearTarget(data ?? null) }];
     }
     return [{ key: 'closeYear', labelKey: 'closeYearTitle', onClick: () => setCloseYearTarget(data ?? null) }];
-  }, [closed]);
+  }, []);
 
   return (
     <CurrentFiscalYearContext.Provider value={currentYear ?? null}>

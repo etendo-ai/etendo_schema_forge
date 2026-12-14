@@ -19,6 +19,15 @@ export const YEAR_PERIOD_STATUS_LABELS = {
   M: 'calendarPeriodStatusMixed',
 };
 
+/**
+ * Whether Close Year ran for the year: the stored `etgoIsClosed` (C_Year.EM_Etgo_Is_Closed, kept
+ * from core's AD_Org_Closing). Accepts the boolean NEO sends and the raw 'Y'.
+ */
+export function isYearClosed(year) {
+  const v = year?.etgoIsClosed;
+  return v === true || v === 'Y';
+}
+
 /** Window event the Períodos tab fires after an open/close changed a year's periods ({ yearId }). */
 export const YEAR_PERIODS_CHANGED_EVENT = 'calendar:yearPeriodsChanged';
 
