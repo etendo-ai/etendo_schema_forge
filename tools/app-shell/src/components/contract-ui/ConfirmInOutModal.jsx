@@ -118,11 +118,8 @@ function buildBackendError(body, status) {
   return err;
 }
 
-// Footer button colours. The footer is gray (--muted), so Cancel rests on the card (white) and
-// its hover is a translucent muted-foreground wash (visibly darker than both). Confirm hovers
-// to the same --primary-hover the primary toolbar buttons use.
-const CANCEL_REST_BG = 'hsl(var(--card))';
-const CANCEL_HOVER_BG = 'hsl(var(--muted-foreground) / 0.12)';
+// Footer button colours. Cancel/Back come from POPUP_MODAL_STYLES.cancelBtn (no hover change, as
+// in ActionChoiceModal); Confirm hovers to the same --primary-hover the primary toolbar buttons use.
 const CONFIRM_HOVER_BG = 'var(--primary-hover)';
 
 /**
@@ -376,9 +373,7 @@ export default function ConfirmInOutModal({
             data-testid="confirm-modal-cancel-btn"
             onClick={onClose}
             disabled={busy}
-            style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', background: CANCEL_REST_BG, cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.5 : 1 }}
-            onMouseEnter={e => { if (!busy) e.currentTarget.style.background = CANCEL_HOVER_BG; }}
-            onMouseLeave={e => { e.currentTarget.style.background = CANCEL_REST_BG; }}
+            style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.5 : 1 }}
           >
             {cancelLabel}
           </button>
@@ -388,7 +383,7 @@ export default function ConfirmInOutModal({
               data-testid="confirm-modal-sif-back-btn"
               onClick={sif.back}
               disabled={loading}
-              style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', background: CANCEL_REST_BG, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.5 : 1 }}
+              style={{ ...POPUP_MODAL_STYLES.cancelBtn, whiteSpace: 'nowrap', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.5 : 1 }}
             >
               {ui('back')}
             </button>
