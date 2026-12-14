@@ -285,7 +285,7 @@ describe('CalendarWindow', () => {
     expect(processes[0].name).toBe('processNow');
   });
 
-  it('hides "Create Periods" once the year already has at least one period', async () => {
+  it('keeps "Create Periods" once the year has periods, disabled with the reason as tooltip key (ETP-5592 CP-5)', async () => {
     global.fetch = vi.fn((url) => {
       if (url.includes('open-close-period-control/periodControl')) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [{ id: 'p1' }] } }) });
@@ -295,7 +295,39 @@ describe('CalendarWindow', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
     await vi.waitFor(() => {
-      expect(globalThis.__lastCalendarPageProps.processes).toEqual([]);
+      const processes = globalThis.__lastCalendarPageProps.processes;
+      expect(processes).toHaveLength(1);
+      expect(processes[0]).toMatchObject({ name: 'processNow', disabled: true, disabledReasonKey: 'calendarPeriodsAlreadyCreated' });
     });
+  });
+
+  it('offers "Create Periods" enabled, and as a secondary action (no positive style), while the year has no periods (CP-5)', async () => {
+    global.fetch = vi.fn((url) => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve(url.includes('open-close-period-control/periodControl') ? { response: { data: [] } } : { data: [] }),
+    }));
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
+
+    await vi.waitFor(() => expect(globalThis.__lastCalendarPageProps.processes[0].name).toBe('processNow'));
+    const [process] = globalThis.__lastCalendarPageProps.processes;
+    expect(process.disabled).toBeUndefined();
+    expect(process.disabledReasonKey).toBeUndefined();
+    expect(process.style).toBeUndefined();
+  });
+
+  it('does not ask the backend about a year that does not exist yet on the /new route (CP-15)', async () => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="new" />);
+
+    // Give any effect the chance to fire; none may carry the literal "new" id.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const urls = global.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => /periodControl|accounting|end-year-close/.test(url))).toEqual([]);
+    expect(globalThis.__lastCalendarPageProps.processes[0].disabled).toBeUndefined();
+  });
+
+  it('labels the list "new" button with the calendar-specific key (CP-3)', () => {
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
+    expect(globalThis.__lastCalendarPageProps.newLabel).toBe('calendarNewYear');
   });
 });
