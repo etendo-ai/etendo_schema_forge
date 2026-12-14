@@ -2,15 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
-
-// ETP-6365: the round flag SVGs of `circle-flags` (`flags/<code>.svg`), found wherever npm installed
-// the package (hoisted to the workspace root or local), for `import.meta.glob('circle-flags-svg/*.svg')`
-// in the Currency Conversion window. Resolved through the package's package.json.
-const CIRCLE_FLAGS_DIR = resolve(
-  dirname(createRequire(import.meta.url).resolve('circle-flags/package.json')),
-  'flags',
-);
+import { CIRCLE_FLAGS_DIR } from './vite-plugins/circle-flags-dir.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

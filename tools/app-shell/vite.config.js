@@ -1,9 +1,8 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { dirname, resolve } from 'path';
+import { resolve } from 'path';
 import { readFileSync } from 'fs';
-import { createRequire } from 'module';
 
 import schemaApiPlugin from './vite-plugins/schema-api.js';
 import reportApiPlugin from './vite-plugins/report-api.js';
@@ -12,14 +11,7 @@ import singleCoreInstancePlugin from './vite-plugins/single-core-instance.js';
 import appsSpikePlugin from './vite-plugins/apps-spike.js';
 import sliceLabelsPlugin from './vite-plugins/slice-labels.js';
 import printablesPublishPlugin from './vite-plugins/printables-publish.js';
-
-// ETP-6365: the round flag SVGs of `circle-flags` (`flags/<code>.svg`), found wherever npm installed
-// the package (hoisted to the workspace root or local), for `import.meta.glob('circle-flags-svg/*.svg')`
-// in the Currency Conversion window. Resolved through the package's package.json.
-const CIRCLE_FLAGS_DIR = resolve(
-  dirname(createRequire(import.meta.url).resolve('circle-flags/package.json')),
-  'flags',
-);
+import { CIRCLE_FLAGS_DIR } from './vite-plugins/circle-flags-dir.js';
 
 // Read ETENDO_URL from .env.local for the dev proxy and report API (not exposed to client)
 function readEnvFile() {
