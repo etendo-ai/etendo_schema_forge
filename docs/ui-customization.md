@@ -4357,8 +4357,9 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
 - The `close` variant (Figma «PopUps»): a 24x24 round hit area (20px icon + 2px padding), icon colour
   `--sf-icon-outline-secondary` (#828FA3 light). Pass a 20px icon (`<XIcon size={20} />` / `h-5 w-5`) and position it
-  with `style` only; do not add a larger hit area or recolour it per dialog. The older ETP-6575 pop-ups that still
-  render a `&times;` text glyph keep the shared colour and box but not yet the 20px icon.
+  with `style` only; do not add a larger hit area or recolour it per dialog. The four ETP-6575 pop-ups that still
+  render a `&times;` text glyph (`ConfirmInOutModal`, `ConfirmDocumentModal`, `CreateInvoiceConfirmModal`,
+  `InvoiceSifStep`) keep the shared colour and box but not yet the 20px icon.
 - Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
   square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
   and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
@@ -4366,13 +4367,15 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
 - Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
   `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`); ETP-6721 (Lote 1): `NewAccountWizard`
   (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
-  `ImportLinesModal`, `DeleteConfirmDialog` (danger), `OAuth2ClientDialog` (footers only; strings untouched).
+  `ImportLinesModal`, `DeleteConfirmDialog` (danger), `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
+  body keeps raw buttons).
   Guardrail:
   `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button).
 - **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog` and
-  `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`, `InviteUserDialog`,
-  `PlanChangeDialog`, `EditDescriptionDialog`, `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,
-  `InvoicePickerModal`, `DocumentPickerModal`. Not migrated on purpose: the built-in corner X of the shared
+  `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`,
+  `PlanChangeDialog`, `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,
+  `InvoicePickerModal`, `DocumentPickerModal`, and the other ~55 pop-ups. `InviteUserDialog` and `EditDescriptionDialog` are dead code (no
+  production importer) and are not to be migrated. Not migrated on purpose: the built-in corner X of the shared
   `ui/dialog` primitive (`DeleteConfirmDialog`, `NewAccountWizard`) and in-body controls (wizard back arrow,
   type/bank cards, `ImportLinesModal` select-all, the in/out toggle of `NewTransactionModal`); a raw button
   that is body content carries a `popup-button-ok: <reason>` comment on the line directly above its opening tag; the guardrail exempts only that button (there is no file-level opt-out, and every listed file must still import `PopupButton`).
