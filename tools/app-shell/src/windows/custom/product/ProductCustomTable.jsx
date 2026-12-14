@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useMemo } from 'react';
 import { DataTable } from '@/components/contract-ui';
 import { ProductSalePriceCell, ProductPurchasePriceCell, ProductCostCell, ProductStockCell } from './ProductListCells';
 
@@ -147,7 +147,19 @@ const columns = [
 // row fields, not grid columns, so they need no column declaration above.
 const filters = ['searchKey', 'name', 'productCategory', 'productType'];
 
-const ProductCustomTable = forwardRef(function ProductCustomTable(props, ref) {
+// ETP-6591 — ListView may hand this table extra runtime columns (the custom fields ticked in the
+// column chooser). They are appended after this table's own set, never replacing it: a runtime column
+// that reuses one of the keys above is ignored, so the definitions above always win.
+const OWN_KEYS = new Set(columns.map((col) => col.key));
+
+function withRuntimeColumns(runtimeColumns) {
+  const extra = (runtimeColumns ?? []).filter((col) => !OWN_KEYS.has(col.key));
+  return extra.length > 0 ? [...columns, ...extra] : columns;
+}
+
+const ProductCustomTable = forwardRef(function ProductCustomTable({ columns: runtimeColumns, ...props }, ref) {
+  // Memoized: DataTable reports its columns back to ListView on every change of this array.
+  const tableColumns = useMemo(() => withRuntimeColumns(runtimeColumns), [runtimeColumns]);
   return (
     <DataTable
       ref={ref}
@@ -155,7 +167,7 @@ const ProductCustomTable = forwardRef(function ProductCustomTable(props, ref) {
       // passes its generic table props (including `hiddenColumns`) down here, and
       // spreading them last would silently override the definitions below.
       {...props}
-      columns={columns}
+      columns={tableColumns}
       filters={filters}
       data-testid="DataTable__f45e24" />
   );

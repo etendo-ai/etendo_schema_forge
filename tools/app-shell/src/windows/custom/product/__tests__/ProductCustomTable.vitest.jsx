@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/product/ProductCustomTable.jsx
 // Mocks must come before imports (Vitest hoisting).
 //
 // ETP-4603: the sale/purchase/stock columns of the product custom table now
@@ -100,5 +101,33 @@ describe('ProductCustomTable — stored computed column config (ETP-4603)', () =
     expect(cols.find((c) => c.key === 'purchasePrice').labels).toEqual({ en_US: 'Purchase', es_ES: 'Compra' });
     expect(cols.find((c) => c.key === 'productCost').labels).toEqual({ en_US: 'Cost', es_ES: 'Costo' });
     expect(cols.find((c) => c.key === 'stock').labels).toEqual({ en_US: 'Stock', es_ES: 'Stock' });
+  });
+});
+
+// ETP-6591 (BUG-2) — ListView hands a grid-view table extra runtime columns (the custom fields the
+// user ticked in the column chooser). The product table used to force its own module-level column
+// set over them, so a ticked custom field never rendered.
+describe('ProductCustomTable — runtime columns from ListView', () => {
+  const customField = { key: 'cf:ABC', customFieldId: 'ABC', type: 'string', label: 'T6 Color' };
+
+  it('renders a runtime column ListView adds after its own columns', () => {
+    render(<ProductCustomTable columns={[...ProductCustomTable.listColumns, customField]} />);
+    const keys = capturedColumns.map((c) => c.key);
+    expect(keys).toContain('cf:ABC');
+    expect(keys.slice(0, ProductCustomTable.listColumns.length))
+      .toEqual(ProductCustomTable.listColumns.map((c) => c.key));
+  });
+
+  it('keeps its own definition when a runtime column reuses one of its keys', () => {
+    render(<ProductCustomTable columns={[{ key: 'stock', type: 'string' }, customField]} />);
+    const stock = capturedColumns.filter((c) => c.key === 'stock');
+    expect(stock).toHaveLength(1);
+    expect(stock[0].filterMode).toBe('numeric');
+    expect(capturedColumns.map((c) => c.key)).toContain('cf:ABC');
+  });
+
+  it('renders only its own columns when ListView passes none', () => {
+    render(<ProductCustomTable />);
+    expect(capturedColumns).toBe(ProductCustomTable.listColumns);
   });
 });

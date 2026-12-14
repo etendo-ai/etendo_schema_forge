@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/product/ProductCustomTable.jsx
 // ETP-4603 — the Product grid's identity cell (search key + name + image) is now
 // rendered by the generic `multiField` decorator instead of the bespoke
 // ProductNameCell. Unlike the old synthetic `nameAndSearchKey` cell (which had no
@@ -107,11 +108,15 @@ describe('ProductCustomTable — identity cell & Advanced Filter fields (ETP-460
     );
   });
 
-  it('lets its own columns win over any `columns` / `hiddenColumns` passed in by '
-    + 'ListView', () => {
-    render(<ProductCustomTable data={[]} columns={[{ key: 'injected' }]} hiddenColumns={['name']} />);
-    expect(capturedProps.columns.map((c) => c.key)).not.toContain('injected');
-    expect(capturedProps.columns.find((c) => c.key === 'name')).toBeDefined();
+  // ETP-6591 — own definitions still win on a key clash, but a runtime column ListView adds
+  // (a custom field ticked in the column chooser) is appended instead of dropped.
+  it('lets its own columns win over a `columns` entry with the same key passed in by '
+    + 'ListView, and appends the other ones', () => {
+    render(<ProductCustomTable data={[]} columns={[{ key: 'name', type: 'string' }, { key: 'injected' }]} hiddenColumns={['name']} />);
+    const names = capturedProps.columns.filter((c) => c.key === 'name');
+    expect(names).toHaveLength(1);
+    expect(names[0].type).toBe('multiField');
+    expect(capturedProps.columns.at(-1).key).toBe('injected');
   });
 
   // ETP-4603 — the inverse guarantee of the old ETP-4609 behavior. Because the
