@@ -255,24 +255,16 @@ test.describe('Not Posted Documents — empty states', () => {
 });
 
 /**
- * ETP-5485 (BUG-2, the ticket's Problem 2) — a role without the "Not Posted Documents" OBUIAPP
- * process grant must get the access-denied screen when it opens the route directly, exactly
- * like any window it cannot reach: no filters, no "0 registros", no raw "Forbidden".
+ * ETP-5485 (BUG-2, the ticket's Problem 2) — a role without access to the "Not Posted Documents"
+ * feature must get the access-denied screen when it opens the route directly, exactly like any
+ * window it cannot reach: no filters, no "0 registros", no raw "Forbidden". ETP-4802: the
+ * route gate reads `windowAccess['not-posted-documents']` (the role's GO Access row, or the legacy
+ * process grant while it has none), so the case is a missing/none feature key.
  */
-test.describe('Not Posted Documents — direct route without process access (ETP-5485)', () => {
-  test('a role whose menu lacks the process sees the access-denied screen and fires no data request', async ({ page }) => {
-    await login(page);
+test.describe('Not Posted Documents — direct route without feature access (ETP-5485, ETP-4802)', () => {
+  test('a role whose access map has no tier for the feature sees the access-denied screen and fires no data request', async ({ page }) => {
+    await login(page, { windowAccessOverrides: { 'not-posted-documents': 'none' } });
     await installMocks(page);
-    // A non-empty role menu WITHOUT the process (an empty one would trip AppLayout's
-    // zero-access block screen instead). Mirrors a Purchasing-only role.
-    await page.route('**/sws/neo/listmenu**', (route) => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        tree: [{ type: 'folder', name: 'Compras', children: [{ windowId: '181', name: 'Purchase Order' }] }],
-        count: 1,
-      }),
-    }));
     const dataRequests = [];
     page.on('request', (r) => {
       if (r.url().includes(`/sws/neo/${SPEC}/${ENTITY}`)) dataRequests.push(r.url());
@@ -290,7 +282,7 @@ test.describe('Not Posted Documents — direct route without process access (ETP
 
   test('a backend 403 renders the access-denied screen instead of filters and the raw status text', async ({ page }) => {
     await login(page);
-    // Menu access unreachable in mock mode → the route guard fails open (like the sidebar);
+    // The mocked access map grants the feature (every key is "full"), so the page opens;
     // the backend's 403 is then the only signal, and it must still land on the denied screen.
     await page.route(`**/sws/neo/${SPEC}/${ENTITY}**`, (route) => route.fulfill({
       status: 403,
