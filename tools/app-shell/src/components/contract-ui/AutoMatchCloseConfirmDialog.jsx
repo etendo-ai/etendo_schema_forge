@@ -1,14 +1,14 @@
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /**
  * "¿Deseas cerrar la ventana?" (ETP-6359): asked when the automatch modal is closed without
  * applying while rows are still selected. "Seguir trabajando" keeps the modal and its selection as
  * they were; "Cerrar" closes it and the selection is lost. Built on the project's `Dialog` with the
- * shared `Button` — outline for the safe choice, destructive for the one that discards.
+ * shared `PopupButton` — secondary for the safe choice, danger for the one that discards.
  *
  * @param {{ open: boolean, onKeep: () => void, onConfirm: () => void }} props
  */
@@ -37,22 +37,19 @@ export function AutoMatchCloseConfirmDialog({ open, onKeep, onConfirm }) {
         <DialogFooter
           className="px-7 py-3 sm:justify-between"
           data-testid="DialogFooter__a6f853">
-          <Button
-            type="button"
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={onKeep}
-            className="h-10 rounded-full px-4"
             data-testid="automatch-close-keep">
             {ui('financeReconcileAutomatchCloseKeep')}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
+          </PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly
             onClick={onConfirm}
-            className="h-10 rounded-full px-4"
             data-testid="automatch-close-confirm-action">
             {ui('financeReconcileAutomatchCloseConfirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

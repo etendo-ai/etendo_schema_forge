@@ -6,7 +6,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /**
@@ -19,7 +19,7 @@ import { useUI } from '@/i18n';
  *   title          - Optional override for the dialog title (defaults to "Confirm").
  *   message        - Optional override for the confirmation message.
  *   confirmLabel   - Optional override for the confirm button label (defaults to "delete").
- *   confirmVariant - Optional Shadcn Button variant for the confirm button (defaults to "destructive").
+ *   confirmVariant - Optional confirm-button flavour: "destructive" (default) renders the danger PopupButton, any other value the primary one.
  */
 export default function ConfirmDeleteDialog({ open, onClose, onConfirm, title, message, confirmLabel, confirmVariant = 'destructive' }) {
   const ui = useUI();
@@ -42,12 +42,12 @@ export default function ConfirmDeleteDialog({ open, onClose, onConfirm, title, m
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__4d1545">
-          <Button type="button" variant="outline" data-testid="confirm-delete-cancel" onClick={() => onClose?.()}>
+          <PopupButton variant="secondary" data-testid="confirm-delete-cancel" onClick={() => onClose?.()}>
             {ui('cancel')}
-          </Button>
-          <Button type="button" variant={confirmVariant} data-testid="confirm-delete-confirm" onClick={handleConfirm}>
+          </PopupButton>
+          <PopupButton variant={confirmVariant === 'destructive' ? 'danger' : 'primary'} labelOnly data-testid="confirm-delete-confirm" onClick={handleConfirm}>
             {confirmLabel || ui('delete')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

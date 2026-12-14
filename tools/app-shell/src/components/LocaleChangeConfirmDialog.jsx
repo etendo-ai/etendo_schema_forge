@@ -1,5 +1,5 @@
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -42,17 +42,18 @@ export function LocaleChangeConfirmDialog({ open, onConfirm, onCancel }) {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__locale-change">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={onCancel}
             data-testid="locale-change-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={onConfirm}
             data-testid="locale-change-discard">
             {ui('localeChangeDiscardAction')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -68,27 +68,28 @@ export function UnsavedChangesNavigationDialog() {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__unsaved-navigation">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={cancelPendingNavigation}
             disabled={saving}
             data-testid="unsaved-navigation-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
-            variant="outline"
+          </PopupButton>
+          <PopupButton
+            variant="secondary"
             onClick={confirmPendingNavigation}
             disabled={saving}
             data-testid="unsaved-navigation-discard">
             {ui('unsavedNavigationDiscardAction')}
-          </Button>
+          </PopupButton>
           {canSave && (
-            <Button
+            <PopupButton
+              labelOnly
               onClick={handleSave}
               disabled={saving}
               data-testid="unsaved-navigation-save">
               {saving ? ui('saving') : ui('unsavedNavigationSaveAction')}
-            </Button>
+            </PopupButton>
           )}
         </DialogFooter>
       </DialogContent>

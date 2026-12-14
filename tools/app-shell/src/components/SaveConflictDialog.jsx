@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -59,19 +59,20 @@ export function SaveConflictDialog() {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__save-conflict">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={dismissSaveConflict}
             data-testid="save-conflict-cancel">
             {ui('saveConflictKeepEditing')}
-          </Button>
+          </PopupButton>
           {canRefresh && (
-            <Button
-              variant="destructive"
+            <PopupButton
+              variant="danger"
+              labelOnly
               onClick={handleRefresh}
               data-testid="save-conflict-refresh">
               {ui('saveConflictDiscardAndReload')}
-            </Button>
+            </PopupButton>
           )}
         </DialogFooter>
       </DialogContent>
