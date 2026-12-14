@@ -204,8 +204,19 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
         data-testid="Status__7ed12e" />
       {rows.length > 0 && (
         <>
-          {/* As the Journal list and the General Ledger print it (`docTypeLabel`), not the dictionary name. */}
-          <p className="text-xs text-muted-foreground">{docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale)}</p>
+          {/* ETP-6722 obs 3: which entry this is. The type as the Journal list prints it (`docTypeLabel`). */}
+          <dl className="grid grid-cols-3 gap-2 text-xs" data-testid="DynamicDrillPanel__entryHeader">
+            {[
+              ['entryNo', 'dynamicReportEntry', rows[0].entry_no],
+              ['date', 'dynamicReportDate', formatCalendarDate(sqlDateDay(rows[0].dateacct), locale.replace('_', '-'))],
+              ['document', 'journalDocument', [docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale), rows[0].documentno].filter(Boolean).join(' ')],
+            ].map(([key, labelKey, value]) => (
+              <div key={key} className="min-w-0">
+                <dt className="text-muted-foreground">{ui(labelKey)}</dt>
+                <dd className="font-semibold break-words" data-testid={`DynamicDrillPanel__entry-${key}`}>{value ?? '—'}</dd>
+              </div>
+            ))}
+          </dl>
           <Table className="text-sm" data-testid="Table__7ed12e">
             <TableHeader data-testid="TableHeader__7ed12e">
               <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
@@ -239,6 +250,11 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
                   <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
                 </TableRow>
               ))}
+              <TableRow className="font-semibold hover:bg-transparent" data-testid="DynamicDrillPanel__entryTotal">
+                <TableCell className={cell} data-testid="TableCell__7ed12e">{ui('dynamicReportTotalRow')}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalDebit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctdr) || 0), 0))}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalCredit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctcr) || 0), 0))}</TableCell>
+              </TableRow>
             </TableBody>
           </Table>
           {manual && <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__manualEntry">{ui('dynamicReportManualEntry')}</p>}
