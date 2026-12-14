@@ -108,6 +108,21 @@ export function serverPeriodBounds(filters, zone) {
   };
 }
 
+/** The period filter trigger label: a calendar icon before the translated period name. */
+function PeriodLabel({ label }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <CalendarBlankIcon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-period" />
+      {label}
+    </span>
+  );
+}
+
+/** `labelFor` of the period filter, built outside the page so no component is defined inside it. */
+function periodLabelRenderer(ui) {
+  return (p) => <PeriodLabel label={ui(PERIOD_LABEL[p])} data-testid={`PeriodLabel__convrate-period-${p}`} />;
+}
+
 /**
  * What the list shows while the server zone is unknown: nothing, as loading — so the times never
  * render unconverted first and then jump.
@@ -184,6 +199,7 @@ function useServerZone(apiFetch) {
  */
 export default function ConversionRatesPage({ apiBaseUrl }) {
   const ui = useUI();
+  const periodLabelFor = useMemo(() => periodLabelRenderer(ui), [ui]);
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
   const orgIso = useCurrency();
@@ -408,12 +424,7 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               value={filters.period}
               onChange={(v) => updateFilters({ period: v || DEFAULT_PERIOD })}
               codes={[...PERIODS]}
-              labelFor={(p) => (
-                <span className="inline-flex items-center gap-1">
-                  <CalendarBlankIcon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-period" />
-                  {ui(PERIOD_LABEL[p])}
-                </span>
-              )}
+              labelFor={periodLabelFor}
               renderLabel={(p) => ui(PERIOD_LABEL[p])}
               allLabel={null}
               heading={ui('convRatePeriod')}

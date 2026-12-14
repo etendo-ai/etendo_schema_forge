@@ -302,9 +302,21 @@ function isReadableZoneName(name) {
  * Drops the word "estándar" / "Standard" of an `Intl` long zone name (*hora estándar de Argentina* →
  * *hora de Argentina*, *Argentina Standard Time* → *Argentina Time*): the short name of the design.
  */
+const STANDARD_WORDS = new Set(['estándar', 'standard']);
+
+/** Splits on whitespace without a quantified regex (Sonar S5852): one char per split, empties dropped. */
+function words(name) {
+  return name.split(/\s/u).filter(Boolean);
+}
+
 function withoutStandardWord(name) {
   if (typeof name !== 'string') return name;
-  return name.replace(/\s+(?:estándar|standard)(?=\s)/giu, '');
+  const parts = words(name);
+  const last = parts.length - 1;
+  // Only an inner word is dropped: it must have a word before and after it.
+  return parts
+    .filter((word, i) => i === 0 || i === last || !STANDARD_WORDS.has(word.toLowerCase()))
+    .join(' ');
 }
 
 function intlZoneName(zone, epoch, locale, style) {
@@ -356,11 +368,21 @@ export function zoneUtcOffset(zone, epoch = Date.now()) {
   return `UTC${m[1] === '-' ? '\u2212' : '+'}${hh}:${mm}`;
 }
 
+/** Longest first: "hora de la " must win over "hora de ". */
+const ZONE_REGION_PREFIXES = ['hora de la ', 'hora del ', 'hora de '];
+const ZONE_REGION_SUFFIX = ' time';
+
 /** The region of a readable {@link zoneName}: without its "hora de/del" prefix or "Time" suffix. */
 function zoneRegion(name) {
   if (!isReadableZoneName(name)) return null;
-  const region = name.replace(/^hora\s+(?:de\s+la|del|de)\s+/iu, '').replace(/\s+time$/iu, '').trim();
-  return region || null;
+  let region = words(name).join(' ');
+  const lower = region.toLowerCase();
+  const prefix = ZONE_REGION_PREFIXES.find((p) => lower.startsWith(p));
+  if (prefix) region = region.slice(prefix.length);
+  if (region.toLowerCase().endsWith(ZONE_REGION_SUFFIX)) {
+    region = region.slice(0, region.length - ZONE_REGION_SUFFIX.length);
+  }
+  return region.trim() || null;
 }
 
 /**

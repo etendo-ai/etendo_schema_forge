@@ -391,6 +391,20 @@ function resolveChipText({ chipLabel, hasSelection, value, options, filteredOpti
   return selectedOption ? chipLabel(selectedOption) : (displayValue || resolvedDisplay || value);
 }
 
+/** Chip leading node (ETP-6365: currency flag): the caller's `optionLeading` for the selected option
+ * when it is loaded; null without `optionLeading`, without a selection or when it is not loaded. */
+function resolveChipLeading({ optionLeading, hasSelection, value, options, filteredOptions, fieldKey }) {
+  const selectedOption = optionLeading && hasSelection
+    ? findSelectedOption({ value, options, filteredOptions })
+    : null;
+  if (!selectedOption) return null;
+  return (
+    <span className="inline-flex shrink-0" data-testid={`field-${fieldKey}-chip-leading`}>
+      {optionLeading(selectedOption)}
+    </span>
+  );
+}
+
 /** While the list is open, closes ONLY the list on Escape. Radix Dialog listens for Escape on
  * `document` in the capture phase, which runs before any React onKeyDown, so a `window` capture
  * listener (registered only while open) is the one that runs first. */
@@ -908,14 +922,9 @@ export function CreatableSearchSelect({
   const chipText = resolveChipText({
     chipLabel, hasSelection, value, options, filteredOptions, displayValue, resolvedDisplay,
   });
-  const chipSelectedOption = optionLeading && hasSelection
-    ? findSelectedOption({ value, options, filteredOptions })
-    : null;
-  const chipLeading = chipSelectedOption ? (
-    <span className="inline-flex shrink-0" data-testid={`field-${field.key}-chip-leading`}>
-      {optionLeading(chipSelectedOption)}
-    </span>
-  ) : null;
+  const chipLeading = resolveChipLeading({
+    optionLeading, hasSelection, value, options, filteredOptions, fieldKey: field.key,
+  });
 
   const handleSelect = (opt) => {
     isEditingRef.current = false;
