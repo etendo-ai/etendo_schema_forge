@@ -136,6 +136,17 @@ test('centerOptionInPanel reports centring correctly under scale', () => {
   near(clamped.scrollTop, 950 - 85);
 });
 
+test('centerOptionInPanel falls back to unscaled maths for a zero-height or height-less panel rect', () => {
+  const base = { offsetHeight: 200, clientHeight: 200, scrollHeight: 2000 };
+  const rects = [{ top: 100, height: 0 }, { top: 100 }];
+  for (const rect of rects) {
+    const panel = { getBoundingClientRect: () => rect, scrollTop: 0, ...base };
+    assert.equal(centerOptionInPanel(panel, fakeBox(700, 30)), true);
+    assert.ok(Number.isFinite(panel.scrollTop));
+    near(panel.scrollTop, 600 - (200 - 30) / 2);
+  }
+});
+
 test('centerOptionInPanel is a no-op without a panel or an option', () => {
   assert.doesNotThrow(() => centerOptionInPanel(null, fakeBox(0, 10)));
   assert.doesNotThrow(() => centerOptionInPanel(fakeBox(0, 10), null));

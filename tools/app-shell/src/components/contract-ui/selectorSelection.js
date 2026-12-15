@@ -1,6 +1,6 @@
 /**
  * The committed-value logic shared by the paged selectors (InlineSearchCombo, CreatableSearchSelect,
- * SelectorInput). Pure: no React, no DOM except `centerOptionInPanel`.
+ * SelectorInput). Pure: no React, no DOM except `centerOptionInPanel` and its `layoutBorderBoxHeight`.
  */
 
 // ETP-5903 — how many pages (of the component's own page size) a reopened selector may load to
@@ -136,7 +136,7 @@ export function centerOptionInPanel(panel, option) {
   const panelRect = panel.getBoundingClientRect();
   const optionRect = option.getBoundingClientRect();
   const height = layoutBorderBoxHeight(panel);
-  const scale = height ? panelRect.height / height : 1;
+  const scale = height > 0 && panelRect.height > 0 ? panelRect.height / height : 1;
   const offsetInPanel = (optionRect.top - panelRect.top) / scale + panel.scrollTop;
   const target = offsetInPanel - (panel.clientHeight - optionRect.height / scale) / 2;
   panel.scrollTop = Math.max(0, target);
