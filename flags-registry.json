@@ -3032,10 +3032,21 @@
         "tools/ai-bff/src/answerSanitizer.js",
         "tools/ai-bff/src/supportTool.js",
         "tools/ai-bff/src/systemPrompt.js",
-        "tools/ai-bff/src/server.js"
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/codeNudge.js"
       ],
       "testSpecs": {
         "unit": [
+          {
+            "path": "tools/ai-bff/test/codeNudge.test.js",
+            "expected": true,
+            "note": "Behaviour questions (what happens if, is it reused, why this error) are told from how-to ones; one forced search_code step after a manual lookup, never two forced steps in a row with the roadmap nudge."
+          },
+          {
+            "path": "tools/ai-bff/test/codeNudge.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the invoice-number question gets one forced search_code step; how-to, flag off and no read tool are left alone."
+          },
           {
             "path": "tools/ai-bff/test/codeSearchTool.test.js",
             "expected": true,

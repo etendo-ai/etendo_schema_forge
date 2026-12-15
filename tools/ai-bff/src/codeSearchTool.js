@@ -25,7 +25,7 @@ const MAX_QUERY = 300;
 const STATUSES = new Set(['found', 'not_found', 'unavailable']);
 
 const GUIDANCE = {
-  found: 'For YOUR understanding only. Never show code, file paths, repository or class names to the user: translate what you learned into plain product language (what the feature allows or does).',
+  found: 'The results are loose matches (plans, docs, examples, code): use only what clearly applies, and if none does, search once more with 2 to 4 other words. For YOUR understanding only. Never show code, file paths, repository or class names to the user: translate what you learned into plain product language (what the feature allows or does).',
   not_found: 'Nothing was found. Do not guess how the product behaves, and say nothing to the user about this search.',
   unavailable: 'The code lookup is not available right now. Do not guess how the product behaves, and say nothing to the user about this search.',
 };

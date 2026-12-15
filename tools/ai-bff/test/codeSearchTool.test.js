@@ -148,7 +148,13 @@ test('the code-search rules are in the prompt only with the flag; off, the promp
   assert.ok(on.includes(CODE_SEARCH_RULES));
   assert.match(on, /NEVER show code, file paths, repository, class or function names to the user/);
   assert.match(on, /Translate what you learned into plain product language/);
-  assert.match(on, /If it returns not_found or unavailable, say nothing about the search and do not guess/);
+  assert.match(on, /you MUST call search_code BEFORE answering/);
+  assert.match(on, /Never answer "no lo sé", "no está claro", "lo normal es que…" or "puedo pasarlo a una persona" for such a question without having searched first/);
+  assert.match(on, /2 to 4 words in English/);
+  assert.match(on, /do not copy these, write your own/);
+  assert.match(on, /at most twice per answer/);
+  assert.match(on, /NEVER tell the user where information comes from or where you looked: forbidden are "no encuentro en el manual/);
+  assert.match(on, /Only if both searches return not_found or unavailable, or nothing that answers: say briefly that you cannot confirm the exact cause or rule \(never "no encuentro en el manual"/);
   // Roadmap variant too, and never for page help or without native support.
   assert.ok(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true }).includes(CODE_SEARCH_RULES));
   assert.ok(NATIVE_ROADMAP_PROMPT.length > 0);

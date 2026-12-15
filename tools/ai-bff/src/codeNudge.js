@@ -1,0 +1,78 @@
+/**
+ * Flag `support-code-search`: a question about how the product BEHAVES ("what happens if…", "is the number reused",
+ * "why do I get this error", "how is it calculated") must not be answered with "the manual does not say". The prompt
+ * asks for a search_code call; this module ENFORCES it like roadmapNudge.js does for the roadmap: `prepareStep`
+ * forces the NEXT step to be a search_code call (the model writes the query from the conversation) when the user's
+ * question is a behaviour question, the turn already read the manual or the account (manual_*, etendo_*) and has not
+ * called search_code. The step after it is free, so the answer is written with the result in hand (and the model may
+ * search once more with other words). At most one forced step per turn: once search_code appears in the steps the
+ * gate is open. Plain how-to questions are left alone: no extra latency.
+ *
+ * Both nudges together (`turnNudge`): a behaviour question takes the code step; any other capability question takes
+ * the roadmap step. Never two forced steps in a row: the step right after a forced one is always free, so the model
+ * can answer or ask for more itself. (A question that is both, "¿se puede reutilizar el número?", gets the code
+ * step; the roadmap step is only forced if the model then keeps working and the question still reads as a capability
+ * one, and never directly after the code step.)
+ */
+import { roadmapNudge } from './roadmapNudge.js';
+
+const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+const BEHAVIOUR = [
+  // ES: what happens, is it reused / recalculated / kept, how is it calculated or decided
+  /\bque (pasa|ocurre|sucede|pasaria|ocurriria|sucederia)\b/, /\bque va a pasar\b/,
+  /\bse (vuelve a |va a )?(re)?(utiliza|usa|usan|utilizan|reutiliza|reutilizan|reusa|calcula|recalcula|genera|asigna|bloquea|borra|elimina|actualiza|duplica|conserva|mantiene|pierde|redondea|aplica|cobra|descuenta|cierra|reabre|renumera|salta)\b/,
+  /\bse vuelve a (usar|utilizar|asignar|generar|calcular)\b/, /\bcomo se (calcula|calculan|determina|asigna|genera|decide|redondea|aplica|ordena|numera|actualiza)\b/,
+  /\bcuando se (calcula|genera|asigna|actualiza|recalcula|numera|bloquea|cierra)\b/,
+  /\bpor que (me )?(sale|salen|aparece|aparecen|da|dan|muestra|falla|devuelve|no (me )?(deja|permite|aparece|sale|funciona|cuadra|calcula|actualiza|guarda|carga))\b/,
+  /\b(de donde|por que) (sale|salen|viene|vienen)\b/, /\ba que se debe\b/, /\bque significa (el|este|ese) (error|mensaje|aviso)\b/,
+  /\b(me )?(sale|aparece|da|muestra|devuelve) (el |un |este |ese )?(error|mensaje|aviso)\b/, /\bqueda(n)? (repetido|duplicado|vacio|bloqueado|huerfano)\b/,
+  /\b(numero|numeracion|secuencia|codigo|saldo|importe|total|impuesto|descuento|stock|coste) .{0,40}(se (reutiliza|vuelve|salta|repite|recalcula|calcula|pierde)|cambia)\b/,
+  // EN
+  /\bwhat happens (if|when|to)\b/, /\bwhat will happen\b/, /\bwhy (do|does|did|is|are|am|can t|cannot|can't|won t|wont|isn t)\b/,
+  /\bhow (is|are) .{0,40}(calculated|determined|assigned|generated|decided|rounded|numbered)\b/, /\b(is|are) .{0,40}(reused|recalculated|kept|lost|deleted)\b/,
+  /\bwhen (is|are) .{0,40}(calculated|assigned|generated|updated)\b/, /\bwhy (do i|am i) (get|seeing)\b/,
+];
+
+/** Whether the user's text asks how the product behaves, why something happens or what happens if (ES + EN). */
+export function isBehaviourQuestion(text) {
+  const t = fold(text).replace(/[¿?¡!,.;:]/g, ' ').replace(/\s+/g, ' ');
+  return BEHAVIOUR.some(pattern => pattern.test(t));
+}
+
+const READ_TOOL = /^(manual_|etendo_)/;
+
+function calls(steps) {
+  return (steps || []).flatMap(step => (step?.toolCalls || []).map(call => call.toolName));
+}
+
+/**
+ * The `prepareStep` result for the next step: force search_code, or undefined to leave the step alone.
+ *
+ * @param {{steps?: Array, userText?: string, tools?: object}} turn what the turn has done so far and its tools
+ */
+export function codeNudge({ steps, userText, tools }) {
+  if (!tools || !tools.search_code) return undefined;
+  const names = calls(steps);
+  if (names.includes('search_code')) return undefined;
+  if (!names.some(name => READ_TOOL.test(name) && name !== 'etendo_feedback')) return undefined;
+  if (!isBehaviourQuestion(userText)) return undefined;
+  return { toolChoice: { type: 'tool', toolName: 'search_code' } };
+}
+
+/** The last step's tool names: a forced step is always followed by a free one. */
+function lastStepCalls(steps) {
+  const last = (steps || [])[(steps || []).length - 1];
+  return (last?.toolCalls || []).map(call => call.toolName);
+}
+
+/** `prepareStep` for both nudges, see the header. Undefined when neither applies. */
+export function turnNudge({ steps, userText, tools }) {
+  const last = lastStepCalls(steps);
+  if (!last.includes('check_roadmap') && !last.includes('search_code')) {
+    const code = codeNudge({ steps, userText, tools });
+    if (code) return code;
+  }
+  if (last.includes('search_code')) return undefined;
+  return roadmapNudge({ steps, userText, tools });
+}
