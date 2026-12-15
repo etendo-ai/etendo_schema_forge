@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/windows/registry.js
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import menuConfig from '../../menu.json' with { type: 'json' };
@@ -153,5 +153,36 @@ describe('audited standard table contract slots', () => {
     assert.equal(map.warehouse.standardListViewHeaderTable, null);
     assert.equal(map.product.standardListViewLayout, 'gallery');
     assert.equal(map.contacts.standardListViewLayout, 'default');
+  });
+});
+
+describe('custom-fields windows are grid-view surfaces (ETP-6591)', () => {
+  // Windows that opt into custom fields but are knowingly not a standard grid-view surface.
+  // Each entry needs a reason; keep empty unless a window genuinely cannot render the columns.
+  const NOT_GRID_VIEW_SURFACE = {};
+  const artifactsDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../../artifacts');
+  const optedIn = readdirSync(artifactsDir).filter((dir) => {
+    const file = join(artifactsDir, dir, 'decisions.json');
+    if (!existsSync(file)) return false;
+    const cf = JSON.parse(readFileSync(file, 'utf8')).window?.customFields;
+    return Boolean(cf);
+  });
+
+  it('finds the windows that opt into custom fields', () => {
+    assert.ok(optedIn.length >= 25, `expected >= 25 opted-in windows, got ${optedIn.length}`);
+    assert.ok(optedIn.includes('business-partner-category'));
+    assert.ok(optedIn.includes('financial-account'));
+  });
+
+  it('every opted-in window is eligible as a standard list-view surface', () => {
+    const map = buildWindowMap();
+    const missing = optedIn.filter(
+      (name) => !NOT_GRID_VIEW_SURFACE[name] && map[name]?.standardListViewSource !== true,
+    );
+    assert.deepEqual(
+      missing,
+      [],
+      `window(s) opt into customFields but are not a grid-view surface (add to registry allowlist): ${missing.join(', ')}`,
+    );
   });
 });
