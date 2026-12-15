@@ -5,13 +5,18 @@ import {
   ATTR_LIST_PARAMS,
   buildCustomFieldColumns,
   customFieldQueryColumn,
+  customFieldExtraColumnsProp,
   customFieldValue,
   hasOrJunctionCustomFieldCondition,
+  hiddenColumnsWithCustomFields,
   isCustomFieldKey,
   isCustomFieldsWindow,
   mergeAttrFilterSegments,
+  resolveCustomFieldsAccess,
+  resolvePrintableSort,
   toAttrFilter,
 } from '../customFieldColumns.js';
+import { CUSTOM_FIELDS_CAPABILITY } from '../../../lib/capabilityVisibility.js';
 
 const DEFINITIONS = [
   { id: 'T1', dataType: 'T', name: 'Notes' },
@@ -235,6 +240,11 @@ describe('hasOrJunctionCustomFieldCondition', () => {
     assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, plain] }, columns), false);
   });
 
+  it('is false when conditions is undefined or null', () => {
+    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or' }, columns), false);
+    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: null }, columns), false);
+  });
+
   it('is false when the field is not a known custom-field column, or with no filter', () => {
     assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, cf] }, [{ key: 'name' }]), false);
     assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, cf] }, null), false);
@@ -269,5 +279,70 @@ describe('key helpers', () => {
   it('lists the params a _distinct or _summary fetch must not carry, frozen', () => {
     assert.deepEqual([...ATTR_LIST_PARAMS], ['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']);
     assert.equal(Object.isFrozen(ATTR_LIST_PARAMS), true);
+  });
+});
+
+describe('resolveCustomFieldsAccess', () => {
+  const caps = { [CUSTOM_FIELDS_CAPABILITY]: true };
+
+  it('is neither candidate nor enabled when the window did not opt in', () => {
+    assert.deepEqual(resolveCustomFieldsAccess(false, true, caps), { candidate: false, enabled: false });
+  });
+
+  it('is neither candidate nor enabled when the surface is not grid-eligible', () => {
+    assert.deepEqual(resolveCustomFieldsAccess(true, false, caps), { candidate: false, enabled: false });
+  });
+
+  it('is a candidate but not enabled when the capability is off or the map is unloaded', () => {
+    assert.deepEqual(resolveCustomFieldsAccess(true, true, { [CUSTOM_FIELDS_CAPABILITY]: false }), { candidate: true, enabled: false });
+    assert.deepEqual(resolveCustomFieldsAccess(true, true, {}), { candidate: true, enabled: false });
+    assert.deepEqual(resolveCustomFieldsAccess(true, true, undefined), { candidate: true, enabled: false });
+  });
+
+  it('is a candidate and enabled when the capability is on', () => {
+    assert.deepEqual(resolveCustomFieldsAccess(true, true, caps), { candidate: true, enabled: true });
+  });
+});
+
+describe('customFieldExtraColumnsProp', () => {
+  it('gives an empty object for no columns', () => {
+    assert.deepEqual(customFieldExtraColumnsProp([]), {});
+  });
+
+  it('wraps a non-empty list as extraColumns, same reference', () => {
+    const columns = [{ key: 'cf:A' }];
+    assert.equal(customFieldExtraColumnsProp(columns).extraColumns, columns);
+  });
+});
+
+describe('hiddenColumnsWithCustomFields', () => {
+  const hidden = ['a'];
+  const cfColumns = [{ key: 'cf:A' }, { key: 'cf:B' }];
+
+  it('returns the same reference when there are no custom-field columns', () => {
+    assert.equal(hiddenColumnsWithCustomFields(hidden, [], false), hidden);
+  });
+
+  it('returns the same reference when the grid view is active', () => {
+    assert.equal(hiddenColumnsWithCustomFields(hidden, cfColumns, true), hidden);
+  });
+
+  it('appends the custom-field keys, without mutating the input, otherwise', () => {
+    assert.deepEqual(hiddenColumnsWithCustomFields(hidden, cfColumns, false), ['a', 'cf:A', 'cf:B']);
+    assert.deepEqual(hidden, ['a']);
+  });
+});
+
+describe('resolvePrintableSort', () => {
+  it('falls back to the window sort and direction for a cf: key', () => {
+    assert.deepEqual(resolvePrintableSort('cf:A', 'desc', 'documentNo', 'asc'), {
+      sortColumn: 'documentNo', sortDirection: 'asc',
+    });
+  });
+
+  it('passes any other key through', () => {
+    assert.deepEqual(resolvePrintableSort('name', 'desc', 'documentNo', 'asc'), {
+      sortColumn: 'name', sortDirection: 'desc',
+    });
   });
 });
