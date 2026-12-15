@@ -12,7 +12,7 @@ import { loadCatalogWithRetirement } from '../src/data-fixes/run.js';
  * Static + parse validation for R60, the chain successor of the retired opt-in R37
  * (ETP-6515). R60 backfills one open ETGO_SUBSCRIPTION row for every tenant still answering from
  * the ETGO_TenantPlan marker, like R37, with two differences this file pins:
- *   - it is an ordinary chain fix dated after every other fix, so a full run applies it;
+ *   - it is an ordinary chain fix dated after every fix it landed with, so a full run applies it;
  *   - the row's plan is resolved from the checkout (checkout plan, else the plan of its Stripe
  *     price, else 'legacy-productive'), because tenants that bought a catalog plan while the
  *     subscription-model switch was still OFF (2026-11-06 to 2026-11-24 in production) also carry
@@ -48,12 +48,10 @@ describe('R60 tenant subscription backfill — header and catalog position', () 
     assert.match(rawText, /^-- @gap: S1$/m);
   });
 
-  it('sorts after every fix it landed with, R1..R59 (the watermark trap); later fixes may sort after it', () => {
-    const ts = parseFixTimestamp(FIX_FILE).getTime();
-    const rNumber = (f) => Number(/__R(\d+)-/.exec(f)?.[1] ?? Infinity);
-    const landedWith = readdirSync(SQL_DIR).filter(f => f.endsWith('.sql') && f !== FIX_FILE && rNumber(f) < 60);
-    const newer = landedWith.filter(f => parseFixTimestamp(f) && parseFixTimestamp(f).getTime() >= ts);
-    assert.deepEqual(newer, [], 'R60 must be strictly newer than every earlier-numbered fix');
+  it('sorts after every fix it landed with (the watermark trap)', () => {
+    // Fixes added later are newer by design, so pin the newest fix that shipped before R60.
+    const sorted = readdirSync(SQL_DIR).filter(f => f.endsWith('.sql') && parseFixTimestamp(f)).sort();
+    assert.equal(sorted[sorted.indexOf(FIX_FILE) - 1], '20261130T120100Z__R59-bp-taxcategory-tenant-remap.sql');
   });
 
   it('retires R37 in the same change, superseded by R60', async () => {

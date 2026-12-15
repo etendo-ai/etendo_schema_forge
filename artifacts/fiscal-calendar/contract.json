@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-12-14T13:18:08.176Z",
-  "checksum": "c2fa6a4ad4afc273",
+  "updatedAt": "2026-12-14T15:27:27.308Z",
+  "checksum": "bba1b22f4d8d64c6",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -142,10 +142,7 @@
               "type": "computed",
               "source": "false"
             },
-            "defaultValue": "N",
-            "validation": {
-              "maxLength": 1
-            }
+            "defaultValue": "N"
           },
           {
             "name": "etgoPeriodStatus",
@@ -199,9 +196,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 60
             }
           },
           {
@@ -223,9 +217,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 1
             }
           }
         ],
@@ -342,8 +333,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -377,8 +367,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -387,10 +376,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "createRegFactAcct",
@@ -398,10 +384,7 @@
             "column": "Create_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "dropRegFactAcct",
@@ -409,10 +392,7 @@
             "column": "Drop_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "organization",
@@ -422,8 +402,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -434,8 +413,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -446,8 +424,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -458,8 +435,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -470,8 +446,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -482,8 +457,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -494,8 +468,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -504,10 +477,7 @@
             "column": "EM_Etgo_Period_Status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "etgoIsClosed",
@@ -515,10 +485,7 @@
             "column": "EM_Etgo_Is_Closed",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           }
         ]
       }
