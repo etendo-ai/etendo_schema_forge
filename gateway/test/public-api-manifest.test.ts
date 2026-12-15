@@ -11,6 +11,7 @@ const manifest = JSON.parse(
 test('publishes only explicitly curated fields for Contacts and Product', () => {
   assert.deepEqual(Object.keys(manifest.entities.contacts.fields).sort(), [
     'category',
+    'custom_fields',
     'email',
     'first_name',
     'id',
@@ -30,6 +31,7 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
   ]);
   assert.deepEqual(Object.keys(manifest.entities.product.fields).sort(), [
     'category',
+    'custom_fields',
     'description',
     'id',
     'name',
@@ -126,7 +128,7 @@ test('publishes the business partner category window as contact-category, writab
   assert.equal(category.entityName, 'businessPartnerCategory');
   assert.deepEqual([...category.operations].sort(), ['DELETE', 'GET', 'LIST', 'PATCH', 'POST', 'PUT']);
   assert.equal(category.fields.updated.direction, 'out');
-  assert.deepEqual(Object.keys(category.fields).sort(), ['default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
+  assert.deepEqual(Object.keys(category.fields).sort(), ['custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
   assert.equal(category.fields.is_customer.internalPath, 'etgoIscustomer');
   for (const name of ['search_key', 'name']) assert.equal(category.fields[name].required, true, `contact-category.${name} is required`);
   for (const name of ['description', 'default', 'is_customer']) assert.equal(category.fields[name].required, undefined, name);

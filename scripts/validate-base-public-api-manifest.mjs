@@ -110,10 +110,28 @@ for (const [resource, entity] of Object.entries(entities)) {
   }
 }
 
+// Custom fields (ETP-6584): one container, `custom_fields` -> `_customFields`, on top-level resources only, never
+// filterable as a plain field (the gateway owns `filter[custom_fields.<code>]`).
+let customFieldResources = 0;
+for (const [resource, entity] of Object.entries(entities)) {
+  for (const [field, value] of Object.entries(entity.fields ?? {})) {
+    const marked = value.dataType?.customFields === true;
+    if (!marked && field !== 'custom_fields' && value.internalPath !== '_customFields') continue;
+    const where = `${resource}.${field}`;
+    if (!marked || field !== 'custom_fields' || value.internalPath !== '_customFields' || value.dataType?.type !== 'object') {
+      errors.push(`${where}: the custom fields container must be custom_fields -> _customFields of type object with dataType.customFields`);
+      continue;
+    }
+    if (entity.parent) errors.push(`${where}: a child resource cannot carry custom fields`);
+    if (value.queryable !== false) errors.push(`${where}: the custom fields container must be queryable: false`);
+    customFieldResources += 1;
+  }
+}
+
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
   const children = Object.values(entities).filter((entity) => entity.parent).length;
-  console.log(`Validated ${Object.keys(entities).length} resources, ${children} child resources, ${relationships.length} relationships, ${lookups} lookups, ${enums} enums`);
+  console.log(`Validated ${Object.keys(entities).length} resources, ${children} child resources, ${relationships.length} relationships, ${lookups} lookups, ${enums} enums, ${customFieldResources} with custom fields`);
 }
