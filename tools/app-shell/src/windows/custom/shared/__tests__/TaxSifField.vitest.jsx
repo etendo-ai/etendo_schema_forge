@@ -143,6 +143,45 @@ describe('selectSifFields — Verifactu profile (régimen always + exención/no-
   });
 });
 
+// ETP-6727 — the VERI*FACTU exemption catalog depends on the config tax type. IPSI (02)
+// only allows E1–E6 (AEAT Validaciones Veri*Factu §5.2.3, Ley 8/1991); IVA (01) and
+// IGIC (03) keep E1–E8. Same column and codes, so no stored value changes meaning.
+describe('selectSifFields — Verifactu exemption catalog per tax type (ETP-6727)', () => {
+  const exemptionOf = (tAXType, data = {}) =>
+    pick({ profile: 'verifactu', verifactuRecord: { tAXType }, data: { taxExempt: 'Y', ...data } })
+      .find((f) => f.key === 'etvfacExemptionCause');
+
+  it('IPSI → only E1–E6, labelled with the IPSI descriptions', () => {
+    const field = exemptionOf('02');
+    expect(field.column).toBe('EM_Etvfac_Exemption_Cause');
+    expect(field.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6']);
+    for (const opt of field.options) {
+      expect(opt.description).toBe(`taxSif.opt.verifactuExemptionIpsi.${opt.value}`);
+    }
+  });
+
+  it.each([['01'], ['03']])('tAXType %s → unchanged E1–E8 with the generic descriptions', (tAXType) => {
+    const field = exemptionOf(tAXType);
+    expect(field.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8']);
+    for (const opt of field.options) {
+      expect(opt.description).toBe(`taxSif.opt.verifactuExemption.${opt.value}`);
+    }
+  });
+
+  it('IPSI tax already storing E7 keeps it as an extra option so the field is not shown empty', () => {
+    const byKey = exemptionOf('02', { etvfacExemptionCause: 'E7' });
+    expect(byKey.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']);
+    expect(byKey.options[6].description).toBe('taxSif.opt.verifactuExemption.E7');
+    // Invoice-line selector rows are keyed by the AD column instead of the apiKey.
+    const byColumn = exemptionOf('02', { EM_Etvfac_Exemption_Cause: 'E8' });
+    expect(byColumn.options.map((o) => o.value).at(-1)).toBe('E8');
+  });
+
+  it('IPSI tax storing a valid IPSI code gets no extra option', () => {
+    expect(exemptionOf('02', { etvfacExemptionCause: 'E2' }).options).toHaveLength(6);
+  });
+});
+
 describe('selectSifFields — option shape and i18n keys', () => {
   it('builds options as { value, label } with the AEAT code prefix and taxSif.* label key', () => {
     const [f] = pick({ profile: 'tbai', verifactuRecord: null, data: {} });
