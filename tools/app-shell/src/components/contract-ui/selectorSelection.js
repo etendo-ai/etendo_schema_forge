@@ -135,11 +135,28 @@ export function centerOptionInPanel(panel, option) {
   if (!panel || !option) return false;
   const panelRect = panel.getBoundingClientRect();
   const optionRect = option.getBoundingClientRect();
-  const scale = panel.offsetHeight ? panelRect.height / panel.offsetHeight : 1;
+  const height = layoutBorderBoxHeight(panel);
+  const scale = height ? panelRect.height / height : 1;
   const offsetInPanel = (optionRect.top - panelRect.top) / scale + panel.scrollTop;
   const target = offsetInPanel - (panel.clientHeight - optionRect.height / scale) / 2;
   panel.scrollTop = Math.max(0, target);
   return target <= panel.scrollHeight - panel.clientHeight;
+}
+
+/**
+ * ETP-6640 — `el`'s untransformed border-box height. The computed style keeps the fractions that
+ * `offsetHeight` rounds away: on a 385.7 px panel that rounding alone would read as a scale and move
+ * a far option ~20 px. Falls back to `offsetHeight` without a real element (tests, detached nodes).
+ */
+function layoutBorderBoxHeight(el) {
+  if (typeof Element === 'undefined' || !(el instanceof Element)) return el.offsetHeight;
+  const cs = getComputedStyle(el);
+  let height = Number.parseFloat(cs.height);
+  if (cs.boxSizing !== 'border-box') {
+    height += ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+      .reduce((sum, key) => sum + (Number.parseFloat(cs[key]) || 0), 0);
+  }
+  return height > 0 ? height : el.offsetHeight;
 }
 
 /**
