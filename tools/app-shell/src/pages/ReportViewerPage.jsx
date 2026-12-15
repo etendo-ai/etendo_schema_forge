@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   FileTextIcon,
   PrinterIcon,
@@ -47,23 +48,26 @@ export { PopupMultiSelector };
 
 export { buildReportFilename };
 
-// ETP-5116 — report categories with a real permission-anchor AD_Window (see
-// menu.json's matching windowId for each). A category not listed here (e.g.
-// "purchases") is intentionally NOT gated by window access — it's kept
-// menu-hidden only, a deliberate decision made earlier in this same ticket.
-const REPORT_CATEGORY_WINDOW_IDS = {
-  finance: 'D647D118F5014D00AF47A636B2CD0DD3',
+// ETP-5116 — report categories with a permission anchor (see menu.json's matching accessFeature
+// for each). ETP-4802: the anchor is the GO feature `financial-reports` / `inventory-stock-report`
+// (the role's GO Access row, or the legacy anchor-window grant while it has none), published by the
+// backend as `windowAccess[<feature id>]`. A category not listed here (e.g. "purchases") is
+// intentionally NOT gated by feature access — it's kept menu-hidden only, a deliberate decision made
+// earlier in ETP-5116.
+const FINANCIAL_REPORTS_FEATURE_ID = 'financial-reports';
+const REPORT_CATEGORY_ACCESS_KEYS = {
+  finance: FINANCIAL_REPORTS_FEATURE_ID,
   // ETP-6389 — Tesorería › Informes shares the Financial Reports anchor window: the aging reports
   // moved out of the finance category, not out of that permission.
-  treasury: 'D647D118F5014D00AF47A636B2CD0DD3',
+  treasury: FINANCIAL_REPORTS_FEATURE_ID,
   // ETP-6380 — Impuestos › Informes shares it too: the Tax Report moved out of the finance
   // category, not out of that permission.
-  taxes: 'D647D118F5014D00AF47A636B2CD0DD3',
-  inventory: '6346B88619F948F9A42224BDB0B239FA',
+  taxes: FINANCIAL_REPORTS_FEATURE_ID,
+  inventory: 'inventory-stock-report',
 };
 
 // ETP-5402 QA follow-up — the report ids ReportAccessCatalog.java actually covers, one array per
-// REPORT_CATEGORY_WINDOW_IDS key (a category absent from that map has no per-report catalog
+// REPORT_CATEGORY_ACCESS_KEYS key (a category absent from that map has no per-report catalog
 // entries either, and stays permissive/ungated exactly as it does today). Used to (a) let a role
 // through the category gate below via a real per-report grant even without the coarse window
 // grant (e.g. Sales holds `aging-receivable` but not the Financial Reports window), and (b)
@@ -1586,7 +1590,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
             data-testid="action-cancel"
             onClick={onBack}
           >
-            {ui('cancel')}
+            {ui('goBack')}
           </Button>
           <div className="flex items-center gap-1">
             {/* Explicit reset for the OTHER case the auto-invalidate above
@@ -2000,8 +2004,14 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, opening
   );
 }
 
+/** A `report=` the loaded catalogue does not hold (ETP-6722 obs 9); false until the catalogue and the access map are in. */
+function isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport }) {
+  return Boolean(reportId) && !loading && Boolean(reportAccess) && reports.length > 0 && !selectedReport;
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
+  const ui = useUI();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -2053,7 +2063,7 @@ export default function ReportViewerPage() {
   // permission anchor; a category absent from this map (e.g. "purchases",
   // deliberately still menu-hidden only, per this ticket's own decision) is
   // never gated here — useWindowAccess(null) already fails closed to 'none',
-  // so categoryWindowId must be checked as well, not just the tier.
+  // so categoryAccessKey must be checked as well, not just the tier.
   // useWindowAccess fails closed to 'none' while windowAccess is still loading,
   // so an authorized user briefly sees the guard too until it resolves, then
   // the effect below re-fires once categoryAccessDenied flips to false.
@@ -2064,12 +2074,12 @@ export default function ReportViewerPage() {
   // against the fetched `reportAccess` map. Both checks fail closed while their own data is
   // still loading, so `categoryAccessDenied` briefly stays true (same transient guard flash the
   // window-only version already had) until whichever resolves last flips it.
-  const categoryWindowId = REPORT_CATEGORY_WINDOW_IDS[categoryFilter] ?? null;
-  const categoryWindowAccessTier = useWindowAccess(categoryWindowId);
+  const categoryAccessKey = REPORT_CATEGORY_ACCESS_KEYS[categoryFilter] ?? null;
+  const categoryAccessTier = useWindowAccess(categoryAccessKey);
   const categoryReportIds = REPORT_CATEGORY_REPORT_IDS[categoryFilter] ?? null;
   const hasAccessibleReportInCategory = Boolean(categoryReportIds) && Boolean(reportAccess)
     && categoryReportIds.some((id) => reportAccess[id] !== undefined);
-  const categoryAccessDenied = Boolean(categoryWindowId) && categoryWindowAccessTier === 'none'
+  const categoryAccessDenied = Boolean(categoryAccessKey) && categoryAccessTier === 'none'
     && !hasAccessibleReportInCategory;
 
   useEffect(() => {
@@ -2094,7 +2104,7 @@ export default function ReportViewerPage() {
   // ANY REPORT_CATEGORY_REPORT_IDS list, regardless of the current `categoryFilter` — this page
   // also renders every category mixed together with no `?category=` at all) only shows when the
   // caller's own `reportAccess` map has an entry for it. A non-catalog row (e.g. "purchases",
-  // deliberately ungated per ETP-5116's own decision — see REPORT_CATEGORY_WINDOW_IDS above)
+  // deliberately ungated per ETP-5116's own decision — see REPORT_CATEGORY_ACCESS_KEYS above)
   // always passes through unfiltered. While `reportAccess` is still loading (`null`), every row
   // passes through unfiltered too — the same transient "not gated yet" window the category-level
   // guard above already has, not a new behavior.
@@ -2133,6 +2143,14 @@ export default function ReportViewerPage() {
   };
 
   const clearReport = () => { setOpening(null); setSearchParams(categoryOnly()); };
+  // ETP-6722 obs 9: a `report=` the catalogue does not hold (mistyped, renamed, or not granted to this role) used
+  // to show the list with no word; say so once and drop it. Waits for the catalogue and the access map.
+  const unknownReport = isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport });
+  useEffect(() => {
+    if (!unknownReport) return;
+    toast.error(ui('reportNotFound'));
+    setSearchParams(categoryOnly(), { replace: true });
+  }, [unknownReport]); // eslint-disable-line react-hooks/exhaustive-deps
   // The dynamic view's own writes go through the router (replace: no new history entry), so the
   // router and the address bar never disagree.
   const writeViewSearch = useCallback((next) => setSearchParams(new URLSearchParams(next), { replace: true }), [setSearchParams]);
@@ -2141,14 +2159,14 @@ export default function ReportViewerPage() {
   // real access control (any authenticated user, any role, could reach either
   // by URL regardless of the menu). ReportViewerPage is shared across every
   // report category, so the gate must apply ONLY to categories with a real
-  // permission-anchor window (REPORT_CATEGORY_WINDOW_IDS) — other categories
+  // permission-anchor window (REPORT_CATEGORY_ACCESS_KEYS) — other categories
   // sharing this same page (e.g. "purchases") are unaffected. categoryAccessDenied
   // is computed above (before the fetch effect) so both the effect and this
   // render guard stay in lock-step.
   if (categoryAccessDenied) {
     return (
       <WindowAccessGuard
-        windowId={categoryWindowId}
+        windowId={categoryAccessKey}
         data-testid={`WindowAccessGuard__report-viewer-${categoryFilter}`}
       />
     );

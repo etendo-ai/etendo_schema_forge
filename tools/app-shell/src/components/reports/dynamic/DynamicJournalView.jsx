@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CaretDownIcon, CaretRightIcon, CircleNotchIcon, WarningIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CaretRightIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -359,10 +359,11 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
         </ReportError>
       )}
       {partial && (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground mb-3" data-testid="DynamicJournalView__partialNote">
-          <WarningIcon className="w-4 h-4 shrink-0" data-testid="Warning__journalPartial" />
-          <span>{ui('journalPartialNote')}</span>
-        </p>
+        <ReportError
+          tone="warning"
+          className="mb-3"
+          testId="DynamicJournalView__partialNote"
+          data-testid="ReportError__360cdd">{ui('journalPartialNote')}</ReportError>
       )}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Input

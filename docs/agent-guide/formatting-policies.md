@@ -1,0 +1,34 @@
+# Currency, Date-Only and CSV Policies
+
+Reference moved out of `CLAUDE.md`. Each policy is MANDATORY. Read the relevant section before writing any money/number display, any date parsing or formatting, or any CSV output.
+
+## Currency & Amount Formatting
+
+**Every monetary value MUST be formatted through the canonical currency utilities — never a hand-rolled `Intl.NumberFormat`/`toLocaleString` call.** A hardcoded locale (`'en-US'`, unpinned `undefined`) or a missing `useGrouping: true` silently drops the thousands separator or renders the wrong decimal comma — this exact bug shipped repeatedly across the codebase before ETP-4314 centralized it. Treat any new ad-hoc money formatter as a bug, not a style nit.
+
+- **Browser (React components):** `formatCurrency(currencyCode, value)` and `getCurrencySymbol(currencyCode)` from `tools/app-shell/src/lib/formatCurrency.js`. Never format an amount with `.toFixed()`, `toLocaleString()`, or your own `Intl.NumberFormat` for currency/amount display.
+- **jsreport / PDF / printed reports:** `buildJsreportHelpersString()` from `templates/reports/helpers/report-html-helpers.js` — this is the only helper string that may cross the HTTP boundary into the jsreport container. Never write a second `formatCurrency`/`formatNumber` Handlebars helper by hand.
+- Both read the instance-wide thousands/decimal separators from one shared NEO config source (`GET /sws/neo/currency-format`, `currencyFormatConfig.js`) — see `docs/plans/2026-07-28-currency-format-centralization-proposal.md` for the full architecture.
+- **Quantities, counts, ratios and percentages that are NOT money** (stock units, order quantities, a %): `formatGroupedNumber(value, { minimumFractionDigits, maximumFractionDigits })` (grouped with the instance thousands separator) or `formatPlainDecimal(value)` (ungrouped, for field values), both from `tools/app-shell/src/lib/formatCurrency.js`. Never `toLocaleString`/`Intl.NumberFormat`. Both read the same instance-wide separators as `formatCurrency` through `getCurrencyFormatConfig()`, so panel, modal and tooltip agree. **Trap:** `formatGroupedNumber` defaults to 0 decimals, so a quantity that can be fractional (kg, m, hours) must pass an explicit `maximumFractionDigits` (the Movements tab uses 2) or it is silently rounded to an integer.
+- Before adding a new component or report that displays an amount, **grep for `formatCurrency` first** — there is almost certainly an existing pattern to copy in a sibling window/component.
+
+## Date-Only Parsing & Formatting
+
+**Every business/calendar date (invoice date, movement date, statement date, etc.) MUST be parsed through the canonical date-only utilities — never a hand-rolled `new Date(string)` on a date-only value.** `new Date("2026-08-10")` parses the string as UTC midnight; reading it back with local-time getters (`getDate()`/`getMonth()`/`getFullYear()`) or formatting it with `toLocaleDateString()`/`Intl.DateTimeFormat` without an explicit `timeZone` rolls the displayed day back one under a negative-UTC-offset timezone (e.g. `America/Argentina/Buenos_Aires`). This exact bug shipped repeatedly across the codebase — ETP-4031, then again as ETP-4850 across five unrelated components — before being centralized. Treat any new ad-hoc date-only parser as a bug, not a style nit.
+
+- Use `parseCalendarDate(raw)` and `formatCalendarDate(raw, locales, options)` from `tools/app-shell/src/lib/dateOnly.js`. `parseCalendarDate` extracts the `yyyy-MM-dd` prefix and builds the `Date` via the local-time constructor (`new Date(year, month-1, day)`), so the calendar day is never shifted by the host's timezone offset; `formatCalendarDate` wraps it with `toLocaleDateString`.
+- This applies to sorting/bucketing by date too — e.g. grouping transactions into monthly buckets or comparing against date-range bounds — not just display. Use `parseCalendarDate`, not `new Date(...).getTime()`, whenever the comparison must stay in local-calendar-day space (see `tools/app-shell/src/lib/dateRangeBounds.js`, whose `from`/`to` bounds are local-time `Date`s).
+- A comparator that only orders full timestamp instants (no local-getter reads, no day-bucket keys) is timezone-independent and does not need this helper — don't over-apply the fix where the bug can't occur.
+- Before writing a new date formatter or date-bucketing comparator, **grep for `parseCalendarDate`/`formatCalendarDate` first** — there is almost certainly an existing pattern to copy in a sibling window/component (10+ call sites already use it).
+
+## CSV / Spreadsheet Output
+
+**Every CSV cell MUST go through the canonical neutralization policy — never a hand-rolled escape.** A value starting with `=`, `+`, `-`, `@`, TAB, CR, LF or a full-width variant is executed as a **formula** when the file is opened in Excel, Calc or Sheets (CWE-1236). The victim is not the user who exports, it is whoever opens the file — so this is an output-encoding problem, and quoting alone does not fix it. This shipped repeatedly (ETP-4559/4560 fixed two paths, then ETP-5032 found four more, including the list Print → CSV, which had no escaping at all, and nine accounting reports that had each hand-copied a quoting-only `csvField`). Treat any new ad-hoc CSV escaper as a bug, not a style nit.
+
+- **React component / plain module:** `csvField(value)` from `@etendo-ai/app-shell-core/lib/csv/csvSerializer.js` — neutralize plus RFC 4180 quoting, in that order.
+- **A builder that must keep its own quoting style** (e.g. fiscal-monitor's always-quote `buildCsvAndDownload`): use `neutralizeSpreadsheetCell(value)` from the same module — the policy without the quoting. Do NOT write a second policy.
+- **Handlebars / jsreport templates** (`template-csv.hbs`, `ReportDrawer.CSV_TEMPLATE`): the `csvField` helper from `templates/reports/helpers/report-html-helpers.js` is shipped automatically by `buildJsreportHelpersString()`. **Always TRIPLE-stash it** — `{{{csvField x}}}`, never `{{ }}`: double-stash HTML-escapes the helper's own `""` into `&quot;&quot;` and corrupts the file. Never declare a `csvField` in a per-report `helpers.js`; it is canonical, so a local copy is silently stripped and becomes dead code.
+- **xlsx / Excel exports are deliberately EXEMPT.** A workbook string cell is inert (a formula is a different cell type), so an apostrophe there is visible garbage, not a defence. See `NeoXlsxExportWriter.java` and `buildTemplateXlsx.js`.
+- The policy, the trigger set and the expected output for every input are normative: `{etendo_root}/modules/com.etendoerp.go/docs/security/csv-neutralization-fixtures.md` (contract) and `{etendo_root}/modules/com.etendoerp.go/docs/adr/0004-csv-formula-neutralization.md` (rationale). Add a trigger to the table FIRST, then to all three implementations (Java, `csvSerializer.js`, the jsreport source text). Before writing anything that emits CSV, **grep for `csvField` first**.
+
+

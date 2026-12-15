@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { isStandardListViewSurface } from './standardListViewSurface.js';
+import { isCustomFieldsWindow } from '@/components/custom-fields/customFieldColumns.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { LocaleProvider, useLocale, useLocaleSwitch } from '@/i18n';
 
@@ -19,6 +20,7 @@ export default function WindowLoader({ windowMap, apiBaseUrl }) {
   const [Component, setComponent] = useState(null);
   const [slice, setSlice] = useState(null);
   const [standardListViewSurface, setStandardListViewSurface] = useState(false);
+  const [customFieldsSurface, setCustomFieldsSurface] = useState(false);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -28,6 +30,7 @@ export default function WindowLoader({ windowMap, apiBaseUrl }) {
     setComponent(null);
     setSlice(null);
     setStandardListViewSurface(false);
+    setCustomFieldsSurface(false);
 
     const windowConfig = windowMap[windowName];
     if (!windowConfig) {
@@ -54,6 +57,9 @@ export default function WindowLoader({ windowMap, apiBaseUrl }) {
           windowConfig.standardListViewSource, contract, windowConfig.standardListViewHeaderTable,
           windowConfig.standardListViewLayout,
         ));
+        // ETP-6591 — `window.customFields` reaches the list here, not through the generated page: the generator only
+        // wires it into the DetailView tab. The generated page forwards it to ListView in its prop spread.
+        setCustomFieldsSurface(isCustomFieldsWindow(contract?.window));
         setLoading(false);
       })
       .catch(err => {
@@ -107,6 +113,7 @@ export default function WindowLoader({ windowMap, apiBaseUrl }) {
         windowName={windowName}
         recordId={recordId}
         gridColumnViewsSurface={standardListViewSurface}
+        customFieldsSurface={customFieldsSurface}
         data-testid="Component__f59d7c" />
     </LocaleProvider>
   );

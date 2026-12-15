@@ -3,13 +3,17 @@ import { BuildingsIcon, MagnifyingGlassIcon, UserPlusIcon } from '@phosphor-icon
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { buildOp, extractedCountry, joinMeta, MAX_TEXT, vendorView } from './invoiceInboxReviewModel.js';
+import { formatGroupedNumber } from '@/lib/formatCurrency.js';
+import {
+  buildOp, candidateSimilarity, joinMeta, MAX_TEXT, vendorSimilarityPick, vendorView,
+} from './invoiceInboxReviewModel.js';
 import {
   AiChip, FieldError, OptionRow, ReviewField, ReviewTag, SectionTitle,
 } from './InvoiceInboxReviewParts.jsx';
 import { CommitInput } from './InvoiceInboxReviewInputs.jsx';
 import { EntityPicker, VendorSelect } from './InvoiceInboxReviewPickers.jsx';
 import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
+import NewVendorAddress from './InvoiceInboxReviewVendorAddress.jsx';
 
 const NONE_VALUE = '__none__';
 /** `matchedBy` of a linked vendor → `genericLabels` key. */
@@ -53,7 +57,22 @@ function useVendorActions() {
     select: (id, hint) => editor.commit(uniqueKey('vendor'), buildOp.selectVendor(id), hint),
     createNew: () => editor.commit(uniqueKey('vendor'), buildOp.newVendor()),
     editField: (field, value) => editor.commit(`vendor:field:${field}`, buildOp.newVendor({ [field]: value })),
+    // Country and region are ONE patch under ONE key: the server checks a region against the country of the same patch, and a
+    // write queue that keeps one slot per key would otherwise replay a region before the country it belongs to (ETP-6361).
+    editLocation: (fields) => editor.commit('vendor:field:location', buildOp.newVendor(fields)),
   };
+}
+
+/** The search similarity of a vendor candidate ("78 %"), nothing when it has none (an ambiguous tax id has no score). */
+function VendorCandidateSimilarity({ candidate }) {
+  const ui = useUI();
+  const similarity = candidateSimilarity(candidate);
+  if (similarity == null) return null;
+  return (
+    <span className="block text-[11px] text-muted-foreground" data-testid={`invoice-inbox-review-vendor-candidate-${candidate.id}-similarity`}>
+      {ui('invoiceInboxReviewCandidateSimilarity', { similarity: formatGroupedNumber(similarity, { maximumFractionDigits: 0 }) })}
+    </span>
+  );
 }
 
 /** The radios of the candidates plus "none · create new"; `checkedId` / `noneChecked` say what is committed. */
@@ -100,6 +119,7 @@ function CandidateRadios({ view, readOnly, checkedId = null, noneChecked = false
           <span className="block truncate tabular-nums text-xs text-muted-foreground">
             {joinMeta([candidate.taxId, candidate.city])}
           </span>
+          <VendorCandidateSimilarity candidate={candidate} data-testid="VendorCandidateSimilarity__3b4318" />
         </OptionRow>
         );
       })}
@@ -142,12 +162,86 @@ function radioHandler(view, actions) {
   };
 }
 
+/**
+ * The tag of a linked vendor: how it was matched. A vendor the server chose by name similarity (ETP-6361) carries the
+ * "Chosen by OCR · N %" chip, the style of the product's; every other match keeps its green tag.
+ */
+function LinkedVendorTag({ view, pick }) {
+  const ui = useUI();
+  if (view.vendor.matchedBy === 'similarity') {
+    const label = pick?.similarity == null
+      ? ui('invoiceInboxReviewVendorLinkedBySimilarity')
+      : ui('invoiceInboxReviewVendorLinkedBySimilarityPct', {
+        similarity: formatGroupedNumber(pick.similarity, { maximumFractionDigits: 0 }),
+      });
+    return <AiChip label={label} testId="invoice-inbox-review-vendor-matched-by" data-testid="AiChip__vendor-similarity" />;
+  }
+  const matchedKey = MATCHED_BY_KEYS[view.vendor.matchedBy];
+  if (!matchedKey) return null;
+  return (
+    <ReviewTag
+      tone="success"
+      label={ui(matchedKey)}
+      testId="invoice-inbox-review-vendor-matched-by"
+      data-testid="ReviewTag__3b4318" />
+  );
+}
+
+/** "N other probable vendors", under the chosen one while the candidates are collapsed. */
+function OtherProbableVendors({ count }) {
+  const ui = useUI();
+  if (count <= 0) return null;
+  return (
+    <p className="truncate text-xs text-muted-foreground" data-testid="invoice-inbox-review-vendor-others">
+      {count === 1
+        ? ui('invoiceInboxReviewVendorOthersProbableOne')
+        : ui('invoiceInboxReviewVendorOthersProbable', { count })}
+    </p>
+  );
+}
+
+/** The panel under a linked vendor: the vendor search and the candidates (the candidates first for a similarity choice). */
+function LinkedVendorPanel({ view, pick, apiBaseUrl, actions }) {
+  const ui = useUI();
+  const search = <VendorSearch view={view} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="VendorSearch__3b4318" />;
+  const radios = view.candidates.length > 0 && (
+    <CandidateRadios
+      view={view}
+      readOnly={false}
+      checkedId={view.vendor.id}
+      onSelect={radioHandler(view, actions)}
+      data-testid="CandidateRadios__3b4318" />
+  );
+  // With candidates the "none · create new" radio already creates; without them the panel offers "+ Crear proveedor" (ETP-6361).
+  const create = view.candidates.length === 0 && (
+    <div>
+      <GhostButton
+        label={ui('invoiceInboxReviewVendorCreateEntry')}
+        testId="invoice-inbox-review-vendor-change-create"
+        editable
+        onClick={actions.createNew}
+        data-testid="GhostButton__change-create" />
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2" data-testid="invoice-inbox-review-vendor-change-panel">
+      {pick ? <>{radios}{search}</> : <>{search}{radios}{create}</>}
+    </div>
+  );
+}
+
+/**
+ * A linked vendor: the card (name, meta, how it matched, "Cambiar") and, under it, the search and the candidates. A vendor
+ * the server chose by name similarity (ETP-6361) starts with its candidate list EXPANDED when the best similarity is 70-80
+ * and COLLAPSED (with how many other probables there are) above 80; the user's toggle wins over that default.
+ */
 function LinkedVendor({ view, readOnly, apiBaseUrl }) {
   const ui = useUI();
   const actions = useVendorActions();
   const editable = Boolean(actions.editor) && !readOnly;
-  const [changing, setChanging] = useState(false);
-  const matchedKey = MATCHED_BY_KEYS[view.vendor.matchedBy];
+  const pick = vendorSimilarityPick(view);
+  const [toggled, setToggled] = useState(null);
+  const open = toggled ?? Boolean(pick?.expanded);
   const meta = joinMeta([view.taxId, view.city]);
   return (
     <div className="flex flex-col gap-2">
@@ -164,33 +258,18 @@ function LinkedVendor({ view, readOnly, apiBaseUrl }) {
               {meta}
             </p>
           )}
+          {pick && !open && <OtherProbableVendors count={pick.others} data-testid="OtherProbableVendors__3b4318" />}
         </div>
-        {matchedKey && (
-          <ReviewTag
-            tone="success"
-            label={ui(matchedKey)}
-            testId="invoice-inbox-review-vendor-matched-by"
-            data-testid="ReviewTag__3b4318" />
-        )}
+        <LinkedVendorTag view={view} pick={pick} data-testid="LinkedVendorTag__3b4318" />
         <GhostButton
           label={ui('invoiceInboxReviewVendorChange')}
           testId="invoice-inbox-review-vendor-change"
           editable={editable}
-          onClick={() => setChanging((open) => !open)}
+          onClick={() => setToggled(!open)}
           data-testid="GhostButton__3b4318" />
       </div>
-      {editable && changing && (
-        <div className="flex flex-col gap-2" data-testid="invoice-inbox-review-vendor-change-panel">
-          <VendorSearch view={view} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="VendorSearch__3b4318" />
-          {view.candidates.length > 0 && (
-            <CandidateRadios
-              view={view}
-              readOnly={false}
-              checkedId={view.vendor.id}
-              onSelect={radioHandler(view, actions)}
-              data-testid="CandidateRadios__3b4318" />
-          )}
-        </div>
+      {editable && open && (
+        <LinkedVendorPanel view={view} pick={pick} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="LinkedVendorPanel__3b4318" />
       )}
     </div>
   );
@@ -245,7 +324,10 @@ function AmbiguousVendor({ view, missing, readOnly, apiBaseUrl }) {
 }
 
 /** One text field of the new vendor: autosaves a `newVendor` patch of that key. */
-function NewVendorField({ field, label, value, readOnly, required = false, invalid = false, error = null, testId, actions, className = '' }) {
+function NewVendorField({
+  field, label, value, readOnly, required = false, invalid = false, error = null, testId, actions, className = '',
+  maxLength = MAX_TEXT, placeholder = undefined,
+}) {
   return (
     <ReviewField
       label={label}
@@ -261,7 +343,8 @@ function NewVendorField({ field, label, value, readOnly, required = false, inval
           id={testId}
           value={value ?? ''}
           display={(text) => String(text ?? '')}
-          maxLength={MAX_TEXT}
+          maxLength={maxLength}
+          placeholder={placeholder}
           invalid={invalid}
           onCommit={(text) => actions.editField(field, text)}
           testId={testId}
@@ -276,11 +359,8 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
   const actions = useVendorActions();
   const editable = Boolean(actions.editor) && !readOnly;
   const [searching, setSearching] = useState(false);
-  const [countryId, setCountryId] = useState(null);
   const { extracted } = view;
   const noName = missing.has('vendor') && !String(extracted.name ?? '').trim();
-  const typedCountry = String(extracted.countryName ?? '').trim();
-  const country = extractedCountry(extracted) || ui('invoiceInboxReviewCountryDefault');
   const field = (key, label, extra = {}) => (
     <NewVendorField
       field={key}
@@ -341,36 +421,16 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
         error: noName ? ui('invoiceInboxReviewVendorRequired') : null,
         testSuffix: 'name',
       })}
-      <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3">
-        {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
-        {field('address', ui('invoiceInboxReviewFieldAddress'))}
-      </div>
-      {/* Postal code | city | country wrap onto a second row when the pane is too narrow for the three. */}
-      <div className="flex flex-wrap gap-3">
-        {field('postalCode', ui('invoiceInboxReviewFieldPostalCode'), { testSuffix: 'postalcode', className: 'min-w-[96px] flex-[1_1_96px]' })}
-        {field('city', ui('invoiceInboxReviewFieldCity'), { className: 'min-w-[120px] flex-[2_1_120px]' })}
-        <ReviewField
-          className="min-w-[120px] flex-[1_1_120px]"
-          label={ui('invoiceInboxReviewFieldCountry')}
-          value={country}
-          readOnly={readOnly}
-          testId="invoice-inbox-review-vendor-new-country"
-          control={editable ? (
-            <EntityPicker
-              kind="country"
-              apiBaseUrl={apiBaseUrl}
-              value={countryId ?? `name:${typedCountry || 'default'}`}
-              label={country}
-              placeholder={ui('invoiceInboxReviewFieldCountry')}
-              fieldKey="inbox-vendor-country"
-              onPick={({ id, name }) => {
-                setCountryId(id);
-                actions.editField('countryName', name);
-              }}
-              data-testid="EntityPicker__country" />
-          ) : null}
-          data-testid="ReviewField__3b4318" />
-      </div>
+      <NewVendorAddress
+        field={field}
+        extracted={extracted}
+        missing={missing}
+        detail={view.addressDetail}
+        editable={editable}
+        readOnly={readOnly}
+        apiBaseUrl={apiBaseUrl}
+        onEditLocation={actions.editLocation}
+        data-testid="NewVendorAddress__3b4318" />
       <div className="grid grid-cols-2 gap-3">
         {field('email', ui('invoiceInboxReviewFieldEmail'))}
         {field('phone', ui('invoiceInboxReviewFieldPhone'))}

@@ -22,6 +22,8 @@ import {
   translateQuotaRefusalBody,
   quotaRefusalFields,
   formatReactivateInRemittance,
+  extractPaymentInRemittanceId,
+  paymentInRemittanceToastOptions,
 } from '../backendErrors.js';
 import { QUOTA_REFUSED_EVENT } from '../planQuotas.js';
 
@@ -933,9 +935,12 @@ describe('remittance refusals of the invoice (ETP-6247)', () => {
   });
 
   it('names the remittance of a refused payment action', () => {
-    const body = { error: { message: 'prose', messageKeys: ['ETGO_PaymentInRemittance'], remittanceDocumentNo: 'R-9' } };
-    assert.deepEqual(extractBackendMessageParams(body), { remittance: 'R-9' });
-    assert.match(translateBackendErrorBody(body, es, 'f'), /R-9/);
+    const body = { error: { message: 'prose', messageKeys: ['ETGO_PaymentInRemittance'], remittanceDocumentNo: 'R-9', remittanceStatusLabel: 'Cobrada' } };
+    assert.deepEqual(extractBackendMessageParams(body), { remittance: 'R-9', status: 'Cobrada' });
+    assert.match(translateBackendErrorBody(body, es, 'f'), /R-9 \(Cobrada\)/);
+    // No status label: the sentence would be incomplete, so the backend text is shown.
+    delete body.error.remittanceStatusLabel;
+    assert.equal(translateBackendErrorBody(body, es, 'f'), 'prose');
   });
 
   it('falls back to the backend text when the remittance number or amount is missing', () => {
@@ -1802,8 +1807,8 @@ describe('translateBackendError — invoice in a confirmed remittance', () => {
     {
       messageKey: 'ETGO_PaymentInRemittance',
       uiKey: 'backendError.paymentInRemittance',
-      params: ['remittance'],
-      prose: 'Este pago pertenece a la remesa 1000123; gestiónalo desde la remesa.',
+      params: ['remittance', 'status'],
+      prose: 'Este cobro o pago está en la remesa 1000123 (Cobrada); gestiónalo desde la remesa.',
     },
   ];
 
@@ -1834,7 +1839,7 @@ describe('translateBackendError — invoice in a confirmed remittance', () => {
     });
 
     it(`${messageKey}: with every messageParam, renders the locale sentence around them`, () => {
-      const values = { remittance: '1000123', amount: '40,00 €' };
+      const values = { remittance: '1000123', amount: '40,00 €', status: 'Cobrada' };
       const messageParams = Object.fromEntries(params.map((p) => [p, values[p]]));
       for (const loc of LOCALES) {
         const out = translateBackendError('raw', localeTranslator(loc), { messageKeys: [messageKey], messageParams });
@@ -1852,6 +1857,91 @@ describe('translateBackendError — invoice in a confirmed remittance', () => {
       messageKeys: ['ETGO_InvoiceInRemittance'], messageParams: { remittance: '1000123' },
     });
     assert.equal(out, prose);
+  });
+});
+
+// ETP-6247: ETGO_PaymentInRemittance now applies to any remittance status and names it.
+describe('translateBackendError — payment in a remittance names its status (ETP-6247)', () => {
+  const body = (extra) => ({ messageKeys: ['ETGO_PaymentInRemittance'], remittanceDocumentNo: '1000056', ...extra });
+  it('extracts remittance and status label from the top-level error keys', () => {
+    assert.deepEqual(extractBackendMessageParams(body({ remittanceStatusLabel: 'Cobrada parcialmente' })),
+      { remittance: '1000056', status: 'Cobrada parcialmente' });
+  });
+  it('extractPaymentInRemittanceId reads the id only for this key', () => {
+    assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }), 'R1');
+    assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_Other'], remittanceId: 'R1' } }), undefined);
+    assert.equal(extractPaymentInRemittanceId({ error: { messageKeys: ['ETGO_PaymentInRemittance'] } }), undefined);
+  });
+  it('paymentInRemittanceToastOptions offers «Ver remesa» only for this key with an id and a navigator', () => {
+    const visited = [];
+    const navigate = (path) => visited.push(path);
+    const ui = (key) => `t:${key}`;
+    const options = paymentInRemittanceToastOptions(
+      { error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }, ui, navigate);
+    assert.equal(options.action.label, 't:viewRemittance');
+    assert.equal(options.duration, Infinity);
+    assert.equal(options.closeButton, true);
+    options.action.onClick();
+    assert.deepEqual(visited, ['/remittance/R1']);
+    assert.deepEqual(paymentInRemittanceToastOptions({ error: { messageKeys: ['ETGO_Other'], remittanceId: 'R1' } }, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions({ error: { messageKeys: ['ETGO_PaymentInRemittance'] } }, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions(undefined, ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions('garbage', ui, navigate), {});
+    assert.deepEqual(paymentInRemittanceToastOptions(
+      { error: { messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'R1' } }, ui, null), {});
+  });
+  it('keeps the remittance (no status) when the label is absent', () => {
+    assert.deepEqual(extractBackendMessageParams(body()), { remittance: '1000056' });
+  });
+  it('merges positional messageParams with the top-level values', () => {
+    const out = extractBackendMessageParams(body({ remittanceStatusLabel: 'Cobrada', messageParams: { 0: '1000056', 1: 'Cobrada' } }));
+    assert.equal(out.remittance, '1000056');
+    assert.equal(out.status, 'Cobrada');
+  });
+  it('builds the status from the SPA label of the status code, not the backend label', () => {
+    const payload = body({ remittanceStatus: 'CP', remittanceStatusLabel: 'Cobrada parcial' });
+    const opts = { messageKeys: ['ETGO_PaymentInRemittance'], messageParams: extractBackendMessageParams(payload) };
+    assert.match(translateBackendError('raw', localeTranslator('es_ES'), opts), /\(Cobrada parcialmente\)/);
+    assert.match(translateBackendError('raw', localeTranslator('es_AR'), opts), /\(Cobrada parcialmente\)/);
+    assert.equal(translateBackendError('raw', localeTranslator('en_US'), opts),
+      'This receipt or payment is in remittance 1000056 (Partially collected); manage it from the remittance.');
+  });
+  it('falls back to the backend label, then to the bare code, when the code has no SPA label', () => {
+    const run = (extra) => translateBackendError('raw', localeTranslator('es_ES'), {
+      messageKeys: ['ETGO_PaymentInRemittance'], messageParams: extractBackendMessageParams(body(extra)),
+    });
+    assert.match(run({ remittanceStatus: 'ZZ', remittanceStatusLabel: 'Rara' }), /\(Rara\)/);
+    assert.match(run({ remittanceStatus: 'ZZ' }), /\(ZZ\)/);
+  });
+  it('renders the es_ES sentence with remittance and status; es_AR uses voseo', () => {
+    const params = { remittance: '1000056', status: 'Cobrada parcialmente' };
+    const opts = { messageKeys: ['ETGO_PaymentInRemittance'], messageParams: params };
+    assert.equal(translateBackendError('raw', localeTranslator('es_ES'), opts),
+      'Este cobro o pago está en la remesa 1000056 (Cobrada parcialmente); gestiónalo desde la remesa.');
+    assert.match(translateBackendError('raw', localeTranslator('es_AR'), opts), /gestionalo/);
+    assert.equal(translateBackendError('raw', localeTranslator('en_US'), opts),
+      'This receipt or payment is in remittance 1000056 (Cobrada parcialmente); manage it from the remittance.');
+  });
+});
+
+// ETP-6247 CP-61: an invoice with voided or returned payments cannot be reactivated.
+describe('translateBackendError — invoice reactivation with voided payments (ETP-6247 CP-61)', () => {
+  const KEY = 'ETGO_InvoiceReactivateVoidedPayments';
+  it('is a mapped key', () => assert.equal(hasMappedMessageKey([KEY]), true));
+  it('joins the document numbers with the locale conjunction, in all three locales', () => {
+    const opts = { messageKeys: [KEY], messageParams: { payments: ['1000150', '1000151'] } };
+    assert.equal(translateBackendError('raw', localeTranslator('es_ES'), opts),
+      'La factura tiene cobros o pagos anulados o devueltos (1000150 y 1000151) y no se puede reactivar.');
+    assert.equal(translateBackendError('raw', localeTranslator('es_AR'), opts),
+      'La factura tiene cobros o pagos anulados o devueltos (1000150 y 1000151) y no se puede reactivar.');
+    assert.equal(translateBackendError('raw', localeTranslator('en_US'), opts),
+      'The invoice has voided or returned payments (1000150 and 1000151) and cannot be reactivated.');
+  });
+  it('renders a single number bare', () => {
+    assert.match(translateBackendError('raw', localeTranslator('es_ES'), { messageKeys: [KEY], messageParams: { payments: ['1000150'] } }), /\(1000150\)/);
+  });
+  it('falls back to the backend text when the numbers are missing', () => {
+    assert.equal(translateBackendError('backend prose', localeTranslator('es_ES'), { messageKeys: [KEY], messageParams: {} }), 'backend prose');
   });
 });
 

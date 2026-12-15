@@ -2848,7 +2848,49 @@
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
           }
         ]
-      }
+      },
+      "deferredItems": [
+        {
+          "id": "custom-fields-or-junction",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "refs": [
+            "ListView — advancedFilterPart",
+            "AdvancedFilterBuilder",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-global-search",
+          "kind": "precondition",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "refs": [
+            "useEntity — applyFilterParams",
+            "custom-fields-or-junction",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-needs-grid-column-views",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D4; Román kept this dependency on 2026-12-14): custom-field columns are hidden by default and the column chooser is the only way to show them, so ListView adds them only where the grid-column-views flag is on for the user. Therefore, if custom-fields is turned on alone, the grid columns silently never show (the Custom fields tab still works). The ETP-6592 rollout must turn grid-column-views on for the same users/tenants as custom-fields; this item closes when that is part of the rollout plan, or when grid-column-views is retired.",
+          "refs": [
+            "ListView — customFieldsEnabled",
+            "useGridView — gridDefaultHidden",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-field-list-distinct-400",
+          "kind": "cosmetic",
+          "note": "ETP-6591: the advanced-filter value picker of a list custom field requests _distinct=cf:<id>; the backend answers 400 (unknown field) and the picker falls back to the column's declared options. Therefore the user sees the right options, but every time the picker opens it sends one failing request, which is noise in logs and monitoring. Fix in core (the picker skips _distinct when the column declares enumLabels) or in the backend (_distinct understands cf:<id>).",
+          "refs": [
+            "AdvancedFilterBuilder — DistinctEnumPicker",
+            "customFieldColumns — buildCustomFieldColumns",
+            "ETP-6591"
+          ]
+        }
+      ]
     },
     {
       "id": "treasury-aging-reports",

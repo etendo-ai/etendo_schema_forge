@@ -37,7 +37,7 @@
       { "value": "E", "label": { "en_US": "Heading", "es_ES": "Epígrafe" } },
       { "value": "S", "label": { "en_US": "Subaccount", "es_ES": "Subcuenta" } }
     ] },
-    { "name": "showOnlyAccountsWithValue", "label": { "en_US": "Show only accounts with value", "es_ES": "Mostrar solo cuentas con valor" }, "type": "toggle", "default": true, "section": "agrupacion" },
+    { "name": "showOnlyAccountsWithValue", "label": { "en_US": "Show only accounts with value", "es_ES": "Mostrar solo cuentas con valor" }, "type": "toggle", "default": true, "section": "agrupacion", "legacyOnly": true },
     { "name": "compareTo", "label": { "en_US": "Compare To", "es_ES": "Comparar con" }, "type": "toggle", "default": false, "section": "comparacion" },
     { "name": "referenceYearId", "label": { "en_US": "Year (Comparison)", "es_ES": "Año (comparación)" }, "type": "search", "selector": "year", "inputStyle": "popup-single", "dependsOn": "orgId", "requiredIf": { "param": "compareTo", "equals": "true" }, "visibleIf": { "param": "compareTo", "equals": "true" }, "section": "comparacion" },
     { "name": "fromReferenceDate", "label": { "en_US": "Starting Date (Comparison)", "es_ES": "Fecha de Inicio (comparación)" }, "type": "date", "visibleIf": { "param": "compareTo", "equals": "true" }, "section": "comparacion" },
@@ -54,7 +54,10 @@
   "summary": { "totalRows": true },
   "labels": {
     "hdrGroup": { "en_US": "Group", "es_ES": "Grupo" },
-    "hdrDepth": { "en_US": "Depth", "es_ES": "Profundidad" },
+    "hdrDepth": { "en_US": "Level", "es_ES": "Nivel" },
+    "hdrSubtotal": { "en_US": "Subtotal", "es_ES": "Subtotal" },
+    "subtotalYes": { "en_US": "Yes", "es_ES": "Sí" },
+    "subtotalNo": { "en_US": "No", "es_ES": "No" },
     "hdrType": { "en_US": "Type", "es_ES": "Tipo" },
     "hdrCode": { "en_US": "Code", "es_ES": "Código" },
     "hdrName": { "en_US": "Name", "es_ES": "Nombre" },
@@ -68,6 +71,7 @@
     "periodConcept": { "en_US": "Concept", "es_ES": "Concepto" },
     "periodAmount": { "en_US": "Amount", "es_ES": "Importe" },
     "periodCompared": { "en_US": "Compared", "es_ES": "Comparado" },
+    "comparedWith": { "en_US": "Compared with", "es_ES": "Comparado con" },
     "periodVarAmount": { "en_US": "Var.", "es_ES": "Var." },
     "periodVarPct": { "en_US": "Var. %", "es_ES": "Var. %" },
     "income": { "en_US": "Income", "es_ES": "Ingresos" },

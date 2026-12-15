@@ -755,6 +755,7 @@ Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail vi
 - **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
 - **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
 - `layoutType: "list-modal"` has no detail view: enabling it there is a validator BLOCK (F25).
+- **Grid columns (ETP-6591):** the same opt-in adds one hidden-by-default list column per custom field (`cf:<definitionId>`), filterable and sortable. The user shows them from the column chooser. No generated code is involved: `WindowLoader` reads the opt-in off the runtime contract and passes `customFieldsSurface` to `ListView`. They reach the table as `gridView.extraColumns`, appended by `DataTable`, so a custom list table (`customComponents.headerTable`, a custom wrapper) needs nothing of its own: it only has to forward ListView's props, `gridView` included, to `DataTable`, which is already the condition for being a grid-view surface. Gates, request params, the AND-only filter rule and the accepted gaps: `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 Full reference — generated item, options, runtime behaviour, known limitations: `docs/decisions-reference.md` → *Custom fields (`window.customFields`)*. Component: `tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`.
 
@@ -4245,6 +4246,29 @@ selector endpoint already serves on each item:
 option's name, plus the badge when `item[field] === equals`. Fields without the option keep the
 default row. The committed-value marking of the picker is untouched; only the row content changes.
 First consumer: remittance's Cuenta («Sin IBAN»).
+
+### Leading icon on selector options and chip (`optionLeading`) — ETP-6365
+
+`CreatableSearchSelect` takes an optional `optionLeading(option) => ReactNode` (a JSX prop, not a
+`decisions.json` key): a decorative node rendered before the label of every option row (after the
+committed-value check) and of the chip, when the selected option is among the loaded options. It
+composes with `renderOption` / `chipLabel`; `SelectorChip` gained the matching optional `leading`
+prop. Callers that omit it render exactly as before, and the committed-selection wiring
+(`aria-selected`, check icon, centring) is unchanged. First consumer: the Nueva divisa destination
+of Currency Conversion (currency flag via `CurrencyIsoAvatar`).
+
+### `InfoBanner` title and blue tone, `PrefixedInput` suffix — ETP-6365
+
+Two more additive, default-off extensions made for Currency Conversion's dialogs:
+
+- `components/InfoBanner.jsx`: optional `title` (a medium heading above a normal-weight message,
+  rendered in a `div` so it can hold block lines; the icon aligns to the first line) and
+  `tone="blue"` (the Figma info message: `StatusTag` blue background and text, primary left border
+  and icon). Without `title` the message is still the single medium `<p>` every caller renders.
+- `components/contract-ui/PrefixedInput.jsx`: optional `suffix` (+ `suffixTestId`), `className`
+  (merged wrapper classes) and `addonVariant` (`'muted'` default chip, `'neutral'` Figma input
+  addon). A caller passing only `prefix` (EntityForm `inputPrefix`, Organization «Sitio web»)
+  renders exactly as before.
 
 ### Document picker modal (`DocumentPickerModal`) — ETP-6148
 

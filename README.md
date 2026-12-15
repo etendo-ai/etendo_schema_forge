@@ -766,7 +766,7 @@ its `Hooks-Verified` trailer by `.githooks/commit-msg`, and the push gate and CI
 `verify` check refuse it, so skipping the hook only moves the failure to the push. Fix
 what the hook reports and commit again. When an amend or a rebase leaves a commit whose
 trailer no longer matches it, `.githooks/post-rewrite` says so right away and prints the
-command that re-seals it. See **Bypass** in `CLAUDE.md`.
+command that re-seals it. See **No bypass for agents** in `CLAUDE.md` and `docs/agent-guide/pipeline-validation-and-guardrails.md`.
 
 ### CI behavior
 

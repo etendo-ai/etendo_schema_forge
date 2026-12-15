@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStableUseApiFetchMock } from '@/test/mockUseApiFetch.js';
 
-// useYearCloseStatus/useYearHasPeriods (called directly by CalendarWindow, not just by the
+// useYearHasPeriods (called directly by CalendarWindow, not just by the
 // stubbed child panels below) now go through useApiFetch (@/auth/useApiFetch.js), which calls
 // the real useAuth() internally — that throws without an AuthProvider in the tree. Mocked here
 // the same way sibling calendar test files do, so CalendarWindow can still be rendered bare.
@@ -74,6 +74,7 @@ vi.mock('@/windows/custom/fiscal-calendar/UndoCloseYearModal', () => ({
 import { screen } from '@testing-library/react';
 import CalendarWindow from '../index.jsx';
 import YearTableWithCloseStatus from '../YearTableWithCloseStatus.jsx';
+import YearCloseStatusBadge from '../YearCloseStatusBadge.jsx';
 
 describe('CalendarWindow', () => {
   it('passes the expected secondaryTabs to YearPage', () => {
@@ -118,14 +119,6 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.topbarRight).toBeUndefined();
   });
 
-  it('rewrites the injected apiBaseUrl to end-year-close for the year-close status badge', () => {
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe('https://api.test/end-year-close');
-    expect(globalThis.__lastYearCloseStatusBadgeProps.recordId).toBe('year1');
-  });
-
   it('sends the header, Accounting tab, and Periods tab to three distinct spec bases', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
     const AccountingPanelForCalendar = globalThis.__lastCalendarPageProps.secondaryTabs[1].Panel;
@@ -155,16 +148,9 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.apiBaseUrl).toBe('/fiscal-calendar');
   });
 
-  it('routes the status badge to the same end-year-close spec as the Accounting tab (never re-derived)', () => {
-    // The status pill and the Contabilidad tab must read from the exact same accounting
-    // endpoint so they can never disagree with each other about whether a year is closed.
+  it('passes YearCloseStatusBadge itself as topbarExtra (it reads the record, no endpoint to rewrite)', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
-    const AccountingPanelForCalendar = globalThis.__lastCalendarPageProps.secondaryTabs[1].Panel;
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<AccountingPanelForCalendar parentId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe(globalThis.__lastAccountingPanelProps.apiBaseUrl);
+    expect(globalThis.__lastCalendarPageProps.topbarExtra).toBe(YearCloseStatusBadge);
   });
 
   it('passes YearTableWithCloseStatus as the list Table override (no wrapper needed — the apiBaseUrl rewrite for the status column happens inside its own col.render)', () => {
@@ -172,43 +158,33 @@ describe('CalendarWindow', () => {
     expect(globalThis.__lastCalendarPageProps.Table).toBe(YearTableWithCloseStatus);
   });
 
-  it('offers only "Cerrar Año" (not both) while the year is not closed', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  it.each([[undefined], [false], ['N'], [null]])(
+    'offers only "Cerrar Año" (not both) when etgoIsClosed is %j', (etgoIsClosed) => {
+      render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1' } });
-    expect(actions.map((a) => a.key)).toEqual(['closeYear']);
-  });
+      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed } });
+      expect(actions.map((a) => a.key)).toEqual(['closeYear']);
+    });
 
-  it('offers only "Deshacer Cierre de Año" (not both) once the year is closed', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [{ id: 'f1' }] }) }));
-    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
+  it.each([[true], ['Y']])(
+    'offers only "Deshacer Cierre de Año" (not both) when etgoIsClosed is %j', (etgoIsClosed) => {
+      render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    // Wait for useYearCloseStatus's async state update to flush and re-render
-    // CalendarWindow with a fresh `menuActionsForCalendar` closing over the resolved value —
-    // waiting only for `fetch` to have been called isn't enough, since the .then()/setState/
-    // re-render chain hasn't necessarily settled yet at that point.
-    await vi.waitFor(() => {
-      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1' } });
+      const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed } });
       expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
     });
-  });
 
-  it('reuses the same end-year-close derivation for menuActions as the badge/column (never re-derived)', () => {
+  it('decides the kebab from the record: no end-year-close request is made', () => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    const TopbarExtraForCalendar = globalThis.__lastCalendarPageProps.topbarExtra;
-    render(<TopbarExtraForCalendar recordId="year1" token="tok" apiBaseUrl="https://api.test/calendar" />);
-    // Same apiBaseUrl computation is used for both the badge and the recordId-scoped
-    // menuActions check — confirmed by construction (endYearCloseApiBaseUrl is a single
-    // variable feeding both `useYearCloseStatus` calls in index.jsx).
-    expect(globalThis.__lastYearCloseStatusBadgeProps.apiBaseUrl).toBe('https://api.test/end-year-close');
+    globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', etgoIsClosed: true } });
+
+    const urls = global.fetch.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes('end-year-close'))).toBe(false);
   });
 
   it('clicking "Cerrar Año" opens CloseYearModal with the current record', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
     const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026' } });
     actions.find((a) => a.key === 'closeYear').onClick();
@@ -220,18 +196,14 @@ describe('CalendarWindow', () => {
   });
 
   it('clicking "Deshacer Cierre de Año" opens UndoCloseYearModal with the current record', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [{ id: 'f1' }] }) }));
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
-    let actions;
-    await vi.waitFor(() => {
-      actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026' } });
-      expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
-    });
+    const actions = globalThis.__lastCalendarPageProps.menuActions({ data: { id: 'year1', fiscalYear: '2026', etgoIsClosed: true } });
+    expect(actions.map((a) => a.key)).toEqual(['undoCloseYear']);
     actions.find((a) => a.key === 'undoCloseYear').onClick();
 
     await vi.waitFor(() => expect(screen.getByTestId('undo-close-year-modal-stub')).toBeInTheDocument());
-    expect(globalThis.__lastUndoCloseYearModalProps.currentRecord).toEqual({ id: 'year1', fiscalYear: '2026' });
+    expect(globalThis.__lastUndoCloseYearModalProps.currentRecord).toEqual({ id: 'year1', fiscalYear: '2026', etgoIsClosed: true });
     expect(globalThis.__lastUndoCloseYearModalProps.apiBaseUrl).toBe('https://api.test/fiscal-calendar');
     expect(screen.queryByTestId('close-year-modal-stub')).not.toBeInTheDocument();
   });
@@ -285,7 +257,7 @@ describe('CalendarWindow', () => {
     expect(processes[0].name).toBe('processNow');
   });
 
-  it('hides "Create Periods" once the year already has at least one period', async () => {
+  it('keeps "Create Periods" once the year has periods, disabled with the reason as tooltip key (ETP-5592 CP-5)', async () => {
     global.fetch = vi.fn((url) => {
       if (url.includes('open-close-period-control/periodControl')) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [{ id: 'p1' }] } }) });
@@ -295,7 +267,39 @@ describe('CalendarWindow', () => {
     render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
 
     await vi.waitFor(() => {
-      expect(globalThis.__lastCalendarPageProps.processes).toEqual([]);
+      const processes = globalThis.__lastCalendarPageProps.processes;
+      expect(processes).toHaveLength(1);
+      expect(processes[0]).toMatchObject({ name: 'processNow', disabled: true, disabledReasonKey: 'calendarPeriodsAlreadyCreated' });
     });
+  });
+
+  it('offers "Create Periods" enabled, and as a secondary action (no positive style), while the year has no periods (CP-5)', async () => {
+    global.fetch = vi.fn((url) => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve(url.includes('open-close-period-control/periodControl') ? { response: { data: [] } } : { data: [] }),
+    }));
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="year1" />);
+
+    await vi.waitFor(() => expect(globalThis.__lastCalendarPageProps.processes[0].name).toBe('processNow'));
+    const [process] = globalThis.__lastCalendarPageProps.processes;
+    expect(process.disabled).toBeUndefined();
+    expect(process.disabledReasonKey).toBeUndefined();
+    expect(process.style).toBeUndefined();
+  });
+
+  it('does not ask the backend about a year that does not exist yet on the /new route (CP-15)', async () => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" recordId="new" />);
+
+    // Give any effect the chance to fire; none may carry the literal "new" id.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const urls = global.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => /periodControl|accounting|end-year-close/.test(url))).toEqual([]);
+    expect(globalThis.__lastCalendarPageProps.processes[0].disabled).toBeUndefined();
+  });
+
+  it('labels the list "new" button with the calendar-specific key (CP-3)', () => {
+    render(<CalendarWindow token="tok" apiBaseUrl="https://api.test/calendar" />);
+    expect(globalThis.__lastCalendarPageProps.newLabel).toBe('calendarNewYear');
   });
 });
