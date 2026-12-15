@@ -115,18 +115,63 @@ export function formatShortRelative(ms, ui, now = Date.now()) {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }
 
-/** The replies of the person from support, as chat messages (the assistant's answers are already in the chat). */
-export function personMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de Soporte') {
+/**
+ * Notices of the system (sender "system": the case number once a ticket exists) that arrive while the user is
+ * in the chat. The chat's own live messages are timed with the browser's clock and the case's messages with the
+ * server's naive clock, which can be hours or seconds apart, so a notice timed by the server could land above
+ * the very turn that asked for it (12-15). A notice that shows up live is timed by when this browser first saw it
+ * (the same clock as the live messages around it); one that was already in the case when the chat was opened
+ * keeps its server time (the chat's history is on that same server clock, so they order exactly).
+ *
+ * Pure: `track` takes the previous state and returns the next one; `state.seen` maps a message id to the
+ * browser time it was first seen live.
+ */
+export function newLiveNoticeState() {
+  return { conversationId: null, caseId: null, hadNoCase: false, liveCase: false, known: null, seen: new Map() };
+}
+
+export function trackLiveNotices(prev, { conversationId, caseId, messageIds = [] }, now = Date.now()) {
+  let st = prev;
+  if (st.conversationId !== conversationId) {
+    st = { ...newLiveNoticeState(), conversationId, caseId: null, hadNoCase: !caseId };
+  }
+  const seen = new Map(st.seen);
+  let { liveCase, known } = st;
+  if (caseId !== st.caseId) {
+    // The case opened while the user was in this chat (the escalation made it): everything in it is live.
+    if (!st.caseId && caseId && st.hadNoCase) liveCase = true;
+    if (st.caseId && caseId) known = null;
+  }
+  if (caseId && messageIds.length) {
+    if (liveCase) {
+      for (const id of messageIds) if (!seen.has(id)) seen.set(id, now);
+    } else if (known == null) {
+      known = new Set(messageIds);
+    } else {
+      for (const id of messageIds) if (!known.has(id) && !seen.has(id)) seen.set(id, now);
+    }
+  }
+  return { ...st, caseId: caseId || null, liveCase, known, seen };
+}
+
+/**
+ * The replies of the person from support, as chat messages (the assistant's answers are already in the chat).
+ * Also the notices the system itself adds to the chat (sender "system": the case number once a ticket exists):
+ * those are plain assistant bubbles, with no person's name.
+ */
+export function personMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de Soporte', seenLive = null) {
   return (supportMessages || [])
-    .filter((m) => m && m.sender === 'human' && typeof m.text === 'string' && m.text.trim())
+    .filter((m) => m && (m.sender === 'human' || m.sender === 'system') && typeof m.text === 'string' && m.text.trim())
     // Same shape as the chat's own messages (CopilotContext → ChatView reads role + text).
-    .map((m) => ({
-      id: `support-${m.id}`,
-      role: 'copilot',
-      fromSupport: true,
-      at: parseTime(m.timestamp),
-      text: `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${m.text}`,
-    }));
+    .map((m) => (m.sender === 'system'
+      ? { id: `support-${m.id}`, role: 'copilot', at: seenLive?.get(m.id) ?? parseTime(m.timestamp), text: m.text.trim() }
+      : {
+        id: `support-${m.id}`,
+        role: 'copilot',
+        fromSupport: true,
+        at: parseTime(m.timestamp),
+        text: `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${m.text}`,
+      }));
 }
 
 // Hidden marker the support backend appends to an assistant reply that suggests escalating (plus
@@ -147,7 +192,7 @@ function cleanSupportText(text) {
 function supportMessageAsUi(m, teamLabel) {
   if (!m || m.typing) return null;
   const sender = m.sender;
-  if (sender !== 'user' && sender !== 'ai' && sender !== 'human') return null;
+  if (sender !== 'user' && sender !== 'ai' && sender !== 'human' && sender !== 'system') return null;
   const files = (Array.isArray(m.attachments) ? m.attachments : [])
     .map((a) => ({ name: a?.filename || a?.name }))
     .filter((f) => f.name);

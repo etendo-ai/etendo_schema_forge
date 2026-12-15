@@ -2254,6 +2254,29 @@
       }
     },
     {
+      "id": "safe-sw-update",
+      "description": "Safe service-worker updates: a new app version no longer reloads the page by itself. It is marked pending and loaded with a full navigation on the user's next screen change, never while work is in progress (the Copilot answering, unsaved changes); Vite preload recovery also waits. The Copilot saves the user's message when it is sent and warns before leaving mid-answer, and its input is no longer disabled while sending. Off: reload on controllerchange as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "safe-sw-update",
+        "defaultValue": false,
+        "ttlNote": "PLACEHOLDER, not a commitment: set the TTL once the first account is targeted; retire when the rollout to every account is done.",
+        "symbols": [
+          "safe-sw-update",
+          "SAFE_SW_UPDATE"
+        ]
+      },
+      "paths": [
+        "tools/app-shell/src/lib/workInProgress.js"
+      ],
+      "testSpecs": {
+        "unit": [],
+        "e2e": []
+      }
+    },
+    {
       "id": "page-help-suggestions",
       "description": "Enables proactive DOM-based page-help suggestions next to the Copilot.",
       "owner": "sebastianbarrozo",

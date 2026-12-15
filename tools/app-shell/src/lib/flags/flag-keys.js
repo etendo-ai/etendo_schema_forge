@@ -17,6 +17,15 @@
 /** Enables proactive DOM-based page-help suggestions next to the Copilot. */
 export const PAGE_HELP_SUGGESTIONS = 'page-help-suggestions';
 
+/**
+ * Safe service-worker updates. On: a new app version never reloads the page by itself; it is
+ * marked pending and loaded with a full navigation on the user's next screen change, and never
+ * while work is in progress (Copilot answering, unsaved changes). The Copilot also saves the
+ * user's message when it is sent and warns before leaving mid-answer. Off: the current
+ * behaviour (reload on `controllerchange`, deferred only while typing).
+ */
+export const SAFE_SW_UPDATE = 'safe-sw-update';
+
 /** Enables the admin-only public API key management entry point (ETP-5345). */
 export const PUBLIC_API_KEYS = 'public-api-keys';
 
@@ -119,6 +128,7 @@ export const NO_EXPOSURE_FLAGS = Object.freeze(
 
 export const FLAG_DEFAULTS = Object.freeze({
   [PAGE_HELP_SUGGESTIONS]: false,
+  [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,
   [MY_COMPANIES_PAGE]: false,
