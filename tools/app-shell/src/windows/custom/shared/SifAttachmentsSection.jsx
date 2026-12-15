@@ -37,8 +37,14 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * the keys of one file, `recordFiles` being that record's files in display order: SifTab uses it
  * to show the AEAT error only on the record's last file, the AEAT answer. A record with such an
  * entry has its files sorted (upload date, then name) even when it is the only record; the columns are shown only when at least one listed file got some,
- * so a panel without such data (TBAI, Verifactu, an SII invoice sent before records were
- * identified) keeps the plain grid. SifTab uses it for the SII record type and state.
+ * so a panel without such data (an invoice sent before the backend stamped the send facts, an
+ * SII invoice sent before records were identified) keeps the plain grid. SifTab uses it for the
+ * SII record type and state, the Verifactu operation and state, and the TicketBAI state.
+ *
+ * ETP-6727 — Verifactu (`etvfac_c_invoice_verifactu`, one row per alta / anulación / subsanación)
+ * and TicketBAI (`tbai_syncinvoice`, one row per send) pass every row too
+ * (`invoiceVerifactuIds`, `tbaiSyncInvoiceIds`), so the files of every send are listed, not only
+ * the last one's.
  *
  * Renders nothing when no sub-record id has been resolved yet (e.g. the invoice has
  * never been sent to that fiscal target), keeping every panel's layout stable — `AttachmentsTable`
