@@ -138,13 +138,33 @@ vi.mock('@/components/ui/select', () => {
 // test suite — so it's stubbed out here to a simple marker exposing its props as data
 // attributes.
 vi.mock('@/windows/custom/shared/SifAttachmentsSection.jsx', () => ({
-  default: ({ tableName, recordId, recordIds }) => (
+  // ETP-6284: it also renders each extra column for every decorated record, for two fake files
+  // per record id (its request "envio-<id>" then its answer "resp-<id>", the order the section
+  // lists them), so the SII Tipo / Estado cells can be asserted without the real table.
+  default: ({ tableName, recordId, recordIds, recordFields, extraColumns }) => (
     <div
       data-testid="mock-sif-attachments-section"
       data-table-name={tableName}
       data-record-id={recordId ?? ''}
       data-record-ids={(recordIds ?? []).join(',')}
-    />
+      data-record-field-ids={Object.keys(recordFields ?? {}).join(',')}
+    >
+      {Object.entries(recordFields ?? {}).map(([id, fields]) => {
+        const files = [{ id: `envio-${id}` }, { id: `resp-${id}` }];
+        return files.map((file, index) => {
+          const row = { ...file, ...(typeof fields === 'function' ? fields(file, index, files) : fields) };
+          return (
+            <div key={file.id} data-testid={`mock-sif-attachment-${file.id}`}>
+              {(extraColumns ?? []).map(col => (
+                <div key={col.key} data-testid={`mock-sif-attachment-${file.id}-${col.key}`} data-label={col.label}>
+                  {col.render(row)}
+                </div>
+              ))}
+            </div>
+          );
+        });
+      })}
+    </div>
   ),
 }));
 
@@ -168,9 +188,10 @@ vi.mock('@/components/contract-ui/SelectorInput.jsx', () => ({
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import SifTab from '../SifTab.jsx';
+import SifTab, { siiRecordFieldsById, verifactuRecordFieldsById, tbaiRecordFieldsById } from '../SifTab.jsx';
+import { verifactuInvTypeOptionsFor } from '../useSifFieldPatcher.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -399,6 +420,104 @@ describe('SifTab', () => {
       const section = screen.getByTestId('mock-sif-attachments-section');
       expect(section).toHaveAttribute('data-table-name', 'aeatsii_facturas');
       expect(section).toHaveAttribute('data-record-id', '');
+    });
+  });
+
+  // ── per-record SII state (ETP-6284 CP-42/CP-43) ─────────────────────────────
+  // An import invoice is sent as several SII records (forwarder F1 + one F5 per DUA).
+  describe('SII records (ETP-6284)', () => {
+    const F5_OK = { type: 'F5', number: '26ES01', estado: 'CO', motivo: '', accepted: true, pending: false };
+    const F1_KO = { type: 'F1', number: 'FWD-77', estado: 'IN', motivo: '1117 NIF no identificado', accepted: false, pending: true };
+    const sentImport = (records, extra = {}) => ({
+      documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN',
+      aeatsiiRecords: records, ...extra,
+    });
+
+    // ETP-6284: the separate "Registros SII" table is gone; each attachment carries the type and
+    // state of the aeatsii_facturas row (send attempt) it hangs from.
+    const FACTURA_RECORDS = [
+      { id: 'row-f1', recordType: 'F1', recordNumber: 'FWD-77', status: 'IN', errorMessage: '1117 NIF no identificado' },
+      { id: 'row-f5', recordType: 'F5', recordNumber: '26ES01', status: 'CO', errorMessage: '' },
+    ];
+
+    it('does not render a separate SII records table', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.queryByTestId('SiiRecordsList')).not.toBeInTheDocument();
+    });
+
+    it('shows on each attachment the type and state of its record, the AEAT error only on the answer', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO], {
+        aeatsiiFacturaIds: ['row-f1', 'row-f5'], aeatsiiFacturaRecords: FACTURA_RECORDS,
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-field-ids', 'row-f1,row-f5');
+
+      // Tipo shows only the invoice type, never the record number.
+      const f1Type = screen.getByTestId('mock-sif-attachment-envio-row-f1-sifRecordType');
+      expect(f1Type).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.type');
+      expect(f1Type).toHaveTextContent(/^F1$/);
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f1-sifRecordType')).toHaveTextContent(/^F1$/);
+      expect(screen.getByTestId('mock-sif-attachment-envio-row-f5-sifRecordType')).toHaveTextContent(/^F5$/);
+
+      // Both files of the rejected F1 carry the badge; only the answer carries the AEAT error.
+      const f1Request = screen.getByTestId('mock-sif-attachment-envio-row-f1-sifRecordStatus');
+      expect(f1Request).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(f1Request).toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(screen.queryByTestId('SiiAttachmentRecordError__envio-row-f1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f1-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(screen.getByTestId('SiiAttachmentRecordError__resp-row-f1'))
+        .toHaveTextContent('1117 NIF no identificado');
+
+      expect(screen.getByTestId('mock-sif-attachment-resp-row-f5-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.sii.correct');
+      expect(screen.queryByTestId('SiiAttachmentRecordError__resp-row-f5')).not.toBeInTheDocument();
+    });
+
+    it('shows the AEAT error on the only file of a record that has no answer stored', () => {
+      const fields = siiRecordFieldsById({ aeatsiiFacturaRecords: [FACTURA_RECORDS[0]] })['row-f1'];
+      const only = [{ id: 'envio' }];
+      expect(fields(only[0], 0, only).sifRecordError).toBe('1117 NIF no identificado');
+    });
+
+    it('passes no record data for an invoice sent before records were identified', () => {
+      render(<SifTab {...makeProps({ data: sentImport([], {
+        aeatsiiFacturaIds: ['row-old'],
+        aeatsiiFacturaRecords: [{ id: 'row-old', recordType: '', recordNumber: '', status: '', errorMessage: '' }],
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section')).toHaveAttribute('data-record-field-ids', '');
+    });
+
+    it('does not show a resend banner while a record is pending', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.queryByTestId('SiiPendingRecordsHint')).not.toBeInTheDocument();
+    });
+
+    it('enables "Modificada error registral" when a record is accepted even if the header is IN', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).not.toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled when no record is accepted', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F1_KO], { aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    // Classic parity: the column readonly logic also locks the flag once the registral
+    // modification was sent (EM_Aeatsii_Modified = 'Y') and on a voided invoice.
+    it('keeps "Modificada error registral" disabled once the registral modification was sent', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO], { aeatsiiModified: true }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled on a voided invoice', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK], { documentStatus: 'VO', aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('falls back to the header status without per-record data', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN' } })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
     });
   });
 
@@ -855,6 +974,42 @@ describe('SifTab', () => {
       expect(section).toHaveAttribute('data-record-id', 'tbai-sub-001');
     });
 
+    // ETP-6727: a rejected send and its retry are two tbai_syncinvoice rows, each with its own
+    // TicketBAI XML; the section lists both, each with its state and the Diputación's messages.
+    it('lists every TicketBAI send with its state and validation messages', () => {
+      render(<SifTab {...makeProps({ data: {
+        tbaiSyncInvoiceId: 'tbai-ok',
+        tbaiSyncInvoiceIds: ['tbai-ko', 'tbai-ok'],
+        tbaiSyncInvoiceRecords: [
+          { id: 'tbai-ko', status: 'Rechazado', statusCode: '01', errorMessage: '1 - Certificado incorrecto\n4 - NIF no censado' },
+          { id: 'tbai-ok', status: 'Recibido', statusCode: '00', errorMessage: '' },
+        ],
+      } })} />);
+      const section = screen.getByTestId('mock-sif-attachments-section');
+      expect(section).toHaveAttribute('data-record-ids', 'tbai-ko,tbai-ok');
+      expect(section).toHaveAttribute('data-record-field-ids', 'tbai-ko,tbai-ok');
+
+      const rejected = screen.getByTestId('mock-sif-attachment-resp-tbai-ko-sifRecordStatus');
+      expect(rejected).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(rejected).toHaveTextContent('fiscalMonitor.tbai.status.Rechazado');
+      expect(screen.getByTestId('TbaiAttachmentRecordError__resp-tbai-ko').textContent)
+        .toBe('1 - Certificado incorrecto\n4 - NIF no censado');
+      expect(screen.getByTestId('mock-sif-attachment-resp-tbai-ok-sifRecordStatus'))
+        .toHaveTextContent('fiscalMonitor.tbai.status.Recibido');
+      expect(screen.queryByTestId('TbaiAttachmentRecordError__resp-tbai-ok')).not.toBeInTheDocument();
+      // TBAI has no type column.
+      expect(screen.queryByTestId('mock-sif-attachment-resp-tbai-ok-sifRecordType')).not.toBeInTheDocument();
+    });
+
+    it('shows an unknown TicketBAI state as its raw value and skips rows without one', () => {
+      const fields = tbaiRecordFieldsById({ tbaiSyncInvoiceRecords: [
+        { id: 'tbai-x', status: 'Desconocido', errorMessage: 'AVISO' }, { id: 'tbai-none', status: '' },
+      ] });
+      expect(Object.keys(fields)).toEqual(['tbai-x']);
+      const only = [{ id: 'xml' }];
+      expect(fields['tbai-x'](only[0], 0, only)).toEqual({ sifRecordStatus: 'Desconocido', sifRecordError: 'AVISO' });
+    });
+
     // ETP-4401 regression guard: the full per-invoice TBAI field panel (Chain Sequence,
     // Invoice Series, Invoice Sequence) must NOT come back — only the Adjuntos section.
     it('never renders the removed TBAI read-only fields (ETP-4401)', () => {
@@ -1027,6 +1182,55 @@ describe('SifTab', () => {
       expect(section).toHaveAttribute('data-table-name', 'etvfac_c_invoice_verifactu');
       expect(section).toHaveAttribute('data-record-id', 'vf-sub-001');
     });
+
+    // ETP-6727: every send (alta, anulación, subsanación) is its own etvfac_c_invoice_verifactu
+    // row with its own AEAT response; the section lists all of them, each with its send facts.
+    const VF_RECORDS = [
+      { id: 'vf-alta', operationType: 'AL', status: 'AE', errorCode: '1100', errorMessage: 'Valor no permitido', subsanation: false },
+      { id: 'vf-sub', operationType: 'AL', status: 'AC', errorCode: '', errorMessage: '', subsanation: true },
+      { id: 'vf-baja', operationType: 'BA', status: 'AC', errorCode: '', errorMessage: '', subsanation: false },
+    ];
+
+    it('passes every Verifactu send (invoiceVerifactuIds) to the Adjuntos section', () => {
+      render(<SifTab {...makeProps({ data: {
+        invoiceVerifactuId: 'vf-baja', invoiceVerifactuIds: ['vf-alta', 'vf-sub', 'vf-baja'],
+      } })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-ids', 'vf-alta,vf-sub,vf-baja');
+    });
+
+    it('shows on each Verifactu attachment the operation and state of its send', () => {
+      render(<SifTab {...makeProps({ data: {
+        invoiceVerifactuIds: ['vf-alta', 'vf-sub', 'vf-baja'], invoiceVerifactuRecords: VF_RECORDS,
+      } })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-field-ids', 'vf-alta,vf-sub,vf-baja');
+
+      const altaOperation = screen.getByTestId('mock-sif-attachment-resp-vf-alta-sifRecordType');
+      expect(altaOperation).toHaveAttribute('data-label', 'sifDataTabs.sendRecords.operation');
+      expect(altaOperation).toHaveTextContent(/^sifDataTabs\.verifactuOperation\.AL$/);
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-sub-sifRecordType'))
+        .toHaveTextContent('sifDataTabs.verifactuOperation.subsanation');
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-baja-sifRecordType'))
+        .toHaveTextContent('sifDataTabs.verifactuOperation.BA');
+
+      const altaStatus = screen.getByTestId('mock-sif-attachment-resp-vf-alta-sifRecordStatus');
+      expect(altaStatus).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(altaStatus).toHaveTextContent('sifDataTabs.status.verifactu.acceptedWithErrors');
+      expect(screen.getByTestId('VerifactuAttachmentRecordError__resp-vf-alta'))
+        .toHaveTextContent('1100 - Valor no permitido');
+      expect(screen.queryByTestId('VerifactuAttachmentRecordError__envio-vf-alta')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-baja-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.verifactu.accepted');
+      expect(screen.queryByTestId('VerifactuAttachmentRecordError__resp-vf-baja')).not.toBeInTheDocument();
+    });
+
+    it('leaves a Verifactu send without facts undecorated', () => {
+      expect(verifactuRecordFieldsById({ invoiceVerifactuRecords: [
+        { id: 'vf-empty', operationType: '', status: '' }, { operationType: 'AL', status: 'AC' },
+      ] })).toEqual({});
+      expect(verifactuRecordFieldsById({})).toEqual({});
+    });
   });
 
   // ── sii+tbai profile ─────────────────────────────────────────────────────────
@@ -1183,6 +1387,39 @@ describe('SifTab', () => {
       expect(screen.queryByText(/^F[1-3] - sifDataTabs\.option\.vf/)).not.toBeInTheDocument();
       // ETP-6179's mandatory mark still renders with the filtered list.
       expect(screen.getByTestId('RequiredMark__sif_sif-vfInvType')).toBeInTheDocument();
+    });
+
+    // ETP-6419 (QA CP-5): an ordinary invoice is only ever F1/F2 for VERI*FACTU — R1-R5 belong to
+    // a rectificative document type, and the backend refuses them on an ordinary one.
+    it('offers only F1 and F2 on an ordinary (non-rectificative) invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false } })} />);
+      ['F1', 'F2'].forEach((v) => {
+        expect(screen.getByText(`${v} - sifDataTabs.option.vf${v}`)).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/^R[1-5] - sifDataTabs\.option\.vf/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^F3 - /)).not.toBeInTheDocument();
+    });
+
+    // ETP-6419: a stored value outside the ordinary set (Classic F3, or a stray R2) is shown as the
+    // current value, not blanked, even though it is not offered.
+    // ETP-6419: the split itself, including the unknown branch — an invoice whose kind is not
+    // known yet (isRectificative absent) is offered every code, as the backend does when it
+    // cannot resolve the document type.
+    it('verifactuInvTypeOptionsFor splits by kind and offers every code when it is unknown', () => {
+      const codes = isRect => verifactuInvTypeOptionsFor(isRect).map(o => o.value);
+      expect(codes(true)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+      expect(codes(false)).toEqual(['F1', 'F2']);
+      [undefined, null].forEach((unknown) => {
+        expect(codes(unknown)).toEqual(['F1', 'F2', 'R1', 'R2', 'R3', 'R4', 'R5']);
+      });
+    });
+
+    it('shows a stored value outside the F1/F2 set on an ordinary invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false, etvfacInvType: 'F3' } })} />);
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('F3');
+      cleanup();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false, etvfacInvType: 'R2' } })} />);
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('R2 - sifDataTabs.option.vfR2');
     });
 
     // A legacy F1 still stored on a rectificative keeps its label on the trigger, not blank.

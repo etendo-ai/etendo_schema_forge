@@ -175,20 +175,48 @@ ACCEPT_REUSED=1`): a `clean` target (only harness-marker leftovers) counts as of
 `freshnessPolicy: "reused"`. `dirty` and `unverified` stay unofficial, and an unofficial run is not
 sent anywhere. A reused run never pairs with a fresh one in `mcp-stability` (the policy is a pin).
 
-The OAuth caches and seed manifests of both targets live in the `MCP_KPIS_STATE` secret and are
+**Prepared, not seeded.** `okr` declares no fixture: it needs the hand-prepared data its header
+lists (products with stock, cash and bank accounts, a service, the demo documents of a sample-data
+tenant …), which an empty `fresh` environment cannot hold — its documents must be 0. So each CI
+target is prepared once by hand, then **snapshotted**: `make mcp-seed SNAPSHOT=1` records, through
+the MCP, the id of every row the freshness checklist can list, into `.seeds/<target>.snapshot.json`
+(refused on a partial page or on rows that already carry a harness marker). From then on the
+freshness check explains those rows; a row added later is `clean` if the harness made it and
+`dirty` otherwise, and snapshot rows that disappear are not flagged.
+
+The OAuth caches and snapshots of both targets live in the `MCP_KPIS_STATE` secret and are
 written back after every run (a refresh may rotate the token). Set it up once, by hand:
 
 ```bash
-make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # the CI tenant's user
-make mcp-login TARGET=holded          MCP_CONFIG=config.ci.toml   # the CI Holded account, Operator role
-make mcp-seed  TARGET=ci-prod MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
-make mcp-seed  TARGET=holded          MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
-scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_schema_forge
+make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml             # the CI tenant's user
+make mcp-login TARGET=holded  MCP_CONFIG=config.ci.toml             # the CI Holded account, Operator role
+# prepare both accounts as the okr suite header says, then, before any run:
+make mcp-seed  TARGET=ci-prod MCP_CONFIG=config.ci.toml SNAPSHOT=1
+make mcp-seed  TARGET=holded  MCP_CONFIG=config.ci.toml SNAPSHOT=1
+cd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_schema_forge
 ```
 
+Re-preparing a target (new products, a new account) means taking its snapshot again and packing
+the state again.
+
+**Holded is measured again only when its MCP changes; Etendo every week.** Holded changes far less
+often than Etendo GO and is not ours. Every run first reads Holded's live `tools/list` — no LLM, no
+write — and compares its digest (names, descriptions and schemas) with the cached reference's
+(`python -m runner.reference check`: exit 0 unchanged, 3 changed, 2 unknown). Unchanged: only
+`ci-prod` is measured and Holded's last measurement is reused (`--reference-from <compareDir>`,
+`runner/reference.py`). Changed, no reference yet, or `measure_holded=true`: both sides are measured
+and, when official, the run replaces the `holded-reference` release asset. A catalogue that cannot
+be read (an expired Holded login) reuses the reference with a warning in the run summary.
+
+Every comparison records, per target, a fingerprint of each probe as that platform runs it
+(`compare.json` `probeFingerprints`: the shared fields plus that platform's block). A reused probe
+needs the same fingerprint; one that changed is **stale** — its Holded side is not copied, so it is
+not evaluable and `summary.md` lists it — and a reference measured under other decisive pins
+(model, prompt, rule, step cap, repeat …) is refused outright.
+
 The workflow uploads `summary.{json,md}` as the artifact `mcp-kr21-<compareId>` and notifies
-etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and MARI + ACE (`agentic:load`, from
-the same `summary.json`, which carries each target's exact catalogue size in `catalogues`) and opens a PR. A failed scheduled
+etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and ACE-v (`agentic:load`, from
+the same `summary.json`) and opens a PR. MARI and ACE-p are not loaded from the run. A failed scheduled
 run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 

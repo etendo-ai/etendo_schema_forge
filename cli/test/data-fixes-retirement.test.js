@@ -1,3 +1,5 @@
+// @covers cli/src/data-fixes/retired.json
+// @covers cli/src/data-fixes/run.js
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -9,12 +11,18 @@ import {
   loadRetiredList,
   verifyRetiredList,
   loadCatalogWithRetirement,
+  applyChain,
+  cmdTargetedFix,
+  computeWatermark,
 } from '../src/data-fixes/run.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SQL_DIR = join(__dirname, '..', 'src', 'data-fixes', 'sql');
 const RETIRED_R16_ID = '20260727T114306Z__R16-tenant-roles-and-webhook-access';
 const RETIRED_R14_ID = '20260716T120000Z__R14-payment-method-multicurrency';
+const RETIRED_R17_SII_ID = '20260803T120000Z__R17-sii-cause-exemption';
+const RETIRED_R40_SII_ID = '20260924T120000Z__R40-aeatsii-cause-exemption-catalog';
+const R61_SII_ID = '20261214T150000Z__R61-sii-cause-exemption-dedupe';
 const RETIRED_R18_ID = '20260803T140000Z__R18-stuck-average-cost-anchor';
 
 async function sha256Of(fixId) {
@@ -59,6 +67,36 @@ describe('loadRetiredList (ETP-4877)', () => {
   it('the recorded R14 checksum matches the live file, so the retirement is honored', async () => {
     const retired = await loadRetiredList();
     assert.equal(retired.get(RETIRED_R14_ID).checksum, await sha256Of(RETIRED_R14_ID));
+  });
+
+  /**
+   * R17 seeds per-client SII exemption causes without looking at the System rows R40 added, so
+   * running it again would bring back the duplicates R61 removes from the invoice selector.
+   */
+  it('lists the R17 SII exemption cause seed as retired, superseded by R40 and R61', async () => {
+    const entry = (await loadRetiredList()).get(RETIRED_R17_SII_ID);
+    assert.ok(entry, 'retired.json must list R17-sii-cause-exemption as retired');
+    assert.equal(entry.retiredBy, 'ETP-6720');
+    assert.equal(entry.checksum, await sha256Of(RETIRED_R17_SII_ID));
+    assert.deepEqual(entry.supersededBy, [
+      '20260924T120000Z__R40-aeatsii-cause-exemption-catalog',
+      '20261214T150000Z__R61-sii-cause-exemption-dedupe',
+    ]);
+    const catalogIds = (await loadCatalog()).map(f => f.fixId);
+    for (const id of entry.supersededBy) assert.ok(catalogIds.includes(id), `${id} must exist`);
+  });
+
+  /**
+   * R40 was meant for System only, but a full run also gave every client older than it a private
+   * copy of the causes. The module script that replaces it is not a data-fix: supersededBy is empty.
+   */
+  it('lists the R40 SII exemption catalog seed as retired, replaced by the module script', async () => {
+    const entry = (await loadRetiredList()).get(RETIRED_R40_SII_ID);
+    assert.ok(entry, 'retired.json must list R40-aeatsii-cause-exemption-catalog as retired');
+    assert.equal(entry.retiredBy, 'ETP-6720');
+    assert.equal(entry.checksum, await sha256Of(RETIRED_R40_SII_ID));
+    assert.deepEqual(entry.supersededBy, []);
+    assert.match(entry.reason, /EnsureSiiExemptionCausesScript/);
   });
 });
 
@@ -114,11 +152,13 @@ describe('loadCatalogWithRetirement (ETP-4877) — end-to-end against the real c
     // Derived from retired.json rather than hardcoded: the hardcoded list this replaced had to be
     // edited by every retirement, and two of them landing in parallel (R18 on develop, R14 here)
     // is exactly how it goes stale. What the test guards is that the .retired flag matches the
-    // list exactly — the three ids below then pin that the list itself is complete.
+    // list exactly — the ids below then pin that the list itself is complete.
     assert.deepEqual(retiredFixIds, [...retired.keys()].sort());
     assert.ok(retiredFixIds.includes(RETIRED_R16_ID));
     assert.ok(retiredFixIds.includes(RETIRED_R18_ID));
     assert.ok(retiredFixIds.includes(RETIRED_R14_ID));
+    assert.ok(retiredFixIds.includes(RETIRED_R17_SII_ID));
+    assert.ok(retiredFixIds.includes(RETIRED_R40_SII_ID));
 
     const unretiredSample = catalog.find(f => !f.retired);
     assert.ok(unretiredSample, 'catalog must contain at least one non-retired fix to compare against');
@@ -132,5 +172,58 @@ describe('loadCatalogWithRetirement (ETP-4877) — end-to-end against the real c
       withRetirement.map(f => f.fixId).sort(),
       plain.map(f => f.fixId).sort(),
     );
+  });
+});
+
+describe('retired SII exemption seeds (ETP-6720) — the runner against the real fix files', () => {
+  const CLIENT = 'C'.repeat(32);
+  const siiFixes = async () => (await loadCatalogWithRetirement())
+    .filter(f => [RETIRED_R17_SII_ID, RETIRED_R40_SII_ID, R61_SII_ID].includes(f.fixId));
+
+  /** Pool of a client with no private causes: every fix body is recorded and matches no row. */
+  function poolWithoutCopies(ledgerRows) {
+    const calls = { bodies: [], ledgerWrites: [] };
+    return {
+      calls,
+      async query(sql, params) {
+        if (sql.includes('FROM etgo_data_fix_history')) return { rows: ledgerRows };
+        if (sql.includes('INSERT INTO etgo_data_fix_history')) {
+          calls.ledgerWrites.push([params[3], params[4]]);
+          return { rowCount: 1 };
+        }
+        calls.bodies.push(sql);
+        return { rowCount: 0, rows: [] };
+      },
+    };
+  }
+
+  it('a full run for a new client seeds no copies and records R61 as SKIPPED_NOT_NEEDED', async (t) => {
+    t.mock.method(console, 'log', () => {});
+    const pool = poolWithoutCopies([
+      { fix_id: '__baseline__', status: 'BASELINE', applied_utc: '2026-09-02T12:00:00Z' },
+    ]);
+    assert.equal(await applyChain(pool, await siiFixes(), CLIENT, new Map(), { dryRun: false }), false);
+    assert.equal(pool.calls.bodies.length, 1, 'only the R61 @check runs');
+    assert.doesNotMatch(pool.calls.bodies[0], /INSERT INTO/i);
+    assert.deepEqual(pool.calls.ledgerWrites, [[R61_SII_ID, 'SKIPPED_NOT_NEEDED']]);
+  });
+
+  it('refuses --fix on R40, also for System, without running or recording anything', async () => {
+    const pool = poolWithoutCopies([]);
+    const catalog = await siiFixes();
+    for (const client of ['0', CLIENT]) {
+      for (const fix of [RETIRED_R40_SII_ID, 'R40-aeatsii-cause-exemption-catalog']) {
+        await assert.rejects(() => cmdTargetedFix(pool, catalog, { client, fix, dryRun: false }), /is retired/);
+      }
+    }
+    assert.deepEqual(pool.calls, { bodies: [], ledgerWrites: [] });
+  });
+
+  it('keeps the watermark of a client that already has R40 in its ledger', async () => {
+    const ledger = new Map([
+      ['__baseline__', { status: 'BASELINE', appliedUtc: '2026-09-02T12:00:00Z' }],
+      [RETIRED_R40_SII_ID, { status: 'APPLIED', appliedUtc: '2026-12-15T00:00:00Z' }],
+    ]);
+    assert.equal(computeWatermark(await siiFixes(), ledger), Date.parse('2026-09-24T12:00:00Z'));
   });
 });

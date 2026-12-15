@@ -244,6 +244,8 @@ export default function InvoiceInboxReviewForm({
         {editor?.refusal && (
           <InvoiceInboxReviewRefusal
             refusalKey={editor.refusal.key}
+            fields={editor.refusal.fields}
+            require={editor.refusal.require}
             onDismiss={editor.dismissRefusal}
             data-testid="InvoiceInboxReviewRefusal__form" />
         )}

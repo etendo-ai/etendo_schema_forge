@@ -139,6 +139,18 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [surveys.md](surveys.md) | **In-app survey system (NPS/CSAT)**: architecture, survey types, anti-fatigue rules, localStorage schema, how to add a new survey or emit a trigger from a window |
 | [copilot-markdown-rendering.md](copilot-markdown-rendering.md) | **Copilot markdown renderer**: the hand-rolled renderer behind the chat bubble, the supported markdown subset and what is deliberately NOT supported, the three-class href policy (external / in-app `<Link>` / degrade to literal text), and why `assertInternalPath` normalizes `\` and TAB/LF/CR before deciding |
 | [developer-tools.md](developer-tools.md) | CLI tools used by the team: RTK (token optimization) and GWS (Google Workspace CLI) |
+| [agent-guide/agent-dispatch.md](agent-guide/agent-dispatch.md) | Agent roster, dispatch table and coordinator duties (moved out of CLAUDE.md) |
+| [agent-guide/project-orientation.md](agent-guide/project-orientation.md) | Project overview, data flow, runtime module, domain concepts, spec naming, local env, build and deploy (moved out of CLAUDE.md) |
+| [agent-guide/repo-workflow.md](agent-guide/repo-workflow.md) | Orientation, task execution, branching, reject cycle, doc freshness, module repos, commit conventions, GitHub issue resolution (moved out of CLAUDE.md) |
+| [agent-guide/window-change-protocol.md](agent-guide/window-change-protocol.md) | Decisions workflow and the Window Change Integrity Protocol steps and commands (moved out of CLAUDE.md) |
+| [agent-guide/ui-rules.md](agent-guide/ui-rules.md) | UI customization, window templates, i18n, docStatus and committed-value picker rules (moved out of CLAUDE.md) |
+| [agent-guide/list-columns-and-computed-columns.md](agent-guide/list-columns-and-computed-columns.md) | Real-column decision tree and Computed Column Policy (moved out of CLAUDE.md) |
+| [agent-guide/formatting-policies.md](agent-guide/formatting-policies.md) | Currency, date-only and CSV neutralization policies (moved out of CLAUDE.md) |
+| [agent-guide/authenticated-requests.md](agent-guide/authenticated-requests.md) | Agent quick reference for the shared apiFetch helper (long form: request-policy.md) |
+| [agent-guide/testing-delegation.md](agent-guide/testing-delegation.md) | Test delegation rule, reuse-first protocol and tester dispatch format |
+| [agent-guide/pipeline-validation-and-guardrails.md](agent-guide/pipeline-validation-and-guardrails.md) | Pipeline validator integration points, bypass policy and committed Claude hooks |
+| [agent-guide/static-analysis-sonar.md](agent-guide/static-analysis-sonar.md) | SonarQube scripts: sonar-check.sh and per-file line coverage |
+| [agent-guide/neo-extension-patterns.md](agent-guide/neo-extension-patterns.md) | NeoHandler / @NeoExtension rule and the NEO pseudo-spec webhook bridge (com.etendoerp.go) |
 | [claude-md-best-practices.md](claude-md-best-practices.md) | Best practices for writing effective CLAUDE.md files (research compilation) |
 | [self-documentation-policy.md](self-documentation-policy.md) | Self-documentation policy: triggers, checklists, and phase responsibilities for keeping docs in sync with code |
 | [feedback.md](feedback.md) | Known bug patterns and root-cause lessons: double-discount on line PATCH, callout price suppression for invoices, add-line row field key alignment, ETP-4007 discount display fixes (etgoDiscount field name, listPrice vs unitPrice, grossAmount vs lineNetAmount, taxAmount formula, missing PDF discount breakdown rows), ETP-4277 empty numeric field saved as backend default (DataTable/InlineLinesPanel defaultValue substitution), ETP-4543 non-grid line fields invisible under inlineEditable line layout (InlineLinesPanel/DetailView hiddenColumns wiring), ETP-5234 Copilot markdown link href truncation, the `assertInternalPath` identity-vs-canonicalize open question, and the dropped `MarkdownContent` `data-testid` (E2E selector that cannot exist) |
@@ -151,6 +163,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [ops/public-api-gateway-deploy.md](ops/public-api-gateway-deploy.md) | Public API gateway manual build and deploy runbook: pinned SHAs, image tag convention, ECR/ECS steps, smoke check, rollback and deployment record |
 | [ops/transactional-email-security.md](ops/transactional-email-security.md) | Transactional email security runbook: secrets, throttle, suppression, kill switches, incident response, and metrics |
 | [ops/copilot-pr-review.md](ops/copilot-pr-review.md) | PR diff rules (formerly Copilot PR Review): deterministic findings on the PR diff, PR comments and request-changes behavior |
+| [ops/secret-scanning.md](ops/secret-scanning.md) | Secret scanning and push protection (ETP-6729): what is enabled, what to do when a push is rejected or an alert opens, and how to change the settings |
 | [ops/window-doc-freshness.md](ops/window-doc-freshness.md) | Window-specific doc freshness warning: diff-based CI review for `docs/generated-custom-windows/<window>.md` |
 | [ops/epic-rollup-report.md](ops/epic-rollup-report.md) | Develop-targeted epic rollout report: included feature PRs, prior review findings, and aggregated release-risk summary |
 | [ops/server-logs.md](ops/server-logs.md) | **Server logs**: tailing CloudWatch for experimental/production/demo1 (`make logs`), the per-env/per-service log group matrix, AWS CLI setup and troubleshooting |
@@ -194,6 +207,7 @@ Plans follow a lifecycle: active in `plans/`, completed in `plans/completed/YYYY
 | [plans/2026-03-05-vertical-slice-design.md](plans/2026-03-05-vertical-slice-design.md) | Vertical slice design |
 | [plans/2026-03-05-vertical-slice-plan.md](plans/2026-03-05-vertical-slice-plan.md) | Vertical slice execution plan |
 | [plans/ETP-4214-saas-kpi-instrumentation-plan.md](plans/ETP-4214-saas-kpi-instrumentation-plan.md) | Etendo SaaS KPI instrumentation execution plan and Jira task breakdown |
+| [plans/ETP-6615-processing-time-kpi.md](plans/ETP-6615-processing-time-kpi.md) | ETP-6615 — Invoice inbox processing-time KPI (PDF vs manual): extraction and review clocks, review-time endpoint, confirm freeze, telemetry properties, Mixpanel report and etendo-kpis KPI. **Approved 2026-12-13**; backend, SPA and etendo-kpis parts implemented on `feature/ETP-6615` and awaiting review and deploy (not deployed; the Mixpanel report is not created yet) |
 | [plans/evaluations/architecture-review.md](plans/evaluations/architecture-review.md) | Architecture review |
 | [plans/evaluations/day-1-decisions.md](plans/evaluations/day-1-decisions.md) | Day 1 decisions |
 | [plans/evaluations/decisions-resolved.md](plans/evaluations/decisions-resolved.md) | Resolved design decisions |

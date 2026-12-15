@@ -18,7 +18,6 @@ vi.mock('@/i18n', () => ({
   useLocale: () => ({}),
   useLocaleSwitch: () => ({ locale: 'en_US' }),
 }));
-vi.mock('../useYearCloseStatus.js', () => ({ useYearCloseStatus: () => false }));
 
 const rows = [{ id: 'year-1', fiscalYear: '2026', description: 'FY26' }];
 const columns = [

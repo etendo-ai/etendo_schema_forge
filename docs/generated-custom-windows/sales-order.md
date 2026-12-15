@@ -35,6 +35,7 @@ This window should let a user create, review, confirm, and manage sales orders f
 - New-record behavior evidenced by Playwright coverage: opening `New Order` should immediately show the header form, the order-line tab, and `Save` / `Save draft` / `Cancel` controls without forcing a first intermediate save.
 - First lines on a new order (ETP-5771): the document totals are not header form fields (rendered by `DocumentTotalsPanel` in the bottom section), so they do not gate "+ Añadir líneas". The button appears as soon as the required header fields are filled, and clicking it saves the header itself — no manual Guardar first.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - **Create a payment term from the header selector (ETP-5826):** the `paymentTerms` selector (**Condiciones de pago**) shows a pinned `+ Crear condición de pago` row as the first entry of its dropdown, declared on the `header` field in `artifacts/sales-order/decisions.json` (`allowCreate` + `createSpec: "payment-term"`). It opens a small modal that asks only for the number of days until due — a whole number from 1 to 365, validated client-side (`lib/paymentTermDays.js`) — and POSTs `{ overduePaymentDaysRule: N }` to `/sws/neo/payment-term/header`; the backend derives the name ("N Días" / "1 Día"), the search key and the rest of the term. The new term is auto-selected on the field. If a term with the same number of days or the same name already exists, the server answers 409 (`ETGO_PaymentTermDaysDuplicate` / `ETGO_PaymentTermNameDuplicate`) and the modal names that term, or asks to reactivate it in Condiciones de pago when it is inactive (translated by the shared `lib/backendErrors.js`, like the Payment Term window); nothing is created and the existing term is not selected. A server failure never shows raw backend text. The selector's options are sorted by days, with terms whose name has no leading number (e.g. "Inmediato") first. A successful create marks every cached selector page stale, so the new term also appears in the other payment-term selectors on their next open. The row is shown only to roles that may write the Payment Term window (141) — tier `full` or admin / client-admin; the Sales and Purchasing templates hold 141 read-only, so their roles see a plain selector. Full reference: `docs/decisions-reference.md` (`allowCreate`, *Inline-create variants*) and `docs/ui-customization.md` §19c. The action is only reachable while the field is editable: on a processed order `paymentTerms` stays read-only (`readOnlyLogic: @Processed@='Y'`).
 
 ## Reactive behavior and dependencies
@@ -586,6 +587,13 @@ did (`derived.lineCount`). The «Datos fiscales» step (ETP-6179) is a separate 
 in both popups; «Atrás» returns to the choice popup with the ticks kept. Requests, their order, error
 accumulation, retry and close routing are unchanged.
 
+The popup buttons are rounded (pill, `borderRadius: 360`), as the design says «app = square,
+pop-up = rounded». They all come from the shared `PopupButton` / `PopupFooter`
+(`components/contract-ui/PopupButton.jsx`): the choice popup, the «Datos fiscales» step
+(`InvoiceSifStepModal`), the delivery-confirm popup, the create-invoice popup and the SIF sending popup
+(`SifSendingModal`) have the same button height, font, focus ring and no hover change. See
+`docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
+
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
 On a COMPLETED order, `CreateDocsModal` offers a card per still-pending action (create
@@ -999,6 +1007,14 @@ could not keep a sales order's cost center as data. They are now exposed exactly
   so `com.etendoerp.go` `ProcessedOrderDimensionFence` refuses an update that changes either one on a
   processed order with 422 `processed_order_dimensions_locked` (`ETGO_ProcessedOrderDimensionsLocked`,
   mapped in `backendErrors.js` for the stale-screen case).
+- **Inactive dimension = not offered, not storable on REST and MCP**: when the dimension is
+  deactivated in the accounting schema (the case where the UI hides the field),
+  `etendo_schema` no longer lists `project` / `costcenter` on the header or the lines, and a create
+  or update that sets either to a value is refused with 422 `accounting_dimension_inactive`
+  (`ETGO_AccountingDimensionInactive`). The stored value, `null` or blank still passes, reads are
+  unchanged, and the UI is not affected. The decision is the display logic's (centrally maintained
+  clients per document type and level; the others by the ledger's active elements), see
+  `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
 - **Inherited by the invoice**: "Generar factura" (`createDraftInvoice`) copies the order header's
   project and cost center onto the invoice header (`NeoCommercialDocumentFactory.createInvoiceFromOrderHeader`);
   each invoice line gets the order line's, falling back to the order header's (core

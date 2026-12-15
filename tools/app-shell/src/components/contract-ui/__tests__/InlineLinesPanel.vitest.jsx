@@ -104,8 +104,12 @@ vi.mock('../SelectorInput.jsx', () => ({
     </div>
   ),
 }));
+// ETP-5948 — while open, the drawer offers one button that picks the item the test set in `drawerPick`.
+const drawerPick = vi.hoisted(() => ({ item: null }));
 vi.mock('../ProductSearchDrawer.jsx', () => ({
-  default: () => null,
+  default: ({ open, onSelect }) => (open
+    ? <button type="button" data-testid="drawer-pick" onClick={() => onSelect(drawerPick.item)}>pick</button>
+    : null),
 }));
 // ETP-5681 — the `account` lookup drawer, exposing its title while open.
 vi.mock('../AccountLookupPopup.jsx', () => ({
@@ -674,6 +678,57 @@ describe('InlineLinesPanel', () => {
     });
     // onUpdateRow should NOT have been called because value is unchanged
     expect(onUpdateRow).not.toHaveBeenCalled();
+  });
+
+  // ETP-5948 CP-2 — the stock drawer returns the same product with another bin.
+  describe('commitField on a lookup that re-picks the same id', () => {
+    const LOOKUP_COLS = [
+      {
+        key: 'product', label: 'Product', type: 'selector', column: 'M_Product_ID', lookup: true,
+        onSelectMappings: [{ from: '_aux._LOC', to: 'storageBin' }, { value: '0', to: 'quantity' }],
+      },
+      { key: 'storageBin', label: 'Bin', type: 'string' },
+      { key: 'quantity', label: 'Qty', type: 'number' },
+    ];
+    const LOOKUP_ROWS = [{ id: 'L1', product: 'P1', 'product$_identifier': 'Widget', storageBin: 'BIN-A', quantity: 10 }];
+    const LITERAL_ONLY_COLS = [{ ...LOOKUP_COLS[0], onSelectMappings: [{ value: '0', to: 'quantity' }] }, ...LOOKUP_COLS.slice(1)];
+
+    async function pick(item, columns = LOOKUP_COLS) {
+      const onUpdateRow = vi.fn().mockResolvedValue();
+      drawerPick.item = item;
+      renderPanel({ onUpdateRow, columns, data: LOOKUP_ROWS, apiBaseUrl: '/api' });
+      const row = screen.getByTestId('line-row-L1');
+      await act(async () => { await userEvent.hover(row); });
+      await act(async () => { await userEvent.click(within(within(row).getByTestId('line-actions')).getAllByRole('button')[0]); });
+      await act(async () => { await userEvent.click(within(row).getByTestId('field-product')); });
+      await act(async () => { await userEvent.click(screen.getByTestId('drawer-pick')); });
+      return onUpdateRow;
+    }
+
+    it('same id with another mapped value writes it with mappedOnly', async () => {
+      const onUpdateRow = await pick({ id: 'P1', label: 'Widget', _aux: { _LOC: 'BIN-B' } });
+      expect(onUpdateRow).toHaveBeenCalledTimes(1);
+      const [, field, value, extras] = onUpdateRow.mock.calls[0];
+      expect([field, value]).toEqual(['product', 'P1']);
+      expect(extras.mappedOnly).toBe(true);
+    });
+
+    it('same id and same mapped value is skipped', async () => {
+      const onUpdateRow = await pick({ id: 'P1', label: 'Widget', _aux: { _LOC: 'BIN-A' } });
+      expect(onUpdateRow).not.toHaveBeenCalled();
+    });
+
+    it('same id with only a literal value mapping is skipped', async () => {
+      const onUpdateRow = await pick({ id: 'P1', label: 'Widget' }, LITERAL_ONLY_COLS);
+      expect(onUpdateRow).not.toHaveBeenCalled();
+    });
+
+    it('a different id is a normal update without mappedOnly', async () => {
+      const onUpdateRow = await pick({ id: 'P2', label: 'Gadget', _aux: { _LOC: 'BIN-B' } });
+      expect(onUpdateRow).toHaveBeenCalledTimes(1);
+      expect(onUpdateRow.mock.calls[0][2]).toBe('P2');
+      expect(onUpdateRow.mock.calls[0][3].mappedOnly).toBeUndefined();
+    });
   });
 
   it('onEditRow is called instead of toggling inline edit when provided', async () => {
@@ -1967,8 +2022,9 @@ describe('InlineLinesPanel', () => {
         await userEvent.type(phoneInput, '600 111 222');
         phoneInput.blur();
       });
+      // ETP-4557: the stored value is the normalised phone (whitespace removed).
       expect(onUpdateRow).toHaveBeenCalledWith(
-        PHONE_ROWS[0], 'phone', '600 111 222', expect.objectContaining({ column: 'Phone' }),
+        PHONE_ROWS[0], 'phone', '600111222', expect.objectContaining({ column: 'Phone' }),
       );
     });
 

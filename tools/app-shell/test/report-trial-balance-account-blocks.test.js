@@ -298,7 +298,8 @@ describe('report-trial-balance — template-excel.hbs dimension column (ETP-5013
 
   it('keeps amount cells numeric and RAW (never formatCurrency) in the grouped export', () => {
     const html = renderExcel({ grouped: true });
-    assert.match(html, /<td data-cell-type="number">159193\.58<\/td>/);
+    assert.match(html, /<table name="Balance de Sumas y Saldos">/, 'the sheet is named after the report (ETP-6722)');
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">159193\.58<\/td>/);
     assert.doesNotMatch(html, /159\.193,58/, 'Excel amounts must never go through formatCurrency');
   });
 
@@ -418,7 +419,7 @@ describe('report-trial-balance — chart-tree HTML (ETP-6084)', () => {
 describe('report-trial-balance — chart-tree Excel and CSV (ETP-6084)', () => {
   it('Excel: numeric RAW cells, totals row, compare columns follow the same switches', () => {
     const plain = renderChart('template-excel.hbs');
-    assert.match(plain, /<td>430<\/td>\s*<td>Clientes<\/td>\s*<td>S<\/td>\s*<td data-cell-type="number">0<\/td>/);
+    assert.match(plain, /<td>430<\/td>\s*<td>Clientes<\/td>\s*<td>S<\/td>\s*<td data-cell-type="number" data-cell-format-str="#,##0\.00">0<\/td>/);
     assert.doesNotMatch(plain, /Comparado/);
     assert.equal((renderChart('template-excel.hbs', { mode: 'sly' }).match(/Comparado/g) || []).length, 1);
     assert.equal((renderChart('template-excel.hbs', { mode: 'sly', movements: true }).match(/Comparado/g) || []).length, 3);
@@ -437,9 +438,9 @@ describe('report-trial-balance — chart-tree Excel and CSV (ETP-6084)', () => {
   it('Excel: a null variation is an empty text cell (never NaN), noise rounds to cents', () => {
     const x = renderChart('template-excel.hbs', { mode: 'sly', movements: true, tweak: noisy });
     assert.doesNotMatch(x, /NaN|undefined/);
-    assert.match(x, /<td data-cell-type="string"><\/td>/);
-    assert.match(x, /<td data-cell-type="number">-21.05<\/td>/);
-    assert.match(x, /<td data-cell-type="number">33.33<\/td>/);
+    assert.match(x, /<td data-cell-type="string" data-cell-format-str="0\.00%"><\/td>/);
+    assert.match(x, /<td data-cell-type="number" data-cell-format-str="0\.00%">-0\.21047<\/td>/);
+    assert.match(x, /<td data-cell-type="number" data-cell-format-str="0\.00%">0\.333333<\/td>/);
     assert.doesNotMatch(x, /e-12|1\.8189/);
   });
 

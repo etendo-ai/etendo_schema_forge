@@ -539,6 +539,13 @@ calendario contable" (`periodNotAvailableReviewCalendar`) for an owner whose rev
 Non-owners always get "Ir al calendario". The 4xx-only keying rule (5xx, 401,
 403 and 404 are never keyed) lives in the backend; see `docs/generated-custom-windows/calendar.md`.
 
+**Payment held by a remittance (ETP-6247).** A refusal keyed `ETGO_PaymentInRemittance` (Reactivar
+or Eliminar on a payment a remittance line references) carries `remittanceId`; the list kebab and the
+detail view (`useEntity.handleProcessFailure` / `handleDelete`) spread
+`paymentInRemittanceToastOptions(body, ui, navigate)` (`lib/backendErrors.js`) into the toast: a
+persistent «Ver remesa» action (`viewRemittance`) opening `/remittance/<remittanceId>`. `useEntity`
+gets `navigate` from `useOptionalNavigate`, so the action is simply absent outside a router.
+
 **Payment-term refusals (ETP-5826).** `PaymentTermHandler` (`com.etendoerp.go`) answers with
 key-only `ETGO_*` identities, no AD_MESSAGE behind them (the ETP-5692 pattern). The range refusals
 `ETGO_PaymentTermDaysInvalid` / `ETGO_PaymentTermDaysOutOfRange` are plain `BACKEND_ERROR_KEY_MAP`

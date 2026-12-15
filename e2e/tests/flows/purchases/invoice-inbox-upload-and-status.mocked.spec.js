@@ -59,6 +59,8 @@ async function installInboxMock(page, state) {
   state.uploads = [];
   state.discards = [];
   state.confirms = [];
+  state.confirmBodies = [];
+  state.reviewTimes = [];
   state.inFlight = 0;
   state.maxInFlight = 0;
   state.invoiceSeq = 0;
@@ -74,6 +76,13 @@ async function installInboxMock(page, state) {
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ results: [{ status: 'accepted', incomingDocumentId: `up${state.uploads.length}` }] }),
       });
+      return;
+    }
+    // ETP-6615: review-time reports (upload share and panel time).
+    if (req.method() === 'POST' && url.pathname.endsWith('/review-time')) {
+      const body = req.postDataJSON();
+      state.reviewTimes.push(body.entries);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ applied: body.entries.length, ignored: 0, results: [] }) });
       return;
     }
     const discard = url.pathname.match(/\/header\/([^/]+)\/action\/discard$/);
@@ -130,6 +139,7 @@ async function installInboxMock(page, state) {
     if (req.method() === 'POST' && confirm) {
       const id = decodeURIComponent(confirm[1]);
       state.confirms.push(id);
+      state.confirmBodies.push(req.postDataJSON());
       state.inFlight += 1;
       state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
       await new Promise((resolve) => { setTimeout(resolve, state.confirmDelay ?? 120); });
@@ -375,6 +385,19 @@ test.describe('Invoice Inbox', () => {
     for (const id of ['up1', 'up2', 'up3']) {
       await expect(page.getByTestId(`invoice-inbox-document-${id}`)).toBeVisible();
     }
+  });
+
+  test('an upload operation sends ONE review-time report with an equal ms share per delivered document', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);
+    await expect.poll(() => state.uploads.length).toBe(3);
+    await expect(page.getByTestId('invoice-inbox-upload-complete')).toBeVisible();
+    await expect.poll(() => state.reviewTimes.length).toBe(1);
+    const entries = state.reviewTimes[0];
+    expect(entries.map((e) => e.id).sort()).toEqual(['up1', 'up2', 'up3']);
+    expect(new Set(entries.map((e) => e.ms)).size).toBe(1);
+    expect(entries[0].ms).toBeGreaterThan(0);
+    expect(entries.every((e) => e.source === 'upload')).toBe(true);
   });
 
   test('a .webp next to a pdf: the pdf is uploaded and the toast names the .webp', async ({ page }) => {
@@ -750,6 +773,10 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     await expect(page.getByTestId('invoice-inbox-confirm-dialog')).toHaveCount(0);
     expect(state.confirms).toEqual(['ready1', 'review1']);
+    // ETP-6615: the time in the dialog is split equally: both documents carry the same positive shareMs.
+    expect(state.confirmBodies).toHaveLength(2);
+    expect(state.confirmBodies[0].timing.shareMs).toBeGreaterThan(0);
+    expect(state.confirmBodies[1].timing.shareMs).toBe(state.confirmBodies[0].timing.shareMs);
     expect(state.maxInFlight).toBe(1);
     await expect(toasts(page).filter({ hasText: '2 facturas registradas en Etendo' })).toContainText('FC1000143 a FC1000144');
     await expect(page.getByTestId('invoice-inbox-selection-bar')).toHaveCount(0);

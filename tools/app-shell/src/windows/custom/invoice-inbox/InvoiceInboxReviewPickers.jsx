@@ -21,6 +21,8 @@ export const PICKER_SELECTORS = Object.freeze({
   category: { spec: 'product', entity: 'product', column: 'M_Product_Category_ID', params: {} },
   uom: { spec: 'product', entity: 'product', column: 'C_UOM_ID', params: {} },
   country: { spec: 'contacts', entity: 'locationAddress', column: 'C_Country_ID', params: {} },
+  // The regions of a country: the contacts address selector the Contacts location editor reads (it takes `C_Country_ID`).
+  region: { spec: 'contacts', entity: 'locationAddress', column: 'C_Region_ID', params: {} },
   // The SAME selector the purchase-invoice lines use for their tax (the `tax` field, inputMode selector).
   tax: { spec: PURCHASE_INVOICE, entity: 'lines', column: 'C_Tax_ID', params: {} },
 });
@@ -40,8 +42,12 @@ const NO_OPTIONS = Object.freeze([]);
  *   onPick: (pick: {id: string, name: string, option: object}) => void}} props
  *   `searchPlaceholder` (ETP-6361) is what the box shows while it is open ("Search category…"): the field
  *   becomes the search, as in the design. Left out, the open box shows the committed label.
+ *   `emptyLabel` (ETP-6361): the row shown when the list is empty with nothing typed ("No regions for this country").
+ *   While the list is open Escape closes only the list, never the drawer around it.
+ *   `onClear` (ETP-6361, optional fields such as the region): when given the picker shows the clear X and calls it
+ *   when the user clears the value; without it the field is required and cannot be cleared.
  */
-export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', searchPlaceholder = '', fieldKey, onPick, params = null }) {
+export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', searchPlaceholder = '', emptyLabel = '', fieldKey, onPick, onClear = null, params = null }) {
   const ui = useUI();
   const spec = PICKER_SELECTORS[kind];
   const selectorUrl = useMemo(
@@ -52,7 +58,8 @@ export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', place
   // by content so a new object each render does not refetch.
   const paramsKey = JSON.stringify(params ?? {});
   const selectorContext = useMemo(() => ({ ...spec.params, ...JSON.parse(paramsKey) }), [spec, paramsKey]);
-  const field = useMemo(() => ({ key: fieldKey, id: fieldKey, required: true }), [fieldKey]);
+  const clearable = typeof onClear === 'function';
+  const field = useMemo(() => ({ key: fieldKey, id: fieldKey, required: !clearable }), [fieldKey, clearable]);
   return (
     <InlineSearchCombo
       field={field}
@@ -64,8 +71,13 @@ export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', place
       placeholder={placeholder}
       searchPlaceholder={searchPlaceholder}
       noResultsLabel={ui('noResults')}
+      emptyLabel={emptyLabel}
+      escapeClosesList
       clearOnType={false}
-      onChange={(id, name, option) => { if (id) onPick({ id, name, option: option ?? {} }); }}
+      onChange={(id, name, option) => {
+        if (id) onPick({ id, name, option: option ?? {} });
+        else if (clearable) onClear();
+      }}
       data-testid={`EntityPicker__${fieldKey}`} />
   );
 }

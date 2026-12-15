@@ -92,9 +92,6 @@ export default function LinesBottomSection({
   // DocumentTotalsPanel `splitTaxRows` / `taxLabelWhenSplit` (ETP-6284, purchase-invoice DUA).
   splitTaxRows = null,
   taxLabelWhenSplit = null,
-  // Optional informative rows under the grand total (never summed) — see DocumentTotalsPanel
-  // `breakdownRows` (ETP-6284, purchase-invoice "Total DUA").
-  breakdownRows = null,
 }) {
   const ui = useUI();
   const currency = data?.['currency$_identifier'] || '';
@@ -219,7 +216,6 @@ export default function LinesBottomSection({
                 persistedTotals={persistedTotals}
                 splitTaxRows={splitTaxRows}
                 taxLabelWhenSplit={taxLabelWhenSplit}
-                breakdownRows={breakdownRows}
                 data-testid="DocumentTotalsPanel__751847" />
             </div>
           </>

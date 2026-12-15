@@ -42,6 +42,7 @@ The current evidence shows a purchase-order-specific experience rather than a ge
 - New-record behavior evidenced by Playwright coverage: opening `New Order` should immediately show the header form, the order-line tab, and `Save` / `Save draft` / `Cancel` controls without forcing a first intermediate save.
 - First lines on a new order (ETP-5771): the document totals are not header form fields (rendered by `DocumentTotalsPanel` in the bottom section), so they do not gate "+ Añadir líneas". The button appears as soon as the required header fields are filled, and clicking it saves the header itself — no manual Guardar first.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - Top-bar interaction: on draft orders the detail page exposes confirmation, delete, and clone actions; Send/"Enviar" is not shown yet at this stage. On confirmed orders it exposes a management action according to whether receipt and/or invoice follow-up is still pending — read since ETP-5295 from the backend's `needsPrimaryDoc` / `needsInvoiceDoc` GET annotations, with the component's own fetch of receipts/invoices/lines kept as the fallback for an unannotated record and as the source of the modal's quantity/amount breakdown — and Send becomes available; related draft/completion chips can also appear in the top bar.
 - **Button order (ETP-5260):** Copy link → Clone → Send render to the LEFT of Save/Confirm via `PurchaseOrderSecondaryActions.jsx` (wired as `topbarSecondary`, a thin adapter around the shared `DocumentSecondaryActions`); `PurchaseOrderActions.jsx` (`topbarRight`) keeps only the PRIMARY "Gestionar recepción y factura" action and status chips, to the RIGHT of Save/Confirm. Clone still auto-navigates to `/purchase-order/{newId}` on success (unchanged UX). Send stays gated to `isCompleted` (ETP-4717); clicking it dispatches a `purchase-order:open-send-modal` window event that `PurchaseOrderActions.jsx` listens for, since only that component carries the client-rendered PDF/documentType context `SendDocumentModal` needs. See `docs/ui-customization.md` §3b for the general slot-classification rule.
 - **Clone result verification (ETP-5547):** clone results are verified per row by the shared `CloneOrderModal` — a clone that cannot be found is shown as a failed row instead of a link. See `docs/ui-customization.md` §3b, "Clone result verification".
@@ -809,3 +810,14 @@ for the shared rate rules, completed-document lock, line conversion and pricing 
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) and the payment-details **Exchange Rate** (`finaccTxnConvertRate`, `Finacc_Txn_Convert_Rate`, read-only) are now `decimal` in the contract (`tsType: number`); the latter renders as a number field, without the former 12-character `maxLength`.
+
+## Inactive accounting dimensions on REST and MCP — ETP-6709
+
+The UI hides `project` / `costcenter` (header and lines) when the dimension is deactivated in the
+accounting schema. With the dimension inactive for the caller's client and organization,
+`etendo_schema` omits both fields on `header` and `lines`, and a create or update that sets either to
+a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDimensionInactive`,
+`fields` names them). Sending the stored value, `null` or blank still passes, reads are unchanged and
+active dimensions behave as before. Document base type `POO`. A missing field in `etendo_schema`
+means the dimension is deactivated in *Accounting schema > Dimensions*. The processed-order lock of the
+sales order is not part of it. Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29.

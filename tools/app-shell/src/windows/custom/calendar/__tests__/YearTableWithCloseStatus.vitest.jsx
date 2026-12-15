@@ -1,16 +1,11 @@
 // @covers tools/app-shell/src/windows/custom/calendar/YearTableWithCloseStatus.jsx
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { createStableUseApiFetchMock } from '@/test/mockUseApiFetch.js';
+// @covers tools/app-shell/src/windows/custom/calendar/yearPeriodStatus.jsx
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
 
+const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({
-  useApiFetch: createStableUseApiFetchMock(),
-}));
-
-// Real Tag renders a plain <span> with no data-testid passthrough — mock it the same way
-// PeriodsExpandablePanel.vitest.jsx / YearCloseStatusBadge.vitest.jsx already do.
-vi.mock('@/components/ui/tag', () => ({
-  Tag: ({ label, variant }) => <span data-testid="tag" data-variant={variant}>{label}</span>,
+  useApiFetch: (...a) => mockApiFetch(...a),
 }));
 
 // Stub DataTable so we can drive YearTableWithCloseStatus's OWN column definitions (in
@@ -36,6 +31,7 @@ vi.mock('@/components/contract-ui', () => ({
 }));
 
 import YearTableWithCloseStatus, { CurrentFiscalYearContext } from '../YearTableWithCloseStatus.jsx';
+import { YEAR_PERIOD_STATUS_LABELS, YEAR_PERIOD_STATUS_VARIANTS } from '../yearPeriodStatus.jsx';
 
 const YEARS = [
   { id: 'y1', fiscalYear: '2026', description: 'FY26' },
@@ -43,63 +39,41 @@ const YEARS = [
 ];
 
 describe('YearTableWithCloseStatus', () => {
-  it('rewrites apiBaseUrl to the end-year-close spec for the status check (not the year list\'s own base)', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
-    render(
-      <YearTableWithCloseStatus data={[YEARS[0]]} apiBaseUrl="https://api.test/fiscal-calendar" />
-    );
-
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
-      'https://api.test/end-year-close/accounting?year=y1',
-      {}
-    ));
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    global.fetch = vi.fn();
   });
 
-  it('shows the "closed" pill (green) for a year with at least one closing-type entry', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [{ id: 'f1' }] }) }));
-    render(<YearTableWithCloseStatus data={[YEARS[0]]} apiBaseUrl="https://api.test/fiscal-calendar" />);
-
-    await waitFor(() => {
-      const badge = screen.getByTestId('col-yearCloseStatus-y1').querySelector('[data-testid="tag"]');
-      expect(badge).toHaveAttribute('data-variant', 'green');
-    });
+  it('lists fiscalYear, etgoPeriodStatus, description in order', () => {
+    expect(YearTableWithCloseStatus.listColumns.map((c) => c.key)).toEqual(
+      ['fiscalYear', 'etgoPeriodStatus', 'description']);
   });
 
-  it('shows the "not closed" pill (neutral) for a year with no closing-type entries', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) }));
-    render(<YearTableWithCloseStatus data={[YEARS[0]]} apiBaseUrl="https://api.test/fiscal-calendar" />);
-
-    await waitFor(() => {
-      const badge = screen.getByTestId('col-yearCloseStatus-y1').querySelector('[data-testid="tag"]');
-      expect(badge).toHaveAttribute('data-variant', 'neutral');
+  it('declares the status as a real AD status column carrying the period-status labels and tones', () => {
+    const col = YearTableWithCloseStatus.listColumns.find((c) => c.key === 'etgoPeriodStatus');
+    expect(col).toMatchObject({ column: 'EM_Etgo_Period_Status', type: 'status' });
+    expect(col.enumLabels).toBe(YEAR_PERIOD_STATUS_LABELS);
+    expect(col.enumVariants).toBe(YEAR_PERIOD_STATUS_VARIANTS);
+    expect(YEAR_PERIOD_STATUS_LABELS).toEqual({
+      N: 'calendarYearStatusAllNeverOpened',
+      O: 'calendarYearStatusAllOpened',
+      C: 'calendarYearStatusAllClosed',
+      P: 'calendarYearStatusAllPermanentlyClosed',
+      M: 'calendarPeriodStatusMixed',
     });
+    expect(YEAR_PERIOD_STATUS_VARIANTS).toEqual(
+      { N: 'neutral', O: 'green', C: 'yellow', P: 'red', M: 'neutral' });
   });
 
-  it('checks each row independently and in parallel, not one row at a time', async () => {
-    const calls = [];
-    global.fetch = vi.fn((url) => {
-      calls.push(url);
-      const closed = url.includes('year=y1');
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: closed ? [{ id: 'f1' }] : [] }) });
-    });
-    render(<YearTableWithCloseStatus data={YEARS} apiBaseUrl="https://api.test/fiscal-calendar" />);
+  it('feeds the table the status column and makes no per-row request', () => {
+    const apiFetch = vi.fn();
+    mockApiFetch.mockReturnValue(apiFetch);
+    render(<YearTableWithCloseStatus data={YEARS.map((y) => ({ ...y, etgoPeriodStatus: 'O' }))} apiBaseUrl="https://api.test/fiscal-calendar" />);
 
-    // Both requests are fired before either resolves — captured synchronously, not awaited
-    // in sequence — proving the per-row fetches run in parallel.
-    await waitFor(() => expect(calls.filter((u) => u.includes('end-year-close')).length).toBe(2));
-    await waitFor(() => {
-      const badgeY1 = screen.getByTestId('col-yearCloseStatus-y1').querySelector('[data-testid="tag"]');
-      const badgeY2 = screen.getByTestId('col-yearCloseStatus-y2').querySelector('[data-testid="tag"]');
-      expect(badgeY1).toHaveAttribute('data-variant', 'green');
-      expect(badgeY2).toHaveAttribute('data-variant', 'neutral');
-    });
-  });
-
-  it('renders nothing for the status cell while the check is pending or on error (no misleading placeholder)', async () => {
-    global.fetch = vi.fn(() => new Promise(() => {})); // never resolves
-    render(<YearTableWithCloseStatus data={[YEARS[0]]} apiBaseUrl="https://api.test/fiscal-calendar" />);
-
-    expect(screen.getByTestId('col-yearCloseStatus-y1')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('col-etgoPeriodStatus-y1')).toHaveTextContent('O');
+    expect(screen.getByTestId('col-etgoPeriodStatus-y2')).toHaveTextContent('O');
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   // ETP-5577 tour: step "open the year" must target the current year, not the first row.

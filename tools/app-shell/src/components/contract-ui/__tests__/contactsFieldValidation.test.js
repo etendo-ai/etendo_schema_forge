@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/contactsFieldValidation.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -501,5 +502,35 @@ describe('getContactsTaxIdError — passport branch (type 3)', () => {
   it('does NOT apply the Spanish check-digit rules to a passport', () => {
     // '12345678A' is a check-digit-invalid DNI, but a perfectly shaped passport.
     assert.equal(getContactsTaxIdError('contacts', TAX_ID_FIELD, '12345678A', passportRecord()), null);
+  });
+});
+
+describe('getContactsTextFieldError — contract-declared length wins (ETP-4557)', () => {
+  it('does not apply the table length when the field declares maxLength (the engine decides)', () => {
+    const over = 'x'.repeat(CONTACTS_TEXT_FIELD_LIMITS.name + 1);
+    assert.equal(getContactsTextFieldError('contacts', { key: 'name', maxLength: 255 }, over), null);
+    assert.equal(getContactsTextFieldError('contacts', { key: 'name', validation: { maxLength: 255 } }, over), null);
+  });
+  it('still applies the unsafe-character guard when the length is declared', () => {
+    assert.deepEqual(getContactsTextFieldError('contacts', { key: 'name', maxLength: 60 }, '<b>'),
+      { key: 'fieldInvalidCharacters', params: {} });
+  });
+});
+
+// ETP-4557 — a phone field whose contract declares no length falls back to the table above; it
+// must measure the value that will be stored (whitespace removed), like every other flow.
+describe('getContactsTextFieldError — legacy phone without a declared maxLength (ETP-4557)', () => {
+  const phone = { key: 'phone', column: 'Phone', type: 'text' };
+
+  it('accepts a spaced phone whose stored value fits the limit', () => {
+    const spaced = '1234567890 1234567890 1234567890 1234567890';
+    assert.equal(getContactsTextFieldError('contacts', phone, spaced), null);
+  });
+
+  it('still rejects a phone whose stored value exceeds the limit', () => {
+    assert.deepEqual(
+      getContactsTextFieldError('contacts', phone, '1'.repeat(41)),
+      { key: 'fieldMaxLengthError', params: { maxLength: 40 } },
+    );
   });
 });

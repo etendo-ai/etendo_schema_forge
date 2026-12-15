@@ -53,6 +53,23 @@ describe('PrefixedInput', () => {
     expect(screen.getByTestId('inner-input')).toHaveValue('b');
   });
 
+  it.each([
+    ['prefix only keeps the muted addon and adds no suffix', {}, 'bg-muted', false],
+    ['suffix + neutral addon: both addons, prefix on the field background', { suffix: 'ARS', addonVariant: 'neutral' }, 'px-4', true],
+  ])('%s', (_label, extra, prefixClass, hasSuffix) => {
+    render(
+      <PrefixedInput prefix="1 EUR =" testId="wrapper" suffixTestId="suffix" {...extra}>
+        <input data-testid="inner-input" defaultValue="1" />
+      </PrefixedInput>,
+    );
+    expect(screen.getByText('1 EUR =').classList.contains(prefixClass)).toBe(true);
+    expect(screen.queryByTestId('suffix') != null).toBe(hasSuffix);
+    if (hasSuffix) {
+      expect(screen.getByTestId('suffix')).toHaveTextContent('ARS');
+      expect(screen.getByTestId('inner-input').nextElementSibling).toBe(screen.getByTestId('suffix'));
+    }
+  });
+
   it('does not require a testId — wrapper renders fine without one', () => {
     render(
       <PrefixedInput prefix="+34 ">

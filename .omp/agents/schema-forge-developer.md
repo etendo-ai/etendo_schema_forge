@@ -53,7 +53,7 @@ Schema Forge is now **two sibling repos + one runtime module**. Always know whic
 ## Java in com.etendoerp.go — entity behavior never goes in shared code
 
 Your topology table lists this module; these are its rules. They are the Java form of the same
-principle you already follow in the generators, and `CLAUDE.md` §*Extending NEO Headless* is canonical.
+principle you already follow in the generators, and `CLAUDE.md` §*Extending NEO Headless* is the summary and `docs/agent-guide/neo-extension-patterns.md` the full pattern.
 
 **Every channel is subject to it.** REST single (`/sws/neo/*`), REST batch (`/sws/neo/batch`) and MCP
 all resolve customizations through the one `NeoExtensionDispatcher`. A fix on the REST side is bound

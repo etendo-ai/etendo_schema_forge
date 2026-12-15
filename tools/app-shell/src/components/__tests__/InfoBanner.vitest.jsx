@@ -14,6 +14,23 @@ describe('InfoBanner', () => {
     expect(plain.firstChild.children).toHaveLength(2); // icon, text
   });
 
+  it.each([
+    ['without title the message stays one medium <p>', {}, 'P', false],
+    ['with title: heading above a normal-weight message block', { title: 'Resumen', tone: 'blue' }, 'DIV', true],
+  ])('%s', (_label, extra, bodyTag, titled) => {
+    const { container } = render(<InfoBanner dismissible={false} {...extra}><span>line</span></InfoBanner>);
+    const body = screen.getByText('line').parentElement;
+    expect(body.tagName).toBe(bodyTag);
+    expect(screen.queryByTestId('InfoBanner__title') != null).toBe(titled);
+    if (titled) {
+      expect(screen.getByTestId('InfoBanner__title')).toHaveTextContent('Resumen');
+      expect(container.firstChild.className).toContain('border-primary');
+      expect(container.firstChild.style.background).not.toBe('');
+    } else {
+      expect(body.className).toContain('font-medium');
+    }
+  });
+
   it('renders children text', () => {
     render(<InfoBanner>Hello banner</InfoBanner>);
     expect(screen.getByText('Hello banner')).toBeTruthy();

@@ -4,7 +4,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 // @sf-generated-start columns:stock
 const columns = [
   { key: 'storageBin', column: 'M_Locator_ID', type: 'selector', label: 'Storage Bin', required: true },
-  { key: 'attributeSetValue', column: 'M_AttributeSetInstance_ID', type: 'string', label: 'Attribute Set Value', maxLength: 12 },
+  { key: 'attributeSetValue', column: 'M_AttributeSetInstance_ID', type: 'string', label: 'Attribute Set Value' },
   { key: 'uOM', column: 'C_UOM_ID', type: 'selector', label: 'UOM', required: true },
   { key: 'quantityOnHand', column: 'QtyOnHand', type: 'number', label: 'Quantity on Hand', required: true },
   { key: 'reservedQty', column: 'ReservedQty', type: 'number', label: 'Reserved Qty', required: true },
@@ -35,6 +35,11 @@ const StockTable = forwardRef(function StockTable(props, ref) {
   }
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
+
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+StockTable.listColumns = columns;
 
 export default StockTable;
 // @sf-generated-end component:StockTable
