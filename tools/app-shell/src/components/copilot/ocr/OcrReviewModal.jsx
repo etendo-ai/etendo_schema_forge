@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { WarningCircleIcon, XIcon } from '@phosphor-icons/react';
 import { getRouterBase } from '@/lib/deploymentBasePath.js';
 import { useUI } from '@/i18n';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import KindRenderer from './kinds/KindRenderer.jsx';
 import { CREATE_COMPONENTS } from './strategies.js';
 import { checkBpHasLocation, findDuplicatePurchaseInvoices } from './ingest/purchaseInvoiceDescriptor.js';
@@ -11,6 +12,7 @@ import { getOcrDocType } from './ocrDocTypes.js';
 
 function Toggle({ checked, onChange, disabled }) {
   return (
+    // popup-button-ok: switch control in the form body
     <button
       type="button"
       role="switch"
@@ -124,6 +126,7 @@ function VendorAddressNotice({ status, onRecheck }) {
       <WarningCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" data-testid="AlertCircle__80a87a" />
       <div className="min-w-0 flex-1">
         <p>{ui('ocrReviewVendorNoAddress')}</p>
+        {/* popup-button-ok: inline text link in the notice body */}
         <button
           type="button"
           onClick={onRecheck}
@@ -294,14 +297,13 @@ export default function OcrReviewModal({
               <h2 className="text-lg font-semibold text-foreground">{ui('ocrReviewTitle')}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{ui('ocrReviewSubtitle')}</p>
             </div>
-            <button
-              type="button"
+            <PopupButton
+              variant="close"
               onClick={onCancel}
               aria-label={ui('ocrReviewCancel')}
-              className="text-muted-foreground hover:text-muted-foreground"
-            >
+              data-testid="PopupButton__80a87a">
               <XIcon size={18} data-testid="X__80a87a" />
-            </button>
+            </PopupButton>
           </div>
 
           <ReceiverTaxIdAbsentNotice
@@ -344,21 +346,16 @@ export default function OcrReviewModal({
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-5 py-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-full border border-border-control bg-card px-5 py-2 text-sm font-medium text-foreground hover:bg-muted"
-          >
+          <PopupButton variant="secondary" onClick={onCancel} data-testid="PopupButton__80a87a">
             {ui('ocrReviewCancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={handleSubmit}
             disabled={!canSubmit}
-            className="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
+            data-testid="PopupButton__80a87a">
             {ui('ocrReviewContinue')}
-          </button>
+          </PopupButton>
         </div>
       </div>
     </div>
