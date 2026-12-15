@@ -1183,6 +1183,23 @@ describe('InvoiceInboxPage — batch confirm', () => {
     await waitFor(() => expect(mockApi.fetchCounts).toHaveBeenCalled());
   });
 
+  it('bulk confirm puts the matching tail in the toast and opens no result dialog', async () => {
+    const m = (links, unlinkedQty) => [{ lineNo: 10, product: { name: 'W' }, invoicedQty: 1, links, unlinkedQty }];
+    const link = [{ kind: 'receipt', documentNo: 'R1', lineNo: 1, qty: 1 }];
+    mockApi.confirmInboxDocument
+      .mockResolvedValueOnce(confirmedAnswer('r2', 'FC1000143', { matching: m(link, 0) }))
+      .mockResolvedValueOnce(confirmedAnswer('r3', 'FC1000144', { matching: m([], 1) }));
+    await renderPage();
+    selectTwo();
+    openDialog();
+    await runConfirm();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    const text = toast.success.mock.calls[0][0];
+    expect(text).toContain('invoiceInboxConfirmMatchedOne:{"count":1}');
+    expect(text).toContain('invoiceInboxConfirmUnmatchedOne:{"count":1}');
+    expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+  });
+
   it('a double click on the dialog Confirm sends the requests once', async () => {
     mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1'));
     await renderPage();
@@ -1300,6 +1317,92 @@ describe('InvoiceInboxPage — confirm from the review panel', () => {
     expect(mockApi.confirmInboxDocument.mock.calls[0][2]).toBeNull();
     expect(toast.success).toHaveBeenCalledWith('invoiceInboxConfirmedToastOne · FC1', { duration: 6000, closeButton: true });
     expect(drawer()).not.toBeNull();
+  });
+
+  describe('matching result (ETP-6520 auto-matching)', () => {
+    const MATCHING = [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 2 }, { kind: 'order', documentNo: 'O1', lineNo: 30, qty: 1 }], unlinkedQty: 2 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 1, links: [], unlinkedQty: 1 },
+    ];
+    const confirmPanel = async (id) => {
+      await renderPage();
+      await open(id);
+      await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+      fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    };
+
+    it('opens the result dialog with the per-line matching and adds the aggregate to the toast', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-matching-title')).toHaveTextContent('invoiceInboxMatchTitleWithNo:{"documentNo":"FC1"}');
+      expect(screen.getByTestId('invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'partial');
+      expect(screen.getByTestId('invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'unlinked');
+      // receipt + order on the same line: two link rows
+      expect(screen.getByTestId('invoice-inbox-match-link-10-0')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-match-link-10-1')).toBeInTheDocument();
+      const text = toast.success.mock.calls[0][0];
+      expect(text).toContain('invoiceInboxConfirmMatchedOne:{"count":1}');
+      expect(text).toContain('invoiceInboxConfirmUnmatchedMany:{"count":2}');
+      fireEvent.click(screen.getByTestId('invoice-inbox-matching-close'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull());
+    });
+
+    it('a panel confirm sends no timing, shows the toast first and only then opens the dialog', async () => {
+      const dialogOpenAtToast = [];
+      toast.success.mockImplementation(() => { dialogOpenAtToast.push(screen.queryByTestId('invoice-inbox-matching-dialog') !== null); });
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1);
+      expect(mockApi.confirmInboxDocument.mock.calls[0][3]?.shareMs ?? 0).toBe(0);
+      expect(dialogOpenAtToast).toEqual([false]);
+    });
+
+    it('also opens for an alreadyConfirmed replay', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { alreadyConfirmed: true, matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+    });
+
+    const UNLINKED_ONLY = [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [], unlinkedQty: 5 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 1, links: [], unlinkedQty: 1 },
+    ];
+
+    it('with no link on any line there is no dialog, and the toast tail still counts the unlinked lines', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: UNLINKED_ONLY }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(toast.success.mock.calls[0][0]).toContain('invoiceInboxConfirmUnmatchedMany:{"count":2}');
+      expect(toast.success.mock.calls[0][0]).not.toContain('invoiceInboxConfirmMatched');
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
+
+    it('an alreadyConfirmed replay with no link opens no dialog either', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { alreadyConfirmed: true, matching: UNLINKED_ONLY }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
+
+    it('a single link on one line is enough to open the dialog, which then lists every line', async () => {
+      const mixed = [UNLINKED_ONLY[0], { ...UNLINKED_ONLY[1], links: [{ kind: 'order', documentNo: 'O1', lineNo: 1, qty: 1 }], unlinkedQty: 0 }];
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: mixed }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'unlinked');
+      expect(screen.getByTestId('invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'linked');
+    });
+
+    it.each([['absent', undefined], ['empty', []], ['malformed', 'nope']])('does not open the dialog nor change the toast when matching is %s', async (_n, matching) => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', matching === undefined ? {} : { matching }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith('invoiceInboxConfirmedToastOne · FC1', { duration: 6000, closeButton: true });
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
   });
 
   it('on the last pending document it closes the panel and reloads the list and counters', async () => {

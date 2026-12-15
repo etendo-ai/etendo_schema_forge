@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   DEFAULT_FILTER, DEFAULT_SORT, EMPTY_VIEW, isConfirmableRow, isProcessingRow, isViewActive, nextSort, STATUS, workCount,
 } from './invoiceInboxFilters.js';
-import { confirmToastText, nextPendingRow, singleConfirmResult } from './invoiceInboxConfirmModel.js';
+import { confirmToastText, hasMatchingLinks, nextPendingRow, normalizeMatching, singleConfirmResult } from './invoiceInboxConfirmModel.js';
 import { fetchRowsByIdChunked, REPROCESS_MAX } from './invoiceInboxApi.js';
 import { reprocessToast } from './invoiceInboxMessages.js';
 import { selectionWarnings, validateInboxSelection } from './invoiceInboxUploadPolicy.js';
@@ -35,6 +35,7 @@ import InvoiceInboxSelectionBar from './InvoiceInboxSelectionBar.jsx';
 import InvoiceInboxDiscardDialog from './InvoiceInboxDiscardDialog.jsx';
 import InvoiceInboxReprocessDialog from './InvoiceInboxReprocessDialog.jsx';
 import InvoiceInboxConfirmDialog from './InvoiceInboxConfirmDialog.jsx';
+import InvoiceInboxMatchingResultDialog from './InvoiceInboxMatchingResultDialog.jsx';
 import InvoiceInboxReviewDrawer from './InvoiceInboxReviewDrawer.jsx';
 
 const NO_IDS = Object.freeze([]);
@@ -421,6 +422,8 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     }
   }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab, refresh]);
   const [confirmedIds, setConfirmedIds] = useState(NO_IDS);
+  // ETP-6520: the per-line matching result of the document just confirmed from the panel.
+  const [matchingResult, setMatchingResult] = useState(null);
   const review = useInvoiceInboxReviewNav({
     rows: list.rows,
     hasMore: list.hasMore,
@@ -502,6 +505,8 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     // The invoice exists whatever happened to the panel meanwhile: the toast always shows.
     showConfirmToast(singleConfirmResult(answer), ui);
     if (!mountedRef.current) return;
+    const matching = normalizeMatching(answer?.matching);
+    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, matching });
     panelConfirmedRef.current = true;
     setConfirmedIds((prev) => [...prev, answer.id]);
     // Re-read the confirmed row now (cheap) so the list does not wait for the panel to close.
@@ -605,6 +610,12 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onClose={confirmFlow.close}
         onActivity={confirmFlow.activity}
         data-testid="InvoiceInboxConfirmDialog__3ab259" />
+      <InvoiceInboxMatchingResultDialog
+        open={matchingResult !== null}
+        documentNo={matchingResult?.documentNo}
+        matching={matchingResult?.matching ?? []}
+        onClose={() => setMatchingResult(null)}
+        data-testid="InvoiceInboxMatchingResultDialog__3ab259" />
       <InvoiceInboxDiscardDialog
         open={discardFlow.targets !== null}
         count={discardFlow.targets?.length ?? 0}

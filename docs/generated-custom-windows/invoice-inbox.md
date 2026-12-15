@@ -652,6 +652,36 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   `useInvoiceInboxConfirm.js`, `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, and the
   existing page, bar, footer, drawer, banners, cells and editor (`confirm`).
 
+### Matching result per line (ETP-6520)
+
+Confirming a purchase invoice also links its lines to goods receipts and purchase orders, **only for accounts with the backend feature flag `purchase-invoice-auto-matching` on (off by default, per account; with it off the answer carries `matching: []` and nothing extra is shown)** (plan:
+`docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md`). The confirm answer carries a top-level `matching`
+array (always present on success, also when `alreadyConfirmed` is true): per invoice line
+`{lineNo, product: {id, name}, invoicedQty, links: [{kind: 'receipt'|'order', documentNo, lineNo, qty}], unlinkedQty}`.
+A missing or non-array `matching` (older backend) is treated as `[]` and nothing extra is shown.
+
+How the backend matches, in plain words: receipts first, then orders, oldest first (by movement date, then creation).
+Only completed documents of the same organization tree and currency are candidates. A line that consumes several
+sources is split into one invoice line per source (partial consumption splits lines). A line with no candidates is
+confirmed unlinked, which is not an error.
+
+What the SPA shows:
+
+- **Confirm from the review panel (one document):** after the usual success toast, `InvoiceInboxMatchingResultDialog.jsx`
+  opens over the page with one row per invoice line: product, invoiced quantity, each link as
+  "Albarán|Pedido {documentNo} línea {n} - {qty}", and the unlinked quantity highlighted when greater than 0 (the units
+  left pending to link). A line with no links at all shows a neutral "Sin vincular a ningún albarán ni pedido". The
+  dialog opens ONLY when at least one line has a link (also on the `alreadyConfirmed` replay); when nothing was linked only the toast shows, with the count of lines left unlinked. Its summary line uses the same singular/plural keys as the toast. Quantities use `formatGroupedNumber` (up to 2 decimals), never money formatting.
+- **Bulk confirm from the batch bar:** the toast keeps its text and appends a short aggregate when something was linked
+  or left unlinked ("N líneas vinculadas a albaranes/pedidos · N líneas con unidades sin vincular"); no dialog.
+- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán línea {n} - {qty}"); no number is invented.
+- Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
+  built by `confirmRow` and `singleConfirmResult` carry the normalized `matching`.
+- Keys: `invoiceInboxMatch*` (no summary key: the summary reuses the toast ones) and `invoiceInboxConfirm{Matched,Unmatched}{One,Many}` in `en_US`, `es_ES`, `es_AR`.
+- Test ids: `invoice-inbox-matching-dialog`, `-title`, `-summary`, `-lines`, `-close`; per line
+  `invoice-inbox-match-line-{lineNo}` (`data-state` = `linked`|`partial`|`unlinked`), `-product-`, `-invoiced-`,
+  `-link-{lineNo}-{i}`, `-unlinked-`, `-none-`.
+
 ## Review panel (ETP-6050, S1 and S2)
 
 S1 is the read-only panel described here; S2 makes it editable (see "Editing (ETP-6050 S2)" below,

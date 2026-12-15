@@ -169,6 +169,76 @@ function reasonText(reason, ui) {
   return detail || ui(reason.reasonKey ?? confirmReasonKey(reason.code));
 }
 
+
+const MATCH_KINDS = new Set(['receipt', 'order']);
+
+function matchNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeMatchLink(link) {
+  return {
+    kind: link.kind,
+    documentNo: link.documentNo ?? '',
+    lineNo: link.lineNo ?? null,
+    qty: matchNumber(link.qty),
+  };
+}
+
+/**
+ * ETP-6520 — the per-line matching result the confirm answer carries (`matching`), normalized
+ * (pure). A missing or non-array value (an older backend) is `[]`, so nothing extra is shown. A link of an unknown `kind` is dropped.
+ * Each entry: `{lineNo, productName, invoicedQty, links: [{kind, documentNo, lineNo, qty}], unlinkedQty}`.
+ */
+export function normalizeMatching(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((line) => line && typeof line === 'object').map((line) => ({
+    lineNo: line.lineNo ?? null,
+    productName: line.product?.name ?? '',
+    invoicedQty: matchNumber(line.invoicedQty),
+    links: Array.isArray(line.links)
+      ? line.links.filter((link) => link && MATCH_KINDS.has(link.kind)).map(normalizeMatchLink)
+      : [],
+    unlinkedQty: matchNumber(line.unlinkedQty),
+  }));
+}
+
+/** `{linked, unlinked}`: lines with at least one link, and lines with quantity left unlinked. */
+export function matchingCounts(matching) {
+  const lines = Array.isArray(matching) ? matching : [];
+  return {
+    linked: lines.filter((line) => line.links.length > 0).length,
+    unlinked: lines.filter((line) => line.unlinkedQty > 0).length,
+  };
+}
+
+/** The state of one result line: 'unlinked' (no link at all), 'partial' (links and a remainder) or 'linked'. */
+export function matchingLineState(line) {
+  if (line.links.length === 0) return 'unlinked';
+  return line.unlinkedQty > 0 ? 'partial' : 'linked';
+}
+
+/** True when at least one line of the (normalized) matching has a link: the only case the result dialog opens. */
+export function hasMatchingLinks(matching) {
+  return Array.isArray(matching) && matching.some((line) => Array.isArray(line?.links) && line.links.length > 0);
+}
+
+/** "2 lines linked to receipts/orders · 1 line with units left unlinked" (pure; '' when nothing to say). */
+export function matchingSummaryText(matching, ui) {
+  const { linked, unlinked } = matchingCounts(Array.isArray(matching) ? matching : []);
+  const parts = [];
+  if (linked > 0) parts.push(ui(linked === 1 ? 'invoiceInboxConfirmMatchedOne' : 'invoiceInboxConfirmMatchedMany', { count: linked }));
+  if (unlinked > 0) parts.push(ui(unlinked === 1 ? 'invoiceInboxConfirmUnmatchedOne' : 'invoiceInboxConfirmUnmatchedMany', { count: unlinked }));
+  return parts.join(' · ');
+}
+
+/** The aggregate appended to the confirm toast (pure); safe when an entry's `matching` is not an array. */
+function matchingToastPart(result, ui) {
+  const all = result.ok.flatMap((entry) => (Array.isArray(entry.matching) ? entry.matching : []));
+  return matchingSummaryText(all, ui);
+}
+
 /** "2 facturas registradas en Etendo · FC1000143 a FC1000144 · 2 productos creados". */
 function successText(result, ui) {
   const okCount = result.ok.length;
@@ -185,6 +255,8 @@ function successText(result, ui) {
   if (mismatches > 0) {
     parts.push(ui(mismatches === 1 ? 'invoiceInboxConfirmMismatchOne' : 'invoiceInboxConfirmMismatchMany', { count: mismatches }));
   }
+  const matched = matchingToastPart(result, ui);
+  if (matched) parts.push(matched);
   return parts.join(' · ');
 }
 
@@ -244,6 +316,7 @@ export function singleConfirmResult(answer) {
       documentNo: answer?.invoice?.documentNo ?? null,
       createdProducts: Number(answer?.createdProducts) || 0,
       totalMismatch: isTotalMismatch(answer?.totalMismatch),
+      matching: normalizeMatching(answer?.matching),
     }],
     failed: [],
     stopped: null,
