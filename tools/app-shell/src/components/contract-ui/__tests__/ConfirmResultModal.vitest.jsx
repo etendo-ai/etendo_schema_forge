@@ -231,21 +231,19 @@ describe('ConfirmResultModal', () => {
     });
   });
 
-  // ETP-5688: the primary buttons share the shared default Button's classes (no inline
-  // background/colour, so the hover class is not shadowed). jsdom evaluates neither :hover nor
-  // Tailwind, so the contract is asserted on classes and inline style.
-  describe('primary button colour', () => {
+  // ETP-6721: the footer buttons are the shared PopupButton (brand-blue primary, white secondary
+  // pill). Styles are read from the raw attribute: jsdom's CSSOM drops `hsl(var(...))` values.
+  describe('footer buttons are PopupButtons', () => {
     const view = () => screen.getByTestId('action-confirm-result-view');
     const close = () => screen.getByTestId('action-confirm-result-close');
-    const PRIMARY_CLASSES = ['bg-primary', 'text-primary-foreground', 'hover:bg-primary/90'];
+    const PRIMARY_BG = 'background: hsl(var(--primary))';
+    const styleOf = (el) => el.getAttribute('style');
 
-    it('one navigable document: Ver is primary, Cerrar keeps the white secondary style', () => {
+    it('one navigable document: Ver is primary, Cerrar is the secondary pill', () => {
       renderModal({ docs: [INVOICE] });
 
-      for (const cls of PRIMARY_CLASSES) expect(view().className).toContain(cls);
-      expect(close().className).not.toContain('bg-primary');
-      expect(close().style.background).toBe('hsl(var(--card))');
-      expect(close().style.color).toBe('hsl(var(--foreground))');
+      expect(styleOf(view())).toContain(PRIMARY_BG);
+      expect(styleOf(close())).not.toContain(PRIMARY_BG);
     });
 
     it.each([
@@ -256,48 +254,26 @@ describe('ConfirmResultModal', () => {
       renderModal(props);
 
       expect(screen.queryByTestId('action-confirm-result-view')).toBeNull();
-      for (const cls of PRIMARY_CLASSES) expect(close().className).toContain(cls);
-    });
-
-    it.each([
-      ['Ver', { docs: [INVOICE] }, () => view()],
-      ['the lone Cerrar', { docs: [RECEIPT, INVOICE] }, () => close()],
-      ['the lone Cerrar without documents', { docs: [] }, () => close()],
-    ])('%s hovers via the class and sets no inline colour that would shadow it', (_, props, pick) => {
-      renderModal(props);
-      const btn = pick();
-
-      expect(btn.className).toContain('hover:bg-primary/90');
-      expect(btn.style.background).toBe('');
-      expect(btn.style.backgroundColor).toBe('');
-      expect(btn.style.color).toBe('');
+      expect(styleOf(close())).toContain(PRIMARY_BG);
     });
 
     it.each([
       ['Ver', { docs: [INVOICE] }, () => view()],
       ['the lone Cerrar', { docs: [] }, () => close()],
-    ])('%s: Button-style focus ring (no outline ring) and inline pill shape', (_, props, pick) => {
+    ])('%s: 40px pill shape', (_, props, pick) => {
       renderModal(props);
       const btn = pick();
 
-      expect(btn.className).toContain('focus-visible:ring-ring');
-      expect(btn.className).toContain('focus-visible:ring-offset-2');
-      expect(btn.className).not.toContain('focus-visible:outline-2');
       expect(btn.style.height).toBe('40px');
       expect(btn.style.borderRadius).toBe('360px');
     });
 
-    it('Ver and the lone Cerrar carry the same class string', () => {
+    it('Ver and the lone Cerrar carry the same primary style', () => {
       renderModal({ docs: [INVOICE] });
-      const viewClass = view().className;
+      const viewStyle = styleOf(view());
       cleanup();
       renderModal({ docs: [] });
-      expect(close().className).toBe(viewClass);
-    });
-
-    it('the secondary Cerrar has no hover recolour class', () => {
-      renderModal({ docs: [INVOICE] });
-      expect(close().className).not.toContain('hover:bg-primary');
+      expect(styleOf(close())).toBe(viewStyle);
     });
   });
 

@@ -1288,15 +1288,15 @@ describe('SendDocumentModal — footer layout', () => {
     const send = getSendButton();
     expect(send).not.toBeDisabled();
     expect(send.style.opacity).toBe('');
-    expect(send.getAttribute('style')).toContain('background: hsl(var(--foreground))');
+    expect(send.getAttribute('style')).toContain('background: hsl(var(--primary))');
     expect(send.getAttribute('style')).not.toContain('--sf-primary-gray-disabled');
   });
 
-  it('renders Cancel as text only: transparent, no border', () => {
+  it('renders Cancel as the secondary PopupButton pill, not the primary one', () => {
     render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" />);
     const cancel = screen.getByRole('button', { name: 'cancel' });
-    expect(cancel.style.background).toBe('transparent');
-    expect(cancel.style.borderStyle).toBe('none');
+    expect(cancel.getAttribute('style')).not.toContain('background: hsl(var(--primary))');
+    expect(cancel.style.borderRadius).toBe('360px');
   });
 
   it('shows the Plus icon and an underlined label inside the Add CC button', () => {
