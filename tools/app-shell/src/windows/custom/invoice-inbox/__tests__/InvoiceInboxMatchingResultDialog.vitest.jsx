@@ -16,8 +16,8 @@ import { normalizeMatching } from '../invoiceInboxConfirmModel.js';
 const raw = (lineNo, links, unlinkedQty, extra = {}) => ({
   lineNo, product: { id: `p${lineNo}`, name: `Product ${lineNo}` }, invoicedQty: 10, links, unlinkedQty, ...extra,
 });
-const rcpt = (documentNo, lineNo, qty) => ({ kind: 'receipt', documentNo, lineNo, qty });
-const ord = (documentNo, lineNo, qty) => ({ kind: 'order', documentNo, lineNo, qty });
+const rcpt = (documentNo, lineNo, qty, documentId) => ({ kind: 'receipt', documentNo, lineNo, qty, ...(documentId ? { documentId } : {}) });
+const ord = (documentNo, lineNo, qty, documentId) => ({ kind: 'order', documentNo, lineNo, qty, ...(documentId ? { documentId } : {}) });
 
 const setup = (matching, props = {}) => {
   const onClose = vi.fn();
@@ -56,8 +56,8 @@ describe('InvoiceInboxMatchingResultDialog', () => {
     expect(tid('invoice-inbox-match-product-10')).toHaveTextContent('Product 10');
     expect(tid('invoice-inbox-match-invoiced-10')).toHaveTextContent('Facturado: 10');
     // Receipt + order on one line: two rows, each with its own wording.
-    expect(tid('invoice-inbox-match-link-10-0')).toHaveTextContent('Albarán R1 línea 20 - 4');
-    expect(tid('invoice-inbox-match-link-10-1')).toHaveTextContent('Pedido O1 línea 30 - 6');
+    expect(tid('invoice-inbox-match-link-10-0')).toHaveTextContent('Albarán R1 · línea 20 · 4');
+    expect(tid('invoice-inbox-match-link-10-1')).toHaveTextContent('Pedido O1 · línea 30 · 6');
     expect(maybe('invoice-inbox-match-unlinked-10')).toBeNull();
     expect(maybe('invoice-inbox-match-none-10')).toBeNull();
   });
@@ -97,8 +97,8 @@ describe('InvoiceInboxMatchingResultDialog', () => {
       setup([raw(10, [rcpt(documentNo, 10, 60), ord(documentNo, 11, 40)], 0)]);
       const receipt = tid('invoice-inbox-match-link-10-0');
       const order = tid('invoice-inbox-match-link-10-1');
-      expect(receipt.textContent).toBe('Albarán línea 10 - 60');
-      expect(order.textContent).toBe('Pedido línea 11 - 40');
+      expect(receipt.textContent).toBe('Albarán · línea 10 · 60');
+      expect(order.textContent).toBe('Pedido · línea 11 · 40');
       for (const el of [receipt, order]) {
         expect(el.textContent).not.toMatch(/ {2}/);
         expect(el.textContent).not.toMatch(/undefined|null|\{/);
@@ -108,15 +108,64 @@ describe('InvoiceInboxMatchingResultDialog', () => {
 
   it('a link with a number keeps the wording with the number, for both kinds, next to a numberless one', () => {
     setup([raw(10, [rcpt('R1', 10, 60), ord('O9', 11, 40), rcpt('', 12, 5)], 0)]);
-    expect(tid('invoice-inbox-match-link-10-0').textContent).toBe('Albarán R1 línea 10 - 60');
-    expect(tid('invoice-inbox-match-link-10-1').textContent).toBe('Pedido O9 línea 11 - 40');
-    expect(tid('invoice-inbox-match-link-10-2').textContent).toBe('Albarán línea 12 - 5');
+    expect(tid('invoice-inbox-match-link-10-0').textContent).toBe('Albarán R1 · línea 10 · 60');
+    expect(tid('invoice-inbox-match-link-10-1').textContent).toBe('Pedido O9 · línea 11 · 40');
+    expect(tid('invoice-inbox-match-link-10-2').textContent).toBe('Albarán · línea 12 · 5');
   });
 
   it('Close calls onClose', () => {
     const { onClose } = setup([raw(10, [], 1)]);
     fireEvent.click(tid('invoice-inbox-matching-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('navigation (ETP-6520)', () => {
+    const rows = () => [raw(10, [rcpt('R1', 20, 4, 'rid1'), ord('O1', 30, 6, 'oid1'), rcpt('R2', 21, 2)], 0)];
+
+    it('a link with documentId is a clickable pill; without it a plain pill (no navigation)', () => {
+      setup(rows());
+      expect(tid('invoice-inbox-match-pill-10-0')).toHaveAttribute('data-navigable', 'true');
+      expect(tid('invoice-inbox-match-pill-10-1')).toHaveAttribute('data-navigable', 'true');
+      expect(tid('invoice-inbox-match-pill-10-2')).toHaveAttribute('data-navigable', 'false');
+      expect(within(tid('invoice-inbox-match-pill-10-0')).getByRole('button')).toBeInTheDocument();
+      expect(within(tid('invoice-inbox-match-pill-10-2')).queryByRole('button')).toBeNull();
+    });
+
+    it('a plain click closes the dialog and then navigates to the receipt / order route', () => {
+      const calls = [];
+      const onClose = vi.fn(() => calls.push('close'));
+      const onNavigate = vi.fn((path) => calls.push(path));
+      setup(rows(), { onClose, onNavigate });
+      fireEvent.click(within(tid('invoice-inbox-match-pill-10-0')).getByRole('button'));
+      fireEvent.click(within(tid('invoice-inbox-match-pill-10-1')).getByRole('button'));
+      expect(calls).toEqual(['close', '/goods-receipt/rid1', 'close', '/purchase-order/oid1']);
+    });
+
+    it('Ctrl/Cmd click and the middle button open the same route in a new tab and keep the dialog', () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { onClose } = setup(rows(), { onNavigate: vi.fn() });
+      const button = within(tid('invoice-inbox-match-pill-10-0')).getByRole('button');
+      fireEvent.click(button, { ctrlKey: true });
+      fireEvent.click(button, { metaKey: true });
+      fireEvent(button, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+      expect(open).toHaveBeenCalledTimes(3);
+      expect(open.mock.calls[0][0]).toMatch(/\/goods-receipt\/rid1$/);
+      expect(open.mock.calls[0][1]).toBe('_blank');
+      expect(onClose).not.toHaveBeenCalled();
+      open.mockRestore();
+    });
+
+    it('"Ver factura" shows only with an invoice id, and goes to the purchase invoice', () => {
+      const { unmount } = setup(rows());
+      expect(maybe('invoice-inbox-matching-view-invoice')).toBeNull();
+      unmount();
+      const onNavigate = vi.fn();
+      const { onClose } = setup(rows(), { invoiceId: 'inv9', onNavigate });
+      expect(tid('invoice-inbox-matching-view-invoice')).toHaveTextContent('Ver factura FC1');
+      fireEvent.click(tid('invoice-inbox-matching-view-invoice'));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onNavigate).toHaveBeenCalledWith('/purchase-invoice/inv9');
+    });
   });
 
   it('es_AR uses the voseo wording the key parity guarantees (different from es_ES)', () => {

@@ -669,12 +669,23 @@ What the SPA shows:
 
 - **Confirm from the review panel (one document):** after the usual success toast, `InvoiceInboxMatchingResultDialog.jsx`
   opens over the page with one row per invoice line: product, invoiced quantity, each link as
-  "Albarán|Pedido {documentNo} línea {n} - {qty}", and the unlinked quantity highlighted when greater than 0 (the units
+  "Albarán|Pedido {documentNo} · línea {n} · {qty}", and the unlinked quantity highlighted when greater than 0 (the units
   left pending to link). A line with no links at all shows a neutral "Sin vincular a ningún albarán ni pedido". The
   dialog opens ONLY when at least one line has a link (also on the `alreadyConfirmed` replay); when nothing was linked only the toast shows, with the count of lines left unlinked. Its summary line uses the same singular/plural keys as the toast. Quantities use `formatGroupedNumber` (up to 2 decimals), never money formatting.
 - **Bulk confirm from the batch bar:** the toast keeps its text and appends a short aggregate when something was linked
   or left unlinked ("N líneas vinculadas a albaranes/pedidos · N líneas con unidades sin vincular"); no dialog.
-- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán línea {n} - {qty}"); no number is invented.
+- **Navigable links (ETP-6520):** each receipt/order link is the app's related-documents pill (`DocChip`, types `receipt` and
+  `order` of `docChipTypes.jsx`, so the icon, colour and route prefix `/goods-receipt` / `/purchase-order` come from there).
+  When the link carries `documentId` (header id of the receipt or order; absent on an older backend) the pill is clickable:
+  a plain click closes the dialog and goes to the document in the same tab; Ctrl/Cmd/Shift click or the middle button opens
+  the same route in a new tab (`getRouterBase()` + path) and keeps the dialog. Without `documentId` it is a plain pill.
+  The footer shows "Ver factura {nº}" (`invoiceInboxMatchViewInvoice*`) when the confirm answer has the invoice id
+  (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar". Test ids:
+  `invoice-inbox-match-pill-{lineNo}-{i}` (`data-navigable`), `invoice-inbox-matching-view-invoice`.
+- The goods-receipt pill label of the related-documents chips (`receiptDoc`) now reads "Albarán #n" in `es_ES` and `es_AR`
+  (it was "Recibo #n"), consistent with the sales shipment chip.
+- The "Cerrar" button is the shared pop-up pill (`PopupButton` variant `secondary` in a `PopupFooter`, ETP-6575; precedent: the result state of `SifSendingModal`), no icon.
+- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán · línea {n} · {qty}"); no number is invented.
 - Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
   built by `confirmRow` and `singleConfirmResult` carry the normalized `matching`.
 - Keys: `invoiceInboxMatch*` (no summary key: the summary reuses the toast ones) and `invoiceInboxConfirm{Matched,Unmatched}{One,Many}` in `en_US`, `es_ES`, `es_AR`.

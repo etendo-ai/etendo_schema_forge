@@ -506,7 +506,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     showConfirmToast(singleConfirmResult(answer), ui);
     if (!mountedRef.current) return;
     const matching = normalizeMatching(answer?.matching);
-    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, matching });
+    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, invoiceId: answer?.invoice?.id ?? null, matching });
     panelConfirmedRef.current = true;
     setConfirmedIds((prev) => [...prev, answer.id]);
     // Re-read the confirmed row now (cheap) so the list does not wait for the panel to close.
@@ -613,6 +613,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
       <InvoiceInboxMatchingResultDialog
         open={matchingResult !== null}
         documentNo={matchingResult?.documentNo}
+        invoiceId={matchingResult?.invoiceId}
         matching={matchingResult?.matching ?? []}
         onClose={() => setMatchingResult(null)}
         data-testid="InvoiceInboxMatchingResultDialog__3ab259" />

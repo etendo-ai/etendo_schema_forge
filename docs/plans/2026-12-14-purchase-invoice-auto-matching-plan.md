@@ -243,3 +243,10 @@ Its registry entry (`flags-registry.json`, feature id `purchase-invoice-auto-mat
 owner, the TTL placeholder, the owned SPA paths, the test specs and the declared limits as `deferredItems`
 (Classic hook order, cross-invoice over-matching, result only in the Invoice Inbox, lines never split, no
 feature-level access check). The Java paths and JUnit specs live in the `com.etendoerp.go` contribution.
+
+## Result dialog: navigable links (follow-up)
+
+Each link of the `matching` answer also carries `documentId` (the receipt or order header id). The Inbox result dialog
+renders every link as the related-documents pill (`DocChip`): click goes to `/goods-receipt/{id}` or `/purchase-order/{id}`
+(same tab, dialog closed), Ctrl/Cmd click opens a new tab; a footer "Ver factura" goes to `/purchase-invoice/{id}`.
+A link without `documentId` stays a plain pill. The `receiptDoc` label reads "Albarán" in es_ES and es_AR.

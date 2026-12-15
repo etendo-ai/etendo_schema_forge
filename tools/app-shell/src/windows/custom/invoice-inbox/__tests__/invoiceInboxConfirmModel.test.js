@@ -341,6 +341,18 @@ describe('matching result helpers', () => {
   const line = (lineNo, links, unlinkedQty, extra = {}) => ({ lineNo, productName: 'P', invoicedQty: 10, links, unlinkedQty, ...extra });
   const link = (kind = 'receipt') => ({ kind, documentNo: 'D1', lineNo: 10, qty: 1 });
 
+  it('normalizeMatching keeps documentId as a trimmed string and omits it when absent or blank', () => {
+    const [l] = normalizeMatching([{ lineNo: 1, links: [
+      { kind: 'receipt', documentNo: 'R1', documentId: ' abc ' },
+      { kind: 'order', documentNo: 'O1' },
+      { kind: 'order', documentNo: 'O2', documentId: '  ' },
+      { kind: 'receipt', documentNo: 'R3', documentId: 123 },
+    ] }]);
+    assert.equal(l.links[0].documentId, 'abc');
+    assert.equal('documentId' in l.links[1], false);
+    assert.equal('documentId' in l.links[2], false);
+    assert.equal(l.links[3].documentId, '123');
+  });
   it('normalizeMatching returns [] for a missing, null or non-array value (older backend)', () => {
     for (const raw of [undefined, null, 'x', 5, {}, { links: [] }]) assert.deepEqual(normalizeMatching(raw), [], String(raw));
   });
