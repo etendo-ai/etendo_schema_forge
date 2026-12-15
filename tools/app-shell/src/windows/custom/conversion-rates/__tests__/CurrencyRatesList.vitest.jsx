@@ -67,7 +67,7 @@ describe('CurrencyRatesList — rate rows', () => {
       expect(row.classList.contains(cls)).toBe(true);
     }
     // border-separate: a <tr> paints no border, so the hairline and its hover hiding are on the cells.
-    for (const cls of ['[&>td]:border-b', 'hover:[&>td]:border-transparent', 'hover:[&>td]:bg-card', 'hover:bg-transparent']) {
+    for (const cls of ['[&>td]:border-b', '[&:hover>td]:border-transparent', '[&:hover>td]:bg-card', 'hover:bg-transparent']) {
       expect(row.classList.contains(cls)).toBe(true);
     }
   });
@@ -99,6 +99,14 @@ describe('CurrencyRatesList — rate rows', () => {
     expect(screen.getByTestId(`convrate-delete-${MANUAL_ROW.id}`)).toBeInTheDocument();
     const synced = screen.getByTestId(`convrate-row-${SYNCED_ROW.id}`);
     expect(within(synced).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('a manual (not synced) row of an automatic currency offers no actions', () => {
+    renderList({ entry: { ...ENTRY, automatic: true } });
+    const manual = screen.getByTestId(`convrate-row-${MANUAL_ROW.id}`);
+    expect(within(manual).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryByTestId(`convrate-edit-${MANUAL_ROW.id}`)).toBeNull();
+    expect(screen.queryByTestId(`convrate-delete-${MANUAL_ROW.id}`)).toBeNull();
   });
 
   it.each([

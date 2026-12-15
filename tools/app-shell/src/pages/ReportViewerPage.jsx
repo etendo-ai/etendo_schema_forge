@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   FileTextIcon,
   PrinterIcon,
@@ -1589,7 +1590,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
             data-testid="action-cancel"
             onClick={onBack}
           >
-            {ui('cancel')}
+            {ui('goBack')}
           </Button>
           <div className="flex items-center gap-1">
             {/* Explicit reset for the OTHER case the auto-invalidate above
@@ -2003,8 +2004,14 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, opening
   );
 }
 
+/** A `report=` the loaded catalogue does not hold (ETP-6722 obs 9); false until the catalogue and the access map are in. */
+function isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport }) {
+  return Boolean(reportId) && !loading && Boolean(reportAccess) && reports.length > 0 && !selectedReport;
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
+  const ui = useUI();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -2136,6 +2143,14 @@ export default function ReportViewerPage() {
   };
 
   const clearReport = () => { setOpening(null); setSearchParams(categoryOnly()); };
+  // ETP-6722 obs 9: a `report=` the catalogue does not hold (mistyped, renamed, or not granted to this role) used
+  // to show the list with no word; say so once and drop it. Waits for the catalogue and the access map.
+  const unknownReport = isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport });
+  useEffect(() => {
+    if (!unknownReport) return;
+    toast.error(ui('reportNotFound'));
+    setSearchParams(categoryOnly(), { replace: true });
+  }, [unknownReport]); // eslint-disable-line react-hooks/exhaustive-deps
   // The dynamic view's own writes go through the router (replace: no new history entry), so the
   // router and the address bar never disagree.
   const writeViewSearch = useCallback((next) => setSearchParams(new URLSearchParams(next), { replace: true }), [setSearchParams]);

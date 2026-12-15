@@ -190,7 +190,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import SifTab, { siiRecordFieldsById } from '../SifTab.jsx';
+import SifTab, { siiRecordFieldsById, verifactuRecordFieldsById, tbaiRecordFieldsById } from '../SifTab.jsx';
 import { verifactuInvTypeOptionsFor } from '../useSifFieldPatcher.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -974,6 +974,42 @@ describe('SifTab', () => {
       expect(section).toHaveAttribute('data-record-id', 'tbai-sub-001');
     });
 
+    // ETP-6727: a rejected send and its retry are two tbai_syncinvoice rows, each with its own
+    // TicketBAI XML; the section lists both, each with its state and the Diputación's messages.
+    it('lists every TicketBAI send with its state and validation messages', () => {
+      render(<SifTab {...makeProps({ data: {
+        tbaiSyncInvoiceId: 'tbai-ok',
+        tbaiSyncInvoiceIds: ['tbai-ko', 'tbai-ok'],
+        tbaiSyncInvoiceRecords: [
+          { id: 'tbai-ko', status: 'Rechazado', statusCode: '01', errorMessage: '1 - Certificado incorrecto\n4 - NIF no censado' },
+          { id: 'tbai-ok', status: 'Recibido', statusCode: '00', errorMessage: '' },
+        ],
+      } })} />);
+      const section = screen.getByTestId('mock-sif-attachments-section');
+      expect(section).toHaveAttribute('data-record-ids', 'tbai-ko,tbai-ok');
+      expect(section).toHaveAttribute('data-record-field-ids', 'tbai-ko,tbai-ok');
+
+      const rejected = screen.getByTestId('mock-sif-attachment-resp-tbai-ko-sifRecordStatus');
+      expect(rejected).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(rejected).toHaveTextContent('fiscalMonitor.tbai.status.Rechazado');
+      expect(screen.getByTestId('TbaiAttachmentRecordError__resp-tbai-ko').textContent)
+        .toBe('1 - Certificado incorrecto\n4 - NIF no censado');
+      expect(screen.getByTestId('mock-sif-attachment-resp-tbai-ok-sifRecordStatus'))
+        .toHaveTextContent('fiscalMonitor.tbai.status.Recibido');
+      expect(screen.queryByTestId('TbaiAttachmentRecordError__resp-tbai-ok')).not.toBeInTheDocument();
+      // TBAI has no type column.
+      expect(screen.queryByTestId('mock-sif-attachment-resp-tbai-ok-sifRecordType')).not.toBeInTheDocument();
+    });
+
+    it('shows an unknown TicketBAI state as its raw value and skips rows without one', () => {
+      const fields = tbaiRecordFieldsById({ tbaiSyncInvoiceRecords: [
+        { id: 'tbai-x', status: 'Desconocido', errorMessage: 'AVISO' }, { id: 'tbai-none', status: '' },
+      ] });
+      expect(Object.keys(fields)).toEqual(['tbai-x']);
+      const only = [{ id: 'xml' }];
+      expect(fields['tbai-x'](only[0], 0, only)).toEqual({ sifRecordStatus: 'Desconocido', sifRecordError: 'AVISO' });
+    });
+
     // ETP-4401 regression guard: the full per-invoice TBAI field panel (Chain Sequence,
     // Invoice Series, Invoice Sequence) must NOT come back — only the Adjuntos section.
     it('never renders the removed TBAI read-only fields (ETP-4401)', () => {
@@ -1145,6 +1181,55 @@ describe('SifTab', () => {
       const section = screen.getByTestId('mock-sif-attachments-section');
       expect(section).toHaveAttribute('data-table-name', 'etvfac_c_invoice_verifactu');
       expect(section).toHaveAttribute('data-record-id', 'vf-sub-001');
+    });
+
+    // ETP-6727: every send (alta, anulación, subsanación) is its own etvfac_c_invoice_verifactu
+    // row with its own AEAT response; the section lists all of them, each with its send facts.
+    const VF_RECORDS = [
+      { id: 'vf-alta', operationType: 'AL', status: 'AE', errorCode: '1100', errorMessage: 'Valor no permitido', subsanation: false },
+      { id: 'vf-sub', operationType: 'AL', status: 'AC', errorCode: '', errorMessage: '', subsanation: true },
+      { id: 'vf-baja', operationType: 'BA', status: 'AC', errorCode: '', errorMessage: '', subsanation: false },
+    ];
+
+    it('passes every Verifactu send (invoiceVerifactuIds) to the Adjuntos section', () => {
+      render(<SifTab {...makeProps({ data: {
+        invoiceVerifactuId: 'vf-baja', invoiceVerifactuIds: ['vf-alta', 'vf-sub', 'vf-baja'],
+      } })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-ids', 'vf-alta,vf-sub,vf-baja');
+    });
+
+    it('shows on each Verifactu attachment the operation and state of its send', () => {
+      render(<SifTab {...makeProps({ data: {
+        invoiceVerifactuIds: ['vf-alta', 'vf-sub', 'vf-baja'], invoiceVerifactuRecords: VF_RECORDS,
+      } })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-field-ids', 'vf-alta,vf-sub,vf-baja');
+
+      const altaOperation = screen.getByTestId('mock-sif-attachment-resp-vf-alta-sifRecordType');
+      expect(altaOperation).toHaveAttribute('data-label', 'sifDataTabs.sendRecords.operation');
+      expect(altaOperation).toHaveTextContent(/^sifDataTabs\.verifactuOperation\.AL$/);
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-sub-sifRecordType'))
+        .toHaveTextContent('sifDataTabs.verifactuOperation.subsanation');
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-baja-sifRecordType'))
+        .toHaveTextContent('sifDataTabs.verifactuOperation.BA');
+
+      const altaStatus = screen.getByTestId('mock-sif-attachment-resp-vf-alta-sifRecordStatus');
+      expect(altaStatus).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(altaStatus).toHaveTextContent('sifDataTabs.status.verifactu.acceptedWithErrors');
+      expect(screen.getByTestId('VerifactuAttachmentRecordError__resp-vf-alta'))
+        .toHaveTextContent('1100 - Valor no permitido');
+      expect(screen.queryByTestId('VerifactuAttachmentRecordError__envio-vf-alta')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mock-sif-attachment-resp-vf-baja-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.verifactu.accepted');
+      expect(screen.queryByTestId('VerifactuAttachmentRecordError__resp-vf-baja')).not.toBeInTheDocument();
+    });
+
+    it('leaves a Verifactu send without facts undecorated', () => {
+      expect(verifactuRecordFieldsById({ invoiceVerifactuRecords: [
+        { id: 'vf-empty', operationType: '', status: '' }, { operationType: 'AL', status: 'AC' },
+      ] })).toEqual({});
+      expect(verifactuRecordFieldsById({})).toEqual({});
     });
   });
 
