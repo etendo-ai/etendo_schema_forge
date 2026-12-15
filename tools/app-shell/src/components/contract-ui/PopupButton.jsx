@@ -62,12 +62,18 @@ const DISABLED_SOLID = Object.freeze({
   background: 'hsl(var(--sf-primary-gray-disabled))', color: 'hsl(var(--sf-on-primary-gray-disabled))', cursor: 'not-allowed',
 });
 
+// ETP-6721 (Figma Etendo AI 2026): a disabled primary/brand is light blue (#B0BEFF) with white text; danger stays grey.
+const DISABLED_PRIMARY = Object.freeze({
+  background: 'hsl(var(--primary-disabled))', color: 'hsl(var(--primary-foreground))', cursor: 'not-allowed',
+});
+
 export function popupButtonStyle(variant = 'primary', { labelOnly = false, inactive = false, withIcon = false } = {}) {
   const variantBase = POPUP_BUTTON_STYLES[variant] ?? POPUP_BUTTON_STYLES.primary;
   const base = variant === 'secondary' && withIcon ? { ...variantBase, ...SECONDARY_WITH_ICON } : variantBase;
   if (!SOLID_VARIANTS.has(variant)) return inactive ? { ...base, cursor: 'not-allowed' } : base;
   const sized = labelOnly ? { ...base, padding: '8px 20px' } : base;
-  return inactive ? { ...sized, ...DISABLED_SOLID } : sized;
+  if (!inactive) return sized;
+  return { ...sized, ...(variant === 'danger' ? DISABLED_SOLID : DISABLED_PRIMARY) };
 }
 
 /**

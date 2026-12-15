@@ -1278,8 +1278,8 @@ describe('SendDocumentModal — footer layout', () => {
     const send = getSendButton();
     expect(send).toBeDisabled();
     expect(send.style.opacity).toBe('');
-    expect(send.getAttribute('style')).toContain('background: hsl(var(--sf-primary-gray-disabled))');
-    expect(send.getAttribute('style')).toContain('color: hsl(var(--sf-on-primary-gray-disabled))');
+    expect(send.getAttribute('style')).toContain('background: hsl(var(--primary-disabled))');
+    expect(send.getAttribute('style')).toContain('color: hsl(var(--primary-foreground))');
     expect(send.firstElementChild).toHaveAttribute('data-icon', 'Mail');
   });
 
@@ -1289,7 +1289,7 @@ describe('SendDocumentModal — footer layout', () => {
     expect(send).not.toBeDisabled();
     expect(send.style.opacity).toBe('');
     expect(send.getAttribute('style')).toContain('background: hsl(var(--primary))');
-    expect(send.getAttribute('style')).not.toContain('--sf-primary-gray-disabled');
+    expect(send.getAttribute('style')).not.toContain('--primary-disabled');
   });
 
   it('renders Cancel as the secondary PopupButton pill, not the primary one', () => {

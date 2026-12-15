@@ -279,7 +279,7 @@ describe('SendToEvaluationModal — Figma layout (ETP-5398)', () => {
     await renderAndSettle(<SendToEvaluationModal {...modalProps()} />);
     const primary = screen.getByTestId(PRIMARY_TEST_ID);
     expect(primary).toBeDisabled();
-    expect(primary.getAttribute('style')).toContain('hsl(var(--sf-primary-gray-disabled))');
+    expect(primary.getAttribute('style')).toContain('hsl(var(--primary-disabled))');
   });
 
   it('maps the backend no-lines error to the translated message', async () => {

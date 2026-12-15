@@ -1523,7 +1523,7 @@ describe('ImportLinesModal', () => {
       expect(screen.getByTestId('ImportLinesModal__import')).toBeDisabled();
       // ETP-6721: the import button is the shared PopupButton primary; disabled it is the Figma light grey, not dimmed.
       const importBtn = screen.getByTestId('ImportLinesModal__import');
-      expect(importBtn.style.background).toContain('--sf-primary-gray-disabled');
+      expect(importBtn.style.background).toContain('--primary-disabled');
       expect(importBtn.style.opacity).toBe('');
 
       fireEvent.click(screen.getByText('Widget A').closest('[data-testid="ImportLinesModal__lineRow"]'));

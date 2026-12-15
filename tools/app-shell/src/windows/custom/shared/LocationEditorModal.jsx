@@ -1900,7 +1900,7 @@ export default function LocationEditorModal({
                             onClick={handleSave}
                             aria-disabled={saveDisabled}
                             data-testid="location-save"
-                            style={saveDisabled ? { background: 'hsl(var(--sf-primary-gray-disabled))', color: 'hsl(var(--sf-on-primary-gray-disabled))', cursor: 'not-allowed' } : undefined}
+                            style={saveDisabled ? { background: 'hsl(var(--primary-disabled))', color: 'hsl(var(--primary-foreground))', cursor: 'not-allowed' } : undefined}
                         >
                             {saving && <CircleNotchIcon
                                 size={13}
