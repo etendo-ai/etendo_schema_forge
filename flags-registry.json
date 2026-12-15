@@ -1623,7 +1623,17 @@
           }
         ]
       },
-      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: schema_forge_core cli/test/report-query.test.js. The Stock report's tests moved to dynamic-stock-report."
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: schema_forge_core cli/test/report-query.test.js. The Stock report's tests moved to dynamic-stock-report.",
+      "deferredItems": [
+        {
+          "id": "environment-picker-lists-unenterable-orgs",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. Generic picker defect, not stock-specific (found in ETP-6417 QA): the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
+          "refs": [
+            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
+          ]
+        }
+      ]
     },
     {
       "id": "dynamic-stock-report",
@@ -1687,7 +1697,7 @@
         {
           "id": "sync-report-helpers-check-broken",
           "kind": "open",
-          "note": "PROPOSED, not accepted. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
+          "note": "PROPOSED, not accepted. Repo-wide tooling, not stock-specific: the stock templates are its only current consumer. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
           "refs": [
             "Makefile — sync-report-helpers-check",
             "scripts/assemble-report-server-context.sh — TEMPLATE PRECEDENCE"
@@ -1707,14 +1717,6 @@
           "note": "PROPOSED, not accepted (BUG-13). Choosing categories silently removes already picked products outside them, with no message. And therefore a user can lose a product filter without noticing.",
           "refs": [
             "tools/app-shell/src/components/reports/dynamic/usePruneProductsToCategories.js"
-          ]
-        },
-        {
-          "id": "environment-picker-lists-unenterable-orgs",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. Out of scope of ETP-6417: the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
-          "refs": [
-            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
           ]
         }
       ],
@@ -2515,35 +2517,25 @@
         {
           "id": "tax-view-url-state",
           "kind": "open",
-          "refs": [
-            "DynamicTaxView.jsx, initialState"
-          ],
+          "refs": ["DynamicTaxView.jsx, initialState"],
           "note": "The grouping, sort, dateType and transactionType are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
         },
         {
           "id": "core-pin-bump",
           "kind": "precondition",
-          "refs": [
-            "package.json, @etendo-ai/schema-forge-cli",
-            "DynamicTaxView.jsx, report-grouping.js import"
-          ],
+          "refs": ["package.json, @etendo-ai/schema-forge-cli", "DynamicTaxView.jsx, report-grouping.js import"],
           "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
         },
         {
           "id": "classic-fallback-scope-selects",
           "kind": "open",
-          "refs": [
-            "ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams",
-            "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"
-          ],
+          "refs": ["ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams", "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"],
           "note": "Flag on but the capability map fails (reads off): the classic viewer opens and its panel still offers Tipo Impuesto and Moneda, which the handler (flag on) ignores, so the user picks a value that changes nothing. Its export prints the view with its default fold (classicRenderParams sends expandedGroups 'default'), and if the panel sends taxType=withholding, core taxKpiLabel can print the withholding KPI labels over deductible-tax figures. Therefore that fallback shows inert selects and possibly wrong KPI labels until the classic viewer hides them when the answer carries view."
         },
         {
           "id": "withholding-predicate",
           "kind": "scope",
-          "refs": [
-            "TaxReportHandler, ReportParams.taxTypePredicate"
-          ],
+          "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
           "note": "PO decision (QA pass 1): the dynamic view drops Tipo Impuesto (taxType is neither declared nor read with the flag on) and always applies the 'tax' predicate, so non-deductible taxes (istaxundeductable: RE in purchases, REBU, IGIC implicito) are excluded. Withholdings proper (iswithholdingtax, e.g. IRPF) are out of this report's scope: a separate bug. Flag off keeps Tipo Impuesto = Retencion on istaxundeductable, as before."
         }
       ]

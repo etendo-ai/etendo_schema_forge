@@ -293,6 +293,8 @@ section "`psd2-statement-import-settings` (ETP-6151)". Feature behaviour:
 
 `dynamic-stock-report` (ETP-6417, Warehouse cell, TTL placeholder 2027-03-31): web key `DYNAMIC_STOCK_REPORT` in `flag-keys.js`, **no backend evaluation** (`InventoryStockReportHandler` and the `/query` route answer the same either way). It opens `DynamicStockView` for `inventory-stock-report` and nothing else, and is independent of `dynamic-reports`: switching either off does not change the other's reports. Visual gating only; off = the old viewer, byte for byte. Behaviour: [dynamic-reports](dynamic-reports.md) and [report-inventory-stock](generated-custom-windows/report-inventory-stock.md); retirement steps are in its `flags-registry.json` entry.
 
+**Before this ships:** the hosted flag setting `dynamic-stock-report` must be created and turned on for the users who today see the dynamic Stock under `dynamic-reports`, otherwise they fall back to the classic viewer.
+
 **Ends can disagree.** SPA ON + backend OFF: link / createAndLink report success but the import-from date and
 grouping are not stored (the first sync imports everything), and delete shows the trash and notice but the
 backend answers the old 409. SPA OFF + backend ON: link / createAndLink with empty fields get a 400 whose
