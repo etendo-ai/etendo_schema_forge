@@ -205,7 +205,7 @@ function RatesColgroup() {
 /**
  * A rate row (40px): the shared list row lifted on hover on every row, automatic or manual
  * (`listRowClassName({ hoverStyle: 'lift-always' })`: Shadows/lg, `z-10`, `--row-hover-bg`). Only a
- * manual row adds the hover Modificar / Eliminar of `ListModalRowActions`.
+ * manual row of a manual currency adds the hover Modificar / Eliminar of `ListModalRowActions`.
  *
  * The rate table is `border-separate` (see `RATES_TABLE`) so the last row's corner cells can take
  * the card's radius: a radius on a `<tr>`, or on cells of a `border-collapse` table, never paints.
@@ -244,7 +244,7 @@ export function edgeRadius(last) {
   };
 }
 
-function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
+function RateRow({ row, last = false, automatic = false, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
   const validTo = dateDotTime(displayValidTo(row, zone));
   const radius = edgeRadius(last);
   return (
@@ -265,7 +265,7 @@ function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, z
         <span>{orgIso}</span>
       </TableCell>
       <TableCell className={`relative overflow-visible p-0 ${radius.lastCell}`} data-testid="TableCell__convrate-actions">
-        {isEditableRate(row) && (
+        {isEditableRate(row, { automatic }) && (
           <ListModalRowActions
             row={row}
             onEdit={onEdit}
@@ -373,6 +373,7 @@ export function CurrencyRatesList({
                                   key={row.id}
                                   row={row}
                                   last={index === entry.rows.length - 1}
+                                  automatic={entry.automatic}
                                   iso={entry.isoCode}
                                   orgIso={orgIso}
                                   onEdit={onEdit}

@@ -101,6 +101,14 @@ describe('CurrencyRatesList — rate rows', () => {
     expect(within(synced).queryAllByRole('button')).toHaveLength(0);
   });
 
+  it('a manual (not synced) row of an automatic currency offers no actions', () => {
+    renderList({ entry: { ...ENTRY, automatic: true } });
+    const manual = screen.getByTestId(`convrate-row-${MANUAL_ROW.id}`);
+    expect(within(manual).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryByTestId(`convrate-edit-${MANUAL_ROW.id}`)).toBeNull();
+    expect(screen.queryByTestId(`convrate-delete-${MANUAL_ROW.id}`)).toBeNull();
+  });
+
   it.each([
     ['open-ended manual range', MANUAL_ROW.id, '18/11/2026 · 14:30', '—', '1,1000'],
     ['downloaded daily range closing at 00:00', SYNCED_ROW.id, '17/11/2026 · 00:00', '17/11/2026 · 23:59', '1.234,5000'],
