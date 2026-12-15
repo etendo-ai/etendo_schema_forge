@@ -114,7 +114,7 @@ vi.mock('../../menu.json', () => ({
           { name: 'payment-term', label: 'Payment Term', windowId: '141' },
           {
             name: 'report-viewer-treasury', label: 'Reports', path: 'report-viewer?category=treasury',
-            accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3', requiresGroupReport: true,
+            accessFeature: 'financial-reports', requiresGroupReport: true,
           },
           {
             name: 'aging-receivable', label: 'Aging Report (Receivables)', hidden: true,

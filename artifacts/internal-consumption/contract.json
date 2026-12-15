@@ -1,8 +1,8 @@
 {
-  "version": "0.23.0",
+  "version": "0.24.0",
   "generatedAt": "2026-06-26T00:48:58.290Z",
-  "updatedAt": "2026-12-10T16:41:31.644Z",
-  "checksum": "095aae6b3f157ff0",
+  "updatedAt": "2026-12-14T15:27:24.359Z",
+  "checksum": "086d6396680b0f34",
   "frontendContract": {
     "window": {
       "id": "800076",
@@ -90,8 +90,7 @@
             "sourceRequired": true,
             "dot": false,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -153,8 +152,7 @@
             },
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@Processed@='Y' & @#ShowAcct@='Y'",
@@ -206,8 +204,7 @@
             "defaultValue": "DR",
             "gridOrder": 3,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           }
         ],
@@ -263,10 +260,7 @@
               "type": "lookup",
               "source": "SELECT COALESCE(MAX(LINE),0)+10 AS DefaultValue FROM M_INTERNAL_CONSUMPTIONLINE WHERE M_INTERNAL_CONSUMPTION_ID=@M_INTERNAL_CONSUMPTION_ID@"
             },
-            "defaultValue": "@SQL=SELECT COALESCE(MAX(LINE),0)+10 AS DefaultValue FROM M_INTERNAL_CONSUMPTIONLINE WHERE M_INTERNAL_CONSUMPTION_ID=@M_INTERNAL_CONSUMPTION_ID@",
-            "validation": {
-              "maxLength": 10
-            }
+            "defaultValue": "@SQL=SELECT COALESCE(MAX(LINE),0)+10 AS DefaultValue FROM M_INTERNAL_CONSUMPTIONLINE WHERE M_INTERNAL_CONSUMPTION_ID=@M_INTERNAL_CONSUMPTION_ID@"
           },
           {
             "name": "product",
@@ -297,8 +291,7 @@
             ],
             "gridOrder": 1,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_Internal_Consumption_Product"
@@ -326,7 +319,6 @@
             "min": 1,
             "validation": {
               "required": true,
-              "maxLength": 12,
               "minimum": 1
             }
           },
@@ -345,10 +337,7 @@
             "inputMode": "selector",
             "display": "tag",
             "gridOrder": 3,
-            "gridReadOnly": true,
-            "validation": {
-              "maxLength": 12
-            }
+            "gridReadOnly": true
           },
           {
             "name": "storageBin",
@@ -366,8 +355,7 @@
             "inputMode": "search",
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           }
         ],
@@ -473,8 +461,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -485,8 +472,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -507,10 +493,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "trxOrganization",
@@ -518,10 +501,7 @@
             "column": "AD_Orgtrx_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "project",
@@ -529,10 +509,7 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "salesCampaign",
@@ -540,10 +517,7 @@
             "column": "C_Campaign_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "activity",
@@ -551,10 +525,7 @@
             "column": "C_Activity_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "stDimension",
@@ -562,10 +533,7 @@
             "column": "User1_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "ndDimension",
@@ -573,10 +541,7 @@
             "column": "User2_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "costCenter",
@@ -584,10 +549,7 @@
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "id",
@@ -597,8 +559,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -609,8 +570,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -621,8 +581,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -644,8 +603,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -656,8 +614,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -668,8 +625,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -680,8 +636,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -692,8 +647,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -704,8 +658,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -716,8 +669,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -728,8 +680,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -740,8 +691,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -758,10 +708,7 @@
             "column": "Line",
             "type": "integer",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "product",
@@ -771,8 +718,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -781,10 +727,7 @@
             "column": "M_AttributeSetInstance_ID",
             "type": "productAttribute",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "movementQuantity",
@@ -795,7 +738,6 @@
             "required": true,
             "validation": {
               "required": true,
-              "maxLength": 12,
               "minimum": 1
             }
           },
@@ -816,10 +758,7 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "storageBin",
@@ -829,8 +768,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -839,10 +777,7 @@
             "column": "QuantityOrder",
             "type": "quantity",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "orderUOM",
@@ -850,10 +785,7 @@
             "column": "M_Product_Uom_Id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "voidedInternalConsumptionLine",
@@ -861,10 +793,7 @@
             "column": "Void_Intconsumption_Line_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "active",
@@ -874,8 +803,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -886,8 +814,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -898,8 +825,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -910,8 +836,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -922,8 +847,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -934,8 +858,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -946,8 +869,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -958,8 +880,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -970,8 +891,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ],

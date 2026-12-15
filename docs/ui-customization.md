@@ -4247,6 +4247,29 @@ option's name, plus the badge when `item[field] === equals`. Fields without the 
 default row. The committed-value marking of the picker is untouched; only the row content changes.
 First consumer: remittance's Cuenta («Sin IBAN»).
 
+### Leading icon on selector options and chip (`optionLeading`) — ETP-6365
+
+`CreatableSearchSelect` takes an optional `optionLeading(option) => ReactNode` (a JSX prop, not a
+`decisions.json` key): a decorative node rendered before the label of every option row (after the
+committed-value check) and of the chip, when the selected option is among the loaded options. It
+composes with `renderOption` / `chipLabel`; `SelectorChip` gained the matching optional `leading`
+prop. Callers that omit it render exactly as before, and the committed-selection wiring
+(`aria-selected`, check icon, centring) is unchanged. First consumer: the Nueva divisa destination
+of Currency Conversion (currency flag via `CurrencyIsoAvatar`).
+
+### `InfoBanner` title and blue tone, `PrefixedInput` suffix — ETP-6365
+
+Two more additive, default-off extensions made for Currency Conversion's dialogs:
+
+- `components/InfoBanner.jsx`: optional `title` (a medium heading above a normal-weight message,
+  rendered in a `div` so it can hold block lines; the icon aligns to the first line) and
+  `tone="blue"` (the Figma info message: `StatusTag` blue background and text, primary left border
+  and icon). Without `title` the message is still the single medium `<p>` every caller renders.
+- `components/contract-ui/PrefixedInput.jsx`: optional `suffix` (+ `suffixTestId`), `className`
+  (merged wrapper classes) and `addonVariant` (`'muted'` default chip, `'neutral'` Figma input
+  addon). A caller passing only `prefix` (EntityForm `inputPrefix`, Organization «Sitio web»)
+  renders exactly as before.
+
 ### Document picker modal (`DocumentPickerModal`) — ETP-6148
 
 `components/contract-ui/DocumentPickerModal.jsx` picks documents (or their dues) from a server-driven
@@ -4331,3 +4354,43 @@ Dismissible), centred at the bottom.
 - **Position:** sonner's `bottom-center` centres on the viewport; the app's sidebar rail (56px) makes the strip sit about
   28px left of the centre of the content area.
 - First (and so far only) user: the Remittance window (`docs/generated-custom-windows/remittance.md`).
+
+## App buttons square, pop-up buttons rounded (ETP-6575)
+
+Design decision (Figma): buttons of the **app** (record toolbar, tables, forms) are square (8px radius);
+buttons of a **pop-up** (the footer actions and the close icon of a modal / dialog) are rounded (pill,
+`borderRadius: 360`). Criterion for any new or touched dialog: app = square, pop-up = rounded. Do not round
+toolbar, table or form buttons, even when they open a pop-up.
+
+**One place:** `components/contract-ui/PopupButton.jsx` exports `PopupButton` and `PopupFooter`.
+`PopupButton` owns the pill shape, 40px height, 14/500 font, padding, colours per variant, the shared
+keyboard focus ring and the disabled look, and has **no hover change** (as the Figma «PopUps» buttons).
+`ActionChoiceModal` is built on it, so every pop-up using it matches by construction.
+
+```jsx
+<PopupFooter>
+  <PopupButton variant="secondary" onClick={onCancel} disabled={busy}>{ui('cancel')}</PopupButton>
+  <PopupButton data-testid="x-confirm" onClick={onConfirm} loading={busy}>{ui('confirm')}</PopupButton>
+</PopupFooter>
+<PopupButton variant="close" aria-label={ui('close')} onClick={onClose}>&times;</PopupButton>
+```
+
+- Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
+  `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
+  icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
+- Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
+- Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
+  square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
+  and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
+  `primaryTone` keeps working (`'primary'` maps to the `brand` variant, `'danger'` to `danger`).
+- Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
+  `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`). Guardrail:
+  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
+- **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog`,
+  `OAuth2ClientDialog`, `CustomFieldDialog`, `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`,
+  `ChangeSifDialog`, `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`,
+  `InvoicePickerModal`, `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
+- **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with
+  `PopupButton` (map the old primary to `primary`, the old cancel to `secondary`, a destructive confirm to
+  `danger`), keep the `data-testid`s and handlers, drop the local button styles, then add the file to
+  `MIGRATED` in the policy test.

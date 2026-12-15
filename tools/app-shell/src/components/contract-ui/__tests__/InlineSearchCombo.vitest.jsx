@@ -381,6 +381,60 @@ describe('InlineSearchCombo — opt-in noResultsLabel (ETP-6361)', () => {
   });
 });
 
+describe('InlineSearchCombo — opt-in emptyLabel and escapeClosesList (ETP-6361)', () => {
+  const EMPTY = 'inline-add-options-tax-no-results';
+
+  it('emptyLabel: an empty list with nothing typed shows the row; a typed miss still shows noResultsLabel', async () => {
+    renderCombo({ emptyLabel: 'No regions', noResultsLabel: 'No results', options: [] });
+    const user = userEvent.setup();
+    const input = screen.getByTestId('inline-add-field-tax');
+    await user.click(input);
+    expect(await screen.findByTestId(EMPTY)).toHaveTextContent('No regions');
+    await user.type(input, 'zzz');
+    expect(await screen.findByTestId(EMPTY)).toHaveTextContent('No results');
+  });
+
+  it('emptyLabel: a list with options shows no row, and without the prop nothing is rendered (unchanged)', async () => {
+    renderCombo({ emptyLabel: 'No regions' });
+    await userEvent.setup().click(screen.getByTestId('inline-add-field-tax'));
+    await screen.findByTestId('inline-add-options-tax');
+    expect(screen.queryByTestId(EMPTY)).toBeNull();
+  });
+
+  it('escapeClosesList: Escape with the list open closes only the list and never reaches outer capture listeners', async () => {
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer, true);
+    try {
+      renderCombo({ escapeClosesList: true });
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId('inline-add-field-tax'));
+      await screen.findByTestId('inline-add-options-tax');
+      await user.keyboard('{Escape}');
+      expect(outer).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByTestId('inline-add-options-tax')).toBeNull());
+      await user.keyboard('{Escape}');
+      expect(outer).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', outer, true);
+    }
+  });
+
+  it('without escapeClosesList Escape still reaches outer listeners (default unchanged)', async () => {
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer, true);
+    try {
+      renderCombo();
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId('inline-add-field-tax'));
+      await screen.findByTestId('inline-add-options-tax');
+      await user.keyboard('{Escape}');
+      expect(outer).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', outer, true);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 describe('InlineSearchCombo — ETP-5005 committed label as placeholder while open', () => {
