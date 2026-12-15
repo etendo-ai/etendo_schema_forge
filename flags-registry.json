@@ -3052,6 +3052,45 @@
       "deferredItems": []
     },
     {
+      "id": "support-jira-create-verify",
+      "description": "Verified creation of the support ticket (Epic ETP-3504, 12-15). Jira sometimes creates the ticket but its answer does not arrive within the core's 8 s create timeout, and the user was told the escalation failed (and a retry duplicated it). On: the core waits up to 15 s for the create (escalation budget 35 s, under the 60 s the AI BFF waits for escalate_to_person), puts a unique reference line (etgoreq...) at the end of the ticket description and, when the create times out, fails in transport or answers 5xx, looks the ticket up by that reference (JQL text search, up to three tries) before reporting a failure; an idea or a failure report repeated for the same chat within five minutes returns the ticket it already opened. The prompt (support-roadmap-tool rules) tells the agent that when a report fails it could not register it right now (never that it was not sent). Only meaningful on top of copilot-native-support. Off: the old 8 s create and the old failure answer.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-jira-create-verify",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once the longer create timeout and the lookup are the default for every account.",
+        "symbols": [
+          "support-jira-create-verify",
+          "FLAG_SUPPORT_JIRA_CREATE_VERIFY",
+          "ETGO_FLAG_SUPPORT_JIRA_CREATE_VERIFY",
+          "etendo.go.flags.support-jira-create-verify",
+          "supportJiraCreateVerify"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Only the core evaluates it (SupportFeatureFlags: native AND this flag, in the escalation endpoint); the AI BFF and the browser never read it. Locally: etendo.go.flags.support-jira-create-verify=true in Openbravo.properties or ETGO_FLAG_SUPPORT_JIRA_CREATE_VERIFY=true."
+      },
+      "$gatingComment": "Toggle points (all in com.etendoerp.go): SupportFeatureFlags.supportJiraCreateVerify, SupportEscalationEndpoint (createVerify, recent reports), SupportJiraEscalation (Request.createVerify: create timeout, reference, recoverByReference). The AI BFF has no toggle: only the failure wording of the roadmap rules, which exist under support-roadmap-tool.",
+      "paths": [
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/supportTool.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "The JUnit specs of com.etendoerp.go (SupportJiraEscalationTest, SupportConversationsServletTest, SupportFeatureFlagsTest) live in that repo's contribution to this feature, in its own flags-registry.json.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/roadmapTool.test.js",
+            "expected": true,
+            "note": "The prompt says a failed report was not registered right now (not that it was not sent)."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
       "id": "psd2-sync-refresh",
       "description": "Refresh first on the manual bank sync (\"Sync now\") of PSD2-connected financial accounts in Etendo (ETP-6500). Off: the sync only reads what Salt Edge already stored, which the bank updates once a night, so a payment of today shows about 24 h later. On: the sync first asks Salt Edge to refresh the connection (a user-requested refresh is not charged and does not count against the PSD2 limit of 4 per day), waits at most 20 s inside the account's sync lock, then imports what Salt Edge holds. A refresh that is refused (cooldown), already running, still running after 20 s, failed or that needs a reconnect never blocks the import; the answer adds importedCount, refreshOutcome and nextRefreshInMinutes and a translated message with a code (BANK_SYNC_NO_NEW_TRANSACTIONS, BANK_REFRESH_IN_PROGRESS, BANK_REFRESH_COOLDOWN, BANK_REFRESH_FAILED, BANK_RECONNECT_REQUIRED). Each manual sync writes one PSD2_FINACC_LOG row with source MS (Manual sync). NOT gated: the five PSD2 module messages reworded by ClassicMessageRemap (group D) on every NEO and MCP exit whether the flag is on or off (intended), the scheduled process and Classic's Get Bank Statement (never refresh), duplicate detection (unchanged), pending movements (not imported), and the MS list value and the log row of the PSD2 module, which only a refresh-first sync writes. The MCP's syncBank calls the same endpoint, so it refreshes too.",
       "owner": "Agustin-Calderon",

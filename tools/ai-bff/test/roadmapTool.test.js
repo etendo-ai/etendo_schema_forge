@@ -344,3 +344,10 @@ test('flag on: an open change means "en desarrollo", described in product terms,
   assert.match(off, /After escalate_to_person returns ok, say briefly that a person from the support team will answer in this same chat/);
   assert.doesNotMatch(off, /Exception: kinds "suggestion" and "bug"/);
 });
+
+test('flag on: a failed suggestion or bug is "could not register it right now", with no certainty about it having been sent or not', () => {
+  assert.match(ROADMAP_TOOL_RULES, /returns an error \(for example ticket_unavailable\), you cannot be sure whether it was registered/);
+  assert.match(ROADMAP_TOOL_RULES, /Never say that it was not sent, that it was sent, or that support cannot be reached/);
+  assert.match(NATIVE_ROADMAP_PROMPT, /could not register it right now/);
+  assert.doesNotMatch(NATIVE_SUPPORT_PROMPT, /could not register it right now/);
+});
