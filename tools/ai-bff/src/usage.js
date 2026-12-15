@@ -10,6 +10,8 @@
  * failure collapses into one log line.
  */
 
+import { sumCacheTokens } from './promptCache.js';
+
 export const USAGE_TIMEOUT_MS = 3_000;
 
 /** `…/sws/mcp` → `…/sws/neo/usage`; `ETENDO_USAGE_URL` overrides the derivation. */
@@ -26,7 +28,9 @@ export function usageEndpoint(mcpUrl, override = process.env.ETENDO_USAGE_URL) {
  */
 export function buildAgentMessageEvent({ outcome, durationMs, sessionKey, target, model, usage, steps, finishReason }) {
   const stepList = steps || [];
-  const cached = usage?.inputTokenDetails?.cacheReadTokens;
+  // Prompt caching (flag `support-prompt-cache`): tokens read from and written to the provider's cache, when it says.
+  const stepCache = sumCacheTokens(stepList);
+  const cached = usage?.inputTokenDetails?.cacheReadTokens ?? stepCache.read;
   const cost = sumStepCost(stepList);
   return {
     eventType: 'ai.agent.message',
@@ -42,6 +46,7 @@ export function buildAgentMessageEvent({ outcome, durationMs, sessionKey, target
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0,
       ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+      ...(stepCache.write === undefined ? {} : { cacheWriteInputTokens: stepCache.write }),
       steps: stepList.length,
       toolCalls: stepList.reduce((count, step) => count + (step.toolCalls?.length || 0), 0),
       ...(finishReason ? { finishReason } : {}),

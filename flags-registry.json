@@ -3141,11 +3141,16 @@
           "codeIndexDir",
           "read_code",
           "CODE_INDEX_RULES",
-          "build-code-index"
+          "build-code-index",
+          "AI_BFF_PRELOOKUP",
+          "preLookup",
+          "runPreLookups",
+          "planLookups",
+          "classifyTurn"
         ],
         "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose: a new capability would need a core change (SupportFeatureFlags and GET /sws/support/capabilities in com.etendoerp.go) and the index lives with the BFF image, so the switch is the BFF environment variable AI_BFF_CODE_INDEX_DIR (a directory with the manifest .code-index-manifest.txt that build-code-index writes last) together with ripgrep being runnable (AI_BFF_RG_BIN or rg in the PATH), AND the existing support-code-search capability (codeSearch, read from the core with the user's own credential). Nothing in the browser evaluates it. Locally: build the index with tools/ai-bff/scripts/build-code-index.sh and start the BFF with AI_BFF_CODE_INDEX_DIR pointing at it. Hosted: the image sets AI_BFF_CODE_INDEX_DIR=/app/code-index, and the index is there only when the image was built with the CODE_INDEX_* build args; account targeting is still support-code-search's."
       },
-      "$gatingComment": "Toggle points: codeIndex.js codeIndexDir (variable, manifest, ripgrep), codeSearchTool.js codeSearchTools (index tools instead of the GitHub one), server.js (buildSystemPrompt codeIndex), systemPrompt.js (CODE_INDEX_RULES instead of CODE_SEARCH_RULES; off = CODE_SEARCH_RULES byte for byte), codeNudge.js readNudge (only when read_code is in the tool set), answerSanitizer.js (read_code redacted like search_code), turnLog.js (read_code status only), Dockerfile (code-index stage, ripgrep, AI_BFF_CODE_INDEX_DIR).",
+      "$gatingComment": "Toggle points: codeIndex.js codeIndexDir (variable, manifest, ripgrep), codeSearchTool.js codeSearchTools (index tools instead of the GitHub one), server.js (buildSystemPrompt codeIndex), systemPrompt.js (CODE_INDEX_RULES instead of CODE_SEARCH_RULES; off = CODE_SEARCH_RULES byte for byte), codeNudge.js readNudge (only when read_code is in the tool set), answerSanitizer.js (read_code redacted like search_code), turnLog.js (read_code status only), Dockerfile (code-index stage, ripgrep, AI_BFF_CODE_INDEX_DIR). Server-side lookups (preLookup.js, active under support-roadmap-tool / support-code-search; kill switch AI_BFF_PRELOOKUP=off) replace the forced tool choice as the main mechanism; the nudges stay as the fallback for what did not run.",
       "paths": [
         "tools/ai-bff/src/codeIndex.js",
         "tools/ai-bff/src/codeSearchTool.js",
@@ -3158,7 +3163,8 @@
         "tools/ai-bff/scripts/build-code-index.mjs",
         "tools/ai-bff/scripts/code-index-rules.mjs",
         "tools/ai-bff/scripts/sparse-patterns.mjs",
-        "tools/ai-bff/Dockerfile"
+        "tools/ai-bff/Dockerfile",
+        "tools/ai-bff/src/preLookup.js"
       ],
       "testSpecs": {
         "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
@@ -3177,6 +3183,113 @@
             "path": "tools/ai-bff/test/codeNudge.test.js",
             "expected": true,
             "note": "readNudge: read_code forced once after a found search for a behaviour question; never in GitHub mode."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.test.js",
+            "expected": true,
+            "note": "Server-side lookups before the first step: rule-question detection, turn classification, plan parsing, the lookups run and become a tool exchange, failures are absent, nudge skip."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "End to end: check_roadmap, search_code and read_code run server-side and the first step has them; none of it reaches the browser; a failed plan call and AI_BFF_PRELOOKUP=off fall back to the forced-choice nudges."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-prompt-cache",
+      "description": "Prompt caching for the Copilot's native support (Epic ETP-3504, 12-15). A native support turn sent 176k to 240k input tokens with none cached, because every step re-sends the tools, the system prompt and the history. With the flag the stable prefix (tool definitions and system prompt) and the growing conversation are marked with Anthropic cache_control (ephemeral) through llm.etendo.software, and what changes per turn (app context, diagnostics) goes after the prefix so the cache hits across turns and users. The usage event and the turn log record the cached and written tokens. Default off: the request is the old one, byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-prompt-cache",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once prompt caching is on for every account (delete the flag and keep the code).",
+        "symbols": [
+          "support-prompt-cache",
+          "AI_BFF_PROMPT_CACHE",
+          "promptCache",
+          "promptCacheOn",
+          "cachedSystem",
+          "withCacheOptions",
+          "cache_control_injection_points",
+          "buildSystemPromptParts",
+          "cacheWriteInputTokens"
+        ],
+        "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose: a new capability would need a core change (SupportFeatureFlags and GET /sws/support/capabilities in com.etendoerp.go), so the switch is the BFF environment variable AI_BFF_PROMPT_CACHE=on, on top of native support (the cache applies to native support chats only). The core value capabilities.promptCache is also read if the core ever serves it. Nothing in the browser evaluates it."
+      },
+      "$gatingComment": "Toggle points: promptCache.js promptCacheOn; server.js (system as cachedSystem(parts) and the call options with the flag, the plain string without); systemPrompt.js buildSystemPromptParts (stable and per-turn parts; buildSystemPrompt is the two joined); usage.js and turnLog.js (cached and written token counters, always reported when the provider reports them; turn-log fields only with the flag).",
+      "paths": [
+        "tools/ai-bff/src/promptCache.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/usage.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/promptCache.test.js",
+            "expected": true,
+            "note": "Flag reading, cachedSystem, call options merged with the reasoning effort, stable prefix identical across turns, cached and written tokens in the usage event and the turn log."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "End to end: the first system message carries cache_control, the per-turn part follows it, the call carries the injection point on the last message; off, the request has none."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-code-strong-model",
+      "description": "Strong model only for the turns that read the code (Epic ETP-3504, 12-15). A behaviour or rule question that uses search_code runs on SUPPORT_STRONG_MODEL (anthropic/claude-sonnet-5-5); every other turn stays on OPENCODE_MODEL (anthropic/claude-haiku-5-5), so only the turns that need the stronger reading pay for it. The model of the turn is logged in the turn log and the usage event. Independent of support-strong-model, which puts every turn on the strong model. Default off.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-code-strong-model",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once the model routing is decided.",
+        "symbols": [
+          "support-code-strong-model",
+          "AI_BFF_CODE_STRONG_MODEL",
+          "codeStrongModelOn",
+          "codeStrong",
+          "isCodeQuestion",
+          "isRuleQuestion"
+        ],
+        "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose (a new capability would need a core change): the switch is AI_BFF_CODE_STRONG_MODEL=on together with SUPPORT_STRONG_MODEL set, on top of native support and the existing support-code-search capability. The core value capabilities.codeStrongModel is also read if the core ever serves it."
+      },
+      "$gatingComment": "Toggle points: server.js (codeStrongModelOn and codeStrong: strongModel || codeStrong picks agentModelId; the plan call of the server-side lookups always uses the base model); codeNudge.js isCodeQuestion (behaviour or rule question, the same gate as the code lookup).",
+      "paths": [
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/codeNudge.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "A code turn runs on the strong model; the plan call, capability-only and plain turns, and the flag off stay on the base model."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.test.js",
+            "expected": true,
+            "note": "Rule and code question detection."
           }
         ],
         "e2e": []

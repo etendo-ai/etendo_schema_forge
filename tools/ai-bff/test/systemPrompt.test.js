@@ -51,7 +51,8 @@ test('unreadable or empty override falls back to the default', () => {
 
 test('the chat handler passes the server prompt and never reads body.system', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
-  assert.match(source, /system:\s*buildSystemPrompt\(/);
+  assert.match(source, /buildSystemPromptParts\(\{/);
+  assert.match(source, /system: promptCache \? cachedSystem\(systemParts\) : systemParts\.stable \+ systemParts\.dynamic/);
   assert.doesNotMatch(source, /body\.system/);
 });
 
@@ -251,7 +252,8 @@ test('AI_BFF_SYSTEM_PROMPT_FILE: the rules of a flag that is on are still append
 test('the chat handler wires the native prompt and the manual tools only for native accounts', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(source, /nativeSupport,\s*\n\s*locale: typeof body\.locale/);
-  assert.match(source, /appContext: body\.supportContext,\s*\n\s*diagnostics,\s*\n\s*\}\),\s*\n\s*messages: modelMessages/);
+  assert.match(source, /appContext: body\.supportContext,\s*\n\s*diagnostics,\s*\n\s*\}\);/);
+  assert.match(source, /messages: pre\.messages\.length \? \[\.\.\.modelMessages, \.\.\.pre\.messages\] : modelMessages/);
   assert.match(source, /\.\.\.\(nativeSupport \? manualTools\(\) : \{\}\)/);
   assert.match(source, /trace\('mode', \{ unified: unifiedSupport, native: nativeSupport \}\)/);
   assert.doesNotMatch(source, /unifiedSupportEnabled/);

@@ -48,8 +48,8 @@ function calls(steps) {
  *
  * @param {{steps?: Array, userText?: string, tools?: object}} turn what the turn has done so far and its tools
  */
-export function roadmapNudge({ steps, userText, tools }) {
-  if (!tools || !tools.check_roadmap) return undefined;
+export function roadmapNudge({ steps, userText, tools, skip }) {
+  if (!tools || !tools.check_roadmap || skip?.has('check_roadmap')) return undefined;
   const names = calls(steps);
   if (names.includes('check_roadmap')) return undefined;
   if (!names.some(name => READ_TOOL.test(name) && name !== 'etendo_feedback')) return undefined;

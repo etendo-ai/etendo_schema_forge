@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import { cacheTokens } from './promptCache.js';
 
 /**
  * Flag `support-turn-logging` (Epic ETP-3504, 12-14): ONE structured JSON log line per chat turn, to see in
@@ -37,12 +38,14 @@ export function summarizeToolOutput(name, output) {
  * @param {{chatId?: string, model: string, requestId?: string, now?: () => number, write?: Function}} options
  *   `model` is the model id really used for the turn (the strong one when that flag is on).
  */
-export function createTurnLog({ chatId, model, requestId, now = Date.now, write = log } = {}) {
+export function createTurnLog({ chatId, model, requestId, promptCache = false, codeTurn = false, now = Date.now, write = log } = {}) {
   const startedAt = now();
   const calls = new Map(); // toolCallId (or a counter) -> record, in call order
   let counter = 0;
   let steps = 0;
   let emitted = false;
+  let preLookups = [];
+  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   return {
     /** Times every tool that runs here (MCP, support, manual); a throw reads as an error and is re-thrown. */
     wrapTools(tools) {
@@ -68,8 +71,15 @@ export function createTurnLog({ chatId, model, requestId, now = Date.now, write 
       ]));
     },
     /** One finished model step: the calls the browser runs (no execute here) are listed too, without a duration. */
+    /** The lookups the server ran before the first step (names and statuses only). */
+    preLookups(list) { preLookups = (list || []).map(c => ({ name: c.name, status: LOOKUP_STATUSES.has(c.status) ? c.status : 'unavailable' })); },
     step(step) {
       steps += 1;
+      tokens.input += step?.usage?.inputTokens || 0;
+      tokens.output += step?.usage?.outputTokens || 0;
+      const cache = cacheTokens(step?.usage);
+      tokens.cacheRead += cache.read || 0;
+      tokens.cacheWrite += cache.write || 0;
       for (const call of step?.toolCalls || []) {
         const id = call?.toolCallId;
         if (id && !calls.has(id) && typeof call.toolName === 'string') {
@@ -87,6 +97,11 @@ export function createTurnLog({ chatId, model, requestId, now = Date.now, write 
         duration_ms: now() - startedAt,
         finish_reason: finishReason ?? 'unknown',
         steps,
+        input_tokens: tokens.input,
+        output_tokens: tokens.output,
+        ...(promptCache ? { prompt_cache: true, cached_input_tokens: tokens.cacheRead, cache_write_tokens: tokens.cacheWrite } : {}),
+        ...(codeTurn ? { code_turn: true } : {}),
+        ...(preLookups.length ? { pre_lookups: preLookups } : {}),
         tool_calls: [...calls.values()],
         ...(requestId ? { request_id: requestId } : {}),
       });

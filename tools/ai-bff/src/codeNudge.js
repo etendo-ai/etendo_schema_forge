@@ -14,7 +14,7 @@
  * step; the roadmap step is only forced if the model then keeps working and the question still reads as a capability
  * one, and never directly after the code step.)
  */
-import { roadmapNudge } from './roadmapNudge.js';
+import { isCapabilityQuestion, roadmapNudge } from './roadmapNudge.js';
 
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -40,6 +40,35 @@ export function isBehaviourQuestion(text) {
   return BEHAVIOUR.some(pattern => pattern.test(t));
 }
 
+// "Can I ...?" questions that are really about a RULE of the product: whether something is allowed or blocked on a
+// document or record that already exists, or in a given state. The manual often says how to do it and not what the
+// product refuses (for example, which fields stay editable once a document is final), so these reach the code too.
+const RULE_VERBS = [
+  /\b(modific|edit|cambi|borr|elimin|anul|revert|deshac|reabr|reactiv|cancel|duplic|reutiliz|repet|sobrescrib|renombr|cerrar|cierr|contabiliz|completar)\w*\b/,
+  /\b(modify|edit|change|delete|remove|void|cancel|revert|undo|reopen|reactivate|reuse|overwrite|rename|close|post|complete)\b/,
+];
+const STATE_WORDS = [
+  /\b(ya )?(esta|estan|este|estando) (completad|contabilizad|cerrad|pagad|confirmad|anulad|procesad|bloquead|conciliad|emitid|public)\w*\b/,
+  /\b(completad|contabilizad|cerrad|pagad|confirmad|anulad|procesad|bloquead|conciliad|emitid)[oa]s?\b/,
+  /\b(already|is|are) (completed|posted|closed|paid|confirmed|void(ed)?|processed|locked|reconciled|issued)\b/,
+];
+
+/**
+ * Whether a capability question ("can I / is it possible ...") is about a rule: an action that changes or undoes
+ * something that already exists (edit, delete, cancel, reopen ...) or something in a final state (completed, posted,
+ * closed ...). Those are answered by what the product refuses or allows, which is in the code, not by the roadmap.
+ */
+export function isRuleQuestion(text) {
+  if (!isCapabilityQuestion(text)) return false;
+  const t = fold(text).replace(/[¿?¡!,.;:]/g, ' ').replace(/\s+/g, ' ');
+  return RULE_VERBS.some(p => p.test(t)) || STATE_WORDS.some(p => p.test(t));
+}
+
+/** Whether the user's text is one the code can settle: a behaviour question or a rule one ("can I change ... once ..."). */
+export function isCodeQuestion(text) {
+  return isBehaviourQuestion(text) || isRuleQuestion(text);
+}
+
 const READ_TOOL = /^(manual_|etendo_)/;
 
 function calls(steps) {
@@ -51,12 +80,12 @@ function calls(steps) {
  *
  * @param {{steps?: Array, userText?: string, tools?: object}} turn what the turn has done so far and its tools
  */
-export function codeNudge({ steps, userText, tools }) {
-  if (!tools || !tools.search_code) return undefined;
+export function codeNudge({ steps, userText, tools, skip }) {
+  if (!tools || !tools.search_code || skip?.has('search_code')) return undefined;
   const names = calls(steps);
   if (names.includes('search_code')) return undefined;
   if (!names.some(name => READ_TOOL.test(name) && name !== 'etendo_feedback')) return undefined;
-  if (!isBehaviourQuestion(userText)) return undefined;
+  if (!isCodeQuestion(userText)) return undefined;
   return { toolChoice: { type: 'tool', toolName: 'search_code' } };
 }
 
@@ -79,21 +108,25 @@ function lastSearchFound(steps) {
  * path and the lines from the results); afterwards every step is free. Undefined without read_code in the tool set
  * (GitHub mode), so that mode is unchanged.
  */
-export function readNudge({ steps, userText, tools }) {
-  if (!tools || !tools.read_code || !tools.search_code) return undefined;
+export function readNudge({ steps, userText, tools, skip }) {
+  if (!tools || !tools.read_code || !tools.search_code || skip?.has('read_code')) return undefined;
   const names = calls(steps);
   if (names.includes('read_code') || !names.includes('search_code')) return undefined;
-  if (!isBehaviourQuestion(userText) || !lastSearchFound(steps)) return undefined;
+  if (!isCodeQuestion(userText) || !lastSearchFound(steps)) return undefined;
   return { toolChoice: { type: 'tool', toolName: 'read_code' } };
 }
 
-/** `prepareStep` for both nudges, see the header. Undefined when neither applies. */
-export function turnNudge({ steps, userText, tools }) {
+/**
+ * `prepareStep` for both nudges, see the header. Undefined when neither applies. `skip` (a Set of tool names): the
+ * lookups the SERVER already ran before the first step (preLookup.js); their nudge never fires. What is left is the
+ * fallback, for a turn whose pre-lookup did not run or failed, with models that obey a forced tool choice.
+ */
+export function turnNudge({ steps, userText, tools, skip }) {
   const last = lastStepCalls(steps);
   if (!last.includes('check_roadmap') && !last.includes('search_code')) {
-    const code = codeNudge({ steps, userText, tools });
+    const code = codeNudge({ steps, userText, tools, skip });
     if (code) return code;
   }
-  if (last.includes('search_code')) return readNudge({ steps, userText, tools });
-  return roadmapNudge({ steps, userText, tools });
+  if (last.includes('search_code')) return readNudge({ steps, userText, tools, skip });
+  return roadmapNudge({ steps, userText, tools, skip });
 }

@@ -46,6 +46,9 @@ const coreServer = http.createServer((req, res) => {
   });
 });
 await new Promise(resolve => coreServer.listen(0, '127.0.0.1', resolve));
+// These tests are about the model-driven flow and the forced-choice fallback (nudges): the server-side lookups (preLookup.js,
+// tested in preLookup.server.test.js) are off here, as with the AI_BFF_PRELOOKUP=off kill switch.
+process.env.AI_BFF_PRELOOKUP = 'off';
 process.env.ETENDO_MCP_URL = `http://127.0.0.1:${coreServer.address().port}/etendo/sws/mcp`;
 delete process.env.ETENDO_SUPPORT_URL;
 process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';

@@ -8,13 +8,15 @@ import { convertToModelMessages, createUIMessageStream, pipeUIMessageStreamToRes
 import { z } from 'zod';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
 import { createTurnRecorder, usageEndpoint } from './usage.js';
-import { buildSystemPrompt } from './systemPrompt.js';
+import { buildSystemPromptParts } from './systemPrompt.js';
+import { cachedSystem, cacheTokens, promptCacheOn, withCacheOptions } from './promptCache.js';
+import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate } from './preLookup.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
-import { turnNudge } from './codeNudge.js';
+import { isCodeQuestion, turnNudge } from './codeNudge.js';
 import { codeIndexDir } from './codeIndex.js';
 import { INTERNAL_RESULT_TOOLS, redactInternalToolChunks, sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
@@ -333,6 +335,14 @@ export function supportMode(capabilities) {
 }
 
 /**
+ * Flag `support-code-strong-model`: code-reading turns on the strong model only. Like `support-prompt-cache`, the core does
+ * not serve it yet (a new capability needs a core change): the core value if it ever does, else AI_BFF_CODE_STRONG_MODEL=on.
+ */
+export function codeStrongModelOn(capabilities, env = process.env) {
+  return capabilities?.codeStrongModel === true || ['on', 'true', '1', 'yes'].includes(String(env.AI_BFF_CODE_STRONG_MODEL || '').trim().toLowerCase());
+}
+
+/**
  * The model of a turn. Flag `support-strong-model` on (and `SUPPORT_STRONG_MODEL` set, the intended value being
  * `anthropic/claude-sonnet-5-5`): that one; otherwise `OPENCODE_MODEL`. The flag on without the variable is
  * logged as a warning and the default model is used (nothing breaks for want of configuration).
@@ -447,14 +457,34 @@ export async function handleChat(req, res) {
   const storeKey = chatStoreKey(credentials, cacheKey);
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
+  const capabilities = isPageHelpRequest ? null : await accountCapabilities(credentials);
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
-  } = supportMode(isPageHelpRequest ? null : await accountCapabilities(credentials));
+  } = supportMode(capabilities);
   if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
-  // The model of this turn (the strong one with its flag): the one the usage record and the turn log carry too.
-  const turnModelId = agentModelId({ strongModel });
+  const userText = lastUserText(body.messages);
+  // Server-side lookups (preLookup.js): which ones this turn wants, from the user's text and the flags. The cheap model call
+  // that writes their arguments starts now, so it runs while the MCP client connects.
+  const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
+    ? classifyTurn({ text: userText, roadmapTool, codeSearch })
+    : { roadmap: false, code: false };
+  const planPending = wants.roadmap || wants.code
+    ? planLookups({
+      uiMessages: body.messages,
+      text: userText,
+      generate: args => sdkGenerate({ model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})) })(args),
+    })
+    : null;
+  // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
+  const promptCache = nativeSupport && !isPageHelpRequest && promptCacheOn(capabilities);
+  // Flag `support-code-strong-model`: a turn that reads the code (a behaviour or rule question) runs on the strong model;
+  // every other turn stays on the base one. (`support-strong-model` puts every turn on the strong one.)
+  const codeStrong = nativeSupport && !isPageHelpRequest && codeStrongModelOn(capabilities) && codeSearch && isCodeQuestion(userText);
+  // The model of this turn: the one the usage record and the turn log carry too.
+  const turnModelId = agentModelId({ strongModel: strongModel || codeStrong });
+  if (codeStrong || promptCache) trace('turn-config', { model: turnModelId, codeStrong, promptCache });
   const usage = createTurnRecorder({
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
@@ -463,7 +493,7 @@ export async function handleChat(req, res) {
     modelId: turnModelId,
   });
   const turnLog = turnLogging && !isPageHelpRequest
-    ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId })
+    ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache, codeTurn: codeStrong })
     : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
@@ -581,11 +611,15 @@ export async function handleChat(req, res) {
         onAbort: () => { mcpClient?.close().catch(() => {}); },
       })
       : null;
+    // Server-side lookups: check_roadmap / search_code / read_code run now and their results join the conversation as
+    // tool results before the model's first step (preLookup.js). Fail-soft: what did not run keeps its nudge below.
+    const pre = planPending
+      ? await runPreLookups({ plan: await planPending, wants, tools, onLookup: event => trace('pre-lookup', event) })
+      : { messages: [], ran: new Set(), calls: [] };
+    if (planPending) trace('pre-lookups', { wants, ran: pre.calls });
+    turnLog?.preLookups(pre.calls);
     const stepClock = { last: Date.now() };
-    const result = streamText({
-      model: provider.chatModel(turnModelId),
-      // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
-      system: buildSystemPrompt({
+    const systemParts = buildSystemPromptParts({
         mode: isPageHelpRequest ? 'page-help' : 'chat',
         roadmapTool,
         answerQuality,
@@ -599,15 +633,21 @@ export async function handleChat(req, res) {
         // Native only: the Copilot answers, so it must see what the app knows of this turn.
         appContext: body.supportContext,
         diagnostics,
-      }),
-      messages: modelMessages,
+      });
+    const result = streamText({
+      model: provider.chatModel(turnModelId),
+      // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
+      // With the cache flag the stable part is a cache breakpoint and the per-turn part follows it (promptCache.js).
+      system: promptCache ? cachedSystem(systemParts) : systemParts.stable + systemParts.dynamic,
+      // What the server looked up is only for this turn: it goes to the model after the conversation and is not kept in the history.
+      messages: pre.messages.length ? [...modelMessages, ...pre.messages] : modelMessages,
       tools: watchdog ? watchdog.wrapTools(tools) : tools,
       ...(isPageHelpRequest ? {
         // Page help is a lightweight observation, not an agentic task.
         providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
         maxOutputTokens: 220,
         temperature: 0.1,
-      } : chatProviderOptions()),
+      } : promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
       // 8 was too few for a create-with-address task: contract exploration
       // alone can eat ~6 steps, leaving no room for the 3 creations such a task
       // needs (the business partner, the `C_Location` via
@@ -629,7 +669,7 @@ export async function handleChat(req, res) {
       // Flag support-code-search: a behaviour question gets one forced search_code step (codeNudge.js); the two nudges never
       // force two steps in a row.
       ...((roadmapTool || codeSearch) && nativeSupport ? {
-        prepareStep: ({ steps }) => turnNudge({ steps, userText: lastUserText(keyMessages), tools }),
+        prepareStep: ({ steps }) => turnNudge({ steps, userText: lastUserText(keyMessages), tools, skip: pre.ran }),
       } : {}),
       abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
@@ -778,6 +818,7 @@ export function stepTiming(step, clock = { last: Date.now() }, now = Date.now) {
     outputTokens: u.outputTokens,
     reasoningTokens: u.outputTokenDetails?.reasoningTokens,
     cachedInputTokens: u.inputTokenDetails?.cacheReadTokens,
+    ...(cacheTokens(u).write === undefined ? {} : { cacheWriteInputTokens: cacheTokens(u).write }),
     toolResultChars: (step?.toolResults || []).reduce((n, r) => n + JSON.stringify(r?.output ?? r?.result ?? null).length, 0),
     textChars: step?.text?.length ?? 0,
   };

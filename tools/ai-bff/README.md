@@ -503,3 +503,28 @@ Without the args the stage produces an empty `/app/code-index` and the BFF keeps
 https only: the URLs are visible in the image history, so never put a token in them (index a private repository, such as
 `schema_forge`, from a local checkout instead). The image installs ripgrep from Alpine (`apk add ripgrep`, ~2 MB, musl,
 signed) instead of the `@vscode/ripgrep` npm package, whose postinstall downloads a binary from GitHub.
+
+## Server-side lookups, prompt cache and strong model for code turns (Epic ETP-3504)
+
+Under the existing flags `support-roadmap-tool` and `support-code-search` (and the code index), a capability question
+and a behaviour or rule question ("what happens if…", "can I change X once it is completed?") get their lookups
+BEFORE the model's first step (`src/preLookup.js`). One small call to the base model writes the arguments (a generic
+roadmap topic and English search terms); the server runs `check_roadmap`, `search_code` and a `read_code` of the best
+match, and puts the results in the conversation as tool results of an assistant turn. The model sees them as its own,
+stays free to call any tool again, and does not have to obey a forced `tool_choice` (claude-sonnet-5-5 through the
+LiteLLM proxy ignores it, with reasoning effort none, low or default and with `thinking` disabled, so the forced nudges
+could not do the job for the strong model). The results are input, not output: nothing of them is streamed to the
+browser. The forced-choice nudges (`codeNudge.js`, `roadmapNudge.js`) remain as the fallback for a lookup that did not
+run (plan call failed, tool unavailable). `AI_BFF_PRELOOKUP=off` is the kill switch.
+
+Flag `support-code-strong-model` (`AI_BFF_CODE_STRONG_MODEL=on` and `SUPPORT_STRONG_MODEL`): those code turns run on the
+strong model; every other turn, and the plan call, stay on `OPENCODE_MODEL`. The turn log line has `model` and `code_turn`.
+
+Flag `support-prompt-cache` (`AI_BFF_PROMPT_CACHE=on`): the system prompt is sent as two system messages, the stable one
+(the same for every turn and user with the same flags and locale) marked `cache_control: ephemeral`, then the per-turn
+context (app context, diagnostics). Anthropic caches tools, then system, then messages, so the tool definitions are in
+the prefix. A second breakpoint goes on the last message (`cache_control_injection_points`, LiteLLM) so each step of a
+turn re-reads the earlier steps from the cache. The provider is `@ai-sdk/openai-compatible` against LiteLLM: a message's
+`providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes under `opencodeGo` (the
+provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
+(`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.
