@@ -45,8 +45,13 @@ test('answer quality rules: the whole message, the question in quotes, configura
   assert.match(ANSWER_QUALITY_RULES, /Never say that a message was lost, cut off or empty, and never ask the user to repeat it, when its text is in the conversation/);
   assert.match(ANSWER_QUALITY_RULES, /CHECK the current configuration with the available read tools/);
   assert.match(ANSWER_QUALITY_RULES, /Never recommend something that is already done, and never contradict something you said earlier/);
-  assert.match(ANSWER_QUALITY_RULES, /Do not end every answer with an offer/);
-  assert.match(ANSWER_QUALITY_RULES, /Offer a next step only when it clearly helps/);
+  assert.match(ANSWER_QUALITY_RULES, /Answer exactly what was asked, and keep it short/);
+  assert.match(ANSWER_QUALITY_RULES, /Do not add alternatives, workarounds, related features, related reports or lists the user did not ask for/);
+  assert.match(ANSWER_QUALITY_RULES, /end with ONE short open question/);
+  assert.match(ANSWER_QUALITY_RULES, /Asked "¿Tienen un informe de flujo de caja\?"[^\n]*It does NOT list the reports that do exist/);
+  assert.match(ANSWER_QUALITY_RULES, /When there is nothing relevant held back, make no offer at all: never close with a generic offer/);
+  assert.match(ANSWER_QUALITY_RULES, /If the user then says yes, give that extra information, still brief/);
+  assert.doesNotMatch(ANSWER_QUALITY_RULES, /Do not end every answer with an offer/);
   assert.match(ANSWER_QUALITY_RULES, /Never state facts about what the Etendo team knows, plans or is working on[^\n]*unless a tool returned it/);
 });
 
