@@ -20,8 +20,12 @@ import { parseFix, parseFixTimestamp, inlineParams } from '../src/data-fixes/par
  * The preventive twin is NOT an OnboardingDatasetDefinition.INCLUDED_TABLES
  * addition (that would seed a per-tenant copy again) — it is
  * the `com.etendoerp.go` module script `EnsureSiiExemptionCausesScript` (ETP-6720),
- * which inserts the missing System causes on every `update.database`. This fix is
- * the fallback for an environment that has not run that `update.database` yet.
+ * which inserts the missing System causes on every `update.database`.
+ *
+ * RETIRED by ETP-6720 (retired.json): the runner never executes this fix again, because
+ * a full run also seeded a private copy in every client older than it. These tests pin
+ * the immutable file as the record of what it inserted (R61 matches those same values);
+ * the retirement itself is covered in data-fixes-retirement.test.js.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
