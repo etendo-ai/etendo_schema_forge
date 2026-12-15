@@ -1747,6 +1747,16 @@ role.
 Connecting and reconnecting stay hidden from the MCP: they need the account holder to authenticate at
 the bank (SCA). Runtime reference: `com.etendoerp.go/docs/neo-headless.md` §4.12.1.8.
 
+**Sync on a non-connected account (ETP-6641).** `?action=sync` (SPA and MCP alike) does not contact the
+bank when the account has no live connection: it answers `status: ERROR` with `code`
+`BANK_NOT_CONNECTED` (never linked, country Spain), `BANK_CONNECTION_NOT_AVAILABLE_COUNTRY` (never linked, country not Spain or empty: the same Spain-only rule as `saltEdgeEligibility.js`; remedy: Editar cuenta > País = España, then «Conectar banco»), `BANK_DISCONNECTED_RECONNECTABLE` (soft-disconnected) or
+`BANK_NOT_APPLICABLE_CASH` (a Caja account), and a message that names the account and the menu option
+to use («Conectar banco» / «Reconectar»). The SPA never offers «Sincronizar movimientos bancarios» on
+such an account, so the answer only shows after a stale tab or a direct call. Through the MCP the answer
+also carries a `guide` object, and the new read action `bankConnectionGuide` gives the same state and steps
+for any account (it adds `BANK_CONNECTED`, `BANK_REAUTHORIZE_REQUIRED` for a stale connection, and `BANK_CONNECTION_UNVERIFIED` when the connection could not be checked; these three never block sync; the other four codes do); neither lets the agent connect or pay by bank. The «Conectar banco» / «Reconectar»
+menu items of `AccountRowMenu.jsx` are unchanged.
+
 ## MCP / agent access to bank statements (ETP-5447, ETP-5469)
 
 Bank statements are reachable from the MCP as **declared actions of the R spec
