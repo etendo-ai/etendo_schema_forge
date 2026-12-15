@@ -528,7 +528,9 @@ export function FundsTransferModal({ sourceAccountId, onClose, onSuccess }) {
         </div>
 
         {/* Footer */}
-        <PopupFooter className="mt-2 border-t border-[hsl(var(--border-subtle))] px-6 pb-5 pt-4">
+        <PopupFooter
+          className="mt-2 border-t border-[hsl(var(--border-subtle))] px-6 pb-5 pt-4"
+          data-testid="PopupFooter__7ff08b">
           <PopupButton
             variant="secondary"
             onClick={() => onClose?.()}

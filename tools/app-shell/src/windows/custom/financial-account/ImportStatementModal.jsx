@@ -926,7 +926,7 @@ function PreviewFooterButton({ ui, importing, previewData, handleConfirmImport }
       onClick={handleConfirmImport}
       disabled={importing}
       icon={<CheckIcon className="h-5 w-5" data-testid="Check__de9647" />}
-    >
+      data-testid="PopupButton__de9647">
       {ui('financeAccountStatementsImportConfirm', {
         count: previewData?.lineCount ?? 0,
       })}
@@ -944,7 +944,7 @@ function DefaultFooterButtons({ ui, view, busy, handleContinue, sendableCount })
       onClick={handleContinue}
       disabled={disabled}
       icon={<ArrowRightIcon className="h-5 w-5" data-testid="ArrowRight__de9647" />}
-    >
+      data-testid="PopupButton__de9647">
       {ui('financeAccountStatementsImportContinue')}
     </PopupButton>
   );
@@ -979,7 +979,10 @@ function ModalFooter({
   return (
     <div className="flex items-center justify-between px-6 py-4">
       {view === 'preview' || view === 'mapping' ? (
-        <PopupButton variant="secondary" onClick={() => setView('selected')}>
+        <PopupButton
+          variant="secondary"
+          onClick={() => setView('selected')}
+          data-testid="PopupButton__de9647">
           {ui('financeAccountStatementsImportChangeFile')}
         </PopupButton>
       ) : <span />}

@@ -96,7 +96,7 @@ export default function AddPaymentModal({ invoice, outstanding, onClose, onSave 
         </div>
 
         {/* Actions */}
-        <PopupFooter className="mt-6">
+        <PopupFooter className="mt-6" data-testid="PopupFooter__4f30ab">
           <PopupButton variant="secondary" onClick={onClose} data-testid="Button__4f30ab">
             {ui('cancel')}
           </PopupButton>
