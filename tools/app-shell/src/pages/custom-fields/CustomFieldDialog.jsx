@@ -4,7 +4,8 @@ import {
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -125,7 +126,8 @@ export default function CustomFieldDialog({
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !saving) onCancel(); }} data-testid="Dialog__cf6589">
-      <DialogContent className="sm:max-w-lg" data-testid="CustomFieldDialog">
+      <DialogContent className="sm:max-w-lg" hideClose data-testid="CustomFieldDialog">
+        <PopupCloseButton onClick={() => { if (!saving) onCancel(); }} data-testid="CustomFieldDialog__close" />
         <form onSubmit={submit} noValidate>
           <DialogHeader data-testid="DialogHeader__cf6589">
             <DialogTitle data-testid="DialogTitle__cf6589">{title}</DialogTitle>
@@ -265,13 +267,18 @@ export default function CustomFieldDialog({
             </div>
             {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__error">{error}</p>}
           </div>
-          <DialogFooter data-testid="DialogFooter__cf6589">
-            <Button type="button" variant="outline" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</Button>
-            <Button type="submit" disabled={saving || (dataType === 'L' && (optionsLoading || Boolean(optionsError)))} data-testid="CustomFieldDialog__submit">
-              {saving && <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="CircleNotchIcon__cf6589" />}
+          <PopupFooter data-testid="DialogFooter__cf6589">
+            <PopupButton variant="secondary" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</PopupButton>
+            <PopupButton
+              type="submit"
+              loading={saving}
+              disabled={dataType === 'L' && (optionsLoading || Boolean(optionsError))}
+              icon={saving ? <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="CircleNotchIcon__cf6589" /> : null}
+              labelOnly={!saving}
+              data-testid="CustomFieldDialog__submit">
               {field ? ui('saveChanges') : ui('customFieldsCreate')}
-            </Button>
-          </DialogFooter>
+            </PopupButton>
+          </PopupFooter>
         </form>
       </DialogContent>
     </Dialog>
