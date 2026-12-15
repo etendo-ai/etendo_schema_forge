@@ -562,7 +562,7 @@ export class PublicApiController {
     if (!response.ok) {
       if (response.status === 401) req.evictNeoJwt?.();
       const upstream = await response.json().catch(() => null);
-      throw (await this.actionCustomFieldRefusal(entityName, req, response.status, upstream)) ?? upstreamException(response.status, upstream);
+      throw await this.actionRefusal(entityName, req, response.status, upstream);
     }
     const answer = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     const meta: Record<string, unknown> = {};
@@ -580,14 +580,17 @@ export class PublicApiController {
   }
 
   /**
-   * An action refused over a custom field (a mandatory one left empty) points at its code, as a
-   * write refusal does. Without the definitions it still points at the container and never shows
-   * the definition id.
+   * The error of a refused action. One refused over a custom field (a mandatory one left empty)
+   * points at its code, as a write refusal does; without the definitions it still points at the
+   * container and never shows the definition id.
    */
-  private async actionCustomFieldRefusal(entityName: string, req: PublicApiKeyRequest, status: number, upstream: unknown) {
-    if (!hasCustomFields(this.entityOrThrow(entityName)) || !isCustomFieldRefusal(upstream)) return undefined;
-    const definitions = await this.customFieldDefinitions(entityName, req).catch(() => undefined);
-    return customFieldRefusal(status, upstream, definitions, true);
+  private async actionRefusal(entityName: string, req: PublicApiKeyRequest, status: number, upstream: unknown): Promise<HttpException> {
+    if (hasCustomFields(this.entityOrThrow(entityName)) && isCustomFieldRefusal(upstream)) {
+      const definitions = await this.customFieldDefinitions(entityName, req).catch(() => undefined);
+      const refusal = customFieldRefusal(status, upstream, definitions, true);
+      if (refusal) return refusal;
+    }
+    return upstreamException(status, upstream);
   }
 
   /** Validates a list request's query before anything is sent to Etendo. */
@@ -892,8 +895,7 @@ export class PublicApiController {
     if (!response.ok) {
       relayContentLanguage(req, response);
       const upstream = await response.json().catch(() => null);
-      const refusal = custom.enabled ? forwardCustomFieldRefusal(method, body, response.status, upstream, custom.definitions) : undefined;
-      if (refusal) throw refusal;
+      throwCustomFieldRefusal(custom, method, body, response.status, upstream);
       // NeoServlet refuses a write whose `updated` is no longer current with
       // 409 `stale_record`: for a versioned resource that is a failed If-Match (412).
       // Any other 409 keeps its status (standard conflict), as does a stale_record
@@ -921,19 +923,21 @@ export class PublicApiController {
   }
 }
 
-/** A NEO refusal of a forwarded request on a resource with custom fields, adapted for the public API. */
-function forwardCustomFieldRefusal(
+/** Throws a NEO refusal of a forwarded request on a resource with custom fields, adapted for the public API. */
+function throwCustomFieldRefusal(
+  custom: { enabled: boolean; definitions?: CustomFieldDefinition[] },
   method: string,
   body: Record<string, unknown> | undefined,
   status: number,
   upstream: unknown,
-  definitions: CustomFieldDefinition[] | undefined,
-): HttpException | undefined {
+): void {
+  if (!custom.enabled) return;
   const onWrite = method !== 'GET';
   // The flag went off after the read: the composite ETag no longer matches the record.
   if (onWrite && body && !(CUSTOM_FIELDS_PATH in body) && CUSTOM_FIELDS_VERSION_PATH in body
     && messageKeysOf(upstream).includes('ETGO_CustomFieldsDisabled')) {
-    return preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
+    throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
   }
-  return customFieldRefusal(status, upstream, definitions, onWrite);
+  const refusal = customFieldRefusal(status, upstream, custom.definitions, onWrite);
+  if (refusal) throw refusal;
 }
