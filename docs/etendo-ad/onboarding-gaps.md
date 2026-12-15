@@ -3219,15 +3219,10 @@ WHERE NOT EXISTS (
 local instance, neither `./gradlew update.database` (default or `-Pforce=true`) nor `./gradlew
 smartbuild` caused the new sourcedata file's rows to appear at `ad_client_id='0'` — despite
 `com.etendoerp.go` being `isindevelopment='Y'` and the file being syntactically valid (confirmed via
-the module's own `xml`/`junit` build checks on commit `0416e874`). Root cause not fully isolated
-(likely: this dev DB's module-data checksums were established at an earlier `install.source` and a
-plain incremental `update.database` does not force-reapply "own module data" for tables owned by
-*another* module, `org.openbravo.module.sii`, even when the shipping module is in development). This
-was the scenario `R40` covered before it was retired — running it directly with `--client 0`
-applied cleanly (`APPLIED`, 6 rows) with no duplication of GOClient's or the second tenant's private
-rows, and a re-run correctly reports `SKIPPED_NOT_NEEDED — kept prior success state`. Verify against
-a real CI/staging build or a fresh `install.source` before treating the preventive front as proven
-end-to-end on this class of environment.
+the module's own `xml`/`junit` build checks on commit `0416e874`). The cause is in the next
+paragraph. This was the scenario `R40` covered before it was retired — running it directly with
+`--client 0` applied cleanly (`APPLIED`, 6 rows) with no duplication of GOClient's or the second
+tenant's private rows, and a re-run reported `SKIPPED_NOT_NEEDED — kept prior success state`.
 
 **Root cause (ETP-6720, 2026-12-15).** The load did not depend on the environment: `update.database`
 only loads sourcedata of tables in the `AD` dataset, and this table is not in it. The module script
