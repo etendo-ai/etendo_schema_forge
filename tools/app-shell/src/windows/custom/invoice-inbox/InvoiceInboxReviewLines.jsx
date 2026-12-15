@@ -36,7 +36,7 @@ const COL_LABEL = Object.freeze({
 });
 /**
  * Description | Cant. | Precio | Dto. % | IVA | Importe | action — the column widths of plan 9.4(d):
- * 362px of columns plus 24px of gaps leaves the description 134px at the 560px pane (the IVA column holds
+ * 362px of columns plus 24px of gaps leaves the description 134px at the 560px pane (652px since the Figma resize) (the IVA column holds
  * the compact tax selector, ETP-6361).
  */
 const GRID = 'grid grid-cols-[minmax(0,1fr)_54px_74px_52px_72px_80px_30px] items-center gap-1';

@@ -103,7 +103,7 @@ function NoResultsRow({ fieldKey, label }) {
  * country"). `escapeClosesList` (optional, ETP-6361, default false): while the list is open Escape closes only the list
  * and never reaches the dialog or drawer around it.
  */
-export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '', emptyLabel = '', escapeClosesList = false, errorId }) {
+export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '', emptyLabel = '', escapeClosesList = false, errorId, dropdownMinWidth = 0 }) {
   const ui = useUI();
   const apiFetch = useApiFetch();
   // `query` is PURE search text (ETP-4600 Gap B parity with CreatableSearchSelect) — it must
@@ -451,6 +451,8 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     const spaceRight = window.innerWidth - rect.left - 12;
     const spaceLeft = rect.right - 12;
     const maxWidth = anchorRight ? Math.max(rect.width, spaceLeft) : Math.max(rect.width, spaceRight);
+    // Opt-in: a narrow trigger (a short column of a form row) can still open a wider list (`dropdownMinWidth`, in px).
+    const panelMinWidth = Math.max(rect.width, dropdownMinWidth);
     const horizontalAnchor = anchorRight
       ? { right: window.innerWidth - rect.right }
       : { left: rect.left };
@@ -458,7 +460,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
       ? {
           position: 'fixed',
           ...horizontalAnchor,
-          minWidth: rect.width,
+          minWidth: panelMinWidth,
           width: 'max-content',
           maxWidth,
           bottom: window.innerHeight - rect.top + 4,
@@ -471,7 +473,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
       : {
           position: 'fixed',
           ...horizontalAnchor,
-          minWidth: rect.width,
+          minWidth: panelMinWidth,
           width: 'max-content',
           maxWidth,
           top: rect.bottom + 4,
@@ -482,7 +484,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
           pointerEvents: 'auto',
         };
     setDropdownStyle(style);
-  }, [anchorRight]);
+  }, [anchorRight, dropdownMinWidth]);
 
   useEffect(() => {
     if (!open) return;

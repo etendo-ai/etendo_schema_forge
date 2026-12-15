@@ -853,3 +853,56 @@ describe('StatusCell — PROCESSING stage sub-label (ETP-6615)', () => {
     expect([AR.invoiceInboxStageQueued, AR.invoiceInboxStageReading]).toEqual(['En cola', 'Leyendo']);
   });
 });
+
+// ── ETP-6361 phase 3: audit instants are shown in the VIEWER's zone, whatever offset the server sent ──
+describe('audit instants follow the viewer time zone (ETP-6361)', () => {
+  const previousTz = process.env.TZ;
+  const setZone = (tz) => { process.env.TZ = tz; };
+  afterEach(() => {
+    if (previousTz === undefined) delete process.env.TZ; else process.env.TZ = previousTz;
+  });
+
+  it('the zone pin works (Cordoba is UTC-3 in August)', () => {
+    setZone('America/Argentina/Cordoba');
+    expect(new Date('2026-08-10T12:00:00Z').getTimezoneOffset()).toBe(180);
+  });
+
+  it('an instant with a +00:00 offset shows the local wall time, not the offset-ignored one', () => {
+    setZone('America/Argentina/Cordoba');
+    expect(formatReceived('2026-08-10T12:30:00+00:00', 'es_ES')).toBe('10/08/2026, 09:30');
+    expect(formatReceived('2026-08-10T12:30:00+00:00', 'en_US')).toBe('08/10/2026, 09:30');
+  });
+
+  it('an instant with a -03:00 offset shows the local wall time of the viewer (Cordoba and Madrid)', () => {
+    setZone('America/Argentina/Cordoba');
+    expect(formatReceived('2026-08-10T09:30:00-03:00', 'es_ES')).toBe('10/08/2026, 09:30');
+    setZone('Europe/Madrid');
+    expect(formatReceived('2026-08-10T09:30:00-03:00', 'es_ES')).toBe('10/08/2026, 14:30');
+  });
+
+  it('a zoneless instant (older backend) is read as UTC, and the clock is 24h with a comma between day and time', () => {
+    setZone('America/Argentina/Cordoba');
+    expect(formatReceived('2026-08-10 21:05:00', 'es_ES')).toBe('10/08/2026, 18:05');
+    expect(formatReceived(null, 'es_ES')).toBe('');
+    expect(formatReceived('not a date', 'es_ES')).toBe('');
+  });
+
+  it('"Fecha de carga" shows the viewer day and time, and the day can differ from the UTC one', () => {
+    setZone('America/Argentina/Cordoba');
+    render(<UploadDateCell row={{ id: 'u1', created: '2026-08-10T01:15:00+00:00' }} locale="es_ES" />);
+    expect(screen.getByTestId('invoice-inbox-received-u1')).toHaveTextContent(/^09\/08\/2026$/);
+    expect(screen.getByTestId('invoice-inbox-upload-time-u1')).toHaveTextContent(/^22:15$/);
+  });
+
+  it('the purge day is the viewer day plus 90 calendar days (a discard at 22:30 local is still the 9th)', () => {
+    setZone('America/Argentina/Cordoba');
+    expect(formatPurgeDay('2026-08-10T01:30:00+00:00', 'es_ES')).toBe('07/11/2026');
+    expect(formatPurgeDay('2026-08-10T01:30:00-03:00', 'es_ES')).toBe('08/11/2026');
+  });
+
+  it('the purge day keeps the calendar day across a daylight-saving change', () => {
+    setZone('Europe/Madrid');
+    // 2026-10-20 12:00 CEST + 10 days crosses the 25 October change: still 12:00 local, 30 October.
+    expect(formatPurgeDay('2026-10-20T10:00:00Z', 'es_ES', 10)).toBe('30/10/2026');
+  });
+});
