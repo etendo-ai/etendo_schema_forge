@@ -4392,9 +4392,9 @@ keyboard focus ring and the disabled look, and has **no hover change** (as the F
   `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`); ETP-6721 (Lote 1): `NewAccountWizard`
   (via its `AccountFormStep` submit), `NewTransactionModal`, `ManualRateDialog`, `ChangeSifDialog` (danger),
   `ImportLinesModal`, `DeleteConfirmDialog` (danger); `NewPaymentEntryModal` (close X, footer; ETP-6721), the three record/line delete confirms of `DetailView` (now the shared `DeleteConfirmDialog`, scopes `action-delete`, `secondary-delete`, `line-delete`; ETP-6721), ETP-6721 (Lote 2A, app-level confirms): `attachments/ConfirmDeleteDialog` (confirm button `danger` by default; `confirmVariant` prop: `'destructive'` (default) = `danger`, any other value = `primary`), `LocaleChangeConfirmDialog` (Cancel and Discard both secondary), `SaveConflictDialog` (danger), `UnsavedChangesNavigationDialog` (Cancel secondary, Discard secondary, Save primary), `AutoMatchCloseConfirmDialog` (danger), `ProcessParamDialog` (Cancel was ghost, now secondary), `PlanChangeDialog` (footer only; in-body retry, payment link and plan rows keep `popup-button-ok`), `ConfirmPaymentModal`, `TaxSifModal`, `OAuth2ClientDialog` (footers only; strings untouched; not in the guardrail's `MIGRATED` list because its
-  body keeps raw buttons).
+  body keeps raw buttons). ETP-6721: `artifacts/sales-quotation/custom/SendToEvaluationModal.jsx` (footer Cancel `secondary`, confirm `primary` with the spinner as `icon` while loading, corner close `PopupCloseButton`; its hand-rolled black pill is gone).
   Guardrail:
-  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button).
+  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment on the line above one body-content button). `MIGRATED` entries are relative to `tools/app-shell/src`, except those starting with `artifacts/`, which resolve from the repo root (per-window custom components of pipeline windows).
 - **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog` and
   `EditAccountModal`/`EditAccountFooter` (colour decision pending), `CustomFieldDialog`,
   `InvoiceInboxConfirmDialog`, `BankConnectionFlowUI`,

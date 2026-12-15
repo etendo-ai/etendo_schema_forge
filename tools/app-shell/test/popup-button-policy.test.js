@@ -18,6 +18,10 @@ import { fileURLToPath } from 'node:url';
  */
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+// Per-window custom components of pipeline windows live in artifacts/<window>/custom/ at the repo
+// root; an entry starting with `artifacts/` is resolved there, every other one under tools/app-shell/src.
+const REPO_ROOT = join(SRC, '..', '..', '..');
+const resolveMigrated = (rel) => (rel.startsWith('artifacts/') ? join(REPO_ROOT, rel) : join(SRC, rel));
 const MIGRATED = [
   'components/contract-ui/ActionChoiceModal.jsx',
   'components/contract-ui/ConfirmInOutModal.jsx',
@@ -41,6 +45,7 @@ const MIGRATED = [
   'windows/custom/shared/ConfirmPaymentModal.jsx',
   'windows/custom/shared/TaxSifModal.jsx',
   'windows/custom/shared/NewPaymentEntryModal.jsx',
+  'artifacts/sales-quotation/custom/SendToEvaluationModal.jsx',
 ];
 
 /** Lines (1-based) of raw `<button` / `<Button` openers not exempted by `popup-button-ok:` on the line above. */
@@ -69,7 +74,7 @@ export function dialogContentsWithoutHideClose(src) {
 describe('popup buttons policy (ETP-6575)', () => {
   for (const rel of MIGRATED) {
     it(`${rel} uses PopupButton and no raw <button>/<Button>`, () => {
-      const src = readFileSync(join(SRC, rel), 'utf8');
+      const src = readFileSync(resolveMigrated(rel), 'utf8');
       assert.match(src, /PopupButton/, `${rel} must import PopupButton`);
       assert.deepEqual(findRawButtons(src), [], `${rel} has raw buttons; use <PopupButton> or put "popup-button-ok: <reason>" on the line above`);
     });
@@ -77,7 +82,7 @@ describe('popup buttons policy (ETP-6575)', () => {
 
   for (const rel of MIGRATED) {
     it(`${rel} drops the shared dialog X with hideClose, never a CSS child selector`, () => {
-      const src = readFileSync(join(SRC, rel), 'utf8');
+      const src = readFileSync(resolveMigrated(rel), 'utf8');
       assert.equal(src.includes('[&>button]:hidden'), false, `${rel} hides the dialog X with a CSS selector; use <DialogContent hideClose> + <PopupCloseButton>`);
       assert.equal(dialogContentsWithoutHideClose(src), 0, `${rel} has a <DialogContent> without hideClose; pass hideClose and render <PopupCloseButton>`);
     });
