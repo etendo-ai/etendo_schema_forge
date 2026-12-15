@@ -217,7 +217,7 @@ function RatesColgroup() {
 const RATE_ROW = [
   listRowClassName({ hoverStyle: 'lift-always' }),
   'h-10 hover:bg-transparent',
-  '[&>td]:border-b [&>td]:border-border-subtle hover:[&>td]:bg-card hover:[&>td]:border-transparent last:[&>td]:border-b-0',
+  '[&>td]:border-b [&>td]:border-border-subtle [&:hover>td]:bg-card [&:hover>td]:border-transparent last:[&>td]:border-b-0',
 ].join(' ');
 
 /** The rate table: separate borders with no spacing, so cell radii paint and nothing moves. */

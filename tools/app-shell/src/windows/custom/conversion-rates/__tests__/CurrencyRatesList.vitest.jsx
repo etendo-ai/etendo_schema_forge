@@ -67,7 +67,7 @@ describe('CurrencyRatesList — rate rows', () => {
       expect(row.classList.contains(cls)).toBe(true);
     }
     // border-separate: a <tr> paints no border, so the hairline and its hover hiding are on the cells.
-    for (const cls of ['[&>td]:border-b', 'hover:[&>td]:border-transparent', 'hover:[&>td]:bg-card', 'hover:bg-transparent']) {
+    for (const cls of ['[&>td]:border-b', '[&:hover>td]:border-transparent', '[&:hover>td]:bg-card', 'hover:bg-transparent']) {
       expect(row.classList.contains(cls)).toBe(true);
     }
   });
