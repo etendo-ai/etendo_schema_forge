@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { ATTR_LIST_PARAMS, isCustomFieldKey } from '../components/custom-fields/customFieldColumns.js';
 import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode, paymentInRemittanceToastOptions } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
 import { toast } from '@/lib/notify.jsx';
@@ -1499,6 +1500,12 @@ export function useEntity(entity, childEntity, {
     specName = null,
     initialSortColumn = 'creationDate',
     initialSortDirection = 'desc',
+    // ETP-6591: the `_sortBy` sent next to a custom-field sort (attrSortDef/attrSortDir), so the order of rows with
+    // the same custom value is stable. The window's declared default, never a custom field itself.
+    tieBreakSortColumn = 'creationDate',
+    tieBreakSortDirection = 'desc',
+    // ETP-6591: ask the header list for its custom-field definitions and values (`attrGrid=true`).
+    attrGrid = false,
     // ETP-4933: the contract-declared descriptor set (`Form.fields`, emitted as a
     // static by the generator). When supplied it REPLACES the mounted-form registry
     // for validity, because the registry only knows what is currently rendered and
@@ -1622,6 +1629,9 @@ export function useEntity(entity, childEntity, {
     const [completionSignal, setCompletionSignal] = useState(0);
     const [sortColumn, setSortColumn] = useState(initialSortColumn);
     const [sortDirection, setSortDirection] = useState(initialSortDirection);
+    // ETP-6591: the HTTP status of the last failed page-0 list load (null after a success), so the caller can
+    // recover from a refusal of its own params (e.g. a custom field deactivated since it was saved in a filter).
+    const [listError, setListError] = useState(null);
     const startRowRef = useRef(0);
     // ETP-6166: monotonic id of the current page-0 list load. Two loads can overlap (e.g. on
     // remount a list fetch without `criteria` is followed by one with the restored filter once
@@ -1743,10 +1753,24 @@ export function useEntity(entity, childEntity, {
     const buildListQuery = useCallback(() => {
         const colDef = columnDefs[sortColumn] || { key: sortColumn };
         const queryParams = new URLSearchParams();
-        queryParams.append('_sortBy', resolveBackendSort(colDef, sortDirection));
+        // ETP-6591: a custom field is never a `_sortBy` key. Its sort travels as attrSortDef/attrSortDir with the
+        // window's own sort as tie-break; one whose column is not known (yet) sorts by the tie-break alone.
+        if (isCustomFieldKey(sortColumn) || colDef.attrSortDef) {
+            const tieBreak = isCustomFieldKey(tieBreakSortColumn) ? 'creationDate' : tieBreakSortColumn;
+            const tieBreakDef = columnDefs[tieBreak] || { key: tieBreak };
+            queryParams.append('_sortBy', resolveBackendSort(tieBreakDef, tieBreakSortDirection));
+            if (colDef.attrSortDef) {
+                queryParams.append('attrSortDef', colDef.attrSortDef);
+                queryParams.append('attrSortDir', sortDirection === 'desc' ? 'desc' : 'asc');
+            }
+        } else {
+            queryParams.append('_sortBy', resolveBackendSort(colDef, sortDirection));
+        }
         applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter);
+        if (attrGrid) queryParams.append('attrGrid', 'true');
         return queryParams;
-    }, [sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter]);
+    }, [sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter,
+        tieBreakSortColumn, tieBreakSortDirection, attrGrid]);
 
     // ETP-6654: the resolved list query (sort key + filters, no row window) as a string. It is
     // the identity of the list: it changes when the backend key of the sort or of a filter
@@ -1781,6 +1805,9 @@ export function useEntity(entity, childEntity, {
         }
         const queryParams = new URLSearchParams();
         applyFilterParams(queryParams, baseFilter, filters, columnDefs, trailingFilter);
+        // ETP-6591 (decision D2, accepted debt): a `_distinct` fetch refuses attribute params with a 400, so the
+        // options of a column filter ignore the custom-field conditions of the view.
+        for (const key of ATTR_LIST_PARAMS) queryParams.delete(key);
         return queryParams.toString();
     }, [baseFilter, columnFilters, columnDefs, trailingFilter]);
 
@@ -1812,6 +1839,7 @@ export function useEntity(entity, childEntity, {
         runQuery(buildListKey(), fetcher, { force })
             .then(({ rows, meta }) => {
                 if (!isCurrent()) return;
+                setListError(null);
                 setItems(rows);
                 setMeta(meta);
                 startRowRef.current = rows.length;
@@ -1821,6 +1849,7 @@ export function useEntity(entity, childEntity, {
             .catch((e) => {
                 if (!isCurrent()) return;
                 console.error('refresh error', e);
+                setListError(Number(e?.message) || 0);
                 setItems([]);
                 setMeta(null);
                 setHasMore(false);
@@ -3187,6 +3216,7 @@ export function useEntity(entity, childEntity, {
         // cache that the collection they just changed is no longer what it holds.
         invalidateChildrenCache,
         buildListQuery,
+        listError,
         listQueryKey,
         buildDistinctQuery,
         sortColumn, sortDirection, setSortColumn, setSortDirection,

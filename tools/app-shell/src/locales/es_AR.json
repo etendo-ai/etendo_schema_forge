@@ -16850,6 +16850,8 @@
     "invoiceInboxPossibleDuplicate": "Posible duplicado de {doc}",
     "invoiceInboxConfirmedAs": "{doc} · Completada",
     "invoiceInboxStatusProcessing": "Procesando",
+    "invoiceInboxStageQueued": "En cola",
+    "invoiceInboxStageReading": "Leyendo",
     "invoiceInboxStatusPendingReview": "Pendiente de revisión",
     "invoiceInboxStatusError": "Con error",
     "invoiceInboxStatusReady": "Lista para confirmar",

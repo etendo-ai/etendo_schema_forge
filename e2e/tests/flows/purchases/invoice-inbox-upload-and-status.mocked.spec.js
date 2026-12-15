@@ -717,10 +717,27 @@ test.describe('Invoice Inbox — stale list on tab / sort change and polled stat
     const idPolls = () => state.listRequests.filter(isByIdRead).length;
     const basePolls = idPolls();
     const basePages = pageReads();
-    // Two polls (3 s, then 5 s), the row stays PROCESSING.
+    // Two polls (2.5 s each, the fast phase), the row stays PROCESSING.
     await expect.poll(idPolls, { timeout: 20_000 }).toBeGreaterThanOrEqual(basePolls + 2);
     expect(pageReads()).toBe(basePages);
     await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+  });
+
+  test('PROCESSING rows show their stage (En cola / Leyendo) under the tag and the labels go when the poll settles them (ETP-6615)', async ({ page }) => {
+    state.rows = [
+      row('q1', 'PROCESSING', { processingStage: 'queued' }),
+      row('r1', 'PROCESSING', { processingStage: 'reading' }),
+      row('plain1', 'PROCESSING'),
+    ];
+    await openInbox(page, state);
+    await expect(page.getByTestId('invoice-inbox-status-stage-q1')).toHaveText('En cola');
+    await expect(page.getByTestId('invoice-inbox-status-stage-r1')).toHaveText('Leyendo');
+    await expect(page.getByTestId('invoice-inbox-status-stage-plain1')).toHaveCount(0);
+    // The reader finishes: the next poll returns both rows as PENDING_REVIEW, and the stage labels disappear.
+    state.rows = state.rows.map((r) => (r.id === 'plain1' ? r : row(r.id, 'PENDING_REVIEW', { extractedName: 'Vendor Z' })));
+    await expect(page.getByTestId('invoice-inbox-status-stage-q1')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByTestId('invoice-inbox-status-stage-r1')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-document-q1')).toBeVisible();
   });
 
   test('after discarding a row in Errores, Descartadas never shows Con error rows: skeleton first, then discarded rows', async ({ page }) => {
