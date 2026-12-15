@@ -19,7 +19,7 @@
   {{!-- ETP-6512: the interactive view's export. Same flat shape: an open account gives one row per line,
         a closed one (or one with no line) a single row with its period sums; the screen's order and search
         are kept, and a grouping within the account becomes a column (no subtotal rows, so the sheet sums). --}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.value}}</th>
       <th>{{meta.labels.name}}</th>
@@ -50,8 +50,8 @@
         <td>{{this.entryNo}}</td>
         <td>{{this.document}}</td>
         <td>{{this.detail}}</td>
-        <td data-cell-type="number">{{this.debit}}</td>
-        <td data-cell-type="number">{{this.credit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.debit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.credit}}</td>
         {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
         <td>{{this.bpName}}</td>
         <td>{{this.productName}}</td>
@@ -70,8 +70,8 @@
         <td></td>
         <td></td>
         <td></td>
-        <td data-cell-type="number">{{this.debit}}</td>
-        <td data-cell-type="number">{{this.credit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.debit}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.credit}}</td>
         {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
         <td></td>
         <td></td>
@@ -84,7 +84,7 @@
     </tbody>
   </table>
   {{else}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.value}}</th>
       <th>{{meta.labels.name}}</th>
@@ -105,8 +105,8 @@
         <td>{{lookup this 'value'}}</td>
         <td>{{lookup this 'name'}}</td>
         <td>{{formatDate (lookup this 'dateacct')}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctdr'}}</td>
-        <td data-cell-type="number">{{lookup this 'amtacctcr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctdr'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'amtacctcr'}}</td>
         <td>{{lookup this 'groupbyname'}}</td>
         {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
         <td>{{lookup this 'bpname'}}</td>

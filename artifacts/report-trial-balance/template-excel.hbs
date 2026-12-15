@@ -20,7 +20,7 @@
 </head>
 <body>
 {{#if meta.chartTotals}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.account_no}}</th>
       <th>{{meta.labels.account_name}}</th>
@@ -40,10 +40,10 @@
         <td>{{../account_value}}</td>
         <td>{{../name}}</td>
         <td>{{../elementlevel}}</td>
-        <td data-cell-type="{{numCellType cell.opening.amount}}">{{round2 cell.opening.amount}}</td>
-        <td data-cell-type="{{numCellType cell.debit.amount}}">{{round2 cell.debit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.debit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}{{/if}}
-        <td data-cell-type="{{numCellType cell.credit.amount}}">{{round2 cell.credit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.credit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}{{/if}}
-        <td data-cell-type="{{numCellType cell.closing.amount}}">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}
+        <td data-cell-type="{{numCellType cell.opening.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.opening.amount}}</td>
+        <td data-cell-type="{{numCellType cell.debit.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.debit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.debit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/if}}
+        <td data-cell-type="{{numCellType cell.credit.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.credit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.credit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/if}}
+        <td data-cell-type="{{numCellType cell.closing.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}
       </tr>
       {{/with}}
       {{/each}}
@@ -52,16 +52,16 @@
         <td></td>
         <td>{{@root.meta.ui.total}}</td>
         <td></td>
-        <td data-cell-type="{{numCellType cell.opening.amount}}">{{round2 cell.opening.amount}}</td>
-        <td data-cell-type="{{numCellType cell.debit.amount}}">{{round2 cell.debit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.debit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}{{/if}}
-        <td data-cell-type="{{numCellType cell.credit.amount}}">{{round2 cell.credit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.credit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}{{/if}}
-        <td data-cell-type="{{numCellType cell.closing.amount}}">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}">{{round2 variationPct}}</td>{{/with}}{{/if}}
+        <td data-cell-type="{{numCellType cell.opening.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.opening.amount}}</td>
+        <td data-cell-type="{{numCellType cell.debit.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.debit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.debit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/if}}
+        <td data-cell-type="{{numCellType cell.credit.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.credit.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#if @root.meta.compareMovements}}{{#with (lookup cell.credit (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/if}}
+        <td data-cell-type="{{numCellType cell.closing.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}
       </tr>
       {{/with}}
     </tbody>
   </table>
   {{else}}
-  <table>
+  <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.account_no}}</th>
       <th>{{meta.labels.account_name}}</th>
@@ -77,10 +77,10 @@
         <td>{{lookup this 'account_no'}}</td>
         <td>{{lookup this 'account_name'}}</td>
         {{#if @root.meta.dimensionField}}<td>{{lookup this 'dimensionValue'}}</td>{{/if}}
-        <td data-cell-type="number">{{lookup this 'opening_balance'}}</td>
-        <td data-cell-type="number">{{lookup this 'activity_debit'}}</td>
-        <td data-cell-type="number">{{lookup this 'activity_credit'}}</td>
-        <td data-cell-type="number">{{lookup this 'closing_balance'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'opening_balance'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'activity_debit'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'activity_credit'}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{lookup this 'closing_balance'}}</td>
       </tr>
       {{/each}}
     </tbody>

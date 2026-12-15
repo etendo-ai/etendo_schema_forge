@@ -1,3 +1,4 @@
+// @covers artifacts/balance-sheet/helpers.js
 // @covers tools/app-shell/vite-plugins/report-api.js
 // @covers artifacts/balance-sheet/report-contract.json
 // @covers artifacts/profit-loss/report-contract.json
@@ -15,7 +16,7 @@ import { registerReportHelpers, buildJsreportHelpersString } from '../../../temp
 import { buildContractLabels } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import { buildAccountReportTree } from '../vite-plugins/report-api.js';
 import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
-import { registerJsreportHelpers } from './reportJsreportHelpers.js';
+import { registerJsreportHelpers, csvTableLines } from './reportJsreportHelpers.js';
 
 // ETP-4899 — balance-sheet ("Balance de Situación") is the SAME indented
 // account-report tree as profit-loss. In Etendo Classic both are literally one
@@ -725,19 +726,20 @@ function renderExcel({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
 }
 
 describe('balance-sheet template-excel.hbs', () => {
-  it('flattens the tree into Group / Depth / Type / Code / Name / Amount, in that order', () => {
+  it('flattens the tree into Group / Level / Type / Subtotal / Code / Name / Amount, in that order', () => {
     const html = renderExcel({ compareTo: false });
     assert.doesNotMatch(html, /Missing helper/);
     const header = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     assert.deepEqual(
       [...header.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]),
-      ['Group', 'Depth', 'Type', 'Code', 'Name', 'Amount']
+      ['Group', 'Level', 'Type', 'Subtotal', 'Code', 'Name', 'Amount']
     );
     // No indentation classes leak into the calculation-friendly grid, and the
     // group is a real column rather than a spanning band row.
     assert.doesNotMatch(html, /ind-\d/);
     assert.doesNotMatch(html, /group-header/);
-    assert.equal([...html.matchAll(/<tr>/g)].length, ROWS.length + 1); // + header row
+    // + title row, one row per filter, the empty spacer row and the header row (ETP-6722).
+    assert.equal([...html.matchAll(/<tr>/g)].length, ROWS.length + META_BASE.filters.length + 3);
   });
 
   it('writes every row\'s group into the leading cell, not just the band starts', () => {
@@ -752,26 +754,27 @@ describe('balance-sheet template-excel.hbs', () => {
     const rowIdx = html.indexOf('Resultados del ejercicio');
     const row = html.slice(html.lastIndexOf('<tr>', rowIdx), html.indexOf('</tr>', rowIdx));
     assert.deepEqual(
-      [...row.matchAll(/<td(?: data-cell-type="number")?>([^<]*)<\/td>/g)].map((m) => m[1]),
-      [PASIVO, '3', 'Account', '129', 'Resultados del ejercicio', '36967.9']
+      [...row.matchAll(/<td(?: data-cell-type="number"(?: data-cell-format-str="[^"]*")?)?>([^<]*)<\/td>/g)].map((m) => m[1]),
+      [PASIVO, '3', 'Account', 'No', '129', 'Resultados del ejercicio', '36967.9']
     );
   });
 
   it('amount cells are numeric (data-cell-type="number") with RAW unformatted values', () => {
     const html = renderExcel({ compareTo: false });
-    assert.match(html, /<td data-cell-type="number">-157271\.85<\/td>/);
-    assert.match(html, /<td data-cell-type="number">36967\.9<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">-157271\.85<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">36967\.9<\/td>/);
     assert.doesNotMatch(html, /-157\.271,85/, 'amounts must never go through formatCurrency in the Excel export');
   });
 
   it('includes the reference-amount and variation columns only when compareTo === "true"', () => {
     const on = renderExcel({ compareTo: true });
     assert.match(on, /<th>Reference Amount<\/th><th>Variation<\/th><th>Variation %<\/th>/);
-    assert.match(on, /<td data-cell-type="number">12000<\/td><td data-cell-type="number">11496\.47<\/td><td data-cell-type="number">95\.8<\/td>/);
+    // Var. % is a ratio with a percent format (95.8 -> 0.958); the amounts keep "#,##0.00".
+    assert.match(on, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">12000<\/td><td data-cell-type="number" data-cell-format-str="#,##0\.00">11496\.47<\/td><td data-cell-type="number" data-cell-format-str="0\.00%">0\.958<\/td>/);
 
     const off = renderExcel({ compareTo: false });
     assert.doesNotMatch(off, /Reference Amount|Variation/);
-    assert.doesNotMatch(off, /<td data-cell-type="number">12000<\/td>/);
+    assert.doesNotMatch(off, /<td data-cell-type="number"[^>]*>12000<\/td>/);
   });
 
   it('every header is translated [es_ES]', () => {
@@ -779,12 +782,14 @@ describe('balance-sheet template-excel.hbs', () => {
     const header = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     assert.deepEqual(
       [...header.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]),
-      ['Grupo', 'Profundidad', 'Tipo', 'Código', 'Nombre', 'Importe', 'Importe de Referencia', 'Variación', 'Variación %']
+      ['Grupo', 'Nivel', 'Tipo', 'Subtotal', 'Código', 'Nombre', 'Importe', 'Importe de Referencia', 'Variación', 'Variación %']
     );
   });
 });
 
 // ── CSV (jsreport render path, recipe 'text') ───────────────────────────────
+
+const csvTable = (csv) => csvTableLines(csv, META_BASE.filters.length);
 
 function renderCsv({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
   const built = buildJsreportHelpersString(HELPERS_CODE);
@@ -818,24 +823,33 @@ describe('balance-sheet helpers.js', () => {
 });
 
 describe('balance-sheet template-csv.hbs', () => {
+  it('separates the filter lines from the column header with one blank line (ETP-6722)', () => {
+    const lines = renderCsv({ compareTo: false }).split('\n');
+    const afterFilters = 1 + META_BASE.filters.length;
+    assert.equal(lines[afterFilters], '');
+    assert.match(lines[afterFilters + 1], /^Group,Level,Type,/);
+  });
+
   it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
     assert.doesNotMatch(csv, /</, 'the CSV export must contain no markup at all');
-    const lines = csv.trim().split('\n');
+    // ETP-6722 — the title and one "label,value" line per filter come first.
+    assert.deepEqual(csv.split('\n').slice(0, 3), ['Balance Sheet', 'Year,2026', 'Account Level,Account']);
+    const lines = csvTable(csv);
     assert.equal(lines.length, ROWS.length + 1);
-    assert.equal(lines[0], 'Group,Depth,Type,Code,Name,Amount');
+    assert.equal(lines[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
   });
 
   it('writes the group, the tree depth, the account type and the raw dot-decimal amount', () => {
-    const lines = renderCsv({ compareTo: false }).trim().split('\n');
-    assert.equal(lines[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85`);
-    assert.equal(lines[5], `${PASIVO},3,Account,129,Resultados del ejercicio,36967.9`);
+    const lines = csvTable(renderCsv({ compareTo: false }));
+    assert.equal(lines[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85`);
+    assert.equal(lines[5], `${PASIVO},3,Account,No,129,Resultados del ejercicio,36967.9`);
     assert.doesNotMatch(lines.join('\n'), /-157\.271,85/, 'amounts must never go through formatCurrency in the CSV export');
   });
 
   it('carries the group on EVERY data line, not only the band starts', () => {
-    const lines = renderCsv({ compareTo: false }).trim().split('\n').slice(1);
+    const lines = csvTable(renderCsv({ compareTo: false })).slice(1);
     assert.deepEqual(
       lines.map((l) => l.split(',')[0]),
       [ACTIVO, ACTIVO, ACTIVO, ACTIVO, PASIVO, PASIVO]
@@ -850,24 +864,26 @@ describe('balance-sheet template-csv.hbs', () => {
 
   it('quotes a group name containing a comma through csvField', () => {
     const rows = ROWS.map((r) => ({ ...r, group: 'Activo, corriente' }));
-    for (const line of renderCsv({ compareTo: false, rows }).trim().split('\n').slice(1)) {
+    for (const line of csvTable(renderCsv({ compareTo: false, rows })).slice(1)) {
       assert.ok(line.startsWith('"Activo, corriente",'), `group must be quoted: ${line}`);
     }
   });
 
   it('appends the reference-amount and variation columns only when compareTo === "true"', () => {
-    const on = renderCsv({ compareTo: true }).trim().split('\n');
-    assert.equal(on[0], 'Group,Depth,Type,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85,-100000,-57271.85,-57.27`);
+    const on = csvTable(renderCsv({ compareTo: true }));
+    assert.equal(on[0], 'Group,Level,Type,Subtotal,Code,Name,Amount,Reference Amount,Variation,Variation %');
+    assert.equal(on[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85,-100000,-57271.85,-57.27`);
 
-    const off = renderCsv({ compareTo: false }).trim().split('\n');
-    assert.equal(off[0], 'Group,Depth,Type,Code,Name,Amount');
-    assert.equal(off[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85`);
+    const off = csvTable(renderCsv({ compareTo: false }));
+    assert.equal(off[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
+    assert.equal(off[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85`);
   });
 
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv({ compareTo: true, locale: 'es_ES' });
-    assert.equal(csv.trim().split('\n')[0], 'Grupo,Profundidad,Tipo,Código,Nombre,Importe,Importe de Referencia,Variación,Variación %');
+    assert.equal(csvTable(csv)[0], 'Grupo,Nivel,Tipo,Subtotal,Código,Nombre,Importe,Importe de Referencia,Variación,Variación %');
+    // A.B has a listed child ("Sí"); the "129" account is a leaf ("No").
+    assert.deepEqual(csvTable(csv).slice(1).map((l) => l.split(',')[3]), ['Sí', 'Sí', 'No', 'Sí', 'No', 'Sí']);
   });
 });
 
@@ -971,7 +987,7 @@ function csvFields(line) {
 for (const { report, dir, contract } of TYPE_REPORTS) {
   describe(`${report} exports — Type column (ETP-5663)`, () => {
     it('the contract declares every export header and type name in en_US and es_ES', () => {
-      for (const key of ['hdrGroup', 'hdrDepth', 'hdrType', 'hdrCode', 'hdrName', 'E', 'C', 'D', 'S', 'T']) {
+      for (const key of ['hdrGroup', 'hdrDepth', 'hdrType', 'hdrSubtotal', 'subtotalYes', 'subtotalNo', 'hdrCode', 'hdrName', 'E', 'C', 'D', 'S', 'T']) {
         assert.ok(contract.labels?.[key]?.en_US, `${key} must have an en_US label`);
         assert.ok(contract.labels?.[key]?.es_ES, `${key} must have an es_ES label`);
       }
@@ -997,8 +1013,17 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
       });
 
       it(`CSV: same Type values as the Excel export [${locale}]`, () => {
-        const lines = renderExportCsv(dir, typeMeta(contract, locale)).trim().split('\n').slice(1);
+        const lines = csvTable(renderExportCsv(dir, typeMeta(contract, locale))).slice(1);
         assert.deepEqual(lines.map((l) => csvFields(l)[2]), expected);
+      });
+
+      it(`Subtotal: Yes for a row that lists children or a formula heading, No for leaves and mirror accounts [${locale}]`, () => {
+        const meta = typeMeta(contract, locale);
+        const yes = meta.labels.subtotalYes;
+        const no = meta.labels.subtotalNo;
+        const want = [yes, yes, yes, no, yes, yes, no, no];
+        assert.deepEqual(excelColumn(renderExportExcel(dir, meta), 3), want);
+        assert.deepEqual(csvTable(renderExportCsv(dir, meta)).slice(1).map((l) => csvFields(l)[3]), want);
       });
     }
 
@@ -1007,11 +1032,11 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
         it(`CSV and Excel headers are identical, every one translated [${locale}, compareTo=${compareTo}]`, () => {
           const meta = typeMeta(contract, locale, compareTo);
           const excel = excelHeader(renderExportExcel(dir, meta));
-          const csv = csvFields(renderExportCsv(dir, meta).split('\n')[0]);
+          const csv = csvFields(csvTable(renderExportCsv(dir, meta))[0]);
           assert.deepEqual(csv, excel);
           const l = meta.labels;
           assert.deepEqual(excel, [
-            l.hdrGroup, l.hdrDepth, l.hdrType, l.hdrCode, l.hdrName, l.amount,
+            l.hdrGroup, l.hdrDepth, l.hdrType, l.hdrSubtotal, l.hdrCode, l.hdrName, l.amount,
             ...(compareTo ? [l.amount_ref] : []),
             ...(compareTo && l.variationAmount ? [l.variationAmount, l.variationPct] : []),
           ]);
@@ -1019,7 +1044,7 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
 
         it(`every CSV data line has as many fields as the header [${locale}, compareTo=${compareTo}]`, () => {
           const rows = [...TYPE_ROWS, { ...TYPE_ROWS[1], name: 'Comma, and "quotes"', group: 'A, B' }];
-          const lines = renderExportCsv(dir, typeMeta(contract, locale, compareTo), rows).trim().split('\n');
+          const lines = csvTable(renderExportCsv(dir, typeMeta(contract, locale, compareTo), rows));
           const width = csvFields(lines[0]).length;
           for (const line of lines) assert.equal(csvFields(line).length, width, line);
         });
@@ -1028,7 +1053,7 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
 
     it('CSV neutralizes formula triggers in the Type cell and in the headers', () => {
       const meta = typeMeta(contract, 'en_US', false, { T: '=1+1', C: '+cmd', hdrType: '@SUM(A1)' });
-      const lines = renderExportCsv(dir, meta).trim().split('\n');
+      const lines = csvTable(renderExportCsv(dir, meta));
       assert.equal(csvFields(lines[0])[2], "'@SUM(A1)");
       assert.equal(csvFields(lines[2])[2], "'+cmd");
       assert.equal(csvFields(lines[5])[2], "'=1+1");
@@ -1240,6 +1265,13 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
   it('the subtitle reads "As of <Hasta>" / "a <Hasta>" in the locale date format', () => {
     assert.match(render('en_US', { dateTo: '2026-12-31' }), /<div class="report-subtitle">As of 12\/31\/2026<\/div>/);
     assert.match(render('es_ES', { dateTo: '2026-12-31' }), /<div class="report-subtitle">a 31\/12\/2026<\/div>/);
+  });
+
+  it('the filter grid names the compared range from `periods`, only when comparing (ETP-6722 CP-12)', () => {
+    const periods = '2026-01-01..2026-12-31|2025-01-01..2025-12-31|2024-01-01..2024-12-31';
+    assert.match(render('en_US', { columns: 'total', compareMode: 'sly', periods }), /<span>Compared with: <\/span><strong>01\/01\/2025 – 12\/31\/2025<\/strong>/);
+    assert.match(render('es_ES', { columns: 'total', compareMode: 'prev', periods }), /<span>Comparado con: <\/span><strong>01\/01\/2024 – 31\/12\/2024<\/strong>/);
+    assert.doesNotMatch(render('en_US', { columns: 'total', compareMode: 'none', periods }), /Compared with:/);
   });
 
   it('no subtitle when the render carries no Hasta', () => {

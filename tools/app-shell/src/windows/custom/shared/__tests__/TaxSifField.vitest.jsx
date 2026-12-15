@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/TaxSifField.jsx
 // Mocks must come before imports (Vitest hoisting)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -104,7 +105,8 @@ describe('selectSifFields — Verifactu profile (régimen always + exención/no-
     expect(fields[0].key).toBe('etvfacVatRegime');
     expect(fields[1].key).toBe('etvfacExemptionCause');
     expect(fields[1].column).toBe('EM_Etvfac_Exemption_Cause');
-    expect(fields[1].options.length).toBe(8);
+    // IVA offers E1–E6 only: E7/E8 are IGIC-only causes (AEAT §15.5).
+    expect(fields[1].options.length).toBe(6);
   });
 
   it('tAXType 01 → IVA régimen column', () => {
@@ -140,6 +142,69 @@ describe('selectSifFields — Verifactu profile (régimen always + exención/no-
   it('unknown tAXType but exempt → [exención] only (no régimen)', () => {
     const fields = pick({ profile: 'verifactu', verifactuRecord: { tAXType: '99' }, data: { taxExempt: 'Y' } });
     expect(fields.map((f) => f.key)).toEqual(['etvfacExemptionCause']);
+  });
+});
+
+// ETP-6727 — the VERI*FACTU exemption catalog depends on the config tax type. IPSI (02)
+// only allows E1–E6 (AEAT Validaciones Veri*Factu §5.2.3, Ley 8/1991); IVA (01) only
+// E1–E6 too, since E7/E8 are IGIC-only causes (AEAT §15.5); IGIC (03) keeps E1–E8.
+// Same column and codes, so no stored value changes meaning.
+describe('selectSifFields — Verifactu exemption catalog per tax type (ETP-6727)', () => {
+  const exemptionOf = (tAXType, data = {}) =>
+    pick({ profile: 'verifactu', verifactuRecord: { tAXType }, data: { taxExempt: 'Y', ...data } })
+      .find((f) => f.key === 'etvfacExemptionCause');
+
+  it('IPSI → only E1–E6, labelled with the IPSI descriptions', () => {
+    const field = exemptionOf('02');
+    expect(field.column).toBe('EM_Etvfac_Exemption_Cause');
+    expect(field.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6']);
+    for (const opt of field.options) {
+      expect(opt.description).toBe(`taxSif.opt.verifactuExemptionIpsi.${opt.value}`);
+    }
+  });
+
+  it('IGIC → E1–E8 with the generic descriptions', () => {
+    const field = exemptionOf('03');
+    expect(field.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8']);
+    for (const opt of field.options) {
+      expect(opt.description).toBe(`taxSif.opt.verifactuExemption.${opt.value}`);
+    }
+  });
+
+  it('IVA → only E1–E6 (E7/E8 are IGIC-only), with the generic descriptions', () => {
+    const field = exemptionOf('01');
+    expect(field.column).toBe('EM_Etvfac_Exemption_Cause');
+    expect(field.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6']);
+    for (const opt of field.options) {
+      expect(opt.description).toBe(`taxSif.opt.verifactuExemption.${opt.value}`);
+      expect(opt.label).toBe(`${opt.value} — taxSif.opt.verifactuExemption.${opt.value}`);
+    }
+  });
+
+  it('IVA tax already storing E7 or E8 keeps it as an extra option so the field is not shown empty', () => {
+    const byKey = exemptionOf('01', { etvfacExemptionCause: 'E7' });
+    expect(byKey.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']);
+    expect(byKey.options[6].description).toBe('taxSif.opt.verifactuExemption.E7');
+    const byColumn = exemptionOf('01', { EM_Etvfac_Exemption_Cause: 'E8' });
+    expect(byColumn.options.map((o) => o.value).at(-1)).toBe('E8');
+    expect(exemptionOf('01', { etvfacExemptionCause: 'E1' }).options).toHaveLength(6);
+  });
+
+  it('unknown tAXType keeps the full E1–E8 list', () => {
+    expect(exemptionOf('99').options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8']);
+  });
+
+  it('IPSI tax already storing E7 keeps it as an extra option so the field is not shown empty', () => {
+    const byKey = exemptionOf('02', { etvfacExemptionCause: 'E7' });
+    expect(byKey.options.map((o) => o.value)).toEqual(['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']);
+    expect(byKey.options[6].description).toBe('taxSif.opt.verifactuExemption.E7');
+    // Invoice-line selector rows are keyed by the AD column instead of the apiKey.
+    const byColumn = exemptionOf('02', { EM_Etvfac_Exemption_Cause: 'E8' });
+    expect(byColumn.options.map((o) => o.value).at(-1)).toBe('E8');
+  });
+
+  it('IPSI tax storing a valid IPSI code gets no extra option', () => {
+    expect(exemptionOf('02', { etvfacExemptionCause: 'E2' }).options).toHaveLength(6);
   });
 });
 

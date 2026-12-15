@@ -213,7 +213,7 @@ export default function DynamicReportPanel({
 
       {customSections ?? (<>
       <Section title={sectionLabel('periodo')} data-testid="Section__f52339">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2">{/* stacked: two dates side by side clip the year (ETP-6722 obs 7) */}
           <Field
             label={ledgerStart ? ui('dynamicReportLedgerStart') : label('dateFrom')}
             htmlFor={fieldId('dateFrom')}

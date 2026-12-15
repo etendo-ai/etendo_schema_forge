@@ -44,7 +44,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - **Sign convention.** Raw sums as Classic: debit and credit can be negative (reversals, credit-side postings). Closing = opening + debit - credit.
 
 ## Exports
-- **Dynamic view:** sends `expandedNodeIds` (or `visibleNodeIds`, the exact rows currently shown, which wins), `compareMode` and `compareMovements`. The templates take the `meta.chartTotals` branch: PDF/HTML, Excel (numeric cells) and CSV (`csvField`). CSV headers name the compared amount.
+- **Dynamic view:** sends `expandedNodeIds` (or `visibleNodeIds`, the exact rows currently shown, which wins), `compareMode` and `compareMovements`. The templates take the `meta.chartTotals` branch: PDF/HTML, Excel (numeric cells) and CSV (`csvField`). CSV headers name the compared amount. Excel amounts are `#,##0.00` cells, Var. % a real percentage (`0.00%`), and the sheet is named after the report (ETP-6722).
 - **Old viewer:** no `expandedNodeIds`, so the flat/grouped shape; output is byte-identical to before ETP-6084.
 
 ## Declared divergences
