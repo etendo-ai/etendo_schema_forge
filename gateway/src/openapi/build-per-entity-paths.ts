@@ -2,6 +2,7 @@ import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
 import {
   DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_PAGE_SIZE, MAX_SORT_FIELDS, filterOperatorsFor, isReadable, isSortable, kindOf,
 } from '../public-api/json-api-query.ts';
+import { hasCustomFields } from '../public-api/custom-fields.ts';
 import { isWritable } from '../public-api/json-api-request.ts';
 
 type JsonSchema = {
@@ -11,7 +12,7 @@ type JsonSchema = {
   required?: string[];
 };
 
-type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[] };
+type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[]; customFields?: boolean; additionalProperties?: Partial<FieldSchema> | boolean };
 
 export interface OpenApiParameter {
   name: string;
@@ -75,6 +76,11 @@ type DocumentedField = { dataType?: FieldSchema; description?: string; enumLabel
  */
 function fieldSchema(field: DocumentedField, lookup?: string): FieldSchema {
   const schema: FieldSchema = { ...(field.dataType ?? { type: 'string' }) };
+  // The custom fields container (ETP-6584): its keys are the tenant's own codes.
+  if (schema.customFields === true) {
+    delete schema.customFields;
+    schema.additionalProperties = { nullable: true };
+  }
   const codes = (schema.enum ?? []).filter((code): code is string => typeof code === 'string');
   const labels = field.enumLabels && codes.length
     ? Object.fromEntries(codes.map((code) => [code, field.enumLabels?.[code] ?? code]))
@@ -279,6 +285,16 @@ function listQueryParameters(entity: PublicApiEntity): OpenApiParameter[] {
       schema: { type: 'string' },
     },
   ];
+  if (hasCustomFields(entity)) {
+    parameters.push({
+      name: 'filter[custom_fields.<code>]', in: 'query', required: false,
+      description: 'Records whose custom field <code> (GET /api/v1/custom-fields lists them) equals the value. Other operators: '
+        + 'filter[custom_fields.<code>][<operator>]=<value>, by type: text eq, ne, contains (case-insensitive); number eq, ne, gt, gte, lt, lte; '
+        + 'date eq, gt, gte, lt, lte (yyyy-MM-dd); list eq, ne, in (option codes, in takes a comma-separated list). '
+        + 'They count towards the filter limit. Sort with sort=custom_fields.<code> (or -custom_fields.<code>): one custom field at most, listed first.',
+      schema: { type: 'string' },
+    });
+  }
   for (const [name, field] of readable) {
     const operators = filterOperatorsFor(field as never);
     const kind = kindOf(field as never);
@@ -350,6 +366,61 @@ function resourceSchema(
       ...(isVersioned(entity) && !request
         ? { meta: { type: 'object', properties: { etag: { type: 'string', description: 'Same value as the ETag header; send it in If-Match to update this record.' } } } }
         : {}),
+    },
+  };
+}
+
+const CUSTOM_FIELD_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    type: { type: 'string', enum: ['custom-fields'] },
+    id: { type: 'string' },
+    attributes: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'The key of the field in custom_fields; it never changes.' },
+        name: { type: 'string' },
+        resource: { type: 'string', description: 'The resource the field belongs to.' },
+        data_type: { type: 'string', enum: ['text', 'number', 'date', 'list'] },
+        mandatory: { type: 'boolean', description: 'Required before the record is completed or saved, as in the app.' },
+        active: { type: 'boolean', description: 'An inactive field is not returned in custom_fields and cannot be written.' },
+        sequence_number: { type: 'integer', nullable: true },
+        options: {
+          type: 'array',
+          description: 'List fields only: the option codes to send, with their labels.',
+          items: { type: 'object', properties: { code: { type: 'string' }, label: { type: 'string' } } },
+        },
+      },
+    },
+    links: { type: 'object', properties: { self: { type: 'string' } } },
+  },
+} as JsonSchema;
+
+/** The read-only definitions resource (ETP-6584); only when some resource carries custom fields. */
+function customFieldPaths(schema: PublicApiSchema): Record<string, OpenApiPathItem> {
+  const resources = Object.entries(schema.entities)
+    .filter(([, entity]) => !(entity as PublicApiEntity).parent && hasCustomFields(entity as PublicApiEntity))
+    .map(([name]) => name);
+  if (!resources.length) return {};
+  const tag = 'Custom fields';
+  return {
+    '/api/v1/custom-fields': {
+      get: {
+        operationId: 'list_custom_fields', summary: 'List the custom fields of a resource', tags: [tag],
+        description: `The custom fields your account defined for a resource (in Settings), inactive ones included. Their code is the key in custom_fields. Read-only. Resources with custom fields: ${resources.join(', ')}.`,
+        parameters: [{ name: 'filter[resource]', in: 'query', required: true, description: `The resource: one of ${resources.join(', ')}.`, schema: { type: 'string', enum: resources } }],
+        responses: { ...response('Custom fields of the resource', { type: 'object', properties: { data: { type: 'array', items: CUSTOM_FIELD_SCHEMA as any } } }), ...errorResponsesFor('get') },
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    '/api/v1/custom-fields/{id}': {
+      get: {
+        operationId: 'get_custom_field', summary: 'Get a custom field', tags: [tag],
+        description: 'One custom field by id, if it belongs to a resource the API key can read.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { ...response('The custom field', { type: 'object', properties: { data: CUSTOM_FIELD_SCHEMA as any } }), ...errorResponsesFor('get') },
+        security: [{ bearerAuth: [] }],
+      },
     },
   };
 }
@@ -516,6 +587,7 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
     if (Object.keys(collection).length) paths[basePath] = collection;
     if (Object.keys(item).length) paths[itemPath] = item;
   }
+  Object.assign(paths, customFieldPaths(schema));
   for (const pathItem of Object.values(paths)) {
     for (const operation of Object.values(pathItem)) withResponseLanguage(operation);
   }
