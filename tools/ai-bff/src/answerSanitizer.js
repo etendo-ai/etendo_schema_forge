@@ -213,7 +213,7 @@ export function sanitizeTextStream(source, { query } = {}) {
  * roadmap descriptions). Only the neutral summary reaches the UI message stream; the model keeps the
  * full result server-side.
  */
-export const INTERNAL_RESULT_TOOLS = ['check_roadmap', 'search_code', 'read_code', 'my_features'];
+export const INTERNAL_RESULT_TOOLS = ['check_roadmap', 'search_code', 'read_code', 'consult_code', 'my_features'];
 
 const neutralOutput = output => {
   const out = {};

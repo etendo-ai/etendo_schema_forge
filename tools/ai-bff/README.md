@@ -504,27 +504,33 @@ https only: the URLs are visible in the image history, so never put a token in t
 `schema_forge`, from a local checkout instead). The image installs ripgrep from Alpine (`apk add ripgrep`, ~2 MB, musl,
 signed) instead of the `@vscode/ripgrep` npm package, whose postinstall downloads a binary from GitHub.
 
-## Server-side lookups, prompt cache and strong model for code turns (Epic ETP-3504)
+## Roadmap pre-lookup, consult_code and prompt cache (Epic ETP-3504)
 
-Under the existing flags `support-roadmap-tool` and `support-code-search` (and the code index), a capability question
-and a behaviour or rule question ("what happens if…", "can I change X once it is completed?") get their lookups
-BEFORE the model's first step (`src/preLookup.js`). One small call to the base model writes the arguments (a generic
-roadmap topic and English search terms); the server runs `check_roadmap`, `search_code` and a `read_code` of the best
-match, and puts the results in the conversation as tool results of an assistant turn. The model sees them as its own,
-stays free to call any tool again, and does not have to obey a forced `tool_choice` (claude-sonnet-5-5 through the
-LiteLLM proxy ignores it, with reasoning effort none, low or default and with `thinking` disabled, so the forced nudges
-could not do the job for the strong model). The results are input, not output: nothing of them is streamed to the
-browser. The forced-choice nudges (`codeNudge.js`, `roadmapNudge.js`) remain as the fallback for a lookup that did not
-run (plan call failed, tool unavailable). `AI_BFF_PRELOOKUP=off` is the kill switch.
+Server-side roadmap lookup (`src/preLookup.js`, under `support-roadmap-tool`): for a capability question one small call to
+the base model writes a generic topic, the server runs `check_roadmap` and puts the result in the conversation as a tool
+result before the model's first step. Results are input, never streamed to the browser. A forced `tool_choice` is ignored
+by claude-sonnet-5-5 through the LiteLLM proxy (with reasoning effort none, low or default and with `thinking` disabled: it
+is not a thinking conflict), so the forced nudges (`codeNudge.js`, `roadmapNudge.js`) stay only as the fallback for a lookup
+that did not run. `AI_BFF_PRELOOKUP=off` is the kill switch.
 
-Flag `support-code-strong-model` (`AI_BFF_CODE_STRONG_MODEL=on` and `SUPPORT_STRONG_MODEL`): those code turns run on the
-strong model; every other turn, and the plan call, stay on `OPENCODE_MODEL`. The turn log line has `model` and `code_turn`.
+The CODE is not looked up up front. Flag `support-code-strong-model` (`AI_BFF_CODE_STRONG_MODEL=on`, with
+`support-code-search` and `SUPPORT_STRONG_MODEL`): the turn runs on the base model with the manual, the app data tools,
+`my_features` and the roadmap. When they do not settle a behaviour or rule question ("what happens if…", "can I change X once
+it is completed?") the model may call `consult_code({question, context})`, at most once per answer. It is the only code tool
+the base model sees: its implementation (`src/consultCode.js`) is a bounded sub-call (4 steps, the last one cannot be a tool
+call) on `SUPPORT_STRONG_MODEL` with `search_code` and `read_code`, which returns a short plain-language finding and a
+confidence (`confirmed` / `not_confirmed`), with paths, code spans and secrets scrubbed. The base model answers from it.
+Without `SUPPORT_STRONG_MODEL` the sub-call runs on the base model (a warning is logged). A question that looks like a code one
+gets a one-line hint after the cache prefix. The sub-call's tokens and cost are counted in the usage event (`inputTokens`,
+`costUsd`, plus `consultCodeRuns`, `consultCodeModel`, `consultCodeSteps`, `consultCode*Tokens`, `consultCodeCostUsd`) and in
+the turn log (`consult_code`). The output is redacted from the browser like the other internal tools. Without the flag the
+base model keeps `search_code` and `read_code` as before.
 
 Flag `support-prompt-cache` (`AI_BFF_PROMPT_CACHE=on`): the system prompt is sent as two system messages, the stable one
 (the same for every turn and user with the same flags and locale) marked `cache_control: ephemeral`, then the per-turn
-context (app context, diagnostics). Anthropic caches tools, then system, then messages, so the tool definitions are in
-the prefix. A second breakpoint goes on the last message (`cache_control_injection_points`, LiteLLM) so each step of a
-turn re-reads the earlier steps from the cache. The provider is `@ai-sdk/openai-compatible` against LiteLLM: a message's
-`providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes under `opencodeGo` (the
-provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
+context (app context, diagnostics, the consult hint). Anthropic caches tools, then system, then messages, so the tool
+definitions are in the prefix. A second breakpoint goes on the last message (`cache_control_injection_points`, LiteLLM) so
+each step re-reads the earlier steps from the cache; the sub-call uses it too. The provider is `@ai-sdk/openai-compatible`
+against LiteLLM: a message's `providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes
+under `opencodeGo` (the provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
 (`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.

@@ -224,7 +224,7 @@ async function through(chunks, options) {
 }
 
 test('redactInternalToolChunks: the input and output chunks of check_roadmap, search_code and read_code carry only a neutral summary', async () => {
-  assert.deepEqual(INTERNAL_RESULT_TOOLS, ['check_roadmap', 'search_code', 'read_code', 'my_features']);
+  assert.deepEqual(INTERNAL_RESULT_TOOLS, ['check_roadmap', 'search_code', 'read_code', 'consult_code', 'my_features']);
   const out = await through([
     { type: 'tool-input-start', toolCallId: 'c1', toolName: 'search_code' },
     { type: 'tool-input-delta', toolCallId: 'c1', inputTextDelta: '{"query":"secret-words"}' },

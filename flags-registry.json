@@ -3150,7 +3150,7 @@
         ],
         "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose: a new capability would need a core change (SupportFeatureFlags and GET /sws/support/capabilities in com.etendoerp.go) and the index lives with the BFF image, so the switch is the BFF environment variable AI_BFF_CODE_INDEX_DIR (a directory with the manifest .code-index-manifest.txt that build-code-index writes last) together with ripgrep being runnable (AI_BFF_RG_BIN or rg in the PATH), AND the existing support-code-search capability (codeSearch, read from the core with the user's own credential). Nothing in the browser evaluates it. Locally: build the index with tools/ai-bff/scripts/build-code-index.sh and start the BFF with AI_BFF_CODE_INDEX_DIR pointing at it. Hosted: the image sets AI_BFF_CODE_INDEX_DIR=/app/code-index, and the index is there only when the image was built with the CODE_INDEX_* build args; account targeting is still support-code-search's."
       },
-      "$gatingComment": "Toggle points: codeIndex.js codeIndexDir (variable, manifest, ripgrep), codeSearchTool.js codeSearchTools (index tools instead of the GitHub one), server.js (buildSystemPrompt codeIndex), systemPrompt.js (CODE_INDEX_RULES instead of CODE_SEARCH_RULES; off = CODE_SEARCH_RULES byte for byte), codeNudge.js readNudge (only when read_code is in the tool set), answerSanitizer.js (read_code redacted like search_code), turnLog.js (read_code status only), Dockerfile (code-index stage, ripgrep, AI_BFF_CODE_INDEX_DIR). Server-side lookups (preLookup.js, active under support-roadmap-tool / support-code-search; kill switch AI_BFF_PRELOOKUP=off) replace the forced tool choice as the main mechanism; the nudges stay as the fallback for what did not run.",
+      "$gatingComment": "Toggle points: codeIndex.js codeIndexDir (variable, manifest, ripgrep), codeSearchTool.js codeSearchTools (index tools instead of the GitHub one), server.js (buildSystemPrompt codeIndex), systemPrompt.js (CODE_INDEX_RULES instead of CODE_SEARCH_RULES; off = CODE_SEARCH_RULES byte for byte), codeNudge.js readNudge (only when read_code is in the tool set), answerSanitizer.js (read_code redacted like search_code), turnLog.js (read_code status only), Dockerfile (code-index stage, ripgrep, AI_BFF_CODE_INDEX_DIR). Server-side lookup of the ROADMAP only (preLookup.js, under support-roadmap-tool; kill switch AI_BFF_PRELOOKUP=off) replaces the forced check_roadmap choice; the code is NEVER looked up up front (with support-code-strong-model it is the consult_code escalation, otherwise the model's own search_code/read_code); the nudges stay as the fallback.",
       "paths": [
         "tools/ai-bff/src/codeIndex.js",
         "tools/ai-bff/src/codeSearchTool.js",
@@ -3252,7 +3252,7 @@
     },
     {
       "id": "support-code-strong-model",
-      "description": "Strong model only for the turns that read the code (Epic ETP-3504, 12-15). A behaviour or rule question that uses search_code runs on SUPPORT_STRONG_MODEL (anthropic/claude-sonnet-5-5); every other turn stays on OPENCODE_MODEL (anthropic/claude-haiku-5-5), so only the turns that need the stronger reading pay for it. The model of the turn is logged in the turn log and the usage event. Independent of support-strong-model, which puts every turn on the strong model. Default off.",
+      "description": "The code as an escalation step on the strong model (Epic ETP-3504, 12-15). The turn runs on the base model (OPENCODE_MODEL, claude-haiku-5-5) with the manual, the app data tools, my_features and the roadmap. When those do not settle a behaviour or rule question it may call ONE tool, consult_code({question, context}), at most once per answer; its implementation is a bounded sub-call (at most 4 steps) on SUPPORT_STRONG_MODEL (claude-sonnet-5-5) with the internal search_code and read_code, which returns a short plain-language finding with a confidence (confirmed / not_confirmed), never code or paths. The base model answers from that finding. Without SUPPORT_STRONG_MODEL the sub-call runs on the base model. The sub-call's tokens and cost are counted in the usage event and the turn log. Independent of support-strong-model, which puts every turn on the strong model. Default off: the base model keeps search_code and read_code directly.",
       "owner": "lucas-palacios",
       "jira": "ETP-3504",
       "created": "2026-12-15",
@@ -3268,14 +3268,20 @@
           "codeStrongModelOn",
           "codeStrong",
           "isCodeQuestion",
-          "isRuleQuestion"
+          "isRuleQuestion",
+          "consult_code",
+          "consultCodeTool",
+          "CONSULT_CODE_RULES"
         ],
         "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose (a new capability would need a core change): the switch is AI_BFF_CODE_STRONG_MODEL=on together with SUPPORT_STRONG_MODEL set, on top of native support and the existing support-code-search capability. The core value capabilities.codeStrongModel is also read if the core ever serves it."
       },
-      "$gatingComment": "Toggle points: server.js (codeStrongModelOn and codeStrong: strongModel || codeStrong picks agentModelId; the plan call of the server-side lookups always uses the base model); codeNudge.js isCodeQuestion (behaviour or rule question, the same gate as the code lookup).",
+      "$gatingComment": "Toggle points: server.js (codeStrongModelOn and consultMode: supportToolSet gets a consultCode factory that replaces search_code and read_code with consult_code, the prompt gets CONSULT_CODE_RULES and, for a question that looks like a code one, a hint after the cache prefix; turn model stays agentModelId({strongModel})); consultCode.js (the bounded sub-call); supportTool.js supportToolSet; answerSanitizer.js (consult_code redacted like the other internal tools); usage.js and turnLog.js (the sub-call counted); codeNudge.js isCodeQuestion (only the hint and the fallback nudge for the direct tools).",
       "paths": [
         "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/consultCode.js",
+        "tools/ai-bff/src/supportTool.js",
         "tools/ai-bff/src/codeNudge.js",
+        "tools/ai-bff/src/usage.js",
         "tools/ai-bff/src/turnLog.js"
       ],
       "testSpecs": {
@@ -3284,7 +3290,12 @@
           {
             "path": "tools/ai-bff/test/preLookup.server.test.js",
             "expected": true,
-            "note": "A code turn runs on the strong model; the plan call, capability-only and plain turns, and the flag off stay on the base model."
+            "note": "Manual answers: no consult_code, no strong model. Inconclusive: consult_code runs a bounded sub-call on the strong model with the code tools, the base model answers; nothing reaches the browser; the sub-call is counted in the usage event. Strong model absent, once per turn, not confirmed, flag off, prompt cache in the sub-call."
+          },
+          {
+            "path": "tools/ai-bff/test/consultCode.test.js",
+            "expected": true,
+            "note": "The finding is cleaned, the sub-call is bounded, once per turn, fail-soft; the consult rules and the hint."
           },
           {
             "path": "tools/ai-bff/test/preLookup.test.js",

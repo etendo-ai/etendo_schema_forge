@@ -11,6 +11,7 @@ import { createTurnRecorder, usageEndpoint } from './usage.js';
 import { buildSystemPromptParts } from './systemPrompt.js';
 import { cachedSystem, cacheTokens, promptCacheOn, withCacheOptions } from './promptCache.js';
 import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate } from './preLookup.js';
+import { consultCodeTool } from './consultCode.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
@@ -335,7 +336,7 @@ export function supportMode(capabilities) {
 }
 
 /**
- * Flag `support-code-strong-model`: code-reading turns on the strong model only. Like `support-prompt-cache`, the core does
+  * Flag `support-code-strong-model`: the code is an escalation step (consult_code, sub-call on the strong model). Like `support-prompt-cache`, the core does
  * not serve it yet (a new capability needs a core change): the core value if it ever does, else AI_BFF_CODE_STRONG_MODEL=on.
  */
 export function codeStrongModelOn(capabilities, env = process.env) {
@@ -465,12 +466,12 @@ export async function handleChat(req, res) {
   if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
   const userText = lastUserText(body.messages);
-  // Server-side lookups (preLookup.js): which ones this turn wants, from the user's text and the flags. The cheap model call
-  // that writes their arguments starts now, so it runs while the MCP client connects.
+  // Server-side roadmap lookup (preLookup.js): wanted for a capability question. The cheap model call that writes its topic
+  // starts now, so it runs while the MCP client connects.
   const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
-    ? classifyTurn({ text: userText, roadmapTool, codeSearch })
-    : { roadmap: false, code: false };
-  const planPending = wants.roadmap || wants.code
+    ? classifyTurn({ text: userText, roadmapTool })
+    : { roadmap: false };
+  const planPending = wants.roadmap
     ? planLookups({
       uiMessages: body.messages,
       text: userText,
@@ -479,12 +480,12 @@ export async function handleChat(req, res) {
     : null;
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
   const promptCache = nativeSupport && !isPageHelpRequest && promptCacheOn(capabilities);
-  // Flag `support-code-strong-model`: a turn that reads the code (a behaviour or rule question) runs on the strong model;
-  // every other turn stays on the base one. (`support-strong-model` puts every turn on the strong one.)
-  const codeStrong = nativeSupport && !isPageHelpRequest && codeStrongModelOn(capabilities) && codeSearch && isCodeQuestion(userText);
-  // The model of this turn: the one the usage record and the turn log carry too.
-  const turnModelId = agentModelId({ strongModel: strongModel || codeStrong });
-  if (codeStrong || promptCache) trace('turn-config', { model: turnModelId, codeStrong, promptCache });
+  // Flag `support-code-strong-model` (with support-code-search): the code is an escalation step. The turn runs on the base model
+  // and the model gets ONE code tool, consult_code, whose bounded sub-call runs on SUPPORT_STRONG_MODEL (consultCode.js).
+  const consultMode = nativeSupport && !isPageHelpRequest && codeSearch && codeStrongModelOn(capabilities);
+  // The model of this turn: the one the usage record and the turn log carry too (`support-strong-model` puts every turn on the strong one).
+  const turnModelId = agentModelId({ strongModel });
+  if (consultMode || promptCache) trace('turn-config', { model: turnModelId, consultMode, promptCache });
   const usage = createTurnRecorder({
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
@@ -493,7 +494,7 @@ export async function handleChat(req, res) {
     modelId: turnModelId,
   });
   const turnLog = turnLogging && !isPageHelpRequest
-    ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache, codeTurn: codeStrong })
+    ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })
     : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
@@ -546,6 +547,10 @@ export async function handleChat(req, res) {
       mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
     }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
+    // consult_code's sub-call: the strong model, or the base one (logged) when SUPPORT_STRONG_MODEL is not set.
+    const strongSubModel = (process.env.SUPPORT_STRONG_MODEL || '').trim();
+    const subModelId = strongSubModel || agentModelId({});
+    if (consultMode && !strongSubModel) log('warn', 'support-code-strong-model is on but SUPPORT_STRONG_MODEL is not set: consult_code runs on the default model');
     const allTools = isPageHelpRequest ? {} : {
       ...(await mcpClient.tools()),
       ...browserTools(),
@@ -560,6 +565,18 @@ export async function handleChat(req, res) {
         roadmapTool,
         codeSearch,
         userFeatures,
+        consultCode: consultMode ? codeTools => consultCodeTool({
+          codeTools,
+          model: provider.chatModel(subModelId),
+          modelId: subModelId,
+          strongConfigured: Boolean(strongSubModel),
+          promptCache,
+          onUsage: info => {
+            usage.subCall(info);
+            turnLog?.subCall(info);
+            trace('consult-code', { model: info.model, steps: info.steps.length });
+          },
+        }) : undefined,
         credentialHeaders: credentialHeaders(credentials),
         sessionKey: cacheKey,
         appContext: body.supportContext,
@@ -627,6 +644,8 @@ export async function handleChat(req, res) {
         userFeatures,
         // Flag `support-code-index`: a built local index (AI_BFF_CODE_INDEX_DIR) swaps the code-search rules for the index ones.
         codeIndex: codeSearch && Boolean(codeIndexDir()),
+        consultCode: consultMode,
+        codeHint: consultMode && isCodeQuestion(userText),
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,
@@ -718,7 +737,7 @@ export async function handleChat(req, res) {
     // Flags `support-roadmap-tool` / `support-code-search` / `support-user-features`: what those tools return is for the model only (code
     // excerpts, roadmap descriptions): their input and output chunks reach the browser (and so the chat history it
     // sends back) as a neutral {status, matches}.
-    const internalToolOn = { check_roadmap: roadmapTool, search_code: codeSearch, read_code: codeSearch, my_features: userFeatures };
+    const internalToolOn = { check_roadmap: roadmapTool, search_code: codeSearch, read_code: codeSearch, consult_code: consultMode, my_features: userFeatures };
     const internalTools = INTERNAL_RESULT_TOOLS.filter(name => internalToolOn[name]);
     const cleanedStream = nativeSupport && internalTools.length ? redactInternalToolChunks(uiStream, { tools: internalTools }) : uiStream;
     await pipeUIMessageStreamToResponse({

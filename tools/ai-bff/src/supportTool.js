@@ -309,9 +309,11 @@ export function escalateTools({
  * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
  * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
  */
-export function supportToolSet({ unified, native, roadmapTool, codeSearch, userFeatures, ...options }) {
-  // Flag `support-code-search`: the internal, read-only code lookup (native support only).
-  const code = native && codeSearch ? codeSearchTools(options) : {};
+export function supportToolSet({ unified, native, roadmapTool, codeSearch, userFeatures, consultCode, ...options }) {
+  // Flag `support-code-search`: the internal, read-only code lookup (native support only). With `consultCode` (a factory,
+  // flag `support-code-strong-model`, consultCode.js) the base model gets ONE tool, consult_code, whose sub-call uses
+  // search_code and read_code itself; it never sees those two.
+  const code = native && codeSearch ? (consultCode ? consultCode(codeSearchTools(options)) : codeSearchTools(options)) : {};
   // Flag `support-user-features`: which product features this account has on (native support only).
   const features = native && userFeatures ? myFeaturesTools(options) : {};
   if (native && roadmapTool) {

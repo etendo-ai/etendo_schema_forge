@@ -80,25 +80,46 @@ test('the usage event carries the cached and the written tokens when the provide
   assert.ok(!('cacheWriteInputTokens' in plain.properties));
 });
 
-test('the turn log line carries tokens, the cache counters (with the flag), the code-turn marker and the server lookups: numbers and names only', () => {
+test('the turn log line carries tokens, the cache counters (with the flag), the server lookups and the consult_code sub-call: numbers and names only', () => {
   const lines = [];
-  const withFlags = createTurnLog({ chatId: 'c', model: 'strong', promptCache: true, codeTurn: true, write: (level, msg, data) => lines.push(data) });
-  withFlags.preLookups([{ name: 'search_code', status: 'found' }, { name: 'read_code', status: 'weird' }]);
+  const withFlags = createTurnLog({ chatId: 'c', model: 'base', promptCache: true, write: (level, msg, data) => lines.push(data) });
+  withFlags.preLookups([{ name: 'check_roadmap', status: 'found' }, { name: 'read_code', status: 'weird' }]);
   withFlags.step({ usage: { inputTokens: 1000, outputTokens: 20, inputTokenDetails: { cacheReadTokens: 0 }, raw: { cache_creation_input_tokens: 900 } } });
   withFlags.step({ usage: { inputTokens: 1200, outputTokens: 30, inputTokenDetails: { cacheReadTokens: 900 } } });
+  withFlags.subCall({ name: 'consult_code', model: 'strong', steps: [{ usage: { inputTokens: 5000, outputTokens: 100, inputTokenDetails: { cacheReadTokens: 4000 }, raw: { cost: 0.02 } } }, { usage: { inputTokens: 6000, outputTokens: 50, raw: { cost: 0.03 } } }] });
   withFlags.finish({ finishReason: 'stop' });
-  assert.equal(lines[0].input_tokens, 2200);
-  assert.equal(lines[0].output_tokens, 50);
-  assert.equal(lines[0].cached_input_tokens, 900);
+  assert.equal(lines[0].input_tokens, 2200 + 11000, 'the sub-call is part of the turn');
+  assert.equal(lines[0].output_tokens, 50 + 150);
+  assert.equal(lines[0].cached_input_tokens, 900 + 4000);
   assert.equal(lines[0].cache_write_tokens, 900);
   assert.equal(lines[0].prompt_cache, true);
-  assert.equal(lines[0].code_turn, true);
-  assert.equal(lines[0].model, 'strong');
-  assert.deepEqual(lines[0].pre_lookups, [{ name: 'search_code', status: 'found' }, { name: 'read_code', status: 'unavailable' }]);
+  assert.equal(lines[0].model, 'base');
+  assert.deepEqual(lines[0].consult_code, { runs: 1, model: 'strong', steps: 2, input_tokens: 11000, output_tokens: 150, cached_input_tokens: 4000, cost_usd: lines[0].consult_code.cost_usd });
+  assert.ok(Math.abs(lines[0].consult_code.cost_usd - 0.05) < 1e-9);
+  assert.deepEqual(lines[0].pre_lookups, [{ name: 'check_roadmap', status: 'found' }, { name: 'read_code', status: 'unavailable' }]);
 
   const plain = [];
   const without = createTurnLog({ chatId: 'c', model: 'm', write: (l, m, data) => plain.push(data) });
   without.step({ usage: { inputTokens: 5, outputTokens: 1 } });
   without.finish({ finishReason: 'stop' });
-  assert.ok(!('prompt_cache' in plain[0]) && !('cached_input_tokens' in plain[0]) && !('code_turn' in plain[0]) && !('pre_lookups' in plain[0]));
+  assert.ok(!('prompt_cache' in plain[0]) && !('cached_input_tokens' in plain[0]) && !('consult_code' in plain[0]) && !('pre_lookups' in plain[0]));
+});
+
+test('the usage event counts the consult_code sub-call: its tokens and cost are in the totals, and its model and steps are named', () => {
+  const sub = [{ name: 'consult_code', model: 'strong', steps: [{ usage: { inputTokens: 5000, outputTokens: 100, inputTokenDetails: { cacheReadTokens: 4000 }, raw: { cost: 0.02 } } }, { usage: { inputTokens: 6000, outputTokens: 50, raw: { cost: 0.03 } } }] }];
+  const steps = [{ usage: { inputTokens: 1000, outputTokens: 20, raw: { cost: 0.001 } } }];
+  const event = buildAgentMessageEvent({ outcome: 'ok', durationMs: 5, sessionKey: 's', target: 'agent-chat', model: 'base', usage: { inputTokens: 1000, outputTokens: 20 }, steps, subCalls: sub });
+  assert.equal(event.properties.inputTokens, 12000);
+  assert.equal(event.properties.outputTokens, 170);
+  assert.equal(event.properties.cachedInputTokens, 4000);
+  assert.ok(Math.abs(event.costUsd - 0.051) < 1e-9);
+  assert.equal(event.properties.model, 'base');
+  assert.equal(event.properties.consultCodeRuns, 1);
+  assert.equal(event.properties.consultCodeModel, 'strong');
+  assert.equal(event.properties.consultCodeSteps, 2);
+  assert.equal(event.properties.consultCodeInputTokens, 11000);
+  assert.ok(Math.abs(event.properties.consultCodeCostUsd - 0.05) < 1e-9);
+  assert.equal(event.properties.steps, 1, 'the main steps are the main steps');
+  const none = buildAgentMessageEvent({ outcome: 'ok', durationMs: 5, sessionKey: 's', target: 'agent-chat', model: 'base', usage: { inputTokens: 1, outputTokens: 1 }, steps: [{ usage: { inputTokens: 1 } }] });
+  assert.ok(!Object.keys(none.properties).some(k => k.startsWith('consultCode')));
 });
