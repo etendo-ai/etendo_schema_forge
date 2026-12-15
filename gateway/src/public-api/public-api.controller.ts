@@ -52,6 +52,7 @@ import {
   CUSTOM_FIELDS_VERSION_PATH,
   VERSION_PATTERN,
   customFieldRefusal,
+  isCustomFieldRefusal,
   customFieldsDisabled,
   definitionsOf,
   hasCustomFields,
@@ -560,7 +561,8 @@ export class PublicApiController {
     relayContentLanguage(req, response);
     if (!response.ok) {
       if (response.status === 401) req.evictNeoJwt?.();
-      throw upstreamException(response.status, await response.json().catch(() => null));
+      const upstream = await response.json().catch(() => null);
+      throw (await this.actionCustomFieldRefusal(entityName, req, response.status, upstream)) ?? upstreamException(response.status, upstream);
     }
     const answer = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     const meta: Record<string, unknown> = {};
@@ -575,6 +577,17 @@ export class PublicApiController {
         meta: { ...meta, hint: 'The action succeeded but the record could not be read back. Read the record to see its current state.' },
       };
     }
+  }
+
+  /**
+   * An action refused over a custom field (a mandatory one left empty) points at its code, as a
+   * write refusal does. Without the definitions it still points at the container and never shows
+   * the definition id.
+   */
+  private async actionCustomFieldRefusal(entityName: string, req: PublicApiKeyRequest, status: number, upstream: unknown) {
+    if (!hasCustomFields(this.entityOrThrow(entityName)) || !isCustomFieldRefusal(upstream)) return undefined;
+    const definitions = await this.customFieldDefinitions(entityName, req).catch(() => undefined);
+    return customFieldRefusal(status, upstream, definitions, true);
   }
 
   /** Validates a list request's query before anything is sent to Etendo. */

@@ -1521,6 +1521,28 @@ test('a bad custom value is refused with 400 before the record write reaches Ete
   assert.ok(calls.every((call) => isProbe(call.url)));
 });
 
+test('a completion refused for an empty mandatory custom field points at its code, without the definition id', async () => {
+  const refused = { status: 'error', message: 'Fill in the mandatory custom fields before completing: Qty.', messageKeys: ['ETGO_CustomFieldMandatoryMissing'],
+    error: { status: 422, code: 'business_rule', message: 'Fill in the mandatory custom fields before completing: Qty.', messageKeys: ['ETGO_CustomFieldMandatoryMissing'], field: 'D2' } };
+  const { controller } = customNeo(() => [422, refused]);
+  (controller as any).schema.entities.product.processes = [{ action: 'complete', method: 'POST', path: '/product/:id/action/documentAction', body: { docAction: 'CO' } }];
+  const { status, errors } = await statusAndErrors(controller.runAction('product', 'P1', 'complete', request));
+  assert.equal(status, 422);
+  assert.equal(errors![0].code, 'business_rule');
+  assert.deepEqual(errors![0].source, { pointer: '/data/attributes/custom_fields/CF_QTY' });
+  assert.doesNotMatch(JSON.stringify(errors), /"D2"/);
+});
+
+test('a completion refused for a custom field still answers 422 at the container when the definitions cannot be read', async () => {
+  const refused = { error: { status: 422, code: 'business_rule', message: 'Fill in the mandatory custom fields.', messageKeys: ['ETGO_CustomFieldMandatoryMissing'], field: 'D2' } };
+  const { controller } = customNeo(() => [422, refused], () => [500, { error: { message: 'boom' } }]);
+  (controller as any).schema.entities.product.processes = [{ action: 'complete', method: 'POST', path: '/product/:id/action/documentAction', body: { docAction: 'CO' } }];
+  const { status, errors } = await statusAndErrors(controller.runAction('product', 'P1', 'complete', request));
+  assert.equal(status, 422);
+  assert.deepEqual(errors![0].source, { pointer: '/data/attributes/custom_fields' });
+  assert.doesNotMatch(JSON.stringify(errors), /"D2"/);
+});
+
 test('a stale composite ETag (Etendo stale_record) is a 412', async () => {
   const { controller } = customNeo(() => [409, { status: 409, error: 'stale_record', message: 'Changed after you read it.' }]);
   await assert.rejects(
