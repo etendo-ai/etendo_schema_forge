@@ -4,8 +4,8 @@ import { EntityForm } from '@/components/contract-ui';
 const fields = [
   { key: 'currency', column: 'C_Currency_ID', type: 'selector', label: 'Currency', required: true, readOnly: true, section: 'other', reference: 'Currency', inputMode: 'selector', defaultValue: '@SQL=SELECT C_CURRENCY_ID FROM AD_CLIENT  WHERE AD_CLIENT_ID = @AD_CLIENT_ID@' },
   { key: 'toCurrency', column: 'C_Currency_ID_To', type: 'selector', label: 'To Currency', required: true, section: 'principal', reference: 'Currency', inputMode: 'selector', defaultValue: '@SQL=SELECT C_CURRENCY_ID FROM AD_CLIENT  WHERE AD_CLIENT_ID = @AD_CLIENT_ID@', readOnlyLogic: (record) => !!record.id || record.sMFCRSynced === true },
-  { key: 'validFromDate', column: 'ValidFrom', type: 'text', label: 'Valid From Date', required: true, section: 'principal', maxLength: 19, readOnlyLogic: (record) => !!record.id || record.sMFCRSynced === true },
-  { key: 'validToDate', column: 'ValidTo', type: 'text', label: 'Valid To Date', readOnly: true, section: 'other', maxLength: 19 },
+  { key: 'validFromDate', column: 'ValidFrom', type: 'text', label: 'Valid From Date', required: true, section: 'principal', readOnlyLogic: (record) => !!record.id || record.sMFCRSynced === true },
+  { key: 'validToDate', column: 'ValidTo', type: 'text', label: 'Valid To Date', readOnly: true, section: 'other' },
   { key: 'multipleRateBy', column: 'MultiplyRate', type: 'number', label: 'Multiple Rate By', required: true, section: 'principal', readOnlyLogic: (record) => (record['sMFCRSynced'] === true || record['sMFCRSynced'] === 'Y') },
   { key: 'divideRateBy', column: 'DivideRate', type: 'number', label: 'Divide Rate By', required: true, readOnly: true, section: 'other' },
   { key: 'sMFCRSynced', column: 'EM_SMFCR_Is_Synced', type: 'checkbox', label: 'Synced', readOnly: true, section: 'principal' },

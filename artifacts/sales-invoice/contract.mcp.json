@@ -1,8 +1,8 @@
 {
-  "version": "0.98.0",
+  "version": "0.99.0",
   "generatedAt": "2026-10-19T17:29:21.531Z",
   "updatedAt": "2026-12-12T01:04:32.129Z",
-  "contractChecksum": "6acd99c52359ccbd",
+  "contractChecksum": "1deda37762bd4c90",
   "apiPrediction": {
     "specName": "sales-invoice",
     "baseUrl": "/sws/neo/sales-invoice",

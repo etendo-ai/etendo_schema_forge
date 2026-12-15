@@ -5,6 +5,7 @@ import { buildUrlWithParams } from '@/lib/buildUrlWithParams.js';
 import { shouldAnchorDropdownRight } from '@/lib/dropdownAnchor.js';
 import { useUI } from '@/i18n';
 import { SelectorChip } from './SelectorChip.jsx';
+import { fieldErrorAria } from './FieldErrorText.jsx';
 import {
   resolveSelectedIndex, prependCurrentSelection, nextActiveIndex, arrowStartIndexFor, pinSearchTerms, firstPageLimit,
 } from './selectorSelection.js';
@@ -102,7 +103,7 @@ function NoResultsRow({ fieldKey, label }) {
  * country"). `escapeClosesList` (optional, ETP-6361, default false): while the list is open Escape closes only the list
  * and never reaches the dialog or drawer around it.
  */
-export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '', emptyLabel = '', escapeClosesList = false }) {
+export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '', emptyLabel = '', escapeClosesList = false, errorId }) {
   const ui = useUI();
   const apiFetch = useApiFetch();
   // `query` is PURE search text (ETP-4600 Gap B parity with CreatableSearchSelect) — it must
@@ -613,6 +614,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
             clearAriaLabel={ui('clear')}
             testId={`inline-add-field-${field.key}-chip`}
             clearable={clearable}
+            ariaProps={fieldErrorAria(errorId)}
             data-testid={"SelectorChip__" + field.id} />
         </div>
       ) : (
@@ -731,6 +733,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
         // during the search without reintroducing the filtering ETP-4600 removed.
         placeholder={resolveSearchBoxPlaceholder({ open, searchPlaceholder, resolvedLabel, placeholder })}
         className="w-full h-8 text-sm rounded-md border border-input bg-card px-2 pr-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none"
+        {...fieldErrorAria(errorId)}
         role="combobox"
         aria-expanded={open && dropdownHasContent}
         aria-controls={`inline-options-${field.key}`}
