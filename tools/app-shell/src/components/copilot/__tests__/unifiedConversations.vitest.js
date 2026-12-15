@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { toUiMessages } from '../agentHistory.js';
-import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
+import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, supportMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
 
 const CHAT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const CASE = '0F8FAD5BD9CB469FA16570867728950E';
@@ -66,6 +66,27 @@ describe('unified Copilot + support conversations (11-26)', () => {
     expect(msgs[0].text).toContain('Rocío');
     expect(personMessagesAsUi([{ id: 1, sender: 'human', senderName: 'R', text: 'x' }], 'Support Team')[0].text).toContain('· Support Team');
     expect(msgs[0].text).toContain('Ya está corregido');
+  });
+});
+
+describe('system notices in the chat (12-15)', () => {
+  it('the case number message posted by the system is a plain assistant bubble, with no person label; user and ai messages are still not duplicated', () => {
+    const msgs = personMessagesAsUi([
+      { id: 1, sender: 'user', text: 'hola' },
+      { id: 2, sender: 'ai', text: 'respuesta' },
+      { id: 3, sender: 'system', senderName: 'Etendo', text: 'Abrimos el caso EGS-77 con tu sugerencia. Gracias.', timestamp: '2026-12-15T10:00:00.000' },
+      { id: 4, sender: 'system', text: '   ' },
+    ], 'Support Team');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatchObject({ id: 'support-3', role: 'copilot', text: 'Abrimos el caso EGS-77 con tu sugerencia. Gracias.' });
+    expect(msgs[0].fromSupport).toBeUndefined();
+    expect(msgs[0].text).not.toContain('Support Team');
+  });
+
+  it('a whole case view shows the system notice too', () => {
+    const msgs = supportMessagesAsUi([{ id: 3, sender: 'system', text: 'Abrimos el caso EGS-77 para revisar el fallo.' }]);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].role).toBe('copilot');
   });
 });
 

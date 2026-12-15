@@ -115,18 +115,24 @@ export function formatShortRelative(ms, ui, now = Date.now()) {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }
 
-/** The replies of the person from support, as chat messages (the assistant's answers are already in the chat). */
+/**
+ * The replies of the person from support, as chat messages (the assistant's answers are already in the chat).
+ * Also the notices the system itself adds to the chat (sender "system": the case number once a ticket exists):
+ * those are plain assistant bubbles, with no person's name.
+ */
 export function personMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de Soporte') {
   return (supportMessages || [])
-    .filter((m) => m && m.sender === 'human' && typeof m.text === 'string' && m.text.trim())
+    .filter((m) => m && (m.sender === 'human' || m.sender === 'system') && typeof m.text === 'string' && m.text.trim())
     // Same shape as the chat's own messages (CopilotContext → ChatView reads role + text).
-    .map((m) => ({
-      id: `support-${m.id}`,
-      role: 'copilot',
-      fromSupport: true,
-      at: parseTime(m.timestamp),
-      text: `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${m.text}`,
-    }));
+    .map((m) => (m.sender === 'system'
+      ? { id: `support-${m.id}`, role: 'copilot', at: parseTime(m.timestamp), text: m.text.trim() }
+      : {
+        id: `support-${m.id}`,
+        role: 'copilot',
+        fromSupport: true,
+        at: parseTime(m.timestamp),
+        text: `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${m.text}`,
+      }));
 }
 
 // Hidden marker the support backend appends to an assistant reply that suggests escalating (plus
@@ -147,7 +153,7 @@ function cleanSupportText(text) {
 function supportMessageAsUi(m, teamLabel) {
   if (!m || m.typing) return null;
   const sender = m.sender;
-  if (sender !== 'user' && sender !== 'ai' && sender !== 'human') return null;
+  if (sender !== 'user' && sender !== 'ai' && sender !== 'human' && sender !== 'system') return null;
   const files = (Array.isArray(m.attachments) ? m.attachments : [])
     .map((a) => ({ name: a?.filename || a?.name }))
     .filter((f) => f.name);

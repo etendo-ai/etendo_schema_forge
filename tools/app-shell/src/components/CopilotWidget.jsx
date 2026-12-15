@@ -27,6 +27,8 @@ import { SupportTicketChips } from './copilot/SupportTicketChips.jsx';
 import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, withClosureMarker } from './copilot/unifiedConversations.js';
 import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
+/** When to re-read the support cases after an answer, in ms: the core posts the case number a little later. */
+const POST_ANSWER_RELOADS_MS = [6000, 20000];
 const LEFT_SIDE_ROUTES = ['/quick-sales-order', '/quick-purchase-order'];
 
 function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
@@ -438,8 +440,14 @@ export function CopilotWidget({ hideTrigger = false }) {
   // or escalated this chat's case, and the survey / "ended" line must not wait for the next poll.
   const wasSendingRef = React.useRef(false);
   React.useEffect(() => {
-    if (unified && wasSendingRef.current && !state.isSending) supportActionsRef.current.loadConversations();
+    const finished = unified && wasSendingRef.current && !state.isSending;
     wasSendingRef.current = state.isSending;
+    if (!finished) return undefined;
+    supportActionsRef.current.loadConversations();
+    // The case number is posted in this chat by the core a few seconds after the answer (the ticket is made in
+    // the background); the 60 s poll is too slow for that, so look again shortly. Harmless when nothing is pending.
+    const timers = POST_ANSWER_RELOADS_MS.map((ms) => setTimeout(() => supportActionsRef.current.loadConversations(), ms));
+    return () => timers.forEach(clearTimeout);
   }, [unified, state.isSending]);
   const supportConversations = supportState.conversations;
   const listedConversations = React.useMemo(
