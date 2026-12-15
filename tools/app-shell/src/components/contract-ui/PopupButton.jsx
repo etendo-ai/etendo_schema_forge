@@ -9,7 +9,9 @@ import { MODAL_STYLES } from './modal-styles.js';
  * the disabled look live in ONE place. There is deliberately NO hover change (the Figma "PopUps"
  * buttons have none). `ActionChoiceModal` is built on it, so every pop-up matches it by construction.
  *
- * Variants: `primary` (foreground pill, the default), `brand` (--primary), `danger` (destructive),
+ * Variants: `primary` (the default: brand blue `--primary`, #325CFF, Figma Etendo AI 2026; the black
+ * foreground pill came from the obsolete SaaS Etendo 2025 Figma), `brand` (alias of `primary`, kept so
+ * existing callers keep working), `danger` (destructive),
  * `secondary` (cancel / back) and `close` (the corner icon). `labelOnly` makes the padding symmetric
  * (a primary with no icon on its left). `loading` behaves as disabled for the look. Disabled/loading solid
  * variants turn light grey with white text (Figma primary-gray-disabled), no opacity; `secondary`/`close`
@@ -26,14 +28,14 @@ const FONT_FAMILY = 'Inter, sans-serif';
 const primary = {
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
   height: 40, padding: '8px 20px 8px 12px', borderRadius: 360, border: 'none',
-  background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
+  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
   cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
 };
 
 export const POPUP_BUTTON_STYLES = Object.freeze({
   primary,
-  brand: { ...primary, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
+  brand: primary,
   danger: { ...primary, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
   secondary: { ...MODAL_STYLES.btnCancel, width: 'auto', padding: '8px 20px', lineHeight: '24px', whiteSpace: 'nowrap', flexShrink: 0 },
   close: {

@@ -57,7 +57,7 @@ import { PopupButton, POPUP_BUTTON_STYLES, POPUP_FOCUS_RING_CLS } from './PopupB
  *
  * `cancelLabel` renames the secondary button (default `ui('cancel')`), e.g. «Cerrar» on a result step.
  *
- * ETP-6516 — optional presentation props, all defaulting to today's rendering: `primaryTone` ('default' | 'danger' | 'primary' (the blue primary token),
+ * ETP-6516 — optional presentation props, all defaulting to today's rendering: `primaryTone` ('default' | 'danger' | 'primary' (the blue primary token; since ETP-6721 'default' is the same blue),
  * the destructive token), `primaryIcon` (a node, or 'check', shown instead of the arrow when not loading) and
  * `width` (px, replaces the 720px dialog width; still capped at `100vw - 32px`), `optionTone` ('default' | 'primary':
  * the selected choice card's border and radio in the blue primary token) and `aboveOptions` (a node rendered between the
@@ -609,7 +609,7 @@ function PrimaryIcon({ loading, showArrow, icon }) {
   return <ArrowRightIcon size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
 }
 
-// Tone -> PopupButton variant; a missing/unknown tone keeps the default (foreground) pill.
+// Tone -> PopupButton variant; a missing/unknown tone keeps the default (brand blue) pill.
 const PRIMARY_TONE_VARIANT = { danger: 'danger', primary: 'brand' };
 
 /* ── Styles (Figma "PopUps" — Confirmar) ─────────────────────────── */
