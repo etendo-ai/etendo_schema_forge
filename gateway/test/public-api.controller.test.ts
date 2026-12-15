@@ -1,9 +1,10 @@
 // @covers gateway/src/public-api/public-api.controller.ts
 // @covers gateway/src/public-api/json-api-request.ts
+// @covers gateway/src/public-api/custom-fields.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadGatewayException, BadRequestException, ConflictException, NotAcceptableException, UnsupportedMediaTypeException, HttpException, PreconditionFailedException } from '@nestjs/common';
-import { PublicApiController, preferredNeoLanguage, toBcp47, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
+import { PublicApiController, parseIfMatch, preferredNeoLanguage, toBcp47, toCompositeEtag, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
 import { toErrorDocument } from '../src/public-api/json-api-http.ts';
 import { mapAttributes, mapRelationships } from '../src/public-api/json-api-request.ts';
 import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
@@ -1389,4 +1390,250 @@ test('a write of custom_fields with the flag off answers 400 custom_fields_disab
       && JSON.stringify((error as HttpException).getResponse()).includes('custom_fields_disabled'),
   );
   assert.ok(calls.every((url) => !/\/product\/P1/.test(url)), 'the record write never reaches Etendo');
+});
+
+// ── Custom fields (ETP-6584): composite ETag, writes, probe, definitions resource ──
+
+const CF_VERSION = 'AbCdEfGhIjKlMnOpQrSt_-';
+const CF_NEXT_VERSION = 'ZyXwVuTsRqPoNmLkJiHg-_';
+const CF_DEFINITIONS = [
+  { id: 'D1', value: 'CF_NOTE', name: 'Note', dataType: 'T', sequenceNumber: 20 },
+  { id: 'D2', value: 'CF_QTY', name: 'Qty', dataType: 'N', sequenceNumber: 10 },
+  { id: 'D3', value: 'CF_OLD', name: 'Old', dataType: 'T', active: false, sequenceNumber: 30 },
+  { id: 'D4', value: 'CF_COLOR', name: 'Color', dataType: 'L', sequenceNumber: 10, options: [{ value: 'RED', label: 'Red' }] },
+];
+const CUSTOM_FIELDS_FIELD = { publicApi: true, direction: 'inout', internalPath: '_customFields', dataType: { type: 'object', customFields: true } };
+
+function customSchema(): PublicApiSchema {
+  const resource = (specName: string, custom: boolean) => ({
+    publicApi: true,
+    specName,
+    entityName: specName,
+    operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    fields: {
+      name: { publicApi: true, direction: 'inout', internalPath: 'name', dataType: { type: 'string' } },
+      updated: { publicApi: true, direction: 'out', internalPath: 'updated' },
+      ...(custom ? { custom_fields: CUSTOM_FIELDS_FIELD } : {}),
+    },
+  });
+  return {
+    apiVersion: 'v1',
+    entities: {
+      product: resource('product', true),
+      contacts: resource('contacts', true),
+      'contact-category': resource('contact-category', false),
+      'product-line': { ...resource('product', true), entityName: 'line', parent: { resource: 'product', entityName: 'product', pathSegment: 'lines', foreignKey: 'product' } },
+    },
+  } as unknown as PublicApiSchema;
+}
+
+const isProbe = (url: string) => /[?&]_endRow=-1(&|$)/.test(url);
+
+/**
+ * A NEO that answers the definitions probe (`_endRow=-1`) with `probe` and every other call
+ * with `record`; each answer is `[status, body]` or a function of the URL.
+ */
+function customNeo(
+  record: (url: string, init?: RequestInit) => [number, unknown],
+  probe: (url: string) => [number, unknown] = () => [200, { response: { data: [], customFields: { definitions: CF_DEFINITIONS } } }],
+) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fakeFetch = async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    const [status, body] = isProbe(url) ? probe(url) : record(url, init);
+    return new Response(JSON.stringify(body), { status });
+  };
+  return { calls, controller: new PublicApiController(customSchema(), 'http://neo.local/etendo', fakeFetch as typeof fetch) };
+}
+
+const sentBody = (call: { init?: RequestInit }) => JSON.parse(String(call.init?.body));
+const recordAnswer = (extra: Record<string, unknown> = {}): [number, unknown] => [200, {
+  response: {
+    data: [{ id: 'P1', name: 'Widget', updated: NEXT_VERSION, _customFields: { D1: 'x' }, _customFieldsVersion: CF_NEXT_VERSION, ...extra }],
+    customFields: { definitions: CF_DEFINITIONS },
+  },
+}];
+
+test('toCompositeEtag appends the custom-fields version and parseIfMatch splits it back', () => {
+  const composite = toCompositeEtag(VERSION, CF_VERSION)!;
+  assert.equal(composite, `${toEtag(VERSION)!.slice(0, -1)}.${CF_VERSION}"`);
+  assert.deepEqual(parseIfMatch(composite), { updated: VERSION, customFieldsVersion: CF_VERSION });
+  assert.deepEqual(parseIfMatch(toEtag(VERSION)), { updated: VERSION });
+  // Without a well-formed version the ETag stays the plain one.
+  for (const version of [undefined, null, '', 'short', 'A'.repeat(23), `${'A'.repeat(21)}=`, 42]) {
+    assert.equal(toCompositeEtag(VERSION, version), toEtag(VERSION), String(version));
+  }
+  assert.equal(toCompositeEtag('not-a-date', CF_VERSION), undefined);
+});
+
+test('parseIfMatch refuses a composite ETag with a malformed version as a foreign ETag (412)', () => {
+  const plain = toEtag(VERSION)!.slice(0, -1);
+  for (const value of [`${plain}.short"`, `${plain}.${'A'.repeat(23)}"`, `W/${toCompositeEtag(VERSION, CF_VERSION)}`]) {
+    assert.throws(() => parseIfMatch(value), (error) => statusOf(error) === 412, value);
+  }
+  assert.throws(() => parseIfMatch(undefined), (error) => statusOf(error) === 428);
+});
+
+test('reading a record with custom fields asks for attrValues and returns the composite ETag and values by code', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  const res = headerSink();
+  const result = await controller.get('product', 'P1', request, res) as any;
+  assert.equal(calls.length, 1, 'a read needs no separate probe');
+  assert.equal(neoParams(calls[0].url).get('attrValues'), 'true');
+  assert.equal(res.headers.ETag, toCompositeEtag(NEXT_VERSION, CF_NEXT_VERSION));
+  assert.equal(result.data.meta.etag, res.headers.ETag);
+  assert.deepEqual(result.data.attributes.custom_fields, { CF_NOTE: 'x', CF_QTY: null, CF_COLOR: null });
+});
+
+test('with the flag off a read drops custom_fields and keeps the plain ETag', async () => {
+  const { controller } = customNeo(() => [200, { response: { data: [{ id: 'P1', name: 'Widget', updated: VERSION, _customFields: { D1: 'x' } }] } }]);
+  const res = headerSink();
+  const result = await controller.get('product', 'P1', request, res) as any;
+  assert.equal(res.headers.ETag, toEtag(VERSION));
+  assert.equal('custom_fields' in result.data.attributes, false);
+  assert.doesNotMatch(JSON.stringify(result), /D1/);
+});
+
+test('a write maps custom_fields to _customFields by id and sends both versions of the composite ETag', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  const res = headerSink();
+  await controller.patch('product', 'P1', { data: { attributes: { name: 'W', custom_fields: { CF_NOTE: 'x', CF_QTY: null } } } }, request, toCompositeEtag(VERSION, CF_VERSION), res);
+  const write = calls.find((call) => !isProbe(call.url))!;
+  assert.equal(write.init?.method, 'PATCH');
+  assert.equal(neoParams(write.url).get('attrValues'), 'true');
+  assert.deepEqual(sentBody(write), { name: 'W', _customFields: { D1: 'x', D2: null }, updated: VERSION, _customFieldsVersion: CF_VERSION });
+  assert.equal(res.headers.ETag, toCompositeEtag(NEXT_VERSION, CF_NEXT_VERSION));
+});
+
+test('the definitions probe loads no row and carries attrValues', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  await controller.create('product', { data: { attributes: { name: 'W', custom_fields: { CF_QTY: 3 } } } }, request, headerSink());
+  assert.equal(calls[0].url, 'http://neo.local/etendo/sws/neo/product/product?_startRow=0&_endRow=-1&_noCount=true&attrValues=true');
+  assert.equal(calls[0].init?.method, 'GET');
+  assert.deepEqual(sentBody(calls[1]), { name: 'W', _customFields: { D2: 3 } });
+});
+
+test('a bad custom value is refused with 400 before the record write reaches Etendo', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  const { status, errors } = await statusAndErrors(controller.create('product', { data: { attributes: { custom_fields: { CF_QTY: 'three' } } } }, request));
+  assert.equal(status, 400);
+  assert.equal(errors![0].source.pointer, '/data/attributes/custom_fields/CF_QTY');
+  assert.ok(calls.every((call) => isProbe(call.url)));
+});
+
+test('a stale composite ETag (Etendo stale_record) is a 412', async () => {
+  const { controller } = customNeo(() => [409, { status: 409, error: 'stale_record', message: 'Changed after you read it.' }]);
+  await assert.rejects(
+    () => controller.patch('product', 'P1', { data: { attributes: { custom_fields: { CF_NOTE: 'y' } } } }, request, toCompositeEtag(VERSION, CF_VERSION)),
+    (error) => statusOf(error) === 412,
+  );
+});
+
+test('a write of custom_fields with a plain ETag and the flag on is a 412 that never reaches the record', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  await assert.rejects(
+    () => controller.patch('product', 'P1', { data: { attributes: { custom_fields: { CF_NOTE: 'y' } } } }, request, toEtag(VERSION)),
+    (error) => statusOf(error) === 412 && /predates the custom fields/.test(JSON.stringify((error as HttpException).getResponse())),
+  );
+  assert.ok(calls.every((call) => isProbe(call.url)));
+});
+
+test('a composite ETag on a resource without custom fields is a 412 without calling Etendo', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  await assert.rejects(
+    () => controller.patch('contact-category', 'C1', { data: { attributes: { name: 'X' } } }, request, toCompositeEtag(VERSION, CF_VERSION)),
+    (error) => statusOf(error) === 412,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('a 401 on the definitions probe evicts the cached token and answers 401', async () => {
+  let evictions = 0;
+  const { calls, controller } = customNeo(() => recordAnswer(), () => [401, { error: { message: 'Token has been revoked', status: 401 } }]);
+  await assert.rejects(
+    () => controller.patch('product', 'P1', { data: { attributes: { custom_fields: { CF_NOTE: 'y' } } } }, { neoJwt: 'jwt', evictNeoJwt: () => { evictions += 1; } } as any, toCompositeEtag(VERSION, CF_VERSION)),
+    (error) => statusOf(error) === 401,
+  );
+  assert.equal(evictions, 1);
+  assert.equal(calls.length, 1);
+});
+
+test('a list with custom filters and sort sends attrFilters and attrSort and repeats them in the links', async () => {
+  const { calls, controller } = customNeo(() => [200, { response: { data: [], totalRows: 0, customFields: { definitions: CF_DEFINITIONS } } }]);
+  const result = await controller.list('product', request, {
+    filter: { name: 'W', 'custom_fields.CF_QTY': { gte: '2' } },
+    sort: '-custom_fields.CF_QTY,name',
+  }) as any;
+  const listCall = calls.find((call) => !isProbe(call.url))!;
+  const params = neoParams(listCall.url);
+  assert.deepEqual(JSON.parse(params.get('attrFilters')!), [{ definitionId: 'D2', operator: 'greaterOrEqual', value: 2 }]);
+  assert.equal(params.get('attrSortDef'), 'D2');
+  assert.equal(params.get('attrSortDir'), 'desc');
+  assert.equal(params.get('attrValues'), 'true');
+  const self = decodeURIComponent(result.links.self);
+  assert.match(self, /filter\[custom_fields\.CF_QTY\]\[gte\]=2/);
+  assert.match(self, /sort=-custom_fields\.CF_QTY,name/);
+});
+
+test('GET /custom-fields requires exactly filter[resource] naming a top-level resource with custom fields', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  for (const query of [{}, { filter: {} }, { filter: { resource: 'product', other: 'x' } }, { filter: { resource: ['product'] } }, { page: { size: '1' }, filter: { resource: 'product' } }]) {
+    const { status, errors } = await statusAndErrors(controller.listCustomFields(request, query as any));
+    assert.equal(status, 400, JSON.stringify(query));
+    assert.equal(errors![0].code, 'invalid_query_parameter');
+  }
+  for (const resource of ['nope', 'contact-category', 'product-line', '__proto__']) {
+    const { status, errors } = await statusAndErrors(controller.listCustomFields(request, { filter: { resource } }));
+    assert.equal(status, 400, resource);
+    assert.equal(errors![0].source.parameter, 'filter[resource]');
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('GET /custom-fields lists every definition of the resource in sequence order, inactive ones with active false', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  const result = await controller.listCustomFields(request, { filter: { resource: 'product' } }) as any;
+  assert.ok(isProbe(calls[0].url));
+  assert.deepEqual(result.data.map((item: any) => [item.attributes.code, item.attributes.active]), [
+    ['CF_COLOR', true], ['CF_QTY', true], ['CF_NOTE', true], ['CF_OLD', false],
+  ]);
+  assert.deepEqual(result.data[0], {
+    type: 'custom-fields',
+    id: 'D4',
+    attributes: { code: 'CF_COLOR', name: 'Color', resource: 'product', data_type: 'list', mandatory: false, active: true, sequence_number: 10, options: [{ code: 'RED', label: 'Red' }] },
+    links: { self: '/api/v1/custom-fields/D4' },
+  });
+});
+
+test('GET /custom-fields answers an empty list when the flag is off', async () => {
+  const { controller } = customNeo(() => recordAnswer(), () => [200, { response: { data: [] } }]);
+  assert.deepEqual(await controller.listCustomFields(request, { filter: { resource: 'product' } }), { data: [] });
+});
+
+test('GET /custom-fields/{id} answers 404 for a malformed or unknown id', async () => {
+  const { calls, controller } = customNeo(() => recordAnswer());
+  for (const id of ['..', 'a-b', 'X'.repeat(33), '']) {
+    await assert.rejects(() => controller.getCustomField(id, request), (error) => statusOf(error) === 404, id);
+  }
+  assert.equal(calls.length, 0, 'a malformed id never reaches Etendo');
+  await assert.rejects(() => controller.getCustomField('D99', request), (error) => statusOf(error) === 404);
+  assert.equal(calls.length, 2, 'an unknown id is looked up in every resource with custom fields');
+});
+
+test('GET /custom-fields/{id} skips a resource the key cannot read and finds the field in the next one', async () => {
+  for (const status of [403, 404]) {
+    const { controller } = customNeo(() => recordAnswer(), (url) => (url.includes('/product/product?')
+      ? [status, { error: { message: 'no', status } }]
+      : [200, { response: { data: [], customFields: { definitions: CF_DEFINITIONS } } }]));
+    const result = await controller.getCustomField('D2', request) as any;
+    assert.equal(result.data.attributes.resource, 'contacts', String(status));
+    assert.equal(result.data.attributes.code, 'CF_QTY');
+  }
+});
+
+test('GET /custom-fields/{id} fails with 502 when Etendo is down instead of answering 404', async () => {
+  const { controller } = customNeo(() => recordAnswer(), () => [500, { error: { message: 'boom' } }]);
+  await assert.rejects(() => controller.getCustomField('D2', request), (error) => statusOf(error) === 502);
+  const unreachable = new PublicApiController(customSchema(), 'http://neo.local/etendo', (async () => { throw new TypeError('fetch failed'); }) as typeof fetch);
+  await assert.rejects(() => unreachable.getCustomField('D2', request), (error) => statusOf(error) === 502);
 });
