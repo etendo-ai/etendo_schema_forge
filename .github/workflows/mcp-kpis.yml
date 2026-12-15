@@ -7,10 +7,12 @@ name: MCP KR2.1 comparison
 # `unverified` do not). Their OAuth tokens and snapshots live in the MCP_KPIS_STATE secret
 # (mcp-tests/scripts/ci-state.sh) and are written back after every run (a refresh may rotate a token).
 #
-# Holded is measured only on demand (`measure_holded`): it changes far less often than Etendo GO and
-# is not ours. That run publishes its Holded side as the asset of the `holded-reference` release;
-# every other run measures only Etendo and reuses that reference probe by probe (--reference-from).
-# A probe changed since the reference is stale: not evaluable, and listed in the summary.
+# Holded is measured again only when its MCP changed: every run reads Holded's live tools/list (no
+# LLM) and compares its digest with the cached reference's (`runner.reference check`). A tool added,
+# removed or rewritten — or no reference yet, or `measure_holded` — measures both sides and, when
+# official, replaces the `holded-reference` release asset. Otherwise only Etendo is measured and
+# Holded's reference is reused probe by probe (--reference-from); a probe changed since is stale:
+# not evaluable, and listed in the summary.
 #
 # The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
 # run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
@@ -37,7 +39,7 @@ on:
         type: boolean
         default: true
       measure_holded:
-        description: Measure Holded too and replace the cached Holded reference
+        description: Measure Holded even if its MCP did not change, and replace the cached reference
         type: boolean
         default: false
 
@@ -60,7 +62,7 @@ jobs:
     env:
       SUITE: ${{ inputs.suite || 'okr' }}
       REPEAT: ${{ inputs.repeat || '3' }}
-      MEASURE_HOLDED: ${{ inputs.measure_holded && 'true' || 'false' }}
+      FORCE_HOLDED: ${{ inputs.measure_holded && 'true' || 'false' }}
       REFERENCE_DIR: ${{ github.workspace }}/holded-reference
     steps:
       - uses: actions/checkout@v4
@@ -74,21 +76,35 @@ jobs:
           MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
         run: printf '%s' "$MCP_KPIS_STATE" | scripts/ci-state.sh unpack
 
-      - name: Fetch the Holded reference
-        if: env.MEASURE_HOLDED != 'true'
+      - name: Decide whether to measure Holded
+        id: holded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          decide() { echo "measure=$1" >> "$GITHUB_OUTPUT"; echo "Holded: $2" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ "$FORCE_HOLDED" = true ]; then decide true "measured (requested)"; exit 0; fi
           if ! gh release download holded-reference --repo "$GITHUB_REPOSITORY" \
                --pattern holded-reference.tar.gz --dir "$RUNNER_TEMP"; then
-            echo "::error::no Holded reference yet: run this workflow once with measure_holded=true"; exit 1
+            decide true "measured (no reference yet)"; exit 0
           fi
           tar -xzf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE"
+          set +e
+          uv run python -m runner.reference check --config config.ci.toml --target holded \
+            --reference "$REFERENCE_DIR" 2>&1 | tee "$RUNNER_TEMP/holded-check.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          case "$code" in
+            0) decide false "reference reused (MCP unchanged)" ;;
+            3) decide true "measured again: $(tail -1 "$RUNNER_TEMP/holded-check.log")" ;;
+            *) echo "::warning::could not read Holded's catalogue; reusing the reference without knowing if it changed"
+               decide false "reference reused (catalogue could not be checked)" ;;
+          esac
 
       - name: Compare
         id: compare
         env:
           ETENDO_PROXY_API_KEY: ${{ secrets.ETENDO_PROXY_API_KEY }}
+          MEASURE_HOLDED: ${{ steps.holded.outputs.measure }}
         # Exit 1 = the run completed but some attempt has a harness error: the summary still exists
         # and says so. Exit 2 = refused before measuring (auth, preflight, dirty target): fail.
         run: |
@@ -111,19 +127,19 @@ jobs:
 
       - name: Publish the Holded reference
         # Only a measured, official Holded side becomes the reference the weekly runs reuse.
-        if: env.MEASURE_HOLDED == 'true' && steps.compare.outputs.official == 'true'
+        if: steps.holded.outputs.measure == 'true' && steps.compare.outputs.official == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           COMPARE_ID: ${{ steps.compare.outputs.compare_id }}
         run: |
-          mkdir -p "$REFERENCE_DIR/targets"
+          rm -rf "$REFERENCE_DIR" && mkdir -p "$REFERENCE_DIR/targets"
           cp "runs/$COMPARE_ID/compare.json" "$REFERENCE_DIR/"
           cp -r "runs/$COMPARE_ID/targets/holded" "$REFERENCE_DIR/targets/"
           tar -czf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE" holded-reference
           gh release view holded-reference --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create holded-reference --repo "$GITHUB_REPOSITORY" --latest=false \
                  --title "Holded reference for the weekly MCP comparison" \
-                 --notes "Replaced by mcp-kpis.yml runs with measure_holded=true. Not a product release."
+                 --notes "Replaced by mcp-kpis.yml when Holded's MCP changes. Not a product release."
           gh release upload holded-reference "$RUNNER_TEMP/holded-reference.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit holded-reference --repo "$GITHUB_REPOSITORY" --notes "Holded measured in $COMPARE_ID."
 

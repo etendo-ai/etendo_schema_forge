@@ -2,7 +2,8 @@
 # brujula: cross my open GitHub issues with my open Jira tasks (ETP).
 # A pair is "sibling" when either side links the other: the Jira text (description,
 # comments) holds the issue URL, or the issue text (body, comments) holds the ETP key.
-# Output: TSV sections PAIRS, JIRA_ONLY, GITHUB_ONLY, MISMATCH (one side done, the other open).
+# Output: TSV sections PAIRS, JIRA_ONLY, GITHUB_ONLY, MISMATCH (one side done, the other open),
+# BOT (my items the etendo bot stopped on), with the bot status from its board as a column.
 # Needs: gh (authenticated), jira CLI (authenticated), jq.
 set -euo pipefail
 
@@ -31,7 +32,14 @@ while IFS=$'\t' read -r key rest; do
   printf '%s\t%s\t%s\t%s\n' "$key" "$status" "$links" "$summary" >> "$TMP/jira-links.tsv"
 done < "$TMP/jira.tsv"
 
-# 3. Join. The etendosoftware/etendo-ai repo moved to etendo-ai/etendo-ai: same issue numbers.
+# 3. The etendo bot board (org project 3): one item per task the bot classifies and pre-works,
+# with its run status (not the ticket's). Its issues mirror Jira tasks (body "Jira: <url>",
+# written by etendo-board-sync), so they are bot state, never Roadmap siblings.
+gh project item-list 3 --owner etendo-ai --limit 500 --format json > "$TMP/board.json" 2>/dev/null \
+  || echo '{"items":[]}' > "$TMP/board.json"
+gh api user -q .login > "$TMP/me" 2>/dev/null || : > "$TMP/me"
+
+# 4. Join. The etendosoftware/etendo-ai repo moved to etendo-ai/etendo-ai: same issue numbers.
 python3 - "$TMP" <<'PY'
 import sys, subprocess, json
 tmp = sys.argv[1]
@@ -44,6 +52,27 @@ jira = {}
 for line in open(f"{tmp}/jira-links.tsv"):
     key, status, links, summary = line.rstrip("\n").split("\t", 3)
     jira[key] = {"status": status, "links": {norm(l) for l in links.split(",") if l}, "summary": summary}
+
+# Bot board, keyed by Jira key (the "Tarea" field, else the ETP key of the title) and by issue.
+import re
+me = open(f"{tmp}/me").read().strip()
+bot_by_key, bot_by_ref, mirrors, mine_on_board = {}, {}, set(), []
+for it in json.load(open(f"{tmp}/board.json"))["items"]:
+    c = it.get("content") or {}
+    ref = norm(f"{c.get('repository')}#{c.get('number')}") if c.get("number") else None
+    m = re.search(r"ETP-[0-9]+", it.get("title") or "")
+    key = it.get("tarea") or (m.group(0) if m else None)
+    b = {"status": it.get("status") or "-", "motivo": it.get("motivo") or "",
+         "espera": it.get("espera a") or "", "ref": ref, "key": key, "title": it.get("title") or ""}
+    if key: bot_by_key[key] = b
+    if ref: bot_by_ref[ref] = b
+    if ref and "etendo-board-sync" in (c.get("body") or ""): mirrors.add(ref)
+    if key in jira or ref in gh or me in (it.get("assignees") or []): mine_on_board.append(b)
+def bot(key=None, ref=None):
+    b = bot_by_key.get(key) or bot_by_ref.get(ref)
+    return b["status"] if b else "-"
+for ref in mirrors:
+    gh.pop(ref, None)
 
 pairs, paired_gh, paired_jira = [], set(), set()
 for key, j in jira.items():
@@ -72,19 +101,19 @@ def archived(ref):
         _archived[repo] = out.stdout.strip() == "true"
     return _archived[repo]
 
-print("## PAIRS\tjira\tjira_status\tgithub\tlinked\tgithub_state")
+print("## PAIRS\tjira\tjira_status\tgithub\tlinked\tgithub_state\tbot")
 mismatch = []
 for key, ref, how in sorted(pairs):
     st = "OPEN" if ref in gh else state(ref)
-    print(f"\t{key}\t{jira[key]['status']}\t{ref}\t{how}\t{st}")
+    print(f"\t{key}\t{jira[key]['status']}\t{ref}\t{how}\t{st}\t{bot(key, ref)}")
     if st == "CLOSED":
         mismatch.append(f"\t{key} open in Jira ({jira[key]['status']}) but {ref} is CLOSED")
-print("## JIRA_ONLY\tjira\tstatus\tsummary")
+print("## JIRA_ONLY\tjira\tstatus\tbot\tsummary")
 for key in sorted(jira.keys() - paired_jira):
-    print(f"\t{key}\t{jira[key]['status']}\t{jira[key]['summary']}")
-print("## GITHUB_ONLY\tgithub\tmentions_etp_not_mine\ttitle")
+    print(f"\t{key}\t{jira[key]['status']}\t{bot(key)}\t{jira[key]['summary']}")
+print("## GITHUB_ONLY\tgithub\tmentions_etp_not_mine\tbot\ttitle")
 for ref in sorted(gh.keys() - paired_gh):
-    print(f"\t{ref}{' (ARCHIVED)' if archived(ref) else ''}\t{','.join(sorted(gh[ref]['keys'])) or '-'}\t{gh[ref]['title']}")
+    print(f"\t{ref}{' (ARCHIVED)' if archived(ref) else ''}\t{','.join(sorted(gh[ref]['keys'])) or '-'}\t{bot(ref=ref)}\t{gh[ref]['title']}")
 # An open issue whose every linked Jira task (mine or not) is Done looks in progress but is not.
 def jira_done(key):
     out = subprocess.run(["jira", "issue", "view", key, "--raw"], capture_output=True, text=True)
@@ -101,4 +130,10 @@ for ref, g in gh.items():
 print("## MISMATCH")
 for m in mismatch:
     print(m)
+# Where the bot stopped on something of mine: it needs a person, failed, or waits for a task.
+print("## BOT\tstatus\ttask\tgithub\twaits_for\treason")
+for b in sorted(mine_on_board, key=lambda b: (b["status"], b["key"] or "")):
+    if b["status"] in ("Requiere humano", "Falló", "Esperando otra tarea"):
+        reason = " ".join(b["motivo"].split())[:200] or b["title"]
+        print(f"\t{b['status']}\t{b['key'] or '-'}\t{b['ref'] or '-'}\t{b['espera'] or '-'}\t{reason}")
 PY

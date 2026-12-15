@@ -1,8 +1,11 @@
+import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useUI } from '@/i18n';
 import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
 import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
@@ -129,6 +132,13 @@ export function syncReportUrl({ state, report, selectedOrgId, opening, current, 
 
 /** The export buttons of the top bar. */
 export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, exportTooLong, onExport }) {
+  const ui = useUI();
+  // ETP-6722 obs 11: a render can take seconds; say it is on its way. Gone when it ends (a failure shows inline).
+  useEffect(() => {
+    if (!exporting) return undefined;
+    const id = toast.loading(ui('reportExportGenerating', { format: exporting.toUpperCase() }));
+    return () => toast.dismiss(id);
+  }, [exporting]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!formats.length) return null;
   return (
     <div className="flex items-center gap-1">
@@ -189,7 +199,7 @@ export function ReportToolbar({ ui, onBack, children }) {
   return (
     <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0" data-testid="DynamicReportView__toolbar">
       <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-        {ui('cancel')}
+        {ui('goBack')}
       </Button>
       {children}
     </div>

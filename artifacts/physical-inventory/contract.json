@@ -1,8 +1,8 @@
 {
-  "version": "0.41.0",
+  "version": "0.42.0",
   "generatedAt": "2026-07-29T14:51:09.380Z",
-  "updatedAt": "2026-12-10T16:41:32.763Z",
-  "checksum": "2e7b97b5d10a62dd",
+  "updatedAt": "2026-12-14T15:27:25.015Z",
+  "checksum": "14a426f06c2748c0",
   "frontendContract": {
     "window": {
       "id": "168",
@@ -110,8 +110,7 @@
             "defaultValue": "@#Date@",
             "gridOrder": 1,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -163,8 +162,7 @@
             "inputMode": "search",
             "gridOrder": 3,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -219,8 +217,7 @@
             },
             "gridOrder": 5,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@Processed@='Y' & @#ShowAcct@='Y'",
@@ -270,8 +267,7 @@
             ],
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -288,9 +284,6 @@
             "reference": "Project",
             "inputMode": "search",
             "section": "principal",
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -317,9 +310,6 @@
             "reference": "Costcenter",
             "inputMode": "selector",
             "section": "principal",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -361,8 +351,7 @@
             ],
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -438,9 +427,6 @@
               "source": "SELECT COALESCE(MAX(Line),0)+10 AS DefaultValue FROM M_InventoryLine WHERE M_Inventory_ID=@M_Inventory_ID@"
             },
             "defaultValue": "@SQL=SELECT COALESCE(MAX(Line),0)+10 AS DefaultValue FROM M_InventoryLine WHERE M_Inventory_ID=@M_Inventory_ID@",
-            "validation": {
-              "maxLength": 10
-            },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
               "evaluable": true,
@@ -469,8 +455,7 @@
             "gridOrder": 1,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_Inventory_Product"
@@ -501,8 +486,7 @@
             "inputMode": "search",
             "defaultValue": "@SQL=SELECT M_LOCATOR_ID AS DEFAULTVALUE FROM M_LOCATOR WHERE AD_ISORGINCLUDED(@AD_Org_ID@, M_LOCATOR.AD_Org_ID, @#AD_Client_ID@) <> -1 AND ISACTIVE='Y' AND M_WAREHOUSE_ID=@M_WAREHOUSE_ID@  ORDER BY M_LOCATOR.ISDEFAULT DESC",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "validationRule": {
               "code": "M_Locator.M_Warehouse_ID=@M_Warehouse_ID@",
@@ -556,9 +540,6 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "validation": {
-              "maxLength": 10
-            },
             "displayLogic": {
               "raw": "@HASSECONDUOM@=1",
               "evaluable": true
@@ -581,7 +562,6 @@
             "columnWidth": 192,
             "validation": {
               "required": true,
-              "maxLength": 10,
               "minimum": 0
             },
             "readOnlyLogic": {
@@ -608,8 +588,7 @@
             "gridOrder": 4,
             "gridReadOnly": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -629,8 +608,7 @@
             "columnWidth": 192,
             "gridReadOnly": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -644,9 +622,6 @@
             "required": false,
             "grid": false,
             "form": true,
-            "validation": {
-              "maxLength": 10
-            },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
               "evaluable": true,
@@ -673,10 +648,7 @@
             "gridOrder": 5,
             "grow": true,
             "columnWidth": 192,
-            "gridReadOnly": true,
-            "validation": {
-              "maxLength": 10
-            }
+            "gridReadOnly": true
           }
         ],
         "searchableFields": [],
@@ -808,8 +780,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -820,8 +791,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -844,8 +814,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -865,10 +834,7 @@
             "column": "GenerateList",
             "type": "button",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "updateQuantities",
@@ -876,10 +842,7 @@
             "column": "UpdateQty",
             "type": "button",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "processNow",
@@ -887,10 +850,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "posted",
@@ -900,8 +860,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -912,8 +871,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -922,10 +880,7 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "costCenter",
@@ -933,10 +888,7 @@
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "asset",
@@ -944,10 +896,7 @@
             "column": "A_Asset_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "activity",
@@ -955,10 +904,7 @@
             "column": "C_Activity_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "stDimension",
@@ -966,10 +912,7 @@
             "column": "User1_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "salesCampaign",
@@ -977,10 +920,7 @@
             "column": "C_Campaign_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "ndDimension",
@@ -988,10 +928,7 @@
             "column": "User2_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "trxOrganization",
@@ -999,10 +936,7 @@
             "column": "AD_OrgTrx_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "etblkpBulkposting",
@@ -1012,8 +946,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1024,8 +957,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1036,8 +968,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1048,8 +979,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1060,8 +990,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1072,8 +1001,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1084,8 +1012,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1096,8 +1023,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1108,8 +1034,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1120,8 +1045,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ],
@@ -1138,10 +1062,7 @@
             "column": "Line",
             "type": "integer",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "product",
@@ -1151,8 +1072,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1161,10 +1081,7 @@
             "column": "M_AttributeSetInstance_ID",
             "type": "productAttribute",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "storageBin",
@@ -1174,8 +1091,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1195,10 +1111,7 @@
             "column": "QuantityOrder",
             "type": "quantity",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "orderUOM",
@@ -1206,10 +1119,7 @@
             "column": "M_Product_Uom_Id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "quantityOrderBook",
@@ -1217,10 +1127,7 @@
             "column": "QuantityOrderBook",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "quantityCount",
@@ -1231,7 +1138,6 @@
             "required": true,
             "validation": {
               "required": true,
-              "maxLength": 10,
               "minimum": 0
             }
           },
@@ -1243,8 +1149,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1255,8 +1160,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1265,10 +1169,7 @@
             "column": "Cost",
             "type": "decimal",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "relatedInventory",
@@ -1276,10 +1177,7 @@
             "column": "Relatedinventorylineid",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "etgoQtydiff",
@@ -1287,10 +1185,7 @@
             "column": "EM_Etgo_Qtydiff",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "client",
@@ -1300,8 +1195,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1312,8 +1206,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1324,8 +1217,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1336,8 +1228,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1348,8 +1239,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1360,8 +1250,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1372,8 +1261,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1384,8 +1272,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1396,8 +1283,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ],

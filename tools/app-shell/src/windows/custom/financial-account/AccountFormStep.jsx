@@ -94,7 +94,8 @@ export function AccountFormStep({
     }
   }, [defaultCountryId, countryId]);
 
-  // The allowed currency set (EUR/USD/GBP) is enforced server-side by the
+  // The offered currencies (organization currency, currencies with a conversion
+  // range against it, and EUR/USD/GBP) are decided server-side by the account's
   // C_Currency_ID selector; `currencies` arrives already restricted, so this is
   // just a client-side (staticOptions) chip picker over that list.
   const selectedCurrency = currencies.find((currency) => currency.id === currencyId) || null;

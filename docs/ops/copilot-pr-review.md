@@ -51,4 +51,4 @@ change request blocks the merge by themselves.
 ## Changing the rules
 
 The logic and its tests live in schema_forge_core (`cli/src/pr-review.js`, `cli/test/pr-review.test.js`).
-The report title still says "Copilot PR Review": it comes from that CLI and changes there.
+The report title ("PR diff rules", ETP-6729) comes from that CLI and reaches this repo with the package bump.

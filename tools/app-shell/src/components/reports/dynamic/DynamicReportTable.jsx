@@ -29,12 +29,17 @@ function rowDisplayName(row, ui) {
 }
 
 function VariationCells({ parts }) {
+  const ui = useUI();
   const moved = Number(parts.variationAmount) || 0;
+  // ETP-6722 obs 5: no percentage against a base of 0, so a figure that appears says "Nuevo"; no change says "—".
+  const pillText = parts.variationPct != null ? pct(parts.variationPct) : ui('dynamicReportVariationNew');
   return (
     <>
       <td className={cn(NUM, TREND_CLASS[parts.trend])} data-testid="DynamicReportTable__variation">{amount(parts.variationAmount)}</td>
       <td className={NUM} data-testid="DynamicReportTable__variationPct">
-        {parts.variationPct != null && moved !== 0 && <TrendPill trend={parts.trend} up={moved > 0} data-testid="TrendPill__2e8fe9">{pct(parts.variationPct)}</TrendPill>}
+        {moved !== 0
+          ? <TrendPill trend={parts.trend} up={moved > 0} data-testid="TrendPill__2e8fe9">{pillText}</TrendPill>
+          : <span className="text-muted-foreground">—</span>}
       </td>
     </>
   );
@@ -153,11 +158,11 @@ function RowToggle({ row, name, open, split, splittable, onToggle, onToggleSplit
   );
 }
 
-/** A leaf account's name opens its ledger (F9); any other row's name is plain text. */
-function RowName({ drillable, name, onOpenLedger }) {
+/** A leaf account's name opens its ledger (F9); an open summary row's, the ledger of its subtree (ETP-6722 obs 2); any other is plain text. */
+function RowName({ drillable, name, onOpenLedger, subtree = false }) {
   if (!(onOpenLedger && drillable)) return <span>{name}</span>;
   return (
-    <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpenLedger} data-testid="DynamicReportTable__ledger">
+    <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpenLedger} data-testid={subtree ? 'DynamicReportTable__subtreeLedger' : 'DynamicReportTable__ledger'}>
       {name}
     </Button>
   );
@@ -210,7 +215,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
           <tr className="text-xs font-semibold text-text-primary bg-muted border-b border-border-subtle">
             <th scope="col" rowSpan={headRows} className={cn(th, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[16rem]')}>{ui('dynamicReportConcept')}</th>
             {periodRow && groups.map((g) => (
-              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__group">{g.label}</th>
+              <th key={g.pos} scope="colgroup" colSpan={g.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} title={g.partial ? ui('dynamicReportPartialPeriods') : undefined} data-testid="DynamicReportTable__group">{g.label}</th>
             ))}
             {!periodRow && groups.flatMap((g) => g.amounts.map((a) => (
               <th key={`${g.pos}-${a.field}`} scope="colgroup" colSpan={a.columns.length} className={cn(th, 'text-center border-l border-border-subtle whitespace-nowrap')} data-testid="DynamicReportTable__amount">{ui(a.labelKey)}</th>
@@ -274,6 +279,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
                       data-testid="RowToggle__2e8fe9" />
                     <RowName
                       drillable={drillable || explainable}
+                      subtree={open && Boolean(row.foldedRange)}
                       name={name}
                       onOpenLedger={explainable ? () => opener(groups.find((g) => g.pos === 0), 'current')(row.amount) : onOpenLedger && (() => { const calc = foldedCalculated(row, 0, 'current', mode); onOpenLedger(row, null, row.amount - calc, calc); })}
                       data-testid="RowName__2e8fe9" />

@@ -5,6 +5,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DYNAMIC_REPORT_IDS, classicRenderParams, opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
 
+const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('sonner', () => ({ toast: toastMock }));
 let mockSearchParams = new URLSearchParams();
 let lastView = null;
 let lastLedgerView = null;
@@ -386,6 +388,39 @@ describe.each([
     open(id);
     await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
     expect(screen.queryByTestId('DynamicAgingView')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReportViewerPage — report link the catalogue does not hold (ETP-6722 obs 9)', () => {
+  beforeEach(() => {
+    toastMock.error.mockClear();
+    setSearchParamsSpy.mockClear();
+    mockFlagOn = true;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORTS) });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('an unknown report id says so once and drops `report` from the URL, keeping the category', async () => {
+    mockSearchParams = new URLSearchParams('report=no-such-report&category=finance');
+    render(<ReportViewerPage />);
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('reportNotFound'));
+    const [next, opts] = setSearchParamsSpy.mock.calls.at(-1);
+    expect(next.has('report')).toBe(false);
+    expect(next.get('category')).toBe('finance');
+    expect(opts).toEqual({ replace: true });
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a report the catalogue holds opens without any toast', async () => {
+    open('profit-loss');
+    expect(await screen.findByTestId('DynamicReportView')).toBeInTheDocument();
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it('the old viewer\'s back button reads "goBack" and keeps its test id', async () => {
+    mockFlagOn = false;
+    open('profit-loss');
+    expect(await screen.findByTestId('action-cancel')).toHaveTextContent('goBack');
   });
 });
 

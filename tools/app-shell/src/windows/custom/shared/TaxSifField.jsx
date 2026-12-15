@@ -29,6 +29,9 @@ import { isEtendoTrue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.
  *     em_etvfac_igic_regime         @etvfac_type_igic@='Y'  (tAXType 03, IGIC) — always
  *     EM_Etvfac_Ipsi_Regime         @etvfac_type_ipsi@='Y'  (tAXType 02, IPSI) — always
  *     EM_Etvfac_Exemption_Cause     @isTaxExempt@='Y'                          — additionally
+ *       (options depend on the tax type: IGIC offers E1–E8, IVA only E1–E6 (E7/E8 are
+ *       IGIC-only, AEAT §15.5), IPSI only E1–E6 with the Ley 8/1991 descriptions —
+ *       AEAT Validaciones Veri*Factu §5.2.3; same column/codes)
  *     em_etvfac_cause_not_taxable   @IsNoTaxable@='Y' & @isTaxExempt@='N'      — additionally
  *
  * Crucially, the Verifactu régimen field does NOT depend on exempt/non-subject —
@@ -139,6 +142,16 @@ TaxSifField.inlineInHeaderCard = true;
 
 const TBAI_PROFILES = new Set(['tbai', 'sii+tbai']);
 
+// Verifactu exemption catalog per tAXType. IGIC (03) offers E1–E8; IVA (01) only E1–E6,
+// since E7/E8 are IGIC-only causes (AEAT §15.5); IPSI (02, Ceuta/Melilla) only E1–E6 with
+// its own Ley 8/1991 descriptions (AEAT §5.2.3). An unknown tax type keeps the full list.
+const VERIFACTU_EXEMPTION_OPTIONS_BY_TAX_TYPE = {
+  '01': 'verifactuExemptionIva',
+  '02': 'verifactuExemptionIpsi',
+};
+const VERIFACTU_EXEMPTION_KEY = 'etvfacExemptionCause';
+const VERIFACTU_EXEMPTION_COLUMN = 'EM_Etvfac_Exemption_Cause';
+
 // Verifactu tAXType → régimen column + option builder key. tAXType 01=IVA, 03=IGIC, 02=IPSI
 // (see VERIFACTU_TAX_TYPE_OPTIONS in fiscalConfig.utils.js).
 const VERIFACTU_REGIME_BY_TAX_TYPE = {
@@ -154,7 +167,11 @@ const VERIFACTU_REGIME_BY_TAX_TYPE = {
  *   - Verifactu → the régimen field for the config tax type is ALWAYS included,
  *     PLUS the exención field when exempt, OR the no-sujeción field when
  *     non-subject (and not exempt). So: normal → [régimen]; non-subject →
- *     [régimen, no-sujeción]; exempt → [régimen, exención].
+ *     [régimen, no-sujeción]; exempt → [régimen, exención]. The exención options
+ *     follow the config tax type: IGIC (03) offers E1–E8, IVA (01) only E1–E6 (E7/E8
+ *     are IGIC-only, AEAT §15.5), IPSI (02) only E1–E6 with the IPSI (Ley 8/1991)
+ *     descriptions (AEAT §5.2.3). The stored code is the same
+ *     `EM_Etvfac_Exemption_Cause` column in every case.
  *
  * `targets` (optional) applies the DOCUMENT-DIRECTION gate on top of the profile:
  * the profile says which systems the ORG has configured, `targets` says which of
@@ -203,7 +220,7 @@ export function selectSifFields({ profile, verifactuRecord, data, ui, targets = 
       fields.push(buildField(regime.key, regime.column, regime.labelKey, regime.optionsKey, ui));
     }
     if (exempt) {
-      fields.push(buildField('etvfacExemptionCause', 'EM_Etvfac_Exemption_Cause', 'taxSif.field.verifactuExemption', 'verifactuExemption', ui));
+      fields.push(buildVerifactuExemptionField(verifactuRecord.tAXType, data, ui));
     } else if (nonTaxable) {
       fields.push(buildField('etvfacCauseNotTaxable', 'em_etvfac_cause_not_taxable', 'taxSif.field.verifactuNonSubject', 'verifactuNonSubject', ui));
     }
@@ -253,6 +270,28 @@ export function pickRegimeChild(children, { isEquivalentChargeKey = 'oBSPTIEquiv
   return candidates.length === 1 ? candidates[0] : null;
 }
 
+/**
+ * Builds the VERI*FACTU exención field. IVA and IPSI offer only their own catalog (E1–E6);
+ * a tax that already stores a code outside it (e.g. E7/E8 saved before these catalogs
+ * existed) keeps that code as one extra option, so the field shows what is stored
+ * instead of an empty box and the user can replace it.
+ */
+function buildVerifactuExemptionField(taxType, data, ui) {
+  const optionsKey = VERIFACTU_EXEMPTION_OPTIONS_BY_TAX_TYPE[taxType] || 'verifactuExemption';
+  const field = buildField(
+    VERIFACTU_EXEMPTION_KEY, VERIFACTU_EXEMPTION_COLUMN, 'taxSif.field.verifactuExemption',
+    optionsKey, ui,
+  );
+  if (optionsKey === 'verifactuExemption') return field;
+  const stored = data?.[VERIFACTU_EXEMPTION_KEY] ?? data?.[VERIFACTU_EXEMPTION_COLUMN];
+  const isKnown = field.options.some((opt) => opt.value === stored);
+  if (stored && !isKnown && OPTION_VALUES.verifactuExemption.includes(stored)) {
+    const legacy = buildOptions('verifactuExemption', ui).find((opt) => opt.value === stored);
+    field.options = [...field.options, legacy];
+  }
+  return field;
+}
+
 function buildField(key, column, labelKey, optionsKey, ui) {
   return {
     key,
@@ -279,12 +318,22 @@ const OPTION_VALUES = {
   verifactuIgicRegime: ['01', '02', '03', '04', '05', '07', '08', '09', '10', '11', '14', '15', '17', '18', '19', '20', '21'],
   verifactuIpsiRegime: ['01', '08', '11', '18', '19', '20'],
   verifactuExemption: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'],
+  // IVA (tAXType 01): E7/E8 are IGIC-only (AEAT §15.5). Same labels as verifactuExemption.
+  verifactuExemptionIva: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6'],
+  // IPSI (tAXType 02): AEAT §5.2.3 only allows E1–E6, described by Ley 8/1991.
+  verifactuExemptionIpsi: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6'],
   verifactuNonSubject: ['N1', 'N2'],
 };
 
+// Catalogs that reuse the i18n labels of another catalog (same codes, same descriptions).
+const OPTION_LABEL_KEYS = {
+  verifactuExemptionIva: 'verifactuExemption',
+};
+
 function buildOptions(optionsKey, ui) {
+  const labelKey = OPTION_LABEL_KEYS[optionsKey] || optionsKey;
   return OPTION_VALUES[optionsKey].map((value) => {
-    const labelText = ui(`taxSif.opt.${optionsKey}.${value}`);
+    const labelText = ui(`taxSif.opt.${labelKey}.${value}`);
     return {
       value,
       // Prefix code so the AEAT key stays visible even before/without a translation.

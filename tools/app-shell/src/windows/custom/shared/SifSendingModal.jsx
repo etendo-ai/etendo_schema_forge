@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
@@ -179,20 +180,15 @@ export default function SifSendingModal({
               {ui(bodyKey)}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
+              <PopupButton
+                variant="secondary"
                 onClick={handleClose}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
-              >
+                data-testid="PopupButton__1be271">
                 {ui('cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleSend}
-                style={{ padding: '8px 16px', borderRadius: '8px', background: 'var(--status-info-fg)', color: 'hsl(var(--card))', border: 'none', cursor: 'pointer' }}
-              >
+              </PopupButton>
+              <PopupButton labelOnly onClick={handleSend} data-testid="PopupButton__1be271">
                 {ui('sendToSifConfirm')}
-              </button>
+              </PopupButton>
             </div>
           </>
         )}
@@ -251,13 +247,12 @@ export default function SifSendingModal({
               )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
+              <PopupButton
+                variant="secondary"
                 onClick={handleClose}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid hsl(var(--border-subtle))', cursor: 'pointer', background: 'hsl(var(--card))' }}
-              >
+                data-testid="PopupButton__1be271">
                 {ui('close')}
-              </button>
+              </PopupButton>
             </div>
           </>
         )}

@@ -810,3 +810,14 @@ for the shared rate rules, completed-document lock, line conversion and pricing 
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) and the payment-details **Exchange Rate** (`finaccTxnConvertRate`, `Finacc_Txn_Convert_Rate`, read-only) are now `decimal` in the contract (`tsType: number`); the latter renders as a number field, without the former 12-character `maxLength`.
+
+## Inactive accounting dimensions on REST and MCP — ETP-6709
+
+The UI hides `project` / `costcenter` (header and lines) when the dimension is deactivated in the
+accounting schema. With the dimension inactive for the caller's client and organization,
+`etendo_schema` omits both fields on `header` and `lines`, and a create or update that sets either to
+a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDimensionInactive`,
+`fields` names them). Sending the stored value, `null` or blank still passes, reads are unchanged and
+active dimensions behave as before. Document base type `POO`. A missing field in `etendo_schema`
+means the dimension is deactivated in *Accounting schema > Dimensions*. The processed-order lock of the
+sales order is not part of it. Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29.

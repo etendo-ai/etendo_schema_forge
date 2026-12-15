@@ -66,8 +66,8 @@ const addLineFields = {
     { key: 'aeatsiiModif', column: 'EM_Aeatsii_Modif', type: 'text', required: true, label: 'Modification in SII', defaultValue: 'N' },
     { key: 'aeatsiiErrorRegistral', column: 'EM_Aeatsii_Error_Registral', type: 'checkbox', required: true, label: 'Register Error Modified' },
     { key: 'aeatsiiDup', column: 'EM_Aeatsii_Dup', type: 'text', required: true, label: 'Correct synchronization error', defaultValue: 'N' },
-    { key: 'aeatsiiErrorCode', column: 'EM_Aeatsii_Error_Code', type: 'text', label: 'SII error code' },
-    { key: 'aeatsiiErrorMsg', column: 'EM_Aeatsii_Error_Msg', type: 'text', label: 'SII error message' },
+    { key: 'aeatsiiErrorCode', column: 'EM_Aeatsii_Error_Code', type: 'text', label: 'SII error code', maxLength: 10 },
+    { key: 'aeatsiiErrorMsg', column: 'EM_Aeatsii_Error_Msg', type: 'text', label: 'SII error message', maxLength: 255 },
     { key: 'aeatsiiInsiidate', column: 'EM_Aeatsii_Insiidate', type: 'date', label: 'SII registry date' },
   ],
   derived: [
