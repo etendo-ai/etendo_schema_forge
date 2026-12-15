@@ -9,7 +9,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useAccountMutations } from '@/hooks/useAccountMutations.js';
 
@@ -64,7 +64,8 @@ export function DeleteAccountDialog({ open, onClose, onDeleted, account }) {
       open={open}
       onOpenChange={(value) => { if (!value) onClose?.(); }}
       data-testid="Dialog__delete-account">
-      <DialogContent className="max-w-md" data-testid="delete-account-dialog">
+      <DialogContent className="max-w-md" hideClose data-testid="delete-account-dialog">
+        <PopupCloseButton onClick={onClose} disabled={submitting} data-testid="PopupCloseButton__delete-account" />
         <DialogHeader data-testid="DialogHeader__delete-account">
           <DialogTitle data-testid="DialogTitle__delete-account">
             {ui('financeAccountsDeleteConfirmTitle')}
@@ -74,21 +75,22 @@ export function DeleteAccountDialog({ open, onClose, onDeleted, account }) {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__delete-account">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             disabled={submitting}
             data-testid="Button__delete-account-cancel">
             {ui('financeAccountsArchiveCancel')}
-          </Button>
-          <Button
-            variant="destructive"
+          </PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly
             onClick={handleConfirm}
             disabled={submitting}
             data-testid="delete-account-confirm"
           >
             {ui('financeAccountsDeleteConfirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

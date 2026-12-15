@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useUI } from '@/i18n';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { usePsd2ImportSettingsFlag } from '@/hooks/usePsd2ImportSettingsFlag.js';
 import {
   BankImportSettingsFields,
@@ -108,7 +109,8 @@ function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
       data-testid="Dialog__bankconnselect">
       {/* The base DialogContent is a one-column grid whose implicit track is `auto` (min-content), so a
             long unbreakable row would widen the whole dialog; `minmax(0,1fr)` lets children shrink. */}
-      <DialogContent className="bg-card grid-cols-[minmax(0,1fr)]" data-testid="bank-connection-account-select-modal">
+      <DialogContent className="bg-card grid-cols-[minmax(0,1fr)]" hideClose data-testid="bank-connection-account-select-modal">
+        <PopupCloseButton onClick={onCancel} data-testid="PopupCloseButton__bankconnselect" />
         <DialogHeader data-testid="DialogHeader__bankconnselect">
           <DialogTitle className="flex items-center gap-2" data-testid="DialogTitle__bankconnselect">
             {providerLogoUrl ? (
@@ -137,6 +139,7 @@ function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
             const subtitle = [secondaryName, acc.currency].filter(Boolean).join(' · ');
             const title = acc.iban ? chunkIban(acc.iban) : (acc.name || acc.saltEdgeAccountId);
             return (
+              // popup-button-ok: selectable bank-account card in the body, not a footer action
               <button
                 type="button"
                 key={acc.saltEdgeAccountId}
@@ -204,27 +207,25 @@ function BankConnectionAccountSelectModal({ selection, onConfirm, onCancel }) {
             data-testid="BankImportSettingsFields__5f0f32" />
         </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
+        <PopupFooter style={{ marginTop: 16 }} data-testid="PopupFooter__bankconnselect">
+          <PopupButton
+            variant="secondary"
             onClick={onCancel}
             data-testid="bank-connection-account-select-cancel"
-            className="rounded-lg border border-[hsl(var(--border-subtle))] px-4 py-2 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]"
           >
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             disabled={!canConfirm}
             onClick={() => (importSettingsEnabled
               ? onConfirm?.(selected, { ...importSettings })
               : onConfirm?.(selected))}
             data-testid="bank-connection-account-select-confirm"
-            className="rounded-lg bg-[hsl(var(--foreground))] px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground disabled:hover:bg-[hsl(var(--border-control))] disabled:hover:text-primary-foreground"
           >
             {ui('financeAccountsBankConnectionSelectConfirm')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
