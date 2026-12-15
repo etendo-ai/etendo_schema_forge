@@ -87,6 +87,14 @@ export const DYNAMIC_BALANCE_REPORTS = 'dynamic-balance-reports';
 export const TREASURY_AGING_REPORTS = 'treasury-aging-reports';
 
 /**
+ * ETP-6417 — interactive Stock report (inventory-stock-report, Warehouse cell) on the dynamic report engine
+ * (`DynamicStockView`, `tree: 'groups'`). On: the report opens the dynamic view (stock at a date, grouping, comparison, KPIs,
+ * movements and document drill). Off: today's viewer, byte for byte. Rolled out apart from `dynamic-reports`: neither flag
+ * affects the other. Frontend-only: the handler answers the same whatever this says. Visual gating only, like `dynamic-reports`.
+ */
+export const DYNAMIC_STOCK_REPORT = 'dynamic-stock-report';
+
+/**
  * ETP-6151 — PSD2 statement import settings. On: connecting a bank account asks for "Importar
  * desde" and the statement grouping (both required, sent with the link), the edit panel enforces
  * them with help text, and statements of a bank-connected account can be deleted (processed ones
@@ -128,6 +136,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   [DYNAMIC_REPORTS]: false,
   [DYNAMIC_BALANCE_REPORTS]: false,
   [TREASURY_AGING_REPORTS]: false,
+  [DYNAMIC_STOCK_REPORT]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),

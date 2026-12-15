@@ -1549,7 +1549,7 @@
     },
     {
       "id": "dynamic-reports",
-      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. ETP-6417 adds the Stock report (inventory-stock-report): stock at a date as a grouped listing (tree: 'groups') with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen.",
+      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. The Stock report (inventory-stock-report, ETP-6417) moved to its own flag, dynamic-stock-report.",
       "owner": "Gremiger",
       "jira": "ETP-6080",
       "created": "2026-11-03",
@@ -1577,6 +1577,86 @@
         "tools/app-shell/src/components/reports/dynamic/"
       ],
       "$pathsComment": "Owned code only: the dynamic view and its query hook. ReportViewerPage.jsx (the one switch; PopupMultiSelector and buildReportFilename live in components/reports and the page only re-exports them), flag-keys.js, the observability event catalog and the locale files are shared toggle points. The /query route (core report-query.js, dev engine report-api.js), the contract changes and the export templates serve every caller and are not gated.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
+            "note": "The flag switch: on opens the dynamic view for a listed report only; off keeps the old viewer."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicReportView.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/dynamicDates.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportTree.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/drillDown.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportColumns.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportPanelCollapsed.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",
+            "note": "ETP-6239: what a report persists in the URL, validation of restored values, the offers rule."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/StickyHScroll.vitest.jsx",
+            "note": "ETP-6239: the sticky bottom scrollbar proxy mirrors the table box."
+          },
+          {
+            "path": "tools/app-shell/test/report-api-selector-ids.test.js",
+            "note": "ETP-6239: the dev engine mirror of the selector ids lookup (source-reading)."
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
+          }
+        ]
+      },
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: schema_forge_core cli/test/report-query.test.js. The Stock report's tests moved to dynamic-stock-report."
+    },
+    {
+      "id": "dynamic-stock-report",
+      "description": "Interactive Stock report (inventory-stock-report, ETP-6417, Warehouse cell) on the dynamic report engine: stock at a date as a grouped listing (tree: 'groups', DynamicStockView) with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen. Frontend-only flag: InventoryStockReportHandler and the /query route answer the same whatever it says. Off (the default): today's classic viewer, byte for byte. Visual gating only: access is enforced by the report routes. Decoupled from dynamic-reports so the Stock report and the other dynamic reports roll out independently.",
+      "owner": "Gremiger",
+      "jira": "ETP-6417",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "dynamic-stock-report",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; the owner sets the real date when the Warehouse rollout starts. Retirement (ship it): make 'inventory-stock-report' open DynamicStockView unconditionally (drop its REPORT_FLAG entry or key it on an always-true flag), delete DYNAMIC_STOCK_REPORT from flag-keys.js and useDynamicReportFlags, delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "dynamic-stock-report",
+          "DYNAMIC_STOCK_REPORT",
+          "DynamicStockView",
+          "DynamicStockPanel",
+          "DynamicStockTable",
+          "DynamicStockKpis",
+          "DynamicStockDrillPanel",
+          "stockReport"
+        ],
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG keyed on inventory-stock-report) and ReportViewerPage.jsx (useDynamicReportFlags, dynamicViewFor for tree 'groups')."
+      },
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockView.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockTable.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockDrillPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/stockReport.js"
+      ],
+      "$pathsComment": "Owned code only: the Stock view, its panel, table, KPI strip, drill panel and its pure helpers. dynamicReports.js, ReportViewerPage.jsx, reportTelemetry.js, the locale files and the stock contracts are shared toggle points, not owned.",
       "deferredItems": [
         {
           "id": "stock-kpi-definition-pending",
@@ -1641,43 +1721,6 @@
       "testSpecs": {
         "unit": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
-            "note": "The flag switch: on opens the dynamic view for a listed report only; off keeps the old viewer."
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicReportView.vitest.jsx"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/dynamicDates.vitest.js"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportTree.vitest.js"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/drillDown.vitest.js"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportColumns.vitest.js"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportPanelCollapsed.vitest.jsx"
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",
-            "note": "ETP-6239: what a report persists in the URL, validation of restored values, the offers rule."
-          },
-          {
-            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/StickyHScroll.vitest.jsx",
-            "note": "ETP-6239: the sticky bottom scrollbar proxy mirrors the table box."
-          },
-          {
-            "path": "tools/app-shell/test/report-api-selector-ids.test.js",
-            "note": "ETP-6239: the dev engine mirror of the selector ids lookup (source-reading)."
-          },
-          {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicStockView.vitest.jsx",
             "note": "ETP-6417: the Stock view, panel, table, KPIs and drill."
           },
@@ -1700,15 +1743,12 @@
         ],
         "e2e": [
           {
-            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
-          },
-          {
             "path": "e2e/tests/flows/inventory/dynamic-stock-report.mocked.spec.js",
             "note": "ETP-6417: date, scope, grouping, comparison, drill and export, mocked."
           }
         ]
       },
-      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js, report-query.test.js."
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-stock-report contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js."
     },
     {
       "id": "bank-bounce-suggestions",
@@ -2475,25 +2515,35 @@
         {
           "id": "tax-view-url-state",
           "kind": "open",
-          "refs": ["DynamicTaxView.jsx, initialState"],
+          "refs": [
+            "DynamicTaxView.jsx, initialState"
+          ],
           "note": "The grouping, sort, dateType and transactionType are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
         },
         {
           "id": "core-pin-bump",
           "kind": "precondition",
-          "refs": ["package.json, @etendo-ai/schema-forge-cli", "DynamicTaxView.jsx, report-grouping.js import"],
+          "refs": [
+            "package.json, @etendo-ai/schema-forge-cli",
+            "DynamicTaxView.jsx, report-grouping.js import"
+          ],
           "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
         },
         {
           "id": "classic-fallback-scope-selects",
           "kind": "open",
-          "refs": ["ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams", "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"],
+          "refs": [
+            "ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams",
+            "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"
+          ],
           "note": "Flag on but the capability map fails (reads off): the classic viewer opens and its panel still offers Tipo Impuesto and Moneda, which the handler (flag on) ignores, so the user picks a value that changes nothing. Its export prints the view with its default fold (classicRenderParams sends expandedGroups 'default'), and if the panel sends taxType=withholding, core taxKpiLabel can print the withholding KPI labels over deductible-tax figures. Therefore that fallback shows inert selects and possibly wrong KPI labels until the classic viewer hides them when the answer carries view."
         },
         {
           "id": "withholding-predicate",
           "kind": "scope",
-          "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
+          "refs": [
+            "TaxReportHandler, ReportParams.taxTypePredicate"
+          ],
           "note": "PO decision (QA pass 1): the dynamic view drops Tipo Impuesto (taxType is neither declared nor read with the flag on) and always applies the 'tax' predicate, so non-deductible taxes (istaxundeductable: RE in purchases, REBU, IGIC implicito) are excluded. Withholdings proper (iswithholdingtax, e.g. IRPF) are out of this report's scope: a separate bug. Flag off keeps Tipo Impuesto = Retencion on istaxundeductable, as before."
         }
       ]

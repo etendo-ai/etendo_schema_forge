@@ -1,6 +1,6 @@
 # Dynamic (interactive) reports — engine notes
 
-`DynamicReportView` (`tools/app-shell/src/components/reports/dynamic/`) is the shared interactive view of every report in `DYNAMIC_REPORT_IDS`, behind a flag: Profit & Loss on `dynamic-reports`, Balance Sheet and Trial Balance on `dynamic-balance-reports` (`REPORT_FLAG` in `dynamicReports.js`, ETP-6083), the Stock report on `dynamic-reports` (ETP-6417). Report-specific behaviour is documented per window (`docs/generated-custom-windows/<report>.md`); what is true for all of them lives here.
+`DynamicReportView` (`tools/app-shell/src/components/reports/dynamic/`) is the shared interactive view of every report in `DYNAMIC_REPORT_IDS`, behind a flag: Profit & Loss on `dynamic-reports`, Balance Sheet and Trial Balance on `dynamic-balance-reports` (`REPORT_FLAG` in `dynamicReports.js`, ETP-6083), the Stock report on its own frontend-only `dynamic-stock-report` (ETP-6417; neither flag affects the other). Report-specific behaviour is documented per window (`docs/generated-custom-windows/<report>.md`); what is true for all of them lives here.
 
 ## Base layout and contract opt-outs (ETP-6511)
 
@@ -197,7 +197,7 @@ A wide table scrolls inside its own box, so a tall one would push that scrollbar
 
 ## The Stock report on the engine (ETP-6417)
 
-`inventory-stock-report` is the first **grouped listing** on the engine: units and value per warehouse x product, at a date, grouped on screen by the user. It is neither an account tree nor a period tree, so it has its own contract shape (`tree: 'groups'`), its own core builder (`report-groups.js`, see `docs/report-query.md` in `schema_forge_core`) and its own view components (`DynamicStockView`, `DynamicStockPanel`, `DynamicStockTable`, `DynamicStockKpis`, `DynamicStockDrillPanel`; the pure helpers are in `stockReport.js`). Flag: `dynamic-reports`, the same as P&L (turning it on shows the dynamic Stock report to everyone who already has the dynamic P&L).
+`inventory-stock-report` is the first **grouped listing** on the engine: units and value per warehouse x product, at a date, grouped on screen by the user. It is neither an account tree nor a period tree, so it has its own contract shape (`tree: 'groups'`), its own core builder (`report-groups.js`, see `docs/report-query.md` in `schema_forge_core`) and its own view components (`DynamicStockView`, `DynamicStockPanel`, `DynamicStockTable`, `DynamicStockKpis`, `DynamicStockDrillPanel`; the pure helpers are in `stockReport.js`). Flag: its own frontend-only `dynamic-stock-report` (`REPORT_FLAG`, default off); it is independent of `dynamic-reports`, so turning either on or off does not touch the other.
 
 The contract keeps `source: "neo"` and its endpoint: the classic viewer and the MCP tool still read `InventoryStockReportHandler` and see the report as before. The interactive view reads the new `sql.query` of the same contract. The two **differ on purpose** (stock at a date vs current stock, org scope, zero-stock counting, cost at a date); the divergence is declared in `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.9.
 
@@ -280,7 +280,7 @@ A drill contract is not a report the Informes access catalog lists, so checked b
 
 ### Debt and open points
 
-Recorded under the `dynamic-reports` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; `make sync-report-helpers-check` is broken; the production-document drill is untested (no data); BUG-13 silent pruning of products; the environment picker lists orgs the role cannot enter (out of scope). Telemetry: `docs/ops/app-shell-observability.md`.
+Recorded under the `dynamic-stock-report` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; `make sync-report-helpers-check` is broken; the production-document drill is untested (no data); BUG-13 silent pruning of products; the environment picker lists orgs the role cannot enter (out of scope). Telemetry: `docs/ops/app-shell-observability.md`.
 
 ## Controls and visual components (ETP-6594)
 

@@ -117,7 +117,7 @@ function restoredState(initial, search, report, orgIds, today) {
 }
 
 /**
- * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-reports`): a stock at a date, grouped by
+ * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-stock-report`): a stock at a date, grouped by
  * warehouse / category / product (two levels at most), with a comparison against another date, the summary strip, the
  * drill-down to a product's movements and exports that print what the screen shows. Every control applies on change
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
