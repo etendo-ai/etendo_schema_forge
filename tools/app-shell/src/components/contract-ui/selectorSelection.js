@@ -124,6 +124,10 @@ export function shouldKeepLocating({
  * rather than with `scrollIntoView`, which would also scroll every scrollable ancestor — the
  * selectors' panels are portalled, so that would move the page behind them.
  *
+ * ETP-6640 — the rects include any CSS transform of an ancestor (the dialog's open animation scales
+ * it 0.97 → 1), while `scrollTop` is in layout pixels: the rect distances are divided by the panel's
+ * current render scale, or a value found during the animation lands 3% of its offset off-centre.
+ *
  * @returns {boolean} false when the panel could not scroll far enough (the option is among the
  *   last loaded rows), so the caller can centre again once the next page has landed.
  */
@@ -131,8 +135,9 @@ export function centerOptionInPanel(panel, option) {
   if (!panel || !option) return false;
   const panelRect = panel.getBoundingClientRect();
   const optionRect = option.getBoundingClientRect();
-  const offsetInPanel = optionRect.top - panelRect.top + panel.scrollTop;
-  const target = offsetInPanel - (panel.clientHeight - optionRect.height) / 2;
+  const scale = panel.offsetHeight ? panelRect.height / panel.offsetHeight : 1;
+  const offsetInPanel = (optionRect.top - panelRect.top) / scale + panel.scrollTop;
+  const target = offsetInPanel - (panel.clientHeight - optionRect.height / scale) / 2;
   panel.scrollTop = Math.max(0, target);
   return target <= panel.scrollHeight - panel.clientHeight;
 }
