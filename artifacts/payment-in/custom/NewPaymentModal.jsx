@@ -370,7 +370,7 @@ export default function NewPaymentModal({ token, apiBaseUrl, windowName, onClose
         </div>
 
         {/* Footer */}
-        <PopupFooter style={{ background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--border-subtle))', padding: '10px 16px' }}>
+        <PopupFooter style={{ justifyContent: 'space-between', background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--border-subtle))', padding: '10px 16px' }}>
           <PopupButton variant="secondary" onClick={handleClose}>
             {ui('cancel')}
           </PopupButton>
