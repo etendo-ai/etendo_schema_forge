@@ -583,9 +583,16 @@ export function buildHistoryQuery(criteria) {
   return params.toString();
 }
 
-/** Whether the hover actions (Modificar / Eliminar) apply: every manual row, whatever its state. */
-export function isEditableRate(row) {
-  return Boolean(row) && row.sMFCRSynced !== true;
+/**
+ * Whether the hover actions (Modificar / Eliminar) apply: every manual row of a manual currency,
+ * whatever its state. A row of an automatic currency never does, even when its own synced flag is
+ * off — the server refuses it the same way (`ETGO_ConvRateSyncedLocked`).
+ *
+ * @param {{sMFCRSynced?: boolean}} row
+ * @param {{automatic?: boolean}} [currency] the row's currency entry (`buildCurrencyList`)
+ */
+export function isEditableRate(row, currency) {
+  return Boolean(row) && row.sMFCRSynced !== true && currency?.automatic !== true;
 }
 
 function compareValues(a, b) {
