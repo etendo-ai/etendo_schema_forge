@@ -76,7 +76,7 @@ async function scriptedModel(script) {
   return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-async function withTurn({ roadmap, native = true, script, user, answer }, run) {
+async function withTurn({ roadmap, native = true, script, user, answer, question = '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }, run) {
   Object.assign(core, { roadmap, native, requests: [], answer: answer || { status: 'not_found', items: [], issues: [] } });
   const model = await scriptedModel(script);
   const bff = createServer();
@@ -89,7 +89,7 @@ async function withTurn({ roadmap, native = true, script, user, answer }, run) {
     const answerResponse = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Go-CSRF': 'c', Origin: 'https://app.etendo.cloud', 'x-opencode-session': SESSION },
-      body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }] }], locale: 'es_AR' }),
+      body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: question }] }], locale: 'es_AR' }),
     });
     await answerResponse.text();
     await run({ model, requests: core.requests, status: answerResponse.status });
@@ -162,5 +162,48 @@ test('a failing roadmap (the core answers 404 for the endpoint) is reported to t
   await withTurn({ roadmap: true, user: 'roadmap-down', script, answer: { status: 'found', items: [], issues: [] } }, async ({ model, status }) => {
     assert.equal(status, 200);
     assert.match(JSON.stringify(model.requests[1].messages.filter(m => m.role === 'tool')), /not_found/);
+  });
+});
+
+// --- forced check_roadmap after a capability question answered from the manual alone (roadmapNudge.js) ---
+
+const BULK_QUESTION = 'Tengo muchas facturas de proveedores en papel, ¿puedo escanearlas todas de golpe?';
+const forcedTool = request => request.tool_choice?.function?.name;
+
+test('the exact bulk-scan question: after manual_index the next step is forced to check_roadmap, and the answer is written with the result', async () => {
+  const script = [
+    call('manual_index', {}),
+    call('check_roadmap', { topic: 'escaneo masivo de facturas de compra' }),
+    text('Hoy no se puede de golpe: se escanean de una en una. Pero ya está en desarrollo el escaneo masivo de facturas de compra.'),
+  ];
+  const answer = { status: 'found', items: [{ title: 'Escaneo Masivo de Facturas de Compra', status: 'In progress', kind: 'roadmap item', summary: 'Subir varias facturas a la vez.' }], issues: [] };
+  await withTurn({ roadmap: true, user: 'nudge-bulk', script, answer, question: BULK_QUESTION }, async ({ model, requests }) => {
+    assert.equal(forcedTool(model.requests[0]), undefined, 'the first step is free');
+    assert.equal(forcedTool(model.requests[1]), 'check_roadmap', 'forced after the manual lookup');
+    assert.equal(forcedTool(model.requests[2]), undefined, 'and only once');
+    assert.equal(toCore(requests, '/roadmap').length, 1);
+    assert.equal(model.requests.length, 3);
+  });
+});
+
+test('no forcing: a how-to question, a turn that already called check_roadmap, no manual/read tool used, or the flag off', async () => {
+  const manualThenAnswer = [call('manual_index', {}), text('Así se hace...')];
+  await withTurn({ roadmap: true, user: 'nudge-howto', script: manualThenAnswer, question: '¿Cómo creo una factura de venta?' }, async ({ model }) => {
+    assert.equal(model.requests.length, 2);
+    assert.equal(forcedTool(model.requests[1]), undefined);
+  });
+  const own = [call('manual_index', {}), call('check_roadmap', { topic: 'x' }), call('manual_index', {}), text('ok')];
+  await withTurn({ roadmap: true, user: 'nudge-own', script: own, question: BULK_QUESTION }, async ({ model }) => {
+    assert.equal(forcedTool(model.requests[1]), 'check_roadmap', 'forced once, as the model had not asked yet');
+    assert.equal(forcedTool(model.requests[2]), undefined);
+    assert.equal(forcedTool(model.requests[3]), undefined);
+  });
+  await withTurn({ roadmap: true, user: 'nudge-notools', script: [text('No se puede.')], question: BULK_QUESTION }, async ({ model }) => {
+    assert.equal(model.requests.length, 1);
+  });
+  await withTurn({ roadmap: false, user: 'nudge-off', script: manualThenAnswer, question: BULK_QUESTION }, async ({ model }) => {
+    assert.equal(model.requests.length, 2);
+    assert.equal(forcedTool(model.requests[1]), undefined, 'flag off: the call is exactly as before');
+    assert.deepEqual(model.requests[1].tool_choice, model.requests[0].tool_choice);
   });
 });

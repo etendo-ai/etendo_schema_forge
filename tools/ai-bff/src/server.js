@@ -14,6 +14,7 @@ import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSe
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
+import { roadmapNudge } from './roadmapNudge.js';
 import { INTERNAL_RESULT_TOOLS, redactInternalToolChunks, sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
 import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
@@ -616,6 +617,11 @@ export async function handleChat(req, res) {
       // likeliest cause given the uncapped payloads above, but the provider
       // never said so, so treat it as unproven.
       stopWhen: stepCountIs(20),
+      // Flag support-roadmap-tool: a capability question answered from the manual alone gets one forced
+      // check_roadmap step before the answer (roadmapNudge.js). Absent without the flag: the call is unchanged.
+      ...(roadmapTool && nativeSupport ? {
+        prepareStep: ({ steps }) => roadmapNudge({ steps, userText: lastUserText(keyMessages), tools }),
+      } : {}),
       abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
         usage.track(step);
