@@ -596,10 +596,12 @@
           "form": false
         },
         "etvfacSimpinvart7273": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "form": false
         },
         "etvfacInvNoIDArt61d": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "form": false
         },
         "etvfacReverseinvtype": {
           "visibility": "system",
