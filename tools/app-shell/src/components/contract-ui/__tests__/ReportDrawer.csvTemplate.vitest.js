@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/ReportDrawer.jsx
 import { describe, it, expect } from 'vitest';
 import Handlebars from 'handlebars';
 import { CSV_TEMPLATE } from '../ReportDrawer.jsx';
@@ -18,11 +19,20 @@ import { buildJsreportHelpersString } from '../../../../../../templates/reports/
 const HELPERS = buildJsreportHelpersString();
 
 /** Compiles CSV_TEMPLATE with the drawer's real helper set. */
-function renderCsv(columns, rows) {
+const NAMES = [...HELPERS.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+const EMITTED = new Function(`${HELPERS}\nreturn { ${NAMES.join(', ')} };`)();
+const BOM = '\uFEFF';
+
+/** Raw render, BOM included (ETP-6719). `meta` carries the locale and numericTypes the drawer sends. */
+function renderRaw(columns, rows, meta = {}) {
   const hb = Handlebars.create();
-  const helpers = new Function(`${HELPERS}\nreturn { csvField };`)();
-  hb.registerHelper('csvField', helpers.csvField);
-  return hb.compile(CSV_TEMPLATE)({ columns, rows });
+  for (const [name, fn] of Object.entries(EMITTED)) hb.registerHelper(name, fn);
+  return hb.compile(CSV_TEMPLATE)({ columns, rows, meta });
+}
+
+/** Compiles CSV_TEMPLATE with the drawer's real helper set; the BOM is asserted on its own below. */
+function renderCsv(columns, rows, meta) {
+  return renderRaw(columns, rows, meta).replace(BOM, '');
 }
 
 const COLUMNS = [
@@ -91,5 +101,62 @@ describe('ReportDrawer CSV_TEMPLATE — RFC 4180 correctness', () => {
   it('emits one header line and one line per row, comma separated', () => {
     const csv = renderCsv(COLUMNS, [{ name: 'A', city: 'B' }, { name: 'C', city: 'D' }]);
     expect(csv.trim().split('\n')).toEqual(['Name,City', 'A,B', 'C,D']);
+  });
+});
+
+// ETP-6719 — the export follows the UI locale: BOM, separator, decimal, typed number columns.
+describe('ReportDrawer CSV_TEMPLATE — locale, BOM and number columns (ETP-6719)', () => {
+  const NUMERIC = { number: true, price: true, quantity: true, decimal: true, integer: true };
+  const COLS = [
+    { key: 'name', label: 'Name', type: 'string' },
+    { key: 'total', label: 'Total', type: 'amount' },
+    { key: 'qty', label: 'Qty', type: 'quantity' },
+  ];
+  const meta = (locale) => ({ locale, numericTypes: NUMERIC });
+  const line = (rows, locale) => renderCsv(COLS, rows, meta(locale)).split('\n')[1];
+
+  it('starts with the UTF-8 BOM, once', () => {
+    const csv = renderRaw(COLS, [], meta('en_US'));
+    expect(csv.startsWith(BOM + 'Name')).toBe(true);
+    expect(csv.indexOf(BOM, 1)).toBe(-1);
+  });
+
+  it('es_ES separates with ";" and writes the decimal with a comma, amounts at two decimals', () => {
+    expect(renderCsv(COLS, [{ name: 'A', total: 1234.5, qty: 2.5 }], meta('es_ES')).split('\n')).toEqual(['Name;Total;Qty', 'A;1234,50;2,5', '']);
+  });
+
+  it('es_AR behaves as Spanish too', () => {
+    expect(line([{ name: 'A', total: 10, qty: 1 }], 'es_AR')).toBe('A;10,00;1');
+  });
+
+  it('en_US and a missing locale keep "," and "."', () => {
+    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], 'en_US')).toBe('A,1234.50,2.5');
+    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], undefined)).toBe('A,1234.50,2.5');
+  });
+
+  it('a negative amount stays a number: no apostrophe, in es and en', () => {
+    expect(line([{ name: 'A', total: -57.27, qty: -3 }], 'es_ES')).toBe('A;-57,27;-3');
+    expect(line([{ name: 'A', total: -57.27, qty: -3 }], 'en_US')).toBe('A,-57.27,-3');
+  });
+
+  it('a text cell containing ";" is quoted, and a text cell that looks like a negative formula is still neutralized', () => {
+    expect(line([{ name: 'Molina; S.L.', total: 1, qty: 1 }], 'es_ES')).toBe('"Molina; S.L.";1,00;1');
+    expect(line([{ name: '-1+1', total: 1, qty: 1 }], 'es_ES')).toBe("'-1+1;1,00;1");
+  });
+
+  it('a non-numeric value in a number column goes through csvField, a null one is empty', () => {
+    expect(line([{ name: 'A', total: null, qty: '=1+1' }], 'en_US')).toBe("A,,'=1+1");
+    expect(line([{ name: 'A', total: null, qty: '' }], 'es_ES')).toBe('A;;');
+  });
+
+  it('price, decimal and integer columns are number cells as well, written unrounded', () => {
+    const cols = [{ key: 'p', label: 'P', type: 'price' }, { key: 'd', label: 'D', type: 'decimal' }, { key: 'i', label: 'I', type: 'integer' }];
+    expect(renderCsv(cols, [{ p: 9.999, d: -0.125, i: 7 }], meta('es_ES')).split('\n')[1]).toBe('9,999;-0,125;7');
+  });
+
+  it('a generated `number` column with a negative fraction is an unquoted number cell: es -3,5, en -3.5', () => {
+    const cols = [{ key: 'n', label: 'N', type: 'number' }];
+    expect(renderCsv(cols, [{ n: -3.5 }], meta('es_ES')).split('\n')[1]).toBe('-3,5');
+    expect(renderCsv(cols, [{ n: -3.5 }], meta('en_US')).split('\n')[1]).toBe('-3.5');
   });
 });

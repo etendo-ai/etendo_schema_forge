@@ -130,9 +130,14 @@ export function buildExportColumns(importConfig, options = {}) {
   return fields.map((field, i) => ({
     key: exportSourceKeyForField(field, sourceKeys),
     label: headers[i],
-    type: field.type === 'date' ? 'date' : '',
+    // An import field declares a number with `isNumeric` (no `type`): exported as a `decimal` number cell.
+    type: field.isNumeric ? 'decimal' : (EXPORT_TYPES.has(field.type) ? field.type : ''),
   }));
 }
+
+// Column types the NEO export formats itself: `date` as dd-MM-yyyy, the numeric ones in the request's locale decimal
+// as number cells (ETP-6719). Any other type is exported as plain text.
+const EXPORT_TYPES = new Set(['date', 'amount', 'decimal', 'price', 'quantity']);
 
 /**
  * The `{ columnKey: { rawValue: label } }` table the backend applies while serializing, so a
