@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/DataTable.jsx
 // @covers tools/app-shell/src/hooks/useGridView.js
+// @covers tools/app-shell/src/components/contract-ui/gridViewExtraColumns.js
 /**
  * DataTable — opt-in per-column chrome (`col.headClass` / `col.cellClass`), ETP-4658 Fase 0.
  *
@@ -230,6 +231,55 @@ describe('DataTable — headless grid-view interaction and presentation order', 
     expect(footer).toHaveLength(3);
     expect(footer[1]).not.toBe('');
     expect(footer[2]).toBe('');
+  });
+
+  // ETP-6591 (live QA BUG-1) — the custom fields a list surface adds arrive as `gridView.extraColumns`, whatever
+  // columns the (generated or custom) table passes itself: a ticked one renders after the table's own columns.
+  describe('extraColumns', () => {
+    const CF_COL = { key: 'cf:A', label: 'Color', type: 'string', customFieldId: 'A' };
+    const cfRow = { id: 'r1', name: 'BBVA', total: 10, 'cf:A': 'Red' };
+
+    it('renders an extra column the personal view shows, after the table\'s own columns', () => {
+      const gridView = createGridView({
+        columns: [
+          { ...STRING_COL, gridViewId: viewId('Name') },
+          { ...CF_COL, gridViewId: 'list:field:cf:A' },
+        ],
+        availableKeys: ['name', 'total', 'cf:A'],
+        extraColumns: [CF_COL],
+      });
+      render(<DataTable columns={[STRING_COL, AMOUNT_COL]} data={[cfRow]} gridView={gridView} />);
+
+      expect(screen.getByTestId('column-header-cf:A')).toBeInTheDocument();
+      const body = Array.from(screen.getByTestId('row-r1').querySelectorAll('td')).map((cell) => cell.textContent.trim());
+      expect(body.slice(1)).toEqual(['BBVA', 'Red']);
+    });
+
+    it('keeps the table\'s own definition when an extra column reuses its key, and reports only its own columns', () => {
+      const onColumnsReady = vi.fn();
+      const own = [STRING_COL, AMOUNT_COL];
+      render(
+        <DataTable
+          columns={own}
+          data={DATA}
+          onColumnsReady={onColumnsReady}
+          gridView={createGridView({ active: false, extraColumns: [{ key: 'total', label: 'Clash', type: 'string' }] })}
+        />,
+      );
+
+      expect(onColumnsReady).toHaveBeenLastCalledWith(own);
+      const headers = Array.from(document.querySelectorAll('thead th')).map((cell) => cell.textContent.trim());
+      expect(headers.slice(1)).toEqual(['Name', 'Total']);
+    });
+
+    it('appendExtraColumns returns the same array when there is nothing to add', async () => {
+      const { appendExtraColumns } = await import('../gridViewExtraColumns.js');
+      const own = [STRING_COL];
+      expect(appendExtraColumns(own, undefined)).toBe(own);
+      expect(appendExtraColumns(own, [])).toBe(own);
+      expect(appendExtraColumns(own, [{ key: 'name' }])).toBe(own);
+      expect(appendExtraColumns(own, [CF_COL]).map((c) => c.key)).toEqual(['name', 'cf:A']);
+    });
   });
 
   it('exposes accessible keyboard reorder and resize controls and forwards their actions to the headless model', () => {

@@ -19,6 +19,7 @@ import {
   DownloadSimpleIcon,
   TrashIcon,
   CircleNotchIcon,
+  WarningIcon,
 } from '@phosphor-icons/react';
 import { useRegisterWindowContext } from '@/components/CurrentWindowContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -43,6 +44,11 @@ import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etend
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import {
+  buildCustomFieldColumns, customFieldExtraColumnsProp, customFieldQueryColumn, hasOrJunctionCustomFieldCondition,
+  hiddenColumnsWithCustomFields, isCustomFieldKey, mergeAttrFilterSegments, resolveCustomFieldsAccess,
+  resolvePrintableSort,
+} from '@/components/custom-fields/customFieldColumns.js';
 import {
   readListState,
   persistListState,
@@ -551,6 +557,9 @@ export function ListView({
   // `ListView.bulkDelete.vitest.jsx` asserts the button is never disabled by row eligibility.
   listViewOptions = {},
   gridColumnViewsSurface = false,
+  // ETP-6591 — the window opted into `window.customFields` (WindowLoader reads it off the contract). Its custom
+  // fields become hidden-by-default grid columns, filterable and sortable, behind `capabilities.customFields`.
+  customFieldsSurface = false,
   baseFilter = null,
   quickFilters = null,
   initialQuickFilterIndex = null,
@@ -686,13 +695,46 @@ export function ListView({
     // Explicit caller opt-in is the invariant: never infer rollout scope from
     // React function names, which minifiers may rewrite and custom tables may mimic.
     && gridColumnViewsSurface;
+  // ETP-6591 — custom-field columns. Only on a grid-view surface: the columns are hidden by default and the column
+  // chooser is the only way to show them. They reach the table as `gridView.extraColumns`, which DataTable appends to
+  // the table's own columns: every audited grid-view surface forwards `gridView` to DataTable, generated or custom.
+  // The definitions arrive with each list response (`attrGrid=true`), so they live in state.
+  const { candidate: customFieldsCandidate, enabled: customFieldsEnabled } = resolveCustomFieldsAccess(
+    customFieldsSurface, gridViewSurfaceEligible, capabilities,
+  );
+  const [attrDefinitions, setAttrDefinitions] = useState(null);
+  // Set when a request carrying a restored custom-field filter or sort failed before the definitions were known.
+  const [pendingCustomFieldsFailed, setPendingCustomFieldsFailed] = useState(false);
+  const { locale } = useLocaleSwitch();
+  const customFieldColumns = useMemo(
+    () => (customFieldsEnabled ? buildCustomFieldColumns(attrDefinitions, locale) : []),
+    [customFieldsEnabled, attrDefinitions, locale],
+  );
+  // The Table reports back the columns it was handed (onColumnsReady), custom fields included: strip them before
+  // appending the current ones, so a deactivated definition disappears instead of lingering.
+  const listColumns = useMemo(
+    () => [...reportedColumns.filter(c => !c.customFieldId), ...customFieldColumns],
+    [reportedColumns, customFieldColumns],
+  );
+  // A restored filter or sort on a custom field travels in the FIRST request, built from its `cf:<id>` key, before the
+  // definitions arrive (otherwise the user sees, and could export, an unfiltered list). While the role's access is
+  // still loading it is sent optimistically; a refusal (a deactivated definition: 400, the feature off: 403) turns
+  // this off once and the list reloads without it, see the listError effect below.
+  const pendingCustomFieldColumns = useMemo(() => {
+    if (!customFieldsCandidate || attrDefinitions != null || pendingCustomFieldsFailed) return [];
+    if (accessLoaded && !customFieldsEnabled) return [];
+    const keys = new Set([restoredListState?.sortColumn, ...(advancedFilter?.conditions ?? []).map(c => c?.field)]
+      .filter(isCustomFieldKey));
+    return [...keys].map(customFieldQueryColumn);
+  }, [customFieldsCandidate, attrDefinitions, pendingCustomFieldsFailed, accessLoaded, customFieldsEnabled,
+    restoredListState, advancedFilter]);
   const tableColumns = useMemo(
-    () => reportedColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
-    [reportedColumns, capabilities],
+    () => listColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
+    [listColumns, capabilities],
   );
   const gatedColumnKeys = useMemo(
-    () => new Set(reportedColumns.filter(c => !isCapabilityVisible(capabilities, c.visibleWhenCapability)).map(c => c.key)),
-    [reportedColumns, capabilities],
+    () => new Set(listColumns.filter(c => !isCapabilityVisible(capabilities, c.visibleWhenCapability)).map(c => c.key)),
+    [listColumns, capabilities],
   );
 
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -707,7 +749,6 @@ export function ListView({
     setShowImportDialog(open);
     if (!open) setImportInitialFile(null);
   }, []);
-  const { locale } = useLocaleSwitch();
 
   // `multiField` columns are opaque to the advanced filter: expand each into
   // per-part pseudo-columns so the builder and criteria composer treat every
@@ -723,13 +764,18 @@ export function ListView({
     // query params instead (e.g. Users' "Rol" field → `RoleIds=`/`NoRole=`, whose
     // condition targets an N:M role-assignment collection the HQL criteria layer
     // cannot dot-path through). See `extractQueryParamConditions` in `gridQuery.js`.
-    const { conditions, extraParams } = extractQueryParamConditions(advancedFilter, filterColumns);
+    const queryColumns = pendingCustomFieldColumns.length > 0
+      ? [...filterColumns, ...pendingCustomFieldColumns]
+      : filterColumns;
+    const { conditions, extraParams } = extractQueryParamConditions(advancedFilter, queryColumns);
     const criteria = buildAdvancedFilterCriteria(conditions, filterColumns);
     const segments = [];
     if (criteria && criteria.length > 0) segments.push(`criteria=${encodeURIComponent(JSON.stringify(criteria))}`);
-    if (extraParams) segments.push(extraParams);
+    // ETP-6591 — every custom-field condition becomes ONE `attrFilters` param (the servlet reads one value per key).
+    const attrAndExtraParams = mergeAttrFilterSegments(extraParams);
+    if (attrAndExtraParams) segments.push(attrAndExtraParams);
     return segments.length > 0 ? segments.join('&') : null;
-  }, [advancedFilter, filterColumns]);
+  }, [advancedFilter, filterColumns, pendingCustomFieldColumns]);
 
   const effectiveFilter = useMemo(() => {
     // Composition here covers window-scope filters only:
@@ -806,8 +852,8 @@ export function ListView({
     return defaultColumnFilters;
   });
   const columnDefs = useMemo(
-    () => Object.fromEntries(tableColumns.map(c => [c.key, c])),
-    [tableColumns],
+    () => Object.fromEntries([...pendingCustomFieldColumns, ...tableColumns].map(c => [c.key, c])),
+    [tableColumns, pendingCustomFieldColumns],
   );
 
   const handleFilterChange = useCallback((key, parsed) => {
@@ -900,7 +946,51 @@ export function ListView({
     // default, which `isDefaultSort` and `handleClearSort` below must keep pointing at.
     initialSortColumn: restoredListState?.sortColumn ?? initialSortColumn,
     initialSortDirection: restoredListState?.sortDirection ?? initialSortDirection,
+    // ETP-6591 — a custom-field sort is sent as attrSortDef/attrSortDir with the window's own sort as tie-break.
+    tieBreakSortColumn: initialSortColumn,
+    tieBreakSortDirection: initialSortDirection,
+    attrGrid: customFieldsEnabled,
   });
+
+  // ETP-6591 — decision D1: the backend ANDs custom-field conditions with the rest of the filter, so the builder keeps
+  // `andOnly` columns out of an OR draft. A filter that arrives already in OR with one (a saved preset, a restored
+  // session) is still applied that way, never dropped, and the toolbar says so.
+  const orJunctionCustomFieldNotice = hasOrJunctionCustomFieldCondition(advancedFilter, customFieldColumns);
+
+  // ETP-6591 — keep the last definitions the backend sent (a failed page carries none).
+  const attributeGridDefinitions = hook.meta?.attributeGrid?.definitions;
+  useEffect(() => {
+    if (Array.isArray(attributeGridDefinitions)) setAttrDefinitions(attributeGridDefinitions);
+  }, [attributeGridDefinitions]);
+
+  // ETP-6591 — the request with a restored custom-field filter/sort was refused: stop sending it before the definitions
+  // are known (one reload, no loop). The reload brings them; the effects below then keep what still exists.
+  useEffect(() => {
+    if (hook.listError && pendingCustomFieldColumns.length > 0) setPendingCustomFieldsFailed(true);
+  }, [hook.listError, pendingCustomFieldColumns]);
+
+  // ETP-6591 — a condition on a custom field that no longer exists (deactivated, or the feature is off for this
+  // session) is dropped from the applied filter, like a capability-gated column.
+  useEffect(() => {
+    if (!accessLoaded || (customFieldsEnabled && attrDefinitions == null)) return;
+    setAdvancedFilter(prev => {
+      if (!Array.isArray(prev?.conditions)) return prev;
+      const conditions = prev.conditions.filter(c => !isCustomFieldKey(c?.field)
+        || customFieldColumns.some(col => col.key === c.field));
+      return conditions.length === prev.conditions.length ? prev : { ...prev, conditions };
+    });
+  }, [accessLoaded, customFieldsEnabled, attrDefinitions, customFieldColumns]);
+
+  // ETP-6591 — a sort on a custom field that is no longer there (deactivated, or the feature is off for this session)
+  // falls back to the window default instead of ordering by a column the user cannot see.
+  useEffect(() => {
+    if (!isCustomFieldKey(hook.sortColumn) || !accessLoaded) return;
+    const pending = customFieldsEnabled && attrDefinitions == null;
+    if (pending || customFieldColumns.some(c => c.key === hook.sortColumn)) return;
+    hook.setSortColumn(initialSortColumn);
+    hook.setSortDirection(initialSortDirection);
+  }, [hook.sortColumn, hook.setSortColumn, hook.setSortDirection, accessLoaded, customFieldsEnabled, attrDefinitions,
+    customFieldColumns, initialSortColumn, initialSortDirection]);
 
   // ETP-5684 — a filter, funnel condition or sort on a capability-gated column can come
   // back from the session snapshot or a saved preset. Drop it, instead of letting it narrow
@@ -984,11 +1074,17 @@ export function ListView({
   // stable across renders even though `hook.refresh` does not.
   const refreshList = useCallback(() => refreshRef.current?.(), []);
 
+  // ETP-6591 — the resolved query the list last asked for. A change of the raw inputs that resolves to the same backend
+  // query (e.g. a stale custom-field sort falling back to the window sort it was already sorted by) reloads nothing.
+  const lastListQueryKeyRef = useRef(hook.listQueryKey);
+
   useEffect(() => {
     if (!didInitialFetchRef.current) {
       didInitialFetchRef.current = true;
       return;
     }
+    if (hook.listQueryKey != null && hook.listQueryKey === lastListQueryKeyRef.current) return;
+    lastListQueryKeyRef.current = hook.listQueryKey;
     refreshRef.current?.();
     // `hook.listQueryKey` (ETP-6654): the resolved backend query. It changes when the table's
     // columns arrive after the first request and turn the UI sort/filter keys into backend keys,
@@ -1418,10 +1514,15 @@ export function ListView({
       moveColumn: gridView.moveColumn,
       moveByKeyboard: gridView.moveByKeyboard,
       labelFor: gridView.labelFor,
+      // ETP-6591 — appended by DataTable after the table's own columns.
+      ...customFieldExtraColumnsProp(customFieldColumns),
     },
-    hiddenColumns,
+    // ETP-6591 — custom-field columns stay hidden until the personal view is loaded (it decides their visibility).
+    hiddenColumns: hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns, gridView.active),
     emptyListContext,
   };
+  const printableSort = resolvePrintableSort(hook.sortColumn, hook.sortDirection, initialSortColumn,
+    initialSortDirection);
 
   return (
     <>
@@ -1635,6 +1736,15 @@ export function ListView({
                     deletePreset={deletePreset}
                     labelOverrides={labelOverrides}
                     data-testid="ListFilterBarSection__620cbc" />
+                  {orJunctionCustomFieldNotice && (
+                    <span
+                      role="status"
+                      className="flex shrink-0 items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800"
+                      data-testid="list-custom-fields-and-only">
+                      <WarningIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Warning__620cbc" />
+                      {ui('customFieldsFilterAlwaysAnd')}
+                    </span>
+                  )}
                   {gridView.enabled && !(viewMode === 'gallery' && galleryRenderer) && (
                     <GridViewControls
                       gridView={gridView}
@@ -1824,13 +1934,16 @@ export function ListView({
           open={showReport}
           onClose={() => setShowReport(false)}
           windowName={windowName}
-          columns={tableColumns.map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key }))}
+          columns={tableColumns
+            .filter(col => !col.customFieldId)
+            .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key }))}
           title={label}
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          sortColumn={hook.sortColumn}
-          sortDirection={hook.sortDirection}
+          // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
+          sortColumn={printableSort.sortColumn}
+          sortDirection={printableSort.sortDirection}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}

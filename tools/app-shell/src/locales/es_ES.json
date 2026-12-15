@@ -18455,6 +18455,7 @@
     "advancedFilterTitle": "Filtro por condicionales",
     "advancedFilterWhere": "Donde",
     "advancedFilterAnd": "Y",
+    "advancedFilterAndOnlyHint": "Los campos personalizables solo se combinan con Y. Cambia a Y para filtrar por ellos.",
     "advancedFilterOr": "O",
     "advancedFilterSelectField": "Selector de campo",
     "advancedFilterSelectOp": "Seleccionar condición",
@@ -28129,7 +28130,8 @@
     "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambia la etiqueta y vuelve a intentarlo.",
     "customFields": "Campos personalizables",
     "customFieldsTabSaved": "Campos personalizables guardados",
-    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizables."
+    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizables.",
+    "customFieldsFilterAlwaysAnd": "Las condiciones de campos personalizables siempre se combinan con Y"
   },
   "menus": {
     "Public API Keys": {
