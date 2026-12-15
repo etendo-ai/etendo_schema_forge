@@ -15,6 +15,7 @@ import { log } from './log.js';
 const LOOKUPS = {
   check_roadmap: output => ({ status: output.status, matches: (Array.isArray(output.items) ? output.items.length : 0) + (Array.isArray(output.issues) ? output.issues.length : 0) }),
   search_code: output => ({ status: output.status, matches: Array.isArray(output.results) ? output.results.length : 0 }),
+  read_code: output => ({ status: output.status, matches: output.status === 'found' ? 1 : 0 }),
 };
 const LOOKUP_STATUSES = new Set(['found', 'issues_only', 'not_found', 'unavailable']);
 

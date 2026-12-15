@@ -3,7 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { codeNudge, isBehaviourQuestion, turnNudge } from '../src/codeNudge.js';
+import { codeNudge, isBehaviourQuestion, readNudge, turnNudge } from '../src/codeNudge.js';
 
 test('behaviour questions (ES + EN) are recognised; how-to, data and greeting questions are not', () => {
   for (const q of [
@@ -50,4 +50,20 @@ test('turnNudge: code for behaviour, roadmap for capability, and never a forced 
   const roadmapOnly = { check_roadmap: {}, manual_index: {} };
   assert.deepEqual(turnNudge({ steps: [step('manual_index')], userText: cap, tools: roadmapOnly }), FORCE_ROADMAP);
   assert.equal(turnNudge({ steps: [step('manual_index')], userText: Q, tools: roadmapOnly }), undefined);
+});
+
+test('readNudge (flag support-code-index): after a search that found something, read_code is forced once for a behaviour question; never in GitHub mode', () => {
+  const indexTools = { ...tools, read_code: {} };
+  const searched = (status = 'found') => ({ toolCalls: [{ toolName: 'search_code' }], toolResults: [{ toolName: 'search_code', output: { status } }] });
+  const FORCE_READ = { toolChoice: { type: 'tool', toolName: 'read_code' } };
+  assert.deepEqual(readNudge({ steps: [step('manual_index'), searched()], userText: Q, tools: indexTools }), FORCE_READ);
+  assert.deepEqual(turnNudge({ steps: [step('manual_index'), searched()], userText: Q, tools: indexTools }), FORCE_READ, 'right after the (forced) search');
+  assert.deepEqual(turnNudge({ steps: [step('manual_index'), searched(), step('manual_page'), searched()], userText: Q, tools: indexTools }), FORCE_READ, 'after a second search too, as long as nothing was read');
+  assert.equal(readNudge({ steps: [searched('not_found')], userText: Q, tools: indexTools }), undefined, 'nothing found, nothing to read');
+  assert.equal(readNudge({ steps: [searched(), step('read_code'), searched()], userText: Q, tools: indexTools }), undefined, 'once read, every step is free');
+  assert.equal(turnNudge({ steps: [searched(), step('read_code')], userText: Q, tools: indexTools }), undefined, 'the step after a forced read is free');
+  assert.equal(readNudge({ steps: [searched()], userText: '¿Cómo creo una factura?', tools: indexTools }), undefined, 'how-to: not forced');
+  assert.equal(readNudge({ steps: [searched()], userText: Q, tools }), undefined, 'no read_code in the tool set (GitHub mode): unchanged');
+  assert.equal(turnNudge({ steps: [step('manual_index'), searched()], userText: Q, tools }), undefined, 'GitHub mode: the step after a search stays free');
+  assert.equal(readNudge({ steps: [step('manual_index')], userText: Q, tools: indexTools }), undefined);
 });

@@ -15,6 +15,7 @@ import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { turnNudge } from './codeNudge.js';
+import { codeIndexDir } from './codeIndex.js';
 import { INTERNAL_RESULT_TOOLS, redactInternalToolChunks, sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
 import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
@@ -586,6 +587,8 @@ export async function handleChat(req, res) {
         roadmapTool,
         answerQuality,
         codeSearch,
+        // Flag `support-code-index`: a built local index (AI_BFF_CODE_INDEX_DIR) swaps the code-search rules for the index ones.
+        codeIndex: codeSearch && Boolean(codeIndexDir()),
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,

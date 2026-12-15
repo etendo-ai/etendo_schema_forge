@@ -66,6 +66,27 @@ function lastStepCalls(steps) {
   return (last?.toolCalls || []).map(call => call.toolName);
 }
 
+/** Whether the last step's search_code answered `found` (the tool answers `output`, older SDK steps `result`). */
+function lastSearchFound(steps) {
+  const last = (steps || [])[(steps || []).length - 1];
+  return (last?.toolResults || []).some(r => r?.toolName === 'search_code' && (r.output ?? r.result)?.status === 'found');
+}
+
+/**
+ * Flag `support-code-index`: with the local index the agent also has read_code, and a search excerpt is not the
+ * answer (it can cut the very condition that decides it). After a search that found something, for a behaviour question
+ * and while the turn has not read any code, the NEXT step is forced to be a read_code call (the model picks the
+ * path and the lines from the results); afterwards every step is free. Undefined without read_code in the tool set
+ * (GitHub mode), so that mode is unchanged.
+ */
+export function readNudge({ steps, userText, tools }) {
+  if (!tools || !tools.read_code || !tools.search_code) return undefined;
+  const names = calls(steps);
+  if (names.includes('read_code') || !names.includes('search_code')) return undefined;
+  if (!isBehaviourQuestion(userText) || !lastSearchFound(steps)) return undefined;
+  return { toolChoice: { type: 'tool', toolName: 'read_code' } };
+}
+
 /** `prepareStep` for both nudges, see the header. Undefined when neither applies. */
 export function turnNudge({ steps, userText, tools }) {
   const last = lastStepCalls(steps);
@@ -73,6 +94,6 @@ export function turnNudge({ steps, userText, tools }) {
     const code = codeNudge({ steps, userText, tools });
     if (code) return code;
   }
-  if (last.includes('search_code')) return undefined;
+  if (last.includes('search_code')) return readNudge({ steps, userText, tools });
   return roadmapNudge({ steps, userText, tools });
 }
