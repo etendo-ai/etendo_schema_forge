@@ -264,6 +264,18 @@ test('toPublicCustomFields lists every active definition by code, null when unse
   assert.deepEqual(toPublicCustomFields({ D2: 'not a number' }, DEFS).CF_QTY, null);
 });
 
+test('toPublicCustomFields keeps a definition coded __proto__ as an own key, also when null', () => {
+  const defs = [def('D9', '__proto__', 'T'), def('D1', 'CF_NOTE', 'T')];
+  const set = toPublicCustomFields({ D9: 'kept', D1: 'a' }, defs);
+  assert.equal(Object.hasOwn(set, '__proto__'), true);
+  assert.equal(set['__proto__'], 'kept');
+  assert.equal(JSON.stringify(set), '{"__proto__":"kept","CF_NOTE":"a"}');
+  const unset = toPublicCustomFields({ D1: 'a' }, defs);
+  assert.equal(Object.hasOwn(unset, '__proto__'), true);
+  assert.equal(unset['__proto__'], null);
+  assert.equal(JSON.stringify(unset), '{"__proto__":null,"CF_NOTE":"a"}');
+});
+
 test('rewriteRows keys the rows by code with definitions and drops _customFields without them (flag off)', () => {
   const withDefs = [{ id: 'r1', _customFields: { D1: 'a' } }, { id: 'r2' }];
   rewriteRows(withDefs, DEFS);

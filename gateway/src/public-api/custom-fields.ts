@@ -107,7 +107,10 @@ export function toPublicCustomFields(stored: unknown, definitions: CustomFieldDe
   const result: Record<string, unknown> = {};
   for (const definition of definitions) {
     if (!definition.active) continue;
-    result[definition.code] = publicValue(definition, byId[definition.id]);
+    // defineProperty, not assignment: CODE_PATTERN accepts `__proto__`, which `=` would turn into the prototype.
+    Object.defineProperty(result, definition.code, {
+      value: publicValue(definition, byId[definition.id]), enumerable: true, writable: true, configurable: true,
+    });
   }
   return result;
 }
