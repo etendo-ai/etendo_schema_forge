@@ -148,7 +148,7 @@ export default function CustomFieldDialog({
             </div>
             {field?.searchKey && (
               <div className="grid gap-2">
-                <Label htmlFor="custom-field-code" data-testid="Label__cf6584">{ui('customFieldsCode')}</Label>
+                <Label htmlFor="custom-field-code" data-testid="CustomFieldDialog__codeLabel">{ui('customFieldsCode')}</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="custom-field-code"
