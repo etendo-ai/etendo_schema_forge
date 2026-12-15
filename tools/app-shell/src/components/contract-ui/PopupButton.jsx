@@ -13,8 +13,9 @@ import { MODAL_STYLES } from './modal-styles.js';
  * foreground pill came from the obsolete SaaS Etendo 2025 Figma), `brand` (alias of `primary`, kept so
  * existing callers keep working), `danger` (destructive),
  * `secondary` (cancel / back) and `close` (the corner icon). `labelOnly` makes the padding symmetric
- * (a primary with no icon on its left). `loading` behaves as disabled for the look. Disabled/loading solid
- * variants turn light grey with white text (Figma primary-gray-disabled), no opacity; `secondary`/`close`
+ * (a primary with no icon on its left). `loading` behaves as disabled for the look. Disabled/loading `primary`/`brand`
+ * turn light blue (#B0BEFF, `--primary-disabled`) with white text and `danger` stays light grey (Figma
+ * primary-gray-disabled), no opacity; `secondary`/`close`
  * only get `cursor: not-allowed` (Figma defines no other disabled state for them). A consumer's
  * `style` is merged last (e.g. to position a close icon) but should not re-style the shape.
  */
@@ -47,8 +48,8 @@ export const POPUP_BUTTON_STYLES = Object.freeze({
 
 const SOLID_VARIANTS = new Set(['primary', 'brand', 'danger']);
 
-// Figma "Button / Pill / Primary / Disabled": light grey fill (#D1D4DB) with white text, no opacity
-// dimming. Applies to every solid variant while `disabled` or `loading`.
+// Figma "Button / Pill / Primary / Disabled" grey fill (#D1D4DB) with white text, no opacity dimming.
+// Used by `danger` while `disabled` or `loading` (primary/brand use DISABLED_PRIMARY below).
 /**
  * Geometry of a `secondary` pill WITH a leading icon (Figma Etendo AI 2026): 12px left of the 20px
  * icon, 8px icon-to-label gap, 20px right of the label (the solid variants' default geometry).

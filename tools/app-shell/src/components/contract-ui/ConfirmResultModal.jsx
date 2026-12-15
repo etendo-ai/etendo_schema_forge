@@ -108,6 +108,7 @@ function DocCard({ doc, index, ui, onOpen }) {
 
   // A native button: Enter and Space open the document, and it is a natural Tab stop.
   return (
+    // popup-button-ok: document link row, body content
     <button
       type="button"
       {...commonProps}

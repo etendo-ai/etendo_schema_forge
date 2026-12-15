@@ -153,6 +153,7 @@ export default function CustomFieldDialog({
                 {TYPE_CHOICES.map(({ type, Icon, labelKey, hintKey }) => {
                   const selected = dataType === type;
                   return (
+                    // popup-button-ok: type picker card (radio), body content
                     <button
                       key={type}
                       type="button"
@@ -190,6 +191,7 @@ export default function CustomFieldDialog({
                   <div className="grid justify-items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__optionsError">
                     <span>{optionsError}</span>
                     {onRetryOptions && (
+                      // popup-button-ok: inline retry link inside the options body
                       <Button type="button" variant="outline" size="sm" onClick={onRetryOptions} data-testid="CustomFieldDialog__optionsRetry">{ui('retry')}</Button>
                     )}
                   </div>
@@ -209,6 +211,7 @@ export default function CustomFieldDialog({
                             if (event.key === 'Enter') { event.preventDefault(); addOption(); }
                           }}
                           data-testid="CustomFieldDialog__option" />
+                        {/* popup-button-ok: option reorder icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -219,6 +222,7 @@ export default function CustomFieldDialog({
                           title={ui('customFieldsMoveUp')}
                           onClick={() => moveOption(index, -1)}
                           data-testid="CustomFieldDialog__optionUp"><ArrowUpIcon className="h-4 w-4" data-testid="ArrowUpIcon__cf6589" /></Button>
+                        {/* popup-button-ok: option reorder icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -229,6 +233,7 @@ export default function CustomFieldDialog({
                           title={ui('customFieldsMoveDown')}
                           onClick={() => moveOption(index, 1)}
                           data-testid="CustomFieldDialog__optionDown"><ArrowDownIcon className="h-4 w-4" data-testid="ArrowDownIcon__cf6589" /></Button>
+                        {/* popup-button-ok: option icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -244,6 +249,7 @@ export default function CustomFieldDialog({
                   </ol>
                 )}
                 <div>
+                  {/* popup-button-ok: add-option row control in the body */}
                   <Button type="button" variant="outline" size="sm" onClick={addOption} disabled={optionsLoading} data-testid="CustomFieldDialog__addOption">
                     <PlusIcon className="mr-1.5 h-4 w-4" data-testid="PlusIcon__cf6589" />{ui('customFieldsAddOption')}
                   </Button>
