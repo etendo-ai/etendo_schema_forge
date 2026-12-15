@@ -218,7 +218,7 @@ export const CODE_SEARCH_RULES = `Code lookup (internal; this section wins over 
  */
 export const USER_FEATURES_RULES = `What the user already has (internal; this section wins over the status an item of check_roadmap shows):
 - An item of check_roadmap may carry \`enabledForUser\`. When an item is "en desarrollo", "en pruebas", "planificado" or similar but \`enabledForUser\` is true, the user ALREADY has it: say so first and plainly ("sí, ya lo tienes disponible"), then briefly how to use it (from the item's description, the manual or the app; one or two sentences). Do not tell them it is in development, in testing or planned, and do not give dates.
-- When \`enabledForUser\` is false, give the real status of the item as usual.
+- When \`enabledForUser\` is false, the user does NOT have it yet, even if the manual describes the feature: say so plainly (it is not available in their account yet) and give the real status of the item (for example that it is in testing or in development), in your own words. Never tell them to use it.
 - When the item carries no \`enabledForUser\` and the question is whether the user can do something today, call my_features (it lists the features of this account as {title, enabled}) and match by meaning; if the feature is not there, check the app with the read tools (etendo_discover, then the schema of the window) before saying it does not exist, and only then give the roadmap status.
 - If my_features says a feature is available, answer that they have it. Never contradict it with the roadmap status.
 - Never mention flags, switches, beta programs, rollouts, tickets or internal names to the user: only what the feature does and where to find it.`;

@@ -37,7 +37,7 @@ const GUIDANCE = {
 };
 
 /** Flag `support-user-features`: added only when an item says whether the user has it. */
-const AVAILABILITY_GUIDANCE = 'An item with enabledForUser true is ALREADY available to this user, whatever its status says: tell them they already have it and briefly how to use it, not that it is in development or testing. With enabledForUser false, give the status as usual. Never mention flags, switches or beta programs.';
+const AVAILABILITY_GUIDANCE = 'An item with enabledForUser true is ALREADY available to this user, whatever its status says: tell them they already have it and briefly how to use it, not that it is in development or testing. With enabledForUser false it is NOT available to this user yet, even if the manual describes it: say so and give the status, never tell them to use it. Never mention flags, switches or beta programs.';
 
 function list(value, max) {
   return Array.isArray(value) ? value.filter(v => v && typeof v === 'object' && !Array.isArray(v)).slice(0, max) : [];

@@ -104,6 +104,7 @@ test('a roadmap item keeps enabledForUser (a boolean only) and drops the flag na
   assert.ok(!('enabledForUser' in withFlag.items[2]));
   assert.doesNotMatch(JSON.stringify(withFlag), /sepa-remittances|"flag"/);
   assert.match(withFlag.guidance, /ALREADY available/);
+  assert.match(withFlag.guidance, /enabledForUser false it is NOT available to this user yet, even if the manual describes it/);
   const without = normalizeRoadmap({ status: 'found', items: [base], issues: [] });
   assert.ok(!('enabledForUser' in without.items[0]));
   assert.doesNotMatch(without.guidance, /ALREADY available/);
@@ -142,7 +143,7 @@ test('the rules are appended only with the flag and only for native chats; off, 
 test('the rules say what to answer for each case and never hand the model a product fact or a flag name', () => {
   assert.match(USER_FEATURES_RULES, /enabledForUser/);
   assert.match(USER_FEATURES_RULES, /true, the user ALREADY has it: say so first and plainly \("sí, ya lo tienes disponible"\)/);
-  assert.match(USER_FEATURES_RULES, /false, give the real status/);
+  assert.match(USER_FEATURES_RULES, /false, the user does NOT have it yet, even if the manual describes the feature/);
   assert.match(USER_FEATURES_RULES, /call my_features/);
   assert.match(USER_FEATURES_RULES, /etendo_discover, then the schema of the window\) before saying it does not exist/);
   assert.match(USER_FEATURES_RULES, /Never mention flags, switches, beta programs/);
