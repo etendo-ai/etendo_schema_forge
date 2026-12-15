@@ -11,7 +11,7 @@ import Handlebars from 'handlebars';
 import { registerReportHelpers, buildJsreportHelpersString } from '../../../templates/reports/helpers/report-html-helpers.js';
 import { buildContractLabels } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
-import { registerJsreportHelpers } from './reportJsreportHelpers.js';
+import { registerJsreportHelpers, csvTableLines } from './reportJsreportHelpers.js';
 
 // ETP-4899 — profit-loss ("Pérdidas y Ganancias") is an INDENTED ACCOUNT-REPORT
 // TREE, mirroring Etendo Classic's GeneralAccountingReports, not a flat 3-category
@@ -600,14 +600,7 @@ describe('profit-loss template-excel.hbs', () => {
 // `csvField` extracted from helpers.js), evaluates it, and registers on a fresh
 // Handlebars instance.
 
-// ETP-6722 — the CSV opens with the title and one "label,value" line per filter; the column header follows.
-// Returns the lines from that header on (the partial-period note, when present, stays the last line). Tolerates an
-// empty separator line after the filters, which the template is meant to emit.
-const csvTable = (csv) => {
-  const lines = csv.trimEnd().split('\n').slice(1 + META_BASE.filters.length);
-  while (lines[0] === '') lines.shift();
-  return lines;
-};
+const csvTable = (csv) => csvTableLines(csv, META_BASE.filters.length);
 
 function renderCsv({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
   const built = buildJsreportHelpersString(HELPERS_CODE);
