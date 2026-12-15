@@ -575,6 +575,35 @@ Test coverage: `SifTab.vitest.jsx` gained a dedicated `describe` block covering 
 completion-based gating for all five affected fields plus a regression guard confirming
 "Modificada error registral" still only appears once actually sent to SII (not merely completed).
 
+## VERI\*FACTU checkboxes in the SIF tab now persist — ETP-6727
+
+The two VERI\*FACTU checkboxes of the SIF tab — "Sin ID Destinatario Art61d"
+(`etvfacInvNoIDArt61d`, shown for F2/R5) and the simplified-invoice Art. 7.2/7.3 checkbox
+(`etvfacSimpinvart7273`, shown for the other types) — answered `PATCH` with 200 and the
+"Registro guardado" toast, but `c_invoice.em_etvfac_invnoidart61d` / `em_etvfac_simpinvart7273`
+never changed. Both were `visibility: "discarded"` in `artifacts/sales-invoice/decisions.json`,
+so NEO neither served them on GET nor accepted them on PATCH (`NeoFieldFilter` drops the key
+without an error). The checkbox therefore always read unchecked and every toggle was lost.
+
+- **Fix:** both are now declared like their panel siblings `etvfacInvType` /
+  `etvfacVerifacDesc`: `visibility: "editable"`, `form: false` — served and writable, but not
+  rendered by the generated header form, because `SifTab.jsx` renders them itself. Their AD
+  `readOnlyLogic` (`@processed@='Y'`) flows into the contract as for the siblings, and the
+  checkboxes are `disabled={dateReadOnly}` in `SifTab.jsx`, so they are editable only in draft.
+  Pushed to NEO (`ETGO_SF_FIELD` rows `CA9E0D42D7B840229479C6574753E304` and
+  `E36FF8B289644156B453756FEF645929`: `ISINCLUDED=Y`, `VISIBILITY=editable`) and exported to
+  `com.etendoerp.go`.
+- **Invoice-creating modals:** the SIF step (`InvoiceSifStep.jsx`) was never affected. It sends
+  the values as `sifFields` in the creating action's body, and `InvoiceSifPreset.applyBeforeCompletion`
+  (`com.etendoerp.go`) writes them through DAL, outside the NEO field filter.
+- **purchase-invoice:** not affected. VERI\*FACTU never sends purchases, the SIF tab shows no
+  VERI\*FACTU panel there, and `artifacts/purchase-invoice/decisions.json` exposes only the
+  read-only VERI\*FACTU status fields.
+- **Guard:** `tools/app-shell/src/windows/custom/sales-invoice/__tests__/index.vitest.jsx`
+  asserts that every header field the VERI\*FACTU panel writes (`etsgDateOperation`,
+  `etvfacInvType`, `etvfacVerifacDesc`, `etvfacSimpinvart7273`, `etvfacInvNoIDArt61d`) stays
+  `editable` with `form: false` in `decisions.json`.
+
 ## Line-tax SIF quick-fix modal now saves under the invoice's own org, not the session org (ETP-5229, item #1)
 
 **Bug:** opening the line-level "tax needs SIF configuration" shortcut (see the ETP-4888 point 5

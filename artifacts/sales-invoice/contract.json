@@ -1,8 +1,8 @@
 {
-  "version": "0.98.0",
+  "version": "0.99.0",
   "generatedAt": "2026-10-19T17:29:21.531Z",
-  "updatedAt": "2026-12-12T01:23:21.191Z",
-  "checksum": "6acd99c52359ccbd",
+  "updatedAt": "2026-12-15T12:44:17.664Z",
+  "checksum": "092ee6ac72be79c3",
   "frontendContract": {
     "window": {
       "id": "167",
@@ -1044,6 +1044,68 @@
             }
           },
           {
+            "name": "etvfacSimpinvart7273",
+            "apiKey": "etvfacSimpinvart7273",
+            "column": "EM_Etvfac_Simpinvart7273",
+            "label": "Factura Simplificada Art 7.2 y 7.3",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "editable",
+            "required": true,
+            "grid": false,
+            "form": false,
+            "sourceRequired": true,
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            },
+            "defaultValue": "N",
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            },
+            "displayLogic": {
+              "raw": "@etvfac_has_configuration@='Y' & @EM_Etvfac_Inv_Type@!'R5' & @EM_Etvfac_Inv_Type@!'F2' ",
+              "evaluable": true
+            },
+            "readOnlyLogic": {
+              "raw": "@processed@='Y'",
+              "evaluable": true,
+              "js": "(record['processed'] === true || record['processed'] === 'Y')"
+            }
+          },
+          {
+            "name": "etvfacInvNoIDArt61d",
+            "apiKey": "etvfacInvNoIDArt61d",
+            "column": "EM_Etvfac_Invnoidart61d",
+            "label": "Sin ID Destinatario Art61d",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "editable",
+            "required": true,
+            "grid": false,
+            "form": false,
+            "sourceRequired": true,
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            },
+            "defaultValue": "N",
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            },
+            "displayLogic": {
+              "raw": "@etvfac_has_configuration@='Y' & (@EM_Etvfac_Inv_Type@='R5' | @EM_Etvfac_Inv_Type@='F2')",
+              "evaluable": true
+            },
+            "readOnlyLogic": {
+              "raw": "@processed@='Y'",
+              "evaluable": true,
+              "js": "(record['processed'] === true || record['processed'] === 'Y')"
+            }
+          },
+          {
             "name": "etvfacIssueDescription",
             "apiKey": "etvfacIssueDescription",
             "column": "EM_Etvfac_Issue_Description",
@@ -1863,6 +1925,20 @@
             "derivation": {
               "type": "computed",
               "source": "F1"
+            }
+          },
+          {
+            "name": "etvfacSimpinvart7273",
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            }
+          },
+          {
+            "name": "etvfacInvNoIDArt61d",
+            "derivation": {
+              "type": "computed",
+              "source": "N"
             }
           },
           {
@@ -4112,7 +4188,7 @@
             "apiKey": "etvfacSimpinvart7273",
             "column": "EM_Etvfac_Simpinvart7273",
             "type": "boolean",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": true,
             "validation": {
               "required": true,
@@ -4124,7 +4200,7 @@
             "apiKey": "etvfacInvNoIDArt61d",
             "column": "EM_Etvfac_Invnoidart61d",
             "type": "boolean",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": true,
             "validation": {
               "required": true,
@@ -8588,12 +8664,28 @@
         "description": "Default value for 'etsgDateOperation' in header should be a string"
       },
       {
+        "id": "t-default-value-type-header-etvfacInvNoIDArt61d",
+        "category": "default-value-type",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Default value for 'etvfacInvNoIDArt61d' in header should be a string"
+      },
+      {
         "id": "t-default-value-type-header-etvfacInvType",
         "category": "default-value-type",
         "entity": "header",
         "field": "etvfacInvType",
         "runner": "node",
         "description": "Default value for 'etvfacInvType' in header should be a string"
+      },
+      {
+        "id": "t-default-value-type-header-etvfacSimpinvart7273",
+        "category": "default-value-type",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Default value for 'etvfacSimpinvart7273' in header should be a string"
       },
       {
         "id": "t-default-value-type-header-invoiceDate",
@@ -8804,6 +8896,14 @@
         "description": "Display logic for 'etsgDateOperation' in header should have evaluable flag"
       },
       {
+        "id": "t-displaylogic-evaluable-header-etvfacInvNoIDArt61d",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Display logic for 'etvfacInvNoIDArt61d' in header should have evaluable flag"
+      },
+      {
         "id": "t-displaylogic-evaluable-header-etvfacInvoiceStatus",
         "category": "displaylogic-evaluable",
         "entity": "header",
@@ -8826,6 +8926,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Display logic for 'etvfacIssueDescription' in header should have evaluable flag"
+      },
+      {
+        "id": "t-displaylogic-evaluable-header-etvfacSimpinvart7273",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Display logic for 'etvfacSimpinvart7273' in header should have evaluable flag"
       },
       {
         "id": "t-displaylogic-evaluable-header-etvfacVerifacDesc",
@@ -9068,6 +9176,14 @@
         "description": "Display logic for 'etsgDateOperation' in header should be valid JS"
       },
       {
+        "id": "t-displaylogic-valid-header-etvfacInvNoIDArt61d",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Display logic for 'etvfacInvNoIDArt61d' in header should be valid JS"
+      },
+      {
         "id": "t-displaylogic-valid-header-etvfacInvoiceStatus",
         "category": "displaylogic-valid",
         "entity": "header",
@@ -9090,6 +9206,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Display logic for 'etvfacIssueDescription' in header should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-header-etvfacSimpinvart7273",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Display logic for 'etvfacSimpinvart7273' in header should be valid JS"
       },
       {
         "id": "t-displaylogic-valid-header-etvfacVerifacDesc",
@@ -9612,6 +9736,14 @@
         "description": "Field 'etsgDateOperation' should be present in header"
       },
       {
+        "id": "t-field-presence-header-etvfacInvNoIDArt61d",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Field 'etvfacInvNoIDArt61d' should be present in header"
+      },
+      {
         "id": "t-field-presence-header-etvfacInvoiceStatus",
         "category": "field-presence",
         "entity": "header",
@@ -9634,6 +9766,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Field 'etvfacIssueDescription' should be present in header"
+      },
+      {
+        "id": "t-field-presence-header-etvfacSimpinvart7273",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Field 'etvfacSimpinvart7273' should be present in header"
       },
       {
         "id": "t-field-presence-header-etvfacVerifacDesc",
@@ -10404,6 +10544,14 @@
         "description": "Field 'etsgDateOperation' should have type 'string' in header"
       },
       {
+        "id": "t-field-type-header-etvfacInvNoIDArt61d",
+        "category": "field-type",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Field 'etvfacInvNoIDArt61d' should have type 'boolean' in header"
+      },
+      {
         "id": "t-field-type-header-etvfacInvoiceStatus",
         "category": "field-type",
         "entity": "header",
@@ -10426,6 +10574,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Field 'etvfacIssueDescription' should have type 'string' in header"
+      },
+      {
+        "id": "t-field-type-header-etvfacSimpinvart7273",
+        "category": "field-type",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Field 'etvfacSimpinvart7273' should have type 'boolean' in header"
       },
       {
         "id": "t-field-type-header-etvfacVerifacDesc",
@@ -10980,6 +11136,14 @@
         "description": "Read-only logic for 'etsgDateOperation' in header should have evaluable flag"
       },
       {
+        "id": "t-readonlylogic-evaluable-header-etvfacInvNoIDArt61d",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Read-only logic for 'etvfacInvNoIDArt61d' in header should have evaluable flag"
+      },
+      {
         "id": "t-readonlylogic-evaluable-header-etvfacInvoiceStatus",
         "category": "readonlylogic-evaluable",
         "entity": "header",
@@ -11002,6 +11166,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Read-only logic for 'etvfacIssueDescription' in header should have evaluable flag"
+      },
+      {
+        "id": "t-readonlylogic-evaluable-header-etvfacSimpinvart7273",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Read-only logic for 'etvfacSimpinvart7273' in header should have evaluable flag"
       },
       {
         "id": "t-readonlylogic-evaluable-header-etvfacVerifacDesc",
@@ -11396,6 +11568,14 @@
         "description": "Read-only logic for 'etsgDateOperation' in header should be valid JS"
       },
       {
+        "id": "t-readonlylogic-valid-header-etvfacInvNoIDArt61d",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "etvfacInvNoIDArt61d",
+        "runner": "node",
+        "description": "Read-only logic for 'etvfacInvNoIDArt61d' in header should be valid JS"
+      },
+      {
         "id": "t-readonlylogic-valid-header-etvfacInvoiceStatus",
         "category": "readonlylogic-valid",
         "entity": "header",
@@ -11418,6 +11598,14 @@
         "field": "etvfacIssueDescription",
         "runner": "node",
         "description": "Read-only logic for 'etvfacIssueDescription' in header should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-valid-header-etvfacSimpinvart7273",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "etvfacSimpinvart7273",
+        "runner": "node",
+        "description": "Read-only logic for 'etvfacSimpinvart7273' in header should be valid JS"
       },
       {
         "id": "t-readonlylogic-valid-header-etvfacVerifacDesc",
@@ -12874,14 +13062,6 @@
         "description": "System field 'etvfacHash' should exist in backend but not frontend for header"
       },
       {
-        "id": "t-system-field-header-etvfacInvNoIDArt61d",
-        "category": "system-field",
-        "entity": "header",
-        "field": "etvfacInvNoIDArt61d",
-        "runner": "node",
-        "description": "System field 'etvfacInvNoIDArt61d' should exist in backend but not frontend for header"
-      },
-      {
         "id": "t-system-field-header-etvfacIsGenManual",
         "category": "system-field",
         "entity": "header",
@@ -12992,14 +13172,6 @@
         "field": "etvfacSentToVerifac",
         "runner": "node",
         "description": "System field 'etvfacSentToVerifac' should exist in backend but not frontend for header"
-      },
-      {
-        "id": "t-system-field-header-etvfacSimpinvart7273",
-        "category": "system-field",
-        "entity": "header",
-        "field": "etvfacSimpinvart7273",
-        "runner": "node",
-        "description": "System field 'etvfacSimpinvart7273' should exist in backend but not frontend for header"
       },
       {
         "id": "t-system-field-header-etvfacVoid",
@@ -13981,25 +14153,25 @@
       }
     ],
     "summary": {
-      "total": 722,
+      "total": 734,
       "byCategory": {
         "action-endpoint": 26,
         "crud-flags": 6,
-        "default-value-type": 27,
-        "displaylogic-evaluable": 33,
-        "displaylogic-valid": 33,
-        "field-presence": 99,
-        "field-type": 99,
-        "readonlylogic-evaluable": 52,
-        "readonlylogic-valid": 52,
+        "default-value-type": 29,
+        "displaylogic-evaluable": 35,
+        "displaylogic-valid": 35,
+        "field-presence": 101,
+        "field-type": 101,
+        "readonlylogic-evaluable": 54,
+        "readonlylogic-valid": 54,
         "rule-declared": 10,
         "searchable-filters": 6,
         "selector-endpoint": 33,
-        "system-field": 240,
+        "system-field": 238,
         "visibility": 6
       },
       "byRunner": {
-        "node": 722,
+        "node": 734,
         "junit": 0
       }
     }
