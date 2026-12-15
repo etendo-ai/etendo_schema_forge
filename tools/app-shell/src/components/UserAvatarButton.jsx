@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.jsx';
 import { useLogout } from '@/auth/useLogout.js';
-import { useFeatureFlag, MY_COMPANIES_PAGE } from '@/lib/flags';
 import { ADMIN_NAME_I18N_KEY, resolveRoleDisplayName } from '@/lib/roleNameI18n.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { Tag } from '@/components/ui/tag.jsx';
@@ -44,8 +43,6 @@ export function UserAvatarButton({ expanded = false }) {
   // ETP-5351 — the plan and the account (password, sign-in methods, email, subscription) belong to
   // the customer; a support session leaves them alone, and its routes redirect home anyway.
   const { isSupportMode } = useSupportSession();
-  // ETP-5734 — gates the entry only; `/companies` is registered unconditionally.
-  const myCompaniesEnabled = useFeatureFlag(MY_COMPANIES_PAGE);
   // ETP-5115: the menu used to decide whether to offer "change password" by reading a value
   // stashed in localStorage at login, which is why an SSO account saw no such option at all — not
   // disabled with a reason, simply absent. The account screen asks the server what the account
@@ -200,18 +197,16 @@ export function UserAvatarButton({ expanded = false }) {
             <div role="group" aria-label={ui('userMenuEnvironmentsAndCompanies')}>
               <p className={GROUP_HEADING_CLASS}>{ui('userMenuEnvironmentsAndCompanies')}</p>
               <div className="px-2">
-                {myCompaniesEnabled && (
-                  <DropdownMenuItem
-                    onSelect={() => navigate('/companies')}
-                    className={ITEM_CLASS}
-                    data-testid="menu-my-companies"
-                  >
-                    <span className={ICON_CELL_CLASS}>
-                      <BuildingsIcon className={ICON_CLASS} data-testid="Building2__menu-my-companies" />
-                    </span>
-                    {ui('myCompaniesMenuAction')}
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuItem
+                  onSelect={() => navigate('/companies')}
+                  className={ITEM_CLASS}
+                  data-testid="menu-my-companies"
+                >
+                  <span className={ICON_CELL_CLASS}>
+                    <BuildingsIcon className={ICON_CLASS} data-testid="Building2__menu-my-companies" />
+                  </span>
+                  {ui('myCompaniesMenuAction')}
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={() => navigate('/upgrade')}
                   className={ITEM_CLASS}

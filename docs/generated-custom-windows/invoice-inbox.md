@@ -211,7 +211,7 @@ leaves about 100 px for the file name beside its 32 px icon. Not done: shared ch
 | Nº factura | number or "—"; amber copy icon "Posible duplicado de {docNo}" (the duplicate invoice's plain document number, `duplicateOfInvoice$documentNo`, the identifier only as a fallback) when `duplicateOfInvoice` is set and the row is not CONFIRMED/DISCARDED |
 | Fecha factura (header "Fecha" before ETP-6361; en_US "Invoice date") | `formatCalendarDate(invoiceDate)`; red "—" when missing (deliberate "missing required data" signal that predates the Figma pass, kept; the dashes of Nº factura and Total are the neutral muted grey; see item (f) below) |
 | Total | `formatCurrency(row currency, grandTotalAmount)` — the row's own `currency` (ETP-6051, a real read-only column: the ISO code, or its `currency$_identifier`); the organization currency only when a row carries none (`rowCurrencyCode`). Pending rows show the LINES total (owner decision 2026-11-18, "the lines always win": the backend stores it at the currency decimals on every save, the printed total only drives the mismatch banner; with no lines it falls back to the header total; rows saved before this change keep the old value until their next save); a CONFIRMED row shows the grand total of the created invoice (the backend sets the column at confirm; rows confirmed before that keep their old value) |
-| Estado | status tag by code; ERROR adds the reason by `errorCode`; CONFIRMED adds "{docNo} · Completada" as a LINK to the purchase invoice (`/purchase-invoice/{invoice}`, client-side navigation inside the router; `InvoiceInboxInvoiceLink.jsx`) with the invoice's plain document number (`invoice$documentNo`, the identifier only as a fallback) when served; an ERROR / `CONFIRM_FAILED` row shows "No se pudo crear la factura" (its reason is translated by code, see "Failed confirm"); DISCARDED adds "Se eliminará el {date}" = `discardedAt` + 90 days (ETP-6361; wall-clock timestamp, `parseWallClockInstant`, date only; nothing when absent) |
+| Estado | status tag by code; a PROCESSING row adds a transient grey sub-label from the server's `processingStage` (`queued` "En cola" / `reading` "Leyendo", ETP-6615; unknown or absent = nothing; the sub-line of the same cell, not a column; `invoice-inbox-status-stage-{id}`); ERROR adds the reason by `errorCode`; CONFIRMED adds "{docNo} · Completada" as a LINK to the purchase invoice (`/purchase-invoice/{invoice}`, client-side navigation inside the router; `InvoiceInboxInvoiceLink.jsx`) with the invoice's plain document number (`invoice$documentNo`, the identifier only as a fallback) when served; an ERROR / `CONFIRM_FAILED` row shows "No se pudo crear la factura" (its reason is translated by code, see "Failed confirm"); DISCARDED adds "Se eliminará el {date}" = `discardedAt` + 90 days (ETP-6361; wall-clock timestamp, `parseWallClockInstant`, date only; nothing when absent) |
 
 - Keyboard access (ETP-6361): the file name in the Documento cell is a focusable `<button type="button">` (testid
   `invoice-inbox-file-name-{id}`, inside `invoice-inbox-document-{id}`) that calls the same `onOpen` as the row click, so a
@@ -651,6 +651,36 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
 - Affected files: `invoiceInboxConfirmModel.js` (pure: summary, numbering, toast, next row),
   `useInvoiceInboxConfirm.js`, `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, and the
   existing page, bar, footer, drawer, banners, cells and editor (`confirm`).
+
+### Matching result per line (ETP-6520)
+
+Confirming a purchase invoice also links its lines to goods receipts and purchase orders, **only for accounts with the backend feature flag `purchase-invoice-auto-matching` on (off by default, per account; with it off the answer carries `matching: []` and nothing extra is shown)** (plan:
+`docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md`). The confirm answer carries a top-level `matching`
+array (always present on success, also when `alreadyConfirmed` is true): per invoice line
+`{lineNo, product: {id, name}, invoicedQty, links: [{kind: 'receipt'|'order', documentNo, lineNo, qty}], unlinkedQty}`.
+A missing or non-array `matching` (older backend) is treated as `[]` and nothing extra is shown.
+
+How the backend matches, in plain words: receipts first, then orders, oldest first (by movement date, then creation).
+Only completed documents of the same organization tree and currency are candidates. A line that consumes several
+sources is split into one invoice line per source (partial consumption splits lines). A line with no candidates is
+confirmed unlinked, which is not an error.
+
+What the SPA shows:
+
+- **Confirm from the review panel (one document):** after the usual success toast, `InvoiceInboxMatchingResultDialog.jsx`
+  opens over the page with one row per invoice line: product, invoiced quantity, each link as
+  "Albarán|Pedido {documentNo} línea {n} - {qty}", and the unlinked quantity highlighted when greater than 0 (the units
+  left pending to link). A line with no links at all shows a neutral "Sin vincular a ningún albarán ni pedido". The
+  dialog opens ONLY when at least one line has a link (also on the `alreadyConfirmed` replay); when nothing was linked only the toast shows, with the count of lines left unlinked. Its summary line uses the same singular/plural keys as the toast. Quantities use `formatGroupedNumber` (up to 2 decimals), never money formatting.
+- **Bulk confirm from the batch bar:** the toast keeps its text and appends a short aggregate when something was linked
+  or left unlinked ("N líneas vinculadas a albaranes/pedidos · N líneas con unidades sin vincular"); no dialog.
+- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán línea {n} - {qty}"); no number is invented.
+- Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
+  built by `confirmRow` and `singleConfirmResult` carry the normalized `matching`.
+- Keys: `invoiceInboxMatch*` (no summary key: the summary reuses the toast ones) and `invoiceInboxConfirm{Matched,Unmatched}{One,Many}` in `en_US`, `es_ES`, `es_AR`.
+- Test ids: `invoice-inbox-matching-dialog`, `-title`, `-summary`, `-lines`, `-close`; per line
+  `invoice-inbox-match-line-{lineNo}` (`data-state` = `linked`|`partial`|`unlinked`), `-product-`, `-invoiced-`,
+  `-link-{lineNo}-{i}`, `-unlinked-`, `-none-`.
 
 ## Review panel (ETP-6050, S1 and S2)
 
@@ -1262,8 +1292,10 @@ panel dismisses): they are polled until they leave `PROCESSING`, even when their
 view (uploading while on Con errores / Confirmadas / Descartadas, or with a vendor / date view active), so the
 counters and the header badge refresh by themselves; for those ids only the counters change, the visible rows
 are never touched (`replaceRows` swaps rows already on screen). A reload forgets them (the next "Actualizar"
-re-reads the counters). Backoff 3, 5, 8, 13, 20, then every 30 s; reset by any change, an upload or
-"Actualizar" or a tab change; stops after 15 minutes without change (the server sweeper retries stalled rows every
+re-reads the counters). Cadence: a fast phase first, every 2.5 s for 2 minutes after the last "activity anchor"
+(page start, an upload, "Actualizar" or a tab change, or a poll that saw a change), then the backoff 3, 5, 8, 13, 20 and
+then every 30 s (its step counts from 0 when the fast phase ends); any change, upload, "Actualizar" or tab change
+re-anchors the fast phase; stops after 15 minutes without change (the server sweeper retries stalled rows every
 2 minutes). A changed row also refreshes the counters. A row ON SCREEN that finishes into a status outside the
 active tab (PROCESSING -> ERROR while on Pendientes; a reviewed row reprocessed or discarded, found when the panel
 closes) is no longer left listed (ETP-6361 live QA, BUG-1): the list of the ACTIVE tab is refetched

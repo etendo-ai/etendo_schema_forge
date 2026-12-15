@@ -38,15 +38,6 @@ export const PUBLIC_API_KEYS = 'public-api-keys';
  */
 export const IMPORT_BATCH_SIZE = 'import-batch-size';
 
-/**
- * Reveals the "Mis empresas" entry in the user menu (ETP-5734): the page that lists the account's
- * companies, split into owned and invited, with pending invitations. Visual gating only: the
- * `/companies` route is registered unconditionally and every backend call it makes is
- * authorized by the account session, never by this flag. Frontend-only on purpose — see the
- * `targeting-key-divergence` item in flags-registry.json.
- */
-export const MY_COMPANIES_PAGE = 'my-companies-page';
-
 /** Enables personal column views on supported business grids (ETP-5835). */
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
 
@@ -131,7 +122,6 @@ export const FLAG_DEFAULTS = Object.freeze({
   [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,
-  [MY_COMPANIES_PAGE]: false,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
