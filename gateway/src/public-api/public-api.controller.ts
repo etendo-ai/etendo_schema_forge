@@ -606,11 +606,13 @@ export class PublicApiController {
   /**
    * The custom-field definitions of a resource, read from its own window (an empty page with
    * `attrValues=true`), so what the key can see follows the resource; `undefined` when the
-   * tenant has none (the `custom-fields` flag is off).
+   * tenant has none (the `custom-fields` flag is off). `_endRow` is inclusive, so `_endRow=0`
+   * would load one row; `_startRow=0&_endRow=-1` asks for none (core sets max results 0, which
+   * Hibernate answers without running the query).
    */
   private async customFieldDefinitions(entityName: string, req: PublicApiKeyRequest): Promise<CustomFieldDefinition[] | undefined> {
     const entity = this.entityOrThrow(entityName);
-    const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${entity.entityName ?? entityName}?_startRow=0&_endRow=0&_noCount=true&${ATTR_VALUES_PARAM}`;
+    const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${entity.entityName ?? entityName}?_startRow=0&_endRow=-1&_noCount=true&${ATTR_VALUES_PARAM}`;
     let response: Response;
     try {
       response = await this.fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${req.neoJwt}`, ...neoLanguageHeaders(req) } });
