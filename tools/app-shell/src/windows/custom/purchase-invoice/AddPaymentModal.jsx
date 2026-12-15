@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { XIcon } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button.jsx';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { DateField } from '@/components/ui/date-field';
 import { useUI } from '@/i18n';
 
@@ -42,17 +41,11 @@ export default function AddPaymentModal({ invoice, outstanding, onClose, onSave 
 
   return (
     <div className="fixed inset-0 z-50 bg-foreground/30 flex items-center justify-center">
-      <div className="bg-card rounded-2xl shadow-2xl w-full max-w-sm p-6">
+      <div className="relative bg-card rounded-2xl shadow-2xl w-full max-w-sm p-6">
+        <PopupCloseButton onClick={onClose} data-testid="X__4f30ab" />
         {/* Header */}
         <div className="flex items-start justify-between mb-1">
           <h2 className="text-lg font-semibold text-foreground">{ui('newPayment')}</h2>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-muted-foreground transition-colors"
-            aria-label={ui('close')}
-          >
-            <XIcon size={18} data-testid="X__4f30ab" />
-          </button>
         </div>
 
         {partnerName && (
@@ -103,18 +96,14 @@ export default function AddPaymentModal({ invoice, outstanding, onClose, onSave 
         </div>
 
         {/* Actions */}
-        <div className="flex gap-3 mt-6">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={onClose}
-            data-testid="Button__4f30ab">
+        <PopupFooter className="mt-6">
+          <PopupButton variant="secondary" onClick={onClose} data-testid="Button__4f30ab">
             {ui('cancel')}
-          </Button>
-          <Button className="flex-1" onClick={handleSave} data-testid="Button__4f30ab">
+          </PopupButton>
+          <PopupButton labelOnly onClick={handleSave} data-testid="Button__4f30ab">
             {ui('save')}
-          </Button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>
   );
