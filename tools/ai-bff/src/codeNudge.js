@@ -10,7 +10,7 @@
  *
  * Both nudges together (`turnNudge`): a behaviour question takes the code step; any other capability question takes
  * the roadmap step. Never two forced steps in a row: the step right after a forced one is always free, so the model
- * can answer or ask for more itself. (A question that is both, "¿se puede reutilizar el número?", gets the code
+ * can answer or ask for more itself. (A question that is both, "<what happens if…> and <can it be done…>", gets the code
  * step; the roadmap step is only forced if the model then keeps working and the question still reads as a capability
  * one, and never directly after the code step.)
  */

@@ -170,10 +170,17 @@ test('the code-search rules are in the prompt only with the flag; off, the promp
   assert.match(on, /you MUST call search_code BEFORE answering/);
   assert.match(on, /Never answer "no lo sé", "no está claro", "lo normal es que…" or "puedo pasarlo a una persona" for such a question without having searched first/);
   assert.match(on, /`terms`: 2 to 4 distinctive technical terms in English/);
-  assert.match(on, /do not copy these, write your own/);
+  assert.match(on, /shape: \["<domain noun>", "<field or table>"\]/);
   assert.match(on, /at most twice per answer/);
   assert.match(on, /NEVER tell the user where information comes from or where you looked: forbidden are "no encuentro en el manual/);
-  assert.match(on, /Only if both searches return not_found or unavailable, or nothing that answers: say briefly that you cannot confirm the exact cause or rule \(never "no encuentro en el manual"/);
+  assert.match(on, /If the searches return not_found or unavailable, or nothing relevant to the question: say briefly that you cannot confirm it \(never "no encuentro en el manual"/);
+  assert.match(on, /offer to pass it to a person/);
+  assert.match(on, /Do NOT state, guess or suggest the behaviour, rule or value from your own assumptions/);
+  assert.match(on, /State ONLY what the search returned/);
+  // Our own prompt must never hand the model a product fact: no example states how the product behaves.
+  for (const fact of [/gap in the numbering/i, /counter only goes up/i, /solo admiten/i, /euro, d[oó]lar/i, /documentno/i, /C_Invoice/, /duplicate statement/i, /reutiliza el n[uú]mero/i]) {
+    assert.doesNotMatch(CODE_SEARCH_RULES, fact);
+  }
   // Roadmap variant too, and never for page help or without native support.
   assert.ok(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true }).includes(CODE_SEARCH_RULES));
   assert.ok(NATIVE_ROADMAP_PROMPT.length > 0);
@@ -196,4 +203,10 @@ test('the BFF secret goes in its header to /code-search; without it nothing is a
   } finally {
     process.env.ETGO_SUPPORT_BFF_SECRET = saved;
   }
+});
+
+test('the search_code tool description carries no product example either', () => {
+  const tool = codeSearchTools({ credentialHeaders: {}, baseUrl: 'http://x', bffSecret: 's' }).search_code;
+  assert.doesNotMatch(tool.description, /documentno|C_Invoice|duplicate statement|sequence/i);
+  assert.match(tool.description, /<domain noun>/);
 });
