@@ -685,13 +685,11 @@ export class PublicApiController {
     if (!path) return mapped;
     const { updated, customFieldsVersion } = parseIfMatch(ifMatch);
     const custom = hasCustomFields(this.entityOrThrow(entityName));
-    // A composite ETag is only ever issued for a resource with custom fields; a write of custom
-    // fields needs one, or it could overwrite values changed since the read (ETP-6584).
+    // A composite ETag is only ever issued for a resource with custom fields (ETP-6584). A write of
+    // custom fields with a plain ETag is refused in forward(), once it is known whether the account
+    // has custom fields at all (flag off: 400 custom_fields_disabled, not a 412).
     if (customFieldsVersion && !custom) {
       throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
-    }
-    if (custom && !customFieldsVersion && CUSTOM_FIELDS_PATH in mapped) {
-      throw preconditionFailed('This ETag predates the custom fields of the record. Read it again and retry with its ETag.', 'precondition_failed');
     }
     return { ...mapped, [path]: updated, ...(customFieldsVersion ? { [CUSTOM_FIELDS_VERSION_PATH]: customFieldsVersion } : {}) };
   }
@@ -828,6 +826,10 @@ export class PublicApiController {
     if (custom && body && CUSTOM_FIELDS_PATH in body) {
       definitions = await this.customFieldDefinitions(entityName, req);
       if (!definitions) throw customFieldsDisabled();
+      // An update of custom fields needs the ETag that covers them, or it could overwrite values changed since the read.
+      if (id !== undefined && this.concurrencyPath(entityName) && !(CUSTOM_FIELDS_VERSION_PATH in body)) {
+        throw preconditionFailed('This ETag predates the custom fields of the record. Read it again and retry with its ETag.', 'precondition_failed');
+      }
       body = { ...body, [CUSTOM_FIELDS_PATH]: toNeoCustomFields(body[CUSTOM_FIELDS_PATH], definitions) };
     }
     if (custom && list?.custom) {

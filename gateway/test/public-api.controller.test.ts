@@ -1354,3 +1354,39 @@ test('Vary is appended to an existing value, never duplicated, and left alone wh
     assert.equal(sink.headers.Vary, expected, String(initial));
   }
 });
+
+// ETP-6584 repro: with the custom-fields flag off a client only ever receives the plain ETag, so a
+// write that sends custom_fields must answer 400 custom_fields_disabled, not a 412 about the ETag.
+test('a write of custom_fields with the flag off answers 400 custom_fields_disabled, even with a plain ETag', async () => {
+  const customSchema: PublicApiSchema = {
+    apiVersion: 'v1',
+    entities: {
+      product: {
+        publicApi: true,
+        specName: 'product',
+        entityName: 'product',
+        operations: ['GET', 'LIST', 'PATCH'],
+        fields: {
+          name: { publicApi: true, direction: 'inout', internalPath: 'name' },
+          updated: { publicApi: true, direction: 'out', internalPath: 'updated' },
+          custom_fields: { publicApi: true, direction: 'inout', internalPath: '_customFields', dataType: { type: 'object', customFields: true } },
+        },
+      } as any,
+    },
+  };
+  const calls: string[] = [];
+  // Flag off: Etendo answers the definitions probe without a customFields member.
+  const fakeFetch = async (url: string) => {
+    calls.push(url);
+    return new Response(JSON.stringify({ response: { data: [] } }), { status: 200 });
+  };
+  const controller = new PublicApiController(customSchema, 'http://neo.local/etendo', fakeFetch as typeof fetch);
+  const plainEtag = toEtag('2026-04-08T16:05:39.453-03:00');
+  await assert.rejects(
+    () => controller.patch('product', 'P1', { data: { attributes: { custom_fields: { CF_COLOR: 'Rosa' } } } }, { neoJwt: 'jwt' } as any, plainEtag),
+    (error: unknown) => statusOf(error) === 400
+      && (error as HttpException).getResponse() instanceof Object
+      && JSON.stringify((error as HttpException).getResponse()).includes('custom_fields_disabled'),
+  );
+  assert.ok(calls.every((url) => !/\/product\/P1/.test(url)), 'the record write never reaches Etendo');
+});
