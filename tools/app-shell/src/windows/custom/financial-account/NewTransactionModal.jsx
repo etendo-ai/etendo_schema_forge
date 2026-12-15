@@ -358,8 +358,8 @@ export function NewTransactionModal({ open, accountId, accountName = '', account
             variant="secondary"
             disabled={!valid || busy}
             onClick={() => handleSave(false)}
+            icon={<FloppyDiskIcon className="h-5 w-5" data-testid="Save__tx" />}
             data-testid="tx-new-save">
-            <FloppyDiskIcon className="h-[14px] w-[14px]" data-testid="Save__tx" />
             {busy ? ui('financeAccountTxNewSaving') : ui('financeAccountTxNewSave')}
           </PopupButton>
           {!lockWhileProcessed && (
@@ -367,7 +367,7 @@ export function NewTransactionModal({ open, accountId, accountName = '', account
               disabled={!valid || busy}
               onClick={() => handleSave(true)}
               data-testid="tx-new-confirm">
-              <CheckIcon className="h-[14px] w-[14px]" data-testid="Check__tx" />
+              <CheckIcon className="h-5 w-5" data-testid="Check__tx" />
               {busy ? ui('financeAccountTxNewSaving') : ui('financeAccountTxNewConfirm')}
             </PopupButton>
           )}

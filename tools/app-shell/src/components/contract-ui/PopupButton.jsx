@@ -47,19 +47,33 @@ const SOLID_VARIANTS = new Set(['primary', 'brand', 'danger']);
 
 // Figma "Button / Pill / Primary / Disabled": light grey fill (#D1D4DB) with white text, no opacity
 // dimming. Applies to every solid variant while `disabled` or `loading`.
+/**
+ * Geometry of a `secondary` pill WITH a leading icon (Figma Etendo AI 2026): 12px left of the 20px
+ * icon, 8px icon-to-label gap, 20px right of the label (the solid variants' default geometry).
+ * Only the layout changes; colours, border and disabled look stay those of `secondary`.
+ */
+const SECONDARY_WITH_ICON = Object.freeze({
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '8px 20px 8px 12px',
+});
+
 const DISABLED_SOLID = Object.freeze({
   background: 'hsl(var(--sf-primary-gray-disabled))', color: 'hsl(var(--sf-on-primary-gray-disabled))', cursor: 'not-allowed',
 });
 
-export function popupButtonStyle(variant = 'primary', { labelOnly = false, inactive = false } = {}) {
-  const base = POPUP_BUTTON_STYLES[variant] ?? POPUP_BUTTON_STYLES.primary;
+export function popupButtonStyle(variant = 'primary', { labelOnly = false, inactive = false, withIcon = false } = {}) {
+  const variantBase = POPUP_BUTTON_STYLES[variant] ?? POPUP_BUTTON_STYLES.primary;
+  const base = variant === 'secondary' && withIcon ? { ...variantBase, ...SECONDARY_WITH_ICON } : variantBase;
   if (!SOLID_VARIANTS.has(variant)) return inactive ? { ...base, cursor: 'not-allowed' } : base;
   const sized = labelOnly ? { ...base, padding: '8px 20px' } : base;
   return inactive ? { ...sized, ...DISABLED_SOLID } : sized;
 }
 
+/**
+ * `icon`: optional leading icon (pass a 20px one), rendered before the label. On `secondary` it also
+ * switches to the icon geometry; a text-only `secondary` keeps its symmetric `8px 20px` padding.
+ */
 export const PopupButton = forwardRef(function PopupButton(
-  { variant = 'primary', labelOnly = false, loading = false, disabled = false, type = 'button', className, style, children, ...rest },
+  { variant = 'primary', labelOnly = false, icon = null, loading = false, disabled = false, type = 'button', className, style, children, ...rest },
   ref,
 ) {
   const cls = className ? `${POPUP_FOCUS_RING_CLS} ${className}` : POPUP_FOCUS_RING_CLS;
@@ -69,9 +83,10 @@ export const PopupButton = forwardRef(function PopupButton(
       type={type}
       disabled={loading || disabled}
       className={cls}
-      style={{ ...popupButtonStyle(variant, { labelOnly, inactive: loading || disabled }), ...style }}
+      style={{ ...popupButtonStyle(variant, { labelOnly, inactive: loading || disabled, withIcon: icon != null }), ...style }}
       {...rest}
     >
+      {icon}
       {children}
     </button>
   );
