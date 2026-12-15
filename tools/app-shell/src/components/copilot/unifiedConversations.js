@@ -130,26 +130,34 @@ export function newLiveNoticeState() {
   return { conversationId: null, caseId: null, hadNoCase: false, liveCase: false, known: null, seen: new Map() };
 }
 
+// What the case change does to the live/known flags (same `caseId` = nothing changes).
+function nextCaseFlags(st, caseId) {
+  if (caseId === st.caseId) return { liveCase: st.liveCase, known: st.known };
+  // The case opened while the user was in this chat (the escalation made it): everything in it is live.
+  const opened = !st.caseId && caseId && st.hadNoCase;
+  // Switching from one case to another starts over its list of known messages.
+  const switched = st.caseId && caseId;
+  return { liveCase: opened ? true : st.liveCase, known: switched ? null : st.known };
+}
+
+// Stamps `now` on every message id not seen yet (and, with `known`, not already in the case when it was opened).
+function stampUnseen(seen, messageIds, now, known = null) {
+  for (const id of messageIds) {
+    if (!seen.has(id) && !(known && known.has(id))) seen.set(id, now);
+  }
+}
+
 export function trackLiveNotices(prev, { conversationId, caseId, messageIds = [] }, now = Date.now()) {
-  let st = prev;
-  if (st.conversationId !== conversationId) {
-    st = { ...newLiveNoticeState(), conversationId, caseId: null, hadNoCase: !caseId };
-  }
+  const st = prev.conversationId === conversationId
+    ? prev
+    : { ...newLiveNoticeState(), conversationId, caseId: null, hadNoCase: !caseId };
   const seen = new Map(st.seen);
-  let { liveCase, known } = st;
-  if (caseId !== st.caseId) {
-    // The case opened while the user was in this chat (the escalation made it): everything in it is live.
-    if (!st.caseId && caseId && st.hadNoCase) liveCase = true;
-    if (st.caseId && caseId) known = null;
-  }
+  const flags = nextCaseFlags(st, caseId);
+  const { liveCase } = flags;
+  let { known } = flags;
   if (caseId && messageIds.length) {
-    if (liveCase) {
-      for (const id of messageIds) if (!seen.has(id)) seen.set(id, now);
-    } else if (known == null) {
-      known = new Set(messageIds);
-    } else {
-      for (const id of messageIds) if (!known.has(id) && !seen.has(id)) seen.set(id, now);
-    }
+    if (!liveCase && known == null) known = new Set(messageIds);
+    else stampUnseen(seen, messageIds, now, liveCase ? null : known);
   }
   return { ...st, caseId: caseId || null, liveCase, known, seen };
 }
