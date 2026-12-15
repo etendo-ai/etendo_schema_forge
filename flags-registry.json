@@ -3063,6 +3063,65 @@
       "deferredItems": []
     },
     {
+      "id": "support-user-features",
+      "description": "The product features the user already has, for the Copilot's native support (Epic ETP-3504, 12-15). The roadmap board says \"in progress\" or \"beta\" for features that already work in the user's app (remittances behind sepa-remittances, the product movements tab) and the agent cannot see product flags, so it trusted the board. On: the core answers POST /sws/support/features (AI BFF only, shared secret) with the state of every PRODUCT flag for the caller's account and tenant (evaluated as the app does; support, Copilot, provisioning, billing, kill-switch and MCP-tooling flags are never listed: product-features.json, internalPrefixes), the roadmap answer carries flag and enabledForUser on the items it can link to a flag (Jira key first, then a strict name match), and the BFF gives the agent the internal tool my_features plus prompt rules: an item that is in development or testing but enabledForUser true means the user already has it; false, the roadmap status; unknown, check the app with the read tools before saying it does not exist. The agent never mentions flags, beta programs or internal names. Off, the endpoint answers 404, the roadmap answer is unchanged and the prompt is the old one byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-user-features",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-user-features",
+          "FLAG_SUPPORT_USER_FEATURES",
+          "ETGO_FLAG_SUPPORT_USER_FEATURES",
+          "etendo.go.flags.support-user-features",
+          "supportUserFeatures",
+          "CAPABILITY_SUPPORT_USER_FEATURES",
+          "userFeatures",
+          "my_features",
+          "USER_FEATURES_RULES",
+          "enabledForUser"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportUserFeatures in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode); the browser never sees it.",
+        "capability": {
+          "field": "supportUserFeatures",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportUserFeatures, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportUserFeatures, SupportFeaturesEndpoint (404 off), SupportRoadmapEndpoint (adds flag and enabledForUser only on), AI BFF supportTool.js (supportToolSet registers my_features; readSupportCapabilities userFeatures), server.js (supportMode, buildSystemPrompt, the stream redaction of my_features), systemPrompt.js (USER_FEATURES_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/myFeaturesTool.js",
+        "tools/ai-bff/src/roadmapTool.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/myFeaturesTool.test.js",
+            "expected": true,
+            "note": "The list is cut down to {title, enabled}, unavailable on every failure, enabledForUser on roadmap items without the flag name, the tool set, capability, prompt rules and the stream redaction only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/userFeatures.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the tool and its rules exist only with the flag, the core is asked with the BFF secret, the model never sees a flag or Jira key and the browser only a neutral {status, matches}."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
       "id": "support-jira-create-verify",
       "description": "Verified creation of the support ticket (Epic ETP-3504, 12-15). Jira sometimes creates the ticket but its answer does not arrive within the core's 8 s create timeout, and the user was told the escalation failed (and a retry duplicated it). On: the core waits up to 15 s for the create (escalation budget 35 s, under the 60 s the AI BFF waits for escalate_to_person), puts a unique reference line (etgoreq...) at the end of the ticket description and, when the create times out, fails in transport or answers 5xx, looks the ticket up by that reference (JQL text search, up to three tries) before reporting a failure; with the flag the escalate endpoint answers 202 {status:pending, requestId} at once for every kind and makes the ticket in the background (up to three attempts with backoff, each looking the ticket up by its reference before creating another, plus one late retry), then adds a message with the case key to the same chat (sender system; if every attempt fails, one message says it is being retried and an ERROR is logged); the same escalation repeated within five minutes returns the same request id. The BFF turns a pending answer into guidance for the agent (say the case number will appear in the chat in a moment, never invent one). The prompt (support-roadmap-tool rules) tells the agent that when a report fails it could not register it right now (never that it was not sent). Only meaningful on top of copilot-native-support. Off: the old 8 s create and the old failure answer.",
       "owner": "lucas-palacios",

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { toWireAttachments } from './supportAttachments.js';
 import { roadmapTools } from './roadmapTool.js';
 import { codeSearchTools } from './codeSearchTool.js';
+import { myFeaturesTools } from './myFeaturesTool.js';
 import { roadmapCheckFor } from './roadmapChecks.js';
 
 /**
@@ -308,14 +309,16 @@ export function escalateTools({
  * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
  * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
  */
-export function supportToolSet({ unified, native, roadmapTool, codeSearch, ...options }) {
+export function supportToolSet({ unified, native, roadmapTool, codeSearch, userFeatures, ...options }) {
   // Flag `support-code-search`: the internal, read-only code lookup (native support only).
   const code = native && codeSearch ? codeSearchTools(options) : {};
+  // Flag `support-user-features`: which product features this account has on (native support only).
+  const features = native && userFeatures ? myFeaturesTools(options) : {};
   if (native && roadmapTool) {
     // Flag `support-roadmap-tool`: the roadmap lookup, and ideas / failure reports that become tickets.
-    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options), ...code };
+    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options), ...code, ...features };
   }
-  if (native) return { ...escalateTools(options), ...code };
+  if (native) return { ...escalateTools(options), ...code, ...features };
   return unified ? supportTools(options) : {};
 }
 
@@ -363,7 +366,7 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * asked. `unified` is the backend flag `unified-support-copilot`; `native` is `copilot-native-support`
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
  * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
- * (`support-turn-logging`), `strongModel` (`support-strong-model`) and `codeSearch` (`support-code-search`) are
+ * (`support-turn-logging`), `strongModel` (`support-strong-model`) `codeSearch` (`support-code-search`) and `userFeatures` (`support-user-features`) are
  * present, as true, only when on. Any failure reads
  * both false (behaviour as before).
  */
@@ -393,6 +396,8 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         ...(payload.supportTurnLogging === true ? { turnLogging: true } : {}),
         ...(payload.supportStrongModel === true ? { strongModel: true } : {}),
         ...(payload.supportCodeSearch === true ? { codeSearch: true } : {}),
+        // Epic ETP-3504 (12-15): `support-user-features`, same rule.
+        ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
       },
       failed: false,
     };

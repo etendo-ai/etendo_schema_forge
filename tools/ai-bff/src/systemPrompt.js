@@ -210,6 +210,19 @@ export const CODE_SEARCH_RULES = `Code lookup (internal; this section wins over 
 - If the searches return not_found or unavailable, or nothing relevant to the question: say briefly that you cannot confirm it (never "no encuentro en el manual", "la guía no lo dice" or similar: nothing about where you looked) and offer to pass it to a person, in one short line. Do NOT state, guess or suggest the behaviour, rule or value from your own assumptions, not even as "probably" or "normally".
 - If what you learned looks like a failure of the product, do not call it a bug to the user; if they ask you to report it, follow the rules for reports.`;
 
+/**
+ * Flag `support-user-features` (Epic ETP-3504, 12-15): the roadmap board can say "in development" or "in testing" for
+ * something that already works in the user's own app, and the agent cannot see product switches. Rules for the
+ * `my_features` tool and for the `enabledForUser` value check_roadmap adds to an item. Appended to the native prompt
+ * only with the flag; off, nothing is appended (the prompt is the old one byte for byte).
+ */
+export const USER_FEATURES_RULES = `What the user already has (internal; this section wins over the status an item of check_roadmap shows):
+- An item of check_roadmap may carry \`enabledForUser\`. When an item is "en desarrollo", "en pruebas", "planificado" or similar but \`enabledForUser\` is true, the user ALREADY has it: say so first and plainly ("sí, ya lo tienes disponible"), then briefly how to use it (from the item's description, the manual or the app; one or two sentences). Do not tell them it is in development, in testing or planned, and do not give dates.
+- When \`enabledForUser\` is false, give the real status of the item as usual.
+- When the item carries no \`enabledForUser\` and the question is whether the user can do something today, call my_features (it lists the features of this account as {title, enabled}) and match by meaning; if the feature is not there, check the app with the read tools (etendo_discover, then the schema of the window) before saying it does not exist, and only then give the roadmap status.
+- If my_features says a feature is available, answer that they have it. Never contradict it with the roadmap status.
+- Never mention flags, switches, beta programs, rollouts, tickets or internal names to the user: only what the feature does and where to find it.`;
+
 /** The optional blocks appended to the native prompt, in this order; empty (nothing appended) with every flag off. */
 function extraRules({ answerQuality = false, codeSearch = false } = {}) {
   return [answerQuality && ANSWER_QUALITY_RULES, codeSearch && CODE_SEARCH_RULES].filter(Boolean).map(b => `\n\n${b}`).join('');
@@ -267,7 +280,7 @@ The user is an end user with little or no technical knowledge of Etendo: answer 
  * `diagnostics` (native only, see diagnostics.js): what the core found for this turn (known errors,
  * server log, roadmap and open issues), appended after the context.
  */
-export function buildSystemPrompt({ mode, unifiedSupport = false, nativeSupport = false, roadmapTool = false, answerQuality = false, codeSearch = false, locale, appContext, diagnostics } = {}) {
+export function buildSystemPrompt({ mode, unifiedSupport = false, nativeSupport = false, roadmapTool = false, answerQuality = false, codeSearch = false, userFeatures = false, locale, appContext, diagnostics } = {}) {
   const file = process.env.AI_BFF_SYSTEM_PROMPT_FILE;
   if (file) {
     try {
@@ -276,7 +289,7 @@ export function buildSystemPrompt({ mode, unifiedSupport = false, nativeSupport 
         // The flagged rule blocks also follow an override (native chats only, like the context blocks): the
         // override file replaces the base prompt, not what a flag adds on top. Flags off: exactly as before.
         const native = mode !== 'page-help' && unifiedSupport && nativeSupport;
-        return override + (native ? extraRules({ answerQuality, codeSearch }) : '') + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
+        return override + (native ? extraRules({ answerQuality, codeSearch }) + userFeaturesRules(userFeatures) : '') + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
       }
     } catch {
       // Unreadable override: fall through to the default.
@@ -287,9 +300,14 @@ export function buildSystemPrompt({ mode, unifiedSupport = false, nativeSupport 
   if (unifiedSupport && nativeSupport) {
     // The roadmap-tool variant exists only for native support (the core reads that flag off without it).
     const base = roadmapTool ? NATIVE_ROADMAP_PROMPT : NATIVE_SUPPORT_PROMPT;
-    return base.replace('{{LOCALE_TONE}}', () => localeTone(locale)) + extraRules({ answerQuality, codeSearch }) + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
+    return base.replace('{{LOCALE_TONE}}', () => localeTone(locale)) + extraRules({ answerQuality, codeSearch }) + userFeaturesRules(userFeatures) + nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics });
   }
   return unifiedSupport ? UNIFIED_CHAT_PROMPT : CHAT_PROMPT;
+}
+
+/** Flag `support-user-features`: its rule block, as the other optional ones; empty (nothing appended) without the flag. */
+function userFeaturesRules(userFeatures) {
+  return userFeatures ? `\n\n${USER_FEATURES_RULES}` : '';
 }
 
 /** The per-turn app context and diagnostics blocks, only for native chats (never page help); empty without them. */

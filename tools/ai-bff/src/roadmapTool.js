@@ -36,6 +36,9 @@ const GUIDANCE = {
   unavailable: 'The lookup could not be done right now. Do not claim anything about the plan. Tell the user you could not check it and pass the request to support with escalate_to_person (kind "suggestion").',
 };
 
+/** Flag `support-user-features`: added only when an item says whether the user has it. */
+const AVAILABILITY_GUIDANCE = 'An item with enabledForUser true is ALREADY available to this user, whatever its status says: tell them they already have it and briefly how to use it, not that it is in development or testing. With enabledForUser false, give the status as usual. Never mention flags, switches or beta programs.';
+
 function list(value, max) {
   return Array.isArray(value) ? value.filter(v => v && typeof v === 'object' && !Array.isArray(v)).slice(0, max) : [];
 }
@@ -50,6 +53,8 @@ export function normalizeRoadmap(payload) {
         titulo: clean(i.titulo, 200),
         estado: clean(i.estado, 40),
         descripcion: clean(i.descripcion, 400),
+        // Flag `support-user-features`: whether the feature is on for THIS user (the flag's own name never gets here).
+        enabledForUser: typeof i.enabledForUser === 'boolean' ? i.enabledForUser : undefined,
         campos: list(i.campos, MAX_FIELDS)
           .map(f => ({
             nombre: clean(f.nombre, 60),
@@ -64,6 +69,7 @@ export function normalizeRoadmap(payload) {
         titulo: i.titulo,
         estado: i.estado,
         ...(i.descripcion ? { descripcion: i.descripcion } : {}),
+        ...(i.enabledForUser !== undefined ? { enabledForUser: i.enabledForUser } : {}),
         ...(i.campos.length ? { campos: i.campos } : {}),
       }))
     : [];
@@ -73,7 +79,8 @@ export function normalizeRoadmap(payload) {
     .map(i => ({ titulo: i.titulo, ...(i.extracto ? { extracto: i.extracto } : {}) }));
   // A "found" without a usable item is not a found.
   const effective = status === 'found' && !items.length ? (issues.length ? 'issues_only' : 'not_found') : status;
-  return { status: effective, items, issues, guidance: GUIDANCE[effective] };
+  const known = items.some(i => i.enabledForUser !== undefined);
+  return { status: effective, items, issues, guidance: known ? GUIDANCE[effective] + ' ' + AVAILABILITY_GUIDANCE : GUIDANCE[effective] };
 }
 
 const UNAVAILABLE = () => ({ status: 'unavailable', items: [], issues: [], guidance: GUIDANCE.unavailable });

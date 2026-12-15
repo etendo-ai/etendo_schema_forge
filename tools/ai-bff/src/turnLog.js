@@ -14,6 +14,7 @@ import { log } from './log.js';
 /** Tools whose answer has a status and a list; their status and match count are logged (counts only, never content). */
 const LOOKUPS = {
   check_roadmap: output => ({ status: output.status, matches: (Array.isArray(output.items) ? output.items.length : 0) + (Array.isArray(output.issues) ? output.issues.length : 0) }),
+  my_features: output => ({ status: output.status, matches: Array.isArray(output.features) ? output.features.length : 0 }),
   search_code: output => ({ status: output.status, matches: Array.isArray(output.results) ? output.results.length : 0 }),
 };
 const LOOKUP_STATUSES = new Set(['found', 'issues_only', 'not_found', 'unavailable']);

@@ -326,6 +326,8 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.turnLogging === true ? { turnLogging: true } : {}),
     ...(native && capabilities?.strongModel === true ? { strongModel: true } : {}),
     ...(native && capabilities?.codeSearch === true ? { codeSearch: true } : {}),
+    // Epic ETP-3504 (12-15): the user's own product features (my_features, enabledForUser on the roadmap items).
+    ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
   };
 }
 
@@ -446,7 +448,7 @@ export async function handleChat(req, res) {
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
-    answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false,
+    answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
   } = supportMode(isPageHelpRequest ? null : await accountCapabilities(credentials));
   if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
@@ -526,6 +528,7 @@ export async function handleChat(req, res) {
         native: nativeSupport,
         roadmapTool,
         codeSearch,
+        userFeatures,
         credentialHeaders: credentialHeaders(credentials),
         sessionKey: cacheKey,
         appContext: body.supportContext,
@@ -586,6 +589,7 @@ export async function handleChat(req, res) {
         roadmapTool,
         answerQuality,
         codeSearch,
+        userFeatures,
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,
@@ -668,10 +672,11 @@ export async function handleChat(req, res) {
     });
     const uiStream = watchdog ? withAbortMessage(result.toUIMessageStream(), watchdog) : result.toUIMessageStream();
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
-    // Flags `support-roadmap-tool` / `support-code-search`: what those tools return is for the model only (code
+    // Flags `support-roadmap-tool` / `support-code-search` / `support-user-features`: what those tools return is for the model only (code
     // excerpts, roadmap descriptions): their input and output chunks reach the browser (and so the chat history it
     // sends back) as a neutral {status, matches}.
-    const internalTools = INTERNAL_RESULT_TOOLS.filter(name => (name === 'check_roadmap' ? roadmapTool : codeSearch));
+    const internalToolOn = { check_roadmap: roadmapTool, search_code: codeSearch, my_features: userFeatures };
+    const internalTools = INTERNAL_RESULT_TOOLS.filter(name => internalToolOn[name]);
     const cleanedStream = nativeSupport && internalTools.length ? redactInternalToolChunks(uiStream, { tools: internalTools }) : uiStream;
     await pipeUIMessageStreamToResponse({
       response: res,
