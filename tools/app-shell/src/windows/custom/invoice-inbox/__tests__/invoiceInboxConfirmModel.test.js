@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   summarizeConfirm, contiguousRange, numberingText, confirmToastText, nextPendingRow, singleConfirmResult,
   isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS, countNewPaymentTerms, countReactivatedPaymentTerms,
+  normalizeMatching, matchingCounts, matchingLineState, hasMatchingLinks, matchingSummaryText,
 } from '../invoiceInboxConfirmModel.js';
 
 /** ui stub: the key plus its params, so the tests assert the key and the numbers the toast passes. */
@@ -286,7 +287,7 @@ describe('nextPendingRow / singleConfirmResult', () => {
   it('singleConfirmResult shapes one confirm answer for the toast', () => {
     assert.deepEqual(
       singleConfirmResult({ invoice: { documentNo: 'FC9' }, createdProducts: '2', totalMismatch: 'Y' }),
-      { total: 1, ok: [{ documentNo: 'FC9', createdProducts: 2, totalMismatch: true }], failed: [], stopped: null, notSent: [] },
+      { total: 1, ok: [{ documentNo: 'FC9', createdProducts: 2, totalMismatch: true, matching: [] }], failed: [], stopped: null, notSent: [] },
     );
     const empty = singleConfirmResult(null);
     assert.equal(empty.ok[0].documentNo, null);
@@ -333,5 +334,121 @@ describe('reactivated payment terms (D24)', () => {
   it('counts nothing for a batch without proposals', () => {
     assert.equal(countReactivatedPaymentTerms([{ proposedPaymentTerms: null }, {}]), 0);
     assert.equal(countNewPaymentTerms([{ proposedPaymentTerms: { days: 5, scopeKey: 'C:O', reactivate: true } }]), 0);
+  });
+});
+
+describe('matching result helpers', () => {
+  const line = (lineNo, links, unlinkedQty, extra = {}) => ({ lineNo, productName: 'P', invoicedQty: 10, links, unlinkedQty, ...extra });
+  const link = (kind = 'receipt') => ({ kind, documentNo: 'D1', lineNo: 10, qty: 1 });
+
+  it('normalizeMatching returns [] for a missing, null or non-array value (older backend)', () => {
+    for (const raw of [undefined, null, 'x', 5, {}, { links: [] }]) assert.deepEqual(normalizeMatching(raw), [], String(raw));
+  });
+  it('normalizeMatching drops entries that are not objects and keeps the rest', () => {
+    assert.equal(normalizeMatching([null, 3, 'x', { lineNo: 10 }]).length, 1);
+  });
+  it('normalizeMatching shapes a well-formed line', () => {
+    assert.deepEqual(normalizeMatching([{
+      lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: '12.5',
+      links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 5 }, { kind: 'order', documentNo: 'O1', lineNo: 30, qty: '7.5' }],
+      unlinkedQty: 0,
+    }]), [{
+      lineNo: 10, productName: 'Widget', invoicedQty: 12.5,
+      links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 5 }, { kind: 'order', documentNo: 'O1', lineNo: 30, qty: 7.5 }],
+      unlinkedQty: 0,
+    }]);
+  });
+  it('normalizeMatching tolerates a missing product name, non-array links and non-numeric quantities', () => {
+    const [l] = normalizeMatching([{ lineNo: 10, product: null, invoicedQty: 'abc', links: 'nope', unlinkedQty: undefined }]);
+    assert.deepEqual(l, { lineNo: 10, productName: '', invoicedQty: 0, links: [], unlinkedQty: 0 });
+  });
+  it('normalizeMatching keeps fractional quantities and drops malformed or unknown-kind links', () => {
+    const [l] = normalizeMatching([{ lineNo: 1, unlinkedQty: 0.5, links: [null, { kind: 'weird', qty: 1 }, { kind: 'order', qty: 1234.25 }] }]);
+    assert.equal(l.unlinkedQty, 0.5);
+    assert.equal(l.links.length, 1);
+    assert.deepEqual(l.links[0], { kind: 'order', documentNo: '', lineNo: null, qty: 1234.25 });
+  });
+
+  it('matchingLineState: all linked, partial (links + remainder, also fractional), unlinked', () => {
+    assert.equal(matchingLineState(line(10, [link()], 0)), 'linked');
+    assert.equal(matchingLineState(line(10, [link()], 2)), 'partial');
+    assert.equal(matchingLineState(line(10, [link('order')], 0.5)), 'partial');
+    assert.equal(matchingLineState(line(10, [], 10)), 'unlinked');
+    assert.equal(matchingLineState(line(10, [], 0)), 'unlinked');
+  });
+  it('matchingLineState: five or more links with no remainder is still linked', () => {
+    assert.equal(matchingLineState(line(10, Array.from({ length: 6 }, () => link()), 0)), 'linked');
+  });
+
+  it('matchingCounts counts linked lines and lines with units left, tolerating null', () => {
+    assert.deepEqual(matchingCounts(null), { linked: 0, unlinked: 0 });
+    assert.deepEqual(matchingCounts([]), { linked: 0, unlinked: 0 });
+    const lines = [line(10, [link()], 0), line(20, [link()], 3), line(30, [], 5)];
+    assert.deepEqual(matchingCounts(lines), { linked: 2, unlinked: 2 });
+  });
+
+  it('hasMatchingLinks is true only when at least one line has a link', () => {
+    assert.equal(hasMatchingLinks([line(10, [link()], 0)]), true);
+    assert.equal(hasMatchingLinks([line(10, [], 5), line(20, [link('order')], 1)]), true);
+    assert.equal(hasMatchingLinks([line(10, [], 5), line(20, [], 1)]), false);
+    assert.equal(hasMatchingLinks([]), false);
+  });
+  it('hasMatchingLinks tolerates a non-array and lines without a links array', () => {
+    for (const raw of [undefined, null, 'x', {}, 3]) assert.equal(hasMatchingLinks(raw), false, String(raw));
+    assert.equal(hasMatchingLinks([null, {}, { links: 'x' }]), false);
+  });
+
+  it('matchingSummaryText: singular and plural for both parts, only parts above zero', () => {
+    const linked = (n) => Array.from({ length: n }, (_, i) => line(i, [link()], 0));
+    const open = (n) => Array.from({ length: n }, (_, i) => line(100 + i, [], 1));
+    assert.equal(matchingSummaryText(linked(1), ui), 'invoiceInboxConfirmMatchedOne(count=1)');
+    assert.equal(matchingSummaryText(linked(3), ui), 'invoiceInboxConfirmMatchedMany(count=3)');
+    assert.equal(matchingSummaryText(open(1), ui), 'invoiceInboxConfirmUnmatchedOne(count=1)');
+    assert.equal(matchingSummaryText(open(2), ui), 'invoiceInboxConfirmUnmatchedMany(count=2)');
+    assert.equal(matchingSummaryText([...linked(1), ...open(2)], ui), 'invoiceInboxConfirmMatchedOne(count=1) · invoiceInboxConfirmUnmatchedMany(count=2)');
+    assert.equal(matchingSummaryText([], ui), '');
+    assert.equal(matchingSummaryText([line(1, [link()], 0)].slice(1), ui), '');
+  });
+  it('matchingSummaryText and matchingCounts do not throw on a non-array', () => {
+    for (const raw of [undefined, null, 'x', {}, 7]) {
+      assert.equal(matchingSummaryText(raw, ui), '', String(raw));
+      assert.deepEqual(matchingCounts(raw), { linked: 0, unlinked: 0 }, String(raw));
+    }
+  });
+
+  describe('confirm toast tail', () => {
+    const ok = (documentNo, matching) => ({ id: documentNo, documentNo, createdProducts: 0, matching });
+    const base = { total: 1, ok: [], failed: [], stopped: null, notSent: [] };
+    const linked = line(10, [link()], 0);
+    const partial = line(20, [link()], 3);
+    const none = line(30, [], 5);
+
+    it('adds nothing when matching is absent or empty: the existing text is unchanged', () => {
+      assert.equal(confirmToastText({ ...base, ok: [ok('FC1', undefined)] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1');
+      assert.equal(confirmToastText({ ...base, ok: [ok('FC1', [])] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1');
+    });
+    it('shows only the counts above zero, singular and plural', () => {
+      assert.equal(confirmToastText({ ...base, ok: [ok('FC1', [linked])] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1 · invoiceInboxConfirmMatchedOne(count=1)');
+      assert.equal(confirmToastText({ ...base, ok: [ok('FC1', [none])] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1 · invoiceInboxConfirmUnmatchedOne(count=1)');
+    });
+    it('a non-array matching on an ok entry is ignored by the toast (must not throw)', () => {
+      for (const bad of ['x', {}, 5, null]) {
+        assert.equal(confirmToastText({ ...base, ok: [ok('FC1', bad)] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1', String(bad));
+      }
+    });
+    it('lines left unlinked without any link still show their count in the toast tail', () => {
+      assert.equal(confirmToastText({ ...base, ok: [ok('FC1', [none, none])] }, ui).text, 'invoiceInboxConfirmedToastOne · FC1 · invoiceInboxConfirmUnmatchedMany(count=2)');
+    });
+    it('shows both counts joined, aggregated across several invoices (bulk)', () => {
+      const t = confirmToastText({ ...base, total: 2, ok: [ok('FC1', [linked, partial]), ok('FC2', [linked, none])] }, ui);
+      assert.equal(t.tone, 'success');
+      assert.match(t.text, /invoiceInboxConfirmMatchedMany\(count=3\) · invoiceInboxConfirmUnmatchedMany\(count=2\)$/);
+    });
+    it('singleConfirmResult carries the normalized matching and defaults it to []', () => {
+      const raw = [{ lineNo: 10, product: { name: 'W' }, invoicedQty: 1, links: [], unlinkedQty: 1 }];
+      assert.deepEqual(singleConfirmResult({ invoice: { documentNo: 'F' }, matching: raw }).ok[0].matching, normalizeMatching(raw));
+      assert.deepEqual(singleConfirmResult({ invoice: { documentNo: 'F' } }).ok[0].matching, []);
+      assert.deepEqual(singleConfirmResult({ matching: 'garbage' }).ok[0].matching, []);
+    });
   });
 });

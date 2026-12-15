@@ -52,6 +52,43 @@ describe('Invoice Inbox locale keys', () => {
     }
   });
 
+  it('the matching summary reuses the toast keys: invoiceInboxMatchSummary is gone and the four toast keys exist in every locale', () => {
+    assert.ok(!inboxKeys.includes('invoiceInboxMatchSummary'));
+    const toastKeys = ['invoiceInboxConfirmMatchedOne', 'invoiceInboxConfirmMatchedMany', 'invoiceInboxConfirmUnmatchedOne', 'invoiceInboxConfirmUnmatchedMany'];
+    for (const key of toastKeys) assert.ok(inboxKeys.includes(key), `${key} not used by the sources`);
+    for (const json of Object.values(locales)) {
+      assert.equal(json.genericLabels.invoiceInboxMatchSummary, undefined);
+      for (const key of toastKeys) assert.ok(json.genericLabels[key], key);
+      assert.match(json.genericLabels.invoiceInboxConfirmMatchedMany, /\{count\}/);
+      assert.match(json.genericLabels.invoiceInboxConfirmUnmatchedMany, /\{count\}/);
+    }
+    // es_AR keeps the same keys as es_ES (voseo/remito wording may differ, the keys may not).
+    for (const key of Object.keys(locales.es_ES.genericLabels).filter((k) => /^invoiceInboxMatch|^invoiceInboxConfirm(Un)?[Mm]atched/.test(k))) {
+      assert.ok(locales.es_AR.genericLabels[key], `es_AR misses ${key}`);
+    }
+  });
+
+  // The link-row keys are built from a template string (`${base}NoNumber`), which the literal scan above
+  // cannot see: check them explicitly.
+  it('the link-row keys, with and without a document number, exist in every locale with the right placeholders', () => {
+    const withNumber = ['invoiceInboxMatchLinkReceipt', 'invoiceInboxMatchLinkOrder'];
+    const noNumber = withNumber.map((k) => `${k}NoNumber`);
+    for (const [locale, json] of Object.entries(locales)) {
+      for (const key of withNumber) {
+        const text = json.genericLabels[key];
+        assert.ok(text, `${locale} misses ${key}`);
+        for (const token of ['{documentNo}', '{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
+      }
+      for (const key of noNumber) {
+        const text = json.genericLabels[key];
+        assert.ok(text, `${locale} misses ${key}`);
+        for (const token of ['{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
+        assert.ok(!text.includes('{documentNo}'), `${locale} ${key} must not carry {documentNo}`);
+        assert.doesNotMatch(text, / {2}/, `${locale} ${key} has a double space`);
+      }
+    }
+  });
+
   it('the upload tray keeps its stay notice in every locale', () => {
     assert.ok(inboxKeys.includes('invoiceInboxUploadStayNotice'));
     for (const json of Object.values(locales)) assert.ok(json.genericLabels.invoiceInboxUploadStayNotice);

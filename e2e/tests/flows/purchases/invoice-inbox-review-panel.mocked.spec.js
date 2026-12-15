@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxConfirmDialog.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxMatchingResultDialog.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxTable.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxRowActions.jsx
@@ -287,7 +288,12 @@ async function handleConfirm(state, id, body) {
   if (target) Object.assign(target, { status: 'CONFIRMED', invoice: invoice.id, 'invoice$documentNo': documentNo });
   return {
     status: 200,
-    body: { id, status: 'CONFIRMED', invoice, adjusted: Boolean(doc.adjusted), createdVendor: false, createdProducts: 0, totalMismatch: Boolean(state.mismatch?.has(id)), alreadyConfirmed: false },
+    body: {
+      id, status: 'CONFIRMED', invoice, adjusted: Boolean(doc.adjusted), createdVendor: false, createdProducts: 0,
+      totalMismatch: Boolean(state.mismatch?.has(id)), alreadyConfirmed: Boolean(state.replay?.has(id)),
+      // ETP-6520: the per-line matching result; the key is left out unless the test sets it (older backend).
+      ...(state.matching && id in state.matching ? { matching: state.matching[id] } : {}),
+    },
   };
 }
 
@@ -1180,6 +1186,99 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await expect(tid(page, 'invoice-inbox-review-position')).toHaveText('1 de 3');
     // The list behind already shows it confirmed.
     await expect(tid(page, 'invoice-inbox-filter-count-confirmed')).toHaveText('2');
+  });
+
+  // ETP-6520: the per-line matching result of the confirm answer.
+  const MATCHING = [
+    { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [{ kind: 'receipt', documentNo: 'R-1', lineNo: 20, qty: 5 }], unlinkedQty: 0 },
+    { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 10, links: [{ kind: 'receipt', documentNo: 'R-2', lineNo: 10, qty: 6.5 }], unlinkedQty: 3.5 },
+    { lineNo: 30, product: { id: 'p3', name: 'Gizmo' }, invoicedQty: 2, links: [], unlinkedQty: 2 },
+  ];
+
+  test('a confirm answer with matching opens the result dialog with one row per line and the unlinked quantity', async ({ page }) => {
+    state.matching = { rdy1: MATCHING };
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-matching-title')).toContainText('FC1000143');
+    await expect(tid(page, 'invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'linked');
+    await expect(tid(page, 'invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'partial');
+    await expect(tid(page, 'invoice-inbox-match-line-30')).toHaveAttribute('data-state', 'unlinked');
+    await expect(tid(page, 'invoice-inbox-match-product-20')).toContainText('Gadget');
+    await expect(tid(page, 'invoice-inbox-match-link-20-0')).toContainText('R-2');
+    await expect(tid(page, 'invoice-inbox-match-link-20-0')).toContainText('6,5');
+    await expect(tid(page, 'invoice-inbox-match-unlinked-20')).toContainText('3,5');
+    await expect(tid(page, 'invoice-inbox-match-none-30')).toBeVisible();
+    await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
+    await tid(page, 'invoice-inbox-matching-close').click();
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toHaveCount(0);
+  });
+
+  test('the panel advances to the next document behind the open matching dialog; Escape closes only the dialog and the panel stays usable', async ({ page }) => {
+    state.matching = { rdy1: MATCHING };
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toBeVisible();
+    // The panel moved on to the next pending document while the dialog is shown.
+    await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
+    await page.keyboard.press('Escape');
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toHaveCount(0);
+    // Escape closed the dialog only: the panel is still there, on the same document, and responds.
+    await expect(drawer(page)).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
+    await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+  });
+
+  test('engine-shaped output: a line split 60/40 into two linked pieces plus a separate unlinked remainder line', async ({ page }) => {
+    state.matching = { rdy1: [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 6, links: [{ kind: 'receipt', documentNo: 'R-1', lineNo: 20, qty: 6 }], unlinkedQty: 0 },
+      { lineNo: 11, product: { id: 'p1', name: 'Widget' }, invoicedQty: 4, links: [{ kind: 'order', documentNo: 'O-7', lineNo: 10, qty: 4 }], unlinkedQty: 0 },
+      { lineNo: 12, product: { id: 'p1', name: 'Widget' }, invoicedQty: 1.5, links: [], unlinkedQty: 1.5 },
+    ] };
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'linked');
+    await expect(tid(page, 'invoice-inbox-match-line-11')).toHaveAttribute('data-state', 'linked');
+    await expect(tid(page, 'invoice-inbox-match-line-12')).toHaveAttribute('data-state', 'unlinked');
+    await expect(tid(page, 'invoice-inbox-match-link-10-0')).toContainText('R-1');
+    await expect(tid(page, 'invoice-inbox-match-link-11-0')).toContainText('O-7');
+    await expect(tid(page, 'invoice-inbox-match-none-12')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-matching-summary')).toContainText('2 líneas vinculadas');
+    await expect(tid(page, 'invoice-inbox-matching-summary')).toContainText('1 línea con unidades sin vincular');
+  });
+
+  test('matching with only unlinked lines opens no dialog; the toast tail counts them', async ({ page }) => {
+    state.matching = { rdy1: [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [], unlinkedQty: 5 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 1, links: [], unlinkedQty: 1 },
+    ] };
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    const toast = toasts(page).filter({ hasText: 'Factura registrada en Etendo' });
+    await expect(toast).toContainText('FC1000143');
+    await expect(toast).toContainText('2 líneas con unidades sin vincular');
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toHaveCount(0);
+  });
+
+  for (const [name, matching] of [['an empty matching', []], ['no matching key', undefined]]) {
+    test(`${name} opens no dialog and keeps the usual toast`, async ({ page }) => {
+      if (matching) state.matching = { rdy1: matching };
+      await openDoc(page, state, 'rdy1');
+      await acceptInvoiceConfirmation(page);
+      await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toContainText('FC1000143');
+      await expect(tid(page, 'invoice-inbox-matching-dialog')).toHaveCount(0);
+    });
+  }
+
+  test('an alreadyConfirmed replay with matching also opens the dialog', async ({ page }) => {
+    state.matching = { rdy1: MATCHING };
+    state.replay = new Set(['rdy1']);
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'partial');
   });
 
   test('on the last pending document the panel closes and the list reloads', async ({ page }) => {

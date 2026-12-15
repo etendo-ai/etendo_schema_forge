@@ -3012,6 +3012,123 @@
         ]
       },
       "$testSpecsComment": "No Playwright spec on purpose (product preference); the layout and the live behaviour are validated by hand per ETP-6631."
+    },
+    {
+      "id": "purchase-invoice-auto-matching",
+      "description": "Completing a purchase invoice (window, Invoice Inbox, REST, MCP) links its stocked-item lines to completed goods receipts first and then purchase orders, oldest first, splitting a line that consumes several sources; the Invoice Inbox confirm also returns the per-line result and shows it in a dialog only when at least one line was linked (otherwise the toast alone carries the unlinked count). Off: the matching engine is inert (no matching, and the confirm answer carries `matching: []`), but ONE change is NOT behind the flag: a refused or failed completion (any non-200, any invoice, sales included, via REST/MCP/Inbox) now discards what the request wrote before the refusal instead of committing it (batches keep owning their transaction).",
+      "owner": "jortolano",
+      "jira": "ETP-6520",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "purchase-invoice-auto-matching",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-04-30",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (ETP-6520, 2026-12-14). Revisit once the first account is targeted; retire when the rollout to every account is done and the deferred items below are resolved or accepted.",
+        "symbols": [
+          "purchase-invoice-auto-matching",
+          "FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "ETGO_FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "etendo.go.flags.purchase-invoice-auto-matching",
+          "InvoiceCompletionMatchingHook",
+          "PurchaseInvoiceMatchingService",
+          "PurchaseInvoiceMatchingPlanner",
+          "PurchaseInvoiceMatchingReport",
+          "InvoiceLineSplitSupport",
+          "InvoiceInboxMatchingResultDialog",
+          "normalizeMatching",
+          "hasMatchingLinks",
+          "matchingSummaryText"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Evaluated only in com.etendoerp.go, per ETGO_ACCOUNT email (forAccount), by the completion hook on every channel. The SPA does not read it: with the flag off the confirm answer carries `matching: []` (an older backend sends none, read as empty) and the Invoice Inbox shows nothing extra. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle point: InvoiceCompletionMatchingHook (com.etendoerp.go) is a no-op for an account with the flag off. SPA: invoiceInboxConfirmModel.js and InvoiceInboxPage.jsx are shared files and only read `matching` defensively (missing = []).",
+      "paths": [
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxMatchingResultDialog.jsx"
+      ],
+      "$pathsComment": "Owned paths of THIS repo only. The Java classes (InvoiceCompletionMatchingHook, PurchaseInvoiceMatchingService, PurchaseInvoiceMatchingPlanner, InvoiceLineSplitSupport, PurchaseInvoiceMatchingReport) and their JUnit specs belong to com.etendoerp.go's contribution (same id, flagKey). invoiceInboxConfirmModel.js, InvoiceInboxPage.jsx and useInvoiceInboxConfirm.js are shared touch points, not owned.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxMatchingResultDialog.vitest.jsx",
+            "note": "The dialog: per-line product, invoiced quantity, receipt/order links, highlighted unlinked quantity, neutral not-linked state, singular/plural summary."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/invoiceInboxConfirmModel.test.js",
+            "note": "hasMatchingLinks (true only when some line has a link, false for []/non-array), matchingSummaryText, normalizeMatching and the toast tail."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
+            "note": "A single panel confirm whose answer links nothing opens NO matching dialog (toast only, with the unlinked count); one with at least one link opens it."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useInvoiceInboxConfirm.vitest.jsx",
+            "note": "The confirm entry carries the normalized matching."
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/purchases/invoice-inbox-review-panel.mocked.spec.js",
+            "note": "Mocked: the matching dialog after a panel confirm."
+          }
+        ]
+      },
+      "deferredItems": [
+        {
+          "id": "ungated-completion-rollback",
+          "kind": "precondition",
+          "note": "NOT behind the flag: InvoiceCompletionService.discardUnlessCompleted now rolls back on ANY non-200 completion (any invoice, sales included, via REST/MCP/Inbox; batches keep owning their transaction). Core ProcessInvoiceUtil returns without rollback on a preProcess hook refusal, a business-partner currency check failure or a hook exception, and the NEO request layer commits an error response; so the writes made before completion (total-discount line, SII claveTipo/tipoRectif corrections, Verifactu native UPDATE, documentAction='CO') used to be committed on those refusals and are now discarded. Unverified: no runtime check that nothing relies on those writes surviving; the Verifactu GenerateRF / AccountingAdjuster preProcess writes were not inspected; the MCP route is not confirmed to use the same DAL filter. And therefore: with the flag off, the behaviour of refused completions already differs for every account, and turning the flag off does not restore the old one. Close these checks, or have the product owner accept the risk, before the flag is on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionService — discardUnlessCompleted",
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "classic-hook-order",
+          "kind": "precondition",
+          "note": "In the Classic window, a refusal by ANOTHER ProcessInvoiceHook after our matching write does not roll the matches back there (hook order is not guaranteed), so a completion refused later can leave matches behind. And therefore: close it, or accept it explicitly, before the flag is turned on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionMatchingHook — rollback on a non-success completion",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "cross-invoice-overmatch",
+          "kind": "open",
+          "note": "The standard C_INVOICE_POST (core, unchanged) does not cap over-matching ACROSS invoices: two invoices can match the same receipt quantity when confirmed concurrently or through other channels. And therefore: the matched quantity of a receipt can exceed what it delivered until core caps it; our planner only guarantees the cap within its own transaction.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingPlanner — effective pending",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.3 Effective pending"
+          ]
+        },
+        {
+          "id": "result-only-in-inbox",
+          "kind": "open",
+          "note": "The per-line result exists only in the Invoice Inbox confirm answer; REST, MCP and the window complete the invoice and match, but return no per-line result. And therefore: users of those channels cannot see what was linked or left unlinked without opening the invoice.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.5 Result and idempotency"
+          ]
+        },
+        {
+          "id": "split-limits",
+          "kind": "open",
+          "note": "Lines with per-line tax DocTaxAmount='L' or with accounting-dimension / offer children are never split (guarded in code): they are linked whole to a single source or left unlinked. And therefore: a line of such a shape that needs several sources, or whose quantity no single source covers, shows its quantity as unlinked even though candidates exist. BOM parent lines with exploded children are not specially handled (rare on purchase invoices).",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService (NOT_SPLITTABLE_SQL) and PurchaseInvoiceMatchingPlanner — lines that are not split"
+          ]
+        },
+        {
+          "id": "no-feature-access-check",
+          "kind": "open",
+          "note": "There is no feature-level role or window-access check on receipts and orders beyond organization access: a user who can complete the invoice can link receipts and orders of any organization they can read, even if their role has no access to those windows. And therefore: link metadata (document numbers) is shown in the result dialog regardless of window access.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService — candidate query, readable organizations",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 2 Org"
+          ]
+        }
+      ]
     }
   ]
 }
