@@ -18,9 +18,9 @@ export const CUSTOM_FIELDS_VERSION_PATH = '_customFieldsVersion';
 /** The prefix of a custom field in `filter[...]` and `sort`. */
 export const CUSTOM_FIELD_PREFIX = `${CUSTOM_FIELDS}.`;
 /** A definition code, as Etendo enforces it on create (ETP-6584). */
-export const CODE_PATTERN = /^[A-Za-z0-9_]{1,60}$/;
+export const CODE_PATTERN = /^\w{1,60}$/;
 /** The version NEO computes: 22 URL-safe characters. */
-export const VERSION_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+export const VERSION_PATTERN = /^[\w-]{22}$/;
 /** The NEO query parameter that asks for the values and the definitions of the window. */
 export const ATTR_VALUES_PARAM = 'attrValues=true';
 
@@ -226,7 +226,7 @@ const DISABLED_KEY = 'ETGO_CustomFieldsDisabled';
 export function messageKeysOf(body: unknown): string[] {
   const root = isRecord(body) ? body : {};
   const nested = isRecord(root.error) ? root.error : {};
-  const keys = Array.isArray(nested.messageKeys) ? nested.messageKeys : Array.isArray(root.messageKeys) ? root.messageKeys : [];
+  const keys = [nested.messageKeys, root.messageKeys].find(Array.isArray) ?? [];
   return keys.filter((key): key is string => typeof key === 'string');
 }
 
@@ -284,45 +284,63 @@ export function splitCustomFieldQuery(query: Record<string, unknown>, maxFilters
   const rest: Record<string, unknown> = { ...query };
   const filters: CustomFieldFilter[] = [];
   const linkParams: Array<[string, string]> = [];
-  let sort: CustomFieldSort | undefined;
   if (isRecord(query.filter)) {
-    const ordinary: Record<string, unknown> = {};
-    let total = 0;
-    for (const [name, spec] of Object.entries(query.filter)) {
-      total += isRecord(spec) ? Math.max(1, Object.keys(spec).length) : 1;
-      if (!name.startsWith(CUSTOM_FIELD_PREFIX)) {
-        ordinary[name] = spec;
-        continue;
-      }
-      const code = name.slice(CUSTOM_FIELD_PREFIX.length);
-      const entries: Array<[string, unknown, string]> = typeof spec === 'string'
-        ? [['eq', spec, `filter[${name}]`]]
-        : isRecord(spec) ? Object.entries(spec).map(([operator, value]): [string, unknown, string] => [operator, value, `filter[${name}][${operator}]`]) : [];
-      if (!entries.length) throw invalidQueryParameter(`filter[${name}]`, 'Use a single value or one operator per parameter: filter[custom_fields.<code>][<operator>]=<value>.');
-      for (const [operator, value, parameter] of entries) {
-        if (typeof value !== 'string') throw invalidQueryParameter(parameter, 'Send one value per filter parameter; use the "in" operator with a comma-separated list for several.');
-        filters.push({ code, operator, value, parameter });
-        linkParams.push([parameter, value]);
-      }
-    }
-    if (total > maxFilters) throw invalidQueryParameter('filter', `Use at most ${maxFilters} filters per request.`);
+    const ordinary = splitCustomFilters(query.filter, maxFilters, filters, linkParams);
     if (Object.keys(ordinary).length) rest.filter = ordinary;
     else delete rest.filter;
   }
-  if (typeof query.sort === 'string' && query.sort.includes(CUSTOM_FIELD_PREFIX)) {
-    const items = query.sort.split(',');
-    const isCustom = (item: string) => item.replace(/^-/, '').startsWith(CUSTOM_FIELD_PREFIX);
-    if (items.slice(1).some(isCustom)) {
-      throw invalidQueryParameter('sort', 'Sort by one custom field at most, and list it first.');
+  const sort = typeof query.sort === 'string' ? splitCustomSort(query.sort, rest) : undefined;
+  return { rest, filters, ...(sort ? { sort } : {}), linkParams };
+}
+
+/** Collects the custom filters (and their link parameters) and returns the ordinary ones. */
+function splitCustomFilters(
+  filter: Record<string, unknown>,
+  maxFilters: number,
+  filters: CustomFieldFilter[],
+  linkParams: Array<[string, string]>,
+): Record<string, unknown> {
+  const ordinary: Record<string, unknown> = {};
+  let total = 0;
+  for (const [name, spec] of Object.entries(filter)) {
+    total += isRecord(spec) ? Math.max(1, Object.keys(spec).length) : 1;
+    if (!name.startsWith(CUSTOM_FIELD_PREFIX)) {
+      ordinary[name] = spec;
+      continue;
     }
-    if (isCustom(items[0])) {
-      const descending = items[0].startsWith('-');
-      sort = { code: items[0].slice((descending ? 1 : 0) + CUSTOM_FIELD_PREFIX.length), descending };
-      if (items.length > 1) rest.sort = items.slice(1).join(',');
-      else delete rest.sort;
+    const code = name.slice(CUSTOM_FIELD_PREFIX.length);
+    for (const [operator, value, parameter] of customFilterEntries(name, spec)) {
+      if (typeof value !== 'string') throw invalidQueryParameter(parameter, 'Send one value per filter parameter; use the "in" operator with a comma-separated list for several.');
+      filters.push({ code, operator, value, parameter });
+      linkParams.push([parameter, value]);
     }
   }
-  return { rest, filters, ...(sort ? { sort } : {}), linkParams };
+  if (total > maxFilters) throw invalidQueryParameter('filter', `Use at most ${maxFilters} filters per request.`);
+  return ordinary;
+}
+
+/** The `[operator, value, parameter]` entries of one `filter[custom_fields.<code>]` member. */
+function customFilterEntries(name: string, spec: unknown): Array<[string, unknown, string]> {
+  let entries: Array<[string, unknown, string]> = [];
+  if (typeof spec === 'string') entries = [['eq', spec, `filter[${name}]`]];
+  else if (isRecord(spec)) entries = Object.entries(spec).map(([operator, value]) => [operator, value, `filter[${name}][${operator}]`]);
+  if (!entries.length) throw invalidQueryParameter(`filter[${name}]`, 'Use a single value or one operator per parameter: filter[custom_fields.<code>][<operator>]=<value>.');
+  return entries;
+}
+
+/** Takes a custom sort key listed first out of `rest.sort`; refuses one listed later. */
+function splitCustomSort(sortParam: string, rest: Record<string, unknown>): CustomFieldSort | undefined {
+  if (!sortParam.includes(CUSTOM_FIELD_PREFIX)) return undefined;
+  const items = sortParam.split(',');
+  const isCustom = (item: string) => item.replace(/^-/, '').startsWith(CUSTOM_FIELD_PREFIX);
+  if (items.slice(1).some(isCustom)) {
+    throw invalidQueryParameter('sort', 'Sort by one custom field at most, and list it first.');
+  }
+  if (!isCustom(items[0])) return undefined;
+  const descending = items[0].startsWith('-');
+  if (items.length > 1) rest.sort = items.slice(1).join(',');
+  else delete rest.sort;
+  return { code: items[0].slice((descending ? 1 : 0) + CUSTOM_FIELD_PREFIX.length), descending };
 }
 
 // Public operator -> NEO attrFilters operator, per definition type.

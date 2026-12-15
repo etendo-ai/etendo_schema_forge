@@ -822,6 +822,42 @@ export class PublicApiController {
     return document;
   }
 
+  /**
+   * The custom-fields side of a forwarded request: the body with its values keyed by definition id,
+   * the NEO parameters (custom filters and sort, `attrValues`) and the definitions it was resolved
+   * against, which a refusal needs to name the code.
+   */
+  private async customFieldsRequest(
+    entityName: string,
+    req: PublicApiKeyRequest,
+    method: string,
+    body: Record<string, unknown> | undefined,
+    id: string | undefined,
+    list: ListRequest | undefined,
+  ): Promise<{ enabled: boolean; body?: Record<string, unknown>; params: string[]; definitions?: CustomFieldDefinition[] }> {
+    if (!hasCustomFields(this.entityOrThrow(entityName)) || method === 'DELETE') return { enabled: false, body, params: [] };
+    let definitions: CustomFieldDefinition[] | undefined;
+    const params: string[] = [];
+    if (body && CUSTOM_FIELDS_PATH in body) {
+      definitions = await this.customFieldDefinitions(entityName, req);
+      if (!definitions) throw customFieldsDisabled();
+      // An update of custom fields needs the ETag that covers them, or it could overwrite values changed since the read.
+      if (id !== undefined && this.concurrencyPath(entityName) && !(CUSTOM_FIELDS_VERSION_PATH in body)) {
+        throw preconditionFailed('This ETag predates the custom fields of the record. Read it again and retry with its ETag.', 'precondition_failed');
+      }
+      body = { ...body, [CUSTOM_FIELDS_PATH]: toNeoCustomFields(body[CUSTOM_FIELDS_PATH], definitions) };
+    }
+    if (list?.custom) {
+      definitions = await this.customFieldDefinitions(entityName, req);
+      if (!definitions) {
+        throw invalidQueryParameter(list.custom.filters[0]?.parameter ?? 'sort', 'Custom fields are not enabled for this account.');
+      }
+      params.push(...neoCustomFieldParams(list.custom.filters, list.custom.sort, definitions));
+    }
+    params.push(ATTR_VALUES_PARAM);
+    return { enabled: true, body, params, definitions };
+  }
+
   private async forward(
     entityName: string,
     req: PublicApiKeyRequest,
@@ -835,30 +871,12 @@ export class PublicApiController {
     this.assertRecordId(id);
     const entity = this.entityOrThrow(entityName);
     const internalEntityName = entity.entityName ?? entityName;
-    const custom = hasCustomFields(entity) && method !== 'DELETE';
-    let definitions: CustomFieldDefinition[] | undefined;
-    const customParams: string[] = [];
-    if (custom && body && CUSTOM_FIELDS_PATH in body) {
-      definitions = await this.customFieldDefinitions(entityName, req);
-      if (!definitions) throw customFieldsDisabled();
-      // An update of custom fields needs the ETag that covers them, or it could overwrite values changed since the read.
-      if (id !== undefined && this.concurrencyPath(entityName) && !(CUSTOM_FIELDS_VERSION_PATH in body)) {
-        throw preconditionFailed('This ETag predates the custom fields of the record. Read it again and retry with its ETag.', 'precondition_failed');
-      }
-      body = { ...body, [CUSTOM_FIELDS_PATH]: toNeoCustomFields(body[CUSTOM_FIELDS_PATH], definitions) };
-    }
-    if (custom && list?.custom) {
-      definitions = await this.customFieldDefinitions(entityName, req);
-      if (!definitions) {
-        throw invalidQueryParameter(list.custom.filters[0]?.parameter ?? 'sort', 'Custom fields are not enabled for this account.');
-      }
-      customParams.push(...neoCustomFieldParams(list.custom.filters, list.custom.sort, definitions));
-    }
+    const custom = await this.customFieldsRequest(entityName, req, method, body, id, list);
+    body = custom.body;
     const params = [
       ...(parentId ? [`parentId=${encodeURIComponent(parentId)}`] : []),
       ...(list ? neoListParams(list.query) : []),
-      ...customParams,
-      ...(custom ? [ATTR_VALUES_PARAM] : []),
+      ...custom.params,
     ];
     const query = params.length ? `?${params.join('&')}` : '';
     const path = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${internalEntityName}${id ? `/${encodeURIComponent(id)}` : ''}${query}`;
@@ -874,16 +892,8 @@ export class PublicApiController {
     if (!response.ok) {
       relayContentLanguage(req, response);
       const upstream = await response.json().catch(() => null);
-      if (custom) {
-        const onWrite = method !== 'GET';
-        // The flag went off after the read: the composite ETag no longer matches the record.
-        if (onWrite && body && !(CUSTOM_FIELDS_PATH in body) && CUSTOM_FIELDS_VERSION_PATH in body
-          && messageKeysOf(upstream).includes('ETGO_CustomFieldsDisabled')) {
-          throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
-        }
-        const refusal = customFieldRefusal(response.status, upstream, definitions, onWrite);
-        if (refusal) throw refusal;
-      }
+      const refusal = custom.enabled ? forwardCustomFieldRefusal(method, body, response.status, upstream, custom.definitions) : undefined;
+      if (refusal) throw refusal;
       // NeoServlet refuses a write whose `updated` is no longer current with
       // 409 `stale_record`: for a versioned resource that is a failed If-Match (412).
       // Any other 409 keeps its status (standard conflict), as does a stale_record
@@ -909,4 +919,21 @@ export class PublicApiController {
     relayContentLanguage(req, response);
     return document;
   }
+}
+
+/** A NEO refusal of a forwarded request on a resource with custom fields, adapted for the public API. */
+function forwardCustomFieldRefusal(
+  method: string,
+  body: Record<string, unknown> | undefined,
+  status: number,
+  upstream: unknown,
+  definitions: CustomFieldDefinition[] | undefined,
+): HttpException | undefined {
+  const onWrite = method !== 'GET';
+  // The flag went off after the read: the composite ETag no longer matches the record.
+  if (onWrite && body && !(CUSTOM_FIELDS_PATH in body) && CUSTOM_FIELDS_VERSION_PATH in body
+    && messageKeysOf(upstream).includes('ETGO_CustomFieldsDisabled')) {
+    return preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
+  }
+  return customFieldRefusal(status, upstream, definitions, onWrite);
 }

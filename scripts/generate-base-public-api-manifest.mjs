@@ -472,6 +472,15 @@ export function customFieldsField(writable) {
   };
 }
 
+/** Adds the custom fields container to the top-level resource of a window that opts in; never to a child. */
+function attachCustomFields({ fields, customFields, parent, specName, entityName, writable }) {
+  if (!customFields || parent) return;
+  if (fields[CUSTOM_FIELDS_FIELD]) {
+    throw new Error(`Public field name collision in ${specName}/${entityName}: ${CUSTOM_FIELDS_FIELD}`);
+  }
+  fields[CUSTOM_FIELDS_FIELD] = customFieldsField(writable);
+}
+
 export function buildEntity({
   specName, entityName, contract, functional, parent, rawEntity, inputFields = [], customFields = false,
   policy = { actions: [], readOnly: false, readOnlyFields: new Set(), requiredFields: new Set(), lookups: new Map(), descriptions: new Map() },
@@ -592,13 +601,7 @@ export function buildEntity({
 
   attachLookups({ fields, lookups: policy.lookups, specName, entityName, parent });
 
-  // ETP-6584: only the top-level resource of a window that opts in; never a child.
-  if (customFields && !parent) {
-    if (fields[CUSTOM_FIELDS_FIELD]) {
-      throw new Error(`Public field name collision in ${specName}/${entityName}: ${CUSTOM_FIELDS_FIELD}`);
-    }
-    fields[CUSTOM_FIELDS_FIELD] = customFieldsField(writable);
-  }
+  attachCustomFields({ fields, customFields, parent, specName, entityName, writable });
 
   // A resource with nothing to write is read-only: create, update and delete
   // would bypass the processes that own those rows (matching, tax recompute).
@@ -734,7 +737,7 @@ export async function generateManifest({
         // Keep the generated resource available, but make the missing guide
         // explicit so documentation work can fill the gap without guessing.
       }
-      const entity = buildEntity({ specName: entry.name, entityName, contract, functional, parent, rawEntity, inputFields: inputFieldsOf(decisions, entityName), policy: exposurePolicyOf(decisions, entityName), customFields: isPrimary && customFieldsEnabled(decisions) });
+      const entity = buildEntity({ specName: entry.name, entityName, contract, functional, parent, rawEntity, inputFields: inputFieldsOf(decisions, entityName), policy: exposurePolicyOf(decisions, entityName), customFields: customFieldsEnabled(decisions) });
       entities[entity.publicName] = entity;
     }
   }
