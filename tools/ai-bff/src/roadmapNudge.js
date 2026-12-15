@@ -17,7 +17,8 @@
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // "how do I ..." questions are procedures, not capability questions, even when they say "puedo".
-const HOW_TO = /\b(como (puedo|podria|podemos|se|hago|hacemos|creo|configuro)|how (can|do|could) (i|we))\b/g;
+// So are "where can I see ..." questions: they ask for a place in the app, not for a capability.
+const HOW_TO = /\b(como (puedo|podria|podemos|se|hago|hacemos|creo|configuro)|donde (puedo|podria|podemos|se)|how (can|do|could) (i|we)|where (can|do|could) (i|we))\b/g;
 
 const CAPABILITY = [
   // ES

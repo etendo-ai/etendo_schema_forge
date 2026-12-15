@@ -14,7 +14,7 @@ test('capability questions (ES + EN) are recognised, how-to and data questions a
   ]) assert.equal(isCapabilityQuestion(q), true, q);
   for (const q of [
     '¿Cómo creo una factura de venta?', 'Como puedo crear un pedido', 'How do I create an order?', 'cuantos clientes tengo?',
-    'hola', '', undefined, 'Me da error al guardar',
+    'hola', '', undefined, 'Me da error al guardar', '¿Dónde puedo ver mis clientes?', 'Where can I see my orders?',
   ]) assert.equal(isCapabilityQuestion(q), false, String(q));
   assert.equal(isCapabilityQuestion('¿Cómo puedo escanear todas las facturas de golpe?'), true, 'how-to wording with "de golpe" is still a capability question');
 });
