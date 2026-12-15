@@ -3,6 +3,7 @@ import {
   ArrowDownIcon, ArrowUpIcon, CalendarBlankIcon, CircleNotchIcon, HashIcon, ListBulletsIcon, PlusIcon, TextTIcon, XIcon,
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { CopyButton } from '@/components/ui/copy-button.jsx';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -145,6 +146,22 @@ export default function CustomFieldDialog({
                 data-testid="CustomFieldDialog__name" />
               {touched && nameMissing && <p className="text-xs text-destructive">{ui('customFieldsNameRequired')}</p>}
             </div>
+            {field?.searchKey && (
+              <div className="grid gap-2">
+                <Label htmlFor="custom-field-code" data-testid="Label__cf6584">{ui('customFieldsCode')}</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="custom-field-code"
+                    value={field.searchKey}
+                    readOnly
+                    className="font-mono"
+                    onFocus={event => event.target.select()}
+                    data-testid="CustomFieldDialog__code" />
+                  <CopyButton value={field.searchKey} data-testid="CustomFieldDialog__copyCode" />
+                </div>
+                <p className="text-xs text-muted-foreground">{ui('customFieldsCodeHint')}</p>
+              </div>
+            )}
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm font-medium">{ui('customFieldsType')}</legend>
               <div role="radiogroup" aria-label={ui('customFieldsType')} onKeyDown={onTypeKeyDown} className="grid grid-cols-2 gap-2">

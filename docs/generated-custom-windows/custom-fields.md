@@ -100,6 +100,11 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   Turning a mandatory text/number/date field into a list drops mandatory in the first update; if the options then
   fail, the page puts the type and mandatory back, and if that fails too it toasts that the field is no longer
   mandatory (`customFieldsMandatoryCleared`).
+- **Code (ETP-6584)**: the edit dialog shows the field's code (`searchKey`, generated on create as
+  `CF_<SLUG>_<base36>`) read-only, in a monospace input with a copy button and a hint that integrations use it
+  (`customFieldsCode`, `customFieldsCodeHint`). It is the key of the field in the public API's `custom_fields`
+  (`docs/public-api.md` §4.14) and never changes: Etendo refuses a code change (`ETGO_CustomFieldCodeLocked`).
+  The create dialog does not show it (it does not exist yet); the user cannot choose it.
 
 Explicitly **not** on this page (V1 scope):
 
@@ -206,6 +211,8 @@ duplicate.
 
 ## Open gaps
 
+- **Roles without the Settings tab.** A manually configured role may lack the tab this page needs: ETP-6747.
+  The public API does not depend on it (it reads the definitions from each resource's own window).
 - **List limits.** The page reads at most 1000 definitions (all windows) and 500 options per field in one
   request each; beyond that the extra rows are not shown.
 
