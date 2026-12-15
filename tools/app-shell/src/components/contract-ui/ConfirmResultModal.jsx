@@ -280,7 +280,7 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
                 <PopupButton
                   variant="secondary"
                   {...closeButtonProps}
-                  data-testid="PopupButton__a46cc0">
+                  data-testid="action-confirm-result-close">
                   {ui('soClose')}
                 </PopupButton>
                 <PopupButton
@@ -297,7 +297,7 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
                 labelOnly
                 {...closeButtonProps}
                 ref={primaryRef}
-                data-testid="PopupButton__a46cc0">
+                data-testid="action-confirm-result-close">
                 {ui('soClose')}
               </PopupButton>
             )}
