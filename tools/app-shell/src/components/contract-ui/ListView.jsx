@@ -43,10 +43,11 @@ import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
-import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '@/lib/capabilityVisibility.js';
+import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
-  buildCustomFieldColumns, customFieldQueryColumn, hasOrJunctionCustomFieldCondition, isCustomFieldKey,
-  mergeAttrFilterSegments,
+  buildCustomFieldColumns, customFieldExtraColumnsProp, customFieldQueryColumn, hasOrJunctionCustomFieldCondition,
+  hiddenColumnsWithCustomFields, isCustomFieldKey, mergeAttrFilterSegments, resolveCustomFieldsAccess,
+  resolvePrintableSort,
 } from '@/components/custom-fields/customFieldColumns.js';
 import {
   readListState,
@@ -698,8 +699,9 @@ export function ListView({
   // chooser is the only way to show them. They reach the table as `gridView.extraColumns`, which DataTable appends to
   // the table's own columns: every audited grid-view surface forwards `gridView` to DataTable, generated or custom.
   // The definitions arrive with each list response (`attrGrid=true`), so they live in state.
-  const customFieldsCandidate = customFieldsSurface && gridViewSurfaceEligible;
-  const customFieldsEnabled = customFieldsCandidate && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
+  const { candidate: customFieldsCandidate, enabled: customFieldsEnabled } = resolveCustomFieldsAccess(
+    customFieldsSurface, gridViewSurfaceEligible, capabilities,
+  );
   const [attrDefinitions, setAttrDefinitions] = useState(null);
   // Set when a request carrying a restored custom-field filter or sort failed before the definitions were known.
   const [pendingCustomFieldsFailed, setPendingCustomFieldsFailed] = useState(false);
@@ -1513,14 +1515,14 @@ export function ListView({
       moveByKeyboard: gridView.moveByKeyboard,
       labelFor: gridView.labelFor,
       // ETP-6591 — appended by DataTable after the table's own columns.
-      ...(customFieldColumns.length > 0 ? { extraColumns: customFieldColumns } : {}),
+      ...customFieldExtraColumnsProp(customFieldColumns),
     },
     // ETP-6591 — custom-field columns stay hidden until the personal view is loaded (it decides their visibility).
-    hiddenColumns: customFieldColumns.length > 0 && !gridView.active
-      ? [...hiddenColumns, ...customFieldColumns.map(c => c.key)]
-      : hiddenColumns,
+    hiddenColumns: hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns, gridView.active),
     emptyListContext,
   };
+  const printableSort = resolvePrintableSort(hook.sortColumn, hook.sortDirection, initialSortColumn,
+    initialSortDirection);
 
   return (
     <>
@@ -1940,8 +1942,8 @@ export function ListView({
           entity={entity}
           token={token}
           // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
-          sortColumn={isCustomFieldKey(hook.sortColumn) ? initialSortColumn : hook.sortColumn}
-          sortDirection={isCustomFieldKey(hook.sortColumn) ? initialSortDirection : hook.sortDirection}
+          sortColumn={printableSort.sortColumn}
+          sortDirection={printableSort.sortDirection}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}

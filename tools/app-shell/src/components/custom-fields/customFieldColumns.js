@@ -9,6 +9,7 @@
  */
 import { formatGroupedNumber } from '../../lib/formatCurrency.js';
 import { formatCalendarDate } from '../../lib/dateOnly.js';
+import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '../../lib/capabilityVisibility.js';
 
 export const CUSTOM_FIELD_KEY_PREFIX = 'cf:';
 
@@ -131,7 +132,8 @@ export function mergeAttrFilterSegments(extraParams) {
 /** Whether an OR advanced filter holds a custom-field condition, which the backend still ANDs (D1). */
 export function hasOrJunctionCustomFieldCondition(advancedFilter, columns) {
   // A single condition has no junction to break.
-  if (advancedFilter?.rowOperator !== 'or' || !(advancedFilter.conditions?.length > 1)) return false;
+  // `?? 0`: a missing `conditions` reads as none, as the negated `> 1` did (undefined > 1 is false).
+  if (advancedFilter?.rowOperator !== 'or' || (advancedFilter.conditions?.length ?? 0) <= 1) return false;
   const keys = new Set((columns ?? []).filter(column => column.customFieldId).map(column => column.key));
   return advancedFilter.conditions.some(condition => keys.has(condition?.field));
 }
@@ -140,4 +142,31 @@ export function hasOrJunctionCustomFieldCondition(advancedFilter, columns) {
 export function isCustomFieldsWindow(contractWindow) {
   const cfg = contractWindow?.customFields;
   return cfg === true || (typeof cfg === 'object' && cfg !== null && cfg.enabled !== false);
+}
+
+/**
+ * Whether a list surface may show custom-field columns. `candidate`: the window opted in and the surface supports a
+ * grid view (the columns only appear through its column chooser). `enabled`: the role also has the capability.
+ */
+export function resolveCustomFieldsAccess(customFieldsSurface, gridViewSurfaceEligible, capabilities) {
+  const candidate = Boolean(customFieldsSurface && gridViewSurfaceEligible);
+  return { candidate, enabled: candidate && isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY) };
+}
+
+/** The `gridView.extraColumns` entry DataTable appends after the table's own columns; none without custom fields. */
+export function customFieldExtraColumnsProp(customFieldColumns) {
+  return customFieldColumns.length > 0 ? { extraColumns: customFieldColumns } : {};
+}
+
+/** Custom-field columns stay hidden until the personal grid view is loaded (it decides their visibility). */
+export function hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns, gridViewActive) {
+  if (customFieldColumns.length === 0 || gridViewActive) return hiddenColumns;
+  return [...hiddenColumns, ...customFieldColumns.map(column => column.key)];
+}
+
+/** The print fetch sends `_sortBy` raw, which cannot name a custom field: such a sort falls back to the window's. */
+export function resolvePrintableSort(sortColumn, sortDirection, windowSortColumn, windowSortDirection) {
+  return isCustomFieldKey(sortColumn)
+    ? { sortColumn: windowSortColumn, sortDirection: windowSortDirection }
+    : { sortColumn, sortDirection };
 }
