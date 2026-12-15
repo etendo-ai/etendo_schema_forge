@@ -44,6 +44,10 @@ vi.mock('@/components/reports/dynamic/DynamicLedgerView.jsx', async () => {
 vi.mock('@/components/reports/dynamic/DynamicAgingView.jsx', () => ({
   default: ({ report }) => <div data-testid="DynamicAgingView">{report.title.en_US}</div>,
 }));
+// The Stock view (ETP-6417) is covered in its own suite.
+vi.mock('@/components/reports/dynamic/DynamicStockView.jsx', () => ({
+  default: ({ report }) => <div data-testid="DynamicStockView">{report.title.en_US}</div>,
+}));
 // The view itself is covered in its own suite; here only what the page hands it.
 vi.mock('@/components/reports/dynamic/DynamicReportView.jsx', async () => {
   const { useContext } = await import('react');
@@ -73,14 +77,16 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 vi.mock('@/components/layout/FavoritesContext', () => ({ useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }) }));
 vi.mock('@/lib/rolesApi.js', () => ({
-  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'sales-report': 'full', 'report-trial-balance': 'full', 'report-journal-entries': 'full', 'report-general-ledger': 'full', 'aging-receivable': 'full', 'aging-payable': 'full' } }),
+  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'sales-report': 'full', 'report-trial-balance': 'full', 'report-journal-entries': 'full', 'report-general-ledger': 'full', 'aging-receivable': 'full', 'aging-payable': 'full', 'inventory-stock-report': 'full' } }),
 }));
 let mockFlagOn = false;
 let mockAgingOn = false;
+let mockStockOn = false;
 vi.mock('@/lib/flags', async (importOriginal) => ({
   ...(await importOriginal()),
   useFeatureFlag: (key) => {
     if (key === 'treasury-aging-reports') return mockAgingOn;
+    if (key === 'dynamic-stock-report') return mockStockOn;
     return key === 'dynamic-reports' || key === 'dynamic-balance-reports' ? mockFlagOn : false;
   },
 }));
@@ -391,6 +397,35 @@ describe.each([
   });
 });
 
+describe('ReportViewerPage — Stock report switch (ETP-6417)', () => {
+  const STOCK_REPORT = { id: 'inventory-stock-report', title: { en_US: 'Inventory Stock' }, type: 'grouped', category: 'warehouse', outputs: ['pdf'], parameters: [], tree: 'groups' };
+  beforeEach(() => {
+    mockFlagOn = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve([...REPORTS, STOCK_REPORT]) });
+  });
+  afterEach(() => { mockStockOn = false; vi.restoreAllMocks(); });
+
+  it('dynamic-stock-report on (dynamic-reports off): opens the Stock view', async () => {
+    mockStockOn = true;
+    open('inventory-stock-report');
+    expect(await screen.findByTestId('DynamicStockView')).toHaveTextContent('Inventory Stock');
+  });
+
+  it('dynamic-reports on alone: the Stock report stays on the old viewer', async () => {
+    mockFlagOn = true;
+    open('inventory-stock-report');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicStockView')).not.toBeInTheDocument();
+  });
+
+  it('dynamic-stock-report on alone: the P&L stays on the old viewer', async () => {
+    mockStockOn = true;
+    open('profit-loss');
+    await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+  });
+});
+
 describe('ReportViewerPage — report link the catalogue does not hold (ETP-6722 obs 9)', () => {
   beforeEach(() => {
     toastMock.error.mockClear();
@@ -449,10 +484,10 @@ describe('opensDynamicView', () => {
     expect(opensDynamicView('report-trial-balance', {}, { tree: 'chart' })).toBe(false);
     expect(opensDynamicView('profit-loss', ALL)).toBe(true);
     expect(opensDynamicView('profit-loss', {})).toBe(false);
-    // ETP-6417: the Stock report needs a descriptor that carries tree: 'groups' (a core that forwards it) and `dynamic-reports`.
-    expect(opensDynamicView('inventory-stock-report', ALL)).toBe(false);
-    expect(opensDynamicView('inventory-stock-report', ALL, { tree: 'groups' })).toBe(true);
-    expect(opensDynamicView('inventory-stock-report', { 'dynamic-balance-reports': true }, { tree: 'groups' })).toBe(false);
+    // ETP-6417: the Stock report needs a descriptor that carries tree: 'groups' (a core that forwards it) and its own flag.
+    const STOCK_ON = { 'dynamic-stock-report': true };
+    expect(opensDynamicView('inventory-stock-report', STOCK_ON)).toBe(false);
+    expect(opensDynamicView('inventory-stock-report', STOCK_ON, { tree: 'groups' })).toBe(true);
     expect(opensDynamicView('sales-report', ALL)).toBe(false);
     expect(opensDynamicView(null, ALL)).toBe(false);
   });
@@ -466,6 +501,14 @@ describe('opensDynamicView', () => {
     expect(opensDynamicView('balance-sheet', balancesOnly)).toBe(true);
     expect(opensDynamicView('report-trial-balance', pnlOnly, { tree: 'chart' })).toBe(false);
     expect(opensDynamicView('report-trial-balance', balancesOnly, { tree: 'chart' })).toBe(true);
+  });
+
+  // ETP-6417: the Stock report and the others do not share a flag.
+  it.each([
+    ['inventory-stock-report', { tree: 'groups' }, { 'dynamic-reports': true, 'dynamic-balance-reports': true }, false],
+    ['profit-loss', undefined, { 'dynamic-stock-report': true }, false],
+  ])('%s stays classic when only the other dynamic flags differ from its own', (id, descriptor, flags, expected) => {
+    expect(opensDynamicView(id, flags, descriptor)).toBe(expected);
   });
 });
 
