@@ -6,6 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import AjvModule from 'ajv';
+import addFormatsModule from 'ajv-formats';
 import { buildPerEntityOpenApiPaths } from '../../src/openapi/build-per-entity-paths.ts';
 
 const MANIFEST_URL = new URL('../../../public-api/base.v1.json', import.meta.url);
@@ -105,4 +107,27 @@ test('every path template parameter is declared as a required path parameter, an
       assert.ok(templated.includes(parameter.name), `${label} declares path parameter "${parameter.name}" that is not in the path`);
     }
   }
+});
+
+// Same Ajv setup as e2e/support/openapi.ts: a schema it cannot compile fails every e2e
+// conformance check on that operation (an untyped `nullable` is one such schema).
+test('every request and response schema compiles with Ajv 8 as the e2e conformance check does', () => {
+  const Ajv: any = (AjvModule as any).default ?? AjvModule;
+  const addFormats: any = (addFormatsModule as any).default ?? addFormatsModule;
+  const ajv = new Ajv({ strict: false, allErrors: true });
+  addFormats(ajv);
+  for (const format of ['int32', 'int64', 'float', 'double']) ajv.addFormat(format, true);
+  let compiled = 0;
+  for (const { path, method, op } of operations()) {
+    const bodies = [['requestBody', op.requestBody], ...Object.entries<any>(op.responses ?? {})];
+    for (const [where, holder] of bodies) {
+      for (const [mediaType, content] of Object.entries<any>(holder?.content ?? {})) {
+        if (!content?.schema) continue;
+        const label = `${method.toUpperCase()} ${path} ${where} ${mediaType}`;
+        assert.doesNotThrow(() => ajv.compile({ ...content.schema, components: document.components }), label);
+        compiled += 1;
+      }
+    }
+  }
+  assert.ok(compiled > 0, 'at least one schema is expected');
 });

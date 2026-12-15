@@ -12,7 +12,7 @@ type JsonSchema = {
   required?: string[];
 };
 
-type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[]; customFields?: boolean; additionalProperties?: Partial<FieldSchema> | boolean };
+type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[]; customFields?: boolean; additionalProperties?: Partial<FieldSchema> | boolean; anyOf?: Array<Partial<FieldSchema>> };
 
 export interface OpenApiParameter {
   name: string;
@@ -65,6 +65,14 @@ function lookupsOf(entity: PublicApiEntity): Array<[string, Required<FieldLookup
 
 const lookupPath = (entityName: string, fieldName: string) => `/api/v1/${entityName}/lookups/${fieldName}`;
 
+/**
+ * Value of one custom field: a string, a number or null. OpenAPI 3.0 has no type list, and an
+ * untyped `nullable` is rejected by Ajv 8, so each branch carries its own type.
+ */
+const CUSTOM_FIELD_VALUE_SCHEMA: Partial<FieldSchema> = {
+  anyOf: [{ type: 'string', nullable: true }, { type: 'number', nullable: true }],
+};
+
 /** What the manifest documents about a field beyond its JSON type. */
 type DocumentedField = { dataType?: FieldSchema; description?: string; enumLabels?: Record<string, string> };
 
@@ -79,7 +87,7 @@ function fieldSchema(field: DocumentedField, lookup?: string): FieldSchema {
   // The custom fields container (ETP-6584): its keys are the tenant's own codes.
   if (schema.customFields === true) {
     delete schema.customFields;
-    schema.additionalProperties = { nullable: true };
+    schema.additionalProperties = CUSTOM_FIELD_VALUE_SCHEMA;
   }
   const codes = (schema.enum ?? []).filter((code): code is string => typeof code === 'string');
   const labels = field.enumLabels && codes.length

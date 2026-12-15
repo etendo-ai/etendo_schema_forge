@@ -555,9 +555,9 @@ test('the custom_fields container is documented as an open object, without the i
   assert.doesNotMatch(JSON.stringify(paths), /"customFields"/);
   const read = paths['/api/v1/product/{id}'].get.responses['200'].content!['application/json'].schema.properties!.data as any;
   assert.equal(read.properties.attributes.properties.custom_fields.type, 'object');
-  assert.deepEqual(read.properties.attributes.properties.custom_fields.additionalProperties, { nullable: true });
+  assert.deepEqual(read.properties.attributes.properties.custom_fields.additionalProperties, { anyOf: [{ type: 'string', nullable: true }, { type: 'number', nullable: true }] });
   const body = paths['/api/v1/product'].post.requestBody!.content['application/json'].schema.properties!.data as any;
-  assert.deepEqual(body.properties.attributes.properties.custom_fields.additionalProperties, { nullable: true });
+  assert.deepEqual(body.properties.attributes.properties.custom_fields.additionalProperties, { anyOf: [{ type: 'string', nullable: true }, { type: 'number', nullable: true }] });
 });
 
 test('a list of a resource with custom fields documents the custom filter and sort, and never filter[custom_fields]', () => {
