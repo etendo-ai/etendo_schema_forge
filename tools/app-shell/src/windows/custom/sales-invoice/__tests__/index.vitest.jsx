@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/sales-invoice/index.jsx
 // @covers artifacts/sales-invoice/custom/invoiceSubtype.js
+// @covers artifacts/sales-invoice/decisions.json
 // Coverage-recovery suite (ETP-4346 batch 2): a genuine render smoke test for
 // the sales-invoice custom window wrapper. The existing index.test.js is a
 // source-reading suite (regex-only, per this project's convention for thin
@@ -689,5 +690,23 @@ describe('SalesInvoiceWindow — SIF send entry points', () => {
     sifHookOverride = { fiscalConfig: { profile: 'sii' } };
     render(<SalesInvoiceWindow windowName="sales-invoice" recordId="inv-1" apiBaseUrl="/api" token="tkn" />);
     expect(lastHeaderPageProps.draftMode.processingModal).toBeNull();
+  });
+});
+
+// The SIF tab's VERI*FACTU panel (shared SifTab.jsx) renders and PATCHes these header fields
+// itself. NEO neither serves nor writes a field whose visibility is discarded/readOnly/system
+// (NeoFieldFilter), so declaring one of them that way makes the control save silently with a 200
+// while the column never changes — the "Sin ID Destinatario Art61d" checkbox shipped like that.
+describe('sales-invoice decisions.json — SIF tab VERI*FACTU fields stay writable', () => {
+  const SIF_VERIFACTU_FIELDS = [
+    'etsgDateOperation', 'etvfacInvType', 'etvfacVerifacDesc',
+    'etvfacSimpinvart7273', 'etvfacInvNoIDArt61d',
+  ];
+
+  it.each(SIF_VERIFACTU_FIELDS)('%s is editable and kept out of the generic form', (name) => {
+    const field = salesInvoiceDecisions.entities.header.fields[name];
+    expect(field).toBeDefined();
+    expect(field.visibility).toBe('editable');
+    expect(field.form).toBe(false);
   });
 });
