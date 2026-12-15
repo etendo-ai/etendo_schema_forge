@@ -1,3 +1,5 @@
+// @covers cli/src/data-fixes/retired.json
+// @covers cli/src/data-fixes/run.js
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -15,6 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const SQL_DIR = join(__dirname, '..', 'src', 'data-fixes', 'sql');
 const RETIRED_R16_ID = '20260727T114306Z__R16-tenant-roles-and-webhook-access';
 const RETIRED_R14_ID = '20260716T120000Z__R14-payment-method-multicurrency';
+const RETIRED_R17_SII_ID = '20260803T120000Z__R17-sii-cause-exemption';
 const RETIRED_R18_ID = '20260803T140000Z__R18-stuck-average-cost-anchor';
 
 async function sha256Of(fixId) {
@@ -59,6 +62,23 @@ describe('loadRetiredList (ETP-4877)', () => {
   it('the recorded R14 checksum matches the live file, so the retirement is honored', async () => {
     const retired = await loadRetiredList();
     assert.equal(retired.get(RETIRED_R14_ID).checksum, await sha256Of(RETIRED_R14_ID));
+  });
+
+  /**
+   * R17 seeds per-client SII exemption causes without looking at the System rows R40 added, so
+   * running it again would bring back the duplicates R61 removes from the invoice selector.
+   */
+  it('lists the R17 SII exemption cause seed as retired, superseded by R40 and R61', async () => {
+    const entry = (await loadRetiredList()).get(RETIRED_R17_SII_ID);
+    assert.ok(entry, 'retired.json must list R17-sii-cause-exemption as retired');
+    assert.equal(entry.retiredBy, 'ETP-6720');
+    assert.equal(entry.checksum, await sha256Of(RETIRED_R17_SII_ID));
+    assert.deepEqual(entry.supersededBy, [
+      '20260924T120000Z__R40-aeatsii-cause-exemption-catalog',
+      '20261214T150000Z__R61-sii-cause-exemption-dedupe',
+    ]);
+    const catalogIds = (await loadCatalog()).map(f => f.fixId);
+    for (const id of entry.supersededBy) assert.ok(catalogIds.includes(id), `${id} must exist`);
   });
 });
 
@@ -114,11 +134,12 @@ describe('loadCatalogWithRetirement (ETP-4877) — end-to-end against the real c
     // Derived from retired.json rather than hardcoded: the hardcoded list this replaced had to be
     // edited by every retirement, and two of them landing in parallel (R18 on develop, R14 here)
     // is exactly how it goes stale. What the test guards is that the .retired flag matches the
-    // list exactly — the three ids below then pin that the list itself is complete.
+    // list exactly — the ids below then pin that the list itself is complete.
     assert.deepEqual(retiredFixIds, [...retired.keys()].sort());
     assert.ok(retiredFixIds.includes(RETIRED_R16_ID));
     assert.ok(retiredFixIds.includes(RETIRED_R18_ID));
     assert.ok(retiredFixIds.includes(RETIRED_R14_ID));
+    assert.ok(retiredFixIds.includes(RETIRED_R17_SII_ID));
 
     const unretiredSample = catalog.find(f => !f.retired);
     assert.ok(unretiredSample, 'catalog must contain at least one non-retired fix to compare against');

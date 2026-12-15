@@ -83,5 +83,17 @@
     "supersededBy": [
       "20261202T180000Z__R60-tenant-subscription-backfill"
     ]
+  },
+  {
+    "fixId": "20260803T120000Z__R17-sii-cause-exemption",
+    "checksum": "7c4fd401487f6b3acdfedad7371d249a12133f352999b8aa4d0ab243fa6a8611",
+    "checksumAlgorithm": "sha256",
+    "reason": "Superseded by R40, which ships the six AEAT SII exemption causes (E1-E6) once as System rows visible to every client. R17's @check only looks at the client's own rows, so it kept inserting a per-client copy after R40 ran, and the invoice SIF selector, which lists client + System rows, showed each cause twice. R61 deactivates the copies already created. R61 deactivates rather than deletes, so R17's @check (no rows at all) would not recreate them there, but any client without copies would still get them if R17 stayed active. R17's .sql stays byte-for-byte untouched: this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6720",
+    "retiredUtc": "2026-12-14T15:00:00.000Z",
+    "supersededBy": [
+      "20260924T120000Z__R40-aeatsii-cause-exemption-catalog",
+      "20261214T150000Z__R61-sii-cause-exemption-dedupe"
+    ]
   }
 ]

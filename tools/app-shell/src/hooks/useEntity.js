@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
-import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
+import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode, paymentInRemittanceToastOptions } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
 import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
@@ -24,6 +24,7 @@ import {
     CONTACTS_TAX_ID_FIELD,
     CONTACTS_TAX_ID_KEY_FIELD,
 } from '@/components/contract-ui/contactsFieldValidation.js';
+import { getFirstViolation, mapBackendFieldErrors, safeBackendMessage, normalizePhonePayload } from '@/lib/coreValidation.js';
 import { clampNumericFieldMax, getNumericFieldError, numericFieldToastId, trackSaveBlockToast, dismissSaveBlockToasts } from '@/lib/numericValidation.js';
 import { dateFieldToastId, getDateFieldError } from '@/lib/dateFieldValidation.js';
 import { getReadOnly, getVisible, getMissingRequiredFields, mergeValidationFields } from '@/lib/requiredFields.js';
@@ -35,6 +36,7 @@ import { notifySaveBlock } from '@/lib/saveBlockSignal.js';
 // ETP-5022: header policy has ONE home (app-shell-core/auth) — every request goes
 // through the shared apiFetch helper instead of a local buildHeaders + raw fetch.
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
 // ETP-5073 / DOC-04: the optimistic-locking token is remembered here (the one place every
 // record and every list row is parsed) and injected by apiFetch on the way out, so no call
 // site has to thread `updated` through by hand.
@@ -94,9 +96,18 @@ function pickReadableError(node, code) {
 }
 
 /**
- * Extract a human-readable error message from a NEO Headless error response.
+ * Extract a human-readable error message from a NEO Headless error response. Every caller (form
+ * save, inline grid add/edit, completed-line update, secondary tabs) goes through this wrapper, so
+ * a message that looks like SQL, a stack or another internal detail is never shown (ETP-4557).
+ * @param {Response} res failed response.
+ * @param {Function} [ui] translator; without it the English generic fallback is used.
+ * @returns {Promise<string>} message safe to display.
  */
 export async function extractErrorMessage(res, ui) {
+    return safeBackendMessage(await extractRawErrorMessage(res, ui), ui);
+}
+
+async function extractRawErrorMessage(res, ui) {
     // Declared outside the try block (and thus outside the `data = await res.json()`
     // call that can throw for non-JSON bodies, e.g. an HTML error page) so the final
     // fallback below — `translate('error', 'Error')` — stays in scope even when
@@ -318,8 +329,13 @@ export async function extractErrorMessage(res, ui) {
 // ETP-5577 — a refusal's `messageKeys`, read from a clone so the body stays readable. Never
 // throws: a response that cannot be cloned or parsed simply has no keys.
 export async function readMessageKeys(res) {
+    return extractBackendMessageKeys(await readRefusalBody(res));
+}
+
+// The refusal's parsed JSON body, read from a clone; undefined when it cannot be cloned or parsed.
+export async function readRefusalBody(res) {
     try {
-        return extractBackendMessageKeys(await res.clone().json());
+        return await res.clone().json();
     } catch {
         return undefined;
     }
@@ -667,16 +683,37 @@ export function getInvalidFormatFields(fields, editing, getError) {
         .map(f => f.key);
 }
 
-// Email/website format collectors — thin, named wrappers over the generic
+// ETP-4557 — generic save gate over the shared core validator. `loaded` (the record as loaded,
+// null on create) enables the documented legacy policy: a value equal to the loaded one is never
+// re-validated, a changed value always is.
+/**
+ * Generic save gate over the shared core validator.
+ * @param {Array} fields registered form fields to validate (create: all; edit: changed ones).
+ * @param {object} editing current record values.
+ * @param {object|null} loaded the record as loaded, or null on create. A value equal to the loaded
+ *   one is skipped (legacy policy); a changed value is always validated.
+ * @returns {{key:string, errorKey:string, errorParams:object, code:string}|null} first violation.
+ */
+export function getCoreFieldViolation(fields, editing, loaded) {
+    const isReadOnly = getReadOnly(editing);
+    const isVisible = getVisible(editing);
+    const candidates = fields.filter(f => !isReadOnly(f) && isVisible(f));
+    return getFirstViolation(candidates, editing, { loaded });
+}
+
+// Email/website/phone format collectors — thin, named wrappers over the generic
 // getInvalidFormatFields so each format keeps its own testable entry point.
+/** @deprecated ETP-4557 — unused by the save gate; remove with the recipientEdits heuristics. */
 export function getInvalidEmailFields(fields, editing) {
     return getInvalidFormatFields(fields, editing, getEmailFieldError);
 }
 
+/** @deprecated ETP-4557 — unused by the save gate; remove with the recipientEdits heuristics. */
 export function getInvalidWebsiteFields(fields, editing) {
     return getInvalidFormatFields(fields, editing, getWebsiteFieldError);
 }
 
+/** @deprecated ETP-4557 — unused by the save gate; remove with the recipientEdits heuristics. */
 export function getInvalidPhoneFields(fields, editing) {
     return getInvalidFormatFields(fields, editing, getPhoneFieldError);
 }
@@ -1180,16 +1217,32 @@ export async function saveWithReadOnlyFieldRetry(apiFetch, url, method, payload,
  */
 const SAVE_CONFLICT_TOAST_ID = 'etgo-save-conflict';
 
+// ETP-4557: structured validation codes map onto the offending inputs, localized. Only recognised
+// codes are shown; the raw backend message (SQL, stack, internals) never is. Returns true when handled.
+function applyStructuredFieldErrors(body, ui, setFieldErrors, setSaveError) {
+    const mapped = body ? mapBackendFieldErrors(body) : {};
+    if (Object.keys(mapped).length === 0) return false;
+    const errors = {};
+    for (const [k, d] of Object.entries(mapped)) errors[k] = ui(d.key, d.params);
+    setFieldErrors(errors);
+    const generic = ui('fieldInvalidValue');
+    setSaveError(generic);
+    toast.error(generic);
+    return true;
+}
+
 export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveError, onStaleRecord, record) {
     // ETP-3894: parse a structured MISSING_REQUIRED_FIELDS 400 from the backend so
     // the UI can highlight the missing fields. Falls back to the regular error
     // extraction for any other error shape.
     let backendFieldErrors = null;
+    let structuredBody = null;
     let staleConflict = false;
     let messageKeys;
     try {
         const cloned = res.clone();
         const body = await cloned.json();
+        structuredBody = body;
         const errCode = body?.error?.code;
         const errFields = body?.error?.fields;
         if (errCode === 'MISSING_REQUIRED_FIELDS' && Array.isArray(errFields)) {
@@ -1232,6 +1285,7 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
         });
         return;
     }
+    if (applyStructuredFieldErrors(backendFieldErrors ? null : structuredBody, ui, setFieldErrors, setSaveError)) return;
     if (backendFieldErrors) {
         setFieldErrors(backendFieldErrors);
         const msg = ui('requiredFieldsMissing');
@@ -1458,6 +1512,7 @@ export function useEntity(entity, childEntity, {
 }) {
     const ui = useUI();
     const apiFetch = useApiFetch(apiBaseUrl);
+    const navigate = useOptionalNavigate();
     const [items, setItems] = useState([]);
     // The list response envelope minus the rows — i.e. any sibling of `response.data`
     // the backend chose to send (`totalRows`, `hasMore`, and notably aggregates like
@@ -2317,6 +2372,20 @@ export function useEntity(entity, childEntity, {
         });
     }, []);
 
+    // ETP-4557: set (message) or clear (null) the inline error of ONE field — used by the form's
+    // blur validation so blur and save show the same inline error under the same input.
+    const setFieldError = useCallback((key, message) => {
+        setFieldErrors(prev => {
+            if (!message) {
+                if (!prev || !prev[key]) return prev;
+                const next = { ...prev };
+                delete next[key];
+                return next;
+            }
+            return prev?.[key] === message ? prev : { ...prev, [key]: message };
+        });
+    }, []);
+
     // ETP-3894: EntityForm calls this on mount/update with its visible fields and a stable
     // formId. Passing fields=null on unmount removes that form's entry so stale fields
     // (e.g. conditionally hidden blocks) don't pollute the validation set.
@@ -2486,22 +2555,31 @@ export function useEntity(entity, childEntity, {
                 contactsTaxIdViolation.errorParams,
             );
         }
-        const invalidEmails = getInvalidEmailFields(changedFormFields, clampedEditing);
-        if (invalidEmails.length > 0) {
-            return reportInvalidFormatField('sendModalInvalidEmail', ui, setSaveError, setIsSaving);
-        }
-        const invalidWebsites = getInvalidWebsiteFields(changedFormFields, clampedEditing);
-        if (invalidWebsites.length > 0) {
-            return reportInvalidFormatField('websiteInsecureUrl', ui, setSaveError, setIsSaving);
-        }
-        const invalidPhones = getInvalidPhoneFields(changedFormFields, clampedEditing);
-        if (invalidPhones.length > 0) {
-            return reportInvalidFormatField('phoneInvalidChars', ui, setSaveError, setIsSaving);
+        // ETP-4557: email/website/phone/length/min/max/enum all decided by the shared core
+        // validator (lib/coreValidation.js) — the same engine the grids and the import use.
+        // Create: EVERY registered field is validated ("a new record is fully validated"). Edit:
+        // only fields changed this session, skipping values equal to the loaded record's.
+        const coreViolation = isNew
+            ? getCoreFieldViolation(allFormFields, clampedEditing, null)
+            : getCoreFieldViolation(changedFormFields, clampedEditing, selected);
+        if (coreViolation) {
+            // Inline: the error sits under the offending input (aria-invalid / aria-describedby via
+            // getNativeInputProps) and is cleared by the next edit of that field. The toast
+            // below is the summary.
+            setFieldErrors(prev => ({ ...prev, [coreViolation.key]: ui(coreViolation.errorKey, coreViolation.errorParams) }));
+            return reportInvalidFormatField(
+                coreViolation.errorKey,
+                ui,
+                setSaveError,
+                setIsSaving,
+                `core-field-${coreViolation.key}`,
+                coreViolation.errorParams,
+            );
         }
         const url = getUrl(isNew, apiBaseUrl, entity, clampedEditing);
         // Use PATCH for existing records (partial update), POST for new
         const method = getMethod(isNew);
-        const payload = buildSavePayload({
+        const rawPayload = buildSavePayload({
             isNew,
             selected,
             editing: clampedEditing,
@@ -2514,6 +2592,9 @@ export function useEntity(entity, childEntity, {
             contractFields,
             calloutTouchedKeysRef,
         });
+        // ETP-4557: a phone is sent without whitespace, so the length checked is the length stored. On create
+        // every phone present is normalised (defaults and callouts too); on edit only the user-changed ones.
+        const payload = normalizePhonePayload(rawPayload, allFormFields, isNew ? null : userChangedKeysRef.current);
         // ETP-5840 CP-B1: the callout-touched keys this body actually carries, snapshotted NOW.
         // Only these are forgotten on success — see the res.ok branch.
         const travelledCalloutTouchedKeys = Object.keys(payload).filter(k => calloutTouchedKeysRef.current.has(k));
@@ -2677,15 +2758,16 @@ export function useEntity(entity, childEntity, {
                 refresh();
                 return true;
             } else {
+                const remittanceOptions = paymentInRemittanceToastOptions(await readRefusalBody(res), ui, navigate);
                 const msg = await extractErrorMessage(res, ui);
-                toast.error(msg);
+                toast.error(msg, ...(remittanceOptions.action ? [remittanceOptions] : []));
                 return false;
             }
         } catch (err) {
             toast.error(err?.message || ui('networkErrorRetry'));
             return false;
         }
-    }, [selected, apiBaseUrl, entity, apiFetch, refresh, ui, invalidateEntityCache, cacheScope, specName, dataCache]);
+    }, [selected, apiBaseUrl, entity, apiFetch, refresh, ui, invalidateEntityCache, cacheScope, specName, dataCache, navigate]);
 
     const handleAddChild = useCallback(async (childData) => {
         if (!childEntity || !apiBaseUrl || !selected?.id) return;
@@ -2967,7 +3049,8 @@ export function useEntity(entity, childEntity, {
     // `else` body of handleProcess's `if (res.ok)`.
     const handleProcessFailure = useCallback(async (res) => {
         // ETP-5577: the refusal's identity, read before extractErrorMessage consumes the body.
-        const messageKeys = await readMessageKeys(res);
+        const body = await readRefusalBody(res);
+        const messageKeys = extractBackendMessageKeys(body);
         const msg = await extractErrorMessage(res, ui);
         // ETP-5024: a "BP on hold" Complete-time refusal must render as a persistent
         // inline banner instead of an auto-dismissing toast — skip the toast for it and
@@ -2984,11 +3067,12 @@ export function useEntity(entity, childEntity, {
             toast.error(msg, {
                 duration: PROCESS_FAILURE_TOAST_DURATION_MS,
                 ...periodNotAvailableToastOptions(messageKeys, ui, { date: documentPeriodDate(selected) }),
+                ...paymentInRemittanceToastOptions(body, ui, navigate),
             });
         }
         // A refused process may still have bumped `updated` — see refreshRecordVersion.
         await refreshRecordVersion(selected?.id);
-    }, [ui, selected, refreshRecordVersion]);
+    }, [ui, selected, refreshRecordVersion, navigate]);
 
     const handleProcess = useCallback(async (process, paramValues = {}) => {
         if (!selected?.id) return;
@@ -3083,6 +3167,8 @@ export function useEntity(entity, childEntity, {
         deferBlocking: defaultsPending && !editing?.id,
     });
 
+    const formErrorProps = useMemo(() => ({ fieldErrors, onFieldError: setFieldError, loadedData: selected }), [fieldErrors, setFieldError, selected]);
+
     return {
         items, meta, selected, editing, children, childDefaults, childrenLoading, loading, defaultsLoading, defaultsPending, loadingMore, hasMore, saveError, isSaving,
         recordError,
@@ -3090,7 +3176,8 @@ export function useEntity(entity, childEntity, {
         blockingCondition, completionSignal,
         isDirtyHeader, dirtyHeaderFieldKeys, hasUserHeaderEdits,
         isValid, missingRequired, missingRequiredFields,
-        fieldErrors, registerFields,
+        fieldErrors, setFieldError, registerFields,
+        formErrorProps, // ETP-4557: spread onto EntityForm
         handleSelect, handleNew, handleChange, handleSave, handleSaveAndProcess, handleDelete, handleProcess,
         handleAddChild, handleUpdateChild, handleDeleteChild, primeSaved, applyPersistedFields,
         refresh, fetchById, fetchChildren, fetchChildDefaults, loadMore, refreshHeaderTotals, clearUserChangedKey,

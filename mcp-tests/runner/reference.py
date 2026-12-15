@@ -13,14 +13,20 @@ measures only the subject and reuses the reference's last measurement, probe by 
   ran another probe;
 * the reference must have been measured under the same pins that decide a result (model,
   temperature, prompt, rule, step cap, repeat, matcher, verdict schema): otherwise nothing is
-  reused and the run is refused, because no probe of it compares.
+  reused and the run is refused, because no probe of it compares;
+* `python -m runner.reference check` reads the reference target's live `tools/list` (no LLM, no
+  write) and compares its digest with the reference's: a vendor that added, removed or rewrote a
+  tool makes the weekly CI measure that side again instead of reusing it.
 """
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -86,8 +92,70 @@ def stage(reference_dir: Path, ref: dict[str, Any], name: str, compare_dir: Path
             "target": name, "reused": len(reused), "staleProbes": stale}
 
 
+#: `check` exit codes: the reference still describes the live server / it no longer does / unknown.
+UNCHANGED, CHANGED, ERROR = 0, 3, 2
+_SHOWN = 10
+
+
+def catalogue_change(reference_dir: Path, name: str, live: dict[str, Any]) -> dict[str, Any]:
+    """Compare the live `describe_server` of target `name` with the reference's recorded catalogue."""
+    run = _read(reference_dir / "targets" / name / "run.json") or {}
+    server = run.get("server") or {}
+    then = (server.get("catalogue") or {}).get("sha")
+    now = (live.get("catalogue") or {}).get("sha")
+    before, after = set(server.get("tools") or []), set(live.get("tools") or [])
+    return {"changed": not then or then != now, "referenceSha": then, "liveSha": now,
+            "added": sorted(after - before), "removed": sorted(before - after)}
+
+
+async def _check(target: dict[str, Any], reference_dir: Path) -> int:
+    from .mcp_client import describe_server  # the network client only when checking
+
+    try:
+        live = await describe_server(target)
+    except Exception as exc:  # noqa: BLE001 - reported; the caller decides what unknown means
+        print(f"could not read {target['name']!r}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return ERROR
+    change = catalogue_change(reference_dir, target["name"], live)
+    if not change["changed"]:
+        print(f"{target['name']}: catalogue unchanged ({change['liveSha']})")
+        return UNCHANGED
+    moves = [f"+{t}" for t in change["added"]] + [f"-{t}" for t in change["removed"]]
+    shown = ", ".join(moves[:_SHOWN]) + (f" and {len(moves) - _SHOWN} more" if len(moves) > _SHOWN else "")
+    print(f"{target['name']}: catalogue changed {(change['referenceSha'] or 'none')[:12]} -> {(change['liveSha'] or '')[:12]}"
+          + (f": {len(change['added'])} tool(s) added, {len(change['removed'])} removed ({shown})" if moves
+             else " (same tool names: descriptions or schemas changed)"))
+    return CHANGED
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="mcp-reference", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    check = sub.add_parser("check", help="Exit 0 if the reference still matches the live catalogue, 3 if not, 2 unknown")
+    check.add_argument("--target", required=True)
+    check.add_argument("--reference", required=True, help="The cached comparison directory")
+    check.add_argument("--config", help="Path to config.toml")
+    args = parser.parse_args(argv)
+
+    from . import config as cfg
+    from .mcp_client import AuthError, preflight
+
+    try:
+        target = cfg.target_settings(cfg.load_config(args.config), args.target)
+        preflight(target, interactive=False)
+    except (AuthError, KeyError, ValueError) as exc:
+        print(f"cannot check {args.target!r}: {exc}", file=sys.stderr)
+        return ERROR
+    return asyncio.run(_check(target, Path(args.reference)))
+
+
 def _read(path: Path) -> dict[str, Any] | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

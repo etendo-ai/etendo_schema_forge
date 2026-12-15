@@ -1,0 +1,78 @@
+import { forwardRef } from 'react';
+import { MODAL_STYLES } from './modal-styles.js';
+
+/**
+ * Shared pop-up buttons (ETP-6575). Design rule: app buttons are square (8px), POP-UP buttons are
+ * rounded (pill, borderRadius 360). Every pop-up footer button and close icon goes through
+ * `PopupButton`, so the shape, 40px height, 14/500 font, padding, colours, keyboard focus ring and
+ * the disabled look live in ONE place. There is deliberately NO hover change (the Figma "PopUps"
+ * buttons have none). `ActionChoiceModal` is built on it, so every pop-up matches it by construction.
+ *
+ * Variants: `primary` (foreground pill, the default), `brand` (--primary), `danger` (destructive),
+ * `secondary` (cancel / back) and `close` (the corner icon). `labelOnly` makes the padding symmetric
+ * (a primary with no icon on its left). `loading` behaves as disabled for the look. A consumer's
+ * `style` is merged last (e.g. to position a close icon) but should not re-style the shape.
+ */
+
+// Inline styles cannot express :focus-visible, so the keyboard focus outline is a Tailwind utility
+// (outline, not ring: Tailwind's ring is a box-shadow and an inline box-shadow would override it).
+export const POPUP_FOCUS_RING_CLS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--focus-ring))]';
+
+const FONT_FAMILY = 'Inter, sans-serif';
+
+const primary = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+  height: 40, padding: '8px 20px 8px 12px', borderRadius: 360, border: 'none',
+  background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
+  fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
+  cursor: 'pointer',
+};
+
+export const POPUP_BUTTON_STYLES = Object.freeze({
+  primary,
+  brand: { ...primary, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
+  danger: { ...primary, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
+  secondary: { ...MODAL_STYLES.btnCancel, width: 'auto', padding: '8px 20px', lineHeight: '24px' },
+  close: {
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
+    color: 'hsl(var(--icon-secondary))', cursor: 'pointer',
+  },
+});
+
+const SOLID_VARIANTS = new Set(['primary', 'brand', 'danger']);
+
+export function popupButtonStyle(variant = 'primary', { labelOnly = false, inactive = false } = {}) {
+  const base = POPUP_BUTTON_STYLES[variant] ?? POPUP_BUTTON_STYLES.primary;
+  if (!SOLID_VARIANTS.has(variant)) return base;
+  const sized = labelOnly ? { ...base, padding: '8px 20px' } : base;
+  return inactive ? { ...sized, opacity: 0.6, cursor: 'not-allowed' } : sized;
+}
+
+export const PopupButton = forwardRef(function PopupButton(
+  { variant = 'primary', labelOnly = false, loading = false, disabled = false, type = 'button', className, style, children, ...rest },
+  ref,
+) {
+  const cls = className ? `${POPUP_FOCUS_RING_CLS} ${className}` : POPUP_FOCUS_RING_CLS;
+  return (
+    <button
+      ref={ref}
+      type={type}
+      disabled={loading || disabled}
+      className={cls}
+      style={{ ...popupButtonStyle(variant, { labelOnly, inactive: loading || disabled }), ...style }}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+});
+
+/** Pop-up footer row: right-aligned, wraps on a narrow screen. Pass `style` to change layout. */
+export function PopupFooter({ style, children, ...rest }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, ...style }} {...rest}>
+      {children}
+    </div>
+  );
+}
