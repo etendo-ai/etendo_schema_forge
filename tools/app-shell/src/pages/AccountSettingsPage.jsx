@@ -11,9 +11,7 @@ import { detectBaseUrl } from '@/components/copilot/copilotApi.js';
 import { Button } from '@/components/ui/button';
 import { ChangePasswordDialog } from '@/components/ChangePasswordDialog.jsx';
 import { SecuritySection } from '@/components/account/SecuritySection.jsx';
-import { SubscriptionSection } from '@/components/account/SubscriptionSection.jsx';
 import { useLogout } from '@/auth/useLogout.js';
-import { useFeatureFlag, MY_COMPANIES_PAGE } from '@/lib/flags';
 import { trackAccountSubscriptionMovedClicked } from '@/lib/myCompanies/telemetry.js';
 
 /**
@@ -27,19 +25,14 @@ export default function AccountSettingsPage() {
   const ui = useUI();
   const logout = useLogout();
   const navigate = useNavigate();
-  // ETP-6060 — with "Mis empresas" on, each owned company's subscription lives there (one per
-  // company, whatever environment the session is in); this page only points at it. Off, the
-  // section stays here as before.
-  const subscriptionInMyCompanies = useFeatureFlag(MY_COMPANIES_PAGE);
   const [authMethods, setAuthMethods] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState(null);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  // ETP-5455 — a 401 from either request on this page. It is a state of the session, not of a
-  // section, so it replaces the whole page rather than one card: nothing here is down, Retry can
-  // never succeed, and signing in again is the only thing that helps. Setting it twice (the account
-  // read and billing are refused together) is idempotent, so the user sees one state, not two.
+  // ETP-5455 — a 401 from the account read. It is a state of the session, not of a section, so it
+  // replaces the whole page rather than one card: nothing here is down, Retry can never succeed,
+  // and signing in again is the only thing that helps.
   const [sessionExpired, setSessionExpired] = useState(false);
   const markSessionExpired = useCallback(() => setSessionExpired(true), []);
 
@@ -117,12 +110,8 @@ export default function AccountSettingsPage() {
   // authMethods it would render its `{ enabled: false }` default and tell the user their
   // account has no password.
   //
-  // Deliberately scoped to SecuritySection alone (ETP-5443 REVIEW N5): SubscriptionSection reads
-  // its own data over its own independent request and must not be gated behind this page's
-  // authMethods load — the two blocks share nothing, and a Stripe/account outage having nothing
-  // to do with authMethods should never also hide the security section, nor should an
-  // authMethods failure hide subscription. See the render below for how it stays positioned
-  // right after SecuritySection regardless of which of the three states this ternary is in.
+  // Deliberately scoped to SecuritySection alone (ETP-5443 REVIEW N5): the pointer to "Mis
+  // empresas" below needs nothing from the authMethods load, so a failed load never hides it.
   const securityBody = loadFailed ? (
     <div className="space-y-3" data-testid="account-settings-load-error">
       <p className="text-sm text-muted-foreground">{ui('accountMethodsLoadFailed')}</p>
@@ -162,30 +151,25 @@ export default function AccountSettingsPage() {
           ? <p className="text-sm text-muted-foreground">{ui('loading')}</p>
           : securityBody}
 
-        {subscriptionInMyCompanies ? (
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3"
-            data-testid="account-settings-subscription-moved"
+        {/* ETP-6060 — each owned company's subscription lives on "Mis empresas" (one per company,
+            whatever environment the session is in); this page only points at it. */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3"
+          data-testid="account-settings-subscription-moved"
+        >
+          <p className="text-sm text-muted-foreground">{ui('accountSubscriptionMoved')}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              trackAccountSubscriptionMovedClicked();
+              navigate('/companies');
+            }}
+            data-testid="account-settings-go-to-companies"
           >
-            <p className="text-sm text-muted-foreground">{ui('accountSubscriptionMoved')}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                trackAccountSubscriptionMovedClicked();
-                navigate('/companies');
-              }}
-              data-testid="account-settings-go-to-companies"
-            >
-              {ui('accountSubscriptionGoToCompanies')}
-            </Button>
-          </div>
-        ) : (
-          <SubscriptionSection
-            apiBaseUrl={detectBaseUrl()}
-            onSessionExpired={markSessionExpired}
-            data-testid="SubscriptionSection__account" />
-        )}
+            {ui('accountSubscriptionGoToCompanies')}
+          </Button>
+        </div>
       </div>
 
       <ChangePasswordDialog
