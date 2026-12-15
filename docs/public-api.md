@@ -16,6 +16,7 @@ Source locations are given as file paths. Paths without a prefix belong to this 
 3. [Generation chain](#3-generation-chain)
 4. [Public resource contract (`/api/v1/*`)](#4-public-resource-contract-apiv1)
    - [4.13 Response language: `Accept-Language` and `Content-Language`](#413-response-language-accept-language-and-content-language)
+   - [4.14 Custom fields: `custom_fields` and `/api/v1/custom-fields`](#414-custom-fields-custom_fields-and-apiv1custom-fields)
 5. [API key management contract (`/oauth2/api-keys`)](#5-api-key-management-contract-oauth2api-keys)
 6. [UI exposure](#6-ui-exposure)
 7. [OpenAPI sources and endpoint matrix](#7-openapi-sources-and-endpoint-matrix)
@@ -414,6 +415,7 @@ does not require `If-Match` and returns no `ETag`.
 - No other response carries an `ETag` header.
 - `updated` stays read-only: sending it in the body returns `400 Field "updated" is not writable by the public API`. The version travels only in `If-Match`; the gateway forwards it to Etendo, which compares it with the stored record and refuses a stale write.
 - After a `412`, the client reads the record again, reapplies its change and retries with the new ETag.
+- On a resource with custom fields ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) the ETag also covers the custom field values: it is `"<updated part>.<custom-fields version>"`, so a write that changes only a custom value changes the ETag although `updated` does not move. Send it back unchanged like any ETag. A write that sends `custom_fields` with an ETag that has no custom-fields part, and a two-part ETag on a resource without custom fields, answer `412 precondition_failed`.
 
 ```http
 PATCH /api/v1/sales-order/C918... HTTP/1.1
@@ -526,6 +528,7 @@ Every failure is an error document, built from Etendo's answer when Etendo refus
 - `status` is the HTTP status as a string; `title` its standard name; `detail` is Etendo's message; `code`, `meta.hint`, `meta.detail` and `meta.field` appear when Etendo provides them. `code` is always snake_case: an Etendo code in another form (`QUOTA_EXCEEDED`, `invoiceLinesWithoutAmount`) is rewritten (`quota_exceeded`, `invoice_lines_without_amount`), and a refusal without one gets the code of its status (`bad_request`, `forbidden`, `not_found`, `conflict`, `unprocessable_entity`, `service_unavailable`...). A gateway-originated error (unknown resource, not writable, `401 Missing API key`) has the same shape without `code`.
 - Statuses Etendo answers are passed through: `400`, `401`, `402` (blocked tenant: always `code: "tenant_blocked"` with a generic `detail` asking to contact the account owner or support; Etendo's reason is logged server side, never returned), `403`, `404`, `409`, `412`, `422`, `428`, `429`, and `503` (Etendo's transient `service_unavailable`: database timeout or lost connection; retrying is right). Any other upstream status (every other `5xx`, an unexpected `4xx`) becomes `502 Bad Gateway` with a generic `detail` and `meta.upstreamStatus`; Etendo's text and stack are logged server side, never returned. The one exception is Etendo's `hint`: when a failure happens after the main write committed, Etendo's `500` carries a hint ("The record may already be saved. Read it before re-sending the request."); the `502` then returns it in `meta.hint` with the `detail` "Check meta.hint before retrying." instead of "Retry later". Read the record before re-sending, or the write may be duplicated.
 - A `400` caused by a query parameter carries `code: "invalid_query_parameter"` and `source.parameter` with the offending parameter ([4.10](#410-list-queries-pagination-sorting-and-filtering)).
+- A refusal about one custom field of a write carries `source.pointer` `/data/attributes/custom_fields/<code>`; a refusal of the value itself (unknown, inactive or ill-typed) is a `400` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)).
 - `429 Too Many Requests` is the per-key rate limit of the gateway itself ([4.11](#411-rate-limiting)): `code: "rate_limit_exceeded"`, `meta.retryAfter` and the `Retry-After` header.
 - An unexpected gateway failure is `500` with `detail: "Unexpected error."`.
 - The OpenAPI document lists these responses on every operation (`400`, `401`, `402`, `403`, `404`, `406`, `429`, `502`, `503`, plus `409`, `415` and `422` on writes; DELETE has no `415`/`422`).
@@ -644,6 +647,8 @@ GET /api/v1/contacts/{id}/contacts?filter[phone][contains]=555
 ```
 
 `contacts` is used above because its fields (`name`, `search_key`, `tax_id`) are published today; the OpenAPI document lists the filterable fields of every resource, with the operators each accepts.
+
+**Custom fields.** A resource with custom fields also accepts `filter[custom_fields.<code>]` (and `filter[custom_fields.<code>][<operator>]`) and `sort=custom_fields.<code>` (or `-custom_fields.<code>`), with their own operators per type ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)). They count towards the 20-filter limit; only one custom field can be sorted by and it must be listed first (the remaining sort keys order the ties).
 
 **Sort stability.** When `sort` is given the gateway appends `id` as a tie-breaker, so records with equal keys do not move between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id`, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
 
@@ -807,6 +812,100 @@ Content-Language: es-ES
 Vary: Accept-Language
 ```
 
+### 4.14 Custom fields: `custom_fields` and `/api/v1/custom-fields`
+
+ETP-6584. An account defines its own fields for some windows in Settings → Custom fields (feature flag
+`custom-fields`; Etendo side: `com.etendoerp.go` `docs/product-attributes.md`). The public API exposes their
+values on the record and their definitions read-only.
+
+**Where.** The top-level resource of every window whose `decisions.json` opts in with `window.customFields`:
+in v1 `contacts`, `product`, `product-category`, `contact-category`, `sales-order`, `purchase-order` and
+`sales-quotation`. Never a child resource. The manifest declares only the container
+(`custom_fields` → internal `_customFields`, `dataType: { type: "object", customFields: true }`,
+`queryable: false`); what goes inside is the account's own definitions, which only Etendo knows, so the
+manifest stays static and fail-closed (`scripts/validate-base-public-api-manifest.mjs` checks the
+container's shape and that no child carries it).
+
+**Values on the record.** `attributes.custom_fields` is an object keyed by the definition **code** (the
+"Code" shown in Settings, `^[A-Za-z0-9_]{1,60}$`, never changes after creation), with one key per active
+definition:
+
+| Type (`data_type`) | Value read and written |
+|--------------------|------------------------|
+| `text` | string, not empty |
+| `number` | JSON number |
+| `date` | `yyyy-MM-dd` calendar date |
+| `list` | the code of one of its options |
+
+An empty field reads `null`. An inactive definition is not returned. It appears on single reads, lists and
+the answer of `POST`, `PUT` and `PATCH`.
+
+**Writes.** Send `custom_fields` in `attributes` like any attribute. Only the codes sent change; `null`
+clears one. `PUT` behaves like `PATCH` here (the codes not sent keep their value). Etendo writes the record
+and its values in **one transaction**: if a value is refused, the record's own changes are not saved either.
+The gateway checks the codes and types before calling Etendo; Etendo checks them again and applies its own
+rules, the same as in the app:
+
+| Case | Answer |
+|------|--------|
+| Code that is not a custom field of the resource (including another account's) | `400 unknown_custom_field` |
+| Inactive custom field | `400 inactive_custom_field` |
+| Value of the wrong type, or not an option of a list | `400 invalid_custom_field_value` |
+| `custom_fields` that is not an object | `400 invalid_custom_fields` |
+| The account has no custom fields (flag off) | `400 custom_fields_disabled` |
+| A mandatory field left empty where the app requires it, or a field locked by the record's state | `422`, Etendo's code and message |
+
+Each of them carries `source.pointer` `/data/attributes/custom_fields/<code>` (the container itself when no
+single code is at fault).
+
+**Concurrency.** The ETag of a resource with custom fields has two parts ([4.5](#45-optimistic-concurrency-etag-and-if-match));
+the second one is a version of the record's custom values. A write that changes only custom fields leaves
+`updated` untouched and still changes the ETag; a write sent with an ETag whose custom part is no longer
+current answers `412 stale_record`, like a stale `updated`.
+
+**Filter and sort** ([4.10](#410-list-queries-pagination-sorting-and-filtering)):
+
+| Type | Operators | Value |
+|------|-----------|-------|
+| `text` | `eq`, `ne`, `contains` (all case-insensitive) | text up to 255 characters |
+| `number` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | decimal with a point |
+| `date` | `eq`, `gt`, `gte`, `lt`, `lte` | `yyyy-MM-dd` |
+| `list` | `eq`, `ne`, `in` | option codes (`in`: comma-separated) |
+
+An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
+`400 invalid_query_parameter`, as does filtering by a custom field when the account has none. Records without
+a value sort last, ascending and descending.
+
+**Definitions.** Read-only in v1:
+
+- `GET /api/v1/custom-fields?filter[resource]=<resource>`: the definitions of one resource, inactive ones
+  included (`active: false`), ordered as in Settings. `filter[resource]` is required; a resource without
+  custom fields, or any other parameter, answers `400`. When the account has no custom fields the answer is
+  `data: []`.
+- `GET /api/v1/custom-fields/{id}`: one definition, if it belongs to a resource the key can read; otherwise `404`.
+
+```json
+{ "data": [ { "type": "custom-fields", "id": "589B...", "links": { "self": "/api/v1/custom-fields/589B..." },
+  "attributes": { "code": "CF_WEIGHT_K3", "name": "Weight", "resource": "product", "data_type": "number",
+                  "mandatory": false, "active": true, "sequence_number": 20 } } ] }
+```
+
+A `list` definition adds `options: [{ "code": "M", "label": "Medium" }]`.
+
+**Access follows the resource.** The gateway never reads Etendo's Settings window: it reads the definitions
+from the resource's own window (`attrValues=true` on an empty page, `public-api.controller.ts`
+`customFieldDefinitions`), so a key that can read `product` sees the product custom fields and nothing else.
+The definitions are read once more per write that sends `custom_fields` and per list that filters or sorts by
+one (one extra Etendo call).
+
+**Flag.** Off for the account, the resource carries no `custom_fields`, the definitions list is empty, and a
+write that sends `custom_fields` answers `400 custom_fields_disabled`. The flag is resolved for the account
+that owns the API key, so two keys of one tenant owned by different accounts can disagree during the alpha
+(registered as flag debt `public-api-flag-per-key-owner`, a precondition before beta).
+
+**Limits in v1.** No definition writes through the API. Not on MCP (Etendo `neo-headless.md` §4.12.9).
+Manual roles without the Settings tab: ETP-6747.
+
 ## 5. API key management contract (`/oauth2/api-keys`)
 
 Implemented in `go: oauth2/OAuth2Servlet.java` (inner class `PublicApiKeyHandlers`) with the
@@ -964,6 +1063,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | `/oauth2/api-keys/{id}/revoke-tokens` (POST) | Yes | No | `OAuth2Servlet` |
 | `/sws/neo/{spec}/{entity}` and sub-routes | Yes, per active spec | No | `NeoServlet` |
 | `/api/v1/{resource}` and nested child routes | No | Yes, per manifest entity | `gateway/` |
+| `/api/v1/custom-fields`, `/api/v1/custom-fields/{id}` (GET) | No | Yes, when some resource carries custom fields | `gateway/` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) |
 | `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/main.ts` |
 
 `/oauth2/api-keys` in the Etendo document (`NeoOpenAPIEndpoint.addPublicApiKeyPaths`):
@@ -1104,6 +1204,12 @@ Testable statements derived from this document, each linked to its section.
 - [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`) and `Vary: Accept-Language`; a gateway-originated error carries neither ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except the gateway-only `406`, `415`, `428` and `429`) the `Content-Language` and `Vary` headers ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
+- [ ] The seven v1 resources with custom fields return `custom_fields` by code (number as a JSON number, date `yyyy-MM-dd`, list option code); children never carry it ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] A write of `custom_fields` with an unknown, inactive or ill-typed code answers `400` with `source.pointer` `/data/attributes/custom_fields/<code>` and saves nothing, the record's own changes included ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] A `PATCH` that changes only custom fields keeps `updated` and returns a new ETag; the old ETag then answers `412` ([4.5](#45-optimistic-concurrency-etag-and-if-match), [4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] With the flag off no `custom_fields` is returned and writing it answers `400 custom_fields_disabled` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] `filter[custom_fields.<code>]` and `sort=custom_fields.<code>` narrow and order the list; a second or non-first custom sort key, an unknown code or an unsupported operator answers `400` ([4.10](#410-list-queries-pagination-sorting-and-filtering))
+- [ ] `GET /api/v1/custom-fields` requires `filter[resource]`, lists inactive definitions with `active: false`, and never calls Etendo's Settings spec ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))
 - [ ] Update and rotate responses contain the `key` object fields (`id`, `name`, `clientId`, `capabilities`, `isActive`); rotate adds `clientSecret` and `tokensRevoked` ([5.2](#52-endpoints))
@@ -1156,4 +1262,5 @@ Testable statements derived from this document, each linked to its section.
 - [ ] `/api`, `/docs`, `/healthz` and the two OpenAPI routes need no key ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] Every manifest resource and operation appears as a gateway path ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] For versioned resources the gateway document declares the `ETag` response header, the required `If-Match` parameter with `412` and `428` on `PUT` and `PATCH`, and `meta.etag` ([7](#7-openapi-sources-and-endpoint-matrix))
+- [ ] `custom_fields` is an `object` with `additionalProperties` (no `customFields` keyword leaks into the document), lists document `filter[custom_fields.<code>]`, and the `/api/v1/custom-fields` paths are present ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] Response attributes and relationship `data` (responses and requests) are `nullable: true`; request attributes and the resource `id` are not; an enum attribute lists `null` on responses ([7](#7-openapi-sources-and-endpoint-matrix))
