@@ -1244,7 +1244,7 @@ balance at 0.
 **Preventive front:** `referencedata/sampledata/GOClient/C_ELEMENTVALUE.xml` + `AD_TREENODE.xml`: the two leaves of the
 wired element are `E` and children of `P.G.4`. The rest of `999*` and `904 Cuenta de cuadre` stay Memo.
 
-**Corrective fix:** `20261214T120000Z__R62-cogs-ipv-expense-under-pg4.sql` — per `AC` element of the tenant: the Memo
+**Corrective fix:** `20261215T120000Z__R62-cogs-ipv-expense-under-pg4.sql` — per `AC` element of the tenant: the Memo
 leaves `99900000`/`99904000` (5-digit `99900`/`99904` on older charts) plus any Memo leaf a COGS/IPV default points at
 are re-parented under that element's `P.G.4`, then re-typed to `E`. `@report` lists a leaf left outside `P.G.4` (no
 `P.G.4` in the chart) and every Memo account still holding a balance (each keeps the year close failing — ETP-6723).

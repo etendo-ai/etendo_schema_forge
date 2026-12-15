@@ -118,7 +118,7 @@ const FIXES_WITH_REPORT = new Set([
   '20261202T180000Z__R60-tenant-subscription-backfill',
   // R62 (ETP-6722) lists the Expense default accounts left outside P.G.4 (the chart has none) and the Memo
   // accounts that still hold a balance (each keeps that tenant's year close failing).
-  '20261214T120000Z__R62-cogs-ipv-expense-under-pg4',
+  '20261215T120000Z__R62-cogs-ipv-expense-under-pg4',
   // R38 (ETP-5352) backfills AD_ORG.AD_LEGALENTITY_ORG_ID, but only on organizations that
   // finished provisioning (isready='Y'). Its @report lists the legal-entity orgs left
   // untouched because isready='N' — an org whose alta never completed is missing far more

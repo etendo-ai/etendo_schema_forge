@@ -1,4 +1,4 @@
-// @covers cli/src/data-fixes/sql/20261214T120000Z__R62-cogs-ipv-expense-under-pg4.sql
+// @covers cli/src/data-fixes/sql/20261215T120000Z__R62-cogs-ipv-expense-under-pg4.sql
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { parseFix } from '../src/data-fixes/parse-fix.js';
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FILE = '20261214T120000Z__R62-cogs-ipv-expense-under-pg4.sql';
+const FILE = '20261215T120000Z__R62-cogs-ipv-expense-under-pg4.sql';
 const fix = parseFix(readFileSync(join(__dirname, '..', 'src', 'data-fixes', 'sql', FILE), 'utf8'), basename(FILE, '.sql'));
 const norm = (s) => s.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').replace(/\s+/g, ' ').trim();
 const check = norm(fix.check);
