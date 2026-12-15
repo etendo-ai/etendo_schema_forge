@@ -14,6 +14,7 @@ import { escalateTools, readSupportCapabilities, supportToolSet } from '../src/s
 import { NATIVE_ROADMAP_PROMPT, NATIVE_SUPPORT_PROMPT, ROADMAP_TOOL_RULES, buildSystemPrompt } from '../src/systemPrompt.js';
 import { diagnosticsBlock, fetchDiagnostics } from '../src/diagnostics.js';
 import { supportMode } from '../src/server.js';
+import { recordRoadmapCheck, resetRoadmapChecks, roadmapCheckFor, topicWords } from '../src/roadmapChecks.js';
 
 // The shared secret the core requires of the BFF for /roadmap (read when a lookup is made).
 process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';
@@ -171,6 +172,9 @@ test('the flag is read from the capabilities and from the mode only on top of na
 // --- escalate_to_person: ideas and failure reports become tickets ---
 
 function escalate(options = {}) {
+  resetRoadmapChecks();
+  // A suggestion only goes through after check_roadmap looked it up and found nothing.
+  if (options.userReports) recordRoadmapCheck(CHAT, 'cuentas financieras admitan', options.checkStatus || 'not_found');
   const { impl, calls } = fakeFetch(options.responses || [{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
   const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: options.userReports, log: () => {} }).escalate_to_person;
   return { tool, calls };
@@ -350,4 +354,81 @@ test('flag on: a failed suggestion or bug is "could not register it right now", 
   assert.match(ROADMAP_TOOL_RULES, /Never say that it was not sent, that it was sent, or that support cannot be reached/);
   assert.match(NATIVE_ROADMAP_PROMPT, /could not register it right now/);
   assert.doesNotMatch(NATIVE_SUPPORT_PROMPT, /could not register it right now/);
+});
+
+// --- smart suggestions: a suggestion is only filed after the roadmap lookup found nothing ---
+
+test('a suggestion without a roadmap lookup is refused with check_first and never reaches the core', async () => {
+  resetRoadmapChecks();
+  const { impl, calls } = fakeFetch([{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
+  const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person;
+  const out = await tool.execute({ reason: 'Que el agente pueda consultar el roadmap', kind: 'suggestion' });
+  assert.equal(out.ok, false);
+  assert.equal(out.reason, 'check_first');
+  assert.match(out.hint, /check_roadmap/);
+  assert.equal(calls.length, 0);
+  // bug and person are not gated
+  assert.equal((await tool.execute({ reason: 'se contradice', kind: 'bug' })).ok, true);
+  assert.equal(calls.length, 1);
+});
+
+test('the exact sentence "Pasale al equipo esta sugerencia: que el agente pueda consultar el roadmap": found in the roadmap or never looked up is no ticket', async () => {
+  const reason = 'que el agente pueda consultar el roadmap';
+  const build = () => {
+    const { impl, calls } = fakeFetch([{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
+    return { calls, tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person };
+  };
+  resetRoadmapChecks();
+  let { tool, calls } = build();
+  assert.equal((await tool.execute({ reason, kind: 'suggestion' })).reason, 'check_first');
+  recordRoadmapCheck(CHAT, 'consultar roadmap agente', 'found');
+  assert.equal((await tool.execute({ reason, kind: 'suggestion' })).reason, 'already_covered');
+  assert.equal(calls.length, 0, 'no ticket');
+  // the same chat, another topic, is not covered by that lookup
+  assert.equal((await tool.execute({ reason: 'exportar facturas a hojas de calculo', kind: 'suggestion' })).reason, 'check_first');
+  assert.equal(calls.length, 0);
+});
+
+test('a genuinely new idea: check_roadmap came back not_found or issues_only for the topic, so the ticket is filed; unavailable or another chat do not count as found', async () => {
+  for (const status of ['not_found', 'issues_only']) {
+    resetRoadmapChecks();
+    const { impl, calls } = fakeFetch([{ status: 202, payload: { status: 'pending', requestId: 'r1' } }]);
+    const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person;
+    recordRoadmapCheck('otro-chat', 'exportar facturas hojas calculo', 'not_found');
+    assert.equal((await tool.execute({ reason: 'Poder exportar las facturas a hojas de calculo', kind: 'suggestion' })).reason, 'check_first', 'another chat does not count');
+    recordRoadmapCheck(CHAT, 'exportar facturas hojas de calculo', status);
+    const out = await tool.execute({ reason: 'Poder exportar las facturas a hojas de calculo', kind: 'suggestion' });
+    assert.deepEqual({ ok: out.ok, status: out.status, handedToPerson: out.handedToPerson }, { ok: true, status: 'pending', handedToPerson: false });
+    assert.match(out.guidance, /case number will appear in this chat/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.kind, 'suggestion');
+  }
+});
+
+test('check_roadmap records its status for the chat (by the sessionKey), and only the topic words, never the answer', async () => {
+  resetRoadmapChecks();
+  const answer = { status: 'not_found', matches: [] };
+  const tool = roadmapTools({ credentialHeaders: HEADERS, baseUrl: BASE, sessionKey: CHAT, fetchImpl: async () => ({ status: 200, json: async () => answer }) }).check_roadmap;
+  await tool.execute({ topic: 'exportar facturas a excel' });
+  assert.deepEqual(roadmapCheckFor(CHAT, 'Quiero exportar las facturas'), { status: 'not_found' });
+  assert.equal(roadmapCheckFor('otro', 'Quiero exportar las facturas'), null);
+  assert.deepEqual([...topicWords('Pasale al equipo esta sugerencia: que el agente pueda consultar el roadmap')].sort(), ['agente', 'consultar', 'esta', 'roadmap'].filter(w => w.length >= 5).sort());
+});
+
+test('with a "pending" 202 from the core the model is told to say the case number will appear in the chat, never to invent one; escalationResult keeps its other answers', async () => {
+  const { escalationResult } = await import('../src/supportTool.js');
+  const pending = escalationResult(202, { status: 'pending', requestId: 'r' });
+  assert.equal(pending.ok, true);
+  assert.equal(pending.status, 'pending');
+  assert.match(pending.guidance, /Never say it failed/);
+  assert.match(pending.guidance, /never invent a case number/);
+  assert.deepEqual(escalationResult(200, { ticket: 'EGS-1', alreadyEscalated: false }), { ok: true, alreadyEscalated: false });
+});
+
+test('the prompt tells the agent to check itself, the product and the roadmap before a suggestion, lists what it can already do, and explains the pending notice', () => {
+  assert.match(ROADMAP_TOOL_RULES, /check that it is not already covered/);
+  assert.match(ROADMAP_TOOL_RULES, /What you can already do/);
+  assert.match(ROADMAP_TOOL_RULES, /Eso ya lo puedo hacer/);
+  assert.match(ROADMAP_TOOL_RULES, /status "pending"/);
+  assert.match(ROADMAP_TOOL_RULES, /check_first/);
 });

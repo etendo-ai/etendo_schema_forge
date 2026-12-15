@@ -15,6 +15,7 @@ import { createTurnLog, summarizeToolOutput } from '../src/turnLog.js';
 import { agentModelId, supportMode } from '../src/server.js';
 import { escalateTools, readSupportCapabilities } from '../src/supportTool.js';
 import { normalizeRoadmap } from '../src/roadmapTool.js';
+import { recordRoadmapCheck, resetRoadmapChecks } from '../src/roadmapChecks.js';
 
 const BASE = 'http://etendo/etendo/sws/support';
 const HEADERS = { Cookie: '__Host-go_session=abc' };
@@ -59,6 +60,8 @@ function escalation(responses = [{ status: 200, payload: { ticket: 'EGS-1' } }])
     const next = queue.shift() ?? { status: 500, payload: null };
     return { status: next.status, json: async () => next.payload };
   };
+  resetRoadmapChecks();
+  recordRoadmapCheck(CHAT, 'una idea cualquiera', 'not_found'); // suggestions need a lookup first
   return { tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl, userReports: true }).escalate_to_person, calls };
 }
 

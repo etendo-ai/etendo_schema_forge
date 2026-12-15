@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { toWireAttachments } from './supportAttachments.js';
 import { roadmapTools } from './roadmapTool.js';
 import { codeSearchTools } from './codeSearchTool.js';
+import { roadmapCheckFor } from './roadmapChecks.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
@@ -187,7 +188,19 @@ const ESCALATION_KINDS = ['person', 'system_failure'];
  */
 const USER_REPORT_KINDS = ['suggestion', 'bug'];
 
+/** What the model is told when the core accepted the escalation and is making the ticket in the background. */
+const PENDING_GUIDANCE = 'The request was accepted and is being registered; do not wait for it. Tell the user, briefly, that you are passing it to the team and that the case number will appear in this chat in a moment. Never say it failed, never invent a case number and never say a person already answers.';
+
+/**
+ * Why a suggestion is refused before it reaches the core (flag `support-roadmap-tool`): it is only passed to the
+ * team after the roadmap lookup of this chat came back with nothing for that topic.
+ */
+const CHECK_FIRST = { ok: false, reason: 'check_first', hint: 'Call check_roadmap for this topic first, and check whether the agent or the product already does this (your own abilities, the manual, the account data). Only if none of them covers it and check_roadmap finds nothing, try again.' };
+const ALREADY_COVERED = { ok: false, reason: 'already_covered', hint: 'check_roadmap already found this in the roadmap: tell the user in product terms what the state is (available, in development, planned) and do not file a suggestion.' };
+
 export function escalationResult(status, payload) {
+  // 202: accepted, the ticket is made in the background and the chat gets its case number in a moment.
+  if (status === 202 && payload?.status === 'pending') return { ok: true, status: 'pending', guidance: PENDING_GUIDANCE };
   if (status >= 200 && status < 300) return { ok: true, alreadyEscalated: payload?.alreadyEscalated === true };
   if (status === 400 && payload?.error === 'not_a_system_failure') return { ok: false, error: 'not_a_system_failure' };
   if (status === 400) return { ok: false, error: 'invalid_request' };
@@ -229,6 +242,9 @@ export function escalateTools({
           'roadmap lookup did not answer; support-type ticket) and "bug" (a failure or wrong behaviour',
           'the user reports; bug-type ticket). They need no error in the app context. They only create the',
           'ticket: the chat is NOT handed to a person (handedToPerson false in the result), you keep answering.',
+          'A "suggestion" is refused (ok false, reason "check_first" or "already_covered") unless check_roadmap was',
+          'called for that topic in this chat and found nothing: look it up first, and check that you or the product',
+          'do not already do it.',
         ] : []),
       ].join(' '),
       inputSchema: z.object({
@@ -242,6 +258,12 @@ export function escalateTools({
         // Suggestions and reports are a ticket, not a hand-off (the core keeps the chat with the agent): said in the
         // result, unless the chat is already with a person (a hand-off this turn, or the core says so).
         const isReport = userReports && USER_REPORT_KINDS.includes(kind);
+        if (userReports && kind === 'suggestion') {
+          // Enforced here, not only in the prompt: no suggestion for something the roadmap already covers or nobody looked up.
+          const checked = roadmapCheckFor(sessionKey, reason);
+          if (!checked) return CHECK_FIRST;
+          if (checked.status === 'found') return ALREADY_COVERED;
+        }
         const noHandOff = result => (isReport && !handedOverThisTurn && result?.alreadyEscalated !== true ? { handedToPerson: false } : {});
         if (isReport && reportedThisTurn.has(kind)) return { ok: true, alreadyEscalated: true, ...noHandOff({}) };
         const cleaned = cleanFindings(findings);
