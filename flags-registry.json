@@ -685,11 +685,39 @@
       "owner": "fran-roig",
       "jira": "ETP-5734",
       "created": "2026-10-13",
-      "flag": {
+      "paths": [
+        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
+        "tools/app-shell/src/lib/myCompanies/"
+      ],
+      "$pathsComment": "Owned code only. UserAvatarButton.jsx (the user-menu entry), runtime-routes.jsx, AccountSettingsPage.jsx (the pointer to the page), lib/myCompanies/subscriptionPath.js callers (BillingStatusBanner, QuotaStatusBanner, AppLayout) and the three locale files are touch points; none evaluates a flag since ETP-6731. The backend is authorized by the account session: EnvironmentDetails appends userCount and, since ETP-6731, the catalog plan and price of an owned company's open subscription (planName, planDisplayPrice, planCurrency, planBillingInterval) to GET /sws/go/environments?details=true. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js declares the MY_COMPANIES_* events.",
+      "$measurementComment": "Usage measurement (lib/myCompanies/telemetry.js, Mixpanel): my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. The feature_flag_evaluated exposure of my-companies-page ended with the flag (ETP-6731).",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
+            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+          }
+        ],
+        "e2e": []
+      },
+      "$deferredItemsClosedComment": "2026-12-15, ETP-6731: per-company-amount CLOSED — each owned row now reads '<plan> · <price>/<interval>' from the catalog plan of its open subscription (EnvironmentDetails + MyCompaniesPage planLabel, no Stripe call; a live charge such as a promotion still shows only in the unfolded subscription section). company-row-actions and invitation-answer-in-app were RE-HOMED to ETP-6733 by the owner's decision (see retirement.accepted); they no longer score here.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (my-companies-page) was removed in ETP-6731, not the entry. The user-menu entry, the billing banners' and the blocked screen's CTAs and the /account pointer no longer evaluate the flag: the subscription lives on \"Mis empresas\" for everyone, /account only points there and no longer hosts SubscriptionSection. Re-grepped after removal: the remaining matches of the flag key are historical comments naming ETP-6731. The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
         "key": "my-companies-page",
-        "defaultValue": false,
-        "ttl": "2026-12-31",
-        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
         "symbols": [
           "my-companies-page",
           "MY_COMPANIES_PAGE",
@@ -697,57 +725,41 @@
           "menu-my-companies",
           "myCompanies"
         ],
-        "$symbolsComment": "MyCompaniesPage is how runtime-routes.jsx references the feature without naming the flag; menu-my-companies is the user-menu item test id in UserAvatarButton.jsx; myCompanies is the prefix of every genericLabels key this feature adds to the three locale files, none of which contains the flag key."
-      },
-      "paths": [
-        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
-        "tools/app-shell/src/lib/myCompanies/"
-      ],
-      "$pathsComment": "Owned code only. UserAvatarButton.jsx, runtime-routes.jsx, flag-keys.js, lib/flags/index.js and the three locale files are shared toggle points. The backend is NOT gated by the flag (frontend-only flag, see targeting-key-divergence): EnvironmentDetails and the extra /company-invitations/mine fields are additive, authorized by the account session, and would stay if the page is kept. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js is a touch point too: it declares the MY_COMPANIES_* events.",
-      "$measurementComment": "Rollout measurement (lib/myCompanies/telemetry.js, Mixpanel): exposure is feature_flag_evaluated (flagKey my-companies-page, enabled true); my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. KPI targets and the rollout decision are tracked outside this repo.",
-      "testSpecs": {
-        "unit": [
+        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
+        "evidence": {
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx",
-            "expected": true
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js",
-            "expected": true
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
-            "expected": true,
-            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
           }
         ],
-        "e2e": []
-      },
-      "deferredItems": [
-        {
-          "id": "company-row-actions",
-          "kind": "scope",
-          "note": "The design's row menu also offers Renombrar, Transferir propiedad, Eliminar empresa (owner) and Abandonar empresa (invitee). None has a backend yet; left out of this iteration by scope decision. Each needs its own ticket, and delete/transfer need explicit confirmation plus a server-side permission check independent of this flag."
-        },
-        {
-          "id": "invitation-answer-in-app",
-          "kind": "scope",
-          "note": "Pending invitations are listed only. Accepting still needs the emailed token (acceptExistingAccount takes the raw token, which the list cannot return) and there is no decline endpoint. Answering from the page needs an accept-by-id endpoint that checks the invitation email against the account, and a decline status."
-        },
-        {
-          "id": "per-company-amount",
-          "kind": "scope",
-          "note": "The design shows a plan name and an amount per company. The model has one Stripe subscription per account and only free/productive plans, so the page shows the plan and the stored renewal date without an amount."
-        }
-      ]
+        "accepted": [
+          {
+            "item": "company-row-actions",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          },
+          {
+            "item": "invitation-answer-in-app",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          }
+        ]
+      }
     },
     {
       "id": "billing-reconciliation-schedule",
@@ -2221,23 +2233,44 @@
     {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5389",
       "created": "2026-09-24",
-      "flag": {
-        "key": "onboarding-tenant-pool",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
-        "symbols": [
-          "onboarding-tenant-pool",
-          "ONBOARDING_TENANT_POOL"
-        ]
-      },
       "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []
+      },
+      "$ownerComment": "2026-12-15, ETP-6731: ownership moved from sebastianbarrozo to fran-roig with sebastianbarrozo's agreement, to carry the retirement.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (onboarding-tenant-pool) was removed in ETP-6731, not the entry: the pool is permanent. com.etendoerp.go dropped GoFeatureFlags.FLAG_ONBOARDING_TENANT_POOL, TenantPoolConfig.isEnabled and the flag-off branches of PooledTenantClaimService and TenantPoolFillProcess; its registry entry is now a contribution. A pool size of 0 (etendo.go.onboarding.pool.size / ETGO_ONBOARDING_POOL_SIZE) keeps an instance's pool empty. Re-grepped after removal: the remaining matches are comments naming ETP-6731.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
+        "key": "onboarding-tenant-pool",
+        "symbols": [
+          "onboarding-tenant-pool",
+          "ONBOARDING_TENANT_POOL"
+        ],
+        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
+        "evidence": {
+          "datadog": "https://flags.jc.proxy.vpn.etendo.cloud/#/flag/onboarding-tenant-pool/launch — Production allocation 'Everyone -> true' (onboarding-tenant-pool-production-everyone) since 2026-10-14T17:50Z, unchanged; Datadog marks it STALE / FULLY_ROLLED_OUT",
+          "userDocs": "not-user-visible: backend provisioning path; the signup sees the same onboarding, only faster",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
+          {
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
+          },
+          {
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
+          },
+          {
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
+          }
+        ]
       }
     },
     {
@@ -2848,7 +2881,49 @@
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
           }
         ]
-      }
+      },
+      "deferredItems": [
+        {
+          "id": "custom-fields-or-junction",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "refs": [
+            "ListView — advancedFilterPart",
+            "AdvancedFilterBuilder",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-global-search",
+          "kind": "precondition",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "refs": [
+            "useEntity — applyFilterParams",
+            "custom-fields-or-junction",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-needs-grid-column-views",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D4; Román kept this dependency on 2026-12-14): custom-field columns are hidden by default and the column chooser is the only way to show them, so ListView adds them only where the grid-column-views flag is on for the user. Therefore, if custom-fields is turned on alone, the grid columns silently never show (the Custom fields tab still works). The ETP-6592 rollout must turn grid-column-views on for the same users/tenants as custom-fields; this item closes when that is part of the rollout plan, or when grid-column-views is retired.",
+          "refs": [
+            "ListView — customFieldsEnabled",
+            "useGridView — gridDefaultHidden",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-field-list-distinct-400",
+          "kind": "cosmetic",
+          "note": "ETP-6591: the advanced-filter value picker of a list custom field requests _distinct=cf:<id>; the backend answers 400 (unknown field) and the picker falls back to the column's declared options. Therefore the user sees the right options, but every time the picker opens it sends one failing request, which is noise in logs and monitoring. Fix in core (the picker skips _distinct when the column declares enumLabels) or in the backend (_distinct understands cf:<id>).",
+          "refs": [
+            "AdvancedFilterBuilder — DistinctEnumPicker",
+            "customFieldColumns — buildCustomFieldColumns",
+            "ETP-6591"
+          ]
+        }
+      ]
     },
     {
       "id": "treasury-aging-reports",

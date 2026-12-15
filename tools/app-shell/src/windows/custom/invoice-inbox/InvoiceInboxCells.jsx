@@ -18,7 +18,7 @@ import { StatusTag } from '@/components/ui/status-tag';
 import { formatCalendarDate, parseWallClockInstant } from '@/lib/dateOnly.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { STATUS, isProcessingRow } from './invoiceInboxFilters.js';
-import { errorCodeLabelKey, statusLabelKey, STATUS_TONES } from './invoiceInboxMessages.js';
+import { errorCodeLabelKey, processingStageLabelKey, statusLabelKey, STATUS_TONES } from './invoiceInboxMessages.js';
 import { fileExtension } from './invoiceInboxUploadPolicy.js';
 import InvoiceInboxInvoiceLink from './InvoiceInboxInvoiceLink.jsx';
 import { rowCurrencyCode } from './invoiceInboxConfirmModel.js';
@@ -401,6 +401,18 @@ function StatusSubline({ row, ui, locale }) {
         text={ui(errorCodeLabelKey(row.errorCode))}
         className={`${SUBLINE_CLASS} ${SUBLINE_GAP} text-[#D50B3E]`}
         testId={`invoice-inbox-status-reason-${row.id}`}
+        focusable={false}
+        data-testid="CellText__85f13c" />
+    );
+  }
+  // ETP-6615: what a PROCESSING document is doing (queued / reading); transient, an unknown stage shows nothing.
+  const stageKey = isProcessingRow(row) ? processingStageLabelKey(row.processingStage) : null;
+  if (stageKey) {
+    return (
+      <CellText
+        text={ui(stageKey)}
+        className={`${SUBLINE_CLASS} ${SUBLINE_GAP} ${GRAY_500}`}
+        testId={`invoice-inbox-status-stage-${row.id}`}
         focusable={false}
         data-testid="CellText__85f13c" />
     );

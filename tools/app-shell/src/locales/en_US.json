@@ -16633,6 +16633,8 @@
     "invoiceInboxPossibleDuplicate": "Possible duplicate of {doc}",
     "invoiceInboxConfirmedAs": "{doc} · Completed",
     "invoiceInboxStatusProcessing": "Processing",
+    "invoiceInboxStageQueued": "Queued",
+    "invoiceInboxStageReading": "Reading",
     "invoiceInboxStatusPendingReview": "Pending review",
     "invoiceInboxStatusError": "With errors",
     "invoiceInboxStatusReady": "Ready to confirm",
@@ -18224,6 +18226,7 @@
     "advancedFilterTitle": "Conditional filter",
     "advancedFilterWhere": "Where",
     "advancedFilterAnd": "And",
+    "advancedFilterAndOnlyHint": "Custom fields can only be combined with AND. Switch to AND to filter by them.",
     "advancedFilterOr": "Or",
     "advancedFilterSelectField": "Select field",
     "advancedFilterSelectOp": "Select condition",
@@ -27236,6 +27239,9 @@
     "myCompaniesInvitedSection": "I was invited",
     "myCompaniesColCompany": "Company",
     "myCompaniesColPlan": "Plan",
+    "myCompaniesPlanPrice": "{plan} · {price}",
+    "myCompaniesPlanPricePerMonth": "{plan} · {price}/month",
+    "myCompaniesPlanPricePerYear": "{plan} · {price}/year",
     "myCompaniesColRenewal": "Renewal",
     "myCompaniesColUsers": "Users",
     "myCompaniesColRole": "My role",
@@ -27893,7 +27899,8 @@
     "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again.",
     "customFields": "Custom fields",
     "customFieldsTabSaved": "Custom fields saved",
-    "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields."
+    "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields.",
+    "customFieldsFilterAlwaysAnd": "Custom field conditions are always combined with AND"
   },
   "menus": {
     "Public API Keys": {

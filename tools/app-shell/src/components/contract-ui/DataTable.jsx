@@ -40,6 +40,7 @@ import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/c
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
 import { FieldErrorText, DateFieldErrorAria, fieldErrorAria } from './FieldErrorText.jsx';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { appendExtraColumns } from './gridViewExtraColumns.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { parseBackendErrorMessage, translateBackendError } from '@/lib/backendErrors.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
@@ -3208,10 +3209,13 @@ function renderFooterRow({
  *      total of an amount column over the WHOLE filtered set, in the org currency (ETP-5757); the
  *      footer prefers it over the client-side sum of the loaded rows.
  */
+// Stable default, so `columns` keeps its identity across renders when a caller passes none.
+const EMPTY_COLUMNS = [];
+
 export function DataTable({
   entity,
   specName,
-  columns = [],
+  columns: ownColumns = EMPTY_COLUMNS,
   filters = [],
   data = [],
   onRowSelect,
@@ -3315,6 +3319,9 @@ export function DataTable({
   const { rowWritesOff, onDeleteRow, onEditRow } = gateRowWriteHandlers(
     rowQuickActions, windowReadOnly, onDeleteRowProp, onEditRowProp,
   );
+  // ETP-6591 — the columns a grid-view list surface adds (custom fields), after this table's own ones.
+  const extraColumns = gridView?.extraColumns;
+  const columns = useMemo(() => appendExtraColumns(ownColumns, extraColumns), [ownColumns, extraColumns]);
   const t = useLabel(labelOverrides);
   const tMenu = useMenuLabel();
   const ui = useUI();
@@ -3367,11 +3374,12 @@ export function DataTable({
   }, [data]);
 
   // Report columns to parent (e.g., ListView sort popover)
+  // Only this table's own columns: the extra ones are the caller's, it already knows them.
   useEffect(() => {
-    if (onColumnsReady && columns.length > 0) {
-      onColumnsReady(columns);
+    if (onColumnsReady && ownColumns.length > 0) {
+      onColumnsReady(ownColumns);
     }
-  }, [columns, onColumnsReady]);
+  }, [ownColumns, onColumnsReady]);
 
   const hasColumnFilter = useMemo(() => Object.values(columnFilters).some(v => v), [columnFilters]);
   const hasActiveFilter = searchQuery.length > 0 || hasColumnFilter;

@@ -19,9 +19,13 @@ import { parseFix, parseFixTimestamp, inlineParams } from '../src/data-fixes/par
  *
  * The preventive twin is NOT an OnboardingDatasetDefinition.INCLUDED_TABLES
  * addition (that would seed a per-tenant copy again) — it is
- * `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml`,
- * loaded once by `update.database` as module system data. This fix is a safety
- * net for instances where that sourcedata load has not (yet) happened.
+ * the `com.etendoerp.go` module script `EnsureSiiExemptionCausesScript` (ETP-6720),
+ * which inserts the missing System causes on every `update.database`.
+ *
+ * RETIRED by ETP-6720 (retired.json): the runner never executes this fix again, because
+ * a full run also seeded a private copy in every client older than it. These tests pin
+ * the immutable file as the record of what it inserted (R61 matches those same values);
+ * the retirement itself is covered in data-fixes-retirement.test.js.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -177,8 +181,8 @@ describe('R40 aeatsii-cause-exemption data-fix — two-layer idempotency', () =>
     }
   });
 
-  it('is safe to re-run after the module sourcedata load already seeded some/all rows', () => {
-    // Simulate: E1..E3 already present (as if update.database loaded the sourcedata
+  it('is safe to re-run after the module script already seeded some/all rows', () => {
+    // Simulate: E1..E3 already present (as if the module script ran on update.database
     // first) — the remaining guarded inserts for E4..E6 must stay independent.
     for (const key of ['E4', 'E5', 'E6']) {
       assert.match(

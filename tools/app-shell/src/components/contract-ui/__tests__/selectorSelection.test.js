@@ -100,6 +100,53 @@ test('centerOptionInPanel reports whether the option could be centred', () => {
   assert.equal(clamped.scrollTop, 950 - 85);
 });
 
+// The dialog's open animation scales it 0.97 -> 1: rects shrink around the panel top, scrollTop does not.
+const S = 0.97;
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} !== ${expected}`);
+// Rect of something `layoutTop` px below the panel top (layout px), rendered under scale S.
+const scaledBox = (panelTop, layoutTop, height, extra) => fakeBox(panelTop + layoutTop * S, height * S, extra);
+const scaledPanel = (extra) => fakeBox(100, 200 * S, { offsetHeight: 200, clientHeight: 200, scrollTop: 0, ...extra });
+
+test('centerOptionInPanel centres at the same scrollTop while the panel is scaled', () => {
+  const panel = scaledPanel();
+  centerOptionInPanel(panel, scaledBox(100, 600, 30));
+  near(panel.scrollTop, 600 - (200 - 30) / 2);
+});
+
+test('centerOptionInPanel with a scaled panel and an existing scroll', () => {
+  const panel = scaledPanel({ scrollTop: 400 });
+  // Option rendered 200 layout px below the panel top -> 600px into the content.
+  centerOptionInPanel(panel, scaledBox(100, 200, 30));
+  near(panel.scrollTop, 515);
+});
+
+test('centerOptionInPanel treats a missing or zero offsetHeight as unscaled', () => {
+  for (const offsetHeight of [0, undefined]) {
+    const panel = fakeBox(100, 200 * S, { offsetHeight, scrollTop: 0, clientHeight: 200 });
+    centerOptionInPanel(panel, fakeBox(700, 30));
+    assert.equal(panel.scrollTop, 600 - (200 - 30) / 2);
+  }
+});
+
+test('centerOptionInPanel reports centring correctly under scale', () => {
+  const panel = () => scaledPanel({ scrollHeight: 1000 });
+  assert.equal(centerOptionInPanel(panel(), scaledBox(100, 600, 30)), true);
+  const clamped = panel();
+  assert.equal(centerOptionInPanel(clamped, scaledBox(100, 950, 30)), false);
+  near(clamped.scrollTop, 950 - 85);
+});
+
+test('centerOptionInPanel falls back to unscaled maths for a zero-height or height-less panel rect', () => {
+  const base = { offsetHeight: 200, clientHeight: 200, scrollHeight: 2000 };
+  const rects = [{ top: 100, height: 0 }, { top: 100 }];
+  for (const rect of rects) {
+    const panel = { getBoundingClientRect: () => rect, scrollTop: 0, ...base };
+    assert.equal(centerOptionInPanel(panel, fakeBox(700, 30)), true);
+    assert.ok(Number.isFinite(panel.scrollTop));
+    near(panel.scrollTop, 600 - (200 - 30) / 2);
+  }
+});
+
 test('centerOptionInPanel is a no-op without a panel or an option', () => {
   assert.doesNotThrow(() => centerOptionInPanel(null, fakeBox(0, 10)));
   assert.doesNotThrow(() => centerOptionInPanel(fakeBox(0, 10), null));
