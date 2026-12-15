@@ -277,7 +277,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     <div className="flex-1 min-h-0 flex flex-col" data-testid="DynamicReportView">
       <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0">
         <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-          {ui('cancel')}
+          {ui('goBack')}
         </Button>
         <ExportButtons
           exporting={exporting}

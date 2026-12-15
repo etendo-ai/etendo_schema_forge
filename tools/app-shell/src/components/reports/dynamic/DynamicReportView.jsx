@@ -288,7 +288,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const expandedSet = useMemo(() => foldExpansion(rows, fold, state.level, { nested: chartTree, maxIndent }), [rows, fold, state.level, chartTree, maxIndent]);
   const levelHidden = useMemo(() => (chartTree && fold.base === 'level' ? levelHiddenIds(rows, state.level) : null), [chartTree, fold.base, rows, state.level]);
   const kpis = useMemo(() => (RESULT_REPORT_IDS.has(report.id) ? reportKpis(rows) : null), [report.id, rows]);
-  const shown = useMemo(() => visibleRows(rows, expandedSet, levelHidden, { foldedSummary: ledgerStart }), [rows, expandedSet, levelHidden, ledgerStart]);
+  const shown = useMemo(() => visibleRows(rows, expandedSet, levelHidden, { foldedSummary: true }), [rows, expandedSet, levelHidden]);
   const refold = (base) => setFold({ base, flipped: new Set() });
   const toggleRow = (id) => {
     groupToggled(expandedSet.has(id) ? 'collapse' : 'expand');
@@ -341,6 +341,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       await downloadRender(apiFetch, report.id, format, {
         format,
         locale,
+        // ETP-6722 CP-12: the header names the filters as this view does, without the old viewer's `legacyOnly` controls.
+        dynamicLabels: true,
         params: {
           ...queryParams,
           periods: serializePeriods(exportPlan.buckets),

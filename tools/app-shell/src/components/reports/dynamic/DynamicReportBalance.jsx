@@ -12,6 +12,7 @@ import { ReportError } from './reportChrome.jsx';
  * liabilities. With a filter the result is partial; with a product filter (`productFiltered`) the opening balances
  * carry no product, so the prior years of a closed year are missing too. A filtered sheet is always the partial note, even
  * when it happens to balance (QA CP-8): a "balanced" line would read as proof of a balance that is only partial.
+ * ETP-6722: an unbalanced sheet also lists `balance.unmapped`, the accounts with a balance outside the report.
  */
 export default function DynamicReportBalance({ balance, partial = false, productFiltered = false }) {
   const ui = useUI();
@@ -48,5 +49,8 @@ function sheetText(balance, partial, productFiltered, ui) {
   const lead = ui(partial ? 'dynamicReportSheetPartial' : 'dynamicReportSheetUnbalanced');
   const diff = ui('dynamicReportSheetDiff', { assets: formatCurrency(null, balance.activo), equity: formatCurrency(null, balance.pnPasivo), diff: formatCurrency(null, balance.diff) });
   const note = partial && productFiltered ? ` ${ui('dynamicReportSheetProductNote')}` : '';
-  return `${lead} ${diff}${note}`;
+  // ETP-6722 (CP-07): core names the accounts the sheet cannot place; their balance is what it is missing.
+  const accounts = (balance.unmapped || []).map((a) => `${a.value} ${a.name} (${formatCurrency(null, a.amount)})`).join('; ');
+  const unmapped = accounts ? ` ${ui('dynamicReportSheetUnmapped', { accounts })}` : '';
+  return `${lead} ${diff}${note}${unmapped}`;
 }

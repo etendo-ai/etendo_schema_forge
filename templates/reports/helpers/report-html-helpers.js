@@ -340,6 +340,21 @@ export function createReportHelpers({ numberFormat } = {}) {
     return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
   }
 
+  // ETP-6722 CP-13 — Excel's "0.00%" format multiplies by 100, so a percentage is written as its ratio ('' when none).
+  // Mirrored in JSREPORT_HELPER_SOURCES.
+  function pctRatio(value) {
+    if (value == null || value === '') return '';
+    var num = Number(value);
+    if (!isFinite(num)) return '';
+    return Number((num / 100).toFixed(6));
+  }
+
+  // ETP-6722 CP-13 — a worksheet named after the report: <table name="{{sheetName meta.title}}">. Excel allows 31
+  // characters and none of []:*?/\. Mirrored in JSREPORT_HELPER_SOURCES.
+  function sheetName(title) {
+    return String(title || 'Report').replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31);
+  }
+
   // CSV text of round2: always 2 decimals, dot separator, '' when there is no value.
   function fixed2(value) {
     var r = round2(value);
@@ -374,6 +389,8 @@ export function createReportHelpers({ numberFormat } = {}) {
     round2,
     numCellType,
     fixed2,
+    pctRatio,
+    sheetName,
   };
 }
 
@@ -655,6 +672,15 @@ const JSREPORT_HELPER_SOURCES = {
 }`,
   numCellType: `function numCellType(value) {
   return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
+}`,
+  pctRatio: `function pctRatio(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  return Number((num / 100).toFixed(6));
+}`,
+  sheetName: `function sheetName(title) {
+  return String(title || 'Report').replace(/[\\[\\]:*?\\/\\\\]/g, ' ').slice(0, 31);
 }`,
   fixed2: `function fixed2(value) {
   var r = round2(value);
