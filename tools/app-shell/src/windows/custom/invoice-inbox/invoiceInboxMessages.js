@@ -388,6 +388,18 @@ export function confirmFailedDetail(ui, info, legacy = null) {
   return ui(key, { ...params });
 }
 
+/** ETP-6615: the sub-label of a PROCESSING row, by the server's `processingStage`. Unknown stage -> no label. */
+export const PROCESSING_STAGE_LABEL_KEYS = Object.freeze({
+  queued: 'invoiceInboxStageQueued',
+  reading: 'invoiceInboxStageReading',
+});
+
+export function processingStageLabelKey(stage) {
+  return typeof stage === 'string' && Object.hasOwn(PROCESSING_STAGE_LABEL_KEYS, stage)
+    ? PROCESSING_STAGE_LABEL_KEYS[stage]
+    : null;
+}
+
 export function statusLabelKey(status) {
   return STATUS_LABEL_KEYS[status] ?? null;
 }

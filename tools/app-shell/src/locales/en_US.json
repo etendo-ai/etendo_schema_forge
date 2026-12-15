@@ -16633,6 +16633,8 @@
     "invoiceInboxPossibleDuplicate": "Possible duplicate of {doc}",
     "invoiceInboxConfirmedAs": "{doc} · Completed",
     "invoiceInboxStatusProcessing": "Processing",
+    "invoiceInboxStageQueued": "Queued",
+    "invoiceInboxStageReading": "Reading",
     "invoiceInboxStatusPendingReview": "Pending review",
     "invoiceInboxStatusError": "With errors",
     "invoiceInboxStatusReady": "Ready to confirm",

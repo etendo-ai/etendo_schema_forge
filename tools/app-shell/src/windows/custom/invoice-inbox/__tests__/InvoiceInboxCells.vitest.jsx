@@ -795,3 +795,61 @@ describe('row typography, as in the design (ETP-6361)', () => {
     expect(taxLine.className).toMatch(/tracking-\[-0\.06px\]/);
   });
 });
+
+describe('StatusCell — PROCESSING stage sub-label (ETP-6615)', () => {
+  const stage = (id) => screen.queryByTestId(`invoice-inbox-status-stage-${id}`);
+
+  it.each([
+    ['queued', 'En cola', 'Queued'],
+    ['reading', 'Leyendo', 'Reading'],
+  ])('a PROCESSING row at stage %s reads "%s" in es_ES and "%s" in en_US', (processingStage, es, en) => {
+    const row = { id: 'p1', status: 'PROCESSING', processingStage };
+    const { unmount } = render(<StatusCell row={row} ui={uiEs} locale="es_ES" />);
+    expect(stage('p1')).toHaveTextContent(es);
+    unmount();
+    render(<StatusCell row={row} ui={uiEn} locale="en_US" />);
+    expect(stage('p1')).toHaveTextContent(en);
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['unknown', 'warming-up'],
+    ['null', null],
+    ['empty', ''],
+  ])('a PROCESSING row with a %s stage shows no stage label, only the tag', (_n, processingStage) => {
+    render(<StatusCell row={{ id: 'p1', status: 'PROCESSING', processingStage }} ui={uiEs} locale="es_ES" />);
+    expect(stage('p1')).toBeNull();
+    expect(screen.getByText(ES.invoiceInboxStatusProcessing)).toBeInTheDocument();
+  });
+
+  it.each(['PENDING_REVIEW', 'READY', 'ERROR', 'CONFIRMED', 'DISCARDED'])('a %s row that carries processingStage shows no stage label', (status) => {
+    render(<StatusCell row={{ id: 'x1', status, processingStage: 'queued' }} ui={uiEs} locale="es_ES" />);
+    expect(stage('x1')).toBeNull();
+    expect(screen.queryByText('En cola')).toBeNull();
+  });
+
+  it('an ERROR row still shows its reason, not the stage', () => {
+    render(<StatusCell row={{ id: 'e1', status: 'ERROR', errorCode: 'UNREADABLE', processingStage: 'reading' }} ui={uiEn} locale="en_US" />);
+    expect(screen.getByTestId('invoice-inbox-status-reason-e1')).toHaveTextContent(EN.invoiceInboxErrorUnreadable);
+    expect(stage('e1')).toBeNull();
+  });
+
+  it('a CONFIRMED row still links its invoice and a DISCARDED row still shows the purge day', () => {
+    const { unmount } = render(
+      <MemoryRouter><StatusCell row={{ id: 'c1', status: 'CONFIRMED', invoice: 'inv1', 'invoice$documentNo': 'F-9', processingStage: 'queued' }} ui={uiEn} locale="en_US" /></MemoryRouter>,
+    );
+    expect(screen.getByTestId('invoice-inbox-status-reason-c1')).toHaveTextContent('F-9');
+    expect(stage('c1')).toBeNull();
+    unmount();
+    render(<StatusCell row={{ id: 'd1', status: 'DISCARDED', discardedAt: '2026-08-10 09:30:00', processingStage: 'queued' }} ui={uiEn} locale="en_US" />);
+    expect(screen.getByTestId('invoice-inbox-discarded-at-d1')).toHaveTextContent('2026');
+    expect(stage('d1')).toBeNull();
+  });
+
+  it('the stage keys exist in en_US, es_ES and es_AR', () => {
+    const AR = labels('es_AR');
+    expect([EN.invoiceInboxStageQueued, EN.invoiceInboxStageReading]).toEqual(['Queued', 'Reading']);
+    expect([ES.invoiceInboxStageQueued, ES.invoiceInboxStageReading]).toEqual(['En cola', 'Leyendo']);
+    expect([AR.invoiceInboxStageQueued, AR.invoiceInboxStageReading]).toEqual(['En cola', 'Leyendo']);
+  });
+});
