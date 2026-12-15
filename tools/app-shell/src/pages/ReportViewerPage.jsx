@@ -2004,6 +2004,11 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, opening
   );
 }
 
+/** A `report=` the loaded catalogue does not hold (ETP-6722 obs 9); false until the catalogue and the access map are in. */
+function isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport }) {
+  return Boolean(reportId) && !loading && Boolean(reportAccess) && reports.length > 0 && !selectedReport;
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
   const ui = useUI();
@@ -2140,7 +2145,7 @@ export default function ReportViewerPage() {
   const clearReport = () => { setOpening(null); setSearchParams(categoryOnly()); };
   // ETP-6722 obs 9: a `report=` the catalogue does not hold (mistyped, renamed, or not granted to this role) used
   // to show the list with no word; say so once and drop it. Waits for the catalogue and the access map.
-  const unknownReport = Boolean(reportId) && !loading && Boolean(reportAccess) && reports.length > 0 && !selectedReport;
+  const unknownReport = isUnknownReport({ reportId, loading, reportAccess, reports, selectedReport });
   useEffect(() => {
     if (!unknownReport) return;
     toast.error(ui('reportNotFound'));
