@@ -29,6 +29,7 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 - **Drill.** The entry number opens the side panel at that entry; a line's account opens its ledger in the same panel (crumbs report › entry › account).
 - **Controls.** The filters, sort and grouping use the SPA's shared components (select, checkbox, segmented shortcuts; ETP-6594), see `docs/dynamic-reports.md` → *Controls and visual components*.
 - **Export.** PDF / Excel / CSV print what is on screen: the same grouping, sort, searched entries, and open entries with their lines (closed ones as one total row in Excel / CSV).
+- **Description (ETP-6722).** An entry's description drops Etendo's automatic prefix (`DocNo # Contact # Line`) and keeps only the text the user wrote, the same rule as the General Ledger (contract SQL and the MCP twin `JournalEntriesReportHandler.FACT_DESCRIPTION_SQL`). Excel amounts are `#,##0.00` cells and the sheet is named after the report.
 - **Document type label.** The screen uses core `docTypeLabel`, so it reads exactly as the exports (e.g. **Factura de Venta**, not the raw `AR factura`). The drill panel's entry step uses it too (ETP-6512).
 
 ## Reactive behavior and dependencies

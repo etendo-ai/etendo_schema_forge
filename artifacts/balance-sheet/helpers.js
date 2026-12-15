@@ -16,3 +16,12 @@
 function periodCaption(label, caption) {
   return label + ' ' + caption;
 }
+
+// ETP-6722 CP-15: "Sí" when the row repeats amounts listed below it (a total heading, or a row whose children are
+// listed right after it), so filtering the export to "No" sums without counting anything twice.
+function subtotalLabel(rows, index, labels) {
+  var row = rows[index];
+  var next = rows[index + 1];
+  var total = (row.isFormula && row.elementlevel === 'E') || (next != null && next.indent > row.indent);
+  return total ? labels.subtotalYes : labels.subtotalNo;
+}

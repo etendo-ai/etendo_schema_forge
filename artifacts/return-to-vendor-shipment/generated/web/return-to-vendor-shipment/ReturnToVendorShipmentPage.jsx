@@ -59,7 +59,7 @@ const requiredHeaderFields = ['businessPartner', 'partnerAddress', 'movementDate
 const addLineFields = {
   entry: [
     { key: 'movementQuantity', column: 'MovementQty', type: 'number', required: true, label: 'Movement Quantity', labels: {"es_ES":"Cant. a devolver","en_US":"Return Qty"}, defaultValue: 0 },
-    { key: 'description', column: 'Description', type: 'textarea', label: 'Description' },
+    { key: 'description', column: 'Description', type: 'textarea', label: 'Description', maxLength: 2000 },
   ],
   derived: [
 

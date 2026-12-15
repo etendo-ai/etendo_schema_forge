@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-11-03T14:49:56.386Z",
   "updatedAt": "2026-11-17T16:54:48.911Z",
-  "contractChecksum": "89656d3426228f9c",
+  "contractChecksum": "e80abff864d72af6",
   "apiPrediction": {
     "specName": "invoice-inbox",
     "baseUrl": "/sws/neo/invoice-inbox",
