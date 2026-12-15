@@ -37,7 +37,7 @@
 --
 -- Idempotency: @check returns a row only while one of those leaves is still Memo. @apply re-parents first (its
 -- target set is the Memo leaves) and re-types after, in one transaction, so a second run is SKIPPED_NOT_NEEDED and
--- @apply alone changes 0 rows.
+-- running the apply section again changes 0 rows.
 
 -- @check
 WITH ac AS (
