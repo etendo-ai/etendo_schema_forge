@@ -14,6 +14,7 @@ import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { cn } from '@/lib/utils';
 import { buildTemplateCsv } from '@etendo-ai/app-shell-core/lib/import/buildTemplateCsv.js';
 import { buildTemplateXlsx } from '@etendo-ai/app-shell-core/lib/import/buildTemplateXlsx.js';
@@ -371,6 +372,7 @@ function TemplateLinks({ ui }) {
         aria-hidden="true"
         data-testid="Download__de9647" />
       <span>{ui('financeAccountStatementsImportTemplateLabel')}</span>
+      {/* popup-button-ok: inline template download link in the body */}
       <button
         type="button"
         onClick={downloadCsv}
@@ -380,6 +382,7 @@ function TemplateLinks({ ui }) {
         {ui('financeAccountStatementsImportTemplateCsv')}
       </button>
       <span aria-hidden="true">·</span>
+      {/* popup-button-ok: inline template download link in the body */}
       <button
         type="button"
         onClick={downloadXlsx}
@@ -574,6 +577,7 @@ function PreviewLines({ lines, max = 5, currency, bcpLocale, ui }) {
       </div>
       {hasMore ? (
         <div className="flex justify-center">
+          {/* popup-button-ok: show-all toggle link in the body */}
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
@@ -628,6 +632,7 @@ function EmptyOrErrorBody({ view, ui, inputRef, dragging, setDragging, handlePic
           <span className="flex-1 px-1 text-sm font-medium leading-6 text-[hsl(var(--destructive))]">
             {ui(errorKey ?? 'financeAccountStatementsImportErrorBody')}
           </span>
+          {/* popup-button-ok: in-banner dismiss control, not a footer action */}
           <button
             type="button"
             onClick={reset}
@@ -917,17 +922,15 @@ function ModalBody({
 
 function PreviewFooterButton({ ui, importing, previewData, handleConfirmImport }) {
   return (
-    <button
-      type="button"
+    <PopupButton
       onClick={handleConfirmImport}
       disabled={importing}
-      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[hsl(var(--foreground))] px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--foreground))] disabled:cursor-not-allowed disabled:opacity-50"
+      icon={<CheckIcon className="h-5 w-5" data-testid="Check__de9647" />}
     >
-      <CheckIcon className="h-5 w-5" data-testid="Check__de9647" />
       {ui('financeAccountStatementsImportConfirm', {
         count: previewData?.lineCount ?? 0,
       })}
-    </button>
+    </PopupButton>
   );
 }
 
@@ -937,18 +940,13 @@ function DefaultFooterButtons({ ui, view, busy, handleContinue, sendableCount })
   const disabled = busy
     || (view === 'mapping' ? sendableCount === 0 : view !== 'selected');
   return (
-    <button
-      type="button"
+    <PopupButton
       onClick={handleContinue}
       disabled={disabled}
-      className={cn(
-        'inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium text-primary-foreground transition-colors',
-        disabled ? 'cursor-not-allowed bg-[hsl(var(--border-control))]' : 'bg-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground))]',
-      )}
+      icon={<ArrowRightIcon className="h-5 w-5" data-testid="ArrowRight__de9647" />}
     >
-      <ArrowRightIcon className="h-5 w-5" data-testid="ArrowRight__de9647" />
       {ui('financeAccountStatementsImportContinue')}
-    </button>
+    </PopupButton>
   );
 }
 
@@ -981,13 +979,9 @@ function ModalFooter({
   return (
     <div className="flex items-center justify-between px-6 py-4">
       {view === 'preview' || view === 'mapping' ? (
-        <button
-          type="button"
-          onClick={() => setView('selected')}
-          className="inline-flex h-10 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)] hover:bg-[hsl(var(--muted))]"
-        >
+        <PopupButton variant="secondary" onClick={() => setView('selected')}>
           {ui('financeAccountStatementsImportChangeFile')}
-        </button>
+        </PopupButton>
       ) : <span />}
       <div className="ml-auto flex items-center gap-2">
         {rightButtons}
@@ -1149,7 +1143,9 @@ export function ImportStatementModal({
         )}
         style={{ background: 'var(--surface-overlay, hsl(var(--card)))' }}
         onPointerDownOutside={(e) => e.preventDefault()}
+        hideClose
         data-testid="DialogContent__de9647">
+        <PopupCloseButton onClick={handleClose} data-testid="PopupCloseButton__de9647" />
         <style>{ANIMATIONS_CSS}</style>
 
         {/* Header */}

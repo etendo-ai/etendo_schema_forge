@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { ArrowsLeftRightIcon, ArrowRightIcon, BankIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { useUI } from '@/i18n';
@@ -315,8 +316,10 @@ export function FundsTransferModal({ sourceAccountId, onClose, onSuccess }) {
       <DialogContent
         className="max-w-[600px] gap-0 overflow-hidden border-[hsl(var(--border-subtle))] bg-card p-0"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        hideClose
         data-testid="funds-transfer-modal"
       >
+        <PopupCloseButton onClick={() => onClose?.()} data-testid="PopupCloseButton__transfer" />
         {/* Header */}
         <div className="flex items-start justify-between px-6 pb-3.5 pt-[22px]">
           <div className="flex items-center gap-3">
@@ -458,6 +461,7 @@ export function FundsTransferModal({ sourceAccountId, onClose, onSuccess }) {
               checked={bankFee}
               onChange={() => setBankFee((v) => !v)}
               data-testid="checkbox-transfer-bankfee" />
+            {/* popup-button-ok: label of the bank-fee checkbox, not a footer action */}
             <button
               type="button"
               onClick={() => setBankFee((v) => !v)}
@@ -524,26 +528,23 @@ export function FundsTransferModal({ sourceAccountId, onClose, onSuccess }) {
         </div>
 
         {/* Footer */}
-        <div className="mt-2 flex items-center justify-end gap-2.5 border-t border-[hsl(var(--border-subtle))] px-6 pb-5 pt-4">
-          <button
-            type="button"
+        <PopupFooter className="mt-2 border-t border-[hsl(var(--border-subtle))] px-6 pb-5 pt-4">
+          <PopupButton
+            variant="secondary"
             onClick={() => onClose?.()}
             data-testid="transfer-cancel"
-            className="inline-flex h-10 items-center rounded-md border border-[hsl(var(--border-control))] bg-card px-[18px] text-sm font-semibold text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] hover:border-[hsl(var(--text-disabled))]"
           >
             {ui('financeAccountTransferCancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
             onClick={handleConfirm}
             disabled={!canSubmit}
+            icon={<ArrowsLeftRightIcon className="h-5 w-5" data-testid="ArrowLeftRight__tf-confirm" />}
             data-testid="transfer-confirm"
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-[hsl(var(--foreground))] px-[18px] text-sm font-semibold text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:cursor-not-allowed disabled:bg-[hsl(var(--border-control))] disabled:text-[hsl(var(--text-disabled))] disabled:hover:bg-[hsl(var(--border-control))] disabled:hover:text-[hsl(var(--text-disabled))]"
           >
-            <ArrowsLeftRightIcon className="h-4 w-4" data-testid="ArrowLeftRight__tf-confirm" />
             {ui('financeAccountTransferConfirm')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
