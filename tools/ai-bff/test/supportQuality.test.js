@@ -47,6 +47,7 @@ test('answer quality rules: the whole message, the question in quotes, configura
   assert.match(ANSWER_QUALITY_RULES, /Never recommend something that is already done, and never contradict something you said earlier/);
   assert.match(ANSWER_QUALITY_RULES, /Answer exactly what was asked, and keep it short/);
   assert.match(ANSWER_QUALITY_RULES, /Do not add alternatives, workarounds, related features, related reports or lists the user did not ask for/);
+  assert.match(ANSWER_QUALITY_RULES, /the reply right after you pass something to the team[^\n]*No "mientras tanto" tips/);
   assert.match(ANSWER_QUALITY_RULES, /end with ONE short open question/);
   assert.match(ANSWER_QUALITY_RULES, /Asked "¿Tienen un informe de flujo de caja\?"[^\n]*It does NOT list the reports that do exist/);
   assert.match(ANSWER_QUALITY_RULES, /When there is nothing relevant held back, make no offer at all: never close with a generic offer/);
