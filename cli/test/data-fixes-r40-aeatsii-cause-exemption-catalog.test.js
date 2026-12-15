@@ -19,9 +19,9 @@ import { parseFix, parseFixTimestamp, inlineParams } from '../src/data-fixes/par
  *
  * The preventive twin is NOT an OnboardingDatasetDefinition.INCLUDED_TABLES
  * addition (that would seed a per-tenant copy again) — it is
- * `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml`,
- * loaded once by `update.database` as module system data. This fix is a safety
- * net for instances where that sourcedata load has not (yet) happened.
+ * the `com.etendoerp.go` module script `EnsureSiiExemptionCausesScript` (ETP-6720),
+ * which inserts the missing System causes on every `update.database`. This fix is
+ * the fallback for an environment that has not run that `update.database` yet.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -177,8 +177,8 @@ describe('R40 aeatsii-cause-exemption data-fix — two-layer idempotency', () =>
     }
   });
 
-  it('is safe to re-run after the module sourcedata load already seeded some/all rows', () => {
-    // Simulate: E1..E3 already present (as if update.database loaded the sourcedata
+  it('is safe to re-run after the module script already seeded some/all rows', () => {
+    // Simulate: E1..E3 already present (as if the module script ran on update.database
     // first) — the remaining guarded inserts for E4..E6 must stay independent.
     for (const key of ['E4', 'E5', 'E6']) {
       assert.match(

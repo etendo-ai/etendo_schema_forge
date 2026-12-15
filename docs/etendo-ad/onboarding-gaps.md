@@ -50,7 +50,7 @@ These are field-validation findings from creating a new client/org (`TaxesOrg`) 
 | N10 | Initial dataset configuration | The sales-quotation series (`AD_Sequence` `Quotation`, referenced by the `SOO`/`OB` doctype's `DocNoSequence_ID`) ships with NO prefix, so quotations are numbered `1000000…` — the same digits as every other series before N6 — and the series was not on the "Secuencia de documentos" allowlist, so a tenant could not set one | Both fronts closed: preventive is dataset-only (`GOClient/AD_SEQUENCE.xml` sets `PREFIX=PR` on the `Quotation` row; `Quotation` joins `VISIBLE_SEQUENCE_NAMES`); corrective data-fix (`R57-quotation-sequence-pr-prefix`) sets `PR` on already-onboarded tenants **only where the prefix is empty**, and — by product decision — renumbers their existing quotations `1000000` → `PR1000000`. CUT deliberately NOT bumped — a newborn tenant is born with `PR` and holds no quotation, so `R57`'s `@check` returns 0 rows for it. Same series, `STARTNO` 10000 → 1000000: dataset row fixed, corrective `R58-quotation-sequence-startno` (only where still 10000; `CURRENTNEXT`, prefix and documents untouched) | ETP-5837 |
 | P1 | Scheduled processes | A GO-onboarded tenant has NO scheduled "Costing Background process" (`AD_PROCESS_REQUEST`, `CostingBackground`), so product costs are never calculated automatically — `M_Transaction.iscostcalculated` stays `'N'` forever unless an operator launches the process by hand. NOT the same as J1 (which was the missing `M_Costing_Rule`): here the rule exists and is validated, the engine that consumes it is simply never scheduled | **Split across two PRs.** Corrective only in ETP-5245: data-fix (`R36`) backfills already-onboarded tenants. The preventive half (an onboarding service; the `AD_PROCESS_REQUEST` dataset table is and must stay excluded) is closed by a **separate PR authored by someone else** — ETP-5245 touches `com.etendoerp.go` not at all. CUT deliberately NOT bumped: with no preventive front in this PR a newborn tenant is still born broken and must keep seeing `R36`; once the other PR lands, `R36`'s `@check` self-heals to 0 | ETP-5245 (corrective) + a separate PR (preventive) |
 | P2 | Scheduled processes | The costing schedule created by P1 runs every **5 minutes**, so a freshly onboarded user waits up to 5 minutes before their movements are costed; and some tenants carry more than one active `SCH` row for the process, so it fires twice. Target invariant: **exactly one active scheduled `CostingBackground` request per client, every 30 seconds** | Both fronts closed. Preventive: `OnboardingCostingScheduleService` builds the row as `frequency='1'` + `SECONDLY_INTERVAL=30` (the shape GOClient has run by hand since 2026-04-08). Corrective: **NOT a `.sql`** — a SQL `UPDATE` cannot change a live Quartz trigger, so it is `OnboardingCostingScheduleService#realignCadence`, run over every tenant by `CostingCadenceStartup` on application boot (the module's own deploy provides that boot, so no operator action is needed), plus the `SFCostingCadence` webhook as a per-tenant escape hatch. Re-arms the survivor with `OBScheduler.reschedule(...)`, unschedules the extras | ETP-5370 |
-| O1 | SII / Fiscal Master Data | The "Causa de exencion" (exemption cause) selector on the invoice SIF/SII tab was empty for every tenant except GOClient and one other tenant that had already received a private copy via `R17-sii-cause-exemption` (ETP-4751) — `AEATSII_CAUSE_EXEMPTION` had no `ad_client_id='0'` rows at all | **Redesigned mid-flight** (2026-09-25) from a per-tenant onboarding-dataset addition to SIX SHARED SYSTEM ROWS: preventive is `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml` (module system data, `ad_client_id='0'`, loaded independently of any tenant's onboarding run — no `OnboardingDatasetDefinition.INCLUDED_TABLES` entry); corrective is `R40-aeatsii-cause-exemption-catalog`, run once against the System pseudo-tenant (`--client 0`), never swept per-tenant. CUT not applicable — the fix targets the System client, which the watermark mechanism does not cover. R17 retired and its per-client copies deactivated by `R61-sii-cause-exemption-dedupe` (they duplicated every cause in the selector) | ETP-5481, ETP-6720 |
+| O1 | SII / Fiscal Master Data | The "Causa de exencion" (exemption cause) selector on the invoice SIF/SII tab was empty for every tenant except GOClient and one other tenant that had already received a private copy via `R17-sii-cause-exemption` (ETP-4751) — `AEATSII_CAUSE_EXEMPTION` had no `ad_client_id='0'` rows at all | **Redesigned mid-flight** (2026-09-25) from a per-tenant onboarding-dataset addition to SIX SHARED SYSTEM ROWS: preventive is the `com.etendoerp.go` module script `EnsureSiiExemptionCausesScript` (inserts the missing System causes on every `update.database`, independently of any tenant's onboarding run — no `OnboardingDatasetDefinition.INCLUDED_TABLES` entry); it replaced, in ETP-6720, a sourcedata XML that `update.database` never loaded; corrective is `R40-aeatsii-cause-exemption-catalog`, run once against the System pseudo-tenant (`--client 0`), the fallback for a database that has not run that `update.database` yet (a full run also seeds private copies with it, see the O1 section). CUT not applicable — the fix targets the System client, which the watermark mechanism does not cover. R17 retired and its per-client copies deactivated by `R61-sii-cause-exemption-dedupe` (they duplicated every cause in the selector) | ETP-5481, ETP-6720 |
 | T1 | Demo data transfer | Contacts copied by the demo-to-production transfer land with `BP_Currency_ID` NULL, so Core refuses to complete any invoice, order, shipment or payment for them (`InitBPCurrencyLnk`). The copy runs through DAL as System and bypasses the NEO hook that defaults a new contact's currency | Both fronts closed: preventive `DemoDataTransferEntityCopier#targetContactCurrency` (source currency, else the target organization's); corrective data-fix (`R49-bpartner-currency-from-org`) for **every** partner without currency, migrated or not. CUT NOT bumped — not an onboarding gap: the transfer runs after provisioning, so the watermark says nothing about it | ETP-5768 |
 | U1 | SII / Fiscal Master Data | Module `com.etendoerp.go.localization.es.data` ships two `FinancialMgmtTaxCategory` ("Standard") rows that both read "IVA Normal" in Spanish — the obsolete one (`c_taxcategory_id` `828E8E40DD3C4FA6A4F531569D26A6AF`) was renamed "OLD IVA Normal" in English but its `es_ES` translation (`FinancialMgmtTaxCategoryTrl` id `FE6B21A01CB141818AD4F1A12E60F594`) was never updated and the row was left `isactive='Y'` — so the Tax Category selector (OCR "Nuevo producto" popup, Product window) shows "IVA Normal" twice for es_ES tenants. The row is SYSTEM-owned (`ad_client_id='0'`); `C_TaxCategory` (AD_Table 252) is AccessLevel 7, so it is visible to every client. No active tax rate hangs off it — the only `FinancialMgmtTaxRate` under it (`867FFFAC82CC44069FE6497E4C5C6348`, "IVA Normal") was already deactivated by ETP-4944 ("Keep IVA Normal, live invoice reference found"), which cleaned up the tax-rate catalog but never touched the category itself | Both fronts closed, shaped like O1 (single shared System row, not per-tenant): preventive is reference-data-only — `referencedata/standard/Spanish_Fiscal_Taxes_Go.xml` (module `com.etendoerp.go.localization.es.data`) flips `<active>` to `false` on the id-828E8E… `FinancialMgmtTaxCategory` element; corrective data-fix (`R50-tax-category-old-iva-normal-deactivate`) deactivates the already-provisioned System row, run once against the System pseudo-tenant (`--client 0`), never swept per-tenant. Deactivating (not deleting) means any product that already references this category keeps a valid FK and still opens. CUT not applicable — the fix targets the System client, which the watermark mechanism does not cover | ETP-5802 |
 | U2 | SII / Fiscal Master Data | System tax "Adquisiciones intracomunitarias 2% (+2%)" (`c_tax` `79F1D421039644E1B0648B98C3349284`) ships with rate **10** instead of 2 | Both fronts closed, shaped like U1: preventive `Spanish_Fiscal_Taxes_Go.xml` `<rate>2</rate>`; corrective `R53-tax-intracom-2pct-rate`, run once with `--client 0`, never swept per tenant | ETP-5902 |
@@ -3160,12 +3160,19 @@ onboarding seed, use system rows instead") in favor of **six shared SYSTEM rows*
 3. Etendo GO ships no maintenance window for this catalog — the six causes are always identical for
    every tenant, so per-tenant copies only multiply identical rows with no customization benefit.
 
-**Preventive fix.** `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml`
-(commit `0416e874`) — six rows, `AD_CLIENT_ID`/`AD_ORG_ID` both `'0'`, `ISDEFAULT='N'` (matching R17's
+**Preventive fix.** The module script `EnsureSiiExemptionCausesScript` (`com.etendoerp.go`,
+ETP-6720) runs on every `update.database` and inserts only the missing System causes, matched by key:
+`AD_CLIENT_ID`/`AD_ORG_ID` both `'0'`, `ISDEFAULT='N'` (matching R17's
 own no-default rationale: the legally correct cause is operation-specific, and GO ships no
-maintenance window to correct a baked-in default). This is module **system data**, loaded
-independently of any tenant's onboarding run — a newborn tenant is correct as soon as the module
-carrying the sourcedata is installed/updated, with nothing for onboarding itself to do. No
+maintenance window to correct a baked-in default). It never changes an existing row. It replaces
+`sourcedata/AEATSII_CAUSE_EXEMPTION.xml` (commit `0416e874`), deleted because `update.database` never
+loaded it: the table is not in the `AD` dataset, and it must not be added because it also holds
+runtime client rows (`com.etendoerp.go` → `docs/open-and-notable-topics.md` §2.8). The GOClient
+sampledata copy is deleted too: next to the System rows it showed each cause twice on new
+installations. A failure of the script fails `update.database`, but `install.source` only logs it, so
+check the six rows after a new installation (query below).
+
+The rows do not depend on any tenant's onboarding run. No
 `OnboardingDatasetDefinition.INCLUDED_TABLES` entry, and no `OnboardingBaselineService` /
 `ONBOARDING_PROVISIONED_THROUGH` bump — the watermark mechanism is per real tenant and does not apply
 to the System pseudo-tenant.
@@ -3177,9 +3184,13 @@ guarded `INSERT`s (`NOT EXISTS` on `(ad_client_id, key)`), run once against the 
 node cli/src/data-fixes/run.js --fix R40-aeatsii-cause-exemption-catalog --client 0
 ```
 
-It is a safety net for any instance where the module's own sourcedata load has not (yet) reached the
-running DB — see the environment note below — and is never picked up by the default per-tenant
-sweep (the runner's tenant-universe query excludes `ad_client_id='0'`).
+It stays as the fallback for an environment that has not run an `update.database` with the module
+script yet. The System run is never part of a full run (the runner's tenant-universe query excludes
+`ad_client_id='0'`), but the fix itself is: it is neither opt-in nor retired and it binds
+`:client_id`, so a full run applies it to every client whose watermark is older than it and seeds a
+**private** copy of the causes. That includes every new tenant while
+`ONBOARDING_PROVISIONED_THROUGH` (2026-09-02) is older than R40. R61 runs later in the same chain and
+deactivates those copies.
 
 **Environment note confirmed 2026-09-25 (local dev DB, `etendo_go_2`).** On this already-provisioned
 local instance, neither `./gradlew update.database` (default or `-Pforce=true`) nor `./gradlew
@@ -3195,9 +3206,13 @@ rows, and a re-run correctly reports `SKIPPED_NOT_NEEDED — kept prior success 
 a real CI/staging build or a fresh `install.source` before treating the preventive front as proven
 end-to-end on this class of environment.
 
+**Root cause (ETP-6720, 2026-12-15).** The load did not depend on the environment: `update.database`
+only loads sourcedata of tables in the `AD` dataset, and this table is not in it. The module script
+above replaces the file.
+
 **Idempotency.** Two-layer, per the framework: `@check` returns rows only when the System pseudo-
 tenant is missing at least one of E1-E6; each `@apply` INSERT is independently guarded by `NOT EXISTS
-(ad_client_id, key)`, so a partial load (e.g. the module's own sourcedata load having already seeded
+(ad_client_id, key)`, so a partial load (e.g. the module script having already seeded
 some rows) converges safely to a complete six-row set.
 
 **Follow-up — duplicated causes (ETP-6720, 2026-12-14).** The System rows and R17's per-client copies
@@ -3224,8 +3239,12 @@ If they are absent, run R40 with `--client 0` before the full run. R40 only chec
 `(ad_client_id, key)`: if it reports `SKIPPED_NOT_NEEDED` and R61 still fails, a System row is inactive
 or differs in name or taxtype and must be corrected by hand.
 
-`ONBOARDING_PROVISIONED_THROUGH` does not move: onboarding does not import this table, so a new tenant
-has no copies and R61 is recorded `SKIPPED_NOT_NEEDED`.
+R61 ran in production on 2026-12-15 (333 clients). One client's chain had halted earlier, on the
+unrelated R41, so R61 does not reach it until that is resolved.
+
+`ONBOARDING_PROVISIONED_THROUGH` does not move: onboarding does not import this table. A new tenant is
+born without copies, but its first full run applies R40 and then R61 (see the corrective fix above), so
+R61 is normally recorded `APPLIED` there, not `SKIPPED_NOT_NEEDED`.
 
 ---
 
