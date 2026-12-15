@@ -15,6 +15,7 @@ import { manualTools } from './manualTools.js';
 import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { turnNudge } from './codeNudge.js';
+import { codeIndexDir } from './codeIndex.js';
 import { INTERNAL_RESULT_TOOLS, redactInternalToolChunks, sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
 import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
@@ -590,6 +591,8 @@ export async function handleChat(req, res) {
         answerQuality,
         codeSearch,
         userFeatures,
+        // Flag `support-code-index`: a built local index (AI_BFF_CODE_INDEX_DIR) swaps the code-search rules for the index ones.
+        codeIndex: codeSearch && Boolean(codeIndexDir()),
         unifiedSupport,
         nativeSupport,
         locale: typeof body.locale === 'string' ? body.locale : undefined,
@@ -675,7 +678,7 @@ export async function handleChat(req, res) {
     // Flags `support-roadmap-tool` / `support-code-search` / `support-user-features`: what those tools return is for the model only (code
     // excerpts, roadmap descriptions): their input and output chunks reach the browser (and so the chat history it
     // sends back) as a neutral {status, matches}.
-    const internalToolOn = { check_roadmap: roadmapTool, search_code: codeSearch, my_features: userFeatures };
+    const internalToolOn = { check_roadmap: roadmapTool, search_code: codeSearch, read_code: codeSearch, my_features: userFeatures };
     const internalTools = INTERNAL_RESULT_TOOLS.filter(name => internalToolOn[name]);
     const cleanedStream = nativeSupport && internalTools.length ? redactInternalToolChunks(uiStream, { tools: internalTools }) : uiStream;
     await pipeUIMessageStreamToResponse({

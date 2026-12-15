@@ -223,8 +223,8 @@ async function through(chunks, options) {
   return out;
 }
 
-test('redactInternalToolChunks: the input and output chunks of check_roadmap and search_code carry only a neutral summary', async () => {
-  assert.deepEqual(INTERNAL_RESULT_TOOLS, ['check_roadmap', 'search_code', 'my_features']);
+test('redactInternalToolChunks: the input and output chunks of check_roadmap, search_code and read_code carry only a neutral summary', async () => {
+  assert.deepEqual(INTERNAL_RESULT_TOOLS, ['check_roadmap', 'search_code', 'read_code', 'my_features']);
   const out = await through([
     { type: 'tool-input-start', toolCallId: 'c1', toolName: 'search_code' },
     { type: 'tool-input-delta', toolCallId: 'c1', inputTextDelta: '{"query":"secret-words"}' },
@@ -234,6 +234,8 @@ test('redactInternalToolChunks: the input and output chunks of check_roadmap and
     { type: 'tool-output-available', toolCallId: 'c2', output: { status: 'issues_only', items: [], issues: [{ titulo: 'a' }] } },
     { type: 'tool-input-available', toolCallId: 'c3', toolName: 'search_code', input: { query: 'q' } },
     { type: 'tool-output-error', toolCallId: 'c3', errorText: 'boom with /src/A.java' },
+    { type: 'tool-input-available', toolCallId: 'c4', toolName: 'read_code', input: { path: 'etendo_core/src/A.java', from: 1, to: 40 } },
+    { type: 'tool-output-available', toolCallId: 'c4', output: { status: 'found', path: 'etendo_core/src/A.java', content: '1| class A {}', guidance: 'g' } },
   ]);
   assert.deepEqual(out, [
     { type: 'tool-input-start', toolCallId: 'c1', toolName: 'search_code' },
@@ -243,8 +245,10 @@ test('redactInternalToolChunks: the input and output chunks of check_roadmap and
     { type: 'tool-output-available', toolCallId: 'c2', output: { status: 'issues_only', matches: 0 } },
     { type: 'tool-input-available', toolCallId: 'c3', toolName: 'search_code', input: {} },
     { type: 'tool-output-error', toolCallId: 'c3', errorText: 'error' },
+    { type: 'tool-input-available', toolCallId: 'c4', toolName: 'read_code', input: {} },
+    { type: 'tool-output-available', toolCallId: 'c4', output: { status: 'found' } },
   ]);
-  assert.ok(!JSON.stringify(out).includes('secret-words') && !JSON.stringify(out).includes('src/'));
+  assert.ok(!JSON.stringify(out).includes('secret-words') && !JSON.stringify(out).includes('src/') && !JSON.stringify(out).includes('class A'));
 });
 
 test('redactInternalToolChunks: other tools and every other chunk pass through untouched, and only the listed tools are redacted', async () => {

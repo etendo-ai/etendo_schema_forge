@@ -446,3 +446,60 @@ To go back to an earlier image, `deploy` its digest (see
 `deploy` never builds, so rolling back is a single, fast step. Deploying by hand
 leaves the pipeline in charge: its next run redeploys whatever the forge
 commit contains.
+
+## Local code index (flag `support-code-index`)
+
+GitHub code search does not index `etendo_core` nor `com.etendoerp.go`, so the support agent's `search_code`
+could not see the backend business rules (numbering, taxes, payments, periods). With a **local code index** the
+BFF searches the code itself and the agent also gets `read_code`.
+
+- **On** = `AI_BFF_CODE_INDEX_DIR` points at a directory built by `scripts/build-code-index.sh` (it holds the
+  manifest `.code-index-manifest.txt`, written last), ripgrep is runnable (`rg` in the PATH, or `AI_BFF_RG_BIN`) and
+  the account has `support-code-search` (read from the core as before). There is no new core flag: a core
+  capability would need a change in com.etendoerp.go, and the index lives with the BFF image.
+- **Off** (variable unset, a directory without the manifest, no ripgrep) = nothing changes: `search_code` is the
+  GitHub search through the core and there is no `read_code`.
+- `search_code` (same `terms` / `area` / `query` input): fixed-string ripgrep over each term, ranked like the core
+  ranker (source and model XML over docs over tests, weighted distinct-term coverage in path and text, area hint, term
+  density), best five with repo, path, line range and a numbered excerpt of the densest cluster of terms (±6 lines).
+- `read_code` (`path` as a result gave it, `from`, `to`; at most 200 lines): the path must be in the manifest (no `..`,
+  no absolute path, no link out of the index).
+- Excerpts are masked (private keys, tokens, `password=` values, long opaque strings, e-mails, links, ticket keys) and
+  secret-looking files are never indexed. Results are for the model only: the stream redaction
+  (`INTERNAL_RESULT_TOOLS`) sends the browser just `{status, matches}`.
+
+What is indexed (`scripts/code-index-rules.mjs`, pinned by `test/codeIndex.test.js`): `etendo_core` (`src`, `src-core`,
+`src-util` sources, `src-db` model XML and the allowed dictionary tables such as messages, processes, lists and selectors,
+the same for `modules_core/*`), `com.etendoerp.go` (`src`, `src-test` demoted by the ranker, `src-db`) and `schema_forge`
+(`tools/app-shell/src`, `gateway/src`, `cli/src` with the data fixes, `artifacts` decisions and screens). Never binaries,
+build output, `web`, `referencedata`, jars, files over 400 KB (3 MB for the allowed dictionary tables), secret-looking
+paths, nor the BFF's own prompts. About 130 MB with the three repositories.
+
+Build it locally from the clones next to each other, then start the BFF with the variable:
+
+```sh
+CORE_DIR=~/entornos/etendo-go/etendo_core \
+GO_DIR=~/entornos/etendo-go/etendo_core/modules/com.etendoerp.go \
+SCHEMA_FORGE_DIR=~/entornos/etendo-go/etendo_schema_forge \
+  scripts/build-code-index.sh /tmp/code-index
+AI_BFF_CODE_INDEX_DIR=/tmp/code-index npm start
+```
+
+Each source is `<NAME>_DIR` (a local checkout) or `<NAME>_URL` (+ `<NAME>_REF`, branch, tag or commit; shallow, blob-less
+and sparse clone), with NAME = `CORE`, `GO` or `SCHEMA_FORGE`. `node scripts/code-index-bench.mjs /tmp/code-index
+<code-search-benchmark.json>` prints hit@5 on the core repository's benchmark.
+
+**Image.** The Dockerfile has a `code-index` stage fed by build args, all optional: `CODE_INDEX_CORE_URL` /
+`CODE_INDEX_CORE_REF`, `CODE_INDEX_GO_URL` / `CODE_INDEX_GO_REF`, `CODE_INDEX_SCHEMA_FORGE_URL` /
+`CODE_INDEX_SCHEMA_FORGE_REF`. Pass the **commit that is being deployed** as the ref so the agent reads the code that runs:
+
+```sh
+docker build tools/ai-bff \
+  --build-arg CODE_INDEX_CORE_URL=https://github.com/etendo-ai/etendo_core.git --build-arg CODE_INDEX_CORE_REF=<sha> \
+  --build-arg CODE_INDEX_GO_URL=https://github.com/etendo-ai/com.etendoerp.go.git --build-arg CODE_INDEX_GO_REF=<sha>
+```
+
+Without the args the stage produces an empty `/app/code-index` and the BFF keeps using GitHub. Public repositories over
+https only: the URLs are visible in the image history, so never put a token in them (index a private repository, such as
+`schema_forge`, from a local checkout instead). The image installs ripgrep from Alpine (`apk add ripgrep`, ~2 MB, musl,
+signed) instead of the `@vscode/ripgrep` npm package, whose postinstall downloads a binary from GitHub.
