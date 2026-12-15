@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CODE_SEARCH_RULES, NATIVE_ROADMAP_PROMPT, NATIVE_SUPPORT_PROMPT, buildSystemPrompt } from '../src/systemPrompt.js';
-import { codeSearchTools, fetchCodeSearch, normalizeCodeSearch } from '../src/codeSearchTool.js';
+import { codeSearchTools, fetchCodeSearch, normalizeCodeSearch, searchBody } from '../src/codeSearchTool.js';
 import { readSupportCapabilities, supportToolSet } from '../src/supportTool.js';
 import { supportMode } from '../src/server.js';
 
@@ -100,12 +100,17 @@ test('a 401, 403 or 422 from the core is unavailable AND logs a warning without 
   assert.equal(lines.length, 0);
 });
 
-test('the search_code tool needs a query, passes it to the core with the user credential and says it is internal', async () => {
-  const { impl, calls } = fakeFetch([{ status: 200, payload: FOUND }]);
+test('the search_code tool needs terms (or the old query), passes them to the core with the user credential and says it is internal', async () => {
+  const { impl, calls } = fakeFetch([{ status: 200, payload: FOUND }, { status: 200, payload: FOUND }, { status: 200, payload: FOUND }]);
   const tool = codeSearchTools({ credentialHeaders: HEADERS, baseUrl: BASE, fetchImpl: impl }).search_code;
   assert.equal(tool.inputSchema.safeParse({}).success, false);
+  assert.equal(tool.inputSchema.safeParse({ area: 'invoice' }).success, false);
   assert.equal(tool.inputSchema.safeParse({ query: 'x'.repeat(400) }).success, false);
   assert.equal(tool.inputSchema.safeParse({ query: 'financial account currency' }).success, true);
+  assert.equal(tool.inputSchema.safeParse({ terms: ['documentno', 'sequence'], area: 'invoice' }).success, true);
+  assert.equal(tool.inputSchema.safeParse({ terms: ['a'.repeat(41)] }).success, false);
+  assert.equal(tool.inputSchema.safeParse({ terms: ['one', 'two'], area: 'kitchen' }).success, false);
+  assert.equal(tool.inputSchema.safeParse({ terms: Array(7).fill('word') }).success, false);
   assert.match(tool.description, /INTERNAL, read-only/);
   assert.match(tool.description, /never show code, file paths, repository or class names to the user/);
   const out = await tool.execute({ query: 'financial account currency' });
@@ -113,6 +118,20 @@ test('the search_code tool needs a query, passes it to the core with the user cr
   assert.equal(calls[0].url, `${BASE}/code-search`);
   assert.deepEqual(calls[0].body, { query: 'financial account currency' });
   assert.equal(calls[0].init.headers.Cookie, HEADERS.Cookie);
+  await tool.execute({ terms: ['documentno', ' sequence ', 'delete'], area: 'invoice' });
+  assert.deepEqual(calls[1].body, { terms: ['documentno', 'sequence', 'delete'], area: 'invoice' });
+  // Terms win over the old query; an area without terms is not sent.
+  await tool.execute({ terms: ['currency', 'account'], query: 'ignored words' });
+  assert.deepEqual(calls[2].body, { terms: ['currency', 'account'] });
+});
+
+test('searchBody: only terms, area and query that make sense reach the core', () => {
+  assert.deepEqual(searchBody({ terms: ['a1', 'b2'], area: 'tax' }), { terms: ['a1', 'b2'], area: 'tax' });
+  assert.deepEqual(searchBody({ terms: ['a1'], area: 'nope' }), { terms: ['a1'] });
+  assert.deepEqual(searchBody({ area: 'tax', query: 'x y' }), { query: 'x y' });
+  assert.deepEqual(searchBody({ terms: [' ', 3, 'ok1'] }), { terms: ['ok1'] });
+  assert.deepEqual(searchBody({}), { query: '' });
+  assert.equal(searchBody({ terms: ['x'.repeat(100)] }).terms[0].length, 40);
 });
 
 // --- the tool set, the capability and the prompt: only with the flag ---
@@ -150,7 +169,7 @@ test('the code-search rules are in the prompt only with the flag; off, the promp
   assert.match(on, /Translate what you learned into plain product language/);
   assert.match(on, /you MUST call search_code BEFORE answering/);
   assert.match(on, /Never answer "no lo sé", "no está claro", "lo normal es que…" or "puedo pasarlo a una persona" for such a question without having searched first/);
-  assert.match(on, /2 to 4 words in English/);
+  assert.match(on, /`terms`: 2 to 4 distinctive technical terms in English/);
   assert.match(on, /do not copy these, write your own/);
   assert.match(on, /at most twice per answer/);
   assert.match(on, /NEVER tell the user where information comes from or where you looked: forbidden are "no encuentro en el manual/);
