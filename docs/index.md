@@ -151,6 +151,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [ops/public-api-gateway-deploy.md](ops/public-api-gateway-deploy.md) | Public API gateway manual build and deploy runbook: pinned SHAs, image tag convention, ECR/ECS steps, smoke check, rollback and deployment record |
 | [ops/transactional-email-security.md](ops/transactional-email-security.md) | Transactional email security runbook: secrets, throttle, suppression, kill switches, incident response, and metrics |
 | [ops/copilot-pr-review.md](ops/copilot-pr-review.md) | PR diff rules (formerly Copilot PR Review): deterministic findings on the PR diff, PR comments and request-changes behavior |
+| [ops/secret-scanning.md](ops/secret-scanning.md) | Secret scanning and push protection (ETP-6729): what is enabled, what to do when a push is rejected or an alert opens, and how to change the settings |
 | [ops/window-doc-freshness.md](ops/window-doc-freshness.md) | Window-specific doc freshness warning: diff-based CI review for `docs/generated-custom-windows/<window>.md` |
 | [ops/epic-rollup-report.md](ops/epic-rollup-report.md) | Develop-targeted epic rollout report: included feature PRs, prior review findings, and aggregated release-risk summary |
 | [ops/server-logs.md](ops/server-logs.md) | **Server logs**: tailing CloudWatch for experimental/production/demo1 (`make logs`), the per-env/per-service log group matrix, AWS CLI setup and troubleshooting |
