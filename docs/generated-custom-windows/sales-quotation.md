@@ -630,6 +630,10 @@ The quotation tab still carries the classic *Create Lines From*, *Pick from Rece
 configuration (`quotation` entity) withholds them with a reason, and `etendo_schema(view:"actions")` lists them under `withheldActions`; see
 `sales-order.md` for the behavior.
 
+## Line price rule for agents — ETP-6743
+
+`quotationLine` (`lines` in `decisions.json`) `unitPrice`, `listPrice` and `discount` carry the same `agentPrompt` as the sales order lines: a `unitPrice` sent alone over MCP is the form's Precio and the discount is applied on top. See [sales-order.md → Line price rule for agents](sales-order.md#line-price-rule-for-agents--etp-6743). No UI change.
+
 ## Fiscal data step before the invoice is created — ETP-6179
 
 - **Confirmar → Facturar directamente** (`QuotationConfirmModal`) opens the step as its own dialog

@@ -364,7 +364,8 @@
         },
         "unitPrice": {
           "grid": false,
-          "form": false
+          "form": false,
+          "agentPrompt": "Net unit price, after the line discount: the response always returns unitPrice = listPrice x (1 - discount / 100). A unitPrice sent without listPrice (etendo_create, etendo_update) is read as the form's Precio, not as the net: listPrice takes the sent value and the discount is applied on top, so unitPrice 100 with discount 10 stores listPrice 100 and unitPrice 90. The discount applied is the one sent in the same call, else, on an update, the line's current one; on a create always send discount (0 for none). To get an exact net price: send unitPrice = that price with discount 0, or listPrice and discount (net = listPrice x (1 - discount / 100)), or listPrice and unitPrice together, which keeps both and derives the discount between them. Exceptions: an etendo_update that also changes the product prices the line from the new product's tariff and keeps the sent unitPrice as the net, deriving the discount; an update inside etendo_batch also keeps listPrice and derives the discount from the sent unitPrice. Send neither unitPrice nor listPrice to take the price from the document's price list."
         },
         "discount": {
           "grid": true,
@@ -372,7 +373,8 @@
           "order": 5,
           "gridOrder": 6,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "agentPrompt": "Line discount in percent (0-100), applied to listPrice. Sent without unitPrice, the net is recomputed: unitPrice = listPrice x (1 - discount / 100), and the line amounts follow."
         },
         "lineNetAmount": {
           "grid": false,
@@ -483,7 +485,8 @@
           "order": 4,
           "gridOrder": 5,
           "columnType": "amount",
-          "min": false
+          "min": false,
+          "agentPrompt": "The line's Precio, before the discount. Sent without unitPrice, the net unitPrice is recomputed as listPrice x (1 - discount / 100), with the discount sent in the same call, else the line's current one (0 on a new line). See unitPrice for how to set an exact net price."
         },
         "grossListPrice": {
           "visibility": "discarded"
