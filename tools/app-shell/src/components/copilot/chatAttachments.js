@@ -6,6 +6,9 @@
  * (uploaded to the ticket when the Copilot escalates, or sent with the message while a person handles
  * the case). Same types and limits as ValerIA and the core: images, PDF, Word, Excel, CSV, text and
  * Markdown; at most 10 files of 10 MB per message, 20 MB in total.
+ *
+ * Files come from the paperclip (file picker) or from the clipboard (pasting a screenshot into the
+ * input, ETP-6774); both go through the same validation (`selectAttachable`).
  */
 
 export const MAX_FILES = 10;
@@ -109,4 +112,78 @@ export function withoutEarlierFileData(messages) {
         : part)),
     };
   });
+}
+
+// A clipboard image has no real name: browsers call it `image.png` (or give none).
+const GENERIC_CLIPBOARD_NAME = /^image\.[a-z0-9]+$/i;
+
+/** True for a clipboard file that has no name of its own (empty or the browsers' generic `image.<ext>`). */
+function isGenericClipboardName(name) {
+  const value = String(name || '');
+  return value === '' || GENERIC_CLIPBOARD_NAME.test(value);
+}
+
+const EXTENSION_BY_SUBTYPE = { jpeg: 'jpg' };
+
+function pad(value) {
+  return String(value).padStart(2, '0');
+}
+
+/** `YYYYMMDD-HHMMSS` of a moment, in local time (a timestamp, not a calendar date). */
+function clipboardTimestamp(now) {
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  return `${date}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/** The files on the clipboard as the browser gives them (original names). Read synchronously in the paste handler. */
+function rawClipboardFiles(clipboardData) {
+  if (!clipboardData) return [];
+  if (clipboardData.items) {
+    return Array.from(clipboardData.items)
+      .filter(item => item?.kind === 'file')
+      .map(item => item.getAsFile())
+      .filter(Boolean);
+  }
+  return Array.from(clipboardData.files || []);
+}
+
+function nameClipboardFiles(files, baseName, now) {
+  const unnamed = files.filter(file => isGenericClipboardName(file.name)).length;
+  let index = 0;
+  return files.map((file) => {
+    if (!isGenericClipboardName(file.name)) return file;
+    const subtype = String(file.type || '').split(';')[0].split('/')[1] || 'bin';
+    const ext = EXTENSION_BY_SUBTYPE[subtype] || subtype;
+    index += 1;
+    const suffix = unnamed > 1 ? `-${index}` : '';
+    return new File([file], `${baseName}-${clipboardTimestamp(now)}${suffix}.${ext}`, {
+      type: file.type,
+      lastModified: file.lastModified,
+    });
+  });
+}
+
+/**
+ * The files on the clipboard of a paste event. A nameless image (`image.png`) gets a readable unique
+ * name (`<baseName>-YYYYMMDD-HHMMSS.png`); a file with its own name keeps it. No type filtering: that is
+ * `selectAttachable`'s job, which also reports what it rejects.
+ */
+export function filesFromClipboard(clipboardData, { baseName = 'image', now = new Date() } = {}) {
+  return nameClipboardFiles(rawClipboardFiles(clipboardData), baseName, now);
+}
+
+/**
+ * The files a paste should attach; `[]` means "let the default paste run". Excel, Word, LibreOffice and
+ * browsers put the text AND a rendered image of it on the clipboard: when there is text and every file is
+ * such a nameless image, the text wins. A screenshot (no text) or a file with its own name is attached.
+ */
+export function pastedFilesToAttach(clipboardData, options) {
+  const raw = rawClipboardFiles(clipboardData);
+  if (raw.length === 0) return [];
+  const text = String(clipboardData.getData?.('text/plain') || '').trim();
+  const onlyRenderedImages = raw.every(
+    file => String(file.type || '').startsWith('image/') && isGenericClipboardName(file.name),
+  );
+  if (text && onlyRenderedImages) return [];
+  return nameClipboardFiles(raw, options?.baseName ?? 'image', options?.now ?? new Date());
 }

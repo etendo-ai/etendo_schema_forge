@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, MAX_FILE_BYTES, MAX_FILES, MAX_TURN_BYTES, attachableType, readAttachment, selectAttachable, toFilePart,
+  ACCEPT, MAX_FILE_BYTES, MAX_FILES, MAX_TURN_BYTES, attachableType, filesFromClipboard, pastedFilesToAttach, readAttachment, selectAttachable, toFilePart,
   withoutEarlierFileData,
 } from '../chatAttachments.js';
 
@@ -98,5 +98,85 @@ describe('withoutEarlierFileData', () => {
   it('leaves messages without files untouched', () => {
     const plain = { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hola' }] };
     expect(withoutEarlierFileData([plain])[0]).toBe(plain);
+  });
+});
+
+// A clipboard as the browser gives it: file items (getAsFile) and optional text.
+const clip = (files = [], text = '') => ({
+  items: [
+    ...files.map(f => ({ kind: 'file', type: f.type, getAsFile: () => f })),
+    ...(text ? [{ kind: 'string', type: 'text/plain', getAsFile: () => null }] : []),
+  ],
+  getData: type => (type === 'text/plain' ? text : ''),
+});
+const realFile = (name, type = 'image/png') => new File(['x'], name, { type });
+const NOW = new Date(2026, 11, 16, 10, 15, 30);
+const OPTIONS = { baseName: 'screenshot', now: NOW };
+
+describe('filesFromClipboard', () => {
+  it('names a generic image.png and keeps its type', () => {
+    const [out] = filesFromClipboard(clip([realFile('image.png')]), OPTIONS);
+    expect(out.name).toBe('screenshot-20261216-101530.png');
+    expect(out.type).toBe('image/png');
+  });
+
+  it('returns [] for text only items', () => {
+    expect(filesFromClipboard(clip([], 'hello'), OPTIONS)).toEqual([]);
+  });
+
+  it('gives distinct names to several nameless images', () => {
+    const out = filesFromClipboard(clip([realFile('image.png'), realFile('', 'image/jpeg')]), OPTIONS);
+    expect(out.map(f => f.name)).toEqual(['screenshot-20261216-101530-1.png', 'screenshot-20261216-101530-2.jpg']);
+  });
+
+  it('handles null clipboardData and the files fallback', () => {
+    const f = realFile('a.png');
+    expect(filesFromClipboard(null, OPTIONS)).toEqual([]);
+    expect(filesFromClipboard({ files: [f] }, OPTIONS)).toEqual([f]);
+  });
+
+  it('keeps a file that has its own name', () => {
+    const [out] = filesFromClipboard(clip([realFile('report.pdf', 'application/pdf')]), OPTIONS);
+    expect(out.name).toBe('report.pdf');
+    expect(out.type).toBe('application/pdf');
+  });
+
+  it('drops items whose getAsFile is null', () => {
+    const data = { items: [{ kind: 'file', type: 'image/png', getAsFile: () => null }] };
+    expect(filesFromClipboard(data, OPTIONS)).toEqual([]);
+  });
+});
+
+describe('pastedFilesToAttach', () => {
+  it('lets spreadsheet text win over its rendered image', () => {
+    expect(pastedFilesToAttach(clip([realFile('image.png')], 'A\tB\n1\t2'), OPTIONS)).toEqual([]);
+  });
+
+  it('lets text win over a nameless image', () => {
+    expect(pastedFilesToAttach(clip([realFile('')], 'text'), OPTIONS)).toEqual([]);
+  });
+
+  it('attaches a screenshot with no text', () => {
+    const out = pastedFilesToAttach(clip([realFile('image.png')]), OPTIONS);
+    expect(out.map(f => f.name)).toEqual(['screenshot-20261216-101530.png']);
+  });
+
+  it('treats whitespace-only text as no text', () => {
+    expect(pastedFilesToAttach(clip([realFile('image.png')], '  \n'), OPTIONS)).toHaveLength(1);
+  });
+
+  it('attaches a named file even with text on the clipboard', () => {
+    const out = pastedFilesToAttach(clip([realFile('invoice.pdf', 'application/pdf')], '/tmp/invoice.pdf'), OPTIONS);
+    expect(out.map(f => f.name)).toEqual(['invoice.pdf']);
+  });
+
+  it('attaches all files when one has its own name', () => {
+    const out = pastedFilesToAttach(clip([realFile('image.png'), realFile('diagram.png')], 'x'), OPTIONS);
+    expect(out).toHaveLength(2);
+    expect(out[1].name).toBe('diagram.png');
+  });
+
+  it('returns [] with text only', () => {
+    expect(pastedFilesToAttach(clip([], 'just text'), OPTIONS)).toEqual([]);
   });
 });

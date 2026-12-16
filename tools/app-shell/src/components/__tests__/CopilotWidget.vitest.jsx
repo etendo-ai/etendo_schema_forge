@@ -2,7 +2,7 @@
  * @covers tools/app-shell/src/components/CopilotWidget.jsx
  */
 // Vitest render tests for CopilotWidget.jsx
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -68,6 +68,7 @@ vi.mock('../support/SupportChatContext.jsx', () => ({
   }),
 }));
 
+let mockChatProps = null;
 let mockIsOpen = false;
 let mockCloseFn = vi.fn();
 let mockToggleFn = vi.fn();
@@ -135,7 +136,7 @@ vi.mock('../copilot/ConversationSidebar.jsx', () => ({
 }));
 
 vi.mock('../copilot/ChatView.jsx', () => ({
-  ChatView: (props) => <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>,
+  ChatView: (props) => { mockChatProps = props; return <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>; },
 }));
 
 // ── Import under test ───────────────────────────────────────────────────────
@@ -358,6 +359,32 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       expect(screen.queryByTestId('SupportTicketChips')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
       expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
+    });
+  });
+
+  describe('pasting files into the chat', () => {
+    afterEach(() => {
+      delete mockActions.attachFiles;
+      mockState.selectedAssistant = null;
+      mockIsOpen = false;
+    });
+
+    it('with native attachments, a pasted file goes to attachFiles', () => {
+      mockActions.attachFiles = vi.fn();
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'Etendo AI' };
+      render(<CopilotWidget />);
+      const file = new File(['x'], 'shot.png', { type: 'image/png' });
+      expect(typeof mockChatProps.onPasteFiles).toBe('function');
+      mockChatProps.onPasteFiles([file]);
+      expect(mockActions.attachFiles).toHaveBeenCalledWith([file]);
+    });
+
+    it('without attachFiles, ChatView gets no onPasteFiles', () => {
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'Etendo AI' };
+      render(<CopilotWidget />);
+      expect(mockChatProps.onPasteFiles).toBeUndefined();
     });
   });
 });

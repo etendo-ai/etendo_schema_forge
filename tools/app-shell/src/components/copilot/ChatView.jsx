@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
 import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
+import { pastedFilesToAttach } from './chatAttachments.js';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
@@ -22,6 +23,10 @@ import { MessageRating } from './MessageRating.jsx';
  *   onSubmit          {Function} called when form is submitted
  *   onFilePick        {Function} triggers the hidden file input
  *   onFileChange      {Function} called with the file input change event
+ *   onPasteFiles      {Function} called with the File[] pasted into the input (a screenshot from the clipboard);
+ *                                when not set, pasting keeps the default behaviour. Text pasted with a
+ *                                rendered image (spreadsheet cells) stays text.
+ *                                follow-up: Drag and drop files onto the Copilot chat
  *   onRemoveFile      {Function} called with file index to remove
  *   files             {Array}    pending files (File objects, or anything with a `name`)
  *   accept            {string}   optional `accept` of the file input (agent chat: the types support can use)
@@ -39,6 +44,7 @@ export function ChatView({
   onSubmit,
   onFilePick,
   onFileChange,
+  onPasteFiles,
   onRemoveFile,
   files = [],
   accept,
@@ -86,6 +92,18 @@ export function ChatView({
     fileInputRef.current?.click();
     onFilePick?.();
   }, [onFilePick]);
+
+  const handlePaste = React.useCallback(
+    (e) => {
+      if (!onPasteFiles || isSending) return;
+      // Read the clipboard synchronously: some browsers invalidate it once the handler returns.
+      const pasted = pastedFilesToAttach(e.clipboardData, { baseName: ui('copilotPastedImageName') });
+      if (pasted.length === 0) return;
+      e.preventDefault();
+      onPasteFiles(pasted);
+    },
+    [onPasteFiles, isSending, ui],
+  );
 
   return (
     <>
@@ -273,6 +291,7 @@ export function ChatView({
           ref={inputRef}
           value={input}
           onChange={(e) => onInputChange?.(e.target.value)}
+          onPaste={handlePaste}
           placeholder={inputPlaceholder || ui('askSomething')}
           className="flex-1 h-9"
           disabled={isSending && !keepInputFocus}

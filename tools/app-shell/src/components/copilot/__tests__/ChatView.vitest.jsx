@@ -1,7 +1,7 @@
 /**
  * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -276,5 +276,51 @@ describe('ChatView', () => {
     Element.prototype.scrollIntoView.mockClear();
     rerender(<ChatView messages={[{ id: '1', role: 'user', text: 'new' }]} />);
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+
+  describe('paste', () => {
+    const pngFile = () => new File(['x'], 'image.png', { type: 'image/png' });
+    const clipboard = (files, text = '') => ({
+      items: files.map(f => ({ kind: 'file', type: f.type, getAsFile: () => f })),
+      getData: () => text,
+    });
+    const paste = (data) => fireEvent.paste(screen.getByTestId('Input__61b427'), { clipboardData: data });
+
+    it('hands a pasted image to onPasteFiles and prevents the default paste', () => {
+      const onPasteFiles = vi.fn();
+      render(<ChatView onPasteFiles={onPasteFiles} />);
+      const notPrevented = paste(clipboard([pngFile()]));
+      expect(notPrevented).toBe(false);
+      expect(onPasteFiles).toHaveBeenCalledTimes(1);
+      const [files] = onPasteFiles.mock.calls[0];
+      expect(files).toHaveLength(1);
+      expect(files[0].name).toMatch(/^copilotPastedImageName-\d{8}-\d{6}\.png$/);
+    });
+
+    it('leaves a text-only paste alone', () => {
+      const onPasteFiles = vi.fn();
+      render(<ChatView onPasteFiles={onPasteFiles} />);
+      expect(paste({ items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }], getData: () => 'hi' })).toBe(true);
+      expect(onPasteFiles).not.toHaveBeenCalled();
+    });
+
+    it('leaves text copied with a rendered image (spreadsheet) as text', () => {
+      const onPasteFiles = vi.fn();
+      render(<ChatView onPasteFiles={onPasteFiles} />);
+      expect(paste(clipboard([pngFile()], 'A\tB'))).toBe(true);
+      expect(onPasteFiles).not.toHaveBeenCalled();
+    });
+
+    it('ignores paste while sending', () => {
+      const onPasteFiles = vi.fn();
+      render(<ChatView onPasteFiles={onPasteFiles} isSending />);
+      paste(clipboard([pngFile()]));
+      expect(onPasteFiles).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default paste without onPasteFiles', () => {
+      render(<ChatView />);
+      expect(paste(clipboard([pngFile()]))).toBe(true);
+    });
   });
 });
