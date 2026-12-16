@@ -23797,6 +23797,8 @@
     "customFieldsDialogDescription": "Ventana: {window}",
     "customFieldsName": "Nombre",
     "customFieldsNamePlaceholder": "Ej.: Número de contrato",
+    "customFieldsCode": "Código",
+    "customFieldsCodeHint": "Las integraciones usan este código para leer y escribir el campo (API pública). No cambia nunca.",
     "customFieldsNameRequired": "Escribí un nombre para el campo.",
     "customFieldsType": "Tipo",
     "customFieldsTypeText": "Texto",

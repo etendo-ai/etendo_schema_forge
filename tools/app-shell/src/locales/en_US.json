@@ -27919,6 +27919,8 @@
     "customFieldsDialogDescription": "Window: {window}",
     "customFieldsName": "Name",
     "customFieldsNamePlaceholder": "e.g. Contract number",
+    "customFieldsCode": "Code",
+    "customFieldsCodeHint": "Integrations use this code to read and write the field (public API). It never changes.",
     "customFieldsNameRequired": "Enter a name for the field.",
     "customFieldsType": "Type",
     "customFieldsTypeText": "Text",
