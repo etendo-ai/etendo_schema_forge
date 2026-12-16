@@ -117,6 +117,40 @@ describe('InvoiceInboxUploadTray', () => {
     expect(screen.queryByTestId('invoice-inbox-upload-item-remove-0')).toBeNull();
   });
 
+  describe('scroll region of the card list (ETP-6361)', () => {
+    const many = (n) => Array.from({ length: n }, (_, i) => item({ key: `k${i}`, name: `f${i}.pdf`, status: 'queued' }));
+
+    it('wraps every card in ONE keyboard-focusable region named after the panel, capped to 3 rows', () => {
+      render(<InvoiceInboxUploadTray {...props(many(12))} />);
+      const region = screen.getByTestId('invoice-inbox-upload-tray-list');
+      expect(region).toHaveAttribute('role', 'region');
+      expect(region).toHaveAttribute('tabindex', '0');
+      expect(region).toHaveAttribute('aria-label', ES.invoiceInboxUploadPanelTitle);
+      expect(region.className).toContain('max-h-[158px]');
+      expect(region).toHaveClass('overflow-y-auto');
+      expect(region.querySelectorAll('[data-testid^="invoice-inbox-upload-item-"][data-status]')).toHaveLength(12);
+    });
+
+    it('keeps the header, the counter and the stay notice OUTSIDE the scrolling region', () => {
+      render(<InvoiceInboxUploadTray {...props(many(4), { pending: 2 })} />);
+      const region = screen.getByTestId('invoice-inbox-upload-tray-list');
+      expect(screen.getByTestId('invoice-inbox-upload-tray')).toContainElement(region);
+      for (const id of ['invoice-inbox-upload-title', 'invoice-inbox-upload-progress', 'invoice-inbox-upload-stay-notice']) {
+        const element = screen.getByTestId(id);
+        expect(region.contains(element)).toBe(false);
+      }
+    });
+
+    it('is reachable with the keyboard (focusable) and renders no region without items', () => {
+      const { rerender } = render(<InvoiceInboxUploadTray {...props(many(1))} />);
+      const region = screen.getByTestId('invoice-inbox-upload-tray-list');
+      act(() => region.focus());
+      expect(region).toHaveFocus();
+      rerender(<InvoiceInboxUploadTray {...props([])} />);
+      expect(screen.queryByTestId('invoice-inbox-upload-tray-list')).toBeNull();
+    });
+  });
+
   it('the X calls onRemove with the item key', () => {
     const onRemove = vi.fn();
     render(<InvoiceInboxUploadTray {...props([item({ key: 'k9', status: 'uploading', progress: 3 })], { onRemove })} />);

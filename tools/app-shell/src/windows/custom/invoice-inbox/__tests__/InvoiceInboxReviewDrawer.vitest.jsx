@@ -386,7 +386,7 @@ describe('review drawer — lines and products', () => {
     expect(chip).toHaveTextContent('Remembered product');
     expect(chip).toHaveTextContent('H-1');
     expect(chip).not.toHaveTextContent('Coincidencia exacta');
-    expect(chip).not.toHaveTextContent('Elegido por OCR');
+    expect(chip).not.toHaveTextContent('Elegido por Copilot');
   });
 
   const suggestedProduct = (similarity) => ({
@@ -397,24 +397,24 @@ describe('review drawer — lines and products', () => {
     ],
   });
 
-  it('ETP-6051: chosen by OCR shows the name, key and the similarity tag, closed by default and not pending', async () => {
+  it('ETP-6051: chosen by Copilot shows the name, key and the similarity tag, closed by default and not pending', async () => {
     await renderLoaded(withProduct(suggestedProduct('72')));
     const chip = tid('invoice-inbox-review-line-0-product');
     expect(chip).toHaveAttribute('data-state', 'ok');
     expect(chip).toHaveAttribute('aria-expanded', 'false');
     expect(tid('invoice-inbox-review-line-0-product-name')).toHaveTextContent('Prod 0');
     expect(chip).toHaveTextContent('K0');
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 72 %');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
     expect(chip).not.toHaveTextContent('Elige uno');
     expect(maybe('invoice-inbox-review-line-0-panel')).toBeNull();
   });
 
-  it('ETP-6051: chosen by OCR with a text similarity ("96.7%") rounds it, and without one shows only the label', async () => {
+  it('ETP-6051: chosen by Copilot with a text similarity ("96.7%") rounds it, and without one shows only the label', async () => {
     const { unmount } = await renderLoaded(withProduct(suggestedProduct('96.7%')));
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 97 %');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 97 %');
     unmount();
     await renderLoaded(withProduct(suggestedProduct()));
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent(/^Elegido por OCR$/);
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent(/^Elegido por Copilot$/);
   });
 
   it('ETP-6051: opening a chosen-by-OCR line lists the candidates with the chosen one checked and "Más probable" on the first', async () => {

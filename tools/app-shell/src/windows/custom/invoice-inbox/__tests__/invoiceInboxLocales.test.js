@@ -549,13 +549,13 @@ describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured ad
     for (const json of Object.values(locales)) assert.doesNotMatch(json.genericLabels.invoiceInboxReviewVendorCreateNew, /·/);
   });
 
-  it('the chip says "Elegido por OCR" in Spanish and "Chosen by OCR" in English, with the percentage', () => {
-    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by OCR · \{+\s*similarity\s*\}+%$/);
+  it('the chip says "Elegido por Copilot" in Spanish and "Chosen by Copilot" in English, with the percentage', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by Copilot · \{+\s*similarity\s*\}+%$/);
   });
 
-  it('the vendor chip matches the product chip wording per locale (the same "Elegido por OCR · N %" style)', () => {
+  it('the vendor chip matches the product chip wording per locale (the same "Elegido por Copilot · N %" style)', () => {
     for (const [locale, json] of Object.entries(locales)) {
       assert.equal(
         json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct.replace('{similarity}', 'N'),
