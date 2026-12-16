@@ -43,6 +43,7 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
   useLocale: () => ({}),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => 'en_US',
 }));
 
 vi.mock('@/lib/useAnimatedOpen.js', () => ({

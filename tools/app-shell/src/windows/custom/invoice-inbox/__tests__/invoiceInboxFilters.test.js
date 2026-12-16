@@ -167,19 +167,53 @@ describe('composeCriteria (ETP-6361)', () => {
     assert.deepEqual(c, [...TAB, { fieldName: 'businessPartner', operator: 'equals', value: 'V1' }]);
   });
 
-  it('the upload date range filters creationDate (not `created`), inclusive on both ends', () => {
-    const c = composeCriteria(TAB, { ...EMPTY_VIEW, from: '2026-08-01', to: '2026-08-31' });
-    assert.deepEqual(c.slice(TAB.length), [
-      { fieldName: 'creationDate', operator: 'greaterOrEqual', value: '2026-08-01' },
-      { fieldName: 'creationDate', operator: 'lessOrEqual', value: '2026-08-31' },
-    ]);
+  /** Runs `fn` with the process time zone pinned, then restores it (the offset rides on each bound). */
+  const inZone = (tz, fn) => {
+    const previous = process.env.TZ;
+    process.env.TZ = tz;
+    try { return fn(); } finally {
+      if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+    }
+  };
+
+  it('the upload date range filters creationDate (not `created`), inclusive on both ends, each bound with the viewer UTC offset', () => {
+    inZone('America/Argentina/Cordoba', () => {
+      const c = composeCriteria(TAB, { ...EMPTY_VIEW, from: '2026-08-01', to: '2026-08-31' });
+      assert.deepEqual(c.slice(TAB.length), [
+        { fieldName: 'creationDate', operator: 'greaterOrEqual', value: '2026-08-01', minutesTimezoneOffset: -180 },
+        { fieldName: 'creationDate', operator: 'lessOrEqual', value: '2026-08-31', minutesTimezoneOffset: -180 },
+      ]);
+    });
+  });
+
+  it('the offset is the one in force on each picked day (daylight saving moves it between the bounds)', () => {
+    inZone('Europe/Madrid', () => {
+      const c = composeCriteria([], { ...EMPTY_VIEW, from: '2026-01-15', to: '2026-07-15' });
+      assert.deepEqual(c.map((l) => l.minutesTimezoneOffset), [60, 120]);
+    });
+  });
+
+  it('a UTC client sends 0, never -0', () => {
+    inZone('UTC', () => {
+      const [leaf] = composeCriteria([], { ...EMPTY_VIEW, from: '2026-08-01' });
+      assert.ok(Object.is(leaf.minutesTimezoneOffset, 0));
+    });
+  });
+
+  it('an unreadable day is sent without an offset', () => {
+    inZone('America/Argentina/Cordoba', () => {
+      assert.deepEqual(flatten(composeCriteria([], { ...EMPTY_VIEW, from: 'soon' })),
+        [{ fieldName: 'creationDate', operator: 'greaterOrEqual', value: 'soon' }]);
+    });
   });
 
   it('only one end of the range gives one leaf', () => {
-    assert.deepEqual(flatten(composeCriteria([], { ...EMPTY_VIEW, from: '2026-08-01' })),
-      [{ fieldName: 'creationDate', operator: 'greaterOrEqual', value: '2026-08-01' }]);
-    assert.deepEqual(flatten(composeCriteria([], { ...EMPTY_VIEW, to: '2026-08-31' })),
-      [{ fieldName: 'creationDate', operator: 'lessOrEqual', value: '2026-08-31' }]);
+    inZone('America/Argentina/Cordoba', () => {
+      assert.deepEqual(flatten(composeCriteria([], { ...EMPTY_VIEW, from: '2026-08-01' })),
+        [{ fieldName: 'creationDate', operator: 'greaterOrEqual', value: '2026-08-01', minutesTimezoneOffset: -180 }]);
+      assert.deepEqual(flatten(composeCriteria([], { ...EMPTY_VIEW, to: '2026-08-31' })),
+        [{ fieldName: 'creationDate', operator: 'lessOrEqual', value: '2026-08-31', minutesTimezoneOffset: -180 }]);
+    });
   });
 
   it('the origin filter is `source equals` for the known origins', () => {

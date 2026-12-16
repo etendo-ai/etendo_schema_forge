@@ -222,6 +222,16 @@ The result half was the later fix: the confirmation copy shipped purchase-aware 
   **Current list (ETP-5692):** both places now carry `['orderReference', 'accountingDate', 'project', 'costcenter']` — `accountingDate` since ETP-5273, the header dimensions since ETP-5692 (editable again once the invoice is unposted with *Descontabilizar*, see the ETP-5692 note below). `sales-invoice/index.jsx` now passes `['accountingDate', 'project', 'costcenter']` the same way.
 - Copy-link visibility (ETP-4721): in the grid selection bar, `Copy link` appears only when exactly one row is selected — hidden with 0 or 2+ rows selected. In the detail topbar, `Copy link` is visible whenever the record has a persisted `recordId` (not the unsaved `'new'` sentinel), with no selection gate since detail always represents a single record. Both copy `{origin}/{windowName}/{recordId}` to the clipboard, show a `Link copied` / `Enlace copiado` toast, and display a `Copy link` / `Copiar enlace` tooltip on hover. The legacy dead link icon previously shown in the idle-state (no-selection) grid toolbar is now hidden via the `hideLink` prop passed to `<ListView>`.
 
+## Auto-matching on confirm — ETP-6520
+
+A purchase invoice completed through any channel (the window, the Invoice Inbox, the API, MCP) is auto-matched, **only for accounts with the backend flag `purchase-invoice-auto-matching` on (off by default, per account)**, to
+goods receipts and purchase orders when it is confirmed: receipts first, then orders, oldest first; a line that consumes
+several sources is split per source; a line with no candidates is confirmed unlinked. Design and limits:
+`docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md`. The per-line result is shown only in the Invoice
+Inbox for now (see `invoice-inbox.md`, "Matching result per line").
+
+Not behind that flag: a refused or failed completion (any non-200) now discards what the request wrote before the refusal instead of committing it (ETP-6520; see the `ungated-completion-rollback` item in `flags-registry.json`).
+
 ## Follow-up goods receipt after Confirm — ETP-5576
 
 Confirming an invoice that ends **Completed** with quantities still pending to receive no longer sends the

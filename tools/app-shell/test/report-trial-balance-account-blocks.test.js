@@ -324,15 +324,15 @@ describe('report-trial-balance — template-csv.hbs dimension column (ETP-5013)'
     // sail past all three.
     assert.equal(renderCsv({ grouped: false }),
       'Nº Cuenta,Nombre,Saldo inicial,Debe,Haber,Saldo final\n'
-      + '35000000,Productos terminados,17780.44,0,640.52,17139.92\n'
-      + '43000000,Clientes,-3275.78,10,0,-3265.78\n');
+      + '35000000,Productos terminados,17780.44,0.00,640.52,17139.92\n'
+      + '43000000,Clientes,-3275.78,10.00,0.00,-3265.78\n');
   });
 
   it('inserts exactly one dimension column, after the account name, when grouped', () => {
     assert.equal(renderCsv({ grouped: true }),
       'Nº Cuenta,Nombre,Contacto,Saldo inicial,Debe,Haber,Saldo final\n'
-      + '35000000,Productos terminados,,159193.58,0,0,159193.58\n'
-      + '35000000,Productos terminados,"Juan, Perez",-141413.14,0,640.52,-142053.66\n');
+      + '35000000,Productos terminados,,159193.58,0.00,0.00,159193.58\n'
+      + '35000000,Productos terminados,"Juan, Perez",-141413.14,0.00,640.52,-142053.66\n');
   });
 
   it('every ungrouped line has the same field count as the header (no trailing comma)', () => {
@@ -358,7 +358,7 @@ describe('report-trial-balance — template-csv.hbs dimension column (ETP-5013)'
 // ── Part 4 (ETP-6084): the chart-tree shape, used when meta.chartTotals is present ─────────────
 // The old flat/grouped shape (Parts 1-3) must stay byte-identical; the dynamic view's tree adds a branch.
 
-function renderChart(file, { mode = '', movements = false, balanced = true, realLabels = false, tweak } = {}) {
+function renderChart(file, { locale = 'es_ES', mode = '', movements = false, balanced = true, realLabels = false, tweak } = {}) {
   const built = buildJsreportHelpersString(HELPERS_CODE);
   const names = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
   // eslint-disable-next-line no-new-func
@@ -372,10 +372,10 @@ function renderChart(file, { mode = '', movements = false, balanced = true, real
   const rows = [node('43', 'Deudores', 0, 'C', false, [0, 10, 5, 5]), node('430', 'Clientes', 1, 'S', false, [0, 10, 5, 5]), node('', 'Laura, M', 2, 'DIM', true, [0, 10, 5, 5])];
   const meta = {
     ...buildMeta({ groupBy: '', grouped: false }),
-    labels: realLabels ? buildContractLabels(CONTRACT, 'es_ES') : { ...LABELS, level: 'Nivel', periodCompared: 'Comparado', periodVarAmount: 'Var.', periodVarPct: 'Var. %', unbalanced: 'Descuadre',
+    labels: realLabels ? buildContractLabels(CONTRACT, locale) : { ...LABELS, level: 'Nivel', periodCompared: 'Comparado', periodVarAmount: 'Var.', periodVarPct: 'Var. %', unbalanced: 'Descuadre',
       cmpDebit: 'Debe comparado', varDebit: 'Var. debe', varPctDebit: 'Var. % debe', cmpCredit: 'Haber comparado', varCredit: 'Var. haber', varPctCredit: 'Var. % haber', cmpClosing: 'Saldo final comparado', varClosing: 'Var. saldo final', varPctClosing: 'Var. % saldo final' },
     params: { accountLevel: 'S', groupBy: '', compareMode: mode, periods: '2026-01-01..2026-01-31|2025-01-01..2025-01-31|2025-12-01..2025-12-31', dateFrom: '2026-01-01', dateTo: '2026-01-31' },
-    locale: 'es_ES', compareMovements: movements,
+    locale, compareMovements: movements,
     chartTotals: [{ opening: cell(0), debit: cell(10), credit: cell(10), closing: cell(0) }],
     chartBalance: { balanced, debitCreditDiff: balanced ? 0 : 12.5, closingDiff: 0 },
   };
@@ -448,9 +448,9 @@ describe('report-trial-balance — chart-tree Excel and CSV (ETP-6084)', () => {
     const lines = renderChart('template-csv.hbs', { mode: 'sly', movements: true, tweak: noisy }).trim().split('\n');
     const total = lines[lines.length - 1];
     assert.doesNotMatch(total, /e-12/);
-    assert.match(total, /,0\.00,/);
-    assert.match(lines[2], /-21\.05/);
-    assert.match(lines[1], /,,$/, 'null variation is an empty field');
+    assert.match(total, /;0,00;/);
+    assert.match(lines[2], /-21,05/);
+    assert.match(lines[1], /;;$/, 'null variation is an empty field');
   });
 
   it('HTML: variation and amount cells never wrap', () => {
@@ -467,24 +467,35 @@ describe('report-trial-balance — chart-tree Excel and CSV (ETP-6084)', () => {
     }
   });
 
-  it('CSV: golden output through csvField, dimension row keeps its parent code, totals line last', () => {
+  it('CSV: golden output through csvField, dimension row keeps its parent code, totals line last (es_ES: ";" and "," decimal)', () => {
     assert.equal(renderChart('template-csv.hbs'), [
-      'Nº Cuenta,Nombre,Nivel,Saldo inicial,Debe,Haber,Saldo final',
-      '43,Deudores,C,0.00,10.00,5.00,5.00',
-      '430,Clientes,S,0.00,10.00,5.00,5.00',
-      '430,"Laura, M",DIM,0.00,10.00,5.00,5.00',
-      ',Total,,0.00,10.00,10.00,0.00', '',
+      'Nº Cuenta;Nombre;Nivel;Saldo inicial;Debe;Haber;Saldo final',
+      '43;Deudores;C;0,00;10,00;5,00;5,00',
+      '430;Clientes;S;0,00;10,00;5,00;5,00',
+      '430;"Laura, M";DIM;0,00;10,00;5,00;5,00',
+      ';Total;;0,00;10,00;10,00;0,00', '',
     ].join('\n'));
+  });
+
+  it('CSV: en_US keeps "," and "." and a negative amount stays a number', () => {
+    const csv = renderChart('template-csv.hbs', { locale: 'en_US', tweak: ({ rows }) => { rows[1].cells[0].closing.amount = -5; } });
+    assert.match(csv, /^430,Clientes,S,0\.00,10\.00,5\.00,-5\.00$/m);
+    assert.doesNotMatch(csv, /'-5/);
+  });
+
+  it('CSV: es_ES negative amount is written with a decimal comma and no apostrophe', () => {
+    const csv = renderChart('template-csv.hbs', { tweak: ({ rows }) => { rows[1].cells[0].closing.amount = -5; } });
+    assert.match(csv, /^430;Clientes;S;0,00;10,00;5,00;-5,00$/m);
   });
 
   it('CSV: each compare header names its amount', () => {
     const header = renderChart('template-csv.hbs', { mode: 'sly', movements: true }).split('\n')[0];
-    assert.match(header, /Debe comparado \(.*?\),Var\. debe,Var\. % debe,Haber,Haber comparado.*Var\. haber,Var\. % haber,Saldo final,Saldo final comparado.*,Var\. saldo final,Var\. % saldo final$/);
+    assert.match(header, /Debe comparado \(.*?\);Var\. debe;Var\. % debe;Haber;Haber comparado.*Var\. haber;Var\. % haber;Saldo final;Saldo final comparado.*;Var\. saldo final;Var\. % saldo final$/);
   });
 
   it('CSV: every line has the same field count with a comparison and movements on', () => {
     const lines = renderChart('template-csv.hbs', { mode: 'sly', movements: true }).trim().split('\n');
-    const count = (l) => l.replace(/"[^"]*"/g, 'x').split(',').length;
+    const count = (l) => l.replace(/"[^"]*"/g, 'x').split(';').length;
     assert.ok(lines.every((l) => count(l) === count(lines[0])), lines.map(count).join());
   });
 });
@@ -499,7 +510,7 @@ describe('report-trial-balance — chart-tree headers with the real label pipeli
     const header = renderChart('template-csv.hbs', { mode: 'sly', movements: true, realLabels: true }).split('\n')[0];
     assert.doesNotMatch(header, /undefined/);
     for (const label of EXPECTED) assert.ok(header.includes(label), `${label} missing in: ${header}`);
-    assert.ok(header.split(',').every((cell) => cell.trim() !== ''), header);
+    assert.ok(header.split(';').every((cell) => cell.trim() !== ''), header);
   });
 
   it('Excel: every header cell comes from the contract labels, none renders "undefined"', () => {

@@ -38,14 +38,14 @@
       <tr>
         <td>{{bPartner}}</td>
         {{#if @root.meta.showDetails}}<td></td><td></td>{{/if}}
-        <td data-cell-type="number">{{round2 days30}}</td>
-        {{#if @root.meta.showBucket2}}<td data-cell-type="number">{{round2 days60}}</td>{{/if}}
-        {{#if @root.meta.showBucket3}}<td data-cell-type="number">{{round2 days90}}</td>{{/if}}
-        {{#if @root.meta.showBucket4}}<td data-cell-type="number">{{round2 days120}}</td>{{/if}}
-        <td data-cell-type="number">{{round2 days150plus}}</td>
-        <td data-cell-type="number">{{round2 total}}</td>
-        <td data-cell-type="number">{{round2 credits}}</td>
-        <td data-cell-type="number">{{round2 net}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days30}}</td>
+        {{#if @root.meta.showBucket2}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days60}}</td>{{/if}}
+        {{#if @root.meta.showBucket3}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days90}}</td>{{/if}}
+        {{#if @root.meta.showBucket4}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days120}}</td>{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days150plus}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 total}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 credits}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 net}}</td>
       </tr>
 {{/inline}}
 <!DOCTYPE html>
@@ -82,14 +82,14 @@
         <td>{{../bPartner}}</td>
         <td>{{docNo}}</td>
         <td>{{formatDateDisplay dateInvoiced}}</td>
-        <td data-cell-type="number">{{round2 days30}}</td>
-        {{#if @root.meta.showBucket2}}<td data-cell-type="number">{{round2 days60}}</td>{{/if}}
-        {{#if @root.meta.showBucket3}}<td data-cell-type="number">{{round2 days90}}</td>{{/if}}
-        {{#if @root.meta.showBucket4}}<td data-cell-type="number">{{round2 days120}}</td>{{/if}}
-        <td data-cell-type="number">{{round2 days150plus}}</td>
-        <td data-cell-type="number">{{round2 (sumFields days30 days60 days90 days120 days150plus)}}</td>
-        <td data-cell-type="number">{{round2 0}}</td>
-        <td data-cell-type="number">{{round2 (sumFields days30 days60 days90 days120 days150plus)}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days30}}</td>
+        {{#if @root.meta.showBucket2}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days60}}</td>{{/if}}
+        {{#if @root.meta.showBucket3}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days90}}</td>{{/if}}
+        {{#if @root.meta.showBucket4}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days120}}</td>{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days150plus}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (sumFields days30 days60 days90 days120 days150plus)}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 0}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (sumFields days30 days60 days90 days120 days150plus)}}</td>
       </tr>
       {{/each}}
       {{else}}
@@ -134,14 +134,14 @@
         <td>{{../bPartner}}</td>
         <td>{{docNo}}</td>
         <td>{{formatDateDisplay dateInvoiced}}</td>
-        <td data-cell-type="number">{{round2 current}}</td>
-        <td data-cell-type="number">{{round2 days30}}</td>
-        {{#if @root.meta.showBucket2}}<td data-cell-type="number">{{round2 days60}}</td>{{/if}}
-        {{#if @root.meta.showBucket3}}<td data-cell-type="number">{{round2 days90}}</td>{{/if}}
-        {{#if @root.meta.showBucket4}}<td data-cell-type="number">{{round2 days120}}</td>{{/if}}
-        <td data-cell-type="number">{{round2 days150plus}}</td>
-        <td data-cell-type="number">{{round2 0}}</td>
-        <td data-cell-type="number">{{round2 (sumFields current days30 days60 days90 days120 days150plus)}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 current}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days30}}</td>
+        {{#if @root.meta.showBucket2}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days60}}</td>{{/if}}
+        {{#if @root.meta.showBucket3}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days90}}</td>{{/if}}
+        {{#if @root.meta.showBucket4}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days120}}</td>{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days150plus}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 0}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (sumFields current days30 days60 days90 days120 days150plus)}}</td>
       </tr>
       {{/each}}
       {{!-- ETP-6741: an export from the interactive view carries a selection (meta.hasContactSelection); a visible contact shown collapsed has no documents, so its contact-level row stands in for it (same exception as the overdueOnly layout). Without a selection (classic viewer) this prints nothing, exactly as before. --}}
@@ -151,14 +151,14 @@
         <td>{{bPartner}}</td>
         <td></td>
         <td></td>
-        <td data-cell-type="number">{{round2 current}}</td>
-        <td data-cell-type="number">{{round2 days30}}</td>
-        {{#if @root.meta.showBucket2}}<td data-cell-type="number">{{round2 days60}}</td>{{/if}}
-        {{#if @root.meta.showBucket3}}<td data-cell-type="number">{{round2 days90}}</td>{{/if}}
-        {{#if @root.meta.showBucket4}}<td data-cell-type="number">{{round2 days120}}</td>{{/if}}
-        <td data-cell-type="number">{{round2 days150plus}}</td>
-        <td data-cell-type="number">{{round2 credits}}</td>
-        <td data-cell-type="number">{{round2 net}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 current}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days30}}</td>
+        {{#if @root.meta.showBucket2}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days60}}</td>{{/if}}
+        {{#if @root.meta.showBucket3}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days90}}</td>{{/if}}
+        {{#if @root.meta.showBucket4}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days120}}</td>{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 days150plus}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 credits}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 net}}</td>
       </tr>
       {{/unless}}
       {{/if}}
@@ -181,15 +181,15 @@
       {{#each rows}}
       <tr>
         <td>{{lookup this 'bPartner'}}</td>
-        <td data-cell-type="number">{{round2 (lookup this 'current')}}</td>
-        <td data-cell-type="number">{{round2 (lookup this 'days30')}}</td>
-        {{#if @root.meta.showBucket2}}<td data-cell-type="number">{{round2 (lookup this 'days60')}}</td>{{/if}}
-        {{#if @root.meta.showBucket3}}<td data-cell-type="number">{{round2 (lookup this 'days90')}}</td>{{/if}}
-        {{#if @root.meta.showBucket4}}<td data-cell-type="number">{{round2 (lookup this 'days120')}}</td>{{/if}}
-        <td data-cell-type="number">{{round2 (lookup this 'days150plus')}}</td>
-        <td data-cell-type="number">{{round2 (lookup this 'total')}}</td>
-        <td data-cell-type="number">{{round2 (lookup this 'credits')}}</td>
-        <td data-cell-type="number">{{round2 (lookup this 'net')}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'current')}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'days30')}}</td>
+        {{#if @root.meta.showBucket2}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'days60')}}</td>{{/if}}
+        {{#if @root.meta.showBucket3}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'days90')}}</td>{{/if}}
+        {{#if @root.meta.showBucket4}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'days120')}}</td>{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'days150plus')}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'total')}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'credits')}}</td>
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'net')}}</td>
       </tr>
       {{/each}}
     </tbody>

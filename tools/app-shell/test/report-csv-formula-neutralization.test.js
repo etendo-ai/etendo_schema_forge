@@ -1,3 +1,5 @@
+// @covers templates/reports/helpers/report-html-helpers.js
+// @covers artifacts/report-general-ledger/template-csv.hbs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -52,7 +54,7 @@ function emittedCsvField() {
 
 /** Applies the quoting rule so a fixture's expected CELL becomes the expected FIELD. */
 function quoted(cell) {
-  return /[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  return /[",;\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 describe('canonical csvField — fixture contract', { skip: fixtureSkip }, () => {
@@ -101,12 +103,13 @@ describe('canonical csvField — payloads from the ticket', () => {
 
 describe('template-csv.hbs renders neutralized cells end to end', () => {
   /** Renders the real general-ledger CSV template with one attacker-controlled row. */
-  function renderCsv(name) {
+  function renderCsv(name, { locale, amount = '100.00' } = {}) {
     const hb = Handlebars.create();
     registerReportHelpers(hb);
     const template = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'));
     return template({
       meta: {
+        locale,
         labels: {
           value: 'Account', name: 'Name', dateacct: 'Date',
           amtacctdr: 'Debit', amtacctcr: 'Credit',
@@ -118,7 +121,7 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
         value: '10000',
         name,
         dateacct: '2026-06-10',
-        amtacctdr: '100.00',
+        amtacctdr: amount,
         amtacctcr: '0.00',
         groupbyname: 'Ventas',
       }],
@@ -147,5 +150,28 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
   it('leaves amount columns untouched — they never go through csvField', () => {
     const dataLine = renderCsv('Talleres Molina').trim().split('\n')[1];
     assert.match(dataLine, /,100\.00,0\.00,/);
+  });
+
+  // ETP-6719 — the separator and the number cell follow meta.locale.
+  it('es_ES: ";" separator and "," decimal, a negative amount stays a number (no apostrophe)', () => {
+    const [header, line] = renderCsv('Talleres', { locale: 'es_ES', amount: '-57.27' }).trim().split('\n');
+    assert.equal(header.split(';').length, 6);
+    assert.equal(line, '10000;Talleres;10/06/2026;-57,27;0,00;Ventas');
+  });
+
+  it('en_US keeps "," and "." and a negative amount is not neutralized either', () => {
+    const line = renderCsv('Talleres', { locale: 'en_US', amount: '-57.27' }).trim().split('\n')[1];
+    assert.equal(line, '10000,Talleres,10/06/2026,-57.27,0.00,Ventas');
+  });
+
+  it('a missing locale falls back to "," and "."', () => {
+    const line = renderCsv('Talleres').trim().split('\n')[1];
+    assert.equal(line, '10000,Talleres,10/06/2026,100.00,0.00,Ventas');
+  });
+
+  it('es_ES quotes a text cell containing ";" and still neutralizes a formula', () => {
+    const lines = renderCsv('Molina; S.L.', { locale: 'es_ES' }).trim().split('\n');
+    assert.match(lines[1], /^10000;"Molina; S\.L\.";/);
+    assert.match(renderCsv('=1+1', { locale: 'es_ES' }), /;'=1\+1;/);
   });
 });

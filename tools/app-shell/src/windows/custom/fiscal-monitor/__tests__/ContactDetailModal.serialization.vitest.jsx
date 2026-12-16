@@ -21,7 +21,7 @@ import { createRequestJournal } from '@/test/requestJournal.js';
 
 const apiFetchMock = vi.fn();
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 // One shared double for both bases (`contactsApiBase` and `neoApiBase`): the two writes are
 // told apart by their PATH, which is what the journal labels on.
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => apiFetchMock }));

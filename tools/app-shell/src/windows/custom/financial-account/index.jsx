@@ -13,6 +13,7 @@ import { useAccountMovements } from '@/hooks/useAccountMovements';
 import { useBankStatements } from '@/hooks/useBankStatements';
 import { useReconciliations } from '@/hooks/useReconciliationList';
 import { useCsvExport } from '@/hooks/useCsvExport';
+import { serializeExportColumns } from '@/lib/importExportColumns.js';
 import { DetailTabs, getVisibleTabs } from './DetailTabs';
 import { MovementsTab } from './MovementsTab';
 import { ReconciliationTab } from './ReconciliationTab';
@@ -45,65 +46,57 @@ const EXPORTABLE_TABS = new Set(['movements', 'statements']);
 const STATEMENTS_API_PATH = '/sws/neo/bank-statements';
 const TRANSACTIONS_API_PATH = '/sws/neo/financial-account-transactions';
 
-// Movements CSV columns (key:Label:type). The Classic-parity transforms (type
-// /status labels, deposit/withdrawal split, synthetic "Payment", processed flag)
-// are pre-derived server-side on the transaction rows, so the generic exporter
-// stays a dumb serializer. `foreignAmount`/`foreignCurrency` are only on the rows of
-// foreign-currency transactions (ETP-5657); elsewhere the keys are absent and the cells empty.
-// ETP-5020: this whole column list is a hardcoded, unlocalized mirror of
-// Classic's own CSV export headers (by design — every label here, not just
-// "G/L Item", stays in Classic's English regardless of active UI locale).
-// Classic itself is out of scope for the "Cuenta contable"/"Accounting
-// account" rename, so `glItem:G/L Item` is deliberately left unrenamed to
-// keep byte-for-byte parity with what a Classic export produces.
+// CSV column specs consumed by the generic server-side export: [key, label key, type]. Labels follow the session
+// language (ETP-6719); `date` columns are reformatted to dd-MM-yyyy server-side and `amount` columns are written in
+// the request locale's decimal as number cells; `txns.0.documentNo` is a dotted path.
 const MOVEMENT_CSV_COLUMNS = [
-  'transactionTypeLabel:Transaction Type',
-  'paymentLabel:Payment',
-  'date:Transaction Date:date',
-  'contact:Business Partner',
-  'documentNo:Payment No.',
-  'glItem:G/L Item',
-  'description:Description',
-  'depositAmount:Deposit Amount',
-  'withdrawalAmount:Withdrawal Amount',
-  'currencyIso:Currency',
-  'statusLabel:Status',
-  'foreignAmount:Foreign  Amount',
-  'foreignCurrency:Foreign Currency',
-  'processed:Processed',
-].join('|');
+  ['transactionTypeLabel', 'TransactionType'],
+  ['paymentLabel', 'Payment'],
+  ['date', 'TransactionDate', 'date'],
+  ['contact', 'BusinessPartner'],
+  ['documentNo', 'PaymentNo'],
+  ['glItem', 'GlItem'],
+  ['description', 'Description'],
+  ['depositAmount', 'DepositAmount', 'amount'],
+  ['withdrawalAmount', 'WithdrawalAmount', 'amount'],
+  ['currencyIso', 'Currency'],
+  ['statusLabel', 'Status'],
+  ['foreignAmount', 'ForeignAmount', 'amount'],
+  ['foreignCurrency', 'ForeignCurrency'],
+  ['processed', 'Processed'],
+];
 
-// CSV column specs (key:Label:type) consumed by the generic server-side export.
-// Labels are English to match Classic's exported files; `:date` columns are
-// reformatted to dd-MM-yyyy server-side; `txns.0.documentNo` is a dotted path.
 const HEADER_CSV_COLUMNS = [
-  'documentNo:Document No.',
-  'name:Name',
-  'fileName:File Name',
-  'notes:Notes',
-  'importDate:Import Date:date',
-  'transactionDate:Transaction Date:date',
-  'lineCount:Lines',
-  'totalOut:Amount OUT',
-  'totalIn:Amount IN',
-  'status:Status',
-].join('|');
+  ['documentNo', 'DocumentNo'],
+  ['name', 'Name'],
+  ['fileName', 'FileName'],
+  ['notes', 'Notes'],
+  ['importDate', 'ImportDate', 'date'],
+  ['transactionDate', 'TransactionDate', 'date'],
+  ['lineCount', 'Lines'],
+  ['totalOut', 'AmountOut', 'amount'],
+  ['totalIn', 'AmountIn', 'amount'],
+  ['status', 'Status'],
+];
 
-// ETP-5020: same Classic-parity rationale as MOVEMENT_CSV_COLUMNS above —
-// `glItemName:G/L Item` is deliberately left unrenamed.
 const LINE_CSV_COLUMNS = [
-  'description:Description',
-  'lineNo:Line No.',
-  'date:Transaction Date:date',
-  'reference:Reference No.',
-  'bpartnerName:Business Partner Name',
-  'bpartnerFkName:Business Partner',
-  'glItemName:G/L Item',
-  'out:Amount OUT',
-  'in:Amount IN',
-  'matched:Matching Type',
-  'txns.0.documentNo:Financial account transaction',
-].join('|');
+  ['description', 'Description'],
+  ['lineNo', 'LineNo'],
+  ['date', 'TransactionDate', 'date'],
+  ['reference', 'ReferenceNo'],
+  ['bpartnerName', 'BusinessPartnerName'],
+  ['bpartnerFkName', 'BusinessPartner'],
+  ['glItemName', 'GlItem'],
+  ['out', 'AmountOut', 'amount'],
+  ['in', 'AmountIn', 'amount'],
+  ['matched', 'MatchingType'],
+  ['txns.0.documentNo', 'FinAccTransaction'],
+];
+
+/** The `columns=key:Label:type|…` spec of one of the tables above, labels in the session language. */
+function csvColumnSpec(columns, ui) {
+  return serializeExportColumns(columns.map(([key, label, type]) => ({ key, label: ui(`financeAccountExportCol${label}`), type })));
+}
 
 /**
  * The action buttons to the right of the tab strip: refresh (reconciliation only), edit, automatch
@@ -504,7 +497,7 @@ export function FinancialAccountDetail({ recordId }) {
           params: {
             action: 'lines',
             statementIds: selected.join(','),
-            columns: LINE_CSV_COLUMNS,
+            columns: csvColumnSpec(LINE_CSV_COLUMNS, ui),
           },
           filename: `${safeName}_lines`,
         });
@@ -519,7 +512,7 @@ export function FinancialAccountDetail({ recordId }) {
           params: {
             FIN_Financial_Account_ID: account?.id ?? recordId,
             ids: filtered.map((s) => s.id).join(','),
-            columns: HEADER_CSV_COLUMNS,
+            columns: csvColumnSpec(HEADER_CSV_COLUMNS, ui),
           },
           filename: `${safeName}_statements`,
         });
@@ -547,7 +540,7 @@ export function FinancialAccountDetail({ recordId }) {
         params: {
           FIN_Financial_Account_ID: account?.id ?? recordId,
           ids: rows.map((m) => m.id).join(','),
-          columns: MOVEMENT_CSV_COLUMNS,
+          columns: csvColumnSpec(MOVEMENT_CSV_COLUMNS, ui),
         },
         filename: `${safeName}_movements`,
       });

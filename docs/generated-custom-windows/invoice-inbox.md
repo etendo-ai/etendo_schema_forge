@@ -23,7 +23,7 @@ purchase invoice (completed, with the original file attached) and links it; the 
 "Confirmada". See "Confirm (ETP-6051)".
 
 Not in this story:
-- there is no row menu (the design's hover state has no kebab): Confirm exists in the batch bar and in the review panel's footer;
+- there is no row menu (the design's hover state has no kebab): Confirm exists in the batch bar and in the review panel's header;
 - "Mark for review" batch action — logic not in this story. The button is in the batch bar, shown
   disabled ("Próximamente"), as in the design;
 - inbound e-mail — out of phase 1. The e-mail card is a mockup (example address, Copy disabled);
@@ -109,7 +109,7 @@ Two independent axes, both required, checked by the menu AND by the page:
 - `apiBaseUrl` of the window is the spec (`/sws/neo/invoice-inbox`): the list is `apiFetch('/header?…')`,
   the upload `apiFetch('/upload', …)`, the discard `apiFetch('/header/{id}/action/discard', …)`. Every
   call goes through `useApiFetch`.
-- Row keys used: `fileName`, `source`, `created` (reception timestamp; there is no `creationDate`
+- Row keys used: `fileName`, `source`, `created` (reception INSTANT, serialized with the server's offset; shown in the viewer's zone, see "Time zones"; there is no `creationDate`
   key), `businessPartner` + `businessPartner$_identifier` + `businessPartner$taxID`
   (`_extraProperties=businessPartner.taxID,invoice.documentNo,duplicateOfInvoice.documentNo`), `extractedName`, `extractedTaxID`, `orderReference`,
   `invoiceDate` (date-only), `grandTotalAmount`, `status`, `errorCode`, `invoice$documentNo` (+ `invoice$_identifier` as fallback), `duplicateOfInvoice`
@@ -154,7 +154,7 @@ Definitions live in `invoiceInboxFilters.js` (pure).
   it): Proveedor (`CreatableSearchSelect` over the
   purchase-invoice vendor selector with `isVendor=Y`: rows "name / NIF · city", the selector answering `taxId` and `city` per item for `isVendor=Y` since ETP-6361; `businessPartner equals <id>`),
   Fecha de carga (`DateRangePopover`; closed it reads "Todas las fechas de carga" (`invoiceInboxFilterUploadDateAll`) while no range is picked, like "Todos los proveedores" / "Todos los orígenes", and the range once one is; `creationDate greaterOrEqual / lessOrEqual`, date
-  only) and Origen (`source equals UPLOAD|EMAIL`), then "Actualizar" on the right. With any of them active: "N resultado(s) · Limpiar" (N =
+  only, each bound with `minutesTimezoneOffset` = the browser's UTC offset on that day, so the picked day is the user's: see "Time zones") and Origen (`source equals UPLOAD|EMAIL`), then "Actualizar" on the right. With any of them active: "N resultado(s) · Limpiar" (N =
   `totalRows` of the same list read, exact). An empty result with a view active shows "Ninguna factura coincide
   con los filtros" and a "Limpiar filtros" button. Any change clears the selection and restarts the polling.
 - Pages of 50 with a "Cargar más" button; an appended page skips rows already on screen (offsets
@@ -205,7 +205,7 @@ leaves about 100 px for the file name beside its 32 px icon. Not done: shared ch
 
 | Column | Shows |
 |---|---|
-| Fecha de carga (first, sortable) | upload day (`created`, wall clock) and the time under it (`invoice-inbox-upload-date-{id}`, `…-upload-time-{id}`) |
+| Fecha de carga (first, sortable) | upload day (`created`, an instant in the viewer's zone) and the time under it (`invoice-inbox-upload-date-{id}`, `…-upload-time-{id}`) |
 | Documento | icon by file type (ETP-6361, `documentFileKind`): a PDF document icon (file with "PDF", `FilePdfIcon`) for `.pdf`, an image icon for `.jpg` / `.jpeg` / `.png`, the generic document icon for anything else; decided by the file-name extension and, when the name says nothing, by the row's `mimeType` / `contentType` if it carries one (the list does not today). The file name is a real `<button type="button">` that opens the review (see "Keyboard access" below); second line (ETP-6361): the origin, "Correo" with an envelope or "Carga manual" with an upload icon (`invoice-inbox-source-{id}`); the date moved to its own column |
 | Proveedor | line 1 the name (linked partner's, else the extracted one); line 2 by the vendor state the list carries (`vendorState`, `vendorCandidates`, see "Vendor line"); else "Sin datos" when there is no name |
 | Nº factura | number or "—"; amber copy icon "Posible duplicado de {docNo}" (the duplicate invoice's plain document number, `duplicateOfInvoice$documentNo`, the identifier only as a fallback) when `duplicateOfInvoice` is set and the row is not CONFIRMED/DISCARDED |
@@ -442,7 +442,7 @@ confirmation (`InvoiceInboxDiscardDialog.jsx`):
 - Discarded documents are read-only, cannot be selected and are purged by the server 90 days after the discard
   (ETP-6361, Log Clean Up on `ETGO_INCOMING_DOCUMENT.DISCARDED_AT`). The Estado column shows "Se eliminará el
   {dd/mm/aaaa}" = `discardedAt` + 90 days (`DISCARD_PURGE_DAYS`, `formatPurgeDay` in `InvoiceInboxCells.jsx`, calendar
-  days in the server's wall clock; nothing when `discardedAt` is absent). The 90 is a display constant that mirrors
+  days added to the instant and shown as the VIEWER's local day, see "Time zones"; nothing when `discardedAt` is absent). The 90 is a display constant that mirrors
   the server's fixed purge window (the list does not serve it).
   Server side (`docs/neo-headless.md`, "Purge of discarded documents"): `InvoiceInboxPurgeConfigStartup` ensures the
   Log Clean Up (`OBULOG_CONFIG`) row at startup (only when the table has none; deactivate it to stop the purge, do not
@@ -499,24 +499,28 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
 - **Which rows**: `isConfirmableRow` = `PENDING_REVIEW`, `READY`, and an `ERROR` whose `errorCode` is
   `CONFIRM_FAILED` (a retry) or `MISSING_FIELDS` (the server recomputes the verdict after claiming the row,
   so a document the user completed meanwhile succeeds). `UNREADABLE`, `SERVICE_FAILURE`, `FOREIGN_RECEIVER`,
-  PROCESSING, CONFIRMED and DISCARDED are skipped (the dialog's "omitidos"). A row whose data is still
+  PROCESSING, CONFIRMED and DISCARDED are skipped (the dialog's "se omitirán" note). A row whose data is still
   incomplete is sent anyway from the batch (the list has no validation data): the server answers `not_valid`
   for it and that document fails alone.
-- **Batch** (bar Confirmar → `InvoiceInboxConfirmDialog.jsx`): "Confirmar {n} facturas" ("Se crearán en Etendo
-  como facturas de compra en estado Completado, con el PDF original adjunto."), the "Importe total" PER
-  CURRENCY (one line per currency present, normally one; `summarizeConfirm`, `rowCurrencyCode`), "Se darán de
-  alta {n} productos nuevos en el catálogo." (sum of the rows' `newProducts`) and, when any, "Se omitirán {n}
-  documentos seleccionados porque no se pueden confirmar." (the rows that are not confirmable). A WARNING line
-  (amber, never disables Confirmar) says "{n} facturas tienen un total impreso distinto al de las líneas: se
-  crearán con el total de las líneas." when some confirmable row has `totalMismatch` (see below); the totals
-  shown stay the documents' totals. For the SINGLE confirm from the review panel the "Importe total" is the one
-  the panel's Total band shows NOW (`reviewDocumentTotal(review)`: lines total with the global discount from the
+- **Batch** (bar Confirmar → `InvoiceInboxConfirmDialog.jsx`; ETP-6361: the same 660px popup as the single one, one layout
+  with two contents): the green check circle, the title "¿Confirmar {n} facturas?" ("¿Confirmar factura?" when exactly one is
+  confirmable; `n` = the confirmable rows), the body "Los documentos se registrarán en Etendo con los datos y las
+  asociaciones que has revisado." ("La factura se registrará…" for one) and the buttons "Cancelar" / "Confirmar" (always
+  "Confirmar", no icon; the focus opens on Cancelar). It shows NO amounts, vendors or totals, and NO notes about new
+  products, payment terms to create or reactivate, or a total that differs from the printed one (the keys
+  `invoiceInboxConfirmNewProducts*`, `...NewPaymentTerm*`, `...ReactivatePaymentTerm*`, `...MismatchWarn*`, `...Total*`
+  and `...TitleOne/Many`, `...BodyOne/Many` are no longer read; the model helpers `countNewPaymentTerms` /
+  `countReactivatedPaymentTerms` stay exported but unused). The ONE note kept: "Se omitirán {n} documentos seleccionados
+  porque no se pueden confirmar." (the rows that are not confirmable; rendered as the shared `InfoBanner` warning banner, the same one as the Sales Order confirm popup: left accent bar, warning triangle icon, left-aligned text; `invoice-inbox-confirm-skipped`), between the
+  body and the buttons, only when there are some. When no selected document can be confirmed (confirmable 0, skipped > 0, preview ready) the title is "Ninguna factura se puede confirmar" (`invoiceInboxConfirmBatchTitleNone`), the body paragraph is omitted, and Confirmar stays disabled. While the run goes the body becomes "Confirmando {done} de {total}…
+  No cierres esta ventana." and the button reads "Confirmando…" with a spinner (both buttons disabled, X hidden, Escape and
+  outside clicks ignored); while the preview is loading or failed the body says so and the button is disabled or reads
+  "Reintentar". The single confirm from the review panel has the same shell with the "Resumen de la factura" card (below);
+  its "Importe total" is the one the panel's Total band shows NOW (`reviewDocumentTotal(review)`: lines total with the global discount from the
   document the panel holds, so a pending edit counts; the invoice grand total once confirmed), never the list
   row's `grandTotalAmount` as last fetched nor the read's server `totals` (ETP-6361 live QA, BUG-A: after setting a
   quantity the dialog said 121,00 while the panel said 2.541,00; with a 10 % global discount it showed the
-  undiscounted total although the invoice created was the discounted one). The batch dialog (panel closed) keeps
-  the list rows' saved totals. Cancelar /
-  Confirmar; the focus opens on Cancelar. The bar's Confirmar is disabled when no selected row is
+  undiscounted total although the invoice created was the discounted one). The bar's Confirmar is disabled when no selected row is
   confirmable, and while a run is in flight.
 - **Queue** (`useInvoiceInboxConfirm.js`, `runConfirmQueue`): ONE REQUEST AT A TIME, in selection order
   (the completion takes the next number of the sequence, so numbering stays contiguous), with progress
@@ -541,19 +545,38 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   **Duration:** the confirm and discard result toasts last 6 s on success and 10 s on warning or error, and
   carry a close button (`toastOptions` in `InvoiceInboxPage.jsx`). Only those call sites: every other toast
   keeps the global default (about 4 s).
-- **Single, from the review panel** (footer): "Confirmar factura" is enabled on a PENDING_REVIEW or READY
+- **Single, from the review panel** (header, ETP-6361: it moved from the footer to the right of the header, before the
+  close X, next to "Marcar como revisada"): "Confirmar factura" is enabled on a PENDING_REVIEW or READY
   document with no required field pending and nothing saving (`canConfirm`; marking as reviewed is NOT
   required, it stays optional and live). It flushes the pending saves, sends `{updated}` (the panel's
-  token) and, on success, shows the toast and moves to the NEXT pending document of the current filter —
-  the first row after the open one that is PENDING_REVIEW or READY (`nextPendingRow`) — or closes the panel
-  when there is none. When no pending row is loaded and the server has more pages, it loads the next page(s)
-  and looks again; the confirmed row is re-read at once and the whole list reloads when the panel finally
-  closes. While a confirm is in flight the panel cannot navigate, close or discard, and a second click sends
-  nothing (one confirm per document); if the answer arrives anyway, the toast always shows. `stale_document` / `not_confirmable` reload the
+  token) after the single-document popup (below). On success it shows the green toast "Factura confirmada
+  correctamente" (`invoiceInboxReviewConfirmedToast`; this text is only for the single confirm's success, the
+  batch toast above is unchanged) and CLOSES the panel back to the list (ETP-6361: it no longer moves to the next
+  pending document; `nextPendingRow`, the auto-advance and the panel's "skip confirmed documents" walk were removed),
+  and the list and the counters reload, so the row shows "Confirmada" (or leaves the tab). While a confirm is in
+  flight the panel cannot navigate, close or discard, and a second click sends nothing (one confirm per document);
+  if the answer arrives after the panel left that document, the toast still shows and the list reloads without
+  closing anything. `stale_document` / `not_confirmable` reload the
   document with the usual notice; `not_valid` adopts the new `missing`; other refusals show their reason in
   the save status and reload the document.
+- **Single-document popup** (`InvoiceInboxConfirmDialog.jsx` with `variant="single"`, passed only by
+  `InvoiceInboxReviewDrawer.jsx`; ETP-6361, Alexandra's design): a 660px-wide dialog (max, with a 16px viewport margin; 16px radius, 28px padding, the
+  corner X at the top right) with a centered 52px light-green circle holding a check-in-circle icon, the title
+  "¿Confirmar factura?" (20px semibold), the fixed text "La factura se registrará en Etendo con los datos y las
+  asociaciones que has revisado." (14px), a muted block "Resumen de la factura" holding a white bordered card with two
+  equal cells split by a divider, "Proveedor" (the vendor name the panel shows now: `vendorView(...).name`, else the
+  extracted name, else the list row's; it wraps, never an ellipsis) and "Total" (the panel's current total with its
+  currency, bold), then, space-between, "Cancelar" (outline pill, left, focused on open) and "Confirmar factura"
+  (primary pill, right, no icon), both 40px high and content-sized (they wrap under each other when the dialog is
+  too narrow). It
+  shows NO notes: nothing about new products, payment terms to create or reactivate, or a total that differs from the
+  printed one (the panel's own banner carries that), and it has no preview or progress. The busy lock is the batch
+  dialog's (while the confirm runs: `aria-busy`, both buttons disabled, spinner and "Confirmando…", the corner X
+  hidden, Escape and clicks outside ignored). The batch dialog (bar Confirmar) shares this shell and the busy lock but has no summary card (see "Batch"). Test ids added:
+  `invoice-inbox-confirm-single-icon`, `-single-summary` (`-summary-title`), `-single-vendor` (`-vendor-value`),
+  `-single-total` (`-total-value`); the title, body, `-cancel`, `-confirm` and `-spinner` keep their ids.
 - **Failed confirm**: the document is ERROR / `CONFIRM_FAILED`; the panel shows a destructive banner
-  ("No se pudo crear la factura") with the reason in the user's language and the footer button reads
+  ("No se pudo crear la factura") with the reason in the user's language and the header button reads
   "Reintentar" (same confirm). The server stores the reason as an identifier (`errorDetail` is the JSON
   `{"v":1,"code","params","text"}`, ETP-6051) and the review answer adds `errorInfo {code, params}`;
   `confirmFailedDetail` (`invoiceInboxMessages.js`, table `CONFIRM_FAILED_DETAIL_KEYS`, steps in
@@ -593,10 +616,10 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   `true` is true, empty / null is false, rows saved before the column exists have it empty) is only what the LIST
   row carries and goes stale after an edit: the dialog warning above is NOT fed by it but computed from the live
   review (`reviewTotalMismatch`, the very verdict of the panel banner, from the lines, discount and printed total
-  the panel holds now) for the single confirm (`InvoiceInboxReviewDrawer.jsx`) and for the batch dialog
-  (`useInvoiceInboxConfirmPreview` reads each review). Before ETP-6361's live QA the dialog counted the stale list
+  the panel holds now) for the batch dialog (`useInvoiceInboxConfirmPreview` reads each review); the single-document popup
+  (ETP-6361) shows no mismatch note at all, the panel's own banner carries it. Before ETP-6361's live QA the dialog counted the stale list
   flag and warned "1 factura tiene un total impreso distinto al de las líneas" with lines and total both 121,00; the confirm answer's boolean `totalMismatch` adds a neutral "{n} con total distinto al
-  impreso" to the toast (success stays success), for the batch and for the single panel confirm.
+  impreso" to the BATCH toast (success stays success); the single panel confirm's toast is the fixed "Factura confirmada correctamente".
 - **Total mismatch rule** (`totalMismatch()` in `invoiceInboxReviewModel.js`, the panel banner and the backend's
   flag): only when `totalSource` is `printed`; a printed total that is null, empty, text or non-finite NEVER
   warns; both totals are converted to integer units of the currency's own scale (`currency.scale`: 0, 2, 3…,
@@ -621,7 +644,7 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   text, wrapping, dismissible, no retry; `invoice-inbox-review-refusal`). It clears on the next edit or confirm.
   Only `confirm_failed` offers "Reintentar" (via its own banner with the stored reason). The header's save slot
   is truncated, so the close button is never pushed out at 360 / 390 / 420px.
-- **Clicking Confirmar / Marcar como revisada while an input is focused**: pressing the button blurs the input,
+- **Clicking Confirmar / Marcar como revisada while an input is focused** (both buttons are in the header since ETP-6361): pressing the button blurs the input,
   whose commit starts a save before the click lands, so a save in flight does NOT disable either button. The
   click waits for the save, adopts the token it returned and only then sends (`flush`, then the fresh
   `updated`); a failed save, a reload caused by it, or a document left with required fields pending sends
@@ -632,11 +655,8 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   (`stale_document`, `not_confirmable`, ...) reloads the document and the next click sends the NEW token; any
   other refusal or a network error leaves the click available. Only a failed SAVE blocks it until the user
   edits or presses "Reintentar".
-- **Footer and chat bubble**: the footer keeps 76px of right padding so the app's floating chat bubble never
-  covers the primary action.
-- **Counter after a confirm**: documents confirmed from the panel leave the walk and the "n de total" counter at
-  once (until the list reloads when the panel closes).
-- **Batch dialog labels**: with more than one currency each total reads "Importe total (EUR)" / "(JPY)".
+- **Footer and chat bubble**: the footer (now only the pending counter) keeps 76px of right padding so
+  the app's floating chat bubble never covers the counter, which sits at the right edge.
 - **Fields**: `currency`, `newProducts` and `errorDetail` are read-only `header` fields in `decisions.json`
   (`grid: false, form: false`; `totalMismatch` too), served in the list like `invoice`; the review answer carries
   `currency {id, isoCode, symbol, scale, rate, source}` (`rate`: the org-to-document rate on the invoice date, `1`
@@ -648,9 +668,51 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
 - **Confirmed document**: read only. The list row shows "{docNo} · Completada" as a link to the purchase
   invoice; the panel's green banner shows "{docNo} registrada en Etendo · Completada" and an "Abrir la factura
   {docNo}" link. ADJUSTED is untouched.
-- Affected files: `invoiceInboxConfirmModel.js` (pure: summary, numbering, toast, next row),
+- Affected files: `invoiceInboxConfirmModel.js` (pure: summary, numbering, toast),
   `useInvoiceInboxConfirm.js`, `InvoiceInboxConfirmDialog.jsx`, `InvoiceInboxInvoiceLink.jsx`, and the
-  existing page, bar, footer, drawer, banners, cells and editor (`confirm`).
+  existing page, bar, header, footer, drawer, banners, cells and editor (`confirm`).
+
+### Matching result per line (ETP-6520)
+
+Confirming a purchase invoice also links its lines to goods receipts and purchase orders, **only for accounts with the backend feature flag `purchase-invoice-auto-matching` on (off by default, per account; with it off the answer carries `matching: []` and nothing extra is shown)** (plan:
+`docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md`). The confirm answer carries a top-level `matching`
+array (always present on success, also when `alreadyConfirmed` is true): per invoice line
+`{lineNo, product: {id, name}, invoicedQty, links: [{kind: 'receipt'|'order', documentNo, lineNo, qty}], unlinkedQty}`.
+A missing or non-array `matching` (older backend) is treated as `[]` and nothing extra is shown.
+
+How the backend matches, in plain words: receipts first, then orders, oldest first (by movement date, then creation).
+Only completed documents of the same organization tree and currency are candidates. A line that consumes several
+sources is split into one invoice line per source (partial consumption splits lines). A line with no candidates is
+confirmed unlinked, which is not an error.
+
+What the SPA shows:
+
+- **Confirm from the review panel (one document):** after the plain success toast ("Factura confirmada correctamente") and
+  while the panel closes (ETP-6361), `InvoiceInboxMatchingResultDialog.jsx` opens over the page (it is page-level, so it
+  survives the panel closing) with one row per invoice line: product, invoiced quantity, each link as
+  "Albarán|Pedido {documentNo} · línea {n} · {qty}", and the unlinked quantity highlighted when greater than 0 (the units
+  left pending to link). A line with no links at all shows a neutral "Sin vincular a ningún albarán ni pedido". The
+  dialog opens ONLY when at least one line has a link (also on the `alreadyConfirmed` replay); when nothing was linked only the plain toast shows (the panel's toast carries no matching aggregate; the dialog has the detail). Its summary line uses the same singular/plural keys as the toast. Quantities use `formatGroupedNumber` (up to 2 decimals), never money formatting.
+- **Bulk confirm from the batch bar:** the toast keeps its text and appends a short aggregate when something was linked
+  or left unlinked ("N líneas vinculadas a albaranes/pedidos · N líneas con unidades sin vincular"); no dialog.
+- **Navigable links (ETP-6520):** each receipt/order link is the app's related-documents pill (`DocChip`, types `receipt` and
+  `order` of `docChipTypes.jsx`, so the icon, colour and route prefix `/goods-receipt` / `/purchase-order` come from there).
+  When the link carries `documentId` (header id of the receipt or order; absent on an older backend) the pill is clickable:
+  a plain click closes the dialog and goes to the document in the same tab; Ctrl/Cmd/Shift click or the middle button opens
+  the same route in a new tab (`getRouterBase()` + path) and keeps the dialog. Without `documentId` it is a plain pill.
+  The footer shows "Ver factura {nº}" (`invoiceInboxMatchViewInvoice*`) when the confirm answer has the invoice id
+  (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar"; it is the blue `PopupButton` variant `brand` (`--primary`, the same colour as the Inbox's other primary buttons). Test ids:
+  `invoice-inbox-match-pill-{lineNo}-{i}` (`data-navigable`), `invoice-inbox-matching-view-invoice`.
+- The dialog's own pills say "Albarán" (its `invoiceInboxMatchLink*` keys); the related-documents chip label `receiptDoc`
+  ("Recibo #n" in `es_ES` / `es_AR`) is not read by the dialog and was left as it was.
+- The "Cerrar" button is the shared pop-up pill (`PopupButton` variant `secondary` in a `PopupFooter`, ETP-6575; precedent: the result state of `SifSendingModal`), no icon.
+- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán · línea {n} · {qty}"); no number is invented.
+- Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
+  built by `confirmRow` carries the normalized `matching`; the page normalizes the panel's answer itself (`normalizeMatching`) before opening the dialog.
+- Keys: `invoiceInboxMatch*` (no summary key: the summary reuses the toast ones) and `invoiceInboxConfirm{Matched,Unmatched}{One,Many}` in `en_US`, `es_ES`, `es_AR`.
+- Test ids: `invoice-inbox-matching-dialog`, `-title`, `-summary`, `-lines`, `-close`; per line
+  `invoice-inbox-match-line-{lineNo}` (`data-state` = `linked`|`partial`|`unlinked`), `-product-`, `-invoiced-`,
+  `-link-{lineNo}-{i}`, `-unlinked-`, `-none-`.
 
 ## Review panel (ETP-6050, S1 and S2)
 
@@ -658,22 +720,38 @@ S1 is the read-only panel described here; S2 makes it editable (see "Editing (ET
 which supersedes every "inert" / "disabled in S1" remark of this section). A drawer (`InvoiceInboxReviewDrawer.jsx`), its own shell used only by this window, built
 from the shared `Sheet` pieces (root, portal, overlay, title, close) plus the Radix content, to
 follow the design: flush to the right edge and the full viewport height, width
-`min(1280px, 100vw - 48px)`, 16px radius on the left corners, a 260 ms slide-in over a veil of
+`min(1340px, 100vw - 48px)`, 16px radius on the left corners, a 260 ms slide-in over a veil of
 `rgba(27, 26, 31, .45)` with a 200 ms fade. It is NOT `GenericPreviewModal` and shares nothing with
 it. Closes on an outside click, on the X of its header and on Escape (kept for accessibility). The
 document is on the left (the remaining width, `border-subtle` background); the form on the right
-(`min(560px, 55%)`, at least 420px, left border, own scroll with 18/20/24 padding, fixed footer).
+(`min(652px, 55%)`, at least 420px, left border, own scroll with 18/20/24 padding, fixed footer, Descartar and the counter only).
 Typography is the system's (no font family is set); colours are the system's tokens. Text taken
 from the document (banners, "En el documento: «…»", names) wraps anywhere, so the form pane never
 scrolls horizontally; the numeric line cells keep the design widths and carry the full value in
 `title`.
 
-- **Header** (`InvoiceInboxReviewHeader.jsx`, 60px): file-type icon (file for PDF, image for
-  JPG/PNG), file name (17px bold, the dialog title), status tag (`STATUS_LABEL_KEYS` /
-  `STATUS_TONES`), the origin line "Correo de {sender} · {date time}" (e-mail) or "Carga manual ·
-  {date time}" (`formatReceived`), an empty `aria-live` save-status slot (S2 fills it), "{n} de
-  {total}", previous / next (chevron icon buttons) and the close X (the Sheet's absolute close
-  button is not drawn). The header shows the list row's data until the read arrives.
+- **Header** (`InvoiceInboxReviewHeader.jsx`, 60px), left to right: file-type icon (file for PDF, image for
+  JPG/PNG), file name (17px bold, the dialog title) with the status tag (`STATUS_LABEL_KEYS` / `STATUS_TONES`) and,
+  under them, the origin line "Correo de {sender} · {date time}" (e-mail) or "Carga manual · {date time}"
+  (`formatReceived`, in the viewer's zone); right after that block (ETP-6361) previous / next (chevron icon buttons, the
+  navigation and their disabled / aria logic unchanged); then, on the right, an empty `aria-live` save-status slot, the
+  review actions and the close X (the Sheet's absolute close button is not drawn). The "{n} de {total}" position
+  counter was REMOVED from the header (ETP-6361; the nav hook still computes `position` / `total`, nothing shows them).
+  The header shows the list row's data until the read arrives.
+  ETP-6361 — **review actions** (design: right side, before the close X; `ReviewActions` in the header), left to right:
+  the primary "Confirmar factura" (check icon; "Reintentar" on a failed confirm; a spinner while it runs), the outline
+  "Marcar como revisada" (eye icon; a spinner while it runs; hidden on a READY document), the outline "Reprocesar" (it
+  used to sit apart, between the save status and the position) and the icon-only danger "Descartar" (32px, trash; it used
+  to be in the footer; the ETP-6049 dialog and queue). Rules, all as they were: handlers, `canConfirm` / `canMarkReviewed`,
+  Confirmar / Marcar disabled while marking / confirming (Confirmar also while discarding), the "Próximamente" fallback
+  when a handler is missing, Confirmar / Marcar none on a CONFIRMED or DISCARDED document, while the review has not
+  arrived and on a locked (`editable: false`) one; Reprocesar only while the document can be reprocessed and the page
+  gave `onReprocess` (disabled while a confirm or marking runs); Descartar once the review arrived, only while the
+  document can be discarded (locked or not), disabled while discarding or confirming. Under 1100px the labelled buttons
+  collapse to 32px icon buttons (the label stays as `aria-label` and tooltip), Reprocesar is hidden under 480px, so at
+  390px the title keeps its room (it still truncates, never breaks) and nothing overflows. Test ids unchanged:
+  `invoice-inbox-review-confirm`, `-mark-reviewed`, their `-wrapper`, `-reprocess`, `-discard`, `-prev`, `-next`, plus the
+  container `invoice-inbox-review-header-actions`; `invoice-inbox-review-position` no longer exists.
 - **Viewer** (`InvoiceInboxReviewViewer.jsx`): a toolbar "DOCUMENTO ORIGINAL", zoom out, "{zoom}%",
   zoom in, download (30px icon buttons), above the document. `useMainAttachment` on table
   `ETGO_Incoming_Document` plus the shared `PdfViewer` (`zoom` prop, `hideToolbar`, no floating
@@ -726,7 +804,7 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     differs from the printed one the matcher returns "Proveedor nuevo" directly, without candidates; the destructive error "Elige uno de los
     proveedores propuestos"; disabled in S1); new (solid-border block on a muted background, user-plus
     icon, bold "Proveedor nuevo." + hint, ghost "Buscar existente", then name, NIF/CIF and
-    the address — dirección, código postal, ciudad, país (the extracted country by
+    the address — primera línea (+ segunda línea with the structured flag off), código postal, ciudad, país (the extracted country by
     name, Spain when empty, decision 8) and, since ETP-6361, Región — laid out like the Contacts location editor
     (`LocationEditorModal`, see "New-vendor address" below); none (an inert field "Selecciona un proveedor de Etendo…"
     and "Indica el proveedor"). A confirmed / discarded document shows the vendor as plain text.
@@ -770,7 +848,31 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       the server checks a region against the country of the same patch, and the write queue keeps one slot per key, so separate keys
       could replay a region before its country (`region_country_mismatch`). `countryName` is omitted only when nothing is stored (Spain by
       default); a printed name the browser resolves to an ISO code is sent as that code.
-    - Flag OFF: the flat "Dirección" line stays; Número and Nombre del edificio are not shown and never sent.
+    - OCR seed with the flag ON (ETP-6361, server side, `AddressLineSplitter` / `InboxMatcher.extractedVendor`): the OCR reads ONE address
+      line, so the server splits it when the document is built and the form arrives already filled: "C/ Ercilla 18" shows "C/ Ercilla" in
+      "Calle" and "18" in "Número"; "Calle Mayor 10, 2ºB" shows "Calle Mayor", "10" and "2ºB" in "Nombre del edificio" (only a floor/door
+      fragment starting with an ordinal or a word such as piso, planta, puerta, bajo, izq goes there); "Carrer de Balmes 12-14" keeps the range
+      in "Número"; a postal code / city that repeat at the end of the line ("Calle Alcalá 120, 28009 Madrid") are dropped from "Calle" because
+      they have their own fields; "25 de Mayo" keeps its number in the street. A line the split cannot read stays whole in "Calle" and
+      "Número" stays empty (placeholder "s/n", saved as "s/n"). The person sees and can edit all three; the SPA does no splitting of its own
+      and the confirm never re-splits a stored number. With the flag OFF nothing is split: the whole line is "Primera línea" and "Número" is
+      not seeded. "Reprocesar" applies the split to a document read before the flag was on (a stored new vendor that still has the matcher's own single-line
+      address, or the split one after the flag went off, is replaced by the new reading; a typed address, number or building name is kept as the
+      person's edit). Without reprocessing, a document read while the flag was OFF and confirmed with it ON gets the same split at confirm (blank
+      "Número" only).
+    - Flag OFF (flat layout, `FlatStreet`): row 1 NIF/CIF | "Primera línea" (`invoiceInboxReviewFieldAddress`, key `address`, optional, max 60,
+      the `C_Location` address line 1); row 2 (`...-new-address2-row`) "Segunda línea" (`invoiceInboxReviewFieldAddress2`, key `address2`, optional,
+      max `ADDRESS_LINE_MAX_LENGTH` = 60, `C_Location.ADDRESS2`, flexible) | Código postal (96px); Número and Nombre del edificio are not shown and
+      never sent. "Segunda línea" is never shown with the flag ON (there Address2 is composed from Número / Nombre del edificio); a stored
+      `address2` is then ignored by the server when the contact address is created. It is not an "address input" of the required-parts check
+      (that check only runs with the flag ON, where the field is hidden).
+    - Locality row: after the street rows, one row in tab order, as two groups (`...-new-locality-city-group`, `...-new-locality-region-group`) that wrap
+      (flex-wrap, no container query: Tailwind 3 has none here). Flag ON: Código postal (96px) | Ciudad (flexible) | País (118px) | Región (flexible, min 170px;
+      its options depend on the country); the groups are 258px / 300px min, share a row from a 570px form and wrap into "Código postal + Ciudad" over
+      "País + Región" below that. Flag OFF: the postal code moved up beside "Segunda línea", so the row is Ciudad (flexible, group 140px min) | País (118px) |
+      Región, sharing a row from 452px and wrapping into "Ciudad" over "País + Región". Ciudad is required only with the flag ON.
+      The region value truncates with a `title` tooltip and its list opens at least 240px wide (`EntityPicker` / `InlineSearchCombo` opt-in prop
+      `dropdownMinWidth`).
     - Región (both layouts): an optional picker over the regions of the chosen country, DISABLED ("Selecciona un país primero") until a
       country is known. It reads `contacts/locationAddress/selectors/C_Region_ID?C_Country_ID=<id>` (the first selector the editor
       tries); the shared `LocationEditorModal` keeps its own bespoke region loader, so the inbox uses the standard `EntityPicker`
@@ -813,7 +915,8 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       shown through `invoiceInboxSaveErrorUnknownRegion` / `invoiceInboxSaveErrorRegionCountryMismatch`. The region has the clear X
       (`EntityPicker` `onClear`); changing the country clears the region.
     - Patch keys of the new vendor (`newVendor {fields}`, one key per edit, autosaved): the existing `name`, `taxId`, `address`,
-      `postalCode`, `city`, `countryName`, `email`, `phone` plus `buildingNumber` and `buildingName` (flag on only) and `region`
+      `postalCode`, `city`, `countryName`, `email`, `phone` plus `address2` (the flat layout's second line, flag off only in the UI; max 60, `invalid_value`
+      beyond), `buildingNumber` and `buildingName` (flag on only) and `region`
       (the `c_region` id; `""` clears it). The region name (`regionName`, optional in the answer) is only a display copy.
   - Cabecera: a 2-column grid: Nº factura | Fecha de factura * (calendar icon inside the input,
     `formatCalendarDate`; red border, the amber "Revisar" tag and "Indica la fecha de factura"
@@ -890,17 +993,15 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     (decision 4: non-blocking, only when `totalSource` is `printed` and the printed total differs
     from the lines total by more than ONE cent, compared in integer cents; never on confirmed /
     discarded).
-- **Footer** (`InvoiceInboxReviewFooter.jsx`): an icon-only danger Descartar (32px, trash,
-  label "Descartar"; only when the document can be discarded; the ETP-6049 dialog and queue),
-  the "{n} obligatorios pendientes" counter taking the free space (right-aligned, destructive
-  while pending), "Marcar como revisada" (secondary, hidden when READY) and "Confirmar factura"
-  (primary, check icon). "Marcar como revisada" is live (S2) and "Confirmar factura" is live too (ETP-6051,
-  "Reintentar" on a failed confirm; see "Confirm (ETP-6051)"); without their handlers (a footer rendered on
-  its own) they stay disabled ("Próximamente"). Under 480px the actions take a full-width row. A READY document shows "Revisada por ti"
-  as muted text in the counter slot. CONFIRMED and DISCARDED have no footer. Discarding from the
+- **Footer** (`InvoiceInboxReviewFooter.jsx`): only the "{n} obligatorios pendientes" counter (right-aligned,
+  destructive while pending) or, on a READY document, "Revisada por ti" as muted text. ETP-6361: "Marcar como revisada",
+  "Confirmar factura", "Reprocesar" and the icon-only Descartar are NOT here any more, they live in the header (see
+  "Header"; "Marcar como revisada" is live since S2, "Confirmar factura" since ETP-6051, "Reintentar" on a failed
+  confirm; see "Confirm (ETP-6051)"). CONFIRMED and DISCARDED have no footer, and neither does a locked document or one
+  with no pending field that is not READY: the footer renders NOTHING when it has nothing to show. Discarding from the
   panel closes it (only when that document was actually discarded: a failed discard keeps the
   panel open, with its error toast) and always reloads the list and counters.
-- **Navigation** (`useInvoiceInboxReviewNav.js`): "{n} de {total}" uses the current filter's counter
+- **Navigation** (`useInvoiceInboxReviewNav.js`): its `position` / `total` ("{n} de {total}", no longer drawn in the header) use the current filter's counter
   as the total only while more pages exist (never less than the loaded openable rows); at the end of
   the list the total is exactly the loaded OPENABLE rows (the counter also counts PROCESSING rows). On close, focus returns
   to the element that opened the panel (the pencil, or the clicked row's pencil), unless it left
@@ -1000,11 +1101,11 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     "+ Crear proveedor" on top, check on the selected row, anchored to its field, `autoFocus={false}` so it does not open on its own;
     `invoice-inbox-review-vendor-search`); "Buscar existente" (new, ETP-6361) uses `VendorSelect` (`CreatableSearchSelect`, same selector); candidates are live radios plus "Ninguno - crear nuevo proveedor o elegir existente" (`newVendor`
     without fields); a NEW supplier's fields (name, NIF, address (street, number and building name with the structured
-    flag), postal code, city, country picker, region picker, e-mail, phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
+    flag; first and optional second line without it), postal code, city, country picker, region picker, e-mail, phone) are editable and saved as `newVendor {fields}` into `vendor.extracted`.
   - Product per line: candidates, search (purchase-invoice line product selector), "Crear producto nuevo" and,
     for a new product, name plus category and unit pickers (only ids are sent; the names come back resolved from the ids in the request language and only when the id resolves, so a committed id without a name shows "Desconocido" and stays selected) (`product` spec selectors, opening on the committed
     value) saved as `newProduct`; a new product needs category and unit to be complete.
-  - Footer: the counter comes from the server's `validation`; "Marcar como revisada" is enabled only on a
+  - Footer / header: the counter (footer) comes from the server's `validation`; "Marcar como revisada" (header, ETP-6361) is enabled only on a
     valid PENDING_REVIEW document (a save in flight does not disable it: the click waits for the save; `mark-reviewed`, flushes first); the answers are: valid PENDING_REVIEW -> READY (`REVIEWED = Y`);
     invalid PENDING_REVIEW (legacy rows or a lagging status) -> 422 `not_valid` with the recomputed `missing`,
     the new `updated` token and `documentStatus` ERROR (the panel adopts all three without a reload, so the
@@ -1139,7 +1240,8 @@ date marks the document Ajustado; recalculating after an invoice date or supplie
 AI proposal (term and due date) is stored as `header.originalPayment`, so the history is derived as AI
 value versus final value; the History tab is out of scope.
 
-The review footer opens the same confirmation summary used by a selection. The selection summary
+The review header's "Confirmar factura" opens the single-document confirmation popup (the batch dialog's own
+summary is the selection's). The selection summary
 reads review data for eligible rows, skips documents with current confirmation blockers, and counts
 distinct proposed terms by creation scope and days. Confirmation reuses the simple term of those days
 (reactivating an inactive one) or creates it through the regular payment-term creation, and assigns
@@ -1252,6 +1354,25 @@ order draws no sort arrow; the counter is a filled pill on every tab; the three 
 - **Reprocess re-runs OCR.** Each reprocess makes one new paid OCR call per document, replaces the stored extraction and re-applies
   the user's edits; the baseline is rebuilt with today's matcher and catalog (see "Reprocess (ETP-6361)").
 
+## Time zones (ETP-6361, same fix as ETP-6620 for Product Movements)
+
+`created` (reception) and `discardedAt` are real INSTANTS: the backend serializes them with the server's offset
+(`2026-12-14T02:47:11-03:00` on a server in Argentina, `...+00:00` on a UTC production server). The SPA reads them with
+`parseInstant` (`lib/instant.js`; a value with no zone, from an older backend, is read as UTC) and renders them with
+`formatDateTimeParts` (`lib/formatDateTime.js`), so the DAY and the TIME are the viewer's browser zone, not the server's
+wall clock: "Fecha de carga" (day and the time under it), the origin line of the panel header ("Carga manual · dd/mm/aaaa,
+hh:mm", `formatReceived`) and the purge day of a discarded document (`formatPurgeDay`: `discardedAt` + 90 CALENDAR days
+added in the viewer's zone, shown as the viewer's local day). `parseWallClockInstant` is NOT used for these any more
+(it stays for business dates only).
+
+Upload-date filter: the picked days are date-only (`yyyy-mm-dd`) and are the user's days. Each `creationDate` bound carries
+`minutesTimezoneOffset` (the browser's UTC offset east of UTC, read on that very day so a DST change inside the range is
+right per bound; Córdoba is -180), the criterion key core's `AdvancedQueryBuilder` reads to turn the client's day into the
+server's interval. The inbox list goes through the same NEO criteria path as the Movements tab; not exercised live
+against a server in another zone yet. Limitation (as in Movements): core reads the server offset at "now", so across a
+server DST change a bound on the far side of it can be off by that shift. Sorting by `created` orders instants and needs
+nothing.
+
 ## Polling of PROCESSING rows
 
 `useProcessingRowsPoll`: while at least one loaded row is `PROCESSING` and the browser tab is visible,
@@ -1281,7 +1402,7 @@ from another tab, never trigger it, nor does a row that is still PROCESSING).
   the inbox-local wrapper `data-testid="invoice-inbox-table-loading"` around the table (otherwise
   `invoice-inbox-table-wrap`); the table itself is never remounted.
 - While the review panel is open the poll only refreshes the counters (`reloadCounts`): a poll-triggered refetch would
-  reset the list to page 1 behind the panel and shift its previous / next walk and its "n de total". The rows are still
+  reset the list to page 1 behind the panel and shift its previous / next walk. The rows are still
   swapped in place. The panel's close (`refreshReviewed`) reconciles: it re-reads the opened rows and refetches the active
   tab when any row on screen (including those the poll settled meanwhile) no longer belongs to it
   (`reloadIfLeftTab()` without argument checks every row on screen).
@@ -1305,8 +1426,7 @@ it in `reviewSeconds` and turns it into the processing-time KPI (PDF vs manual).
   instance, started when the dialog opens; see "Confirm timing (ETP-6615)"). The upload share is the only part that
   does not follow the idle rule.
 - **Hook** (`useInvoiceInboxReviewTimer.js`), mounted in `InvoiceInboxPage.jsx` with `review.openId`: an effect on
-  `openId` covers close, silent close after a reprocess or discard, previous / next and the auto-advance after a
-  confirm. It reports every 30 s while a document is open, on every switch or close, when the tab is hidden and on
+  `openId` covers close, silent close after a reprocess, discard or confirm, and previous / next. It reports every 30 s while a document is open, on every switch or close, when the tab is hidden and on
   `pagehide` / unmount (the last two, and the hidden one, with `keepalive`). Entries a report did not deliver (no
   HTTP answer, 408, 429, 5xx) are put back and travel with the next one; a refusal that would repeat
   (`feature_disabled`, `access_denied`, `invalid_request`) drops them. It never shows anything and never rejects.
@@ -1387,13 +1507,15 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 `invoice-inbox-discard-dialog-title`, `invoice-inbox-discard-dialog-body`, `invoice-inbox-discard-cancel`,
 `invoice-inbox-discard-confirm`, `invoice-inbox-discard-spinner`; confirm dialog (ETP-6051):
 `invoice-inbox-confirm-dialog`, `invoice-inbox-confirm-dialog-title`, `invoice-inbox-confirm-dialog-body`,
-`invoice-inbox-confirm-totals`, `invoice-inbox-confirm-total-{CURRENCY}`, `invoice-inbox-confirm-new-products`,
-`invoice-inbox-confirm-skipped`, `invoice-inbox-confirm-cancel`, `invoice-inbox-confirm-confirm`,
+(removed in ETP-6361: `invoice-inbox-confirm-totals`, `-total-{CURRENCY}`, `-new-products`, `-new-payment-terms`, `-reactivated-payment-terms`, `-mismatch`; the circle and title block are `invoice-inbox-confirm-single-icon` in both modes)
+`invoice-inbox-confirm-skipped`, `invoice-inbox-confirm-cancel`, `invoice-inbox-confirm-confirm`, single variant (ETP-6361):
+`invoice-inbox-confirm-single-icon`, `-single-summary`, `-single-summary-title`, `-single-vendor`, `-single-vendor-value`,
+`-single-total`, `-single-total-value`,
 `invoice-inbox-confirm-spinner`; the invoice link of a confirmed row: `invoice-inbox-status-reason-{id}` (now
 an `<a>`); menu: `menu-item-invoice-inbox`.
 
 Review panel (prefix `invoice-inbox-review-`): `-drawer`, `-veil`, `-header`, `-title`, `-status`,
-`-origin`, `-save-status`, `-position`, `-prev`, `-next`, `-close`, `-left`, `-right`, `-scroll`,
+`-origin`, `-save-status`, `-prev`, `-next`, `-close`, `-left`, `-right`, `-scroll`,
 `-loading`, `-error`, `-error-text`, `-retry`, `-advancing`; viewer: `-viewer`, `-viewer-loading`,
 `-viewer-empty`, `-viewer-toolbar`, `-viewer-label`, `-viewer-zoom-out`, `-viewer-zoom`,
 `-viewer-zoom-in`, `-viewer-download`, `-viewer-file`, `-viewer-image`; form: `-form`, `-banners`,
@@ -1402,7 +1524,7 @@ Review panel (prefix `invoice-inbox-review-`): `-drawer`, `-veil`, `-header`, `-
 `-vendor-plain`, `-vendor-name`, `-vendor-meta`, `-vendor-matched-by`, `-vendor-change`,
 `-vendor-ambiguous`, `-vendor-ambiguous-title`, `-vendor-in-document`, `-vendor-candidate-{id}`,
 `-vendor-likely-{id}`, `-vendor-candidate-{id}-similarity`, `-vendor-others`, `-vendor-none-option`, `-vendor-error`, `-vendor-new`, `-vendor-new-title`,
-`-vendor-new-hint`, `-vendor-search-existing`, `-vendor-existing` (the selector view), `-vendor-search-cancel`, `-vendor-new-{name|taxid|postalcode|address|city|country}`,
+`-vendor-new-hint`, `-vendor-search-existing`, `-vendor-existing` (the selector view), `-vendor-search-cancel`, `-vendor-new-{name|taxid|postalcode|address|address2|city|country}`, `-vendor-new-address2-row` (flag off),
 `-vendor-none`, `-vendor-none-hint`, `-vendor-change-panel`, `-vendor-search`, `-vendor-create-new`,
 `-vendor-new-{email|phone}`, `-vendor-new-country-field`, `-vendor-new-{buildingnumber|buildingname}` (structured flag only), `-vendor-new-building-row`, `-vendor-new-region` (the picker, disabled until a country is known), `-vendor-new-region-field`; save state: `-save-state` (`data-state`),
 `-save-error`, `-save-retry`; notice: `-notice`, `-notice-dismiss`; header section: `-header-section`, `-header-title`,
@@ -1412,8 +1534,8 @@ currency picker (`field-currency`, `currency-rate-readonly`; ETP-6051: `-currenc
 `-lines-head`, `-lines-list`, `-lines-error`, `-line-{i}`,
 `-line-{i}-{description|quantity|price|discount|tax|tax-picker|amount|detail|product|product-tag|product-suggested|product-name|panel|candidates|in-document|candidate-{id}|candidate-{id}-similarity|likely|none-option|search|create-new|new-product|new-name|new-category|new-uom|new-tax|new-tax-value|new-error}` (`-tax` is the read-only input, only in a locked panel; the editable cell is `-tax-picker`),
 `-line-delete-{i}`, `-add-line`; totals: `-totals`, `-total-base`,
-`-total-tax-{rate}`, `-total`, `-total-label`; footer: `-footer`, `-discard`, `-pending`,
-`-reviewed`, `-mark-reviewed`, `-confirm` (also "Reintentar"), `-footer-actions`, `-invoice-link` (the
+`-total-tax-{rate}`, `-total`, `-total-label`; footer: `-footer`, `-pending`,
+`-reviewed`; header (ETP-6361): `-header-actions`, `-mark-reviewed`, `-confirm` (also "Reintentar"), `-reprocess`, `-discard`; `-invoice-link` (the
 confirmed banner), `-line-amount-row` (stacked lines only).
 
 ## Next steps (inside ETP-6049, not in the base)
@@ -1459,7 +1581,7 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
     right; a PROCESSING row does not open. Next/previous skip PROCESSING rows, stay within the
     current tab, and at the end of the loaded rows load the next page. Escape and an outside click
     close it. A CONFIRMED row shows the green banner with the invoice link and no footer; a
-    DISCARDED row, no footer. Discard from the footer uses the same
+    DISCARDED row, no footer. Discard from the header uses the same
     dialog and closes the panel. English and Spanish: no untranslated text. (Needs the backend `review`
     action deployed.)
 14. S2 (needs `apply` and `mark-reviewed` deployed; check after each edit with
@@ -1482,9 +1604,10 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
     opens the purchase invoice (Completado, original PDF attached, same total); `adjusted` unchanged. Make one
     fail (close the period, or no exchange rate): that row goes to Con error with its reason, the rest are
     confirmed, the toast is a warning that names the reason (same reason for all failures) or "varios motivos"
-    (different ones), stays about 10 s and has a close button. From the panel: Confirmar factura → toast and the next pending document
-    (or the panel closes); a failed one shows the banner with the reason and "Reintentar". Widths 360, 390 and
-    420: the header, the line inputs and the two footer actions all fit, no horizontal scroll.
+    (different ones), stays about 10 s and has a close button. From the panel: Confirmar factura (header) → the "¿Confirmar factura?" popup with the vendor and the total → Confirmar →
+    the panel closes (no next document), the green toast "Factura confirmada correctamente" shows and the row is
+    "Confirmada"; a failed one shows the banner with the reason and "Reintentar". Widths 360, 390 and
+    420: the header (its actions collapse to icons, Reprocesar hides), the line inputs and the footer all fit, no horizontal scroll.
 
 16. ETP-6361 (needs the backend deployed; `SELECT status, error_code, extracted_data, current_data, adjusted FROM
     etgo_incoming_document`):

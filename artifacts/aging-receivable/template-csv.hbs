@@ -1,4 +1,4 @@
-{{!-- CSV-only template — genuine comma-separated text, not the HTML/PDF page dumped
+{{!-- CSV-only template — genuine delimited text, not the HTML/PDF page dumped
       verbatim (recipe 'text' streams whatever this template compiles to, byte for
       byte). Two shapes, mirroring template-excel.hbs (see its header comment for
       why, including ETP-4900 dropping the per-contact subtotal row and moving
@@ -13,9 +13,14 @@
       value containing a comma/quote/newline gets quoted correctly — and every
       csvField call MUST be triple-stashed ({{{ }}}), never {{ }}: Handlebars
       HTML-escapes double-stash output by default, which turns csvField's own
-      escaped `""` into `&quot;&quot;`, corrupting the CSV. --}}{{#if meta.overdueOnly~}}
+      escaped `""` into `&quot;&quot;`, corrupting the CSV.
+      ETP-6719: the separator is {{csvSep}} and every number goes through csvNum (";" and "," decimal for a Spanish
+      locale, "," and "." otherwise); raw money is fixed2 first, so it never carries float noise.
+      ETP-6741: meta.overdueOnly selects the "Solo vencido" layout (no Actual column, Total/Neto vencido, document rows
+      only); meta.hasContactSelection adds a contact-level row for a collapsed visible contact in the default layout.
+      --}}{{#if meta.overdueOnly~}}
 {{#*inline "overdueContactRow"}}
-{{{csvField bPartner}}},{{#if @root.meta.showDetails}},,{{/if}}{{round2 days30}},{{#if @root.meta.showBucket2}}{{round2 days60}},{{/if}}{{#if @root.meta.showBucket3}}{{round2 days90}},{{/if}}{{#if @root.meta.showBucket4}}{{round2 days120}},{{/if}}{{round2 days150plus}},{{round2 total}},{{round2 credits}},{{round2 net}}
+{{{csvField bPartner}}}{{csvSep}}{{#if @root.meta.showDetails}}{{csvSep}}{{csvSep}}{{/if}}{{{csvNum (fixed2 days30)}}}{{csvSep}}{{#if @root.meta.showBucket2}}{{{csvNum (fixed2 days60)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket3}}{{{csvNum (fixed2 days90)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket4}}{{{csvNum (fixed2 days120)}}}{{csvSep}}{{/if}}{{{csvNum (fixed2 days150plus)}}}{{csvSep}}{{{csvNum (fixed2 total)}}}{{csvSep}}{{{csvNum (fixed2 credits)}}}{{csvSep}}{{{csvNum (fixed2 net)}}}
 {{/inline}}
 {{!-- "Solo vencido" (meta.overdueOnly) layout, ETP-6741: no "Actual" column,
       "Total vencido" / "Neto vencido" last. ETP-4900 principle kept: document
@@ -23,13 +28,13 @@
       double-count in a SUM()/pivot). Exception: a contact the screen shows
       collapsed carries no documents, so its contact-level row is its only
       representation and is emitted instead of document rows. --}}
-{{#with meta}}{{{csvField labels.bPartner}}},{{#if showDetails}}{{{csvField labels.documentNo}}},{{{csvField labels.documentDate}}},{{/if}}1-{{column1}},{{#if showBucket2}}{{column1}}-{{column2}},{{/if}}{{#if showBucket3}}{{column2}}-{{column3}},{{/if}}{{#if showBucket4}}{{column3}}-{{column4}},{{/if}}{{{csvField lastBucketLabel}}},{{{csvField labels.overdueTotal}}},{{{csvField labels.credits}}},{{{csvField labels.overdueNet}}}
+{{#with meta}}{{{csvField labels.bPartner}}}{{csvSep}}{{#if showDetails}}{{{csvField labels.documentNo}}}{{csvSep}}{{{csvField labels.documentDate}}}{{csvSep}}{{/if}}1-{{column1}}{{csvSep}}{{#if showBucket2}}{{column1}}-{{column2}}{{csvSep}}{{/if}}{{#if showBucket3}}{{column2}}-{{column3}}{{csvSep}}{{/if}}{{#if showBucket4}}{{column3}}-{{column4}}{{csvSep}}{{/if}}{{{csvField lastBucketLabel}}}{{csvSep}}{{{csvField labels.overdueTotal}}}{{csvSep}}{{{csvField labels.credits}}}{{csvSep}}{{{csvField labels.overdueNet}}}
 {{/with}}
 {{#each rows}}
 {{#if @root.meta.showDetails}}
 {{#if docs.length}}
 {{#each docs}}
-{{{csvField ../bPartner}}},{{{csvField docNo}}},{{{csvField (formatDateDisplay dateInvoiced)}}},{{round2 days30}},{{#if @root.meta.showBucket2}}{{round2 days60}},{{/if}}{{#if @root.meta.showBucket3}}{{round2 days90}},{{/if}}{{#if @root.meta.showBucket4}}{{round2 days120}},{{/if}}{{round2 days150plus}},{{round2 (sumFields days30 days60 days90 days120 days150plus)}},{{round2 0}},{{round2 (sumFields days30 days60 days90 days120 days150plus)}}
+{{{csvField ../bPartner}}}{{csvSep}}{{{csvField docNo}}}{{csvSep}}{{{csvField (formatDateDisplay dateInvoiced)}}}{{csvSep}}{{{csvNum (fixed2 days30)}}}{{csvSep}}{{#if @root.meta.showBucket2}}{{{csvNum (fixed2 days60)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket3}}{{{csvNum (fixed2 days90)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket4}}{{{csvNum (fixed2 days120)}}}{{csvSep}}{{/if}}{{{csvNum (fixed2 days150plus)}}}{{csvSep}}{{{csvNum (fixed2 (sumFields days30 days60 days90 days120 days150plus))}}}{{csvSep}}{{{csvNum (fixed2 0)}}}{{csvSep}}{{{csvNum (fixed2 (sumFields days30 days60 days90 days120 days150plus))}}}
 {{/each}}
 {{else}}
 {{> overdueContactRow}}
@@ -38,9 +43,9 @@
 {{> overdueContactRow}}
 {{/if}}
 {{/each}}
-{{else}}{{#if meta.showDetails}}{{#with meta}}{{{csvField labels.bPartner}}},{{{csvField labels.documentNo}}},{{{csvField labels.documentDate}}},{{{csvField labels.current}}},1-{{column1}},{{#if showBucket2}}{{column1}}-{{column2}},{{/if}}{{#if showBucket3}}{{column2}}-{{column3}},{{/if}}{{#if showBucket4}}{{column3}}-{{column4}},{{/if}}{{{csvField lastBucketLabel}}},{{{csvField labels.credits}}},{{{csvField labels.net}}}
-{{/with}}{{#each rows}}{{#each docs}}{{{csvField ../bPartner}}},{{{csvField docNo}}},{{{csvField (formatDateDisplay dateInvoiced)}}},{{round2 current}},{{round2 days30}},{{#if @root.meta.showBucket2}}{{round2 days60}},{{/if}}{{#if @root.meta.showBucket3}}{{round2 days90}},{{/if}}{{#if @root.meta.showBucket4}}{{round2 days120}},{{/if}}{{round2 days150plus}},{{round2 0}},{{round2 (sumFields current days30 days60 days90 days120 days150plus)}}
-{{/each}}{{#if @root.meta.hasContactSelection}}{{#unless docs.length}}{{{csvField bPartner}}},,,{{round2 current}},{{round2 days30}},{{#if @root.meta.showBucket2}}{{round2 days60}},{{/if}}{{#if @root.meta.showBucket3}}{{round2 days90}},{{/if}}{{#if @root.meta.showBucket4}}{{round2 days120}},{{/if}}{{round2 days150plus}},{{round2 credits}},{{round2 net}}
-{{/unless}}{{/if}}{{/each}}{{else}}{{#with meta}}{{{csvField labels.bPartner}}},{{{csvField labels.current}}},1-{{column1}},{{#if showBucket2}}{{column1}}-{{column2}},{{/if}}{{#if showBucket3}}{{column2}}-{{column3}},{{/if}}{{#if showBucket4}}{{column3}}-{{column4}},{{/if}}{{{csvField lastBucketLabel}}},{{{csvField labels.total}}},{{{csvField labels.credits}}},{{{csvField labels.net}}}
-{{/with}}{{#each rows}}{{{csvField (lookup this 'bPartner')}}},{{round2 (lookup this 'current')}},{{round2 (lookup this 'days30')}},{{#if @root.meta.showBucket2}}{{round2 (lookup this 'days60')}},{{/if}}{{#if @root.meta.showBucket3}}{{round2 (lookup this 'days90')}},{{/if}}{{#if @root.meta.showBucket4}}{{round2 (lookup this 'days120')}},{{/if}}{{round2 (lookup this 'days150plus')}},{{round2 (lookup this 'total')}},{{round2 (lookup this 'credits')}},{{round2 (lookup this 'net')}}
+{{else}}{{#if meta.showDetails}}{{#with meta}}{{{csvField labels.bPartner}}}{{csvSep}}{{{csvField labels.documentNo}}}{{csvSep}}{{{csvField labels.documentDate}}}{{csvSep}}{{{csvField labels.current}}}{{csvSep}}1-{{column1}}{{csvSep}}{{#if showBucket2}}{{column1}}-{{column2}}{{csvSep}}{{/if}}{{#if showBucket3}}{{column2}}-{{column3}}{{csvSep}}{{/if}}{{#if showBucket4}}{{column3}}-{{column4}}{{csvSep}}{{/if}}{{{csvField lastBucketLabel}}}{{csvSep}}{{{csvField labels.credits}}}{{csvSep}}{{{csvField labels.net}}}
+{{/with}}{{#each rows}}{{#each docs}}{{{csvField ../bPartner}}}{{csvSep}}{{{csvField docNo}}}{{csvSep}}{{{csvField (formatDateDisplay dateInvoiced)}}}{{csvSep}}{{{csvNum (fixed2 current)}}}{{csvSep}}{{{csvNum (fixed2 days30)}}}{{csvSep}}{{#if @root.meta.showBucket2}}{{{csvNum (fixed2 days60)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket3}}{{{csvNum (fixed2 days90)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket4}}{{{csvNum (fixed2 days120)}}}{{csvSep}}{{/if}}{{{csvNum (fixed2 days150plus)}}}{{csvSep}}{{{csvNum (fixed2 0)}}}{{csvSep}}{{{csvNum (fixed2 (sumFields current days30 days60 days90 days120 days150plus))}}}
+{{/each}}{{#if @root.meta.hasContactSelection}}{{#unless docs.length}}{{{csvField bPartner}}}{{csvSep}}{{csvSep}}{{csvSep}}{{{csvNum (fixed2 current)}}}{{csvSep}}{{{csvNum (fixed2 days30)}}}{{csvSep}}{{#if @root.meta.showBucket2}}{{{csvNum (fixed2 days60)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket3}}{{{csvNum (fixed2 days90)}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket4}}{{{csvNum (fixed2 days120)}}}{{csvSep}}{{/if}}{{{csvNum (fixed2 days150plus)}}}{{csvSep}}{{{csvNum (fixed2 credits)}}}{{csvSep}}{{{csvNum (fixed2 net)}}}
+{{/unless}}{{/if}}{{/each}}{{else}}{{#with meta}}{{{csvField labels.bPartner}}}{{csvSep}}{{{csvField labels.current}}}{{csvSep}}1-{{column1}}{{csvSep}}{{#if showBucket2}}{{column1}}-{{column2}}{{csvSep}}{{/if}}{{#if showBucket3}}{{column2}}-{{column3}}{{csvSep}}{{/if}}{{#if showBucket4}}{{column3}}-{{column4}}{{csvSep}}{{/if}}{{{csvField lastBucketLabel}}}{{csvSep}}{{{csvField labels.total}}}{{csvSep}}{{{csvField labels.credits}}}{{csvSep}}{{{csvField labels.net}}}
+{{/with}}{{#each rows}}{{{csvField (lookup this 'bPartner')}}}{{csvSep}}{{{csvNum (fixed2 (lookup this 'current'))}}}{{csvSep}}{{{csvNum (fixed2 (lookup this 'days30'))}}}{{csvSep}}{{#if @root.meta.showBucket2}}{{{csvNum (fixed2 (lookup this 'days60'))}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket3}}{{{csvNum (fixed2 (lookup this 'days90'))}}}{{csvSep}}{{/if}}{{#if @root.meta.showBucket4}}{{{csvNum (fixed2 (lookup this 'days120'))}}}{{csvSep}}{{/if}}{{{csvNum (fixed2 (lookup this 'days150plus'))}}}{{csvSep}}{{{csvNum (fixed2 (lookup this 'total'))}}}{{csvSep}}{{{csvNum (fixed2 (lookup this 'credits'))}}}{{csvSep}}{{{csvNum (fixed2 (lookup this 'net'))}}}
 {{/each}}{{/if}}{{/if}}
