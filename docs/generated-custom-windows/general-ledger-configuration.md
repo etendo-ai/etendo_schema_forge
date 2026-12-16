@@ -215,7 +215,7 @@ names; typing a code (`572`) or a word (`puente`) filters; no summary heading (e
 
 ## Tenant-scoped ids on save — ETP-5722
 
-`GET`/`POST /general-ledger-configuration/General` (REST and MCP) only accept ids of the caller's own
+`GET` (list) and `POST /general-ledger-configuration/General` (REST and MCP) only accept ids of the caller's own
 tenant, or of client 0. This covers every account in `generalAccounts` and `defaults`, `general.currency`,
 and `selectedOrgId` (query, or POST body). An id of another tenant gets the same 400 as a missing one:
 *Accounting combination / Currency / Organization not found: &lt;id&gt;*. Before, these ids were written
@@ -233,3 +233,28 @@ ids (ETP-5722)").
 Saving an account field of the Defaults and General Accounts tabs now refuses a summary (heading) account, an inactive account or combination, and an account of another accounting schema than the row's; on update the row's accounting schema cannot change. The account selectors already hide those accounts (ETP-5681), so in the UI this only shows up in a race, as a translated toast (`backendError.accountIsSummary` / `accountIsInactive` / `accountWrongLedger` / `ledgerNotUpdatable`); REST and MCP callers get a 400 whose text names the field and the account. A value already stored is not re-checked, so existing rows stay saveable. Backend: `PostingAccountGuard` via `GeneralLedgerConfigurationHandler` (aggregate save, rolled back on refusal) and the `@NeoExtension` handlers of the generic `Valores por defecto` / `Cuentas generales` entities (`com.etendoerp.go`, see `neo-headless.md`).
 
 Error display: a failed save used to show nothing (the page had no `catch`). `useGeneralLedgerConfig.save` now throws with the backend message and body (`throwHttpError`), and `GeneralLedgerConfigPage` shows it as a toast translated by `messageKeys` (any backend error, not only these).
+
+## API and MCP surface — ETP-6561
+
+What an agent or API client can do now matches what the page does.
+
+- `GET /general-ledger-configuration/General` (the list, what the page loads) still returns the aggregate.
+  Its `general` and `generalAccounts` sections now carry their row's `updated` token.
+- `GET /general-ledger-configuration/General/<id>` (`etendo_get`) is no longer the aggregate: it returns the
+  ledger record itself with its `updated`, exactly what `PUT`/`PATCH` (`etendo_update`) accepts. Before,
+  an agent got no token, invented one and could never save.
+- An `updated` that is not a timestamp is refused up front, naming the field: REST 400 `invalid_updated`,
+  MCP 422 `validation_error` with `field: updated` and the hint to re-read the record.
+- Write methods per tab (`decisions.json` `methods`):
+
+  | Entity | Methods | Why |
+  |---|---|---|
+  | General | GET, GET by id, POST, PUT, PATCH; MCP create hidden | POST is the page's aggregate save; a ledger is never deleted from here |
+  | Valores por defecto | GET, GET by id, PUT, PATCH | one row per ledger |
+  | Cuentas generales | GET, GET by id, PUT, PATCH | unchanged (ETP-5724) |
+  | Dimensiones | GET, GET by id | the page toggles dimensions only through the aggregate save, which guards mandatory and locked rows |
+
+- `gAAP` (Accounting Standard) is read-only, as on the page's General tab.
+
+Nothing changes on screen. Backend detail: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`
+(example "read/write symmetry for agents (ETP-6561)").
