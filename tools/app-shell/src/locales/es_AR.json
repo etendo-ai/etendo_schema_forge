@@ -20435,6 +20435,8 @@
     "copilotFeaturedOnly": "Mostrar solo destacados",
     "copilotBackToProfiles": "Volver a agentes",
     "copilotAttachFile": "Adjuntar archivo",
+    "copilotInputHint": "Enter para enviar, Alt+Enter o Shift+Enter para nueva línea",
+    "copilotInsertEmoji": "Insertar emoji",
     "copilotConversations": "Conversaciones",
     "copilotNewConversation": "Nueva conversación",
     "copilotSearchConversations": "Buscar conversaciones...",

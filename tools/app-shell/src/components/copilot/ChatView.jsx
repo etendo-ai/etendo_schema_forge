@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
+import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, SmileyIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input } from '@/components/ui/input.jsx';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,78 @@ import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 import { MessageRating } from './MessageRating.jsx';
+import { CHAT_EMOJIS } from './chatEmojis.js';
+
+/**
+ * Inserts `text` into `value`, replacing the selection [start, end].
+ * @returns {{ value: string, caret: number }} the new value and where the caret goes
+ */
+export function insertTextAt(value, start, end, text) {
+  const from = Math.min(start ?? value.length, end ?? value.length);
+  const to = Math.max(start ?? value.length, end ?? value.length);
+  return { value: value.slice(0, from) + text + value.slice(to), caret: from + text.length };
+}
+
+/**
+ * The files carried by a paste event's clipboard. A blob with no name (a pasted screenshot) is wrapped
+ * in a File named `pasted-<timestamp>.<ext>` so it shows in the pending-file bar.
+ * @returns {File[]}
+ */
+export function filesFromClipboard(clipboardData) {
+  const items = Array.from(clipboardData?.items || []);
+  const files = [];
+  for (const item of items) {
+    if (item?.kind !== 'file') continue;
+    const file = item.getAsFile?.();
+    if (!file) continue;
+    if (file.name) {
+      files.push(file);
+    } else {
+      const type = file.type || 'image/png';
+      const ext = type.split('/')[1]?.split(';')[0] || 'png';
+      files.push(new File([file], `pasted-${Date.now()}-${files.length}.${ext}`, { type }));
+    }
+  }
+  return files;
+}
+
+function EmojiButton({ disabled, label, onPick }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen} data-testid="Popover__61b427">
+      <PopoverTrigger asChild data-testid="PopoverTrigger__61b427">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 shrink-0"
+          disabled={disabled}
+          aria-label={label}
+          data-testid="Button__61b427">
+          <SmileyIcon className="h-4 w-4" data-testid="Smiley__61b427" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="z-[80] max-h-48 w-64 overflow-y-auto p-2"
+        data-testid="PopoverContent__61b427">
+        <div className="grid grid-cols-8 gap-1">
+          {CHAT_EMOJIS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              className="rounded p-1 text-lg hover:bg-muted"
+              onClick={() => {
+                onPick(emoji);
+                setOpen(false);
+              }}>
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
@@ -22,6 +94,9 @@ import { MessageRating } from './MessageRating.jsx';
  *   onFilePick        {Function} triggers the hidden file input
  *   onFileChange      {Function} called with the file input change event
  *   onRemoveFile      {Function} called with file index to remove
+ *   onPasteFiles      {Function} optional; called with the File[] found in the clipboard when the user
+ *                                pastes (Ctrl/Cmd+V). Without it, or while sending, a paste is left alone.
+ *                                A paste with no file keeps pasting text as usual.
  *   files             {Array}    pending files (File objects, or anything with a `name`)
  *   accept            {string}   optional `accept` of the file input (agent chat: the types support can use)
  *   allowFileOnlySend {boolean}  the send button works with files and no text (agent chat)
@@ -30,6 +105,9 @@ import { MessageRating } from './MessageRating.jsx';
  *   inputPlaceholder  {string}
  *   onRateMessage     {Function} (messageId, 'up'|'down', comment|null) => Promise; when set, a
  *                                copilot message with `rateable: true` shows thumbs up/down
+ *
+ * Keyboard: Enter sends (same condition as the send button); Alt+Enter and Shift+Enter insert a new
+ * line at the caret; Enter never sends while an IME composition is open.
  */
 export function ChatView({
   messages = [],
@@ -39,6 +117,7 @@ export function ChatView({
   onFilePick,
   onFileChange,
   onRemoveFile,
+  onPasteFiles,
   files = [],
   accept,
   allowFileOnlySend = false,
@@ -57,6 +136,7 @@ export function ChatView({
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
+  const pendingCaret = React.useRef(null);
 
   // Auto-scroll to the bottom when messages or sending state changes
   React.useEffect(() => {
@@ -70,6 +150,18 @@ export function ChatView({
     }
   }, [isSending]);
 
+  // The textarea grows with its content up to its max height, then scrolls.
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+    if (pendingCaret.current !== null) {
+      el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      pendingCaret.current = null;
+    }
+  }, [input]);
+
   const handleSubmit = React.useCallback(
     (e) => {
       e.preventDefault();
@@ -77,6 +169,36 @@ export function ChatView({
     },
     [onSubmit],
   );
+
+  const canSend = (input.trim() || (allowFileOnlySend && files.length > 0)) && !isSending;
+
+  // Applies an insertion at the textarea selection and puts the caret after it once React re-renders.
+  const insertAtCaret = React.useCallback((text) => {
+    const el = inputRef.current;
+    const result = insertTextAt(input, el?.selectionStart, el?.selectionEnd, text);
+    pendingCaret.current = result.caret;
+    onInputChange?.(result.value);
+  }, [input, onInputChange]);
+
+  const handleKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (e.altKey || e.shiftKey) insertAtCaret('\n');
+    else if (canSend) onSubmit?.();
+  };
+
+  const handlePaste = (e) => {
+    if (!onPasteFiles || isSending) return;
+    const pasted = filesFromClipboard(e.clipboardData);
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    onPasteFiles(pasted);
+  };
+
+  const handleEmojiPick = (emoji) => {
+    insertAtCaret(emoji);
+    inputRef.current?.focus();
+  };
 
   const handleFilePick = React.useCallback(() => {
     fileInputRef.current?.click();
@@ -242,7 +364,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 p-3">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -265,12 +387,22 @@ export function ChatView({
           <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
         </Button>
 
-        <Input
+        <EmojiButton
+          disabled={isSending}
+          label={ui('copilotInsertEmoji')}
+          onPick={handleEmojiPick}
+          data-testid="EmojiButton__61b427" />
+
+        <textarea
           ref={inputRef}
+          rows={3}
           value={input}
           onChange={(e) => onInputChange?.(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={inputPlaceholder || ui('askSomething')}
-          className="flex-1 h-9"
+          title={ui('copilotInputHint')}
+          className="flex min-h-[4.5rem] max-h-40 flex-1 resize-none overflow-y-auto rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           disabled={isSending}
           data-testid="Input__61b427" />
 
@@ -278,7 +410,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
+          disabled={!canSend}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />

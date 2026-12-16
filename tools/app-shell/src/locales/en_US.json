@@ -21044,6 +21044,8 @@
     "copilotFeaturedOnly": "Show featured only",
     "copilotBackToProfiles": "Back to agents",
     "copilotAttachFile": "Attach file",
+    "copilotInputHint": "Enter to send, Alt+Enter or Shift+Enter for a new line",
+    "copilotInsertEmoji": "Insert emoji",
     "copilotConversations": "Conversations",
     "copilotNewConversation": "New conversation",
     "copilotSearchConversations": "Search conversations...",
