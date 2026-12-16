@@ -2143,7 +2143,7 @@ this window:
 | System | Keys |
 |---|---|
 | VERI\*FACTU | `ETVFAC_invoice_type_rectifying`, `ETVFAC_reversed_invoice` (Tipo de Factura in the SIF tab vs the Rectificaciones tab), `ETVFAC_Missing_DocType_Config`, `ETVFAC_error_code_idtype` (Clave NIF País Residencia of the contact) |
-| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección) |
+| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección), and `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) |
 | SII | `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`, `AEATSII_SII_ACCRUAL_DATE_EMPTY` (Fecha incorporación al SII), and the literal `siiMissingInvoiceType` (below) |
 | AEAT 349 | `AEAT349_CINVREV_CHECK` (the Rectificaciones tab mixes Year/Period) |
 
@@ -2931,6 +2931,38 @@ TicketBAI invoices, so that part only matters in Classic.
 The Contacts address modal warns about a missing postal code while the address is typed. Full
 rules, the warning's conditions and the manual check:
 [`contacts.md`](contacts.md) → *ETP-5824 — Missing postal code and TicketBAI*.
+
+## TicketBAI exempt tax without exemption cause — ETP-6759
+
+An exempt tax with no TicketBAI exemption cause used to reach the Hacienda Foral as an empty
+`<CausaExencion>`, which the XSD rejects (facet E1..E6). `com.smf.ticketbai` now refuses it at two
+points, with one shared rule (`XMLUtils.findExemptionCauseError(Invoice)`):
+
+- **Confirmar / Anular** (`ProcessInvoiceTbaiHook.preProcess`): same scope as the ETP-5824
+  recipient check (sales invoice, organization with a TicketBAI configuration, invoice date not
+  earlier than the TicketBAI system date, auto-send or not). The invoice stays in draft. On a void
+  the original invoice is checked, because the reversal that is sent carries its taxes.
+- **While building the XML** (`XMLUtils`, `Exenta` block): the manual send ("Enviar a TicketBAI")
+  and the background process do not go through the completion hook, so the XML builder keeps the
+  same check as last line of defense and throws instead of writing an empty `CausaExencion`.
+
+A tax counts as exempt when it is subject (not *No sujeto*) and flagged *Exento*. The cause is
+resolved as the XML does: the tax value, or the organization SIF override when the tax has none
+(`TicketbaiTaxSif.exemptionCause`). Blank or spaces-only counts as missing. The message
+(`TBAI_EmptyExemptionCause`) names the first exempt tax without a cause. GO rewords it through
+`ClassicMessageRemap` (es and en: set the cause in the SIF data of the tax, in Impuestos or from the
+invoice line); Classic shows the Spanish module text.
+
+**Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
+as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
+`TbaiXmlgeneratorHandler` records the failed attempt (TicketBAI chip "Error") and `SifSendingModal`
+shows the text in the TicketBAI result line, prefixed by the territory sync sentence ("Se ha
+producido un error durante la sincronización <territorio>: ..."). Nothing is sent to the Hacienda
+Foral.
+
+Manual check: with TicketBAI active, give a sales invoice a line whose tax is exempt and has no
+TicketBAI exemption cause, and click Confirmar: the invoice stays in draft with the message naming
+the tax. Set the cause and Confirmar again: it completes.
 
 ## Bespoke grid personal views
 
