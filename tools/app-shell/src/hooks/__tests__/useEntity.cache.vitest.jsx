@@ -825,6 +825,87 @@ describe('useEntity — shared cache integration (ETP-4563)', () => {
     expect(a.result.current.loading).toBe(false);
   });
 
+  // ETP-6759 (review W4) — the re-issued read landed with `setEditing({ ...row })` and wiped what the
+  // user typed while it was in flight.
+  describe('23f. typing while a superseded forced read is read again', () => {
+    const gate = () => {
+      let release;
+      const promise = new Promise((r) => { release = r; });
+      return { promise, release };
+    };
+
+    // Loads the record, leaves a forced read superseded and its retry in flight.
+    async function renderWithRetryInFlight({ beforeRefresh } = {}) {
+      const first = gate();
+      const retry = gate();
+      let reads = 0;
+      const held = (g) => ({
+        ok: true, status: 200, _label: 'record',
+        json: async () => {
+          await g.promise;
+          return { response: { data: [{ id: '88', documentStatus: 'DR', description: 'server', name: 'server' }] } };
+        },
+      });
+      const { fetchMock } = makeFetch({
+        handler: ({ method, path }) => {
+          if (method === 'PATCH') return { ...recordOk({ id: '88', documentStatus: 'CO', description: 'typed', name: 'n0' }), _label: 'patch' };
+          if (method !== 'GET' || path !== '/header/88') return null;
+          reads += 1;
+          if (reads === 1) return { ...recordOk({ id: '88', documentStatus: 'CO', description: 'd0', name: 'n0' }), _label: 'record' };
+          return held(reads === 2 ? first : retry);
+        },
+      });
+      globalThis.fetch = fetchMock;
+      const { result } = renderHook(() => useEntity('header', 'lines', opts({ skipListFetch: true })), { wrapper });
+      await act(async () => { await result.current.fetchById('88'); });
+      if (beforeRefresh) await act(async () => { await beforeRefresh(result); });
+      let refresh;
+      await act(async () => { refresh = result.current.fetchById('88', { force: true }); });
+      await act(async () => { result.current.invalidateEntityCache(); });
+      await act(async () => { first.release(); });
+      await waitFor(() => expect(reads).toBe(3));
+      return { result, finish: () => act(async () => { retry.release(); await refresh; }) };
+    }
+
+    it('keeps the typed field and takes the server value for the rest', async () => {
+      const { result, finish } = await renderWithRetryInFlight();
+      act(() => { result.current.handleChange('description', 'typed'); });
+      await finish();
+
+      expect(result.current.editing).toMatchObject({ documentStatus: 'DR', description: 'typed', name: 'server' });
+      expect(result.current.selected).toMatchObject({ documentStatus: 'DR', description: 'server' });
+    });
+
+    it('does not hold a field edited before the refresh over the server value', async () => {
+      const { result, finish } = await renderWithRetryInFlight({
+        beforeRefresh: (r) => { r.current.handleChange('description', 'old edit'); },
+      });
+      await finish();
+
+      expect(result.current.editing.description).toBe('server');
+    });
+
+    it('takes the server value of a field typed and saved while the retry was in flight', async () => {
+      const { result, finish } = await renderWithRetryInFlight();
+      act(() => { result.current.handleChange('description', 'typed'); });
+      await act(async () => { await result.current.handleSave(); });
+      expect(result.current.selected.description).toBe('typed');
+      await finish();
+
+      await waitFor(() => expect(result.current.selected.description).toBe('server'));
+      expect(result.current.editing.description).toBe('server');
+    });
+
+    it('takes the server value of a field typed and then put back to what it was', async () => {
+      const { result, finish } = await renderWithRetryInFlight();
+      act(() => { result.current.handleChange('description', 'typed'); });
+      act(() => { result.current.handleChange('description', 'd0'); });
+      await finish();
+
+      expect(result.current.editing.description).toBe('server');
+    });
+  });
+
   it('24. a successful handleProcess refetches the cached children of the record', async () => {
     const { fetchMock, counts } = makeFetch({
       handler: ({ method, path }) => (method === 'POST' && /\/header\/[^/]+\/action\//.test(path)
