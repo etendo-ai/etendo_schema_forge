@@ -145,6 +145,20 @@ describe('custom fields — flag on', () => {
     assert.equal(wrong.source.pointer, `/data/attributes/custom_fields/${number.attributes.code}`);
   });
 
+  // ETP-6747: Etendo's value column holds 2000 characters; a longer text was a raw 500 that echoed the value.
+  it('a text longer than 2000 characters is a 400 pointing at the code, 2000 is stored', async (t) => {
+    const text = usable('text');
+    if (!enabled || !text) return t.skip('needs a text custom field on product');
+    const code = text.attributes.code;
+    const { etag } = await readWithEtag(path());
+    const tooLong = expectErrorDocument(await patchCustom({ [code]: 'x'.repeat(2001) }, etag), 400, 'invalid_custom_field_value');
+    assert.equal(tooLong.source.pointer, `/data/attributes/custom_fields/${code}`);
+    assert.doesNotMatch(JSON.stringify(tooLong), /Value too long|ETGO_|textValue/);
+    const longest = await patchCustom({ [code]: 'x'.repeat(2000) }, etag);
+    expectStatus(longest, 200);
+    assert.equal((await readWithEtag(path())).res.json.data.attributes.custom_fields[code].length, 2000);
+  });
+
   it('filters and sorts by a custom field', async (t) => {
     const text = usable('text');
     const number = usable('number');
