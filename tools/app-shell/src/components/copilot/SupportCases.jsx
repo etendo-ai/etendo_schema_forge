@@ -50,6 +50,7 @@ export function SupportCaseView({ caseId }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="SupportCaseView">
+      {/* follow-up: Image paste in the support case chat */}
       <ChatView
         messages={messages}
         input={state.input || ''}

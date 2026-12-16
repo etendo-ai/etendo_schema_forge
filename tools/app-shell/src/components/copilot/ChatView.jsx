@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input } from '@/components/ui/input.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
@@ -28,9 +27,55 @@ import { MessageRating } from './MessageRating.jsx';
  *   isSending         {boolean}
  *   welcomeMessage    {string}
  *   inputPlaceholder  {string}
+ *   onPasteFiles      {Function} (files: File[]) => void; when set, an image pasted from the clipboard
+ *                                (with no plain text next to it) is handed to it instead of being pasted
  *   onRateMessage     {Function} (messageId, 'up'|'down', comment|null) => Promise; when set, a
  *                                copilot message with `rateable: true` shows thumbs up/down
+ *
+ * Composer keys: Enter sends; Alt+Enter and Shift+Enter add a line break; Enter while an IME
+ * composition is open (also Safari's keyCode 229) does nothing.
  */
+
+const IMAGE_EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const GENERIC_CLIPBOARD_NAME = /^image\.\w+$/i;
+
+/**
+ * What a keydown in the composer means: 'send', 'manual-newline' (Alt+Enter, inserted by hand
+ * because a textarea does not break the line on it), 'newline' (Shift+Enter, native) or null.
+ */
+export function composerKeyAction(event) {
+  if (event.key !== 'Enter') return null;
+  // Safari reports the Enter that ends an IME composition with isComposing false and keyCode 229.
+  if (event.nativeEvent?.isComposing || event.keyCode === 229) return null;
+  if (event.altKey) return 'manual-newline';
+  if (event.shiftKey) return 'newline';
+  if (event.ctrlKey || event.metaKey) return null;
+  return 'send';
+}
+
+function clipboardFiles(clipboardData) {
+  const fromFiles = Array.from(clipboardData?.files ?? []);
+  if (fromFiles.length > 0) return fromFiles;
+  return Array.from(clipboardData?.items ?? [])
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+}
+
+/**
+ * The images of a paste, or [] when the paste must stay a normal one. Text wins: Excel, Calc and
+ * Word put a bitmap next to the text when cells or a paragraph are copied.
+ */
+export function pastedImageFiles(clipboardData, now = Date.now()) {
+  if (String(clipboardData?.getData?.('text/plain') ?? '').trim()) return [];
+  return clipboardFiles(clipboardData)
+    .filter((file) => String(file.type).startsWith('image/'))
+    .map((file, index) => {
+      if (file.name && !GENERIC_CLIPBOARD_NAME.test(file.name)) return file;
+      const ext = IMAGE_EXTENSIONS[String(file.type).toLowerCase()] ?? 'png';
+      return new File([file], `pasted-${now}-${index}.${ext}`, { type: file.type });
+    });
+}
 export function ChatView({
   messages = [],
   input = '',
@@ -52,6 +97,7 @@ export function ChatView({
   inputPlaceholder,
   footer = null,
   onRateMessage,
+  onPasteFiles,
 }) {
   const ui = useUI();
   const inputRef = React.useRef(null);
@@ -70,6 +116,16 @@ export function ChatView({
     }
   }, [isSending]);
 
+  // Grow with the content (up to the max-h cap); resetting to 'auto' first lets it shrink again.
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [input]);
+
+  const canSend = Boolean(input.trim() || (allowFileOnlySend && files.length > 0)) && !isSending;
+
   const handleSubmit = React.useCallback(
     (e) => {
       e.preventDefault();
@@ -77,6 +133,27 @@ export function ChatView({
     },
     [onSubmit],
   );
+
+  const handleKeyDown = (e) => {
+    const action = composerKeyAction(e);
+    if (action === 'send') {
+      e.preventDefault();
+      if (canSend) onSubmit?.();
+    } else if (action === 'manual-newline') {
+      e.preventDefault();
+      const el = e.currentTarget;
+      el.setRangeText('\n', el.selectionStart, el.selectionEnd, 'end');
+      onInputChange?.(el.value);
+    }
+  };
+
+  const handlePaste = (e) => {
+    if (!onPasteFiles || isSending) return;
+    const images = pastedImageFiles(e.clipboardData);
+    if (images.length === 0) return;
+    e.preventDefault();
+    onPasteFiles(images);
+  };
 
   const handleFilePick = React.useCallback(() => {
     fileInputRef.current?.click();
@@ -242,7 +319,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 p-3">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -265,12 +342,15 @@ export function ChatView({
           <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
         </Button>
 
-        <Input
+        <textarea
           ref={inputRef}
+          rows={3}
           value={input}
           onChange={(e) => onInputChange?.(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={inputPlaceholder || ui('askSomething')}
-          className="flex-1 h-9"
+          className="flex-1 min-w-0 max-h-40 resize-none overflow-y-auto rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary hover:bg-[hsl(var(--field-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
           disabled={isSending}
           data-testid="Input__61b427" />
 
@@ -278,7 +358,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
+          disabled={!canSend}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />

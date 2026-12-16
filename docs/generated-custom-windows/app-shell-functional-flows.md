@@ -1347,6 +1347,17 @@ nothing if X has nothing to render there.
   `/contacts/new` directly and confirm it lands on the list. Repeat the attachments check on
   Payment terms, Product category and Business partner category.
 
+## Copilot chat composer and header — ETP-6770
+
+The Copilot chat composer (`tools/app-shell/src/components/copilot/ChatView.jsx`) is a multi-line textarea.
+
+- It shows 3 rows and grows with the content up to `max-h-40`, then scrolls. After a send it shrinks back.
+- **Enter** sends (only when the send button is enabled; an empty Enter does nothing). **Alt+Enter** and **Shift+Enter** add a line break; the sent message keeps the breaks. Enter while an IME composition is open does nothing, including Safari's `keyCode` 229 case.
+- **Image paste:** with native support attachments on (`actions.attachFiles`), an image pasted from the clipboard becomes a pending attachment through the same path as the paperclip (`attachPickedFiles`, same limits and errors). It is only taken when the clipboard has no plain text: copying cells from Excel/Calc or a paragraph from Word pastes the text, not a picture. Generic clipboard names (`image.png`) are renamed `pasted-<timestamp>-<index>.<ext>`; other names are kept. With the flag off, paste is a normal paste.
+- The header of the small panel has a "New conversation" button (plus icon, before History) once an assistant is selected. It is hidden when maximized, where the sidebar "+" is already visible.
+- The support case chat shares the textarea and the Enter contract but does not get image paste: follow-up: Image paste in the support case chat
+- Emojis: the OS pickers (Win+. / Ctrl+Cmd+Space) work in the textarea; follow-up: Emoji picker in the Copilot chat composer
+
 ## Personal grid-column views
 
 Supported standard ListView lists and ListModalWindow grids offer Columns and Save

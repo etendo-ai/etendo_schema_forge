@@ -40,7 +40,8 @@ vi.mock('../AttachmentChips.jsx', () => ({
   ),
 }));
 
-import { ChatView } from '../ChatView.jsx';
+import { ChatView, composerKeyAction, pastedImageFiles } from '../ChatView.jsx';
+import { fireEvent } from '@testing-library/react';
 
 // jsdom does not implement scrollIntoView; stub it for the auto-scroll effect.
 beforeAll(() => {
@@ -276,5 +277,116 @@ describe('ChatView', () => {
     Element.prototype.scrollIntoView.mockClear();
     rerender(<ChatView messages={[{ id: '1', role: 'user', text: 'new' }]} />);
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+
+  describe('composer keys and paste', () => {
+    const box = () => screen.getByTestId('Input__61b427');
+    const clip = ({ files = [], text = '' } = {}) => ({ files, items: [], getData: () => text });
+    const png = (name = 'image.png') => new File(['x'], name, { type: 'image/png' });
+
+    it('is a 3-row textarea, disabled while sending', () => {
+      const { rerender } = render(<ChatView messages={[]} />);
+      expect(box().tagName).toBe('TEXTAREA');
+      expect(box()).toHaveAttribute('rows', '3');
+      rerender(<ChatView messages={[]} isSending />);
+      expect(box()).toBeDisabled();
+    });
+
+    it('Enter sends only when sending is possible', () => {
+      const onSubmit = vi.fn();
+      const { rerender } = render(<ChatView messages={[]} input="hi" onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      rerender(<ChatView messages={[]} input="  " onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      rerender(<ChatView messages={[]} input="hi" isSending onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      rerender(<ChatView messages={[]} input="" files={[png()]} allowFileOnlySend onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+    });
+
+    it('Alt+Enter inserts a line break at the caret without sending', () => {
+      const onSubmit = vi.fn();
+      const onInputChange = vi.fn();
+      render(<ChatView messages={[]} input="ab" onSubmit={onSubmit} onInputChange={onInputChange} />);
+      box().setSelectionRange(1, 1);
+      const notPrevented = fireEvent.keyDown(box(), { key: 'Enter', altKey: true });
+      expect(notPrevented).toBe(false);
+      expect(onInputChange).toHaveBeenCalledWith('a\nb');
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('Shift+Enter, composing Enter and Safari keyCode 229 do not send', () => {
+      const onSubmit = vi.fn();
+      render(<ChatView messages={[]} input="hi" onSubmit={onSubmit} />);
+      expect(fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })).toBe(true);
+      fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('paste table: only an image without text is handed to onPasteFiles', () => {
+      const cases = [
+        [{ files: [png()] }, true],
+        [{ files: [png()], text: 'a\tb' }, false],
+        [{ files: [png()], text: '   ' }, true],
+        [{ text: 'plain' }, false],
+        [{ files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] }, false],
+      ];
+      for (const [data, intercepted] of cases) {
+        const onPasteFiles = vi.fn();
+        const { unmount } = render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+        const notPrevented = fireEvent.paste(box(), { clipboardData: clip(data) });
+        expect(onPasteFiles).toHaveBeenCalledTimes(intercepted ? 1 : 0);
+        expect(notPrevented).toBe(!intercepted);
+        unmount();
+      }
+    });
+
+    it('paste is a normal paste without onPasteFiles or while sending', () => {
+      const { rerender } = render(<ChatView messages={[]} />);
+      expect(fireEvent.paste(box(), { clipboardData: clip({ files: [png()] }) })).toBe(true);
+      const onPasteFiles = vi.fn();
+      rerender(<ChatView messages={[]} isSending onPasteFiles={onPasteFiles} />);
+      fireEvent.paste(box(), { clipboardData: clip({ files: [png()] }) });
+      expect(onPasteFiles).not.toHaveBeenCalled();
+    });
+
+    it('composerKeyAction maps keys', () => {
+      const k = (o) => composerKeyAction({ key: 'Enter', ...o });
+      expect(k({})).toBe('send');
+      expect(k({ altKey: true })).toBe('manual-newline');
+      expect(k({ shiftKey: true })).toBe('newline');
+      expect(k({ ctrlKey: true })).toBeNull();
+      expect(k({ metaKey: true })).toBeNull();
+      expect(k({ keyCode: 229 })).toBeNull();
+      expect(k({ nativeEvent: { isComposing: true } })).toBeNull();
+      expect(composerKeyAction({ key: 'a' })).toBeNull();
+    });
+
+    it('pastedImageFiles falls back to items, renames generic names and picks extensions', () => {
+      expect(pastedImageFiles(undefined)).toEqual([]);
+      const item = { kind: 'file', getAsFile: () => new File(['x'], 'image.png', { type: 'image/png' }) };
+      expect(pastedImageFiles({ files: [], items: [item], getData: () => '' }, 5)[0].name).toBe('pasted-5-0.png');
+      const out = pastedImageFiles(clip({ files: [
+        new File(['x'], '', { type: 'image/jpeg' }),
+        new File(['x'], 'Image.JPEG', { type: 'image/jpeg' }),
+        new File(['x'], 'screenshot.png', { type: 'image/png' }),
+        new File(['x'], 'image.bin', { type: 'image/x-foo' }),
+      ] }), 7);
+      expect(out.map((f) => f.name)).toEqual(['pasted-7-0.jpg', 'pasted-7-1.jpg', 'screenshot.png', 'pasted-7-3.png']);
+    });
+
+    it('recomputes the height from auto when the input changes', () => {
+      const spy = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockReturnValue(90);
+      const { rerender } = render(<ChatView messages={[]} input={'a\nb\nc\nd'} />);
+      expect(box().style.height).toBe('90px');
+      spy.mockReturnValue(40);
+      rerender(<ChatView messages={[]} input="" />);
+      expect(box().style.height).toBe('40px');
+      spy.mockRestore();
+    });
   });
 });

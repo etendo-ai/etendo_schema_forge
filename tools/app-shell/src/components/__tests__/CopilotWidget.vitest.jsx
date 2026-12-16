@@ -58,6 +58,7 @@ const mockState = {
 let mockUnified = false;
 let mockSending = false;
 const mockSupportLoad = vi.fn();
+const mockChatProps = { current: null };
 let mockSupportConvs = [];
 let mockPendingUnread = false;
 const mockClearPending = vi.fn();
@@ -99,6 +100,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowLeftIcon: (p) => <span {...p} />,
   RobotIcon: (p) => <span {...p} />,
   ClockCounterClockwiseIcon: (p) => <span {...p} />,
+  PlusIcon: (p) => <span {...p} />,
   ArrowsOutIcon: (p) => <span {...p} />,
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
@@ -135,12 +137,15 @@ vi.mock('../copilot/ConversationSidebar.jsx', () => ({
 }));
 
 vi.mock('../copilot/ChatView.jsx', () => ({
-  ChatView: (props) => <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>,
+  ChatView: (props) => {
+    mockChatProps.current = props;
+    return <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>;
+  },
 }));
 
 // ── Import under test ───────────────────────────────────────────────────────
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { CopilotWidget } from '../CopilotWidget.jsx';
 
 // ── Tests ───────────────────────────────────────────────────────────────────
@@ -358,6 +363,51 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       expect(screen.queryByTestId('SupportTicketChips')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
       expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
+    });
+  });
+
+  describe('new conversation header button and image paste wiring', () => {
+    afterEach(() => {
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      delete mockActions.attachFiles;
+    });
+    const open = () => {
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'Etendo AI' };
+    };
+
+    it('shows the button in the small panel and starts a new conversation', () => {
+      open();
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByTestId('NewConversation__bbc4ba'));
+      expect(mockActions.startNewConversation).toHaveBeenCalled();
+      expect(mockActions.setInput).toHaveBeenCalledWith('');
+    });
+
+    it('hides the button when maximized', () => {
+      open();
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+      expect(screen.queryByTestId('NewConversation__bbc4ba')).toBeNull();
+    });
+
+    it('hides the button without a selected assistant', () => {
+      mockIsOpen = true;
+      render(<CopilotWidget />);
+      expect(screen.queryByTestId('NewConversation__bbc4ba')).toBeNull();
+    });
+
+    it('passes onPasteFiles only with native attachments and routes it to attachFiles', () => {
+      open();
+      render(<CopilotWidget />);
+      expect(mockChatProps.current.onPasteFiles).toBeUndefined();
+      cleanup();
+      mockActions.attachFiles = vi.fn();
+      render(<CopilotWidget />);
+      const file = new File(['x'], 'a.png', { type: 'image/png' });
+      mockChatProps.current.onPasteFiles([file]);
+      expect(mockActions.attachFiles).toHaveBeenCalledWith([file]);
     });
   });
 });
