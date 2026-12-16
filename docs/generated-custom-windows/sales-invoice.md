@@ -2991,11 +2991,14 @@ order matters. `RegimeKeyOrder` applies the table of the territory of the Ticket
 - Gipuzkoa: `19`, `51`, `52` and `01` go together in any order. The registration document (v2.0)
   only allows `51` and `52` with `01`; the modification one (v1.6) also allows them with each other
   and with `19`. They disagree, so the wider one applies.
-- Bizkaia: `08` → 01, 02; `19` only with `01`; `51` and `52` only with each other.
+- Bizkaia: `01` → 02, 19; `08` → 01, 02; `51` and `52` only with each other. "19 is only
+  compatible with 01" could also forbid `01`, `02` and `19` together; that reading is not applied,
+  so an ambiguous text never blocks Confirmar. `19`, `01` is sent as `01`, `19`.
 
 A single key, or keys already in a valid order, are sent as before. Keys valid only in another order
-are sent in that one (`01`, `07` → `07`, `01`), and if `06` becomes the first key the XML also carries
-`BaseImponibleACoste`. If no order is valid (`11` and `01`), Confirmar and the XML builder refuse the
+are sent in that one (`01`, `07` → `07`, `01`). Whenever any key sent is `06`, wherever it is, the
+XML carries `BaseImponibleACoste` (Gipuzkoa 1272/1281, Araba 010-129/010-130); before, only the key
+of the first tax was read. If no order is valid (`11` and `01`), Confirmar and the XML builder refuse the
 invoice with `TBAI_IncompatibleRegimeKeys`, which names the keys: the operations must be invoiced
 separately. If the configuration has no territory, a combination is accepted when any of the three
 accepts it. More than 3 different keys are refused with `TBAI_maxIvaKeysExceeded`, now at Confirmar
@@ -3004,7 +3007,8 @@ order of the taxes, with no compatibility check.
 
 **Line with only a withholding.** Some summary taxes have the withholding as their only child,
 exempt ("Arrendamientos 0% -20%R (cobros)") or not ("Arrendamientos 21% -20%R (cobros)", "Servicios
-prestados nacional 18% -15%R"), so no tax declares the base of the line: the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
+prestados nacional 18% -15%R"), so no tax declares the base of the line (a line with a zero net amount has no base and is not
+refused): the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
 and the XML builder refuse the invoice with `TBAI_WithholdingWithoutBase`, which names the tax
 of the line (`XMLUtils.findWithholdingWithoutBaseError`, checked line by line). The user picks a tax
 that has both the VAT, even if exempt, and the withholding. Purchase invoices are not affected:
@@ -3032,6 +3036,11 @@ received with an error notice.
 The key combinations above are those of issued invoices. For received invoices (Bizkaia only,
 `PurchaseInvoiceProcessor`) B4_2000026 has its own list: first key `12` allows only `08`, and `01` is
 not listed as a first key combined with others.
+
+**Background send.** The scheduled TicketBAI process (`BackgroundRegister`) sends each pending
+invoice on its own: a refused one is written to the process log with its document number and the
+reason, and the run goes on with the next invoice. Before, the first refusal ended every run, so the
+invoices after it were never sent. The refused invoice stays unsent and is tried again next run.
 
 **Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
 as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
