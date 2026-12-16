@@ -3,6 +3,10 @@ import { createPortal } from 'react-dom';
 import { SIF_OPEN_SEND_EVENT, getSifBodyKey, isSifSendRequestFor } from './sifSending.js';
 import SifSendingModal from './SifSendingModal.jsx';
 
+function notifyInvoiceUpdated(specName, invoiceId) {
+  window.dispatchEvent(new CustomEvent(`${specName}:invoice-updated`, { detail: { invoiceId } }));
+}
+
 /**
  * Hosts the "send to the fiscal system" modal for the invoice open in the form view,
  * on behalf of the form kebab entry (`SifSendMenuItem`).
@@ -24,10 +28,6 @@ import SifSendingModal from './SifSendingModal.jsx';
  * @param {string} props.apiBaseUrl the window's NEO base (`/sws/neo/<spec>`)
  * @param {string} props.recordId the open invoice id
  */
-function notifyInvoiceUpdated(specName, invoiceId) {
-  window.dispatchEvent(new CustomEvent(`${specName}:invoice-updated`, { detail: { invoiceId } }));
-}
-
 export default function SifSendModalHost({ apiBaseUrl, recordId }) {
   const specName = apiBaseUrl?.split('/').filter(Boolean).pop() || 'sales-invoice';
   const base = (apiBaseUrl || '').replace(/\/[^/]+$/, '');
