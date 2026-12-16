@@ -1,4 +1,9 @@
+import { afterEach } from 'vitest';
 import { installVitePreloadRecovery } from '../vitePreloadRecovery.js';
+import { readFeatureFlag } from '../flags/index.js';
+import { beginWork, resetWorkInProgress } from '../workInProgress.js';
+
+vi.mock('../flags/index.js', () => ({ SAFE_SW_UPDATE: 'safe-sw-update', readFeatureFlag: vi.fn(() => false) }));
 
 function fakeTarget() {
   const store = {};
@@ -29,5 +34,35 @@ describe('installVitePreloadRecovery', () => {
     installVitePreloadRecovery(t);
     t.fire('vite:preloadError');
     expect(t.location.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('installVitePreloadRecovery with safe-sw-update', () => {
+  afterEach(() => { resetWorkInProgress(); vi.mocked(readFeatureFlag).mockReturnValue(false); });
+
+  it('does not reload while work is in progress (flag on) and keeps the session unmarked', () => {
+    vi.mocked(readFeatureFlag).mockReturnValue(true);
+    beginWork('copilot-responding');
+    const t = fakeTarget();
+    installVitePreloadRecovery(t);
+    t.fire('vite:preloadError');
+    expect(t.location.reload).not.toHaveBeenCalled();
+    expect(t.store['vite-preload-reloaded']).toBeUndefined();
+  });
+
+  it('reloads with the flag on when nothing is in progress', () => {
+    vi.mocked(readFeatureFlag).mockReturnValue(true);
+    const t = fakeTarget();
+    installVitePreloadRecovery(t);
+    t.fire('vite:preloadError');
+    expect(t.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('flag off: reloads even with work in progress (current behaviour)', () => {
+    beginWork('copilot-responding');
+    const t = fakeTarget();
+    installVitePreloadRecovery(t);
+    t.fire('vite:preloadError');
+    expect(t.location.reload).toHaveBeenCalledTimes(1);
   });
 });

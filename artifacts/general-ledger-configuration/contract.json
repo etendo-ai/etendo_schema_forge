@@ -1,8 +1,8 @@
 {
-  "version": "0.13.0",
+  "version": "0.13.1",
   "generatedAt": "2026-09-22T13:50:52.147Z",
-  "updatedAt": "2026-12-14T15:27:23.706Z",
-  "checksum": "276990808489f2c2",
+  "updatedAt": "2026-12-16T12:17:34.608Z",
+  "checksum": "df34c7b349e8192c",
   "frontendContract": {
     "window": {
       "id": "125",
@@ -83,7 +83,7 @@
             "label": "Accounting Standard",
             "type": "enum",
             "tsType": "string",
-            "visibility": "editable",
+            "visibility": "readOnly",
             "required": true,
             "grid": false,
             "form": true,
@@ -185,8 +185,7 @@
               "source": "OT"
             }
           }
-        ],
-        "javaQualifier": "generalLedgerConfigurationHandler"
+        ]
       },
       "Dimensiones": {
         "tableName": "C_AcctSchema_Element",
@@ -1534,7 +1533,7 @@
             "apiKey": "gAAP",
             "column": "GAAP",
             "type": "enum",
-            "visibility": "editable",
+            "visibility": "readOnly",
             "required": true,
             "validation": {
               "required": true
@@ -1786,8 +1785,7 @@
               "required": true
             }
           }
-        ],
-        "javaQualifier": "generalLedgerConfigurationHandler"
+        ]
       },
       "Dimensiones": {
         "tableName": "C_AcctSchema_Element",
@@ -3150,21 +3148,32 @@
         "post": true,
         "put": true,
         "patch": true,
-        "delete": true,
+        "delete": false,
         "listUrl": "/sws/neo/general-ledger-configuration/General",
         "detailUrl": "/sws/neo/general-ledger-configuration/General/{id}",
-        "supportedFilters": []
+        "supportedFilters": [],
+        "methods": [
+          "GET",
+          "GETBYID",
+          "POST",
+          "PUT",
+          "PATCH"
+        ]
       },
       "Dimensiones": {
         "get": true,
         "getById": true,
-        "post": true,
-        "put": true,
-        "patch": true,
-        "delete": true,
+        "post": false,
+        "put": false,
+        "patch": false,
+        "delete": false,
         "listUrl": "/sws/neo/general-ledger-configuration/Dimensiones",
         "detailUrl": "/sws/neo/general-ledger-configuration/Dimensiones/{id}",
-        "supportedFilters": []
+        "supportedFilters": [],
+        "methods": [
+          "GET",
+          "GETBYID"
+        ]
       },
       "Cuentas generales": {
         "get": true,
@@ -3186,13 +3195,19 @@
       "Valores por defecto": {
         "get": true,
         "getById": true,
-        "post": true,
+        "post": false,
         "put": true,
         "patch": true,
-        "delete": true,
+        "delete": false,
         "listUrl": "/sws/neo/general-ledger-configuration/Valores por defecto",
         "detailUrl": "/sws/neo/general-ledger-configuration/Valores por defecto/{id}",
-        "supportedFilters": []
+        "supportedFilters": [],
+        "methods": [
+          "GET",
+          "GETBYID",
+          "PUT",
+          "PATCH"
+        ]
       }
     },
     "selectors": [

@@ -56,9 +56,11 @@ export function statusLabel(ui, estado) {
 
 export const StatusPill = ({ estado, onClick, title: titleProp }) => {
   const ui = useUI();
+  // No status: a plain dash, never a coloured pill (same as FiscalStatusBadge).
+  if (!estado) return <span data-testid="status-pill" style={{ color: 'var(--fm-fg-3)' }}>—</span>;
   const cfg = STATUS_CONFIG[estado];
-  const cls  = cfg?.cls  ?? 'pending';
-  const text = statusLabel(ui, estado) ?? '—';
+  const cls  = cfg?.cls  ?? 'neutral';
+  const text = statusLabel(ui, estado);
   if (onClick) {
     return (
       <button

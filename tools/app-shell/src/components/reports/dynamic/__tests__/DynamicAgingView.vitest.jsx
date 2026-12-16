@@ -44,8 +44,8 @@ const ANSWER = {
 
 let answer;
 let spec = 'aging-receivable';
-function route(url) {
-  if (url.endsWith(`/${spec}`)) return Promise.resolve(typeof answer === 'function' ? answer() : json(answer));
+function route(url, init) {
+  if (url.endsWith(`/${spec}`)) return Promise.resolve(typeof answer === 'function' ? answer(JSON.parse(init.body)) : json(answer));
   if (url.endsWith('/render')) return Promise.resolve(json({}));
   if (url.includes('acctschema')) return Promise.resolve(json({ items: [{ id: 'GL1', name: 'Schema' }] }));
   return Promise.resolve(json({ items: [] }));
@@ -220,74 +220,70 @@ describe('DynamicAgingView — date shortcuts', () => {
   });
 });
 
+const OVERDUE_ROWS = [
+  { bPartnerId: 'B2', bPartner: 'Zeta SA', current: 0, days30: 10, days60: 0, days150plus: 5, total: 15, credits: 20, net: -5,
+    docs: [{ invoiceId: 'INV2', docNo: 'F-200', dateInvoiced: '2026-11-01', days30: 10, days60: 0, days150plus: 5 }] },
+  { bPartnerId: 'B1', bPartner: 'Alfa SL', current: 0, days30: 20, days60: 5, days150plus: 0, total: 25, credits: 3, net: 22,
+    docs: [{ invoiceId: 'INV1', docNo: 'F-100', dateInvoiced: '2026-10-31', days30: 20, days60: 5 }] },
+];
+const CURRENT_ONLY = { bPartnerId: 'B3', bPartner: 'Gamma LLC', current: 40, total: 40, credits: 0, net: 40, docs: [] };
+const CURRENT_DOC = { invoiceId: 'CURRENT', docNo: 'F-CURRENT', dateInvoiced: '2026-12-01', current: 100 };
+const NORMAL_ROWS = [
+  { ...OVERDUE_ROWS[0], current: 100, total: 115, net: 95, docs: [...OVERDUE_ROWS[0].docs, CURRENT_DOC] },
+  { ...OVERDUE_ROWS[1], current: 50, total: 75, net: 72 },
+  CURRENT_ONLY,
+];
+
+function agingAnswer({ overdueOnly, currentDate, bPartnerId, column4 }) {
+  let data = overdueOnly ? OVERDUE_ROWS : NORMAL_ROWS;
+  const meta = { ...ANSWER.response.meta, overdueOnly: overdueOnly === true };
+  if (overdueOnly && currentDate === '2026-11-30') data = [OVERDUE_ROWS[1]];
+  if (overdueOnly && column4 === '') {
+    Object.assign(meta, { lastBucketLabel: '>90', showBucket3: true });
+    data = data.map((row) => ({ ...row, days90: row.days150plus, days150plus: 0 }));
+  }
+  if (bPartnerId) data = data.filter((row) => row.bPartnerId === bPartnerId);
+  return json({ response: { meta, data } });
+}
+
+const overdueToggle = () => screen.getByTestId('DynamicReportPanel__toggle-overdueOnly');
+const findContact = (name) => screen.getAllByTestId('DynamicAgingTable__contact').find((row) => within(row).queryByText(name));
+const toggleContact = (name) => fireEvent.click(within(findContact(name)).getByTestId('DynamicAgingTable__toggle'));
+const totalsRow = () => screen.getByTestId('DynamicAgingTable__totals');
+const cellsOf = (row) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
+const moneyCells = (...values) => values.map((value) => formatCurrency(null, value));
+const searchFor = (value) => fireEvent.change(screen.getByTestId('DynamicAgingView__search'), { target: { value } });
+
 describe('DynamicAgingView — overdue only', () => {
-  const OVERDUE_ANSWER = {
-    response: {
-      meta: ANSWER.response.meta,
-      data: [
-        ...ANSWER.response.data,
-        { bPartnerId: 'B3', bPartner: 'Gamma SL', current: 40, days30: 0, days60: 0, days150plus: 0, total: 40, credits: 0, net: 40,
-          docs: [{ invoiceId: 'INV3', docNo: 'F-300', dateInvoiced: '2026-12-01', current: 40 }] },
-      ],
-    },
-  };
-  const toggle = () => screen.getByTestId('DynamicReportPanel__toggle-overdueOnly');
-
-  it('is off by default and does not change the request', async () => {
-    answer = OVERDUE_ANSWER;
+  it('keeps the previous table, dimmed and in its own mode, while the overdue answer is pending', async () => {
+    let release;
+    answer = (params) => (params.overdueOnly
+      ? new Promise((resolve) => { release = () => resolve(agingAnswer(params)); })
+      : agingAnswer(params));
     renderView();
     await loaded();
-    expect(toggle()).not.toBeChecked();
-    expect(contactNames()).toEqual(['Alfa SL', 'Gamma SL', 'Zeta SA']);
-    fireEvent.click(toggle());
-    expect(queries()).toHaveLength(1);
-    await new Promise((r) => { setTimeout(r, 400); });
-    expect(queries()).toHaveLength(1);
-    expect(sent('report_filter_applied')).toEqual([]);
+    fireEvent.click(overdueToggle());
+    await waitFor(() => expect(release).toBeDefined());
+    // Pending: the OFF table is still there with its Actual column, dimmed; nothing of the overdue mode is mixed in.
+    expect(screen.getByRole('columnheader', { name: 'agingColCurrent' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'agingColOverdueTotal' })).toBeNull();
+    expect(cellsOf(totalsRow()).slice(1)).toEqual(moneyCells(190, 30, 5, 5, 230, 23, 207));
+    expect(screen.getByRole('table').closest('.opacity-60')).not.toBeNull();
+    release();
+    await screen.findByRole('columnheader', { name: 'agingColOverdueTotal' });
+    expect(screen.queryByRole('columnheader', { name: 'agingColCurrent' })).toBeNull();
+    expect(screen.getByRole('table').closest('.opacity-60')).toBeNull();
   });
 
-  it('hides the contacts with nothing overdue, and inside a contact only the overdue documents; the footer sums the rows shown', async () => {
-    answer = {
-      response: {
-        meta: ANSWER.response.meta,
-        data: [
-          { ...OVERDUE_ANSWER.response.data[0], docs: [...OVERDUE_ANSWER.response.data[0].docs, { invoiceId: 'INV9', docNo: 'F-900', dateInvoiced: '2026-12-01', current: 7 }] },
-          OVERDUE_ANSWER.response.data[1],
-          OVERDUE_ANSWER.response.data[2],
-        ],
-      },
-    };
+  it('shows the empty result when the server finds nothing overdue', async () => {
+    answer = (params) => params.overdueOnly
+      ? json({ response: { meta: { ...ANSWER.response.meta, overdueOnly: true }, data: [] } })
+      : agingAnswer(params);
     renderView();
     await loaded();
-    fireEvent.click(toggle());
-    expect(contactNames()).toEqual(['Alfa SL', 'Zeta SA']);
-    fireEvent.click(screen.getAllByTestId('DynamicAgingTable__toggle')[1]); // Zeta SA
-    const docs = screen.getAllByTestId('DynamicAgingTable__doc');
-    expect(docs).toHaveLength(1);
-    expect(docs[0]).toHaveTextContent('F-200');
-    expect(screen.getByTestId('DynamicAgingTable__totals')).toHaveTextContent(formatCurrency(null, 190)); // 115 + 75, Gamma's 40 left out
-    expect(screen.getByTestId('DynamicAgingTable__totals')).not.toHaveTextContent(formatCurrency(null, 230));
-    expect(queries()).toHaveLength(1);
-  });
-
-  it('with nothing overdue shows the empty message', async () => {
-    answer = { response: { meta: ANSWER.response.meta, data: [OVERDUE_ANSWER.response.data[2]] } };
-    renderView();
-    await loaded();
-    fireEvent.click(toggle());
-    expect(screen.getByTestId('DynamicReportView__empty')).toBeInTheDocument();
+    fireEvent.click(overdueToggle());
+    expect(await screen.findByTestId('DynamicReportView__empty')).toBeInTheDocument();
     expect(screen.queryByTestId('DynamicAgingTable__contact')).toBeNull();
-  });
-
-  it('"Limpiar filtros" turns it off', async () => {
-    answer = OVERDUE_ANSWER;
-    renderView();
-    await loaded();
-    fireEvent.click(toggle());
-    expect(contactNames()).toHaveLength(2);
-    fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    expect(toggle()).not.toBeChecked();
-    expect(contactNames()).toHaveLength(3);
   });
 });
 
@@ -500,6 +496,120 @@ describe.each([
     expect(apiFetchMock.mock.calls.some(([url]) => url.endsWith(`/sws/neo/${specId}`))).toBe(true);
     expect(queries()).toHaveLength(1);
     expect(sent('report_opened')[0]).toMatchObject({ specName: specId, outcome: 'success' });
+  });
+
+  it('loads overdue data with signed net, restores normal columns and amounts on uncheck, and clears the filter', async () => {
+    answer = agingAnswer;
+    renderView({ report: reportOf(c) });
+    await loaded();
+    expect(overdueToggle()).not.toBeChecked();
+    expect(queries()[0]).not.toHaveProperty('overdueOnly');
+    expect(contactNames()).toEqual(['Alfa SL', 'Gamma LLC', 'Zeta SA']);
+    expect(screen.getByRole('columnheader', { name: 'agingColCurrent' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'total' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'net' })).toBeInTheDocument();
+    expect(cellsOf(totalsRow()).slice(1)).toEqual(moneyCells(190, 30, 5, 5, 230, 23, 207));
+
+    fireEvent.click(overdueToggle());
+    await screen.findByRole('columnheader', { name: 'agingColOverdueTotal' });
+    expect(queries().at(-1)).toMatchObject({ overdueOnly: true, showDetails: true });
+    expect(screen.queryByRole('columnheader', { name: 'agingColCurrent' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'agingColOverdueNet' })).toBeInTheDocument();
+    expect(contactNames()).toEqual(['Alfa SL', 'Zeta SA']);
+    expect(cellsOf(findContact('Zeta SA')).slice(2)).toEqual(moneyCells(10, 0, 5, 15, 20, -5));
+    expect(cellsOf(findContact('Alfa SL')).slice(-3)).toEqual(moneyCells(25, 3, 22));
+    expect(cellsOf(totalsRow()).slice(1)).toEqual(moneyCells(30, 5, 5, 40, 23, 17));
+
+    toggleContact('Zeta SA');
+    expect(cellsOf(screen.getByTestId('DynamicAgingTable__doc')).slice(2)).toEqual(moneyCells(10, 0, 5, 15, 0, 15));
+    expect(screen.getByTestId('DynamicAgingTable__doc')).toHaveTextContent('F-200');
+    expect(screen.queryByText('F-CURRENT')).toBeNull();
+    searchFor('F-200');
+    expect(contactNames()).toEqual(['Zeta SA']);
+    expect(cellsOf(totalsRow()).slice(1)).toEqual(moneyCells(10, 0, 5, 15, 20, -5));
+    expect(sent('report_filter_applied')).toEqual([]);
+
+    searchFor('');
+    fireEvent.click(overdueToggle());
+    await screen.findByText('Gamma LLC');
+    expect(queries().at(-1)).not.toHaveProperty('overdueOnly');
+    expect(cellsOf(totalsRow()).slice(-3)).toEqual(moneyCells(230, 23, 207));
+    fireEvent.click(overdueToggle());
+    await screen.findByRole('columnheader', { name: 'agingColOverdueNet' });
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
+    await screen.findByText('Gamma LLC');
+    expect(overdueToggle()).not.toBeChecked();
+    expect(queries().at(-1)).not.toHaveProperty('overdueOnly');
+    expect(screen.getByRole('columnheader', { name: 'agingColCurrent' })).toBeInTheDocument();
+  });
+
+  it('keeps the overdue flag on date, bucket and contact requests', async () => {
+    answer = agingAnswer;
+    renderView({ report: reportOf(c) });
+    await loaded();
+    fireEvent.click(overdueToggle());
+    await screen.findByRole('columnheader', { name: 'agingColOverdueNet' });
+
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-column4'), { target: { value: '' } });
+    await screen.findByRole('columnheader', { name: '>90' });
+    expect(queries().at(-1)).toMatchObject({ column4: '', overdueOnly: true });
+    expect(screen.queryByRole('columnheader', { name: 'agingColCurrent' })).toBeNull();
+    expect(cellsOf(totalsRow()).slice(1)).toEqual(moneyCells(30, 5, 5, 0, 40, 23, 17));
+
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__dateTo'), { target: { value: '2026-11-30' } });
+    await waitFor(() => expect(contactNames()).toEqual(['Alfa SL']));
+    expect(queries().at(-1)).toMatchObject({ currentDate: '2026-11-30', column4: '', overdueOnly: true });
+    expect(cellsOf(totalsRow()).slice(-3)).toEqual(moneyCells(25, 3, 22));
+
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__dateTo'), { target: { value: '2026-12-09' } });
+    await screen.findByText('Zeta SA');
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(contactNames()).toEqual(['Alfa SL']));
+    expect(queries().at(-1)).toMatchObject({ bPartnerId: 'B1', currentDate: '2026-12-09', overdueOnly: true });
+    expect(cellsOf(totalsRow()).slice(-3)).toEqual(moneyCells(25, 3, 22));
+  });
+
+  it.each([[false, 'pdf'], [true, 'xlsx'], [true, 'csv']])('exports only shown contacts and their expanded documents (overdueOnly=%s, %s)', async (overdueOnly, format) => {
+    answer = (params) => {
+      const base = params.overdueOnly ? OVERDUE_ROWS : NORMAL_ROWS;
+      return json({ response: {
+        meta: { ...ANSWER.response.meta, overdueOnly: params.overdueOnly === true },
+        data: params.overdueOnly ? [...base, { ...CURRENT_ONLY, current: 0, days30: 40 }] : base,
+      } });
+    };
+    renderView({ report: reportOf(c) });
+    await loaded();
+    if (overdueOnly) {
+      fireEvent.click(overdueToggle());
+      await screen.findByRole('columnheader', { name: 'agingColOverdueTotal' });
+    }
+    toggleContact('Alfa SL');
+    toggleContact('Gamma LLC');
+    searchFor(' s');
+    expect(contactNames()).toEqual(['Alfa SL', 'Zeta SA']);
+    fireEvent.click(screen.getByTestId('DynamicAgingTable__sort-bPartner'));
+    expect(contactNames()).toEqual(['Zeta SA', 'Alfa SL']);
+    expect(screen.getByTestId('DynamicAgingTable__doc')).toHaveTextContent('F-100');
+
+    fireEvent.click(screen.getByTestId(`DynamicReportView__export-${format}`));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([url]) => url.endsWith('/render'))).toBe(true));
+    const { showDetails: _queryDetails, ...lastQuery } = queries().at(-1);
+    expect(renderBody()).toMatchObject({ format, params: {
+      ...lastQuery, visibleContactIds: ['B2', 'B1'], expandedContactIds: ['B1'], showDetails: true,
+    } });
+    if (overdueOnly) expect(renderBody().params.overdueOnly).toBe(true);
+    else expect(renderBody().params).not.toHaveProperty('overdueOnly');
+  });
+
+  it('exports explicit empty selections when the search finds no visible contacts', async () => {
+    renderView({ report: reportOf(c) });
+    await loaded();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__expandAll'));
+    searchFor('no matching contact');
+    expect(screen.getByTestId('DynamicReportView__empty')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([url]) => url.endsWith('/render'))).toBe(true));
+    expect(renderBody().params).toMatchObject({ visibleContactIds: [], expandedContactIds: [], showDetails: false });
   });
 
   it('opens the invoice in the window declared by its hidden docWindow parameter', async () => {

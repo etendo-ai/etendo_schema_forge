@@ -33,7 +33,7 @@ import { useFavorites } from '@/components/layout/FavoritesContext';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
-import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS } from '@/lib/flags';
+import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS, DYNAMIC_STOCK_REPORT } from '@/lib/flags';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
@@ -280,12 +280,14 @@ function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams =
 // ETP-6083: the flags that open the interactive reports (P&L and the two balances apart), keyed by flag.
 // ETP-6618: plus the Tax Report's backend-only flag, read as a capability (SFWindowAccessMap), keyed by its capability.
 // ETP-6631: plus the aging reports' frontend-only flag.
+// ETP-6417: plus the Stock report's frontend-only flag.
 function useDynamicReportFlags() {
   const pnl = useFeatureFlag(DYNAMIC_REPORTS);
   const balances = useFeatureFlag(DYNAMIC_BALANCE_REPORTS);
   const aging = useFeatureFlag(TREASURY_AGING_REPORTS);
+  const stock = useFeatureFlag(DYNAMIC_STOCK_REPORT);
   const taxes = isCapabilityVisible(useCapabilitiesSafe(), DYNAMIC_TAX_REPORT_CAPABILITY);
-  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances, [TREASURY_AGING_REPORTS]: aging, [DYNAMIC_TAX_REPORT_CAPABILITY]: taxes }), [pnl, balances, aging, taxes]);
+  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances, [TREASURY_AGING_REPORTS]: aging, [DYNAMIC_STOCK_REPORT]: stock, [DYNAMIC_TAX_REPORT_CAPABILITY]: taxes }), [pnl, balances, aging, stock, taxes]);
 }
 
 // ETP-6080: loaded only when its flag opens it.

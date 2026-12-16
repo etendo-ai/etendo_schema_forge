@@ -147,6 +147,26 @@ describe('DynamicStockView', () => {
     expect(screen.getByTestId('DynamicStockKpis__withStockDelta')).toHaveTextContent('-2');
   });
 
+  // CP-30: fewer or more products without stock is never red; a drop in the stock value still is.
+  it.each([
+    ['decreases', 5, '-2'],
+    ['increases', 1, '+2'],
+  ])('the "sin stock" delta is neutral when it %s, while the stock value delta stays red on a decrease', async (_name, withoutStockRef, text) => {
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    stockAnswer = {
+      ...STOCK, compare: true,
+      kpis: { ...STOCK.kpis, productCount: 5, productsWithStock: 2, productsWithoutStock: 3, stockValueRef: 70, unitsRef: 7, productsWithStockRef: 4, productsWithoutStockRef: withoutStockRef },
+    };
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+    await screen.findByTestId('DynamicStockKpis__withoutStockRef');
+    const delta = screen.getByTestId('DynamicStockKpis__withoutStockDelta');
+    expect(delta).toHaveTextContent(text);
+    expect(delta).toHaveClass('tag--neutral');
+    expect(delta).not.toHaveClass('tag--red');
+    expect(screen.getByTestId('DynamicStockKpis__stockValueDelta')).toHaveClass('tag--red');
+  });
+
   it('without a comparison the "sin stock" card shows no compared value', async () => {
     renderView();
     await screen.findByTestId('DynamicStockKpis__withoutStockValue');

@@ -632,6 +632,8 @@ Values are parsed against the field's data type before anything is forwarded:
 
 `contains` is case-insensitive and matches anywhere in the text; `%`, `_` and `|` are literal (NEO escapes them), but each space in the value matches any run of characters (`acme corp` matches `Acme Holding Corp`). `in` takes a comma-separated list (up to 100 values, none empty); a value cannot contain a comma. Dates are whole calendar days with no timezone: `filter[updated][gte]=2026-10-01` means from that day on, and `filter[updated]=2026-10-01` is the whole day, on date and date-time fields alike (the same day-level semantics as the Etendo grids). A timestamp with a time or an offset is refused. Date-time fields are not filterable at second precision in v1.
 
+A text value cannot contain the sequence `__;__` either: the gateway forwards it, and Etendo refuses the whole list with `400` and `code: "query_parameter_refused"` (an Etendo error, so it carries no `source.parameter`; `com.etendoerp.go` `docs/neo-headless.md` §7, *List parameters core reads as query text*, ETP-6712).
+
 Examples (brackets are shown unencoded; clients may percent-encode them):
 
 ```http

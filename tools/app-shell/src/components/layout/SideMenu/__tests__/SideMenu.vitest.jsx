@@ -169,7 +169,10 @@ vi.mock('@/components/UserAvatarButton.jsx', () => ({
 // Every icon SideMenu imports, stubbed (allIconsAs takes the list from the real module).
 vi.mock('@phosphor-icons/react', async (importOriginal) =>
   allIconsAs(({ className, weight }) => <span className={className} data-weight={weight} />, importOriginal, {
-    ShoppingCart: ({ className, weight }) => <span className={className} data-weight={weight} data-icon="ShoppingCart" />,
+    ...Object.fromEntries(['ShoppingCart', 'ShoppingBag', 'AddressBook', 'HouseSimple'].map(name => [
+      name,
+      ({ className, weight }) => <span className={className} data-weight={weight} data-icon={name} />,
+    ])),
   }));
 
 import SideMenu, { findActiveGroup } from '../SideMenu.jsx';
@@ -492,16 +495,30 @@ describe('SideMenu', () => {
     expect(link.className).not.toMatch(/font-medium|shadow-sm/);
   });
 
-  it('gives the Sales group the ShoppingCart icon', async () => {
+  it.each([
+    ['Sales', 'ShoppingCart'],
+    ['Purchases', 'ShoppingBag'],
+    ['People', 'AddressBook'],
+    ['Home', 'HouseSimple'],
+  ])('gives the %s group the %s icon, expanded and collapsed', async (group, iconName) => {
     const { readFileSync } = await vi.importActual('node:fs');
     const menu = JSON.parse(readFileSync(`${process.cwd()}/src/menu.json`, 'utf8'));
-    expect(menu.menu.find(g => g.group === 'Sales').icon).toBe('ShoppingCart');
+    expect(menu.menu.find(g => g.group === group).icon).toBe(iconName);
     // ...and ICON_MAP resolves it (a missing key would fall back to the Package icon).
     menuFixture.useShippedMenu = true;
     try {
-      render(<SideMenu menuGroups={buildMenuGroups()} expanded onToggle={vi.fn()} />);
-      const icon = screen.getByTestId('menu-group-sales').querySelector('[data-weight]');
-      expect(icon).toHaveAttribute('data-icon', 'ShoppingCart');
+      // A single-item group is a direct link (menu-item-*) rather than a group header (menu-group-*).
+      const { items } = buildMenuGroups().find(g => g.group === group);
+      const testId = items.length === 1
+        ? `menu-item-${items[0].slug || items[0].name}`
+        : `menu-group-${group.toLowerCase()}`;
+      [true, false].forEach(expanded => {
+        const { unmount } = render(<SideMenu menuGroups={buildMenuGroups()} expanded={expanded} onToggle={vi.fn()} />);
+        const icon = screen.getByTestId(testId).querySelector('[data-weight]');
+        expect(icon).toHaveAttribute('data-icon', iconName);
+        expect(icon).toHaveAttribute('data-weight', 'light');
+        unmount();
+      });
     } finally {
       menuFixture.useShippedMenu = false;
     }

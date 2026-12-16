@@ -417,10 +417,12 @@ function AppStoreKeyWatcher() {
 
 function ServiceWorkerManager() {
   const location = useLocation();
-  const { checkForUpdate } = useServiceWorker();
+  const { checkForUpdate, applyPendingUpdate } = useServiceWorker();
   useEffect(() => {
+    // safe-sw-update: a pending new version loads on the user's next screen change.
+    if (applyPendingUpdate()) return;
     checkForUpdate();
-  }, [location.pathname, checkForUpdate]);
+  }, [location.pathname, checkForUpdate, applyPendingUpdate]);
   return null;
 }
 

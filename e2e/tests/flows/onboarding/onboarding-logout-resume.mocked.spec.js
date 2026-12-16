@@ -28,10 +28,15 @@ async function installOnboardingMocks(page, { failDraftSave = false, holdProvisi
   await page.route('**/sws/go/me', route =>
     json(route, { ...ACCOUNT, emailVerified: true, emailVerificationPending: false }));
   await page.route('**/sws/go/session/register', route => json(route, { token: PLATFORM_TOKEN, account: ACCOUNT }));
-  // ETP-4576 — logging in creates a SESSION; the endpoint moved with it. Non-POST falls
+  // ETP-4576 — logging in creates a SESSION; the endpoint moved with it. Other methods fall
   // through so the GET that restores the session keeps reaching the shared stub.
+  // ETP-5675 — logout revokes the session server-side (DELETE) and waits for the answer before
+  // reaching Login. Answering it here keeps the boundary ours: an unmocked DELETE goes to
+  // whatever listens behind the preview proxy, and a backend that never answers stalls logout.
   await page.route('**/sws/go/session', route => {
-    if (route.request().method() === 'POST') return json(route, { token: PLATFORM_TOKEN, account: ACCOUNT });
+    const method = route.request().method();
+    if (method === 'POST') return json(route, { token: PLATFORM_TOKEN, account: ACCOUNT });
+    if (method === 'DELETE') return json(route, { ok: true });
     return route.fallback();
   });
   await page.route('**/sws/go/environments', route => json(route, { environments: [] }));
