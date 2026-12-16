@@ -6,7 +6,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 // i18n key triples per variant. Keeps the JSX free of nested ternaries.
@@ -66,30 +66,30 @@ export function StatementConfirmDialog({
       open={open}
       onOpenChange={(v) => { if (!v) onClose(); }}
       data-testid="Dialog__858de3">
-      <DialogContent className={notice ? 'max-w-sm bg-card' : 'max-w-md'} data-testid="statement-confirm-dialog">
+      <DialogContent className={notice ? 'max-w-sm bg-card' : 'max-w-md'} hideClose data-testid="statement-confirm-dialog">
+        <PopupCloseButton onClick={onClose} disabled={busy} data-testid="PopupCloseButton__858de3" />
         <DialogHeader data-testid="DialogHeader__858de3">
           <DialogTitle data-testid="DialogTitle__858de3">{title}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__858de3">{body}</DialogDescription>
         </DialogHeader>
         {notice}
         <DialogFooter data-testid="DialogFooter__858de3">
-          <Button
-            variant="outline"
-            size={notice ? 'sm' : undefined}
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             disabled={busy}
             data-testid="Button__858de3">
             {ui('financeAccountStatementsManualCancel')}
-          </Button>
-          <Button
-            variant={isDelete ? 'destructive' : 'default'}
-            size={notice ? 'sm' : undefined}
+          </PopupButton>
+          <PopupButton
+            variant={isDelete ? 'danger' : 'primary'}
+            labelOnly
             onClick={onConfirm}
             disabled={busy}
             data-testid="statement-confirm-action"
           >
             {confirmLabel}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

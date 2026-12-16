@@ -50,13 +50,13 @@ describe('CertModal', () => {
 
   it('renders close button with aria-label', () => {
     render(<CertModal {...baseProps} />);
-    expect(screen.getByLabelText('fiscal.cert.close')).toBeInTheDocument();
+    expect(screen.getByLabelText('close')).toBeInTheDocument();
   });
 
   it('calls onClose when close button is clicked', () => {
     const onClose = vi.fn();
     render(<CertModal {...baseProps} onClose={onClose} />);
-    fireEvent.click(screen.getByLabelText('fiscal.cert.close'));
+    fireEvent.click(screen.getByLabelText('close'));
     expect(onClose).toHaveBeenCalled();
   });
 

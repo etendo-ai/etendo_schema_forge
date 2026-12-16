@@ -245,24 +245,13 @@ describe('ListModalCompactDialog — read-only view', () => {
   });
 });
 
-// QA BUG-1: the round X was never visible. DialogContent hides the base dialog's own close with
-// `[&>button]:hidden` (every DIRECT child button), and the custom X was a direct child too, so it
-// got display:none. jsdom applies no Tailwind, so a click test passes regardless — this guards
-// the structural contract the CSS relies on instead.
-describe('ListModalCompactDialog — custom close survives the built-in-close hiding', () => {
-  it('never places the custom X where the direct-child button rule hides it', () => {
+// The dialog's own corner X is removed with `hideClose` (never a `[&>button]:hidden` selector), so the
+// custom round X is the only close and can sit anywhere.
+describe('ListModalCompactDialog — custom close', () => {
+  it('has no CSS child-selector hack and exactly one custom close', () => {
     renderDialog();
     const dialog = screen.getByRole('dialog');
-    const x = screen.getByTestId('list-modal-close');
-    const hidesDirectButtons = dialog.className.includes('[&>button]:hidden');
-    expect(hidesDirectButtons && x.parentElement === dialog).toBe(false);
-  });
-
-  it('still hides the base dialog close (a direct child button) so only one X shows', () => {
-    renderDialog();
-    const dialog = screen.getByRole('dialog');
-    const directButtons = [...dialog.children].filter((el) => el.tagName === 'BUTTON');
-    expect(directButtons.every((b) => b.getAttribute('data-testid') !== 'list-modal-close')).toBe(true);
-    expect(dialog.className).toContain('[&>button]:hidden');
+    expect(dialog.className).not.toContain('[&>button]:hidden');
+    expect(screen.getAllByTestId('list-modal-close')).toHaveLength(1);
   });
 });

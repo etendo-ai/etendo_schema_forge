@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
@@ -58,7 +57,11 @@ export function UnsavedChangesNavigationDialog() {
       open={open}
       onOpenChange={(next) => { if (!next) cancelPendingNavigation(); }}
       data-testid="Dialog__unsaved-navigation">
-      <DialogContent className="sm:max-w-md" data-testid="unsaved-navigation-dialog">
+      <DialogContent hideClose className="sm:max-w-lg" data-testid="unsaved-navigation-dialog">
+        <PopupCloseButton
+          onClick={cancelPendingNavigation}
+          disabled={saving}
+          data-testid="PopupCloseButton__d10812" />
         <DialogHeader data-testid="DialogHeader__unsaved-navigation">
           <DialogTitle data-testid="DialogTitle__unsaved-navigation">
             {ui('unsavedNavigationTitle')}
@@ -67,30 +70,32 @@ export function UnsavedChangesNavigationDialog() {
             {ui('unsavedNavigationBody')}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter data-testid="DialogFooter__unsaved-navigation">
-          <Button
-            variant="outline"
+        <PopupFooter data-testid="DialogFooter__unsaved-navigation">
+          <PopupButton
+            variant="secondary"
             onClick={cancelPendingNavigation}
             disabled={saving}
             data-testid="unsaved-navigation-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
-            variant="outline"
+          </PopupButton>
+          <PopupButton
+            variant="secondary"
+            labelOnly
             onClick={confirmPendingNavigation}
             disabled={saving}
             data-testid="unsaved-navigation-discard">
             {ui('unsavedNavigationDiscardAction')}
-          </Button>
+          </PopupButton>
           {canSave && (
-            <Button
+            <PopupButton
+              labelOnly
               onClick={handleSave}
               disabled={saving}
               data-testid="unsaved-navigation-save">
               {saving ? ui('saving') : ui('unsavedNavigationSaveAction')}
-            </Button>
+            </PopupButton>
           )}
-        </DialogFooter>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

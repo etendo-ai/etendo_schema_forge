@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { XIcon } from '@phosphor-icons/react';
 import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -280,9 +281,9 @@ export default function ConfirmInOutModal({
             variant="close"
             onClick={onClose}
             aria-label={ui('close')}
-            style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, fontSize: 20, lineHeight: 1 }}
+            style={{ position: 'absolute', top: 16, right: 16 }}
             data-testid="PopupButton__3b3aca">
-            &times;
+            <XIcon size={20} aria-hidden="true" data-testid="XIcon__3b3aca" />
           </PopupButton>
         </div>
 

@@ -2,7 +2,7 @@ import { CircleNotchIcon } from '@phosphor-icons/react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from '@/components/ui/dialog.jsx';
-import { Button } from '@/components/ui/button.jsx';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 
 /** Radix dismissal events (Escape, click on the scrim, focus leaving the dialog) are cancelled
@@ -62,6 +62,9 @@ function preventWhile(locked) {
 export function DeleteConfirmDialog({
   open, count, deleting = false, progress = null, onConfirm, onClose, testIdScope = 'batch-delete',
   notice = null, title = null, message = null,
+  // The data-testid codemod stamps one on every JSX call site; the scope-based ids below are the
+  // contract of this dialog, so the stamped value is accepted and deliberately not forwarded.
+  'data-testid': _stampedTestId,
 }) {
   const ui = useUI();
   const scope = testIdScope;
@@ -81,18 +84,16 @@ export function DeleteConfirmDialog({
       onOpenChange={(next) => { if (!next && !deleting) onClose?.(); }}
       data-testid={`Dialog__${scope}`}>
       <DialogContent
-        // `[&>button]:hidden` hides the primitive's own corner X (DialogContent's only direct
-        // <button> child) while deleting; the footer buttons sit inside DialogFooter.
-        className={[
-          'max-w-sm',
-          notice ? 'bg-card' : '',
-          deleting ? '[&>button]:hidden' : '',
-        ].filter(Boolean).join(' ')}
+        // The primitive's own corner X is never drawn (`hideClose`); our PopupCloseButton is
+        // rendered below and is absent while deleting.
+        hideClose
+        className={notice ? 'max-w-sm bg-card' : 'max-w-sm'}
         aria-busy={deleting || undefined}
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
         data-testid={`DialogContent__${scope}`}>
+        {!deleting && <PopupCloseButton onClick={onClose} data-testid={`Button__${scope}-close`} />}
         <DialogHeader data-testid={`DialogHeader__${scope}`}>
           <DialogTitle data-testid={`DialogTitle__${scope}`}>{title ?? ui('bulkDeleteConfirmTitle')}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid={`DialogDescription__${scope}`}>
@@ -115,15 +116,14 @@ export function DeleteConfirmDialog({
         )}
         <DialogFooter data-testid={`DialogFooter__${scope}`}>
           <DialogClose asChild data-testid={`DialogClose__${scope}`}>
-            <Button
-              variant="outline"
-              size="sm"
+            <PopupButton
+              variant="secondary"
               disabled={deleting}
-              data-testid={`Button__${scope}-cancel`}>{ui('cancel')}</Button>
+              data-testid={`Button__${scope}-cancel`}>{ui('cancel')}</PopupButton>
           </DialogClose>
-          <Button
-            variant="destructive"
-            size="sm"
+          <PopupButton
+            variant="danger"
+            labelOnly={!deleting}
             disabled={deleting}
             data-testid={`${scope}-confirm`}
             onClick={onConfirm}
@@ -137,7 +137,7 @@ export function DeleteConfirmDialog({
                 data-testid={`${scope}-spinner`} />
             )}
             {deleting ? ui('bulkDeleteInProgress') : ui('delete')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

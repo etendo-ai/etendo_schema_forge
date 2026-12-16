@@ -247,7 +247,7 @@ describe('CreateInvoiceConfirmModal', () => {
 
   it('calls onClose when × (close) button is clicked', () => {
     const { props } = renderModal();
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -269,7 +269,7 @@ describe('CreateInvoiceConfirmModal', () => {
 
   it('does NOT call onClose when × is clicked while loading is true (ETP-5333)', () => {
     const { props } = renderModal({ loading: true });
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(props.onClose).not.toHaveBeenCalled();
   });
 

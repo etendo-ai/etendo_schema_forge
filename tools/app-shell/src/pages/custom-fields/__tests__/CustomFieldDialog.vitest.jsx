@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 
 const ui = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({ useUI: () => ui }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import CustomFieldDialog from '../CustomFieldDialog.jsx';
 
@@ -111,6 +112,38 @@ describe('CustomFieldDialog', () => {
     renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', valueCount } });
     expect(screen.getByTestId('CustomFieldDialog__type-N')).toBeEnabled();
     expect(screen.queryByTestId('CustomFieldDialog__typeLocked')).not.toBeInTheDocument();
+  });
+
+  it('shows no code field for a new field or one without a search key', () => {
+    renderDialog();
+    expect(screen.queryByTestId('CustomFieldDialog__code')).not.toBeInTheDocument();
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', searchKey: '' } });
+    expect(screen.queryByTestId('CustomFieldDialog__code')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('CustomFieldDialog__copyCode')).not.toBeInTheDocument();
+  });
+
+  it('shows the code of an existing field read-only, with its hint, and never submits it', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', searchKey: 'CF_ZONA' } });
+    const code = screen.getByTestId('CustomFieldDialog__code');
+    expect(code).toHaveValue('CF_ZONA');
+    expect(code).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('customFieldsCode')).toBe(code);
+    expect(screen.getByText('customFieldsCodeHint')).toBeInTheDocument();
+    await user.type(code, 'X');
+    expect(code).toHaveValue('CF_ZONA');
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: false, options: [] });
+  });
+
+  it('copies the code to the clipboard with the copy button', async () => {
+    const user = userEvent.setup();
+    // userEvent.setup() installs its own clipboard stub: replace it after setup().
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true, writable: true });
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', searchKey: 'CF_ZONA' } });
+    await user.click(screen.getByTestId('CustomFieldDialog__copyCode'));
+    expect(writeText).toHaveBeenCalledWith('CF_ZONA');
   });
 
   it('shows the backend refusal in an alert', () => {

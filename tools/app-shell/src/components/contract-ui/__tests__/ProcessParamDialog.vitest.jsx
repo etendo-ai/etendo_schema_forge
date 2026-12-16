@@ -24,14 +24,6 @@ vi.mock('@/components/ui/dialog.jsx', () => ({
   DialogFooter: ({ children }) => <div>{children}</div>,
 }));
 
-vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, onClick, disabled, ...props }) => (
-    <button onClick={onClick} disabled={disabled} {...props}>
-      {children}
-    </button>
-  ),
-}));
-
 vi.mock('@/components/ui/label', () => ({
   Label: ({ children, ...props }) => <label {...props}>{children}</label>,
 }));

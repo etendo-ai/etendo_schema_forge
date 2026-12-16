@@ -1,6 +1,7 @@
 // @covers public-api/base.v1.json
 // @covers scripts/generate-base-public-api-manifest.mjs
 import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,6 +12,7 @@ const manifest = JSON.parse(
 test('publishes only explicitly curated fields for Contacts and Product', () => {
   assert.deepEqual(Object.keys(manifest.entities.contacts.fields).sort(), [
     'category',
+    'custom_fields',
     'email',
     'first_name',
     'id',
@@ -30,6 +32,7 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
   ]);
   assert.deepEqual(Object.keys(manifest.entities.product.fields).sort(), [
     'category',
+    'custom_fields',
     'description',
     'id',
     'name',
@@ -126,7 +129,7 @@ test('publishes the business partner category window as contact-category, writab
   assert.equal(category.entityName, 'businessPartnerCategory');
   assert.deepEqual([...category.operations].sort(), ['DELETE', 'GET', 'LIST', 'PATCH', 'POST', 'PUT']);
   assert.equal(category.fields.updated.direction, 'out');
-  assert.deepEqual(Object.keys(category.fields).sort(), ['default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
+  assert.deepEqual(Object.keys(category.fields).sort(), ['custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
   assert.equal(category.fields.is_customer.internalPath, 'etgoIscustomer');
   for (const name of ['search_key', 'name']) assert.equal(category.fields[name].required, true, `contact-category.${name} is required`);
   for (const name of ['description', 'default', 'is_customer']) assert.equal(category.fields[name].required, undefined, name);
@@ -205,4 +208,25 @@ test('preserves exactly the two order complete actions', () => {
   assert.deepEqual(Object.entries(manifest.entities).flatMap(([name, entity]: [string, any]) =>
     entity.processes.map((process: any) => [name, process.action])),
   [['purchase-order', 'complete'], ['sales-order', 'complete']]);
+});
+
+test('custom_fields is published only on the top-level resources of windows that opt in with window.customFields', () => {
+  const optedIn = (specName: string) => {
+    const path = new URL(`../../artifacts/${specName}/decisions.json`, import.meta.url);
+    const value = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).window?.customFields : undefined;
+    return value === true || (value !== null && typeof value === 'object' && value.enabled !== false);
+  };
+  const carrying: string[] = [];
+  for (const [name, entity] of Object.entries(manifest.entities) as Array<[string, any]>) {
+    const field = entity.fields.custom_fields;
+    const expected = !entity.parent && optedIn(entity.specName);
+    assert.equal(Boolean(field), expected, `${name}: custom_fields ${expected ? 'missing' : 'unexpected'}`);
+    if (!field) continue;
+    carrying.push(name);
+    assert.equal(field.internalPath, '_customFields', name);
+    assert.deepEqual(field.dataType, { type: 'object', customFields: true }, name);
+    assert.equal(field.queryable, false, name);
+  }
+  assert.ok(carrying.includes('contacts') && carrying.includes('product'), carrying.join(', '));
+  assert.ok(!carrying.includes('tax'), 'a window without the opt-in carries none');
 });

@@ -7,7 +7,8 @@
     "start:dev": "nest start --watch",
     "build": "nest build",
     "test": "tsx --test 'test/**/*.test.ts'",
-    "test:e2e": "tsx --test 'e2e/**/*.e2e.ts'"
+    "test:e2e": "tsx --test 'e2e/**/*.e2e.ts'",
+    "test:e2e:serial": "tsx --test --test-concurrency=1 'e2e/**/*.serial.ts'"
   },
   "dependencies": {
     "@etendo-ai/api-gateway-core": "0.3.125",

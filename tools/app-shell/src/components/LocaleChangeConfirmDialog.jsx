@@ -1,10 +1,9 @@
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
@@ -32,7 +31,8 @@ export function LocaleChangeConfirmDialog({ open, onConfirm, onCancel }) {
       open={open}
       onOpenChange={(next) => { if (!next) onCancel?.(); }}
       data-testid="Dialog__locale-change">
-      <DialogContent className="sm:max-w-md" data-testid="locale-change-confirm-dialog">
+      <DialogContent hideClose className="sm:max-w-lg" data-testid="locale-change-confirm-dialog">
+        <PopupCloseButton onClick={onCancel} data-testid="PopupCloseButton__f067a4" />
         <DialogHeader data-testid="DialogHeader__locale-change">
           <DialogTitle data-testid="DialogTitle__locale-change">
             {ui('localeChangeConfirmTitle')}
@@ -41,19 +41,21 @@ export function LocaleChangeConfirmDialog({ open, onConfirm, onCancel }) {
             {ui('localeChangeConfirmBody')}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter data-testid="DialogFooter__locale-change">
-          <Button
-            variant="outline"
+        <PopupFooter data-testid="DialogFooter__locale-change">
+          <PopupButton
+            variant="secondary"
             onClick={onCancel}
             data-testid="locale-change-cancel">
             {ui('cancel')}
-          </Button>
-          <Button
+          </PopupButton>
+          <PopupButton
+            variant="secondary"
+            labelOnly
             onClick={onConfirm}
             data-testid="locale-change-discard">
             {ui('localeChangeDiscardAction')}
-          </Button>
-        </DialogFooter>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

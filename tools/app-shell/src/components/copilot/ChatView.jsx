@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
+import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
@@ -54,6 +55,8 @@ export function ChatView({
   onRateMessage,
 }) {
   const ui = useUI();
+  // safe-sw-update: keep the field enabled while sending (readOnly) so focus stays in it.
+  const keepInputFocus = useFeatureFlag(SAFE_SW_UPDATE);
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
@@ -73,9 +76,10 @@ export function ChatView({
   const handleSubmit = React.useCallback(
     (e) => {
       e.preventDefault();
+      if (keepInputFocus && isSending) return;
       onSubmit?.();
     },
-    [onSubmit],
+    [onSubmit, keepInputFocus, isSending],
   );
 
   const handleFilePick = React.useCallback(() => {
@@ -271,7 +275,8 @@ export function ChatView({
           onChange={(e) => onInputChange?.(e.target.value)}
           placeholder={inputPlaceholder || ui('askSomething')}
           className="flex-1 h-9"
-          disabled={isSending}
+          disabled={isSending && !keepInputFocus}
+          readOnly={keepInputFocus && isSending}
           data-testid="Input__61b427" />
 
         <Button

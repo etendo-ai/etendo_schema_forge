@@ -13,6 +13,15 @@ semantic theme. Structural roles control surfaces and input chrome, while
 submission outcomes use success, warning, information, neutral and destructive
 roles. The developer debug panel remains outside this UI-theme scope.
 
+The status pills (`.fm-pill`, ETP-6284) use the same status-label colours and size (12px, 24px tall) as the invoice list,
+the preview and the SIF tab (`shared/FiscalStatusBadge.jsx`) for SII, TicketBAI and VERI\*FACTU:
+light fill, tinted text and border, with pending statuses in yellow. Change both places together.
+Their wording also matches the SIF tab (`sifDataTabs.status.*`), in the grid and in the CSV exports.
+
+An invoice in SII scope that was never sent has no stored `aeatsiiEstado`: the SII section shows it
+(and exports it) as `PE`, like the invoice list. With no SII cutover date on file the scope is
+unknown and the cell is a plain dash, never a coloured pill.
+
 ## What this window should allow
 
 - Detect the active fiscal profile for the current organization and render only the relevant section(s).
@@ -35,6 +44,8 @@ roles. The developer debug panel remains outside this UI-theme scope.
 | `verifactu` | Verifactu section only |
 | `unconfigured` | Empty state with setup call-to-action |
 | `conflict` | Conflict warning only |
+
+The export button sits at the right end of the row that selects the list (tabs or filter pills).
 
 ## Data architecture
 
