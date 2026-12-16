@@ -16,7 +16,7 @@
     },
     {
       "group": "Home",
-      "icon": "Home",
+      "icon": "HouseSimple",
       "section": "General",
       "items": [
         {
@@ -34,7 +34,7 @@
     },
     {
       "group": "People",
-      "icon": "Contact2",
+      "icon": "AddressBook",
       "section": "Commercial",
       "items": [
         {
@@ -134,7 +134,7 @@
     },
     {
       "group": "Purchases",
-      "icon": "Receipt",
+      "icon": "ShoppingBag",
       "section": "Operations",
       "items": [
         {

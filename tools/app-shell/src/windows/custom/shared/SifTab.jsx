@@ -17,14 +17,14 @@ import SifAttachmentsSection from '@/windows/custom/shared/SifAttachmentsSection
 import { sifOptionLabel } from '@/windows/custom/shared/InvoiceSifStep.jsx';
 import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
+// ETP-6727: TicketBAI status labels and tones, shared with the list badges and the fiscal monitor.
+import { FISCAL_TONE_CLS, fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 // The one rule that says which SIF fields are mandatory, shared with the "Datos fiscales" step.
 import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js';
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
 // ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
 import { isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
-// ETP-6727: TicketBAI status labels and tones, shared with the list badges and the fiscal monitor.
-import { fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
@@ -56,11 +56,13 @@ function ReadOnlyValue({ id, value }) {
   );
 }
 
+// ETP-6284: the design's status-label palette (light fill, tinted text and border), shared with
+// `FiscalStatusBadge`, so a status reads the same colour in the list, the preview and this tab.
 const PILL_CLS = {
-  pending: 'bg-status-warning text-status-warning-foreground',
-  success: 'bg-status-success text-status-success-foreground',
-  neutral: 'bg-[hsl(var(--muted))] text-foreground',
-  danger: 'bg-destructive text-destructive-foreground',
+  pending: FISCAL_TONE_CLS.warning,
+  success: FISCAL_TONE_CLS.success,
+  neutral: FISCAL_TONE_CLS.neutral,
+  danger: FISCAL_TONE_CLS.destructive,
 };
 
 const SII_STATUS = {
@@ -84,14 +86,11 @@ const VERIFACTU_STATUS = {
   PE: { key: 'sifDataTabs.status.verifactu.pending', cls: PILL_CLS.pending },
 };
 
-const VERIFACTU_DEFAULT = { key: 'sifDataTabs.status.verifactu.notSent', cls: PILL_CLS.neutral };
+// In scope but not sent yet reads "Pendiente", as in the invoice list and the preview.
+const VERIFACTU_DEFAULT = { key: 'sifDataTabs.status.verifactu.pending', cls: PILL_CLS.pending };
 
-const pillCls = (size = 'md') => {
-  const base = 'inline-flex items-center font-normal rounded-full';
-  return size === 'sm'
-    ? `${base} text-[11px] px-2 py-0.5`
-    : `${base} text-xs px-2 py-1`;
-};
+// Same size as `FiscalStatusBadge` (12px/16px, 24px tall with the border).
+const PILL_BASE = 'inline-flex items-center font-normal rounded-full whitespace-nowrap text-xs px-[7px] py-[3px]';
 
 // ETP-5432: `eligible` mirrors the not-eligible-means-dash rule already applied by
 // `PurchaseInvoiceHeaderTable.jsx`'s list column and `useFiscalStatus.js` (the invoice
@@ -100,21 +99,26 @@ const pillCls = (size = 'md') => {
 // no eligibility concept at all: any falsy/unmapped `estado` fell through to
 // `SII_DEFAULT` ("Pendiente"), so an older, pre-cutover invoice's SIF tab showed
 // "Pendiente" instead of the "—" the other two surfaces already got right.
-function SiiStatusBadge({ estado, eligible, ui, size = 'md' }) {
+function SiiStatusBadge({ estado, eligible, ui }) {
   if (!eligible) {
     return <span className="text-xs text-muted-foreground">—</span>;
   }
   const current = SII_STATUS[estado] ?? SII_DEFAULT;
   return (
-    <span className={`${pillCls(size)} ${current.cls}`}>{ui(current.key)}</span>
+    <span className={`${PILL_BASE} ${current.cls}`}>{ui(current.key)}</span>
   );
 }
 
-function VerifactuBadge({ status, sent, ui, size = 'md' }) {
+// ETP-6284: same dash rule as `SiiStatusBadge`, but only for an invoice with no stored
+// outcome: one that was really sent keeps showing its result.
+function VerifactuBadge({ status, sent, eligible, ui }) {
   const normalized = status || (sent === true || sent === 'Y' ? 'AC' : null);
+  if (!eligible && (!normalized || normalized === 'PE')) {
+    return <span className="text-xs text-muted-foreground">—</span>;
+  }
   const current = VERIFACTU_STATUS[normalized] ?? VERIFACTU_DEFAULT;
   return (
-    <span className={`${pillCls(size)} ${current.cls}`}>{ui(current.key)}</span>
+    <span className={`${PILL_BASE} ${current.cls}`}>{ui(current.key)}</span>
   );
 }
 
@@ -409,10 +413,10 @@ const TONE_PILL = {
 };
 
 /** TicketBAI status pill, labelled from the shared fiscal status catalogue. */
-function TbaiStatusBadge({ status, ui, size = 'md' }) {
+function TbaiStatusBadge({ status, ui }) {
   const config = fiscalStatusConfig(status);
   return (
-    <span className={`${pillCls(size)} ${TONE_PILL[config?.tone] ?? PILL_CLS.neutral}`}>
+    <span className={`${PILL_BASE} ${TONE_PILL[config?.tone] ?? PILL_CLS.neutral}`}>
       {config ? ui(config.key) : status}
     </span>
   );
@@ -471,7 +475,7 @@ function SiiRecordStatusCell({ row, ui }) {
       row={row}
       prefix="SiiAttachment"
       error={error}
-      badge={<SiiStatusBadge estado={row.sifRecordStatus} eligible ui={ui} size="sm" data-testid="SiiStatusBadge__b99c8b" />}
+      badge={<SiiStatusBadge estado={row.sifRecordStatus} eligible ui={ui} data-testid="SiiStatusBadge__b99c8b" />}
       data-testid="RecordStatusCell__b99c8b" />
   );
 }
@@ -482,7 +486,7 @@ function VerifactuRecordStatusCell({ row, ui }) {
       row={row}
       prefix="VerifactuAttachment"
       error={row.sifRecordError}
-      badge={<VerifactuBadge status={row.sifRecordStatus} ui={ui} size="sm" data-testid="VerifactuBadge__b99c8b" />}
+      badge={<VerifactuBadge status={row.sifRecordStatus} eligible ui={ui} data-testid="VerifactuBadge__b99c8b" />}
       data-testid="RecordStatusCell__b99c8b" />
   );
 }
@@ -493,7 +497,7 @@ function TbaiRecordStatusCell({ row, ui }) {
       row={row}
       prefix="TbaiAttachment"
       error={row.sifRecordError}
-      badge={<TbaiStatusBadge status={row.sifRecordStatus} ui={ui} size="sm" data-testid="TbaiStatusBadge__b99c8b" />}
+      badge={<TbaiStatusBadge status={row.sifRecordStatus} ui={ui} data-testid="TbaiStatusBadge__b99c8b" />}
       data-testid="RecordStatusCell__b99c8b" />
   );
 }
@@ -559,6 +563,7 @@ export default function SifTab({
     showVerifactu,
     showTbai,
     siiEligible,
+    verifactuEligible,
     dateReadOnly,
     siiFieldReadOnly,
     isDraft,
@@ -947,6 +952,7 @@ export default function SifTab({
             badge={<VerifactuBadge
               status={data?.etvfacInvoiceStatus}
               sent={data?.etvfacSentToVerifac}
+              eligible={verifactuEligible}
               ui={ui}
               data-testid="VerifactuBadge__b99c8b" />}
             ui={ui}

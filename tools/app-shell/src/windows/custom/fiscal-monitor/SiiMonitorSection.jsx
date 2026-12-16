@@ -55,7 +55,7 @@ const SUBTAB_ENTITIES = {
  */
 // Headers and values are translated with the same keys as the grid; the status column carries
 // the StatusPill label, not the raw AD code (ETP-6598).
-function buildSiiExportCols(motivoMap, ui, partyLabelKey) {
+function buildSiiExportCols(motivoMap, ui, partyLabelKey, defaultEstado) {
   return [
     { label: ui('fiscalMonitor.col.date'),          get: r => r.invoiceDate ?? '' },
     { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r.documentNo ?? '' },
@@ -63,7 +63,7 @@ function buildSiiExportCols(motivoMap, ui, partyLabelKey) {
     { label: ui('fiscalMonitor.col.type'),          get: r => siiTipoLabel(ui, r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
     { label: ui('fiscalMonitor.col.total'),         get: r => r.grandTotalAmount ?? '' },
     { label: ui('currency'),                        get: r => r['currency$_identifier'] ?? '' },
-    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.aeatsiiEstado) ?? '' },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.aeatsiiEstado || defaultEstado) ?? '' },
     { label: ui('fiscalMonitor.col.csv'),           get: r => r.cdigoCSV ?? '' },
     { label: ui('fiscalMonitor.col.errorCode'),     get: r => r.aeatsiiErrorCode ?? '' },
     { label: ui('fiscalMonitor.col.errorReason'),   get: r => (isErrorStatus(r.aeatsiiEstado) ? (r.aeatsiiErrorMsg || motivoMap[r.id]) : null) || '' },
@@ -143,7 +143,22 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
   }
 
   const { data, hasMore } = splitPage(json?.response?.data);
-  return { data, hasMore, csvMap, motivoMap };
+  return { data: withPendingDefault(data, earliestCutoverDate), hasMore, csvMap, motivoMap };
+}
+
+/**
+ * An invoice in SII scope that was never sent has no stored status: it reads "Pendiente" (`PE`),
+ * the same default as the invoice list and the preview (ETP-5229 #17). The rows were already
+ * fetched from the cutover date on; without a cutover date the scope is unknown and the row keeps
+ * its empty status (a dash).
+ */
+function pendingDefault(earliestCutoverDate) {
+  return earliestCutoverDate ? 'PE' : null;
+}
+
+function withPendingDefault(rows, earliestCutoverDate) {
+  const estado = pendingDefault(earliestCutoverDate);
+  return estado ? rows.map(r => (r.aeatsiiEstado ? r : { ...r, aeatsiiEstado: estado })) : rows;
 }
 
 function headerClassName(columnKey) {
@@ -382,7 +397,7 @@ export default function SiiMonitorSection({
         `/${SII_SPEC}/${encodeURIComponent(SUBTAB_ENTITIES[entityKey])}`,
         exportParams,
         `sii_${tab}_${period}`,
-        buildSiiExportCols(exportMotivoMap, ui, partyLabelKey),
+        buildSiiExportCols(exportMotivoMap, ui, partyLabelKey, pendingDefault(earliestCutoverDate)),
       );
     } finally {
       setExporting(false);
@@ -393,6 +408,20 @@ export default function SiiMonitorSection({
   // Badges count the current period only — the same rows the list shows (ETP-6598).
   const issuedTotal    = siiKpis.issued ?? 0;
   const receivedTotal  = siiKpis.received ?? 0;
+  // Grid view controls + export, at the right end of the row that selects the invoice type.
+  const actions = (
+    <div className="fm-bar-actions">
+      {gridColumnViews && <GridViewControls
+        gridView={gridView}
+        gridColumns={GRID_COLUMNS}
+        ui={ui}
+        t={translateGridLabel}
+        data-testid="GridViewControls__be1aa5" />}
+      <button className="fm-export-btn" onClick={handleExport} disabled={loading || exporting}>
+        <ExportIcon data-testid="ExportIcon__be1aa5" /> {ui('fiscalMonitor.export')}
+      </button>
+    </div>
+  );
   const inner = (
     <>
       {/* Invoice type tabs — only in standard (non-compact) mode */}
@@ -415,17 +444,18 @@ export default function SiiMonitorSection({
             {receivedTotal > 0 && <span className="tab-count">{receivedTotal}</span>}
           </button>
           <div className="spacer" />
+          {actions}
         </div>
       )}
 
-      {/* Filter bar */}
-      <div className="fm-filter-bar">
-        {compact && (
-          // Compact: segmented control (invoice type) only.
-          // Periodo anterior selector hidden — AEATSII_PRESII_INVOICE
-          // (org.openbravo.module.sii) doesn't implement a real rolling
-          // previous-period window, only a pre-SII-enrollment bootstrap check;
-          // showing it produces duplicate/wrong data. Deferred, see ETP-5432.
+      {/* Filter bar — compact mode only; the standard view has its actions in the tabs row */}
+      {compact && (
+        <div className="fm-filter-bar">
+          {/* Compact: segmented control (invoice type) only.
+              Periodo anterior selector hidden — AEATSII_PRESII_INVOICE
+              (org.openbravo.module.sii) doesn't implement a real rolling
+              previous-period window, only a pre-SII-enrollment bootstrap check;
+              showing it produces duplicate/wrong data. Deferred, see ETP-5432. */}
           <div className="fm-filter-pills">
             <button
               className={`fm-filter-pill${tab === 'issued' ? ' active' : ''}`}
@@ -444,20 +474,9 @@ export default function SiiMonitorSection({
               {receivedTotal > 0 && <span className="pill-count">{receivedTotal}</span>}
             </button>
           </div>
-        )}
-        {/* Standard (non-compact) mode: no period toggle rendered — see the
-            compact-mode comment above for why (ETP-5432). Only the export
-            button remains in the filter bar. */}
-        {gridColumnViews && <GridViewControls
-          gridView={gridView}
-          gridColumns={GRID_COLUMNS}
-          ui={ui}
-          t={translateGridLabel}
-          data-testid="GridViewControls__be1aa5" />}
-        <button className="fm-export-btn" onClick={handleExport} disabled={loading || exporting}>
-          <ExportIcon data-testid="ExportIcon__be1aa5" /> {ui('fiscalMonitor.export')}
-        </button>
-      </div>
+          {actions}
+        </div>
+      )}
 
       <SiiTableContent
         gridView={gridView}
