@@ -28102,6 +28102,8 @@
     "agingColDocDate": "Fecha documento",
     "agingColCurrent": "Actual",
     "agingColCredits": "Crédito",
+    "agingColOverdueTotal": "Total vencido",
+    "agingColOverdueNet": "Neto vencido",
     "agingOpenInvoice": "Abrir la factura {doc}",
     "agingBracketsOrder": "Cada límite debe ser mayor que el anterior.",
     "taxKpiTaxBase": "Base imponible",
