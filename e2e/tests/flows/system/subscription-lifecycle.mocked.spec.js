@@ -14,9 +14,10 @@ import { login, declareCookieSession } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
 
 /**
- * Subscription lifecycle — Account settings (mocked). ETP-5443.
+ * Subscription lifecycle — "Mis empresas" (mocked). ETP-5443, moved off /account in ETP-6731.
  *
- * Covers `SubscriptionSection` on `/account`: the active-subscription display (plan, amount,
+ * Covers `SubscriptionSection` unfolded under a company row of `/companies` (the page a billing
+ * CTA opens with `?subscription=<clientId>`): the active-subscription display (plan, amount,
  * status, next renewal date), the Manage button's redirect to the Stripe Customer Portal, the
  * past-due variant showing the remaining grace days, and the regression that the grace banner
  * is gated on a non-null `graceEndsAt` rather than on the raw `status` string (see
@@ -82,9 +83,8 @@ const ACCESS_PAUSED_SUBSCRIPTION = {
 };
 
 /**
- * Mocks `GET /sws/go/me` — `AccountSettingsPage`'s own load. Required for `SubscriptionSection`
- * to render at all: a failed account load replaces BOTH sections with an error panel instead of
- * `loadedBody`, so without this mock the subscription section would never mount.
+ * Mocks `GET /sws/go/me` — `AccountSettingsPage`'s own load, so `/account` renders its page and
+ * not its load-error panel.
  */
 async function installAccountMock(page) {
   await page.route('**/sws/go/me{/**,}**', async (route) => {
@@ -97,9 +97,13 @@ async function installAccountMock(page) {
   });
 }
 
-/** Mocks `GET /sws/go/billing/subscription` with the given projection. */
+/**
+ * Mocks `GET /sws/go/billing/subscription` with the given projection, with or without the
+ * `?clientId=` a company row sends. A URL predicate, not a glob: a glob never matches the query.
+ */
 async function installSubscriptionMock(page, subscription) {
-  await page.route('**/sws/go/billing/subscription', async (route) => {
+  const isSubscriptionRead = (url) => url.pathname.endsWith('/sws/go/billing/subscription');
+  await page.route(isSubscriptionRead, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     await route.fulfill({
       status: 200,
@@ -195,23 +199,42 @@ async function settle(page) {
   await page.waitForTimeout(QUIET_MS);
 }
 
-async function gotoAccount(page) {
-  await page.goto('/account');
+/** The session's own company (`login()` enters `e2e-mock-client`), owned and productive. */
+const OWNED_COMPANY = {
+  clientId: 'e2e-mock-client',
+  clientName: 'Acme Productive',
+  plan: 'productive',
+  environmentType: 'PRODUCTIVE',
+  subscriptionStatus: 'ACTIVE',
+  relationship: 'OWNER',
+  ownedByAccount: true,
+  userCount: 1,
+  renewalAt: '2026-11-15T00:00:00Z',
+};
+
+const COMPANY_SUBSCRIPTION_TESTID = `SubscriptionSection__company-${OWNED_COMPANY.clientId}`;
+
+/**
+ * Opens "Mis empresas" with the session's company unfolded, the way a billing CTA does, and
+ * returns its subscription section.
+ */
+async function gotoCompanySubscription(page) {
+  await installEnvironmentsMock(page, OWNED_COMPANY);
+  await page.goto(`/companies?subscription=${OWNED_COMPANY.clientId}`);
   await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  return page.getByTestId(COMPANY_SUBSCRIPTION_TESTID);
 }
 
-test.describe('Subscription lifecycle — /account', () => {
+test.describe('Subscription lifecycle — company row', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await installAccountMock(page);
   });
 
   test('an active subscription shows plan, amount and renewal, and Manage opens the Stripe portal', async ({ page }) => {
     await installSubscriptionMock(page, ACTIVE_SUBSCRIPTION);
     const getPortalRequestCount = await installPortalMock(page);
-    await gotoAccount(page);
+    const section = await gotoCompanySubscription(page);
 
-    const section = page.getByTestId('SubscriptionSection__account');
     await expect(section).toBeVisible();
 
     await expect(section.getByTestId('SubscriptionSection__plan')).toHaveText('Pro');
@@ -239,11 +262,10 @@ test.describe('Subscription lifecycle — /account', () => {
  * write proof travels in `X-Go-CSRF`, never in `Authorization`, and no legacy `sf_platform_token`
  * is read or written anywhere in the flow.
  */
-test.describe('Subscription lifecycle — /account, cookie session scheme', () => {
+test.describe('Subscription lifecycle — company row, cookie session scheme', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
     await declareCookieSession(page);
-    await installAccountMock(page);
   });
 
   test('runs with no legacy platform token, and Manage sends the portal request with X-Go-CSRF and no Authorization', async ({ page }) => {
@@ -251,7 +273,7 @@ test.describe('Subscription lifecycle — /account, cookie session scheme', () =
     const requests = [];
     await page.route('**/sws/go/billing/subscription/portal', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
-      requests.push(route.request().headers());
+      requests.push({ ...route.request().headers(), body: route.request().postDataJSON() });
       const portalUrl = new URL('/__mock-stripe-portal__', route.request().url()).toString();
       await route.fulfill({
         status: 200,
@@ -266,17 +288,17 @@ test.describe('Subscription lifecycle — /account, cookie session scheme', () =
         body: '<!doctype html><html><body>Mock Stripe Customer Portal</body></html>',
       });
     });
-    await gotoAccount(page);
+    const section = await gotoCompanySubscription(page);
 
     const legacyBefore = await page.evaluate(() => localStorage.getItem('sf_platform_token'));
     expect(legacyBefore).toBeNull();
 
-    const section = page.getByTestId('SubscriptionSection__account');
     await expect(section).toBeVisible();
     await section.getByTestId('SubscriptionSection__manage').click();
     await expect(page).toHaveURL(/__mock-stripe-portal__/, { timeout: 10_000 });
 
     expect(requests).toHaveLength(1);
+    expect(requests[0].body).toEqual({ clientId: OWNED_COMPANY.clientId });
     expect(requests[0]['x-go-csrf']).toBe('e2e-cookie-csrf-token');
     expect(requests[0].authorization).toBeUndefined();
 
@@ -397,22 +419,19 @@ test.describe('Mis empresas — per-environment renewal and portal', () => {
 });
 
 /**
- * /account inside an environment (ETP-5051 O-1). There the subscription endpoint answers the
- * entered environment's own subscription, so `hasSubscription: false` means THIS environment has
- * none, even when the account pays for another one: the section says so and offers no Manage.
- * `login()`'s session is entered in `e2e-mock-client`.
+ * A company without a subscription (ETP-5051 O-1, ETP-6060). A row reads its own company's
+ * subscription (`?clientId=`), so `hasSubscription: false` means THIS company has none, even when
+ * the account pays for another one: the section says so and offers no Manage.
  */
-test.describe('Subscription lifecycle — /account inside an environment without a subscription', () => {
+test.describe('Subscription lifecycle — company row without a subscription', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await installAccountMock(page);
   });
 
-  test('says this environment has no subscription and offers no Manage button', async ({ page }) => {
+  test('says this company has no subscription and offers no Manage button', async ({ page }) => {
     await installSubscriptionMock(page, { hasSubscription: false });
-    await gotoAccount(page);
+    const section = await gotoCompanySubscription(page);
 
-    const section = page.getByTestId('SubscriptionSection__account');
     await expect(section).toBeVisible();
     await expect(section.getByTestId('SubscriptionSection__none'))
       .toHaveText(t('subscriptionNoneInEnvironment'));
@@ -515,8 +534,8 @@ test.describe('Shared environment list — one read per page load', () => {
  *
  * `BillingStatusBanner` reads the current environment off `GET /sws/go/environments` (matched by
  * the session's `clientId`, `e2e-mock-client` in `login()`'s mock) and shows while `graceEndsAt`
- * is ahead. The owner's CTA leads to `/account`, where the Subscription section above owns the
- * payment portal, so the banner is not repeated there.
+ * is ahead. The owner's CTA leads to "Mis empresas" with this company's subscription unfolded,
+ * where the section above owns the payment portal, so the banner is not repeated there.
  */
 test.describe('Subscription lifecycle — failed-payment banner', () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -530,16 +549,16 @@ test.describe('Subscription lifecycle — failed-payment banner', () => {
       subscriptionStatus: 'PAST_DUE',
       graceEndsAt: new Date(Date.now() + daysLeft * DAY_MS).toISOString(),
       ownedByAccount,
+      ...(ownedByAccount ? { relationship: 'OWNER' } : {}),
     };
   }
 
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await installAccountMock(page);
     await installSubscriptionMock(page, PAST_DUE_SUBSCRIPTION);
   });
 
-  test('the owner is warned, and Update payment leads to /account, where the banner is not repeated', async ({ page }) => {
+  test('the owner is warned, and Update payment leads to Mis empresas, where the banner is not repeated', async ({ page }) => {
     await installEnvironmentsMock(page, pastDueEnvironment({ daysLeft: 10, ownedByAccount: true }));
     await page.goto('/');
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
@@ -550,8 +569,8 @@ test.describe('Subscription lifecycle — failed-payment banner', () => {
     await expect(banner.getByTestId('billing-status-banner-dismiss')).toBeVisible();
 
     await banner.getByTestId('billing-status-banner-cta').click();
-    await expect(page).toHaveURL(/\/account$/);
-    await expect(page.getByTestId('SubscriptionSection__account')).toBeVisible();
+    await expect(page).toHaveURL(/\/companies\?subscription=e2e-mock-client&from=billing_banner$/);
+    await expect(page.getByTestId(COMPANY_SUBSCRIPTION_TESTID)).toBeVisible();
     await expect(page.getByTestId('billing-status-banner')).toHaveCount(0);
   });
 
@@ -581,7 +600,7 @@ test.describe('Subscription lifecycle — failed-payment banner', () => {
 
 /**
  * Plan quotas (ETP-5051). One `QuotaItem` shape everywhere: `planQuotas[]` on
- * `GET /sws/go/billing/subscription` (/account), the WARN/DENY items in each environment's
+ * `GET /sws/go/billing/subscription` (a company row of "Mis empresas"), the WARN/DENY items in each environment's
  * `quotas[]` on `GET /sws/go/environments` (the in-environment banner), and `error.quota` on a NEO
  * write refused with 403 `QUOTA_EXCEEDED`. `periodStart` / `periodEnd` are date-only `yyyy-MM-dd`
  * strings; `periodEnd` is the exclusive end day and is shown as is.
@@ -616,6 +635,7 @@ function quotaEnvironment({ quotas, ownedByAccount }) {
     graceEndsAt: null,
     accessEnforced: true,
     ownedByAccount,
+    ...(ownedByAccount ? { relationship: 'OWNER' } : {}),
     quotas,
   };
 }
@@ -628,11 +648,10 @@ async function gotoHome(page) {
 test.describe('Plan quotas — in-environment banner', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await installAccountMock(page);
     await installSubscriptionMock(page, ACTIVE_SUBSCRIPTION);
   });
 
-  test('a DENY quota shows the red alert with the resource and usage, and the owner CTA leads to /account', async ({ page }) => {
+  test('a DENY quota shows the red alert with the resource and usage, and the owner CTA leads to Mis empresas', async ({ page }) => {
     await installEnvironmentsMock(page, quotaEnvironment({ quotas: [DENY_QUOTA], ownedByAccount: true }));
     await gotoHome(page);
 
@@ -653,9 +672,9 @@ test.describe('Plan quotas — in-environment banner', () => {
     await expect(banner.getByTestId('quota-status-banner-dismiss')).toHaveCount(0);
 
     await banner.getByTestId('quota-status-banner-cta').click();
-    await expect(page).toHaveURL(/\/account$/);
-    await expect(page.getByTestId('SubscriptionSection__account')).toBeVisible();
-    // /account lists every quota itself, so the banner is not repeated there.
+    await expect(page).toHaveURL(/\/companies\?subscription=e2e-mock-client&from=quota_banner$/);
+    await expect(page.getByTestId(COMPANY_SUBSCRIPTION_TESTID)).toBeVisible();
+    // The unfolded subscription lists every quota itself, so the banner is not repeated there.
     await expect(page.getByTestId('quota-status-banner')).toHaveCount(0);
   });
 
@@ -702,14 +721,13 @@ test.describe('Plan quotas — in-environment banner', () => {
   });
 });
 
-test.describe('Plan quotas — /account', () => {
+test.describe('Plan quotas — company row', () => {
   // A negative UTC offset is where a date-only string parsed as a UTC instant shows the day before
   // (CLAUDE.md, Date-Only Parsing): the period must still read 7 Oct – 7 Nov.
   test.use({ timezoneId: 'America/Argentina/Buenos_Aires' });
 
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await installAccountMock(page);
   });
 
   test('shows the plan name, each quota with its monthly usage and period, and the WARN badge', async ({ page }) => {
@@ -719,9 +737,8 @@ test.describe('Plan quotas — /account', () => {
       accessEnforced: true,
       planQuotas: [quotaItem()],
     });
-    await gotoAccount(page);
+    const section = await gotoCompanySubscription(page);
 
-    const section = page.getByTestId('SubscriptionSection__account');
     await expect(section).toBeVisible();
     await expect(section.getByTestId('SubscriptionSection__plan')).toHaveText('Business');
 

@@ -16,7 +16,7 @@
  */
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Handlebars from 'handlebars';
 import { loadReportCli } from '../vite-plugins/report-cli.js';
@@ -30,6 +30,15 @@ const TEMPLATES = [
   'artifacts/inventory-stock-movements/template.hbs',
   'artifacts/inventory-stock-document/template.hbs',
 ];
+// ETP-6719: the guard covers EVERY artifact template, not only Stock: a helper only this repo's
+// templates/reports/helpers copy defines (csvSep, csvNum, pctRatio, sheetName) renders locally and
+// breaks the deployed report server. A report's own helpers.js is registered as its extras, as the server does.
+const ALL_TEMPLATES = readdirSync(resolve(ROOT, 'artifacts'), { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .flatMap((d) => readdirSync(resolve(ROOT, 'artifacts', d.name))
+    .filter((f) => /^template.*\.hbs$/.test(f))
+    .map((f) => `artifacts/${d.name}/${f}`))
+  .sort();
 const BUILTINS = new Set(['if', 'unless', 'each', 'with', 'lookup', 'log']);
 
 function calledHelpers(src) {
@@ -63,11 +72,19 @@ describe('Stock report templates only call helpers registered by the core helper
     core.registerReportHelpers(hb, '');
   });
 
-  for (const rel of TEMPLATES) {
+  it('globs every artifact template, including the Stock ones', () => {
+    assert.ok(ALL_TEMPLATES.length > TEMPLATES.length);
+    for (const rel of TEMPLATES) assert.ok(ALL_TEMPLATES.includes(rel), rel);
+  });
+
+  for (const rel of ALL_TEMPLATES) {
     it(`${rel}: every helper it calls is registered by core`, () => {
       const used = calledHelpers(readFileSync(resolve(ROOT, rel), 'utf8'));
-      assert.ok(used.length > 0, 'expected the template to call at least one helper');
-      const missing = used.filter((name) => typeof hb.helpers[name] !== 'function');
+      const helpersFile = resolve(ROOT, rel, '..', 'helpers.js');
+      // Core's own emitted string: its canonical set plus only the functions the report's helpers.js declares.
+      const built = core.buildJsreportHelpersString(existsSync(helpersFile) ? readFileSync(helpersFile, 'utf8') : '');
+      const emitted = new Set([...built.matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm)].map((m) => m[1]));
+      const missing = used.filter((name) => typeof hb.helpers[name] !== 'function' && !emitted.has(name));
       assert.deepEqual(missing, [], `helpers missing from core registerReportHelpers: ${missing.join(', ')}`);
     });
   }

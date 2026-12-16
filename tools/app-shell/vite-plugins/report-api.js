@@ -1085,8 +1085,9 @@ export default function reportApiPlugin(options = {}) {
 
             const contentType = jsRes.headers.get('content-type') || 'text/html';
             res.setHeader('Content-Type', contentType);
-            const buffer = Buffer.from(await jsRes.arrayBuffer());
-            res.end(buffer);
+            const body = Buffer.from(await jsRes.arrayBuffer());
+            // ETP-6719: a CSV starts with the UTF-8 BOM (same as the deployed report server), or Excel mangles accents.
+            res.end(format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
             // ETP-6239: a bad `periods` value is the caller's, not a server failure.
             res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;

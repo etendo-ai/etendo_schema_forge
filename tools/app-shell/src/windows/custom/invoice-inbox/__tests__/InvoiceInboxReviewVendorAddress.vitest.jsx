@@ -135,6 +135,18 @@ describe('new vendor address — structured layout (flag ON)', () => {
     await waitFor(() => expect(countryCalls).toHaveLength(1));
   });
 
+  it('keeps its layout: NIF/CIF + Calle, Número + Nombre del edificio, then postal code + city + country + region, with no second line', async () => {
+    mount();
+    expect(maybe('invoice-inbox-review-vendor-new-address2')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-new-address2-row')).toBeNull();
+    expect(screen.queryByText('Segunda línea')).toBeNull();
+    expect(screen.queryByText('Primera línea')).toBeNull();
+    const group = tid('invoice-inbox-review-vendor-new-locality-city-group');
+    expect(within(group).getByTestId('invoice-inbox-review-vendor-new-postalcode')).toBeInTheDocument();
+    expect(within(group).getByTestId('invoice-inbox-review-vendor-new-city')).toBeInTheDocument();
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
   it('caps the street at 60, the number at 16 and the building name at 35 characters', async () => {
     mount();
     expect(tid('invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', '60');
@@ -193,10 +205,12 @@ describe('new vendor address — flat layout (flag OFF)', () => {
     ['capability false', { structuredAddressForSepa: false }],
     ['capability missing', {}],
     ['capability not a boolean true', { structuredAddressForSepa: 'true' }],
-  ])('%s: one "Dirección" line, no building fields, city not required', async (_name, capabilities) => {
+  ])('%s: "Primera línea" and "Segunda línea", no building fields, city not required', async (_name, capabilities) => {
     mockCapabilities = capabilities;
     mount();
-    expect(within(tid('invoice-inbox-review-vendor-new-address-field')).getByText(L('invoiceInboxReviewFieldAddress'))).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-new-address-field')).getByText('Primera línea')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-new-address2-field')).getByText('Segunda línea')).toBeInTheDocument();
+    expect(screen.queryByText('Dirección')).toBeNull();
     expect(screen.queryByText(L('streetNameLabel'))).toBeNull();
     expect(maybe('invoice-inbox-review-vendor-new-building-row')).toBeNull();
     expect(maybe('invoice-inbox-review-vendor-new-buildingnumber')).toBeNull();
@@ -209,8 +223,41 @@ describe('new vendor address — flat layout (flag OFF)', () => {
   it('caps the flat address and the city at 60 and the postal code at 10, as the server does', async () => {
     mount();
     expect(tid('invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', '60');
+    expect(tid('invoice-inbox-review-vendor-new-address2')).toHaveAttribute('maxlength', '60');
     expect(tid('invoice-inbox-review-vendor-new-city')).toHaveAttribute('maxlength', '60');
     expect(tid('invoice-inbox-review-vendor-new-postalcode')).toHaveAttribute('maxlength', '10');
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('lays out: tax id + first line, then second line beside the postal code, then city / country / region', async () => {
+    mount();
+    const row = tid('invoice-inbox-review-vendor-new-address2-row');
+    expect(within(row).getByTestId('invoice-inbox-review-vendor-new-address2')).toBeInTheDocument();
+    expect(within(row).getByTestId('invoice-inbox-review-vendor-new-postalcode')).toBeInTheDocument();
+    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(tid('invoice-inbox-review-vendor-new-address-field'), row)).toBe(true);
+    const locality = tid('invoice-inbox-review-vendor-new-locality-row');
+    expect(before(row, locality)).toBe(true);
+    expect(within(locality).getByTestId('invoice-inbox-review-vendor-new-city')).toBeInTheDocument();
+    expect(within(locality).queryByTestId('invoice-inbox-review-vendor-new-postalcode')).toBeNull();
+    expect(within(locality).getByTestId('invoice-inbox-review-vendor-new-region-field-field')).toBeInTheDocument();
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('the second line is optional, empty by default, and shows what the document carried', async () => {
+    mount();
+    expect(tid('invoice-inbox-review-vendor-new-address2-field').textContent).not.toContain('*');
+    expect(tid('invoice-inbox-review-vendor-new-address2')).toHaveValue('');
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('editing the second line is sent as address2 in the newVendor operation', async () => {
+    mount();
+    typeAndBlur('invoice-inbox-review-vendor-new-address2', 'Planta 3');
+    await waitFor(() => expect(commits).toHaveLength(1));
+    expect(commits[0].op.op).toBe('newVendor');
+    expect(commits[0].op.fields).toEqual({ address2: 'Planta 3' });
+    expect(tid('invoice-inbox-review-vendor-new-address2')).toHaveValue('Planta 3');
     await waitFor(() => expect(countryCalls).toHaveLength(1));
   });
 
@@ -224,10 +271,10 @@ describe('new vendor address — flat layout (flag OFF)', () => {
   it('editing every visible field never sends buildingNumber or buildingName, even if the document carried them', async () => {
     mount({ buildingNumber: '99', buildingName: 'Torre' });
     for (const [id, text] of [
-      ['name', 'Otro SL'], ['taxid', 'Z9'], ['address', 'Calle Larga 5'], ['postalcode', '28001'], ['city', 'Madrid'], ['email', 'a@b.es'], ['phone', '600'],
+      ['name', 'Otro SL'], ['taxid', 'Z9'], ['address', 'Calle Larga 5'], ['address2', 'Piso 2'], ['postalcode', '28001'], ['city', 'Madrid'], ['email', 'a@b.es'], ['phone', '600'],
     ]) typeAndBlur(`invoice-inbox-review-vendor-new-${id}`, text);
-    await waitFor(() => expect(commits).toHaveLength(7));
-    expect(savedKeys()).toEqual(['name', 'taxId', 'address', 'postalCode', 'city', 'email', 'phone']);
+    await waitFor(() => expect(commits).toHaveLength(8));
+    expect(savedKeys()).toEqual(['name', 'taxId', 'address', 'address2', 'postalCode', 'city', 'email', 'phone']);
   });
 });
 

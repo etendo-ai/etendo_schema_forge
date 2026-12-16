@@ -52,6 +52,43 @@ describe('Invoice Inbox locale keys', () => {
     }
   });
 
+  it('the matching summary reuses the toast keys: invoiceInboxMatchSummary is gone and the four toast keys exist in every locale', () => {
+    assert.ok(!inboxKeys.includes('invoiceInboxMatchSummary'));
+    const toastKeys = ['invoiceInboxConfirmMatchedOne', 'invoiceInboxConfirmMatchedMany', 'invoiceInboxConfirmUnmatchedOne', 'invoiceInboxConfirmUnmatchedMany'];
+    for (const key of toastKeys) assert.ok(inboxKeys.includes(key), `${key} not used by the sources`);
+    for (const json of Object.values(locales)) {
+      assert.equal(json.genericLabels.invoiceInboxMatchSummary, undefined);
+      for (const key of toastKeys) assert.ok(json.genericLabels[key], key);
+      assert.match(json.genericLabels.invoiceInboxConfirmMatchedMany, /\{count\}/);
+      assert.match(json.genericLabels.invoiceInboxConfirmUnmatchedMany, /\{count\}/);
+    }
+    // es_AR keeps the same keys as es_ES (voseo/remito wording may differ, the keys may not).
+    for (const key of Object.keys(locales.es_ES.genericLabels).filter((k) => /^invoiceInboxMatch|^invoiceInboxConfirm(Un)?[Mm]atched/.test(k))) {
+      assert.ok(locales.es_AR.genericLabels[key], `es_AR misses ${key}`);
+    }
+  });
+
+  // The link-row keys are built from a template string (`${base}NoNumber`), which the literal scan above
+  // cannot see: check them explicitly.
+  it('the link-row keys, with and without a document number, exist in every locale with the right placeholders', () => {
+    const withNumber = ['invoiceInboxMatchLinkReceipt', 'invoiceInboxMatchLinkOrder'];
+    const noNumber = withNumber.map((k) => `${k}NoNumber`);
+    for (const [locale, json] of Object.entries(locales)) {
+      for (const key of withNumber) {
+        const text = json.genericLabels[key];
+        assert.ok(text, `${locale} misses ${key}`);
+        for (const token of ['{documentNo}', '{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
+      }
+      for (const key of noNumber) {
+        const text = json.genericLabels[key];
+        assert.ok(text, `${locale} misses ${key}`);
+        for (const token of ['{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
+        assert.ok(!text.includes('{documentNo}'), `${locale} ${key} must not carry {documentNo}`);
+        assert.doesNotMatch(text, / {2}/, `${locale} ${key} has a double space`);
+      }
+    }
+  });
+
   it('the upload tray keeps its stay notice in every locale', () => {
     assert.ok(inboxKeys.includes('invoiceInboxUploadStayNotice'));
     for (const json of Object.values(locales)) assert.ok(json.genericLabels.invoiceInboxUploadStayNotice);
@@ -569,5 +606,33 @@ describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured ad
       assert.match(addressSource, new RegExp(`['"\`]${key}['"\`]`), `${key} is not read by the address block`);
     }
     assert.match(addressSource, /['"`]regionSearchPlaceholder['"`]/);
+  });
+});
+
+describe('Invoice Inbox phase-3 locale keys (ETP-6361)', () => {
+  const PHASE3_KEYS = [
+    'invoiceInboxReviewFieldAddress2', 'invoiceInboxConfirmSingleTitle', 'invoiceInboxConfirmSingleBody',
+    'invoiceInboxConfirmSingleSummary', 'invoiceInboxConfirmSingleVendor', 'invoiceInboxConfirmSingleTotal',
+    'invoiceInboxReviewConfirmedToast', 'invoiceInboxConfirmBatchTitleMany', 'invoiceInboxConfirmBatchBodyMany',
+    'invoiceInboxConfirmBatchTitleNone',
+  ];
+  const placeholders = (text) => [...String(text).matchAll(/\{+\s*(\w+)\s*\}+/g)].map((m) => m[1]).sort();
+
+  it('every key exists, non-empty, in en_US, es_ES and es_AR with the same placeholders', () => {
+    for (const key of PHASE3_KEYS) {
+      const reference = placeholders(locales.en_US.genericLabels[key]);
+      for (const [locale, json] of Object.entries(locales)) {
+        const text = json.genericLabels[key];
+        assert.ok(typeof text === 'string' && text.trim() !== '', `${key} missing or empty in ${locale}`);
+        assert.deepEqual(placeholders(text), reference, `${key} placeholders differ in ${locale}`);
+      }
+    }
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxConfirmBatchTitleMany), ['count']);
+  });
+
+  it('the address first line reads "Primera línea" / "First line"', () => {
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
+    assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewFieldAddress, 'First line');
   });
 });

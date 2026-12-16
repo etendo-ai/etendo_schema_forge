@@ -2071,11 +2071,20 @@ function LookupButton({ selectorUrl, selectorContext, token, onSelect, title }) 
   );
 }
 
+/**
+ * The header checkbox state. Without `isRowSelectable` every row is selectable: "all" is the selection having as many
+ * rows as the table (unchanged). With it (ETP-6361: the Invoice Inbox cannot select confirmed / discarded / processing
+ * rows) select-all only picks the selectable rows, so "all" means every selectable row of `filteredData` is selected
+ * (and there is at least one); comparing against ALL rows would leave the box indeterminate forever and the second
+ * click would select again instead of clearing. Ids in `selectedRows` that are not in `filteredData` (a filter changed
+ * under the selection) neither make it "all" nor hide the rest.
+ */
 function computeSelectionState(filteredData, selectedRows, isRowSelectable) {
-  const allSelected = filteredData.length > 0 && selectedRows.size === filteredData.length;
-  const someSelected = selectedRows.size > 0 && !allSelected;
-
   const selectableData = isRowSelectable ? filteredData.filter(isRowSelectable) : filteredData;
+  const allSelected = isRowSelectable
+    ? selectableData.length > 0 && selectableData.every((row) => selectedRows.has(row.id))
+    : filteredData.length > 0 && selectedRows.size === filteredData.length;
+  const someSelected = selectedRows.size > 0 && !allSelected;
   return { allSelected, someSelected, selectableData };
 }
 

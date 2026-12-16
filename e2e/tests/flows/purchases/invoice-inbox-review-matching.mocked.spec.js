@@ -404,6 +404,7 @@ test.describe('Invoice Inbox review — new vendor, structured address flag ON',
     await expect(tid(page, 'invoice-inbox-review-vendor-new-city-field')).toContainText('*');
     await expect(tid(page, 'invoice-inbox-review-vendor-new-building-row')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveAttribute('placeholder', 's/n');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address2')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', '60');
     await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveAttribute('maxlength', '16');
     await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingname')).toHaveAttribute('maxlength', '35');
@@ -420,19 +421,29 @@ test.describe('Invoice Inbox review — new vendor, structured address flag ON',
 });
 
 test.describe('Invoice Inbox review — new vendor, structured address flag OFF', () => {
-  test('keeps the flat "Dirección" with no building fields, and never sends them', async ({ page }) => {
+  test('shows "Primera línea" and "Segunda línea" with no building fields, and never sends them', async ({ page }) => {
     const state = newVendorState();
     await openDoc(page, state, false);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).toContainText('Dirección');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).toContainText('Primera línea');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).not.toContainText('Dirección');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address2-field')).toContainText('Segunda línea');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address2-field')).not.toContainText('*');
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-address2')).toHaveAttribute('maxlength', '60');
+    // Segunda línea sits in a row with Código postal, and the Ciudad / País / Región row comes after it.
+    const row = tid(page, 'invoice-inbox-review-vendor-new-address2-row');
+    await expect(row.getByTestId('invoice-inbox-review-vendor-new-postalcode')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-review-vendor-new-locality-row').getByTestId('invoice-inbox-review-vendor-new-city')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).not.toContainText('*');
     await expect(tid(page, 'invoice-inbox-review-vendor-new-building-row')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingname')).toHaveCount(0);
     await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor 12');
+    await typeInto(page, 'invoice-inbox-review-vendor-new-address2', 'Planta 3');
     await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
-    await expect.poll(() => vendorOps(state).length).toBe(2);
+    await expect.poll(() => vendorOps(state).length).toBe(3);
     expect(vendorOps(state)).toEqual([
       { op: 'newVendor', fields: { address: 'Calle Mayor 12' } },
+      { op: 'newVendor', fields: { address2: 'Planta 3' } },
       { op: 'newVendor', fields: { city: 'Madrid' } },
     ]);
     const keys = vendorOps(state).flatMap((o) => Object.keys(o.fields ?? {}));
@@ -541,7 +552,7 @@ test.describe('Invoice Inbox review — product match quality', () => {
     await tid(page, 'invoice-inbox-review-line-1-candidate-pa1').click();
     await expect(tid(page, 'invoice-inbox-review-line-1-product')).toHaveAttribute('data-state', 'ok');
     await expect(tid(page, 'invoice-inbox-review-line-1-product')).toContainText('Elegido por ti');
-    await expect(tid(page, 'invoice-inbox-review-pending')).toHaveText('');
+    await expect(tid(page, 'invoice-inbox-review-pending')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
     expect(ops(state)).toEqual([{ op: 'selectProduct', index: 1, id: 'pa1' }]);
     await tid(page, 'invoice-inbox-review-confirm').click();
@@ -797,5 +808,26 @@ test.describe('Invoice Inbox review — country stored by its id', () => {
     await pickCountry(page, NL_ID);
     await expect.poll(() => vendorOps(state).length).toBe(1);
     expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(NL_ID) } }]);
+  });
+});
+
+test.describe('Invoice Inbox review — header at 390 px', () => {
+  test.use({ viewport: { width: 390, height: 800 } });
+
+  test('Confirmar, Marcar como revisada, Descartar and the close X stay inside the viewport and the page does not scroll sideways', async ({ page }) => {
+    const state = seed(undefined);
+    await openDoc(page, state);
+    // The drawer slides in over 260 ms: poll each right edge until the animation has settled.
+    for (const name of ['confirm', 'mark-reviewed', 'discard', 'close', 'prev', 'next']) {
+      const edge = async () => {
+        const box = await tid(page, `invoice-inbox-review-${name}`).boundingBox();
+        return box ? box.x + box.width : Infinity;
+      };
+      await expect.poll(edge, { message: name }).toBeLessThanOrEqual(390);
+      const box = await tid(page, `invoice-inbox-review-${name}`).boundingBox();
+      expect(box.x, name).toBeGreaterThanOrEqual(0);
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });
