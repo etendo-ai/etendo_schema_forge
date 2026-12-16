@@ -8,7 +8,7 @@ import { EntityForm } from '@/components/contract-ui/EntityForm.jsx';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
 import { readRecordFields, writeRecordFields } from '@/pages/custom-fields/customFieldsApi.js';
 import {
-  buildWritePayload, changedKeys, formData, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, changedKeys, formData, keepUnchangedDrafts, sortedDefinitions, storedValues, toFormFields,
 } from './customFieldsRecord.js';
 
 /**
@@ -63,6 +63,9 @@ export default function CustomFieldsTab({
 
   const definitions = useMemo(() => sortedDefinitions(record), [record]);
   const stored = useMemo(() => storedValues(record, definitions), [record, definitions]);
+  // The values of the last read, for `load` to tell which drafted fields the server changed meanwhile.
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
   const fields = useMemo(() => toFormFields(definitions, locale), [definitions, locale]);
   const dirtyKeys = useMemo(() => changedKeys(stored, draft, definitions), [stored, draft, definitions]);
   const editable = record?.editable === true && !accessReadOnly;
@@ -77,8 +80,14 @@ export default function CustomFieldsTab({
       const answer = await readRecordFields(apiFetch, ui, spec, entity, recordId);
       if (seq !== requestSeq.current) return;
       setRecord(answer);
-      // A record the server no longer lets change keeps no draft: the user could not save it anyway.
+      // A record the server no longer lets change keeps no draft: the user could not save it anyway. Otherwise a
+      // field another writer changed meanwhile (e.g. the save was refused as stale) shows their value, not the draft.
       if (answer?.editable !== true) setDraft({});
+      else {
+        const before = storedRef.current;
+        const after = storedValues(answer, sortedDefinitions(answer));
+        setDraft(prev => keepUnchangedDrafts(prev, before, after));
+      }
     } catch (error) {
       if (seq === requestSeq.current) setLoadError(error.message);
     } finally {

@@ -131,7 +131,10 @@ The tab follows the same feature flag as this page (`capabilities.customFields`)
 administrator gate: any role that can read the window sees the values, and a role with read-only access to
 the window sees them read-only. The tab reads and writes through the record's own window
 (`GET`/`PATCH /sws/neo/<spec>/<entity>/<id>?attrValues=true`), never through this page's `attribute-definition`
-spec, so a manual role without access to Settings still fills the values of the windows it can open (ETP-6747). Windows opted in today: the 25 listed in
+spec, so a manual role without access to Settings still fills the values of the windows it can open (ETP-6747). If someone else
+saved the record or its values after the tab read them, the save is refused as stale and the tab reads the record
+again: a field the other person changed shows their value (the user's edit of that field is dropped), and a field
+they did not change keeps the user's edit. Windows opted in today: the 25 listed in
 `docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
 are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
 through the API.

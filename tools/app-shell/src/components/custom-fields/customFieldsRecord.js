@@ -97,6 +97,19 @@ export function changedKeys(stored, draft, definitions) {
     .map(def => def.id);
 }
 
+/**
+ * ETP-6747: the draft after a re-read. A drafted key whose stored value changed on the server since the previous read
+ * is dropped (another writer changed that field: saving the draft would overwrite them in silence); a key the server
+ * did not change keeps the user's edit. Returns `draft` itself when nothing is dropped.
+ */
+export function keepUnchangedDrafts(draft, before, after) {
+  const dropped = Object.keys(draft).filter(key => normalized(before[key]) !== normalized(after[key]));
+  if (dropped.length === 0) return draft;
+  const next = { ...draft };
+  for (const key of dropped) delete next[key];
+  return next;
+}
+
 /** A form string as the wire value of its type: `null` deletes, a number is sent as a JSON number. */
 export function toWireValue(dataType, value) {
   const text = normalized(value);

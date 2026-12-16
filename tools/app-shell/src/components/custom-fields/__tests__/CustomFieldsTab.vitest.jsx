@@ -388,10 +388,26 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('[backendError.staleRecord]'));
       await waitFor(() => expect(readCalls()).toHaveLength(2));
       expect(readCalls()[1][0]).toBe('/sales-order/header/R1?attrValues=true');
-      // The field the user did not edit shows the other writer's value (the edited one keeps the draft).
-      await waitFor(() => expect(screen.getByTestId('cf-N1').value).toBe('9'));
+      // The edited field changed on the server too: it shows their value, never the draft (no silent overwrite).
+      await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('theirs'));
+      expect(screen.getByTestId('cf-N1').value).toBe('9');
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
       expect(toast.success).not.toHaveBeenCalled();
       expect(mockApiFetch.mock.calls.some(([url]) => url.includes('/attribute-definition/'))).toBe(false);
+    });
+
+    it('409 stale_record: a drafted field the server did not change keeps the draft', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'mine' } });
+      mockApiFetch.mockResolvedValueOnce(refusal(409, { status: 409, error: 'stale_record', message: 'stale' }));
+      // Only the header (or another field) changed: T1 is still the value read before.
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 9 } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(readCalls()).toHaveLength(2));
+      await waitFor(() => expect(screen.getByTestId('cf-N1').value).toBe('9'));
+      expect(screen.getByTestId('cf-T1').value).toBe('mine');
+      expect(screen.getByTestId('custom-fields-save')).toBeTruthy();
     });
 
     it('a load error shows the message with Retry, and Retry reads again', async () => {
