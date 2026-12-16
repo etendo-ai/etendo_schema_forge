@@ -818,10 +818,10 @@ test.describe('Fiscal Config — Add complementary SIF (ETP-4785)', () => {
     // After the action the dialog closes and the layout switches to sii+tbai (the stored SII
     // record, then a silent re-read), which renders the TabBar with both tabs.
     await expect(
-      page.getByRole('button', { name: t('fiscal.tab.sii') }),
+      page.getByRole('button', { name: t('fiscal.tab.sii'), exact: true }),
     ).toBeVisible({ timeout: 8_000 });
     await expect(
-      page.getByRole('button', { name: t('fiscal.tab.tbai') }),
+      page.getByRole('button', { name: t('fiscal.tab.tbai'), exact: true }),
     ).toBeVisible();
 
     await expect(page.getByTestId('AddSiiDialog__content')).toHaveCount(0);
@@ -845,7 +845,9 @@ test.describe('Fiscal Config — Add complementary SIF (ETP-4785)', () => {
 
     // The refusal is shown inside the dialog, which stays open.
     await expect(page.getByTestId('AddSiiDialog__error')).toHaveText(t('fiscal.addComplementary.err.createFailed', { error: refusal }), { timeout: 5_000 });
-    await expect(page.getByRole('button', { name: t('fiscal.tab.sii') })).toHaveCount(0);
+    // `exact`: the dialog stays open on a refusal, and its confirm button ("Add SII" /
+    // "Activar SII") would match a substring "SII" name — the assertion is about the tab.
+    await expect(page.getByRole('button', { name: t('fiscal.tab.sii'), exact: true })).toHaveCount(0);
   });
 });
 
