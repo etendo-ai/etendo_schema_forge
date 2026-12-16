@@ -2151,7 +2151,7 @@ this window:
 | System | Keys |
 |---|---|
 | VERI\*FACTU | `ETVFAC_invoice_type_rectifying`, `ETVFAC_reversed_invoice` (Tipo de Factura in the SIF tab vs the Rectificaciones tab), `ETVFAC_Missing_DocType_Config`, `ETVFAC_error_code_idtype` (Clave NIF País Residencia of the contact) |
-| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección); on Confirmar only, `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only an exempt withholding; ETP-6759) |
+| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección); on Confirmar only, `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only a withholding; ETP-6759) |
 | SII | `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`, `AEATSII_SII_ACCRUAL_DATE_EMPTY` (Fecha incorporación al SII), and the literal `siiMissingInvoiceType` (below) |
 | AEAT 349 | `AEAT349_CINVREV_CHECK` (the Rectificaciones tab mixes Year/Period) |
 
@@ -2981,9 +2981,9 @@ out. The limit of 3 keys, the 0% rate rule (keys 03, 05 and 09) and the regime `
 `BaseImponibleACoste` ignore withholdings too. If an invoice has no other tax, the withholding key
 is kept so `Claves` is not empty.
 
-**Line with only an exempt withholding.** Some summary taxes ("Arrendamientos 0% -19,5%R", "-20%R"
-and "-21%R (cobros)") have the withholding as their only child, so no tax declares the base of the
-line: the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
+**Line with only a withholding.** Some summary taxes have the withholding as their only child,
+exempt ("Arrendamientos 0% -20%R (cobros)") or not ("Arrendamientos 21% -20%R (cobros)", "Servicios
+prestados nacional 18% -15%R"), so no tax declares the base of the line: the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
 and the XML builder refuse the invoice with `TBAI_WithholdingWithoutBase`, which names the tax
 of the line (`XMLUtils.findWithholdingWithoutBaseError`, checked line by line). The user picks a tax
 that has both the VAT, even if exempt, and the withholding. Purchase invoices are not affected:
