@@ -546,14 +546,43 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
   it('prints a group row and its indented item, the product code before the product name, and the total', () => {
     const html = renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS);
     assert.deepEqual(headers(html), ['Concepto', 'Cantidad', 'Unidad', 'Coste', 'Valor (€)']);
-    assert.match(html, /<tr class="tree-row group">\s*<td style="padding-left: calc\(4px \+ 0 \* 12px\);">Almacén A<\/td>/);
-    assert.match(html, /<tr class="tree-row item">\s*<td style="padding-left: calc\(4px \+ 1 \* 12px\);">SK-4 Queso<\/td>/);
+    assert.match(html, /<tr class="tree-row group">\s*<td style="padding-left: calc\(4px \+ 0 \* 12px\);"><span class="row-name">Almacén A<\/span><\/td>/);
+    assert.match(html, /<tr class="tree-row item">\s*<td style="padding-left: calc\(4px \+ 1 \* 12px\);">SK-4 <span class="row-name">Queso<\/span><\/td>/);
     assert.match(html, /<tr class="total-row">\s*<td>Total<\/td>/);
   });
 
   it('the measure picks the columns: units only, value only', () => {
     assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'units' }), GROUP_ROWS)), ['Concepto', 'Cantidad', 'Unidad']);
     assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'value' }), GROUP_ROWS)), ['Concepto', 'Valor (€)']);
+  });
+
+  // The flag is core's (no warehouse level in the grouping); the template only prints the column it is told to.
+  for (const compare of [false, true]) {
+    it(`${compare ? 'comparing' : 'no comparison'}: with groupsShowWarehouse an Almacén column follows the concept - the item's warehouse (an em dash when it has none), empty on a group and on the Total; without it, none`, () => {
+      const wh = (warehouse_name) => withKinds({ type: 'item', name: 'Queso', product_name: 'Queso', product_value: 'SK-4', indent: 1, unit_cost: 10, uom: 'Unidad', warehouse_name, ...figs(12, 120, compare ? { qty: 20, value: 200 } : undefined) });
+      const rows = [withKinds({ type: 'group', groupType: 'category', name: 'Genérico', indent: 0, product_value: '', ...figs(24, 240, compare ? { qty: 40, value: 400 } : undefined) }), wh('Almacén A'), wh('')];
+      const meta = (over) => groupsMeta({ groupsCompare: compare, groupsGroupBy: 'category', groupsTotals: withKinds({ ...figs(24, 240, compare ? { qty: 40, value: 400 } : undefined), itemCount: 2, uom: 'Unidad' }), ...over }, rows);
+      const html = renderGroups('template-groups.hbs', meta({ groupsShowWarehouse: true }), rows);
+      assert.equal(headers(html).filter((h) => h === 'Almacén').length, 1);
+      // The cell right after the concept, per row: group blank, item with its warehouse, item with none "—", Total blank.
+      const afterConcept = [...html.matchAll(/<tr class="(?:tree-row \w+|total-row)">\s*<td[^>]*>.*?<\/td>\s*<td>([^<]*)<\/td>/g)].map((m) => m[1]);
+      assert.deepEqual(afterConcept, ['', 'Almacén A', '—', '']);
+      assert.ok(!headers(renderGroups('template-groups.hbs', meta(), rows)).includes('Almacén'));
+    });
+  }
+
+  it('the product name is bold with or without stock and history (never the code or the tags), and so is the no-history group title', () => {
+    const rows = [
+      { type: 'group', groupType: 'warehouse', name: 'Sin historial de stock', note: 'Nunca tuvieron entradas ni salidas', noHistory: true, indent: 0, product_value: '', ...figs(0, null) },
+      { type: 'item', name: 'Con', product_name: 'Con', product_value: 'SK-1', indent: 1, unit_cost: 1, ...figs(5, 5) },
+      { type: 'item', name: 'Vacio', product_name: 'Vacio', product_value: 'SK-2', indent: 1, unit_cost: 1, ...figs(0, 0) },
+      { type: 'item', name: 'Sofá', product_name: 'Sofá', product_value: 'SK-3', indent: 1, unit_cost: null, noHistory: true, ...figs(0, null) },
+    ].map(withKinds);
+    const html = renderGroups('template-groups.hbs', groupsMeta({ labels: L({ groupsNoHistory: 'Sin historial de stock' }) }, rows), rows);
+    for (const name of ['Sin historial de stock', 'Con', 'Vacio', 'Sofá']) assert.match(html, new RegExp(`<span class="row-name">${name}</span>`));
+    assert.match(html, />SK-3 <span class="row-name">Sofá<\/span><span class="no-history">/); // the code stays outside the bold span, the tag after it
+    assert.match(html, /\.stock-tree \.row-name \{ font-weight: 600; \}/);
+    assert.match(html, /\.stock-tree \.group \.row-name \{ font-weight: 700; \}/);
   });
 
   it('adds the compared columns only when comparing, with an em dash where there is no percentage', () => {
@@ -598,7 +627,7 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
       { type: 'item', name: 'Fresh', product_value: '', indent: 0, unit_cost: 1, ...figs(5, 50, { qty: 0, value: 0 }) },
     ].map(withKinds);
     const html = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true, groupsMeasure: 'units' }), rows);
-    const cells = (name) => [...html.split(`>${name}</td>`)[1].split('</tr>')[0].matchAll(/<td class="cell-amount[^"]*">([^<]*)<\/td>/g)].map((m) => m[1]);
+    const cells = (name) => [...html.split(`>${name}</span></td>`)[1].split('</tr>')[0].matchAll(/<td class="cell-amount[^"]*">([^<]*)<\/td>/g)].map((m) => m[1]);
     assert.deepEqual(cells('Up'), ['30', '20', '+10', '50,00 %']);
     assert.deepEqual(cells('Same'), ['20', '20', '—', '—']); // no change: "—" in Var. and in Var. %, never "0,00 %" (CP-27 QA)
     assert.deepEqual(cells('Fresh'), ['5', '0', '+5', '']);
@@ -617,8 +646,9 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
     const rows = [{ type: 'group', groupType: 'product', name: 'Queso', product_value: 'SK-4', indent: 0, ...figs(12, 120) },
       { type: 'item', name: 'Almacén A', product_value: 'SK-4', indent: 1, unit_cost: 10, ...figs(12, 120) }];
     const html = renderGroups('template-groups.hbs', groupsMeta({ groupsGroupBy: 'product', groupsThenBy: 'warehouse' }), rows);
-    assert.match(html, />SK-4 Queso<\/td>/);
-    assert.match(html, />Almacén A<\/td>/); // the item is named by the warehouse, without the code
+    assert.match(html, />SK-4 <span class="row-name">Queso<\/span><\/td>/);
+    assert.match(html, /<span class="row-name">Almacén A<\/span><\/td>/); // the item is named by the warehouse, without the code
+    assert.doesNotMatch(html, /SK-4 <span class="row-name">Almacén A/);
   });
 
   it('a null value or cost is an em dash, never 0 or empty', () => {
@@ -634,9 +664,9 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (FLA
   const A = item({ warehouse_name: 'Almacén A', category_name: 'Genérico', product_value: 'SK-4', product_name: '=HYPERLINK("x")', uom: 'Unidad', unit_cost: 10, unit_cost_ref: 8, ...figs(12, 120, { qty: 8, value: 80 }) });
   const B = item({ warehouse_name: 'Almacén B', category_name: '', product_value: 'SK-2', product_name: 'Pan', uom: 'Kg', unit_cost: 1, unit_cost_ref: 1, ...figs(10, 10, { qty: 10, value: 10 }) });
   const C = item({ warehouse_name: 'Almacén A', category_name: 'Genérico', product_value: 'SK-9', product_name: 'Nuevo', uom: 'Ud', unit_cost: 10, unit_cost_ref: null, ...figs(5, 50, { qty: 0, value: 0 }) });
-  // ETP-6711: a never-moved product as the SQL delivers it (no warehouse, quantity 0, no cost / value, compared quantity 0 when comparing).
+  // ETP-6711: a never-moved product as the SQL delivers it (no warehouse, quantity 0, no cost / value, compared quantity 0 and so its variation when comparing).
   const D = item({ warehouse_name: '', category_name: 'Genérico', product_value: 'SK-3', product_name: 'Sofá', uom: 'Ud', noHistory: true, unit_cost: null, unit_cost_ref: null,
-    qty: 0, value: null, qty_ref: 0, value_ref: null, qtyVariation: null, valueVariation: null, valueVariationPct: null });
+    qty: 0, value: null, qty_ref: 0, value_ref: null, qtyVariation: 0, valueVariation: null, valueVariationPct: null });
   const GROUP = withKinds({ type: 'group', node_id: 'g', parentId: null, groupType: 'warehouse', name: 'GRUPO-ROW', indent: 0, ...figs(27, 180, { qty: 18, value: 90 }) });
   // The tree rows (a group and its items) are what the screen shows; the flat exports print `meta.groupsItems` only.
   const ROWS = [GROUP, A, B, C, D];
@@ -676,14 +706,18 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (FLA
     });
   }
 
-  it('grouping by category: the first column is the category and each row prints its own category name', () => {
+  it('grouping by category: the category is the first column, the warehouse its own column right after it, and each row prints its own of both', () => {
     const meta = flatMeta({ groupsGroupBy: 'category', groupsMeasure: 'value' });
     const csv = csvOf(meta);
-    assert.match(csv[0], /^Categoría;Código;Producto;/);
-    assert.match(csv[1], /^Genérico;SK-4;/);
-    assert.match(csv[2], /^;SK-2;Pan;/); // a product with no category: an empty cell, not another product's
-    assert.equal(headers(xlsxOf(meta))[0], 'Categoría');
-    assert.equal(cellsOf(xlsxOf(meta), 1)[0].text, 'Genérico');
+    assert.match(csv[0], /^Categoría;Almacén;Código;Producto;/);
+    assert.match(csv[1], /^Genérico;Almacén A;SK-4;/);
+    assert.match(csv[2], /^;Almacén B;SK-2;Pan;/); // a product with no category: an empty cell, not another product's
+    assert.match(csv[4], /^Genérico;;SK-3;Sofá;/); // no history: category kept, warehouse empty
+    assert.deepEqual(headers(xlsxOf(meta)).slice(0, 4), ['Categoría', 'Almacén', 'Código', 'Producto']);
+    assert.deepEqual(cellsOf(xlsxOf(meta), 1).slice(0, 2).map((c) => c.text), ['Genérico', 'Almacén A']);
+    assert.equal(cellsOf(xlsxOf(meta), 4)[1].text, '');
+    // The header stays the first row of the sheet: the contract's xlsxSheet opt-in (autofilter, frozen row) reads it there.
+    assert.deepEqual(cellsOf(xlsxOf(meta), 0).slice(0, 2).map((c) => c.text), ['Categoría', 'Almacén']);
   });
 
   const CSV_ROWS = [
@@ -695,13 +729,13 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (FLA
     [false, 'both', 0, 'Almacén A;SK-4;"\'=HYPERLINK(""x"")";12,00;Unidad;10,00;120,00'],
     [false, 'units', 0, 'Almacén A;SK-4;"\'=HYPERLINK(""x"")";12,00;Unidad'],
     [false, 'value', 0, 'Almacén A;SK-4;"\'=HYPERLINK(""x"")";120,00'],
-    // ETP-6711: no stock history = quantity 0, value 0, variations 0, empty warehouse, empty cost and % (the compared value is 0); never "—"
-    [true, 'both', 3, ';SK-3;Sofá;Ud;0,00;0,00;0,00;;;0,00;0,00;0,00;'],
+    // ETP-6711: no stock history = quantity 0 (compared quantity and its variation 0 too); warehouse, cost, value, compared value, value variation and % EMPTY; never 0 for them and never "—"
+    [true, 'both', 3, ';SK-3;Sofá;Ud;0,00;0,00;0,00;;;;;;'],
     [true, 'units', 3, ';SK-3;Sofá;Ud;0,00;0,00;0,00'],
-    [true, 'value', 3, ';SK-3;Sofá;0,00;0,00;0,00;'],
-    [false, 'both', 3, ';SK-3;Sofá;0,00;Ud;;0,00'],
+    [true, 'value', 3, ';SK-3;Sofá;;;;'],
+    [false, 'both', 3, ';SK-3;Sofá;0,00;Ud;;'],
     [false, 'units', 3, ';SK-3;Sofá;0,00;Ud'],
-    [false, 'value', 3, ';SK-3;Sofá;0,00'],
+    [false, 'value', 3, ';SK-3;Sofá;'],
   ];
   for (const [compare, measure, idx, expected] of CSV_ROWS) {
     it(`CSV, ${compare ? 'comparing' : 'no comparison'}, Mostrar ${measure}: row ${idx + 1} prints ${expected.slice(0, 24)}…`, () => {
@@ -724,16 +758,16 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (FLA
     assert.match(html, /<td data-cell-type="number" data-cell-format-str="0\.0">50\.0<\/td>/);
   });
 
-  it('Excel, no-history product: real number cells 0 for quantity, value and variations; empty string cells for warehouse, cost and %, never "—" (ETP-6711)', () => {
+  it('Excel, no-history product: number cells 0 for the quantities only; empty cells for warehouse, cost, value, compared value, variation and %, never "—" (ETP-6711)', () => {
     const num0 = { text: '0', type: 'number' };
     const str = { text: '', type: 'string' };
     const cmp = xlsxOf(flatMeta({ groupsMeasure: 'both' }));
     assert.deepEqual(cellsOf(cmp, 4), [
       { text: '', type: null }, { text: 'SK-3', type: null }, { text: 'Sofá', type: null }, { text: 'Ud', type: null },
-      num0, num0, num0, str, str, num0, num0, num0, str,
+      num0, num0, num0, str, str, str, str, str, str,
     ]);
     const plain = xlsxOf(flatMeta({ groupsCompare: false, groupsMeasure: 'both' }));
-    assert.deepEqual(cellsOf(plain, 4).slice(3), [num0, { text: 'Ud', type: null }, str, num0]);
+    assert.deepEqual(cellsOf(plain, 4).slice(3), [num0, { text: 'Ud', type: null }, str, str]);
     for (const html of [cmp, plain]) assert.doesNotMatch(html, /—|NaN/);
   });
 
@@ -778,7 +812,7 @@ describe('inventory-stock-report — the unit of measure in the groups templates
   const TOTALS_ONE = withKinds({ ...figs(15, 20, { qty: 9, value: 10 }), itemCount: 1, uom: 'Ud' });
   const lines = (csv) => csv.split('\n').filter((l) => l.trim() !== '');
   const metaOf = (over) => groupsMeta({ groupsTotals: TOTALS_MIXED, ...over }, MIXED);
-  const rowHtml = (html, name) => html.split(`${name}</td>`)[1].split('</tr>')[0];
+  const rowHtml = (html, name) => html.split(new RegExp(`${name}(?:</span>)?</td>`))[1].split('</tr>')[0];
 
   for (const measure of ['both', 'units']) {
     it(`PDF, measure ${measure}: a mixed group prints "—" for the quantity and no unit, a one-unit group its quantity and unit, the value sums`, () => {
@@ -848,7 +882,7 @@ describe('inventory-stock-report — the cost of a product with no stock in the 
   ].map(withKinds).map((r) => ({ ...r, group: 'Almacén A', printCode: r.product_value, printName: r.name, warehouse_name: 'Almacén A', product_name: r.name }));
   const meta = groupsMeta({ groupsTotals: withKinds({ ...figs(5, 50), itemCount: 3, uom: 'Ud' }) }, ROWS_Z);
   const lines = (csv) => csv.split('\n').filter((l) => l.trim() !== '');
-  const cells = (html, name) => [...html.split(`${name}</td>`)[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  const cells = (html, name) => [...html.split(new RegExp(`${name}(?:</span>)?</td>`))[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
 
   it('PDF: the zero-stock item prints its cost and a 0,00 value, one with no cost prints "—", the group and the Total stay blank', () => {
     const html = renderGroups('template-groups.hbs', meta, ROWS_Z);
@@ -1005,14 +1039,14 @@ describe('inventory-stock-report — products with no stock history in the templ
       const html = renderGroups('template-groups.hbs', meta(), rows);
       assert.match(html, /<span class="no-history">Sin historial de stock<\/span>/);
       assert.match(html, /<div class="row-note">Nunca tuvieron entradas ni salidas<\/div>/);
-      assert.deepEqual(cellsOf(html, '>SK-3 Sofá').slice(-2), ['—', '—']); // cost, value (a zero would read 0,00)
+      assert.deepEqual(cellsOf(html, '>SK-3 <span class="row-name">Sofá').slice(-2), ['—', '—']); // cost, value (a zero would read 0,00)
       assert.deepEqual(cellsOf(html, '>Sin historial de stock').slice(-1), ['—']); // the group's value
     });
 
     it('with a comparison the value block of the no-history item is "—" for the figure and the compared one', () => {
       const cmpRows = rows.map((r) => withKinds({ ...r, qty_ref: 0, value_ref: 0, valueVariation: 0, valueVariationPct: null }));
       const html = renderGroups('template-groups.hbs', meta({ groupsCompare: true }), cmpRows);
-      const valueBlock = cellsOf(html, '>SK-3 Sofá').slice(-4);
+      const valueBlock = cellsOf(html, '>SK-3 <span class="row-name">Sofá').slice(-4);
       assert.deepEqual(valueBlock.slice(0, 2), ['—', '—']); // value now, value at the compared date
       assert.doesNotMatch(valueBlock.join(' '), /0,00/);
     });
@@ -1035,9 +1069,9 @@ describe('inventory-stock-report — contract SQL no_history reaches the groups 
     assert.match(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).sql.query, /AS no_history\b/);
   });
 
-  it('CSV and Excel print the never-moved leaf as quantity 0 and value 0 with an empty warehouse and cost, never "—"', () => {
+  it('CSV and Excel print the never-moved leaf as quantity 0 with an empty warehouse, cost and value, never "—"', () => {
     const csv = renderGroups('template-groups-csv.hbs', meta(), items).split('\n').filter((l) => l.includes('SK-3'));
-    assert.deepEqual(csv, [';SK-3;Sofá;0,00;Ud;;0,00']);
+    assert.deepEqual(csv, [';SK-3;Sofá;0,00;Ud;;']);
     const xlsx = renderGroups('template-groups-excel.hbs', meta(), items);
     assert.doesNotMatch(xlsx, /—|NaN/);
     assert.match(xlsx, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">0<\/td>/);

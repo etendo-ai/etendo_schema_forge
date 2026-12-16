@@ -78,19 +78,15 @@ describe('stock report request and rows', () => {
 });
 
 describe('stock rows and levels', () => {
-  it('stockRowLabel keeps the reference apart from the name, and names the warehouse of an item that sits under none', () => {
+  it('stockRowLabel keeps the reference apart from the name; an item is never named after its warehouse (it has a column), whatever flags the row carries', () => {
     const item = { type: 'item', name: 'Silla', product_name: 'Silla', product_value: 'SK-1', warehouse_name: 'Madrid' };
     expect(stockRowLabel(item)).toEqual({ sku: 'SK-1', name: 'Silla' });
-    expect(stockRowLabel({ ...item, showWarehouse: true })).toEqual({ sku: 'SK-1', name: 'Silla · Madrid' });
+    // Legacy flags that used to append "· Madrid": a no-history row, or one that asked for the warehouse, still reads as its product alone.
+    expect(stockRowLabel({ ...item, showWarehouse: true })).toEqual({ sku: 'SK-1', name: 'Silla' });
+    expect(stockRowLabel({ ...item, showWarehouse: true, noHistory: true })).toEqual({ sku: 'SK-1', name: 'Silla' });
     expect(stockRowLabel({ ...item, name: 'Madrid' })).toEqual({ sku: '', name: 'Madrid' });
     expect(stockRowLabel({ type: 'group', groupType: 'product', name: 'Silla', product_value: 'SK-1' })).toEqual({ sku: 'SK-1', name: 'Silla' });
     expect(stockRowLabel({ type: 'group', groupType: 'category', name: 'Muebles' })).toEqual({ sku: '', name: 'Muebles' });
-  });
-
-  it('stockRowLabel: a no-history row never takes the warehouse suffix, even when it asks for it (ETP-6711)', () => {
-    const item = { type: 'item', name: 'Sofá', product_name: 'Sofá', product_value: 'SK-3', warehouse_name: 'Madrid', showWarehouse: true };
-    expect(stockRowLabel(item)).toEqual({ sku: 'SK-3', name: 'Sofá · Madrid' });
-    expect(stockRowLabel({ ...item, noHistory: true })).toEqual({ sku: 'SK-3', name: 'Sofá' });
   });
 
   it.each([

@@ -4,8 +4,10 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockTable.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockDrillPanel.jsx
+// @covers tools/app-shell/src/components/reports/dynamic/stockReport.js
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import contract from '@generated/inventory-stock-report/report-contract.json';
+import { formatCurrency } from '@/lib/formatCurrency.js';
 
 const apiFetchMock = vi.fn();
 const trackMock = vi.fn();
@@ -464,6 +466,58 @@ describe('DynamicStockView', () => {
     expect(screen.queryByTestId('DynamicStockTable__unitsDrill')).toBeNull();
   });
 
+  // ETP-6711 — an "Almacén" column after Concepto unless a grouping level is the warehouse; one item per warehouse x product, whatever the grouping.
+  const WAREHOUSE_ROWS = [
+    group({ node_id: 'category:C1', id: 'C1', groupType: 'category', name: 'Muebles', qty: 8, value: 80, childCount: 3, itemCount: 3 }),
+    item({ node_id: 'category:C1|item:W1:P1', parentId: 'category:C1', qty: 5, value: 50 }),
+    item({ node_id: 'category:C1|item:W2:P1', parentId: 'category:C1', warehouse_id: 'W2', warehouse_name: 'Almacén 2', qty: 3, value: 30 }),
+    item({ node_id: 'category:C1|item::P3', parentId: 'category:C1', warehouse_id: '', warehouse_name: '', product_id: 'P3', product_value: 'SK-3', product_name: 'Sofá', name: 'Sofá', qty: 0, value: null, unit_cost: null, noHistory: true }),
+  ];
+  it.each([
+    ['grouped by category', 'category', 'none', true],
+    ['not grouped', 'none', 'none', true],
+    ['category then product', 'category', 'product', true],
+    ['grouped by warehouse', 'warehouse', 'none', false],
+    ['category then warehouse', 'category', 'warehouse', false],
+  ])('the Almacén column (%s) is %s: shown unless the grouping has a warehouse level; items name their warehouse, groups and Total leave it empty, no-history reads "—"', async (_name, groupBy, thenBy, shown) => {
+    stockAnswer = { ...STOCK, groupBy, thenBy, rows: WAREHOUSE_ROWS, totals: { ...STOCK.totals, qty: 8, value: 80 } };
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__row')).toHaveLength(4));
+    const totalsCell = screen.getByTestId('DynamicStockTable__totals').querySelectorAll('td')[1];
+    if (!shown) {
+      expect(screen.queryByTestId('DynamicStockTable__warehouseHead')).toBeNull();
+      expect(screen.queryAllByTestId('DynamicStockTable__warehouse')).toHaveLength(0);
+      expect(totalsCell).toHaveTextContent('8'); // the quantity is the next column: nothing was inserted
+      return;
+    }
+    expect(screen.getByTestId('DynamicStockTable__warehouseHead')).toHaveTextContent('stockReportWarehouse');
+    const rows = screen.getAllByTestId('DynamicStockTable__row');
+    expect(rows.map((r) => r.querySelector('[data-testid="DynamicStockTable__warehouse"]').textContent)).toEqual(['', 'Almacén 1', 'Almacén 2', '—']);
+    expect(totalsCell).toHaveTextContent(/^$/);
+    // One row per warehouse x product, each named by its product alone (no "Producto · Almacén"), so the same product shows twice.
+    expect(screen.getAllByTestId('DynamicStockTable__name').map((n) => n.textContent)).toEqual(['Muebles', 'Silla', 'Silla', 'Sofá']);
+  });
+
+  it('a name is bold and in full ink whatever the row: with stock, without stock, never moved, and the "Sin historial de stock" group title; only the reference stays muted', async () => {
+    stockAnswer = {
+      ...STOCK,
+      rows: [
+        group({ node_id: 'warehouse:W1', id: 'W1', name: 'Almacén 1', qty: 5, value: 50, childCount: 2 }),
+        item({ node_id: 'warehouse:W1|item:W1:P1', qty: 5, value: 50 }),
+        item({ node_id: 'warehouse:W1|item:W1:P2', product_id: 'P2', product_value: 'SK-2', product_name: 'Mesa', name: 'Mesa', qty: 0, value: 0 }),
+        ...noHistoryAnswer().rows,
+      ],
+    };
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__row')).toHaveLength(5));
+    const names = screen.getAllByTestId('DynamicStockTable__name');
+    expect(names.map((n) => n.textContent)).toEqual(['Almacén 1', 'Silla', 'Mesa', 'Sin historial de stock', 'Sofá']);
+    for (const name of names) expect(name).toHaveClass('font-semibold', 'text-foreground');
+    for (const sku of screen.getAllByTestId('DynamicStockTable__sku')) expect(sku).toHaveClass('text-muted-foreground');
+  });
+
   // The count is "never moved", not dated: the compared card reads the Ref figure when the answer has it.
   it.each([
     ['0 hides the line', false, { productsNoHistory: 0 }, null],
@@ -632,7 +686,10 @@ describe('DynamicStockView', () => {
       expect(costOf('warehouse:W1|item:W1:P3')).toHaveTextContent('—');
       expect(costOf('warehouse:W1')).toHaveTextContent(/^$/);
       expect(rowOf('warehouse:W1|item:W1:P2').querySelector('[data-testid="DynamicStockTable__noStock"]')).not.toBeNull();
-      expect(rowOf('warehouse:W1|item:W1:P2').textContent).toMatch(/0[.,]00/); // the value of a product with no stock stays 0,00
+      // Value rule: quantity 0 with a cost is 0,00; quantity 0 with no cost has no value to show, "—" (value null), both through formatCurrency.
+      const valueOf = (id) => [...rowOf(id).querySelectorAll('td')].at(-1);
+      expect(valueOf('warehouse:W1|item:W1:P2').textContent.trim()).toBe(formatCurrency(null, 0));
+      expect(valueOf('warehouse:W1|item:W1:P3')).toHaveTextContent(/^—$/);
     });
 
     it('the cost column stays hidden with a single measure (quantity alone, value alone)', async () => {
