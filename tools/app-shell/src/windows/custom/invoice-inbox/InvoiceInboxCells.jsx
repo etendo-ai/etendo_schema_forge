@@ -15,10 +15,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusTag } from '@/components/ui/status-tag';
-import { formatCalendarDate, parseWallClockInstant } from '@/lib/dateOnly.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { formatDateTimeParts } from '@/lib/formatDateTime.js';
+import { parseInstant } from '@/lib/instant.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { STATUS, isProcessingRow } from './invoiceInboxFilters.js';
-import { errorCodeLabelKey, statusLabelKey, STATUS_TONES } from './invoiceInboxMessages.js';
+import { errorCodeLabelKey, processingStageLabelKey, statusLabelKey, STATUS_TONES } from './invoiceInboxMessages.js';
 import { fileExtension } from './invoiceInboxUploadPolicy.js';
 import InvoiceInboxInvoiceLink from './InvoiceInboxInvoiceLink.jsx';
 import { rowCurrencyCode } from './invoiceInboxConfirmModel.js';
@@ -70,18 +72,20 @@ function Muted({ children, className = '' }) {
   return <span className={`text-muted-foreground ${className}`}>{children}</span>;
 }
 
-const DAY_PARTS = Object.freeze({ day: '2-digit', month: '2-digit', year: 'numeric' });
-
-/** A timestamp column read as the server's wall clock (`parseWallClockInstant`), formatted. */
-function formatWallClock(raw, locale, parts) {
-  const date = parseWallClockInstant(raw);
-  if (!date) return '';
-  return new Intl.DateTimeFormat(String(locale ?? 'en-GB').replace('_', '-'), parts).format(date);
+/**
+ * An audit instant (`created`, `discardedAt`: a real moment, serialized with the server's offset, or with no zone by an
+ * older backend, which `parseInstant` reads as UTC) as `{date, time}` in the VIEWER's zone, the same way the Product
+ * Movements tab does since ETP-6620. Null when it is missing or unreadable.
+ */
+function instantParts(raw, locale) {
+  const date = parseInstant(raw);
+  return date ? formatDateTimeParts(date, locale) : null;
 }
 
-/** Reception date and time (`created` is a timestamp, read as the server's wall clock). */
+/** Reception date and time ("dd/mm/yyyy, hh:mm" in the viewer's zone; `created` is an instant). */
 export function formatReceived(raw, locale) {
-  return formatWallClock(raw, locale, { ...DAY_PARTS, hour: '2-digit', minute: '2-digit' });
+  const parts = instantParts(raw, locale);
+  return parts ? `${parts.date}, ${parts.time}` : '';
 }
 
 /**
@@ -104,16 +108,17 @@ function NewRowBar({ id, label }) {
 
 /**
  * Upload date ("Fecha de carga", the first column, ETP-6361): the day and, under it, the time. `created` is
- * a timestamp read as the server's wall clock. Nothing while the date is unknown.
+ * an instant shown in the viewer's zone (day AND time). Nothing while the date is unknown.
  */
 export function UploadDateCell({ row, locale, ui, fresh = false }) {
-  const day = formatWallClock(row.created, locale, DAY_PARTS);
+  const parts = instantParts(row.created, locale);
+  const day = parts?.date ?? '';
   const bar = fresh ? <NewRowBar
     id={row.id}
     label={ui?.('invoiceInboxRowNew')}
     data-testid="NewRowBar__85f13c" /> : null;
   if (!day) return <>{bar}<Muted data-testid="Muted__85f13c">{EMPTY}</Muted></>;
-  const time = formatWallClock(row.created, locale, { hour: '2-digit', minute: '2-digit' });
+  const time = parts?.time ?? '';
   return (
     <div className="whitespace-nowrap" data-testid={`invoice-inbox-upload-date-${row.id}`}>
       {bar}
@@ -378,15 +383,17 @@ export function TotalCell({ row, currency }) {
 export const DISCARD_PURGE_DAYS = 90;
 
 /**
- * Day a discarded document will be deleted: its `discardedAt` (a timestamp, read as the server's wall
- * clock, like `created`) plus {@link DISCARD_PURGE_DAYS}, formatted as a date only. Empty when the
+ * Day a discarded document will be deleted: its `discardedAt` (an instant, like `created`) plus {@link DISCARD_PURGE_DAYS} calendar days,
+ * shown as the day in the VIEWER's zone (a discard at 23:30 in Argentina is already the next day in UTC). Empty when the
  * discard date is missing or unreadable (the sub-line is then not shown).
  */
 export function formatPurgeDay(raw, locale, days = DISCARD_PURGE_DAYS) {
-  const date = parseWallClockInstant(raw);
-  if (!date) return '';
+  const instant = parseInstant(raw);
+  if (!instant) return '';
+  const date = new Date(instant);
+  // Local calendar arithmetic (the viewer's zone), so a DST change in between does not move the day.
   date.setDate(date.getDate() + days);
-  return new Intl.DateTimeFormat(String(locale ?? 'en-GB').replace('_', '-'), DAY_PARTS).format(date);
+  return formatDateTimeParts(date, locale)?.date ?? '';
 }
 
 /**
@@ -401,6 +408,18 @@ function StatusSubline({ row, ui, locale }) {
         text={ui(errorCodeLabelKey(row.errorCode))}
         className={`${SUBLINE_CLASS} ${SUBLINE_GAP} text-[#D50B3E]`}
         testId={`invoice-inbox-status-reason-${row.id}`}
+        focusable={false}
+        data-testid="CellText__85f13c" />
+    );
+  }
+  // ETP-6615: what a PROCESSING document is doing (queued / reading); transient, an unknown stage shows nothing.
+  const stageKey = isProcessingRow(row) ? processingStageLabelKey(row.processingStage) : null;
+  if (stageKey) {
+    return (
+      <CellText
+        text={ui(stageKey)}
+        className={`${SUBLINE_CLASS} ${SUBLINE_GAP} ${GRAY_500}`}
+        testId={`invoice-inbox-status-stage-${row.id}`}
         focusable={false}
         data-testid="CellText__85f13c" />
     );

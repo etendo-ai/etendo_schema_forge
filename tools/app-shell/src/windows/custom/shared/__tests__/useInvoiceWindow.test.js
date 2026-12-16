@@ -736,6 +736,32 @@ describe('useInvoiceWindow', () => {
       assert.match(result, /1000028 \(PR\) listConjunctionAnd 1000029 \(PR\)/);
     });
 
+    // ETP-6247 CP-61: voided/returned payments read as their own sentence, with the numbers joined.
+    it('returns the voided-payments sentence for a voidedPayments-blocked record', async () => {
+      stubFetch(() => jsonResponse({
+        response: {
+          data: [{
+            id: 'inv-1',
+            reactivationBlocked: true,
+            reactivationBlockedReason: 'voidedPayments',
+            reactivationBlockedPayments: ['1000150', '1000151'],
+          }],
+        },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      const result = await rowFilter({ id: 'inv-1' }, 'RE', paramUi);
+      assert.match(result, /^backendError\.invoiceReactivateVoidedPayments:/);
+      assert.match(result, /1000150 listConjunctionAnd 1000151/);
+    });
+
+    it('voidedPayments without the payment list falls back to a generic failure text', async () => {
+      stubFetch(() => jsonResponse({
+        response: { data: [{ id: 'inv-1', reactivationBlocked: true, reactivationBlockedReason: 'voidedPayments' }] },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      assert.equal(await rowFilter({ id: 'inv-1' }, 'RE', paramUi), 'actionFailed');
+    });
+
     it('falls back to a generic failure text when the remittance list is missing', async () => {
       stubFetch(() => jsonResponse({
         response: { data: [{ id: 'inv-1', reactivationBlocked: true, reactivationBlockedReason: 'remittance' }] },

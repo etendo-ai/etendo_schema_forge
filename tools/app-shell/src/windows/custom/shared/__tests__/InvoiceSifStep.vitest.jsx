@@ -841,6 +841,13 @@ describe('InvoiceSifStepModal', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('pop-up buttons are rounded (pill), as the design asks of pop-ups', () => {
+    renderModal();
+    for (const id of ['close', 'cancel', 'back', 'confirm']) {
+      expect(screen.getByTestId(`invoice-sif-step-modal-${id}`).style.borderRadius).toBe('360px');
+    }
+  });
+
   it('confirm calls onConfirm with the given label', () => {
     const { onConfirm } = renderModal();
     const confirm = screen.getByTestId('invoice-sif-step-modal-confirm');

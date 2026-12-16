@@ -685,11 +685,39 @@
       "owner": "fran-roig",
       "jira": "ETP-5734",
       "created": "2026-10-13",
-      "flag": {
+      "paths": [
+        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
+        "tools/app-shell/src/lib/myCompanies/"
+      ],
+      "$pathsComment": "Owned code only. UserAvatarButton.jsx (the user-menu entry), runtime-routes.jsx, AccountSettingsPage.jsx (the pointer to the page), lib/myCompanies/subscriptionPath.js callers (BillingStatusBanner, QuotaStatusBanner, AppLayout) and the three locale files are touch points; none evaluates a flag since ETP-6731. The backend is authorized by the account session: EnvironmentDetails appends userCount and, since ETP-6731, the catalog plan and price of an owned company's open subscription (planName, planDisplayPrice, planCurrency, planBillingInterval) to GET /sws/go/environments?details=true. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js declares the MY_COMPANIES_* events.",
+      "$measurementComment": "Usage measurement (lib/myCompanies/telemetry.js, Mixpanel): my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. The feature_flag_evaluated exposure of my-companies-page ended with the flag (ETP-6731).",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
+            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+          }
+        ],
+        "e2e": []
+      },
+      "$deferredItemsClosedComment": "2026-12-15, ETP-6731: per-company-amount CLOSED — each owned row now reads '<plan> · <price>/<interval>' from the catalog plan of its open subscription (EnvironmentDetails + MyCompaniesPage planLabel, no Stripe call; a live charge such as a promotion still shows only in the unfolded subscription section). company-row-actions and invitation-answer-in-app were RE-HOMED to ETP-6733 by the owner's decision (see retirement.accepted); they no longer score here.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (my-companies-page) was removed in ETP-6731, not the entry. The user-menu entry, the billing banners' and the blocked screen's CTAs and the /account pointer no longer evaluate the flag: the subscription lives on \"Mis empresas\" for everyone, /account only points there and no longer hosts SubscriptionSection. Re-grepped after removal: the remaining matches of the flag key are historical comments naming ETP-6731. The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
         "key": "my-companies-page",
-        "defaultValue": false,
-        "ttl": "2026-12-31",
-        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
         "symbols": [
           "my-companies-page",
           "MY_COMPANIES_PAGE",
@@ -697,57 +725,41 @@
           "menu-my-companies",
           "myCompanies"
         ],
-        "$symbolsComment": "MyCompaniesPage is how runtime-routes.jsx references the feature without naming the flag; menu-my-companies is the user-menu item test id in UserAvatarButton.jsx; myCompanies is the prefix of every genericLabels key this feature adds to the three locale files, none of which contains the flag key."
-      },
-      "paths": [
-        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
-        "tools/app-shell/src/lib/myCompanies/"
-      ],
-      "$pathsComment": "Owned code only. UserAvatarButton.jsx, runtime-routes.jsx, flag-keys.js, lib/flags/index.js and the three locale files are shared toggle points. The backend is NOT gated by the flag (frontend-only flag, see targeting-key-divergence): EnvironmentDetails and the extra /company-invitations/mine fields are additive, authorized by the account session, and would stay if the page is kept. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js is a touch point too: it declares the MY_COMPANIES_* events.",
-      "$measurementComment": "Rollout measurement (lib/myCompanies/telemetry.js, Mixpanel): exposure is feature_flag_evaluated (flagKey my-companies-page, enabled true); my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. KPI targets and the rollout decision are tracked outside this repo.",
-      "testSpecs": {
-        "unit": [
+        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
+        "evidence": {
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx",
-            "expected": true
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js",
-            "expected": true
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
-            "expected": true,
-            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
           }
         ],
-        "e2e": []
-      },
-      "deferredItems": [
-        {
-          "id": "company-row-actions",
-          "kind": "scope",
-          "note": "The design's row menu also offers Renombrar, Transferir propiedad, Eliminar empresa (owner) and Abandonar empresa (invitee). None has a backend yet; left out of this iteration by scope decision. Each needs its own ticket, and delete/transfer need explicit confirmation plus a server-side permission check independent of this flag."
-        },
-        {
-          "id": "invitation-answer-in-app",
-          "kind": "scope",
-          "note": "Pending invitations are listed only. Accepting still needs the emailed token (acceptExistingAccount takes the raw token, which the list cannot return) and there is no decline endpoint. Answering from the page needs an accept-by-id endpoint that checks the invitation email against the account, and a decline status."
-        },
-        {
-          "id": "per-company-amount",
-          "kind": "scope",
-          "note": "The design shows a plan name and an amount per company. The model has one Stripe subscription per account and only free/productive plans, so the page shows the plan and the stored renewal date without an amount."
-        }
-      ]
+        "accepted": [
+          {
+            "item": "company-row-actions",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          },
+          {
+            "item": "invitation-answer-in-app",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          }
+        ]
+      }
     },
     {
       "id": "billing-reconciliation-schedule",
@@ -1285,7 +1297,9 @@
         "tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewModel.js",
         "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReview.js",
         "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReviewNav.js",
-        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxOpenedTracking.js"
+        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxOpenedTracking.js",
+        "tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewClock.js",
+        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReviewTimer.js"
       ],
       "$pathsComment": "Owned code only. ETP-6050 covers two separate pieces of work: (1) the review panel, whose owned and shared files are described above, and (2) the adoption telemetry. For the telemetry, the owned file is the hook useInvoiceInboxOpenedTracking.js; lib/observability/events.js (INVOICE_INBOX_OPENED) and lib/productUsageTelemetry.js (trackInvoiceInboxOpened) are shared, not owned, and stay after retirement. Frontend (ETP-6049): the invoice-inbox custom window; the page ships with the feature and stays after flag retirement (only the capability check in index.jsx is a toggle point). Shared SPA files the flag merely touches, not listed: menu.json (the Purchases item with accessWindowId + capability), lib/capabilityVisibility.js (INVOICE_INBOX_CAPABILITY), windows/registry.js (customLoaders entry), components/contract-ui/SegmentedTabs.jsx (optional count), the three locale files; backend SFWindowAccessMap.java (capability) is shared too. GoFeatureFlags.java is framework. The ONE toggle point is InvoiceInboxUploadEndpoint (the flag check at the top of handle(), at request entry); InvoiceInboxIntake and InvoiceInboxMessages are the endpoint's per-file work and texts. Shared code that only delegates, listed for removal cost: NeoBuiltInEndpointHandler.java (the one `invoice-inbox` / `upload` / POST branch, which stays after retirement because it is the route), NeoServlet.java (maxRequestSize 210 MB, stays). Also a touch point (shared, removal cost none): src/com/etendoerp/go/roles/TemplateRoleWindowAccess.java and src-util/modulescript/.../EnsureSystemRoleTemplatesScript.java carry the Invoice Inbox window grant (full for Compras and Financiero); the grant stays after retirement. NeoAttachmentPolicy.java holds the 210 MB request constants and stays. ETP-6048 owned files are the worker (InvoiceInboxProcessor, InvoiceInboxWorkStore), the validator and status policy (InvoiceInboxValidator, InvoiceInboxStatusPolicy, InvoiceInboxSummary), the matchers and tax id normalizer under schemaforge/ocr/, and InvoiceInboxSweeperStartup under startup/. They carry no flag check of their own: the only toggle point stays InvoiceInboxUploadEndpoint, which also hands each accepted row to InvoiceInboxProcessor.submit. Shared files ETP-6048 touched (NOT owned, they stay after retirement, listed for removal cost): ocr/ocr-config.json, ocr/OcrLookups.java, ocr/OcrUnavailableException.java, ocr/CopilotOcrServiceClient.java, ocr/ReceiverTaxIdCheck.java, schemaforge/PurchaseInvoiceOcrLookups.java, schemaforge/NeoAttachmentsHelper.java (new copyMainAttachmentToTemp), schemaforge/InvoiceInboxIntake.java (processingAttempts starts at 0). ETP-6050 (review panel) owns InvoiceInboxReview.java and the SPA InvoiceInboxReview* components, hooks and model; the review is a GET action served by InvoiceInboxHeaderHandler (hidden from MCP) that carries the same flag gate. Shared files ETP-6050 touched (NOT owned, they stay after retirement, listed for removal cost): ocr/OcrLookups.java (new default methods), schemaforge/PurchaseInvoiceOcrLookups.java, schemaforge/InvoiceInboxProcessor.java (SPEC_BY_TARGET visibility), schemaforge/InvoiceInboxMessages.java, schemaforge/InvoiceInboxHeaderHandler.java (the review action), and in the SPA the three locale files, the invoice-inbox InvoiceInboxPage / Table / RowActions / Cells wiring and invoiceInboxFilters / invoiceInboxApi.",
       "testSpecs": {
@@ -1425,6 +1439,15 @@
           "refs": [
             "ETP-6050"
           ]
+        },
+        {
+          "id": "batch-confirm-time-excludes-confirm-roundtrip",
+          "kind": "open",
+          "note": "ETP-6615 (D1b): in a batch confirm each document gets dialogMs / N (browser-measured, from opening the confirm dialog to pressing Confirm) plus the server-measured duration of its own confirm; the network round trip of the confirm request itself (about 0.1-0.5 s per document, under 1 percent of the 36 s target, always an underestimate) is NOT counted, so the processing-time KPI of batch-confirmed documents is slightly low. The exact alternative (freeze all events when the batch ends) was rejected because it changes the sibling backend_invoice_inbox_document_confirmed KPI event and loses documents if the tab closes. Acceptance as relayed by the coordinator on 2026-12-13: the product owner accepted this limitation explicitly; the acceptance is reported, not recorded by a human in this repo, so confirm it before treating the item as closed.",
+          "refs": [
+            "docs/plans/ETP-6615-processing-time-kpi.md - Follow-up decisions, D1b",
+            "docs/generated-custom-windows/invoice-inbox.md - Confirm (ETP-6051), Confirm timing (ETP-6615)"
+          ]
         }
       ]
     },
@@ -1538,7 +1561,7 @@
     },
     {
       "id": "dynamic-reports",
-      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. ETP-6417 adds the Stock report (inventory-stock-report): stock at a date as a grouped listing (tree: 'groups') with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen.",
+      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. The Stock report (inventory-stock-report, ETP-6417) moved to its own flag, dynamic-stock-report.",
       "owner": "Gremiger",
       "jira": "ETP-6080",
       "created": "2026-11-03",
@@ -1566,67 +1589,6 @@
         "tools/app-shell/src/components/reports/dynamic/"
       ],
       "$pathsComment": "Owned code only: the dynamic view and its query hook. ReportViewerPage.jsx (the one switch; PopupMultiSelector and buildReportFilename live in components/reports and the page only re-exports them), flag-keys.js, the observability event catalog and the locale files are shared toggle points. The /query route (core report-query.js, dev engine report-api.js), the contract changes and the export templates serve every caller and are not gated.",
-      "deferredItems": [
-        {
-          "id": "stock-kpi-definition-pending",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. The Stock report's telemetry KPI definition (D4) is still open with QA: its events use specName 'stock_report' instead of the report id and the etendo-kpis eng_report_* formulas only cover the three accounting reports. And therefore the Stock usage cannot be read from the existing KPIs until the definition is settled.",
-          "refs": [
-            "docs/ops/app-shell-observability.md — Stock report telemetry (ETP-6417)",
-            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — D4"
-          ]
-        },
-        {
-          "id": "stock-mcp-handler-divergence",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. InventoryStockReportHandler (MCP and classic viewer) answers current stock from m_storage_detail with no date, while the dynamic SQL answers stock at a date. And therefore an agent asking the MCP for stock at a date silently gets today's stock; only today agrees to the cent. Declared, not closed.",
-          "refs": [
-            "com.etendoerp.go docs/neo-headless.md — Declared divergence: Stock report, SQL contract vs InventoryStockReportHandler"
-          ]
-        },
-        {
-          "id": "stock-selector-twin-manual-sync",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. The dev SPA selector twin (vite-plugins/report-api.js) and ReportSelectorsServlet implement the same rules (ids, categoryIds, natural-tree org scope, role orgs from the session) with no test tying them together beyond a source-reading test. And therefore a change on one side shows only on one environment.",
-          "refs": [
-            "com.etendoerp.go docs/neo-headless.md — Stock report selectors",
-            "tools/app-shell/vite-plugins/report-api.js — report-selectors handler"
-          ]
-        },
-        {
-          "id": "sync-report-helpers-check-broken",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
-          "refs": [
-            "Makefile — sync-report-helpers-check",
-            "scripts/assemble-report-server-context.sh — TEMPLATE PRECEDENCE"
-          ]
-        },
-        {
-          "id": "stock-production-drill-untested",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. The M_Production source has no document contract and its drill was not tested for lack of data. And therefore a production movement shows only its own line and the path may misbehave on real data.",
-          "refs": [
-            "artifacts/inventory-stock-document/report-contract.json — sourceTable"
-          ]
-        },
-        {
-          "id": "stock-silent-product-pruning",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted (BUG-13). Choosing categories silently removes already picked products outside them, with no message. And therefore a user can lose a product filter without noticing.",
-          "refs": [
-            "tools/app-shell/src/components/reports/dynamic/usePruneProductsToCategories.js"
-          ]
-        },
-        {
-          "id": "environment-picker-lists-unenterable-orgs",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. Out of scope of ETP-6417: the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
-          "refs": [
-            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
-          ]
-        }
-      ],
       "testSpecs": {
         "unit": [
           {
@@ -1665,7 +1627,113 @@
           {
             "path": "tools/app-shell/test/report-api-selector-ids.test.js",
             "note": "ETP-6239: the dev engine mirror of the selector ids lookup (source-reading)."
-          },
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
+          }
+        ]
+      },
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: schema_forge_core cli/test/report-query.test.js. The Stock report's tests moved to dynamic-stock-report.",
+      "deferredItems": [
+        {
+          "id": "environment-picker-lists-unenterable-orgs",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. Generic picker defect, not stock-specific (found in ETP-6417 QA): the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
+          "refs": [
+            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dynamic-stock-report",
+      "description": "Interactive Stock report (inventory-stock-report, ETP-6417, Warehouse cell) on the dynamic report engine: stock at a date as a grouped listing (tree: 'groups', DynamicStockView) with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen. Frontend-only flag: InventoryStockReportHandler and the /query route answer the same whatever it says. Off (the default): today's classic viewer, byte for byte. Visual gating only: access is enforced by the report routes. Decoupled from dynamic-reports so the Stock report and the other dynamic reports roll out independently.",
+      "owner": "Gremiger",
+      "jira": "ETP-6417",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "dynamic-stock-report",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; the owner sets the real date when the Warehouse rollout starts. Retirement (ship it): make 'inventory-stock-report' open DynamicStockView unconditionally (drop its REPORT_FLAG entry or key it on an always-true flag), delete DYNAMIC_STOCK_REPORT from flag-keys.js and useDynamicReportFlags, delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "dynamic-stock-report",
+          "DYNAMIC_STOCK_REPORT",
+          "DynamicStockView",
+          "DynamicStockPanel",
+          "DynamicStockTable",
+          "DynamicStockKpis",
+          "DynamicStockDrillPanel",
+          "stockReport"
+        ],
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG keyed on inventory-stock-report) and ReportViewerPage.jsx (useDynamicReportFlags, dynamicViewFor for tree 'groups')."
+      },
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockView.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockTable.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockDrillPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/stockReport.js"
+      ],
+      "$pathsComment": "Owned code only: the Stock view, its panel, table, KPI strip, drill panel and its pure helpers. dynamicReports.js, ReportViewerPage.jsx, reportTelemetry.js, the locale files and the stock contracts are shared toggle points, not owned.",
+      "deferredItems": [
+        {
+          "id": "stock-kpi-definition-pending",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The Stock report's telemetry KPI definition (D4) is still open with QA: its events use specName 'stock_report' instead of the report id and the etendo-kpis eng_report_* formulas only cover the three accounting reports. And therefore the Stock usage cannot be read from the existing KPIs until the definition is settled.",
+          "refs": [
+            "docs/ops/app-shell-observability.md — Stock report telemetry (ETP-6417)",
+            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — D4"
+          ]
+        },
+        {
+          "id": "stock-mcp-handler-divergence",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. InventoryStockReportHandler (MCP and classic viewer) answers current stock from m_storage_detail with no date, while the dynamic SQL answers stock at a date. And therefore an agent asking the MCP for stock at a date silently gets today's stock; only today agrees to the cent. Declared, not closed.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — Declared divergence: Stock report, SQL contract vs InventoryStockReportHandler"
+          ]
+        },
+        {
+          "id": "stock-selector-twin-manual-sync",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The dev SPA selector twin (vite-plugins/report-api.js) and ReportSelectorsServlet implement the same rules (ids, categoryIds, natural-tree org scope, role orgs from the session) with no test tying them together beyond a source-reading test. And therefore a change on one side shows only on one environment.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — Stock report selectors",
+            "tools/app-shell/vite-plugins/report-api.js — report-selectors handler"
+          ]
+        },
+        {
+          "id": "sync-report-helpers-check-broken",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. Repo-wide tooling, not stock-specific: the stock templates are its only current consumer. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
+          "refs": [
+            "Makefile — sync-report-helpers-check",
+            "scripts/assemble-report-server-context.sh — TEMPLATE PRECEDENCE"
+          ]
+        },
+        {
+          "id": "stock-production-drill-untested",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. The M_Production source has no document contract and its drill was not tested for lack of data. And therefore a production movement shows only its own line and the path may misbehave on real data.",
+          "refs": [
+            "artifacts/inventory-stock-document/report-contract.json — sourceTable"
+          ]
+        },
+        {
+          "id": "stock-silent-product-pruning",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted (BUG-13). Choosing categories silently removes already picked products outside them, with no message. And therefore a user can lose a product filter without noticing.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/usePruneProductsToCategories.js"
+          ]
+        }
+      ],
+      "testSpecs": {
+        "unit": [
           {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicStockView.vitest.jsx",
             "note": "ETP-6417: the Stock view, panel, table, KPIs and drill."
@@ -1689,15 +1757,12 @@
         ],
         "e2e": [
           {
-            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
-          },
-          {
             "path": "e2e/tests/flows/inventory/dynamic-stock-report.mocked.spec.js",
             "note": "ETP-6417: date, scope, grouping, comparison, drill and export, mocked."
           }
         ]
       },
-      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js, report-query.test.js."
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-stock-report contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js."
     },
     {
       "id": "bank-bounce-suggestions",
@@ -2210,23 +2275,44 @@
     {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5389",
       "created": "2026-09-24",
-      "flag": {
-        "key": "onboarding-tenant-pool",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
-        "symbols": [
-          "onboarding-tenant-pool",
-          "ONBOARDING_TENANT_POOL"
-        ]
-      },
       "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []
+      },
+      "$ownerComment": "2026-12-15, ETP-6731: ownership moved from sebastianbarrozo to fran-roig with sebastianbarrozo's agreement, to carry the retirement.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (onboarding-tenant-pool) was removed in ETP-6731, not the entry: the pool is permanent. com.etendoerp.go dropped GoFeatureFlags.FLAG_ONBOARDING_TENANT_POOL, TenantPoolConfig.isEnabled and the flag-off branches of PooledTenantClaimService and TenantPoolFillProcess; its registry entry is now a contribution. A pool size of 0 (etendo.go.onboarding.pool.size / ETGO_ONBOARDING_POOL_SIZE) keeps an instance's pool empty. Re-grepped after removal: the remaining matches are comments naming ETP-6731.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
+        "key": "onboarding-tenant-pool",
+        "symbols": [
+          "onboarding-tenant-pool",
+          "ONBOARDING_TENANT_POOL"
+        ],
+        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
+        "evidence": {
+          "datadog": "https://flags.jc.proxy.vpn.etendo.cloud/#/flag/onboarding-tenant-pool/launch — Production allocation 'Everyone -> true' (onboarding-tenant-pool-production-everyone) since 2026-10-14T17:50Z, unchanged; Datadog marks it STALE / FULLY_ROLLED_OUT",
+          "userDocs": "not-user-visible: backend provisioning path; the signup sees the same onboarding, only faster",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
+          {
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
+          },
+          {
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
+          },
+          {
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
+          }
+        ]
       }
     },
     {
@@ -2837,7 +2923,49 @@
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
           }
         ]
-      }
+      },
+      "deferredItems": [
+        {
+          "id": "custom-fields-or-junction",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "refs": [
+            "ListView — advancedFilterPart",
+            "AdvancedFilterBuilder",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-global-search",
+          "kind": "precondition",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "refs": [
+            "useEntity — applyFilterParams",
+            "custom-fields-or-junction",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-needs-grid-column-views",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D4; Román kept this dependency on 2026-12-14): custom-field columns are hidden by default and the column chooser is the only way to show them, so ListView adds them only where the grid-column-views flag is on for the user. Therefore, if custom-fields is turned on alone, the grid columns silently never show (the Custom fields tab still works). The ETP-6592 rollout must turn grid-column-views on for the same users/tenants as custom-fields; this item closes when that is part of the rollout plan, or when grid-column-views is retired.",
+          "refs": [
+            "ListView — customFieldsEnabled",
+            "useGridView — gridDefaultHidden",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-field-list-distinct-400",
+          "kind": "cosmetic",
+          "note": "ETP-6591: the advanced-filter value picker of a list custom field requests _distinct=cf:<id>; the backend answers 400 (unknown field) and the picker falls back to the column's declared options. Therefore the user sees the right options, but every time the picker opens it sends one failing request, which is noise in logs and monitoring. Fix in core (the picker skips _distinct when the column declares enumLabels) or in the backend (_distinct understands cf:<id>).",
+          "refs": [
+            "AdvancedFilterBuilder — DistinctEnumPicker",
+            "customFieldColumns — buildCustomFieldColumns",
+            "ETP-6591"
+          ]
+        }
+      ]
     },
     {
       "id": "treasury-aging-reports",
@@ -2926,6 +3054,123 @@
         ]
       },
       "$testSpecsComment": "No Playwright spec on purpose (product preference); the layout and the live behaviour are validated by hand per ETP-6631."
+    },
+    {
+      "id": "purchase-invoice-auto-matching",
+      "description": "Completing a purchase invoice (window, Invoice Inbox, REST, MCP) links its stocked-item lines to completed goods receipts first and then purchase orders, oldest first, splitting a line that consumes several sources; the Invoice Inbox confirm also returns the per-line result and shows it in a dialog only when at least one line was linked (otherwise the toast alone carries the unlinked count). Off: the matching engine is inert (no matching, and the confirm answer carries `matching: []`), but ONE change is NOT behind the flag: a refused or failed completion (any non-200, any invoice, sales included, via REST/MCP/Inbox) now discards what the request wrote before the refusal instead of committing it (batches keep owning their transaction).",
+      "owner": "jortolano",
+      "jira": "ETP-6520",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "purchase-invoice-auto-matching",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-04-30",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (ETP-6520, 2026-12-14). Revisit once the first account is targeted; retire when the rollout to every account is done and the deferred items below are resolved or accepted.",
+        "symbols": [
+          "purchase-invoice-auto-matching",
+          "FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "ETGO_FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "etendo.go.flags.purchase-invoice-auto-matching",
+          "InvoiceCompletionMatchingHook",
+          "PurchaseInvoiceMatchingService",
+          "PurchaseInvoiceMatchingPlanner",
+          "PurchaseInvoiceMatchingReport",
+          "InvoiceLineSplitSupport",
+          "InvoiceInboxMatchingResultDialog",
+          "normalizeMatching",
+          "hasMatchingLinks",
+          "matchingSummaryText"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Evaluated only in com.etendoerp.go, per ETGO_ACCOUNT email (forAccount), by the completion hook on every channel. The SPA does not read it: with the flag off the confirm answer carries `matching: []` (an older backend sends none, read as empty) and the Invoice Inbox shows nothing extra. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle point: InvoiceCompletionMatchingHook (com.etendoerp.go) is a no-op for an account with the flag off. SPA: invoiceInboxConfirmModel.js and InvoiceInboxPage.jsx are shared files and only read `matching` defensively (missing = []).",
+      "paths": [
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxMatchingResultDialog.jsx"
+      ],
+      "$pathsComment": "Owned paths of THIS repo only. The Java classes (InvoiceCompletionMatchingHook, PurchaseInvoiceMatchingService, PurchaseInvoiceMatchingPlanner, InvoiceLineSplitSupport, PurchaseInvoiceMatchingReport) and their JUnit specs belong to com.etendoerp.go's contribution (same id, flagKey). invoiceInboxConfirmModel.js, InvoiceInboxPage.jsx and useInvoiceInboxConfirm.js are shared touch points, not owned.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxMatchingResultDialog.vitest.jsx",
+            "note": "The dialog: per-line product, invoiced quantity, receipt/order links, highlighted unlinked quantity, neutral not-linked state, singular/plural summary."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/invoiceInboxConfirmModel.test.js",
+            "note": "hasMatchingLinks (true only when some line has a link, false for []/non-array), matchingSummaryText, normalizeMatching and the toast tail."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
+            "note": "A single panel confirm whose answer links nothing opens NO matching dialog (toast only, with the unlinked count); one with at least one link opens it."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useInvoiceInboxConfirm.vitest.jsx",
+            "note": "The confirm entry carries the normalized matching."
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/purchases/invoice-inbox-review-panel.mocked.spec.js",
+            "note": "Mocked: the matching dialog after a panel confirm."
+          }
+        ]
+      },
+      "deferredItems": [
+        {
+          "id": "ungated-completion-rollback",
+          "kind": "precondition",
+          "note": "NOT behind the flag: InvoiceCompletionService.discardUnlessCompleted now rolls back on ANY non-200 completion (any invoice, sales included, via REST/MCP/Inbox; batches keep owning their transaction). Core ProcessInvoiceUtil returns without rollback on a preProcess hook refusal, a business-partner currency check failure or a hook exception, and the NEO request layer commits an error response; so the writes made before completion (total-discount line, SII claveTipo/tipoRectif corrections, Verifactu native UPDATE, documentAction='CO') used to be committed on those refusals and are now discarded. Unverified: no runtime check that nothing relies on those writes surviving; the Verifactu GenerateRF / AccountingAdjuster preProcess writes were not inspected; the MCP route is not confirmed to use the same DAL filter. And therefore: with the flag off, the behaviour of refused completions already differs for every account, and turning the flag off does not restore the old one. Close these checks, or have the product owner accept the risk, before the flag is on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionService — discardUnlessCompleted",
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "classic-hook-order",
+          "kind": "precondition",
+          "note": "In the Classic window, a refusal by ANOTHER ProcessInvoiceHook after our matching write does not roll the matches back there (hook order is not guaranteed), so a completion refused later can leave matches behind. And therefore: close it, or accept it explicitly, before the flag is turned on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionMatchingHook — rollback on a non-success completion",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "cross-invoice-overmatch",
+          "kind": "open",
+          "note": "The standard C_INVOICE_POST (core, unchanged) does not cap over-matching ACROSS invoices: two invoices can match the same receipt quantity when confirmed concurrently or through other channels. And therefore: the matched quantity of a receipt can exceed what it delivered until core caps it; our planner only guarantees the cap within its own transaction.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingPlanner — effective pending",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.3 Effective pending"
+          ]
+        },
+        {
+          "id": "result-only-in-inbox",
+          "kind": "open",
+          "note": "The per-line result exists only in the Invoice Inbox confirm answer; REST, MCP and the window complete the invoice and match, but return no per-line result. And therefore: users of those channels cannot see what was linked or left unlinked without opening the invoice.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.5 Result and idempotency"
+          ]
+        },
+        {
+          "id": "split-limits",
+          "kind": "open",
+          "note": "Lines with per-line tax DocTaxAmount='L' or with accounting-dimension / offer children are never split (guarded in code): they are linked whole to a single source or left unlinked. And therefore: a line of such a shape that needs several sources, or whose quantity no single source covers, shows its quantity as unlinked even though candidates exist. BOM parent lines with exploded children are not specially handled (rare on purchase invoices).",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService (NOT_SPLITTABLE_SQL) and PurchaseInvoiceMatchingPlanner — lines that are not split"
+          ]
+        },
+        {
+          "id": "no-feature-access-check",
+          "kind": "open",
+          "note": "There is no feature-level role or window-access check on receipts and orders beyond organization access: a user who can complete the invoice can link receipts and orders of any organization they can read, even if their role has no access to those windows. And therefore: link metadata (document numbers) is shown in the result dialog regardless of window access.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService — candidate query, readable organizations",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 2 Org"
+          ]
+        }
+      ]
     }
   ]
 }

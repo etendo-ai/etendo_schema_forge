@@ -127,7 +127,8 @@ export function foldExpansion(rows, { base, flipped }, level, opts) {
 }
 
 /** The rows to show, in order, each with `depth` (0 = top), `hasChildren` and `hasDimensionChildren`. `hidden` (levelHiddenIds) rows are skipped.
- * `foldedSummary` (a balance AT A DATE) lets a closed row stand for its hidden accounts (ledger range, aggregated `result`). */
+ * `foldedSummary` lets a summary row stand for its accounts: the ledger range of its subtree (ETP-6722 obs 2: any report, open or
+ * closed) and, closed, the aggregated `result` of a balance AT A DATE. */
 export function visibleRows(rows, expanded, hidden = null, { foldedSummary = false } = {}) {
   const parents = parentIds(rows);
   const dimensionParents = dimensionParentIds(rows);
@@ -199,7 +200,7 @@ function foldedSummaries(out, rows, expanded) {
   const codeOf = (r) => (r.isDimension || r.isFormula ? null : r.account_value ?? r.value);
   const leaves = (rows || []).filter((r) => !children.has(r.node_id) && codeOf(r));
   return out.map((row) => {
-    if (!row.hasChildren || expanded.has(row.node_id)) return row;
+    if (!row.hasChildren) return row;
     const hidden = [];
     const walk = (id) => (children.get(id) || []).forEach((c) => { hidden.push(c); walk(c.node_id); });
     walk(row.node_id);
@@ -211,6 +212,8 @@ function foldedSummaries(out, rows, expanded) {
     const own = new Set(accounts.map((r) => r.node_id));
     const exact = leaves.every((r) => own.has(r.node_id) || String(codeOf(r)) < range.from || String(codeOf(r)) > range.to);
     const withResult = hidden.filter((r) => r.result);
+    // ETP-6722 obs 2: an open row still opens the ledger of its whole subtree, when that is all posted lines.
+    if (expanded.has(row.node_id)) return exact && !withResult.length ? { ...row, foldedRange: range } : row;
     const pure = withResult.length > 0 && accounts.every((r) => r.result || isZero(r));
     return {
       ...row,

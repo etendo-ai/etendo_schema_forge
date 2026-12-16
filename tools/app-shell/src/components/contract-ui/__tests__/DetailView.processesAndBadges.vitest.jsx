@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
 // @covers tools/app-shell/src/components/contract-ui/detailViewHelpers.jsx
+// @covers tools/app-shell/src/components/contract-ui/DetailProcessButtons.jsx
 /**
  * Coverage top-up for DetailView branches around:
  *  - the saved-currency exchange-rate effect (activeCurrencyConversionRef sync)
@@ -380,5 +381,65 @@ describe('DetailView header process button variants', () => {
   it('keeps positive on the default (filled primary) variant', () => {
     renderView({ processes: [{ name: 'complete', label: 'Complete', style: 'positive' }] });
     expect(classes(headerButton('Complete'))).toContain('bg-primary');
+  });
+});
+
+// ETP-5592 CP-5 / CP-20 (DetailProcessButtons): a visible-but-disabled process and the
+// `neo:runProcess` request a secondary tab's empty state uses to run a header process.
+describe('DetailView header processes — disabled state and neo:runProcess (ETP-5592)', () => {
+  const PROCESS = { name: 'processNow', label: 'Create Periods', style: 'outline' };
+  afterEach(() => vi.clearAllMocks());
+
+  const runProcess = (detail) => act(() => { window.dispatchEvent(new CustomEvent('neo:runProcess', { detail })); });
+
+  it('renders a disabled process as a disabled button titled with its reason key', () => {
+    renderView({ processes: [{ ...PROCESS, disabled: true, disabledReasonKey: 'calendarPeriodsAlreadyCreated' }] });
+    const btn = screen.getByText('Create Periods').closest('button');
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', 'calendarPeriodsAlreadyCreated');
+  });
+
+  it('renders an enabled process with no title', () => {
+    renderView({ processes: [PROCESS] });
+    const btn = screen.getByText('Create Periods').closest('button');
+    expect(btn).toBeEnabled();
+    expect(btn).not.toHaveAttribute('title');
+  });
+
+  it('runs the process on a neo:runProcess for this record and name, like clicking it', async () => {
+    renderView({ processes: [PROCESS] });
+    runProcess({ recordId: '123', name: 'processNow' });
+    await waitFor(() => expect(mockHook.handleProcess).toHaveBeenCalledTimes(1));
+    expect(mockHook.handleProcess.mock.calls[0][0]).toMatchObject({ name: 'processNow' });
+  });
+
+  it('ignores a neo:runProcess for another record or another process name', async () => {
+    renderView({ processes: [PROCESS] });
+    runProcess({ recordId: 'other', name: 'processNow' });
+    runProcess({ recordId: '123', name: 'unknown' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockHook.handleProcess).not.toHaveBeenCalled();
+  });
+
+  it('ignores a neo:runProcess for a disabled process', async () => {
+    renderView({ processes: [{ ...PROCESS, disabled: true, disabledReasonKey: 'calendarPeriodsAlreadyCreated' }] });
+    runProcess({ recordId: '123', name: 'processNow' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockHook.handleProcess).not.toHaveBeenCalled();
+  });
+
+  it('ignores a neo:runProcess on a new record', async () => {
+    renderView({ processes: [PROCESS], recordId: 'new', draftMode: { enabled: true, label: 'complete' } });
+    runProcess({ recordId: '123', name: 'processNow' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockHook.handleProcess).not.toHaveBeenCalled();
+  });
+
+  it('stops listening after unmount', async () => {
+    const { unmount } = renderView({ processes: [PROCESS] });
+    unmount();
+    runProcess({ recordId: '123', name: 'processNow' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockHook.handleProcess).not.toHaveBeenCalled();
   });
 });

@@ -97,6 +97,31 @@ describe('buildExportColumns', () => {
     expect(columns.map((c) => c.type)).toEqual(['date', '']);
   });
 
+  it('forwards the numeric types too (amount, decimal, price, quantity) so the backend writes number cells (ETP-6719)', () => {
+    const fields = ['date', 'amount', 'decimal', 'price', 'quantity'].map((type) => ({ target: type, type }));
+    expect(buildExportColumns({ spec: 'x', fields }).map((c) => c.type)).toEqual(['date', 'amount', 'decimal', 'price', 'quantity']);
+  });
+
+  it('exports a real isNumeric field (no `type`, product salesPrice shape) as a decimal, and keeps date', () => {
+    const fields = [
+      { target: 'salesPrice', label: 'Sales Price', aliases: ['precio'], isNumeric: true, example: '12,50' },
+      { target: 'validFrom', type: 'date' },
+      { target: 'name' },
+    ];
+    expect(buildExportColumns({ spec: 'x', fields }).map((c) => c.type)).toEqual(['decimal', 'date', '']);
+    expect(serializeExportColumns(buildExportColumns({ spec: 'x', fields: [fields[0]] }))).toBe('salesPrice:precio:decimal');
+  });
+
+  it('leaves any other type (string, integer, unknown) as plain text', () => {
+    const fields = ['string', 'integer', 'boolean', 'bogus'].map((type) => ({ target: type, type }));
+    expect(buildExportColumns({ spec: 'x', fields }).map((c) => c.type)).toEqual(['', '', '', '']);
+  });
+
+  it('serializes a typed numeric column as key:Label:type', () => {
+    const columns = buildExportColumns({ spec: 'x', fields: [{ target: 'price', aliases: ['precio'], type: 'price' }] });
+    expect(serializeExportColumns(columns)).toBe('price:precio:price');
+  });
+
   it('writes the header in the session language, not the field\'s first Spanish alias', () => {
     const fields = [{ target: 'name', aliases: ['nombre comercial'], label: 'Commercial Name' }];
     expect(buildExportColumns({ spec: 'x', fields })[0].label).toBe('nombre comercial');

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/product/ProductCustomTable.jsx
 // ETP-4603 — the Product grid's identity cell (search key + name + image) is now
 // rendered by the generic `multiField` decorator instead of the bespoke
 // ProductNameCell. Unlike the old synthetic `nameAndSearchKey` cell (which had no

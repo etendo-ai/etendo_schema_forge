@@ -743,6 +743,17 @@ run_e2e_suite() {
 # 0. Fail fast when the branch no longer merges cleanly into its target (lib/target-branch.sh).
 check_target_conflicts "$TARGET_BRANCH"
 
+# 0. Branch name and target (lib/git-conventions.sh, ETP-6619): what the Git conventions job of
+# PR Guards rejects, before the slow steps. CI keeps it: hooks can be skipped, and only CI sees the
+# PR title.
+. "$SCRIPT_DIR/lib/git-conventions.sh"
+BRANCH_PROBLEM="$(branch_problem "$(pushed_branch "$PUSH_REFS")" "$TARGET_BRANCH")"
+if [ -n "$BRANCH_PROBLEM" ]; then
+  echo "==> [0/5] Branch name and target... FAILED ❌ ($BRANCH_PROBLEM)"
+  record_summary_row "Branch name and target" "-" "FAILED" "$BRANCH_PROBLEM"
+  record_failure "Branch name and target"
+fi
+
 # ----------------------------------------------------------------------------
 # Relevance detection — run only the checks a change actually requires.
 # Same contract as com.etendoerp.go's hook:

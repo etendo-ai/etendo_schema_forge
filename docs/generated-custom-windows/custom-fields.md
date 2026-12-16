@@ -6,7 +6,7 @@ Let an administrator add their own fields to a business window — a contract nu
 delivery preference on a sales order — without a developer. This page manages the **definitions**: which
 fields a window has, of which type, in which order, and whether they are active. Filling a value on a
 record and showing the fields as grid columns are separate surfaces: the **Custom fields** tab of each
-window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591).
+window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591, see *Seeing the values in the list* below).
 
 Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
 at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
@@ -91,12 +91,19 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   defensive fallback (`valueCountOf` answers `null` for anything that is not a non-negative number). The
   backend also refuses deleting a definition with values (422, `ETGO_CustomFieldDefinitionInUse`), which the
   page shows as it comes if a stale count lets the user try.
-- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
+- **Mandatory (ETP-6693)**: each mandatory field shows an *Obligatorio* badge on its row (next to *Inactivo*); a *Obligatorio* switch on create and edit, with a hint that records already saved
+  are not filled in automatically. The backend enforces it (record writes, clearing a value, completion) — see
+  `com.etendoerp.go/docs/product-attributes.md` → *Mandatory fields*. The backend refuses a mandatory list
+  without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory
+  after its options (rolling the field back if that fails), the edit marks a list mandatory after saving its
+  options, and `saveOptions` deletes removed options last so a mandatory list never drops to zero mid-save.
+  Turning a mandatory text/number/date field into a list drops mandatory in the first update; if the options then
+  fail, the page puts the type and mandatory back, and if that fails too it toasts that the field is no longer
+  mandatory (`customFieldsMandatoryCleared`).
 
 Explicitly **not** on this page (V1 scope):
 
 - Scoping a field to a category or another subset of records: a field applies to every record of its window.
-- Mandatory fields.
 - Filling values on a record (the window's own Custom fields tab, below) and viewing, filtering or sorting
   records by their custom values (the grid, ETP-6591).
 
@@ -130,8 +137,32 @@ through the API.
 Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
 *Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
 deactivated afterwards shows the option's key instead of its label (pending a backend fix); the product
-create popup opened from a line's product selector does not offer the tab; a field marked mandatory through
-the API only shows an asterisk, nothing enforces it yet.
+create popup opened from a line's product selector does not offer the tab. A mandatory field shows an asterisk;
+the backend refuses a save that leaves it empty and completing the record while it is empty (ETP-6693), and the
+tab shows that refusal as it comes.
+
+---
+
+## Seeing the values in the list (ETP-6591)
+
+Each opted-in window's list can show its custom fields as columns:
+
+1. Open the list (for example **Ventas › Pedido**) and open the column chooser: every active custom field of the
+   window is there, **unticked**. The columns are hidden until the user turns them on.
+2. Tick *Nº de contrato* and save the view: the column stays for that user on that window, like any other column.
+3. Click its header to sort. Open *Filtros*: the custom fields are in the field list, with the operators of their
+   type. A list field offers its options.
+4. Custom fields only combine with *Y*: while the conditions are joined with *O* the custom fields are not offered
+   (a hint says why), and *O* cannot be picked while a condition uses one. A saved filter that already comes in *O*
+   with a custom-field condition is still applied with *Y* for that condition, and a notice next to *Filtros* says so.
+5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
+   keeps working.
+
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
+on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
+the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
+filters, because that list filters with its own toolbar. Full behaviour and the accepted gaps (column-filter options,
+print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 

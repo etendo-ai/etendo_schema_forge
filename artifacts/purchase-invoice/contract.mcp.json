@@ -1,8 +1,8 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
   "updatedAt": "2026-12-12T01:04:31.319Z",
-  "contractChecksum": "2eaad92c6a5c5e2b",
+  "contractChecksum": "7d216a8009b02314",
   "apiPrediction": {
     "specName": "purchase-invoice",
     "baseUrl": "/sws/neo/purchase-invoice",

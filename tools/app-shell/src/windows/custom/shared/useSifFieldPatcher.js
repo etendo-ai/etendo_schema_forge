@@ -43,6 +43,24 @@ export const VERIFACTU_INV_TYPE_OPTIONS = [
   { value: 'R5', labelKey: 'sifDataTabs.option.vfR5' },
 ];
 
+/**
+ * The VERI*FACTU invoice types offered for an invoice of the given kind (ETP-6419): a
+ * rectificative only R1-R5, an ordinary invoice only F1/F2. The same split the backend applies
+ * (`InvoiceSifPreset.vfOfferedInvTypes`, read by `VerifactuInvTypeGuard` and by the invoice-creating
+ * modals' preview), so the SIF tab never offers a code the save would refuse. When the kind is
+ * unknown (`isRectificative` neither `true` nor `false`) every code is offered, as the backend does
+ * when it cannot resolve the document type.
+ */
+export function verifactuInvTypeOptionsFor(isRectificative) {
+  if (isRectificative === true) {
+    return VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('R'));
+  }
+  if (isRectificative === false) {
+    return VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('F'));
+  }
+  return VERIFACTU_INV_TYPE_OPTIONS;
+}
+
 // ETP-5745 CP-16: which active fiscal system(s) still need their own rectification code/motive
 // on a rectificative invoice — the CLIENT-SIDE mirror of
 // `RectificationFiscalCodeGuard.missingSystems` (com.etendoerp.go), so the toast only fires while

@@ -59,6 +59,8 @@ async function installInboxMock(page, state) {
   state.uploads = [];
   state.discards = [];
   state.confirms = [];
+  state.confirmBodies = [];
+  state.reviewTimes = [];
   state.inFlight = 0;
   state.maxInFlight = 0;
   state.invoiceSeq = 0;
@@ -74,6 +76,13 @@ async function installInboxMock(page, state) {
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ results: [{ status: 'accepted', incomingDocumentId: `up${state.uploads.length}` }] }),
       });
+      return;
+    }
+    // ETP-6615: review-time reports (upload share and panel time).
+    if (req.method() === 'POST' && url.pathname.endsWith('/review-time')) {
+      const body = req.postDataJSON();
+      state.reviewTimes.push(body.entries);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ applied: body.entries.length, ignored: 0, results: [] }) });
       return;
     }
     const discard = url.pathname.match(/\/header\/([^/]+)\/action\/discard$/);
@@ -130,6 +139,7 @@ async function installInboxMock(page, state) {
     if (req.method() === 'POST' && confirm) {
       const id = decodeURIComponent(confirm[1]);
       state.confirms.push(id);
+      state.confirmBodies.push(req.postDataJSON());
       state.inFlight += 1;
       state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
       await new Promise((resolve) => { setTimeout(resolve, state.confirmDelay ?? 120); });
@@ -375,6 +385,19 @@ test.describe('Invoice Inbox', () => {
     for (const id of ['up1', 'up2', 'up3']) {
       await expect(page.getByTestId(`invoice-inbox-document-${id}`)).toBeVisible();
     }
+  });
+
+  test('an upload operation sends ONE review-time report with an equal ms share per delivered document', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);
+    await expect.poll(() => state.uploads.length).toBe(3);
+    await expect(page.getByTestId('invoice-inbox-upload-complete')).toBeVisible();
+    await expect.poll(() => state.reviewTimes.length).toBe(1);
+    const entries = state.reviewTimes[0];
+    expect(entries.map((e) => e.id).sort()).toEqual(['up1', 'up2', 'up3']);
+    expect(new Set(entries.map((e) => e.ms)).size).toBe(1);
+    expect(entries[0].ms).toBeGreaterThan(0);
+    expect(entries.every((e) => e.source === 'upload')).toBe(true);
   });
 
   test('a .webp next to a pdf: the pdf is uploaded and the toast names the .webp', async ({ page }) => {
@@ -662,7 +685,8 @@ test.describe('Invoice Inbox — stale list on tab / sort change and polled stat
     const drawer = page.getByTestId('invoice-inbox-review-drawer');
     const position = page.getByTestId('invoice-inbox-review-position');
     await expect(drawer).toBeVisible();
-    await expect(position).toHaveText('1 de 2');
+    // No "n de total" counter any more.
+    await expect(position).toHaveCount(0);
     const pageReads = () => state.listRequests.filter((r) => !isByIdRead(r) && r.noCount !== 'false' && hasStatus('PENDING_REVIEW')(r.criteria)).length;
     const idPolls = () => state.listRequests.filter(isByIdRead).length;
     const basePages = pageReads();
@@ -676,7 +700,7 @@ test.describe('Invoice Inbox — stale list on tab / sort change and polled stat
     expect(pageReads()).toBe(basePages);
     await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
     // The settled row stays in the list (now reviewable, so the total grows) and the open document keeps its place.
-    await expect(position).toHaveText('2 de 3');
+    await expect(position).toHaveCount(0);
     await expect(drawer).toBeVisible();
     await page.getByTestId('invoice-inbox-review-close').click();
     await expect(drawer).toHaveCount(0);
@@ -694,10 +718,27 @@ test.describe('Invoice Inbox — stale list on tab / sort change and polled stat
     const idPolls = () => state.listRequests.filter(isByIdRead).length;
     const basePolls = idPolls();
     const basePages = pageReads();
-    // Two polls (3 s, then 5 s), the row stays PROCESSING.
+    // Two polls (2.5 s each, the fast phase), the row stays PROCESSING.
     await expect.poll(idPolls, { timeout: 20_000 }).toBeGreaterThanOrEqual(basePolls + 2);
     expect(pageReads()).toBe(basePages);
     await expect(page.getByTestId('invoice-inbox-document-proc1')).toBeVisible();
+  });
+
+  test('PROCESSING rows show their stage (En cola / Leyendo) under the tag and the labels go when the poll settles them (ETP-6615)', async ({ page }) => {
+    state.rows = [
+      row('q1', 'PROCESSING', { processingStage: 'queued' }),
+      row('r1', 'PROCESSING', { processingStage: 'reading' }),
+      row('plain1', 'PROCESSING'),
+    ];
+    await openInbox(page, state);
+    await expect(page.getByTestId('invoice-inbox-status-stage-q1')).toHaveText('En cola');
+    await expect(page.getByTestId('invoice-inbox-status-stage-r1')).toHaveText('Leyendo');
+    await expect(page.getByTestId('invoice-inbox-status-stage-plain1')).toHaveCount(0);
+    // The reader finishes: the next poll returns both rows as PENDING_REVIEW, and the stage labels disappear.
+    state.rows = state.rows.map((r) => (r.id === 'plain1' ? r : row(r.id, 'PENDING_REVIEW', { extractedName: 'Vendor Z' })));
+    await expect(page.getByTestId('invoice-inbox-status-stage-q1')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByTestId('invoice-inbox-status-stage-r1')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-document-q1')).toBeVisible();
   });
 
   test('after discarding a row in Errores, Descartadas never shows Con error rows: skeleton first, then discarded rows', async ({ page }) => {
@@ -745,11 +786,20 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await openInbox(page, state);
     await pick(page, 'ready1', 'review1');
     await openConfirm(page);
-    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveText('Confirmar 2 facturas');
-    await expect(page.getByTestId('invoice-inbox-confirm-totals')).toContainText('150');
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveText('¿Confirmar 2 facturas?');
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-body')).toHaveText('Los documentos se registrarán en Etendo con los datos y las asociaciones que has revisado.');
+    // No amounts, vendors or summary table; the buttons read Cancelar / Confirmar.
+    await expect(page.getByTestId('invoice-inbox-confirm-totals')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog')).not.toContainText('150');
+    await expect(page.getByTestId('invoice-inbox-confirm-cancel')).toHaveText('Cancelar');
+    await expect(page.getByTestId('invoice-inbox-confirm-confirm')).toHaveText('Confirmar');
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     await expect(page.getByTestId('invoice-inbox-confirm-dialog')).toHaveCount(0);
     expect(state.confirms).toEqual(['ready1', 'review1']);
+    // ETP-6615: the time in the dialog is split equally: both documents carry the same positive shareMs.
+    expect(state.confirmBodies).toHaveLength(2);
+    expect(state.confirmBodies[0].timing.shareMs).toBeGreaterThan(0);
+    expect(state.confirmBodies[1].timing.shareMs).toBe(state.confirmBodies[0].timing.shareMs);
     expect(state.maxInFlight).toBe(1);
     await expect(toasts(page).filter({ hasText: '2 facturas registradas en Etendo' })).toContainText('FC1000143 a FC1000144');
     await expect(page.getByTestId('invoice-inbox-selection-bar')).toHaveCount(0);
@@ -786,8 +836,12 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await openInbox(page, state);
     await pick(page, 'ready1', 'review1', 'err1');
     await openConfirm(page);
-    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveText('Confirmar 2 facturas');
-    await expect(page.getByTestId('invoice-inbox-confirm-skipped')).toContainText('1 documento seleccionado');
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveText('¿Confirmar 2 facturas?');
+    const skipped = page.getByTestId('invoice-inbox-confirm-skipped');
+    await expect(skipped).toContainText('1 documento seleccionado');
+    // The skipped note is the shared warning banner: role status, no dismiss button.
+    await expect(skipped).toHaveAttribute('role', 'status');
+    await expect(skipped.getByRole('button')).toHaveCount(0);
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     const toast = toasts(page).filter({ hasText: '1 no se pudo confirmar' });
     await expect(toast).toContainText('ya existe una factura de este proveedor con el mismo número');
@@ -887,7 +941,7 @@ test.describe('Invoice Inbox — batch confirm', () => {
     expect(state.confirms).toEqual(['review1']);
   });
 
-  test('new products and a printed-total mismatch are announced in the dialog and in the toast', async ({ page }) => {
+  test('new products and a printed-total mismatch are announced in the toast only; the dialog has no such notes', async ({ page }) => {
     state.rows.find((r) => r.id === 'ready1').newProducts = 2;
     state.rows.find((r) => r.id === 'ready1').totalMismatch = 'Y';
     state.createdProducts = { ready1: 2 };
@@ -898,8 +952,8 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await openInbox(page, state);
     await pick(page, 'ready1');
     await openConfirm(page);
-    await expect(page.getByTestId('invoice-inbox-confirm-new-products')).toContainText('2 productos nuevos');
-    await expect(page.getByTestId('invoice-inbox-confirm-mismatch')).toContainText('1 factura tiene un total impreso distinto');
+    await expect(page.getByTestId('invoice-inbox-confirm-new-products')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-confirm-mismatch')).toHaveCount(0);
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     const toast = toasts(page).filter({ hasText: 'Factura registrada en Etendo' });
     await expect(toast).toContainText('2 productos creados');
@@ -925,7 +979,7 @@ test.describe('Invoice Inbox — batch confirm', () => {
     expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sf:invoice-inbox:uploads:')))).toEqual([]);
   });
 
-  test('rows in two currencies show one total line per currency, and each row total is formatted in its own currency', async ({ page }) => {
+  test('rows in two currencies: each row total is formatted in its own currency and the dialog shows no amounts', async ({ page }) => {
     const ready = state.rows.find((r) => r.id === 'ready1');
     ready.currency = 'USD';
     ready.grandTotalAmount = 100;
@@ -934,8 +988,21 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await expect(page.getByTestId('invoice-inbox-document-ready1').locator('xpath=ancestor::tr')).toContainText(/\$/);
     await pick(page, 'ready1', 'review1');
     await openConfirm(page);
-    await expect(page.getByTestId('invoice-inbox-confirm-total-USD')).toContainText('Importe total (USD)');
-    await expect(page.getByTestId('invoice-inbox-confirm-total-EUR')).toContainText('Importe total (EUR)');
+    await expect(page.getByTestId('invoice-inbox-confirm-total-USD')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-confirm-total-EUR')).toHaveCount(0);
+  });
+
+  test('when every selected live review is gone nothing can be confirmed: "Ninguna factura se puede confirmar", no body, the skipped banner, Confirmar disabled', async ({ page }) => {
+    state.reviewGone = new Set(['ready1']);
+    await openInbox(page, state);
+    await pick(page, 'ready1');
+    await openConfirm(page);
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveText('Ninguna factura se puede confirmar');
+    await expect(page.getByTestId('invoice-inbox-confirm-dialog-body')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-confirm-skipped')).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-confirm-confirm')).toBeDisabled();
+    await expect(page.getByTestId('invoice-inbox-confirm-cancel')).toBeEnabled();
+    expect(state.confirms).toEqual([]);
   });
 
   test('Cancel sends nothing', async ({ page }) => {
@@ -1069,5 +1136,19 @@ test.describe('Invoice Inbox — vendor state on the vendor cell', () => {
     await expect(taxId.locator('xpath=ancestor::div[1]').locator('svg')).toHaveCount(1);
     await expect(r.getByTestId('invoice-inbox-vendor-new-dlink')).toHaveCount(0);
     await expect(r.getByTestId('invoice-inbox-vendor-ambiguous-dlink')).toHaveCount(0);
+  });
+});
+
+test.describe('Invoice Inbox — audit instants in the viewer time zone (Cordoba, UTC-3)', () => {
+  test.use({ timezoneId: 'America/Argentina/Cordoba' });
+
+  test('"Fecha de carga" shows the browser-local day and time of an instant sent with a +00:00 offset', async ({ page }) => {
+    const state = { rows: [row('tz1', 'READY', { created: '2026-08-10T01:15:00+00:00' }), row('tz2', 'READY', { created: '2026-08-10T12:30:00-03:00' })] };
+    await openInbox(page, state);
+    // 01:15 UTC is still the 9th, 22:15 in Cordoba; 12:30-03:00 is 12:30 there.
+    await expect(page.getByTestId('invoice-inbox-received-tz1')).toHaveText('09/08/2026');
+    await expect(page.getByTestId('invoice-inbox-upload-time-tz1')).toHaveText('22:15');
+    await expect(page.getByTestId('invoice-inbox-received-tz2')).toHaveText('10/08/2026');
+    await expect(page.getByTestId('invoice-inbox-upload-time-tz2')).toHaveText('12:30');
   });
 });

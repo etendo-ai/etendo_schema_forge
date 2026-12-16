@@ -117,7 +117,7 @@ function restoredState(initial, search, report, orgIds, today) {
 }
 
 /**
- * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-reports`): a stock at a date, grouped by
+ * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-stock-report`): a stock at a date, grouped by
  * warehouse / category / product (two levels at most), with a comparison against another date, the summary strip, the
  * drill-down to a product's movements and exports that print what the screen shows. Every control applies on change
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
@@ -277,7 +277,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     <div className="flex-1 min-h-0 flex flex-col" data-testid="DynamicReportView">
       <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0">
         <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-          {ui('cancel')}
+          {ui('goBack')}
         </Button>
         <ExportButtons
           exporting={exporting}

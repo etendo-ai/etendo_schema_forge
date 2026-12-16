@@ -26,6 +26,7 @@ identity of separate data series and is not a UI status or theme role.
 - Maintain the product's GL accounting accounts (Fixed Asset, Product Expense, Product Revenue, Product COGS, Invoice Price Variance) per accounting schema from the generated **Accounting** tab, the first tab in the unified secondary tab strip (Accounting, Price, Attachments).
 - Use the contract-backed product children and actions when the generated page exposes them, while treating the exact visible tab set beyond the custom surfaces as partially evidenced.
 - A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields. The popup that creates a product from a line's product selector (ETP-5254) does not offer this tab: fill the values afterwards from this window.
+- **Custom-field list columns (ETP-6591):** the list has one hidden-by-default column per active custom field, shown from the column chooser, filterable and sortable. `ProductCustomTable` forces its own `columns`, so it only has to forward ListView's `gridView` (which carries them as `extraColumns`) to `DataTable`. See `docs/decisions-reference.md` → Custom fields → Grid columns.
 
 ## Interaction model
 - **Route:** `/product` and `/product/:recordId`.
@@ -727,6 +728,12 @@ generic `export=csv` flag (`NeoCsvExportService`, com.etendoerp.go) via the `use
 The full mechanism — why the query is re-run instead of exporting the rows already in memory, and
 why the headers come out of app-shell-core's `resolveTemplateHeaders` rather than being
 re-derived — is documented once in the [Contacts guide](contacts.md#etp-4997--csv-export-from-the-list).
+
+**Prices are numbers in the file (ETP-6719).** The three `isNumeric` import fields (sales price,
+purchase price, cost) are exported typed `decimal` (`buildExportColumns`), so a Spanish session
+gets `12,50` unquoted in a `;`-separated CSV and the xlsx gets number cells; any other language
+gets `,` and `12.50`. The file imports back unchanged: the import sniffs the separator and reads
+either decimal.
 
 **Products is the clean case: all eight columns carry data.** Unlike Contacts, no import field is
 `headerScope`-scoped, so every column of the template exports with a value. Three need a
@@ -1875,3 +1882,7 @@ document type. Before it, an agent asked "what moved for this product" read the 
 document type and failed (`goodsReceiptLine` and others cannot be listed across parents). MCP test
 `q-product-movements` (suite `okr`). The text lives in this window's `decisions.json` and in
 `com.etendoerp.go`'s `ETGO_SF_ENTITY` sourcedata; keep both equal.
+
+## ETP-4557 — Product import enforces the contract's text limits
+
+The product import now validates each text cell against the length the contract declares, through the shared core validator (`docs/shared-field-validation.md`): `searchKey` is limited to 40 characters and `name` to 60. A longer value is flagged in the review queue with the same `MAX_LENGTH` error the form and the inline grid return. Only text constraints reach the import; numeric, date, enum and foreign-key columns are unchanged.

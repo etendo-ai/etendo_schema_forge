@@ -755,6 +755,7 @@ Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail vi
 - **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
 - **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
 - `layoutType: "list-modal"` has no detail view: enabling it there is a validator BLOCK (F25).
+- **Grid columns (ETP-6591):** the same opt-in adds one hidden-by-default list column per custom field (`cf:<definitionId>`), filterable and sortable. The user shows them from the column chooser. No generated code is involved: `WindowLoader` reads the opt-in off the runtime contract and passes `customFieldsSurface` to `ListView`. They reach the table as `gridView.extraColumns`, appended by `DataTable`, so a custom list table (`customComponents.headerTable`, a custom wrapper) needs nothing of its own: it only has to forward ListView's props, `gridView` included, to `DataTable`, which is already the condition for being a grid-view surface. Gates, request params, the AND-only filter rule and the accepted gaps: `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 Full reference — generated item, options, runtime behaviour, known limitations: `docs/decisions-reference.md` → *Custom fields (`window.customFields`)*. Component: `tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`.
 
@@ -1891,7 +1892,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
 
 **MVP scope (current iteration):**
 - Inline edit covers all column types: `string`, `number`, `amount`, `percent`, `date`, `selector` and `search`. Selector/search columns use `InlineSearchCombo` — a compact text input with server-side search (`?q=term`) and portal dropdown — so FK fields with many options (e.g., tax rates) are filterable by typing. Lookup/popup columns (e.g., product) continue to open `ProductSearchDrawer`.
-  - **The current selection is identified when the selector is reopened (ETP-5846).** Reopening an `InlineSearchCombo` (chip click, cell focus, chevron toggle) always shows an **empty** search box and the full list (ETP-4600), and the committed label becomes the input's placeholder (ETP-5005). On top of that, the option that currently holds the value is now **marked**: `aria-selected="true"` on that `role="option"`, a check icon inside the row, and the panel is scrolled so that row sits in its vertical **centre** (ETP-5903; `centerOptionInPanel` sets the panel's own `scrollTop`, so the page behind the portalled panel never moves). Centring happens once per open and never after the user has typed or pressed a key. This state is derived from the `value` prop alone (`resolveSelectedIndex`), never from the keyboard state, so it cannot drift from what the parent holds.
+  - **The current selection is identified when the selector is reopened (ETP-5846).** Reopening an `InlineSearchCombo` (chip click, cell focus, chevron toggle) always shows an **empty** search box and the full list (ETP-4600), and the committed label becomes the input's placeholder (ETP-5005). On top of that, the option that currently holds the value is now **marked**: `aria-selected="true"` on that `role="option"`, a check icon inside the row, and the panel is scrolled so that row sits in its vertical **centre** (ETP-5903; `centerOptionInPanel` sets the panel's own `scrollTop`, so the page behind the portalled panel never moves; it measures in layout pixels, dividing out the scale of a still-animating dialog, ETP-6640). Centring happens once per open and never after the user has typed or pressed a key. This state is derived from the `value` prop alone (`resolveSelectedIndex`), never from the keyboard state, so it cannot drift from what the parent holds.
   - **Two independent per-row states, deliberately not conflated.** `aria-selected` means *"this is your committed value"*; the keyboard/hover highlight is a separate `data-highlighted` marker plus the info background, exposed to assistive tech through `aria-activedescendant` on the input. Before ETP-5846 a single `aria-selected` was derived from the highlight index, so neither was readable — and since opening resets the highlight to `-1`, nothing could ever mean "the value you already chose". A row may legitimately be both (you arrowed onto your own value).
   - **Locating the value in place before pinning it (ETP-5903).** The list pages 50 rows at a time, so a committed value can be anywhere in the catalog. On open, with an empty query, the selector first **walks** the list: it loads the next page through the normal "load more" path until the value shows up, the list ends, the walk total is reached (`locateMaxRows`: `LOCATE_WALK_MAX_ROWS`, 1000 rows, with the bigger pages below; `LOCATE_SELECTION_MAX_PAGES` x the page size for a picker that opts out of them), or the user types or presses a key (`shouldKeepLocating` in `contract-ui/selectorSelection.js`). Found that way, the value is shown **at its real position**, centred, with the rows before and after it. Only when the walk ends without it is the pin below used. The walk relies on every selector page having a total order — the backend breaks display-name ties by id (`SelectorQueryExecutor`, `ListReferenceSelectorExecutor`, `PaymentMethodSelectorSupport`; see `com.etendoerp.go/docs/neo-headless.md`), otherwise a row could move between pages and be skipped. The same walk, centring and pin apply to `CreatableSearchSelect` (form foreign keys, server-search mode), and the walk alone to `SelectorInput` (Radix `Select`, which already marks and focuses its checked item).
   - **The same reopen contract in Moneda, the product drawers and the account popup (ETP-5948).** Four more pickers now open on the committed value with the same marker (check + `aria-selected`), centring, arrow start and `aria-activedescendant` contract:
@@ -1905,6 +1906,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
       - *Bigger pages.* An open with a committed value and no typed search asks for 100 rows in its first page (`firstPageLimit`). If the value is not there, the walk's second request asks for all the rest of the walk total in one go (`locatePageLimit`: 900 rows, so 1000 in all, which is the selector cap of the server, `MAX_LIMIT` in `NeoSelectorService`). A typical tenant's ~650-account catalogue is therefore located in two requests, and a value beyond 1000 rows is pinned on top. A 100-row request costs about the same as a 30-row one. Typed searches, opens without a value and infinite scroll keep the own size. `ProductDrawerShell` opts out (`largePages: false`) because every mounted row fetches its own avatar: it keeps its own page size and the old walk total of `LOCATE_SELECTION_MAX_PAGES` x that size, but it still holds. Each picker takes `hasMore` from the server's answer when it carries one, else judges it against the limit it actually requested, and an empty page never has more; it advances its offset by the rows it received. A page that adds no rows ends the walk (and the extra-page centring), so a server answering an empty page with `hasMore: true` cannot make it loop. `SearchPopup`'s `loadPage(query, offset, signal, { limit })` gets the size as a fourth argument; a loader may ignore it. The backend must carry the 1000 cap (ETP-6103) before this frontend: an older backend clamps the request to 100 rows.
       - *The hold.* The hook returns `{ locating }`. While it is true the caller keeps its rows laid out but `invisible` (so the centring can measure them), hides the scrollbar (`overflow-hidden`) and renders `<LocatingNotice />` with the existing `loading` text. It starts once the first page has landed and ends when the value is centred, or when it was not found (the pin takes over), the list ended, a page failed, the page cap was hit, the user typed or pressed a key, or the picker closed. A value among the last loaded rows stays held until one more page arrives or the list ends. The hook requests that page at the picker's own size, not the rest of the walk: the value is already found and only needs rows below it. Centring runs in a layout effect so the first painted frame is already centred. A new picker built on the hook must wire `locating` the same way.
     - **`SearchPopup` rows are memoized (ETP-6280).** Each option is a `React.memo` row (`SearchPopupOption`, kept in `SearchPopup.jsx` so guardrail rule A still holds) with a stable click handler that calls the latest `onSelect` through a ref. Appending a page therefore renders only the new rows, and an arrow key renders only the two rows whose highlight changed; before, both re-rendered every loaded row, which made a long walk quadratic and the arrow keys janky on slow machines with a ~650-account catalogue. A new prop on the row must stay stable (a string, a boolean, the option object, a ref or a stable callback), or the memo silently stops working; `SearchPopup.vitest.jsx` counts row renders to catch that. Two further ideas were considered and rejected: *virtualizing the list* (no such library is installed, the locate centring needs the committed row mounted and laid out, and E2E/`aria-activedescendant` address rows that would be unmounted) and *not rendering rows while locating* (the centring runs during the hold and measures the real rows; with memoized rows the hidden rows cost nothing per page anyway). A test that waits on a long list should not poll `getAllByRole('option')` inside `waitFor`: a role query over ~1000 rows costs ~140 ms per poll, and it was most of the time of the 1000-row walk test.
+    - **Centring while the dialog is still opening (ETP-6640).** `centerOptionInPanel` measures with `getBoundingClientRect()`, which includes the transforms of every ancestor, but sets `scrollTop`, which is in layout pixels. The shared `Dialog` opens with `scale(0.97 → 1)` over 220 ms, and a picker fed from memory (`AccountSelect` with `options`, e.g. the chart of accounts "Nueva subcuenta" parent field) locates its value within that time, so the value used to land 3% of its offset below the centre (~700 px for the 600th of ~650 accounts). A server-fed picker answers after the animation and was not affected. The function now divides the rect distances by the panel's render scale: rect height over the panel's layout height. That layout height comes from the computed style, not `offsetHeight`, because `offsetHeight` is rounded and on a fractional panel (385.7 px) the rounding alone reads as a scale and moves a far row ~20 px. The listbox of `SearchPopup` also reserves its scrollbar gutter (`scrollbar-gutter: stable`), so on systems with classic scrollbars the bar appearing when the hold ends does not narrow the rows, rewrap them and move the centred value. Covered by `selectorSelection.test.js` (scaled rects) and `selectorSelection.dom.vitest.js` (computed-height path).
     - **Enforced for new pickers.** `tools/app-shell/test/committed-selection-policy.test.js` fails the build when (A) a source file renders `role="option"` without importing `selectorSelection.js` (directly or through `useLocateCommittedValue`), or (B) a JSX use of `SearchPopup`, `AccountLookupPopup`, `ProductSearchDrawer`, `ProductStockSearchDrawer`, `ProductDrawerShell` or a drawer taken from `lookupDrawers.js` passes no `value=`. Both scan `tools/app-shell/src` and `artifacts/`. The way out is a `committed-selection-ok: <reason>` comment, anywhere in the file for (A) and on or up to two lines above the tag for (B). It is meant for lists with no single committed value, or short, fully rendered lists that already set `aria-selected` from their value. The opt-outs in place today are the list-filter menus (`ListModalToolbarFilter`, `AccountTypeFilter`, `DistinctValuesList`), three fiscal custom lists, and the add-row `LookupButton` in `DataTable`. `DistinctValuesList` is paged and does not scroll to the active filter, which is a known gap noted in its opt-out.
     - In the default product drawer, the check marks what *is* chosen (the committed value, or the multi-select picks of the report picker). A click that is still in flight keeps only its border and background.
   - **Arrows start from the current value (ETP-5903).** With an empty query and nothing highlighted yet, the first `ArrowDown` lands on the row **after** the committed one and `ArrowUp` on the row before it (`nextActiveIndex`); with no committed value, or after typing, arrows start from the top as before. Typing a query also scrolls the panel back to the top, so the first match is in view.
@@ -4246,6 +4248,29 @@ option's name, plus the badge when `item[field] === equals`. Fields without the 
 default row. The committed-value marking of the picker is untouched; only the row content changes.
 First consumer: remittance's Cuenta («Sin IBAN»).
 
+### Leading icon on selector options and chip (`optionLeading`) — ETP-6365
+
+`CreatableSearchSelect` takes an optional `optionLeading(option) => ReactNode` (a JSX prop, not a
+`decisions.json` key): a decorative node rendered before the label of every option row (after the
+committed-value check) and of the chip, when the selected option is among the loaded options. It
+composes with `renderOption` / `chipLabel`; `SelectorChip` gained the matching optional `leading`
+prop. Callers that omit it render exactly as before, and the committed-selection wiring
+(`aria-selected`, check icon, centring) is unchanged. First consumer: the Nueva divisa destination
+of Currency Conversion (currency flag via `CurrencyIsoAvatar`).
+
+### `InfoBanner` title and blue tone, `PrefixedInput` suffix — ETP-6365
+
+Two more additive, default-off extensions made for Currency Conversion's dialogs:
+
+- `components/InfoBanner.jsx`: optional `title` (a medium heading above a normal-weight message,
+  rendered in a `div` so it can hold block lines; the icon aligns to the first line) and
+  `tone="blue"` (the Figma info message: `StatusTag` blue background and text, primary left border
+  and icon). Without `title` the message is still the single medium `<p>` every caller renders.
+- `components/contract-ui/PrefixedInput.jsx`: optional `suffix` (+ `suffixTestId`), `className`
+  (merged wrapper classes) and `addonVariant` (`'muted'` default chip, `'neutral'` Figma input
+  addon). A caller passing only `prefix` (EntityForm `inputPrefix`, Organization «Sitio web»)
+  renders exactly as before.
+
 ### Document picker modal (`DocumentPickerModal`) — ETP-6148
 
 `components/contract-ui/DocumentPickerModal.jsx` picks documents (or their dues) from a server-driven
@@ -4330,3 +4355,43 @@ Dismissible), centred at the bottom.
 - **Position:** sonner's `bottom-center` centres on the viewport; the app's sidebar rail (56px) makes the strip sit about
   28px left of the centre of the content area.
 - First (and so far only) user: the Remittance window (`docs/generated-custom-windows/remittance.md`).
+
+## App buttons square, pop-up buttons rounded (ETP-6575)
+
+Design decision (Figma): buttons of the **app** (record toolbar, tables, forms) are square (8px radius);
+buttons of a **pop-up** (the footer actions and the close icon of a modal / dialog) are rounded (pill,
+`borderRadius: 360`). Criterion for any new or touched dialog: app = square, pop-up = rounded. Do not round
+toolbar, table or form buttons, even when they open a pop-up.
+
+**One place:** `components/contract-ui/PopupButton.jsx` exports `PopupButton` and `PopupFooter`.
+`PopupButton` owns the pill shape, 40px height, 14/500 font, padding, colours per variant, the shared
+keyboard focus ring and the disabled look, and has **no hover change** (as the Figma «PopUps» buttons).
+`ActionChoiceModal` is built on it, so every pop-up using it matches by construction.
+
+```jsx
+<PopupFooter>
+  <PopupButton variant="secondary" onClick={onCancel} disabled={busy}>{ui('cancel')}</PopupButton>
+  <PopupButton data-testid="x-confirm" onClick={onConfirm} loading={busy}>{ui('confirm')}</PopupButton>
+</PopupFooter>
+<PopupButton variant="close" aria-label={ui('close')} onClick={onClose}>&times;</PopupButton>
+```
+
+- Variants: `primary` (default, foreground pill), `brand` (`--primary`), `danger`, `secondary` (cancel / back),
+  `close` (the corner icon; position it with `style`). `labelOnly` gives symmetric padding when there is no
+  icon on the left. `loading` / `disabled` dim the solid variants and show `not-allowed`.
+- Props (`type`, `onClick`, `data-testid`, `aria-*`, `ref`, children incl. icons) pass through.
+- Visible changes in the migrated pop-ups: Confirm is the foreground (black) pill instead of the brand-coloured
+  square button, no pop-up button changes on hover any more (the old `--primary-hover` / muted wash is gone),
+  and all of them share the 40px height, 14px font and keyboard focus outline. `ActionChoiceModal`'s
+  `primaryTone` keeps working (`'primary'` maps to the `brand` variant, `'danger'` to `danger`).
+- Migrated: `ActionChoiceModal`, `ConfirmInOutModal`, `ConfirmDocumentModal` / `CreateInvoiceConfirmModal`,
+  `SifSendingModal`, the «Datos fiscales» step (`InvoiceSifStep`). Guardrail:
+  `tools/app-shell/test/popup-button-policy.test.js` (opt-out: a `popup-button-ok: <reason>` comment).
+- **Pending follow-up (still square footers; most use the shared `ui/Button`):** `ChangePasswordDialog`,
+  `OAuth2ClientDialog`, `CustomFieldDialog`, `InviteUserDialog`, `PlanChangeDialog`, `EditDescriptionDialog`,
+  `ChangeSifDialog`, `InvoiceInboxConfirmDialog`, `NewTransactionModal`, `BankConnectionFlowUI`,
+  `InvoicePickerModal`, `ImportLinesModal`, `DocumentPickerModal`, `ManualRateDialog`.
+- **How to adopt it in one of them:** replace the footer `<button>` / `<Button>` and the close icon with
+  `PopupButton` (map the old primary to `primary`, the old cancel to `secondary`, a destructive confirm to
+  `danger`), keep the `data-testid`s and handlers, drop the local button styles, then add the file to
+  `MIGRATED` in the policy test.

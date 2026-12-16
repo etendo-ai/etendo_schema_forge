@@ -21,6 +21,9 @@
       Balance Sheet shares this file byte for byte and has no variation yet).
       Raw values like the amounts, rounded to 2 decimals (round2); a null value (no % when the reference is 0)
       is an empty cell typed "string" via numCellType, never an empty number cell (html-to-xlsx writes NaN).
+      ETP-6722: the sheet is named after the report, the title and filters head the sheet, "Subtotal" marks
+      the rows that repeat amounts listed below them (filter to "No" to add up), amounts carry a "#,##0.00"
+      number format and Var. % is written as a ratio with a "0.00%" format (pctRatio).
       Period columns (ETP-6239): with `meta.periods` the amount columns become one group per
       bucket (every bucket, the range total last), each `label`, and with a comparison also
       `label Compared (compared period)`, `label Var.` and `label Var. %`. The Balance Sheet copy of this file
@@ -34,11 +37,17 @@
 </style>
 </head>
 <body>
-  <table>
-    <thead><tr>
+  <table name="{{sheetName meta.title}}">
+    <thead>
+    {{!-- ETP-6722 obs 12: the report and its filters above the grid, as the PDF header names them. --}}
+    <tr><td>{{meta.title}}</td></tr>
+    {{#each meta.filters}}<tr><td>{{this.label}}</td><td>{{this.value}}</td></tr>{{/each}}
+    <tr><td></td></tr>
+    <tr>
       <th>{{meta.labels.hdrGroup}}</th>
       <th>{{meta.labels.hdrDepth}}</th>
       <th>{{meta.labels.hdrType}}</th>
+      <th>{{meta.labels.hdrSubtotal}}</th>
       <th>{{meta.labels.hdrCode}}</th>
       <th>{{meta.labels.hdrName}}</th>
       {{#if meta.periods}}
@@ -51,27 +60,30 @@
       <th>{{meta.labels.amount}}</th>
       {{#ifCond meta.params.compareTo '===' 'true'}}<th>{{meta.labels.amount_ref}}</th>{{#if meta.labels.variationAmount}}<th>{{meta.labels.variationAmount}}</th><th>{{meta.labels.variationPct}}</th>{{/if}}{{/ifCond}}
       {{/if}}
-    </tr></thead>
+    </tr>
+    </thead>
     <tbody>
       {{#each rows}}
       <tr>
         <td>{{this.group}}</td>
         <td data-cell-type="number">{{this.indent}}</td>
         <td>{{#if this.isFormula}}{{#ifCond this.elementlevel '===' 'E'}}{{@root.meta.labels.T}}{{else}}{{lookup @root.meta.labels this.elementlevel}}{{/ifCond}}{{else}}{{lookup @root.meta.labels this.elementlevel}}{{/if}}</td>
+        <td>{{subtotalLabel @root.rows @index @root.meta.labels}}</td>
         <td>{{this.value}}</td>
         <td>{{this.name}}</td>
         {{#if @root.meta.periods}}
         {{#each (periodOrder @root.meta.periods) as |idx|}}
         {{#with (lookup ../cells idx) as |cell|}}
-        <td data-cell-type="number">{{cell.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell (periodMode @root.meta.params.compareMode)) as |ref|}}<td data-cell-type="number">{{ref.amount}}</td><td data-cell-type="{{numCellType ref.variationAmount}}">{{round2 ref.variationAmount}}</td><td data-cell-type="{{numCellType ref.variationPct}}">{{round2 ref.variationPct}}</td>{{/with}}{{/if}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{cell.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell (periodMode @root.meta.params.compareMode)) as |ref|}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{ref.amount}}</td><td data-cell-type="{{numCellType ref.variationAmount}}" data-cell-format-str="#,##0.00">{{round2 ref.variationAmount}}</td><td data-cell-type="{{numCellType ref.variationPct}}" data-cell-format-str="0.00%">{{pctRatio ref.variationPct}}</td>{{/with}}{{/if}}
         {{/with}}
         {{/each}}
         {{else}}
-        <td data-cell-type="number">{{this.amount}}</td>
-        {{#ifCond @root.meta.params.compareTo '===' 'true'}}<td data-cell-type="number">{{this.amount_ref}}</td>{{#if @root.meta.labels.variationAmount}}<td data-cell-type="{{numCellType this.variationAmount}}">{{round2 this.variationAmount}}</td><td data-cell-type="{{numCellType this.variationPct}}">{{round2 this.variationPct}}</td>{{/if}}{{/ifCond}}
+        <td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.amount}}</td>
+        {{#ifCond @root.meta.params.compareTo '===' 'true'}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{this.amount_ref}}</td>{{#if @root.meta.labels.variationAmount}}<td data-cell-type="{{numCellType this.variationAmount}}" data-cell-format-str="#,##0.00">{{round2 this.variationAmount}}</td><td data-cell-type="{{numCellType this.variationPct}}" data-cell-format-str="0.00%">{{pctRatio this.variationPct}}</td>{{/if}}{{/ifCond}}
         {{/if}}
       </tr>
       {{/each}}
+      {{#if meta.notes.hasPartial}}<tr><td></td></tr><tr><td>{{meta.labels.periodPartial}}</td></tr>{{/if}}
     </tbody>
   </table>
 </body></html>

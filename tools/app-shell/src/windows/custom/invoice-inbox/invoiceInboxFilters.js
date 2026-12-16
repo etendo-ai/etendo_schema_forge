@@ -191,9 +191,22 @@ function viewLeaves(view) {
   if (view.vendorId) leaves.push({ fieldName: 'businessPartner', operator: 'equals', value: view.vendorId });
   if (ORIGINS.includes(view.origin)) leaves.push({ fieldName: 'source', operator: 'equals', value: view.origin });
   // The upload date is `creationDate` (a `created` criterion is silently ignored by the server).
-  if (view.from) leaves.push({ fieldName: 'creationDate', operator: 'greaterOrEqual', value: view.from });
-  if (view.to) leaves.push({ fieldName: 'creationDate', operator: 'lessOrEqual', value: view.to });
+  // ETP-6361 (as ETP-6620 for Product Movements): the picked day is the USER's, so each bound carries the client's UTC
+  // offset at that day (`minutesTimezoneOffset`, east of UTC: Cordoba is -180) and core turns it into the server's interval.
+  const from = uploadDateLeaf('greaterOrEqual', view.from);
+  const to = uploadDateLeaf('lessOrEqual', view.to);
+  if (from) leaves.push(from);
+  if (to) leaves.push(to);
   return leaves;
+}
+
+/** One `creationDate` criterion of a date-only bound (`yyyy-mm-dd`), with the viewer's UTC offset on that very day. */
+function uploadDateLeaf(operator, day) {
+  if (!day) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day));
+  // `0 - x`, not `-x`: a UTC client gets 0, never -0. An unreadable day is sent as before, without an offset.
+  const offset = match ? 0 - new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTimezoneOffset() : null;
+  return offset === null ? { fieldName: 'creationDate', operator, value: day } : { fieldName: 'creationDate', operator, value: day, minutesTimezoneOffset: offset };
 }
 
 /**

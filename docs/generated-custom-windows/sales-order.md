@@ -587,6 +587,13 @@ did (`derived.lineCount`). The «Datos fiscales» step (ETP-6179) is a separate 
 in both popups; «Atrás» returns to the choice popup with the ticks kept. Requests, their order, error
 accumulation, retry and close routing are unchanged.
 
+The popup buttons are rounded (pill, `borderRadius: 360`), as the design says «app = square,
+pop-up = rounded». They all come from the shared `PopupButton` / `PopupFooter`
+(`components/contract-ui/PopupButton.jsx`): the choice popup, the «Datos fiscales» step
+(`InvoiceSifStepModal`), the delivery-confirm popup, the create-invoice popup and the SIF sending popup
+(`SifSendingModal`) have the same button height, font, focus ring and no hover change. See
+`docs/ui-customization.md` «App buttons square, pop-up buttons rounded».
+
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
 On a COMPLETED order, `CreateDocsModal` offers a card per still-pending action (create
@@ -1000,6 +1007,14 @@ could not keep a sales order's cost center as data. They are now exposed exactly
   so `com.etendoerp.go` `ProcessedOrderDimensionFence` refuses an update that changes either one on a
   processed order with 422 `processed_order_dimensions_locked` (`ETGO_ProcessedOrderDimensionsLocked`,
   mapped in `backendErrors.js` for the stale-screen case).
+- **Inactive dimension = not offered, not storable on REST and MCP**: when the dimension is
+  deactivated in the accounting schema (the case where the UI hides the field),
+  `etendo_schema` no longer lists `project` / `costcenter` on the header or the lines, and a create
+  or update that sets either to a value is refused with 422 `accounting_dimension_inactive`
+  (`ETGO_AccountingDimensionInactive`). The stored value, `null` or blank still passes, reads are
+  unchanged, and the UI is not affected. The decision is the display logic's (centrally maintained
+  clients per document type and level; the others by the ledger's active elements), see
+  `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
 - **Inherited by the invoice**: "Generar factura" (`createDraftInvoice`) copies the order header's
   project and cost center onto the invoice header (`NeoCommercialDocumentFactory.createInvoiceFromOrderHeader`);
   each invoice line gets the order line's, falling back to the order header's (core
