@@ -6,7 +6,9 @@
       both dates, value at both dates, value variation and "Var. % valor" (a plain number with ONE decimal, no percent format:
       0.0 when nothing changed, an empty string cell when the compared value is 0). Amount cells are data-cell-type="number"
       through round2 / fixed1 (never formatCurrency: html-to-xlsx does parseFloat on them); a null figure is an empty cell
-      typed "string" via numCellType, as in P&L. Column widths come from the explicit widths on the header cells. --}}
+      typed "string" via numCellType, as in P&L. ETP-6711 (Valeria, comment 152491): a `noHistory` product is real number cells 0 for quantity, value and
+      their variations, an empty string cell for warehouse, cost and "Var. % valor" — never "—" (text breaks sums/filters).
+      Column widths come from the explicit widths on the header cells. --}}
 <!DOCTYPE html>
 <html><head><meta charset="UTF-8">
 <style>
@@ -54,30 +56,30 @@
     <tbody>
       {{#each meta.groupsItems}}
       <tr>
-        <td>{{#if (eq @root.meta.groupsGroupBy 'category')}}{{this.category_name}}{{else}}{{this.warehouse_name}}{{/if}}</td>
+        <td>{{#if (eq @root.meta.groupsGroupBy 'category')}}{{this.category_name}}{{else if this.noHistory}}{{else}}{{this.warehouse_name}}{{/if}}</td>
         <td>{{this.product_value}}</td>
         <td>{{this.product_name}}</td>
         {{#if @root.meta.groupsCompare}}
         {{#unless (eq @root.meta.groupsMeasure 'value')}}
         <td>{{this.uom}}</td>
-        <td data-cell-type="{{numCellType this.qty}}" data-cell-format-str="#,##0.00">{{round2 this.qty}}</td><td data-cell-type="{{numCellType this.qty_ref}}" data-cell-format-str="#,##0.00">{{round2 this.qty_ref}}</td><td data-cell-type="{{numCellType this.qtyVariation}}" data-cell-format-str="#,##0.00">{{round2 this.qtyVariation}}</td>
+        <td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.qty}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.qty}}{{/if}}</td><td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.qty_ref}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.qty_ref}}{{/if}}</td><td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.qtyVariation}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.qtyVariation}}{{/if}}</td>
         {{/unless}}
         {{#if (eq @root.meta.groupsMeasure 'both')}}
-        <td data-cell-type="{{numCellType this.unit_cost}}" data-cell-format-str="#,##0.00">{{round2 this.unit_cost}}</td><td data-cell-type="{{numCellType this.unit_cost_ref}}" data-cell-format-str="#,##0.00">{{round2 this.unit_cost_ref}}</td>
+        <td data-cell-type="{{#if this.noHistory}}string{{else}}{{numCellType this.unit_cost}}{{/if}}" data-cell-format-str="#,##0.00">{{#unless this.noHistory}}{{round2 this.unit_cost}}{{/unless}}</td><td data-cell-type="{{#if this.noHistory}}string{{else}}{{numCellType this.unit_cost_ref}}{{/if}}" data-cell-format-str="#,##0.00">{{#unless this.noHistory}}{{round2 this.unit_cost_ref}}{{/unless}}</td>
         {{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
-        <td data-cell-type="{{numCellType this.value}}" data-cell-format-str="#,##0.00">{{round2 this.value}}</td><td data-cell-type="{{numCellType this.value_ref}}" data-cell-format-str="#,##0.00">{{round2 this.value_ref}}</td><td data-cell-type="{{numCellType this.valueVariation}}" data-cell-format-str="#,##0.00">{{round2 this.valueVariation}}</td><td data-cell-type="{{numCellType (fixed1 this.valueVariationPct)}}" data-cell-format-str="0.0">{{fixed1 this.valueVariationPct}}</td>
+        <td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.value}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.value}}{{/if}}</td><td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.value_ref}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.value_ref}}{{/if}}</td><td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.valueVariation}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.valueVariation}}{{/if}}</td><td data-cell-type="{{#if this.noHistory}}string{{else}}{{numCellType (fixed1 this.valueVariationPct)}}{{/if}}" data-cell-format-str="0.0">{{#unless this.noHistory}}{{fixed1 this.valueVariationPct}}{{/unless}}</td>
         {{/unless}}
         {{else}}
         {{#unless (eq @root.meta.groupsMeasure 'value')}}
-        <td data-cell-type="{{numCellType this.qty}}" data-cell-format-str="#,##0.00">{{round2 this.qty}}</td>
+        <td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.qty}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.qty}}{{/if}}</td>
         <td>{{this.uom}}</td>
         {{/unless}}
         {{#if (eq @root.meta.groupsMeasure 'both')}}
-        <td data-cell-type="{{numCellType this.unit_cost}}" data-cell-format-str="#,##0.00">{{round2 this.unit_cost}}</td>
+        <td data-cell-type="{{#if this.noHistory}}string{{else}}{{numCellType this.unit_cost}}{{/if}}" data-cell-format-str="#,##0.00">{{#unless this.noHistory}}{{round2 this.unit_cost}}{{/unless}}</td>
         {{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
-        <td data-cell-type="{{numCellType this.value}}" data-cell-format-str="#,##0.00">{{round2 this.value}}</td>
+        <td data-cell-type="{{#if this.noHistory}}number{{else}}{{numCellType this.value}}{{/if}}" data-cell-format-str="#,##0.00">{{#if this.noHistory}}0{{else}}{{round2 this.value}}{{/if}}</td>
         {{/unless}}
         {{/if}}
       </tr>
