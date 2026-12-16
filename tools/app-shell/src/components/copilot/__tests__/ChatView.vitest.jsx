@@ -365,6 +365,15 @@ describe('ChatView composer', () => {
     expect(onPasteFiles).not.toHaveBeenCalled();
   });
 
+  it('leaves the default paste alone when the clipboard also carries text', () => {
+    const onPasteFiles = vi.fn();
+    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+    const png = new File(['x'], 'a.png', { type: 'image/png' });
+    const clipboardData = { items: [{ kind: 'string', type: 'text/plain' }, { kind: 'file', type: 'image/png', getAsFile: () => png }] };
+    expect(fireEvent.paste(composer(), { clipboardData })).toBe(true);
+    expect(onPasteFiles).not.toHaveBeenCalled();
+  });
+
   it('the emoji button inserts the chosen emoji at the caret and refocuses the composer', async () => {
     const user = userEvent.setup();
     const onInputChange = vi.fn();
@@ -373,6 +382,7 @@ describe('ChatView composer', () => {
     await user.click(screen.getByLabelText('copilotInsertEmoji'));
     await user.click(await screen.findByText('😀'));
     expect(onInputChange).toHaveBeenCalledWith('a😀b');
+    await waitFor(() => expect(screen.queryByText('😀')).toBeNull());
     await waitFor(() => expect(composer()).toHaveFocus());
   });
 
