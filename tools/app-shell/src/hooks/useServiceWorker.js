@@ -1,4 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react';
+import { readFeatureFlag, SAFE_SW_UPDATE } from '../lib/flags/index.js';
+import { hasWorkInProgress } from '../lib/workInProgress.js';
 
 export async function clearServiceWorkerStateAndReload() {
   try {
@@ -65,6 +67,9 @@ function isUserEditing() {
 export function useServiceWorker({ onUpdateAvailable } = {}) {
   const onUpdateRef = useRef(onUpdateAvailable);
   onUpdateRef.current = onUpdateAvailable;
+  // safe-sw-update: a new version took over and has not been loaded yet.
+  const pendingUpdateRef = useRef(false);
+  const navigatingAwayRef = useRef(false);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -96,6 +101,12 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
     function handleControllerChange() {
       // Guard 1: first-install claim — nothing newer to load, skip the reload.
       if (!hadControllerAtMount) return;
+      // safe-sw-update: never reload by ourselves. The new SW already controls the page; the new
+      // version is loaded by applyPendingUpdate() on the user's next screen change.
+      if (readFeatureFlag(SAFE_SW_UPDATE)) {
+        pendingUpdateRef.current = true;
+        return;
+      }
       // Guard 2: a genuine update arrived. If the user is editing, defer the
       // reload so we don't wipe their input or steal focus. The new SW already
       // controls the page, so fresh assets are served on their next navigation
@@ -114,6 +125,7 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
 
     function handleNavigatingAway() {
       navigatingAway = true;
+      navigatingAwayRef.current = true;
     }
 
     // Flush a deferred reload once the user stops editing. focusout fires before
@@ -163,5 +175,20 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
   /** Manually trigger an update check (useful on route changes) */
   const checkForUpdate = useCallback(() => requestServiceWorkerUpdate(), []);
 
-  return { clearCacheAndReload, checkForUpdate };
+  /**
+   * safe-sw-update: call after a user-initiated route change. When a new version is pending and
+   * nothing is in progress (Copilot answering, unsaved changes), reload the page on the URL the
+   * user just reached, so it loads with the new assets. Returns whether it navigated.
+   */
+  const applyPendingUpdate = useCallback(() => {
+    if (!pendingUpdateRef.current || navigatingAwayRef.current) return false;
+    if (!readFeatureFlag(SAFE_SW_UPDATE) || hasWorkInProgress()) return false;
+    pendingUpdateRef.current = false;
+    navigatingAwayRef.current = true;
+    onUpdateRef.current?.();
+    window.location.assign(window.location.href);
+    return true;
+  }, []);
+
+  return { clearCacheAndReload, checkForUpdate, applyPendingUpdate };
 }

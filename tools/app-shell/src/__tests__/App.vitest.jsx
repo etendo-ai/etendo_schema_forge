@@ -173,7 +173,7 @@ vi.mock('../i18n/useLocaleState.js', () => ({
 }));
 
 vi.mock('../hooks/useServiceWorker.js', () => ({
-  useServiceWorker: () => ({ checkForUpdate: vi.fn() }),
+  useServiceWorker: () => ({ checkForUpdate: vi.fn(), applyPendingUpdate: vi.fn(() => false) }),
 }));
 
 vi.mock('../hooks/useInstalledApps.js', () => ({
