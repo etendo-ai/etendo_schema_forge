@@ -1,5 +1,5 @@
 // @covers tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockApiFetch = vi.fn();
@@ -10,6 +10,13 @@ vi.mock('@/i18n', () => {
   return { useUI: () => ui, useLocaleSwitch: () => ({ locale: 'es_ES' }) };
 });
 vi.mock('@/hooks/useUnsavedChangesGuard.js', () => ({ useUnsavedChangesGuard: () => {} }));
+// The app's shared data cache (DataProvider). Null by default (no provider: every read goes to the network); a test
+// sets a real query cache to cover the cached reads (ETP-6747).
+const mockDataCache = { value: null };
+vi.mock('@etendo-ai/app-shell-core/data', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useOptionalDataCache: () => mockDataCache.value,
+}));
 vi.mock('@/lib/backendErrors.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -42,6 +49,7 @@ vi.mock('@/components/contract-ui/EntityForm.jsx', () => ({
 }));
 
 import { toast } from 'sonner';
+import { createQueryCache } from '@etendo-ai/app-shell-core/data';
 import CustomFieldsTab from '../CustomFieldsTab.jsx';
 
 // ETP-6747: the record's own window answers (`attrValues=true`); fixtures are written in the tab's shape and sent
@@ -450,6 +458,66 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       fireEvent.click(screen.getByTestId('custom-fields-retry'));
       expect(await screen.findByTestId('cf-T1')).toBeTruthy();
       expect(screen.queryByTestId('custom-fields-load-error')).toBeNull();
+    });
+  });
+
+  // ETP-6747: DetailView mounts every tab-placement component on record open, opened or not, and remounts it on a
+  // reopen. Reading through the record's window, each mount was one more record GET (Contacts cache spec: the reopen
+  // re-read the record). The read goes through the app's shared data cache, like the record itself.
+  describe('shared data cache (ETP-6747)', () => {
+    const scope = { auth: 'tok', client: 'C', role: 'R', org: 'O', authRevision: 1 };
+    beforeEach(() => { mockDataCache.value = { cache: createQueryCache(), scope, recordStaleTime: 30_000 }; });
+    afterEach(() => { mockDataCache.value = null; });
+    const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1', updated: 'u1' }, spec: 'sales-order', entity: 'header', ...extra });
+
+    it('a remount of the same record reuses the cached read', async () => {
+      mockApiFetch.mockResolvedValue(ok(record()));
+      const first = render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('cf-T1');
+      first.unmount();
+      render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('cf-T1');
+      expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('two mounts at once share one request', async () => {
+      mockApiFetch.mockResolvedValue(ok(record()));
+      render(<><CustomFieldsTab {...props()} /><CustomFieldsTab {...props()} /></>);
+      await waitFor(() => expect(screen.getAllByTestId('cf-T1')).toHaveLength(2));
+      expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('a record that changed on the server is read again, past the cache', async () => {
+      mockApiFetch.mockResolvedValue(ok(record()));
+      const view = render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('cf-T1');
+      view.rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 'u2' } })} />);
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+    });
+
+    it('after a save the next mount reads the record again', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const view = render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '5' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(screen.queryByTestId('custom-fields-save')).toBeNull());
+      view.unmount();
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
+      render(<CustomFieldsTab {...props()} />);
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(3));
+      expect(mockApiFetch.mock.calls[2][1]?.method ?? 'GET').toBe('GET');
+    });
+
+    it('another record is its own cache entry', async () => {
+      mockApiFetch.mockResolvedValue(ok(record()));
+      const view = render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('cf-T1');
+      view.unmount();
+      mockApiFetch.mockResolvedValue(ok(record({ id: 'R2' })));
+      render(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2' } })} />);
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+      expect(mockApiFetch.mock.calls[1][0]).toBe('/sales-order/header/R2?attrValues=true');
     });
   });
 });
