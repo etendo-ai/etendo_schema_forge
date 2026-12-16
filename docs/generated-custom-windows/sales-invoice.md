@@ -2973,6 +2973,14 @@ resolved as the XML does: the tax value, or the organization SIF override when t
 `ClassicMessageRemap` (es and en: set the cause in the SIF data of the tax, in Impuestos or from the
 invoice line); Classic shows the Spanish module text.
 
+**IVA regime keys (`Claves`).** Withholdings, exempt or not, contribute no regime key
+(`TaxRateValidator.taxesWithRegimeKey`), in sales invoices and in the Bizkaia purchase XML: they are
+not VAT, and one without a key used to add the default `01` next to the key of the VAT (a business
+premises rental with key `11` was sent with `11` and `01`). Equivalence surcharges were already left
+out. The limit of 3 keys, the 0% rate rule (keys 03, 05 and 09) and the regime `06` check that adds
+`BaseImponibleACoste` ignore withholdings too. If an invoice has no other tax, the withholding key
+is kept so `Claves` is not empty.
+
 **Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
 as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
 `TbaiXmlgeneratorHandler` records the failed attempt (TicketBAI chip "Error") and `SifSendingModal`
