@@ -34,6 +34,7 @@ import { resolve } from 'node:path';
 import Handlebars from 'handlebars';
 import { registerReportHelpers, createReportHelpers } from '../../../templates/reports/helpers/report-html-helpers.js';
 import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
+import { loadReportCli } from '../vite-plugins/report-cli.js';
 
 const ARTIFACT_DIR = resolve(import.meta.dirname, '../../../artifacts/inventory-stock-report');
 
@@ -1011,6 +1012,31 @@ describe('inventory-stock-report — products with no stock history in the templ
       assert.deepEqual(valueBlock.slice(0, 2), ['—', '—']); // value now, value at the compared date
       assert.doesNotMatch(valueBlock.join(' '), /0,00/);
     });
+  });
+});
+
+// ETP-6711 — the seam between the contract SQL (`no_history`) and what the groups templates read (`noHistory`): the mapping lives in core's
+// report-groups.js, so the test runs the REAL builder. It skips on a core that predates the flag (the published one until it is bumped).
+const groupsCore = await loadReportCli('report-groups').catch(() => ({}));
+const sqlShaped = { warehouse_id: '', warehouse_name: null, category_id: 'c1', category_name: 'Genérico', product_id: 'P3', product_value: 'SK-3', product_name: 'Sofá', uom: 'Ud', qty: 0, unit_cost: null, value: null, no_history: true };
+const CORE_NO_HISTORY_SKIP = typeof groupsCore.buildGroupedTree !== 'function'
+  || groupsCore.buildGroupedTree([sqlShaped], { groupBy: 'none' }).rows[0]?.noHistory !== true
+  && 'core without the no_history mapping (ETP-6711; run with LOCAL_CORE=1 or bump the core)';
+
+describe('inventory-stock-report — contract SQL no_history reaches the groups templates through the core builder (ETP-6711)', { skip: CORE_NO_HISTORY_SKIP }, () => {
+  const items = groupsCore.buildGroupedTree([sqlShaped], { groupBy: 'none' }).rows.filter((r) => r.type === 'item').map((r) => withKinds(groupsCore.renderVariation ? groupsCore.renderVariation(r) : r));
+  const meta = (over) => groupsMeta({ groupsCompare: false, groupsMeasure: 'both', groupsTotals: withKinds({ ...figs(0, 0), itemCount: 1, uom: 'Ud' }), ...over }, items);
+
+  it('the contract SQL emits the column the builder reads', () => {
+    assert.match(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).sql.query, /AS no_history\b/);
+  });
+
+  it('CSV and Excel print the never-moved leaf as quantity 0 and value 0 with an empty warehouse and cost, never "—"', () => {
+    const csv = renderGroups('template-groups-csv.hbs', meta(), items).split('\n').filter((l) => l.includes('SK-3'));
+    assert.deepEqual(csv, [';SK-3;Sofá;0,00;Ud;;0,00']);
+    const xlsx = renderGroups('template-groups-excel.hbs', meta(), items);
+    assert.doesNotMatch(xlsx, /—|NaN/);
+    assert.match(xlsx, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">0<\/td>/);
   });
 });
 

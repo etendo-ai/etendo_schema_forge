@@ -17,6 +17,12 @@ vi.mock('@/i18n', () => ({
   useLocaleSwitch: () => ({ locale: 'es_ES' }),
 }));
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
+// The real sheet, with the props the drill panel hands it recorded (the resize itself is the core sheet's, tested there).
+const sheetContentProps = vi.fn();
+vi.mock('@/components/ui/sheet', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, SheetContent: (props) => { sheetContentProps(props); return <actual.SheetContent {...props} />; } };
+});
 vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
@@ -96,6 +102,7 @@ beforeEach(() => {
   productsOffered = [];
   apiFetchMock.mockReset();
   trackMock.mockReset();
+  sheetContentProps.mockReset();
   apiFetchMock.mockImplementation(route);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -407,6 +414,19 @@ describe('DynamicStockView', () => {
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toEqual([]); // its picked rows go too
     const lookup = apiFetchMock.mock.calls.map(([url]) => url).find((u) => u.includes('/report-selectors/product-stockable?ids=W1&categoryIds=W1'));
     expect(lookup).toBeTruthy();
+  });
+
+  // ETP-6711 — the drill panel is a resizable right sheet; the contract's `layout.drillWidth` is the width it opens at.
+  it.each([
+    ['the panel\'s own width without a contract width', undefined, undefined],
+    ['the contract width when it declares one', 720, 720],
+  ])('the stock drill panel opens resizable and remembered, at %s', async (_name, drillWidth, expected) => {
+    renderView({ report: { ...REPORT, layout: { ...REPORT.layout, drillWidth } } });
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__movements');
+    const props = sheetContentProps.mock.calls.map(([p]) => p).findLast((p) => p['data-testid'] === 'DynamicStockDrillPanel');
+    expect(props).toMatchObject({ side: 'right', resizable: true, storageKey: 'stock-drill', resizeLabel: 'resizePanel' });
+    expect(props.defaultWidth).toBe(expected);
   });
 
   // ETP-6711 — products that never had a stock movement.
