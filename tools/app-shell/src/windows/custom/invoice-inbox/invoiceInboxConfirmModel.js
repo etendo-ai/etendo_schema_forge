@@ -4,7 +4,7 @@
  * toast, and the toast text itself.
  */
 import { CONFIRM_SEVERAL_KEY, confirmFailedDetail, confirmReasonKey } from './invoiceInboxMessages.js';
-import { isConfirmableRow, STATUS } from './invoiceInboxFilters.js';
+import { isConfirmableRow } from './invoiceInboxFilters.js';
 
 const ISO_CODE = /^[A-Z]{3}$/;
 /** Amounts are added in integer micro-units so 0.1 + 0.2 never shows as 0.30000000000000004. */
@@ -294,34 +294,4 @@ export function confirmToastText(result, ui) {
     return { tone: failedCount > 0 ? 'error' : 'warning', text };
   }
   return { tone: 'warning', text: `${successText(result, ui)}. ${failureText(failedCount, notSentCount, reason, ui)}` };
-}
-
-const PENDING_FOR_NEXT = new Set([STATUS.PENDING_REVIEW, STATUS.READY]);
-
-/**
- * The document the review panel moves to after a confirm: the first row AFTER `currentId`, in the
- * order the list shows, that is still PENDING_REVIEW or READY. Null when there is none (the panel
- * closes). Rows are the ones the page loaded for the current filter.
- */
-export function nextPendingRow(rows, currentId) {
-  const list = rows ?? [];
-  const index = list.findIndex((row) => row.id === currentId);
-  if (index < 0) return null;
-  return list.slice(index + 1).find((row) => PENDING_FOR_NEXT.has(row.status)) ?? null;
-}
-
-/** The run result of ONE confirm made from the review panel, in the shape `confirmToastText` reads. */
-export function singleConfirmResult(answer) {
-  return {
-    total: 1,
-    ok: [{
-      documentNo: answer?.invoice?.documentNo ?? null,
-      createdProducts: Number(answer?.createdProducts) || 0,
-      totalMismatch: isTotalMismatch(answer?.totalMismatch),
-      matching: normalizeMatching(answer?.matching),
-    }],
-    failed: [],
-    stopped: null,
-    notSent: [],
-  };
 }

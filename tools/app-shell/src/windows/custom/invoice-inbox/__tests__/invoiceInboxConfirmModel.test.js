@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  summarizeConfirm, contiguousRange, numberingText, confirmToastText, nextPendingRow, singleConfirmResult,
+  summarizeConfirm, contiguousRange, numberingText, confirmToastText,
   isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS, countNewPaymentTerms, countReactivatedPaymentTerms,
   normalizeMatching, matchingCounts, matchingLineState, hasMatchingLinks, matchingSummaryText,
 } from '../invoiceInboxConfirmModel.js';
@@ -270,29 +270,11 @@ describe('confirmToastText: the reason of a confirm_failed comes from its detail
   });
 });
 
-describe('nextPendingRow / singleConfirmResult', () => {
-  const rows = [row('a', 'READY'), row('b', 'CONFIRMED'), row('c', 'ERROR', { errorCode: 'UNREADABLE' }), row('d', 'PENDING_REVIEW'), row('e', 'READY')];
-  it('is the first pending or ready row AFTER the current one, in list order', () => {
-    assert.equal(nextPendingRow(rows, 'a').id, 'd');
-    assert.equal(nextPendingRow(rows, 'd').id, 'e');
-  });
-  it('is null on the last pending, an unknown id and no rows', () => {
-    assert.equal(nextPendingRow(rows, 'e'), null);
-    assert.equal(nextPendingRow(rows, 'zzz'), null);
-    assert.equal(nextPendingRow(undefined, 'a'), null);
-  });
-  it('does not look backwards', () => {
-    assert.equal(nextPendingRow([row('a', 'READY'), row('b', 'CONFIRMED')], 'b'), null);
-  });
-  it('singleConfirmResult shapes one confirm answer for the toast', () => {
-    assert.deepEqual(
-      singleConfirmResult({ invoice: { documentNo: 'FC9' }, createdProducts: '2', totalMismatch: 'Y' }),
-      { total: 1, ok: [{ documentNo: 'FC9', createdProducts: 2, totalMismatch: true, matching: [] }], failed: [], stopped: null, notSent: [] },
-    );
-    const empty = singleConfirmResult(null);
-    assert.equal(empty.ok[0].documentNo, null);
-    assert.equal(empty.ok[0].createdProducts, 0);
-    assert.equal(empty.ok[0].totalMismatch, false);
+describe('removed single-confirm helpers', () => {
+  it('the panel closes after a confirm: no next-pending or single-result helper is exported', async () => {
+    const mod = await import('../invoiceInboxConfirmModel.js');
+    assert.equal(mod.nextPendingRow, undefined);
+    assert.equal(mod.singleConfirmResult, undefined);
   });
 });
 
@@ -455,12 +437,6 @@ describe('matching result helpers', () => {
       const t = confirmToastText({ ...base, total: 2, ok: [ok('FC1', [linked, partial]), ok('FC2', [linked, none])] }, ui);
       assert.equal(t.tone, 'success');
       assert.match(t.text, /invoiceInboxConfirmMatchedMany\(count=3\) · invoiceInboxConfirmUnmatchedMany\(count=2\)$/);
-    });
-    it('singleConfirmResult carries the normalized matching and defaults it to []', () => {
-      const raw = [{ lineNo: 10, product: { name: 'W' }, invoicedQty: 1, links: [], unlinkedQty: 1 }];
-      assert.deepEqual(singleConfirmResult({ invoice: { documentNo: 'F' }, matching: raw }).ok[0].matching, normalizeMatching(raw));
-      assert.deepEqual(singleConfirmResult({ invoice: { documentNo: 'F' } }).ok[0].matching, []);
-      assert.deepEqual(singleConfirmResult({ matching: 'garbage' }).ok[0].matching, []);
     });
   });
 });

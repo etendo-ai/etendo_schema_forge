@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   DEFAULT_FILTER, DEFAULT_SORT, EMPTY_VIEW, isConfirmableRow, isProcessingRow, isViewActive, nextSort, STATUS, workCount,
 } from './invoiceInboxFilters.js';
-import { confirmToastText, hasMatchingLinks, nextPendingRow, normalizeMatching, singleConfirmResult } from './invoiceInboxConfirmModel.js';
+import { confirmToastText, hasMatchingLinks, normalizeMatching } from './invoiceInboxConfirmModel.js';
 import { fetchRowsByIdChunked, REPROCESS_MAX } from './invoiceInboxApi.js';
 import { reprocessToast } from './invoiceInboxMessages.js';
 import { selectionWarnings, validateInboxSelection } from './invoiceInboxUploadPolicy.js';
@@ -38,7 +38,6 @@ import InvoiceInboxConfirmDialog from './InvoiceInboxConfirmDialog.jsx';
 import InvoiceInboxMatchingResultDialog from './InvoiceInboxMatchingResultDialog.jsx';
 import InvoiceInboxReviewDrawer from './InvoiceInboxReviewDrawer.jsx';
 
-const NO_IDS = Object.freeze([]);
 /** Id the batch-confirm dialog's clock keeps its time under (one document at a time: this dialog). */
 const DIALOG_CLOCK_ID = 'confirm-dialog';
 
@@ -257,35 +256,6 @@ function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone, settled }) {
   return { preview, open, close, run, running: running || preparing, progress, activity };
 }
 
-/**
- * After a confirm from the panel: moves to the next pending document of the current filter
- * (`nextPendingRow` over the loaded rows); when there is none loaded and the server has more pages it
- * LOADS the next page and looks again, and only when the list really ends does it call `onNone`.
- * `start(confirmedId, followPanel)`: a confirm whose answer arrived after the user left that document
- * (`followPanel` false) moves nothing.
- */
-function useAdvanceAfterConfirm({ rows, hasMore, loading, loadError, loadMore, openId, goTo, onNone }) {
-  const [fromId, setFromId] = useState(null);
-  const start = useCallback((confirmedId, followPanel) => setFromId(followPanel ? confirmedId : null), []);
-  useEffect(() => {
-    if (!fromId) return;
-    // The panel was closed meanwhile: do not reopen it.
-    if (!openId) { setFromId(null); return; }
-    if (loading) return;
-    const next = nextPendingRow(rows, fromId);
-    if (next) {
-      setFromId(null);
-      goTo(next.id);
-    } else if (hasMore && !loadError) {
-      loadMore();
-    } else {
-      setFromId(null);
-      onNone();
-    }
-  }, [fromId, rows, hasMore, loading, loadError, loadMore, openId, goTo, onNone]);
-  return { start };
-}
-
 function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, onClearView }) {
   if (loadError) {
     return {
@@ -316,7 +286,7 @@ function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, 
  * row's hover trash, through one confirmation dialog. A row click or the row's pencil opens the
  * review panel (ETP-6050, `InvoiceInboxReviewDrawer`). Confirm (ETP-6051) works from the batch bar
  * (a dialog with the total per currency, then one request per document, one at a time) and from the
- * review panel's footer (then the panel moves to the next pending document); rows have no menu;
+ * review panel's header (then the panel closes and the list reloads); rows have no menu;
  * hover offers edit / reprocess / discard.
  *
  * Guide: docs/generated-custom-windows/invoice-inbox.md.
@@ -401,14 +371,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
   const { replaceRows, reloadCounts, reloadIfLeftTab } = list;
   // On close, re-read the rows the user opened (a review changes status, vendor, total…) and the
   // counters. An answer after leaving the page is dropped.
-  const panelConfirmedRef = useRef(false);
   const refreshReviewed = useCallback(async (ids) => {
-    // A document confirmed from the panel leaves its tab: reload the whole list, not just that row.
-    if (panelConfirmedRef.current) {
-      panelConfirmedRef.current = false;
-      refresh();
-      return;
-    }
     try {
       const fresh = await fetchRowsByIdChunked(apiFetch, ids);
       if (!mountedRef.current) return;
@@ -420,8 +383,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
       // The rows keep what they showed; "Actualizar" reloads them. Rows the poll settled meanwhile still reconcile.
       reloadIfLeftTab();
     }
-  }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab, refresh]);
-  const [confirmedIds, setConfirmedIds] = useState(NO_IDS);
+  }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab]);
   // ETP-6520: the per-line matching result of the document just confirmed from the panel.
   const [matchingResult, setMatchingResult] = useState(null);
   const review = useInvoiceInboxReviewNav({
@@ -432,7 +394,6 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     loadMore: list.loadMore,
     onClosed: refreshReviewed,
     serverTotal: list.totalRows ?? list.counts?.[filterKey] ?? null,
-    skipIds: confirmedIds,
   });
   const panelOpen = review.openId !== null;
   // ETP-6615: the time spent in the panel, per document, reported to the server.
@@ -440,7 +401,6 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
   // Written during render on purpose (not in an effect): the poll only reads it inside an async callback, and moving the write
   // to an effect would let a poll slip through on the render where the panel opens, before the ref is updated.
   panelOpenRef.current = panelOpen;
-  useEffect(() => { if (!panelOpen) setConfirmedIds((prev) => (prev.length ? NO_IDS : prev)); }, [panelOpen]);
   const closeReview = review.close;
   // ETP-6361: opening a document (a row click, the pencil, or the panel's previous / next) clears its "new" bar.
   const { dismissFresh } = upload;
@@ -475,7 +435,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
   const reprocessSelected = useCallback(() => openReprocess(selectedRows), [openReprocess, selectedRows]);
   const reprocessRow = useCallback((row) => openReprocess([row]), [openReprocess]);
 
-  // ── Confirm (batch bar, and the review panel's footer) ──
+  // ── Confirm (batch bar, and the review panel's header) ──
   const afterConfirm = useCallback(() => {
     clearSelection();
     refresh();
@@ -487,36 +447,21 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
   const openConfirm = confirmFlow.open;
   const confirmSelected = useCallback(() => openConfirm(selectedRows), [openConfirm, selectedRows]);
   const canConfirmSelection = selectedRows.some(isConfirmableRow);
-  // From the panel: toast, then the next pending document of the current filter, or close.
-  const goToReview = review.goTo;
-  const rows = list.rows;
-  const finishPanelConfirm = useCallback(() => {
-    panelConfirmedRef.current = false;
-    closeReview({ silent: true });
-    clearSelection();
-    refresh();
-  }, [closeReview, clearSelection, refresh]);
-  const advance = useAdvanceAfterConfirm({
-    rows, hasMore: list.hasMore, loading: list.loading, loadError: list.loadError, loadMore: list.loadMore, openId: openReviewId,
-    goTo: goToReview, onNone: finishPanelConfirm,
-  });
-  const startAdvance = advance.start;
+  // From the panel (ETP-6361): the success toast, then the panel closes (it does NOT move to the next pending
+  // document) and the list and counters reload. A confirm answered after the panel left that document only
+  // reloads: the invoice exists whatever happened to the panel meanwhile, so the toast always shows.
   const afterPanelConfirm = useCallback((answer) => {
-    // The invoice exists whatever happened to the panel meanwhile: the toast always shows.
-    showConfirmToast(singleConfirmResult(answer), ui);
+    toast.success(ui('invoiceInboxReviewConfirmedToast'), toastOptions('success'));
     if (!mountedRef.current) return;
+    // ETP-6520: the page-level result dialog survives the panel closing below.
     const matching = normalizeMatching(answer?.matching);
     if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, invoiceId: answer?.invoice?.id ?? null, matching });
-    panelConfirmedRef.current = true;
-    setConfirmedIds((prev) => [...prev, answer.id]);
-    // Re-read the confirmed row now (cheap) so the list does not wait for the panel to close.
-    fetchRowsByIdChunked(apiFetch, [answer.id]).then((fresh) => {
-      if (!mountedRef.current) return;
-      replaceRows(fresh);
-      reloadCounts();
-    }).catch(() => { /* the full reload on close covers it */ });
-    startAdvance(answer.id, answer.id === openReviewId);
-  }, [ui, apiFetch, replaceRows, reloadCounts, startAdvance, openReviewId]);
+    if (answer.id === openReviewId) {
+      closeReview({ silent: true });
+      clearSelection();
+    }
+    refresh();
+  }, [ui, mountedRef, openReviewId, closeReview, clearSelection, refresh]);
 
   const emptyState = emptyStateFor({
     loadError: list.loadError, filterKey, counts: list.counts, ui, onRetry: refresh, viewActive, onClearView: clearView,
