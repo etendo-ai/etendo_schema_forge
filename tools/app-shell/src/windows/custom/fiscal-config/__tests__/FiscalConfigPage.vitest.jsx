@@ -684,6 +684,21 @@ describe('FiscalConfigPage — profile: tbai', () => {
     expect(await screen.findByText('fiscal.addComplementary.confirm.production')).toBeInTheDocument();
   });
 
+  // ETP-6759 — SII is stored in the TicketBAI config's environment: a test TicketBAI gets a test
+  // SII, so the dialog must not warn about production.
+  it('does not warn about production when TicketBAI is a test configuration', async () => {
+    vi.mocked(useFiscalConfig).mockReturnValue({
+      loading: false, error: null, profile: 'tbai',
+      siiRecord: null, tbaiRecord: { id: 'tbai-1', productionEnv: 'N' }, verifactuRecord: null,
+      refetch: vi.fn(), createComplementary: vi.fn(),
+    });
+    renderPage();
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    expect(await screen.findByTestId('AddSiiDialog__content')).toBeInTheDocument();
+    expect(screen.queryByText('fiscal.addComplementary.confirm.production')).not.toBeInTheDocument();
+  });
+
   // ETP-6053 — createComplementary calls the configureFiscalSystem action and throws the server's
   // own message on refusal; the page shows it inside the "could not add" banner.
   it('shows the backend refusal message in the error banner when "Add SII" is refused', async () => {

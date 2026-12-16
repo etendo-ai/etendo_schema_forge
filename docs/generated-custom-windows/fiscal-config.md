@@ -689,7 +689,11 @@ Two activations of the same organization never overlap: the action locks the org
 ### "Añadir SII": confirmation (ETP-6759)
 
 The server stores the SII record **active**, in the TicketBAI configuration's environment —
-production included — the moment `configureFiscalSystem` answers. The kebab item used to fire that
+production included — the moment `configureFiscalSystem` answers. The environment is copied from
+the TicketBAI config's `PRODUCTION_ENV` (test → `entornoDeProduccin: 'N'`, production → `'Y'`;
+`FiscalSifGuard.tbaiProductionEnvOf` in com.etendoerp.go). Until the ETP-6759 QA fix SII was always
+created in production, even next to a test TicketBAI. The dialog's production warning follows the
+same data: it shows only when the TicketBAI config is in production. The kebab item used to fire that
 call on a single click, with the menu showing "Creando…" and no confirmation. Now:
 
 - The kebab item (`FiscalConfigPage__addComplementary`) only opens `AddSiiDialog.jsx` (same
