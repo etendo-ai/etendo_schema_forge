@@ -358,6 +358,8 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
                   onSort={onSort}
                   totals={data?.totals ?? null}
                   currency={data?.kpis?.currency ?? null}
+                  groupBy={data?.groupBy ?? null}
+                  thenBy={data?.thenBy ?? null}
                   drillable={drillable}
                   onDrill={openDrill}
                   data-testid="DynamicStockTable__stock" />

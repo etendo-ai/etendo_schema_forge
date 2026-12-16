@@ -105,16 +105,13 @@ export const productLabel = (row) => (row?.product_value ? `${row.product_value}
 
 /**
  * What a row of the table shows, as `{ sku, name }`: a product (an item, or a product group) as its reference and its name
- * apart, any other group by its name alone. An item that is named by its product but sits under no warehouse group
- * (`showWarehouse`: "Sin agrupar", or grouped by category only) carries its warehouse: "Producto · Almacén".
+ * apart, any other group by its name alone. An item's warehouse is never part of its name: it has a column of its own (ETP-6711).
  */
 export function stockRowLabel(row) {
   if (row.type === 'item') {
     // An item named by something other than its product (product is a group level) shows that name.
     if (row.name !== row.product_name && row.name !== '') return { sku: '', name: row.name };
-    // A product that never moved has no warehouse to name (ETP-6711).
-    const name = row.showWarehouse && row.warehouse_name && !row.noHistory ? `${row.product_name ?? ''} · ${row.warehouse_name}` : (row.product_name ?? '');
-    return { sku: row.product_value ?? '', name };
+    return { sku: row.product_value ?? '', name: row.product_name ?? '' };
   }
   return row.groupType === 'product' ? { sku: row.product_value ?? '', name: row.name } : { sku: '', name: row.name };
 }
