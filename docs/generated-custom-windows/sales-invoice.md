@@ -2151,7 +2151,7 @@ this window:
 | System | Keys |
 |---|---|
 | VERI\*FACTU | `ETVFAC_invoice_type_rectifying`, `ETVFAC_reversed_invoice` (Tipo de Factura in the SIF tab vs the Rectificaciones tab), `ETVFAC_Missing_DocType_Config`, `ETVFAC_error_code_idtype` (Clave NIF País Residencia of the contact) |
-| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección); on Confirmar only, `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only a withholding; ETP-6759) |
+| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección); on Confirmar only, `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only a withholding; ETP-6759), `TBAI_IncompatibleRegimeKeys` (the IVA regime keys of its taxes cannot go in one invoice; ETP-6759) |
 | SII | `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`, `AEATSII_SII_ACCRUAL_DATE_EMPTY` (Fecha incorporación al SII), and the literal `siiMissingInvoiceType` (below) |
 | AEAT 349 | `AEAT349_CINVREV_CHECK` (the Rectificaciones tab mixes Year/Period) |
 
@@ -2981,6 +2981,27 @@ out. The limit of 3 keys, the 0% rate rule (keys 03, 05 and 09) and the regime `
 `BaseImponibleACoste` ignore withholdings too. If an invoice has no other tax, the withholding key
 is kept so `Claves` is not empty.
 
+**Incompatible regime keys (sales invoices).** The first key decides which ones may follow it, so the
+order matters. `RegimeKeyOrder` applies the table of the territory of the TicketBAI configuration:
+
+- Same in the three territories: `07` → 01, 03, 05, 09, 11, 12, 13, 14, 15; `05` → 01, 06, 08, 11,
+  12, 13; `06` → 11, 12, 13, 14, 15; `11`, `12` or `13` → 08, 15; `03` → 01; `08` → 01; `01` → 02.
+  `02`, `04`, `09`, `10`, `14`, `15`, `17`, `53` and `54` admit no other key after them.
+- Araba: first key `19`, `51` or `52` → 19, 51, 52, 01.
+- Gipuzkoa: `19`, `51`, `52` and `01` go together in any order. The registration document (v2.0)
+  only allows `51` and `52` with `01`; the modification one (v1.6) also allows them with each other
+  and with `19`. They disagree, so the wider one applies.
+- Bizkaia: `08` → 01, 02; `19` only with `01`; `51` and `52` only with each other.
+
+A single key, or keys already in a valid order, are sent as before. Keys valid only in another order
+are sent in that one (`01`, `07` → `07`, `01`), and if `06` becomes the first key the XML also carries
+`BaseImponibleACoste`. If no order is valid (`11` and `01`), Confirmar and the XML builder refuse the
+invoice with `TBAI_IncompatibleRegimeKeys`, which names the keys: the operations must be invoiced
+separately. If the configuration has no territory, a combination is accepted when any of the three
+accepts it. More than 3 different keys are refused with `TBAI_maxIvaKeysExceeded`, now at Confirmar
+and not only when sending; they were never cut. Received invoices keep sending their keys in the
+order of the taxes, with no compatibility check.
+
 **Line with only a withholding.** Some summary taxes have the withholding as their only child,
 exempt ("Arrendamientos 0% -20%R (cobros)") or not ("Arrendamientos 21% -20%R (cobros)", "Servicios
 prestados nacional 18% -15%R"), so no tax declares the base of the line: the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
@@ -2995,13 +3016,13 @@ their XML takes the base from the lines.
 |---|---|---|---|
 | The breakdown needs `Sujeta`, `NoSujeta` or both, although the XSD accepts it empty | 1141 | 010-63 (`DesgloseFactura`), 010-64 (`PrestacionServicios`), 010-65 (`Entrega`) | B4_2000029; B4_2000030 (`Sujeta` needs `Exenta`, `NoExenta` or both) |
 | The breakdown must match the detail lines and the invoice total | 5017 (`NoSujeta` and `Exenta` amounts) | 010-78, 010-79 (except regimes 03, 05, 06, 09 and 17) | not checked |
-| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` (Bizkaia also allows `19`, guarantor software) | 6026 | 010-131 | B4_2000026 |
+| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` (Bizkaia also allows `19`, guarantor software) | 1249, 6026 | 010-131 | B4_2000026 |
 
 Sources: Gipuzkoa,
 [validations and errors of the TicketBAI registration file, v2.0](https://egoitza.gipuzkoa.eus/documents/2456431/27508852/cast+04+01+TICKETBAI+ALTA+2.0.pdf/160167ef-6b84-3c0e-725a-9871e6aa553a);
 Araba,
 [error correction guide, updated 2025-12-15](https://tae.araba.eus/documents/d/araba/guia-correcion-de-errores-pdf).
-Bizkaia,
+Gipuzkoa also publishes the Zuzendu modification file errors, v1.6 (same codes). Bizkaia,
 [LROE validations and errors, v1.0.13, 2026-06-26](https://www.batuz.eus/fitxategiak/batuz/lroe/batuz_lroe_validaciones_errores_v1_0_13.pdf).
 
 The severity differs. In Bizkaia these are `B4_2` errors ("Incorrecto"), which section 5.2 of that
