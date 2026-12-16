@@ -246,10 +246,11 @@ describe('LocationEditorModal', () => {
   // banner) create form guards both states; the second test below pins it explicitly for
   // the legacy-banner-shown state too, so a future split of the two render paths cannot
   // silently regress just one of them.
-  it('renders the Save button as the primary PopupButton blue, not the old black/lime set', () => {
+  it('renders the Save button as the primary PopupButton (disabled-blue while the form is empty), not the old black/lime set', () => {
     renderModal();
     const style = saveButton().getAttribute('style');
-    expect(style).toContain('background: hsl(var(--primary))');
+    // Save is disabled here (empty mandatory fields), so it carries the primary-disabled blue.
+    expect(style).toContain('background: hsl(var(--primary-disabled))');
     expect(style).toContain('color: hsl(var(--primary-foreground))');
     expect(style).not.toMatch(/black|lime/i);
   });
@@ -1023,7 +1024,8 @@ describe('LocationEditorModal', () => {
 
       await screen.findByTestId('location-legacy-address-banner');
       const style = saveButton().getAttribute('style');
-      expect(style).toContain('background: hsl(var(--primary))');
+      // Save is disabled here (empty mandatory fields), so it carries the primary-disabled blue.
+      expect(style).toContain('background: hsl(var(--primary-disabled))');
       expect(style).toContain('color: hsl(var(--primary-foreground))');
       expect(style).not.toMatch(/black|lime/i);
     });

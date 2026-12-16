@@ -283,7 +283,11 @@ describe('ConfirmResultModal', () => {
     renderModal({ docs: [INVOICE] });
     const overlay = screen.getByTestId('confirm-result-modal');
     expect(inlineFontFamiliesUpToBody(overlay)).toEqual([]);
-    const overriding = [...overlay.querySelectorAll('*')].filter((el) => el.style?.fontFamily);
+    // The shared PopupButton pins Inter on its own pills (Figma pop-up button spec); that is
+    // the only sanctioned inline font-family inside the popup.
+    const overriding = [...overlay.querySelectorAll('*')].filter(
+      (el) => el.style?.fontFamily && !(el.tagName === 'BUTTON' && el.style.fontFamily.startsWith('Inter')),
+    );
     expect(overriding).toEqual([]);
   });
 

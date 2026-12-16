@@ -976,12 +976,12 @@ describe('ConfirmInOutModal', () => {
   });
 
   // ETP-6575 — the footer buttons are the shared pop-up pills (PopupButton): Cancel white,
-  // Confirm the foreground pill, and NO hover change, like the sales-order pop-ups.
+  // Confirm the primary-blue pill, and NO hover change, like the sales-order pop-ups.
   describe('footer buttons (shared pop-up pills)', () => {
     const CANCEL_REST = 'hsl(var(--card))';
-    const CONFIRM_REST = 'hsl(var(--foreground))';
+    const CONFIRM_REST = 'hsl(var(--primary))';
 
-    it('Cancel is the white pill and Confirm the foreground pill', () => {
+    it('Cancel is the white pill and Confirm the primary pill', () => {
       render(<ConfirmInOutModal {...BASE_PROPS} />);
       const cancel = screen.getByTestId('confirm-modal-cancel-btn');
       const confirm = screen.getByTestId('confirm-modal-confirm-btn');

@@ -358,8 +358,9 @@ describe('FundsTransferModal', () => {
     // on this wrapper) that prevents it. Do not remove this class from the wrapper.
     renderModal();
     const modal = screen.getByTestId('funds-transfer-modal');
-    const bodyWrapper = modal.children[1];
-    // Sanity check we grabbed the body wrapper (not the header or footer) before asserting on it.
+    // children[0] is the PopupCloseButton, [1] the header, [2] the body wrapper.
+    const bodyWrapper = modal.children[2];
+    // Sanity check we grabbed the body wrapper (not the close button, header or footer) before asserting on it.
     expect(within(bodyWrapper).getByTestId('transfer-amount')).toBeInTheDocument();
     expect(bodyWrapper.className).toContain('min-w-0');
   });

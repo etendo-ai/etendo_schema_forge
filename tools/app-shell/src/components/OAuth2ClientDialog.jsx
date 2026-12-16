@@ -162,7 +162,7 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
       <DialogContent hideClose className="sm:max-w-md" data-testid="DialogContent__4aea7f">
         <PopupCloseButton
           onClick={() => onOpenChange(false)}
-          disabled={saving}
+          disabled={submitting}
           data-testid="PopupCloseButton__4aea7f" />
         <form onSubmit={handleSubmit}>
           <DialogHeader data-testid="DialogHeader__4aea7f">

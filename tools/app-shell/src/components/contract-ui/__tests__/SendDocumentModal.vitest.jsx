@@ -1324,8 +1324,9 @@ describe('SendDocumentModal — header', () => {
     const onClose = vi.fn();
     render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" onClose={onClose} />);
     const close = screen.getByRole('button', { name: 'close' });
-    // Figma "Close": the Phosphor X icon, not a text glyph.
-    expect(close.querySelector('[data-icon="X"]')).not.toBeNull();
+    // Figma "Close": the shared PopupCloseButton draws an SVG X, not a text glyph.
+    expect(close.querySelector('svg')).not.toBeNull();
+    expect(close.textContent).toBe('');
     await user.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
