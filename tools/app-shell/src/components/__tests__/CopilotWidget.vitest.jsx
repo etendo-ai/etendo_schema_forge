@@ -99,6 +99,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowLeftIcon: (p) => <span {...p} />,
   RobotIcon: (p) => <span {...p} />,
   ClockCounterClockwiseIcon: (p) => <span {...p} />,
+  PlusIcon: (p) => <span {...p} />,
   ArrowsOutIcon: (p) => <span {...p} />,
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
@@ -135,7 +136,12 @@ vi.mock('../copilot/ConversationSidebar.jsx', () => ({
 }));
 
 vi.mock('../copilot/ChatView.jsx', () => ({
-  ChatView: (props) => <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>,
+  ChatView: (props) => (
+    <div data-testid="chat-view" data-welcome={props.welcomeMessage}>
+      ChatView
+      <button type="button" data-testid="paste-files" onClick={() => props.onPasteFiles([{ name: 'p.png' }])} />
+    </div>
+  ),
 }));
 
 // ── Import under test ───────────────────────────────────────────────────────
@@ -358,6 +364,62 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       expect(screen.queryByTestId('SupportTicketChips')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
       expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
+    });
+  });
+
+  describe('new conversation button and pasted files', () => {
+    beforeEach(() => {
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'X' };
+    });
+    afterEach(() => {
+      mockState.selectedAssistant = null;
+      mockIsOpen = false;
+      delete mockActions.attachFiles;
+    });
+
+    it('compact view: the header button starts a new conversation without opening the history', () => {
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByRole('button', { name: 'copilotNewConversation' }));
+      expect(mockActions.startNewConversation).toHaveBeenCalled();
+      expect(mockActions.setInput).toHaveBeenCalledWith('');
+      expect(screen.queryByTestId('conversation-sidebar')).toBeNull();
+    });
+
+    it('maximized view: no header button (the sidebar has its own)', () => {
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+      expect(screen.queryByRole('button', { name: 'copilotNewConversation' })).toBeNull();
+    });
+
+    it('no assistant selected: no header button', () => {
+      mockState.selectedAssistant = null;
+      render(<CopilotWidget />);
+      expect(screen.queryByRole('button', { name: 'copilotNewConversation' })).toBeNull();
+    });
+
+    it('pasted files use attachFiles when the chat has it', () => {
+      mockActions.attachFiles = vi.fn();
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByTestId('paste-files'));
+      expect(mockActions.attachFiles).toHaveBeenCalledWith([{ name: 'p.png' }]);
+      expect(mockActions.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('pasted files are uploaded one by one without attachFiles', async () => {
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByTestId('paste-files'));
+      await vi.waitFor(() => expect(mockActions.uploadFile).toHaveBeenCalledWith({ name: 'p.png' }));
+    });
+
+    it('Escape already handled by an inner popover does not close the panel', () => {
+      render(<CopilotWidget />);
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      handled.preventDefault();
+      document.dispatchEvent(handled);
+      expect(mockCloseFn).not.toHaveBeenCalled();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(mockCloseFn).toHaveBeenCalledTimes(1);
     });
   });
 });

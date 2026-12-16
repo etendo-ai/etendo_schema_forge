@@ -1,7 +1,7 @@
 /**
  * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -11,9 +11,6 @@ vi.mock('@/i18n', () => ({
 // UI primitives are thin wrappers; render plain elements so DOM assertions work.
 vi.mock('@/components/ui/button.jsx', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
-}));
-vi.mock('@/components/ui/input.jsx', () => ({
-  Input: (props) => <input {...props} />,
 }));
 vi.mock('@/components/ui/badge.jsx', () => ({
   Badge: ({ children, ...props }) => <span {...props}>{children}</span>,
@@ -40,7 +37,7 @@ vi.mock('../AttachmentChips.jsx', () => ({
   ),
 }));
 
-import { ChatView } from '../ChatView.jsx';
+import { ChatView, pastedFilesToAttach, composerKeyAction, insertAtCaret } from '../ChatView.jsx';
 
 // jsdom does not implement scrollIntoView; stub it for the auto-scroll effect.
 beforeAll(() => {
@@ -276,5 +273,136 @@ describe('ChatView', () => {
     Element.prototype.scrollIntoView.mockClear();
     rerender(<ChatView messages={[{ id: '1', role: 'user', text: 'new' }]} />);
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+
+  describe('composer', () => {
+    const box = () => screen.getByTestId('Input__61b427');
+    const imageFile = () => new File(['x'], 'shot.png', { type: 'image/png' });
+    const pasteData = ({ text = '', files = [], items = [] } = {}) => ({
+      getData: (type) => (type === 'text/plain' ? text : ''),
+      files,
+      items,
+    });
+
+    it('is a multi-line textarea that keeps its test id', () => {
+      render(<ChatView messages={[]} />);
+      expect(box().tagName).toBe('TEXTAREA');
+      expect(Number(box().getAttribute('rows'))).toBeGreaterThanOrEqual(2);
+    });
+
+    it('Enter sends when there is text, and not when empty', () => {
+      const onSubmit = vi.fn();
+      const { rerender } = render(<ChatView messages={[]} input="hi" onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      rerender(<ChatView messages={[]} input="  " onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('Enter sends files without text only when the chat allows it', () => {
+      const onSubmit = vi.fn();
+      const files = [{ name: 'a.png' }];
+      const { rerender } = render(<ChatView messages={[]} files={files} onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).not.toHaveBeenCalled();
+      rerender(<ChatView messages={[]} files={files} allowFileOnlySend onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('Shift+Enter does not send and keeps the native line break', () => {
+      const onSubmit = vi.fn();
+      render(<ChatView messages={[]} input="hi" onSubmit={onSubmit} />);
+      const notPrevented = fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true });
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(notPrevented).toBe(true);
+    });
+
+    it('Alt+Enter inserts a line break at the caret and does not send', () => {
+      const onSubmit = vi.fn();
+      const onInputChange = vi.fn();
+      render(<ChatView messages={[]} input="ab" onSubmit={onSubmit} onInputChange={onInputChange} />);
+      box().setSelectionRange(1, 1);
+      fireEvent.keyDown(box(), { key: 'Enter', altKey: true });
+      expect(onInputChange).toHaveBeenCalledWith('a\nb');
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('Enter during an IME composition does not send', () => {
+      const onSubmit = vi.fn();
+      render(<ChatView messages={[]} input="hi" onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('pasted image without text goes to onPasteFiles and skips the native paste', () => {
+      const onPasteFiles = vi.fn();
+      const file = imageFile();
+      render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+      const notPrevented = fireEvent.paste(box(), { clipboardData: pasteData({ files: [file] }) });
+      expect(onPasteFiles).toHaveBeenCalledWith([file]);
+      expect(notPrevented).toBe(false);
+    });
+
+    it('an image next to text (Excel, Word, Sheets) pastes the text only', () => {
+      const onPasteFiles = vi.fn();
+      render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+      const notPrevented = fireEvent.paste(box(), {
+        clipboardData: pasteData({ text: 'a\tb', files: [imageFile()] }),
+      });
+      expect(onPasteFiles).not.toHaveBeenCalled();
+      expect(notPrevented).toBe(true);
+    });
+
+    it('falls back to the clipboard items and skips an item with no file', () => {
+      const onPasteFiles = vi.fn();
+      const file = imageFile();
+      render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+      fireEvent.paste(box(), {
+        clipboardData: pasteData({
+          items: [
+            { kind: 'file', getAsFile: () => null },
+            { kind: 'string', getAsFile: () => null },
+            { kind: 'file', getAsFile: () => file },
+          ],
+        }),
+      });
+      expect(onPasteFiles).toHaveBeenCalledWith([file]);
+    });
+
+    it('pasting files without an onPasteFiles prop does nothing special', () => {
+      render(<ChatView messages={[]} />);
+      const notPrevented = fireEvent.paste(box(), { clipboardData: pasteData({ files: [imageFile()] }) });
+      expect(notPrevented).toBe(true);
+    });
+
+    it('the emoji button inserts the emoji at the caret and is disabled while sending', async () => {
+      const user = userEvent.setup();
+      const onInputChange = vi.fn();
+      const { rerender } = render(<ChatView messages={[]} input="ab" onInputChange={onInputChange} />);
+      box().setSelectionRange(1, 1);
+      await user.click(screen.getByLabelText('copilotInsertEmoji'));
+      await user.click(await screen.findByText('😀'));
+      expect(onInputChange).toHaveBeenCalledWith('a😀b');
+      rerender(<ChatView messages={[]} input="ab" isSending />);
+      expect(screen.getByLabelText('copilotInsertEmoji')).toBeDisabled();
+    });
+
+    it('a message with a line break renders a <br> in the bubble', () => {
+      const { container } = render(
+        <ChatView messages={[{ id: '1', role: 'user', text: 'one\ntwo' }]} />,
+      );
+      expect(container.querySelector('br')).not.toBeNull();
+    });
+
+    it('helpers: pastedFilesToAttach, composerKeyAction, insertAtCaret', () => {
+      expect(pastedFilesToAttach(null)).toEqual([]);
+      expect(composerKeyAction({ key: 'a' })).toBeNull();
+      expect(composerKeyAction({ key: 'Enter', ctrlKey: true })).toBeNull();
+      expect(composerKeyAction({ key: 'Enter' })).toBe('send');
+      expect(insertAtCaret('abcd', 1, 3, 'X')).toEqual({ value: 'aXd', caret: 2 });
+    });
   });
 });

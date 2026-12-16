@@ -21,6 +21,8 @@ passthrough surface and its own link handling, both of which would have to be re
 model-authored input. The renderer stays small on purpose — the whole supported grammar is five
 regexes at the top of the file.
 
+User messages go through the same renderer: the composer lets people type line breaks (Shift+Enter / Alt+Enter, see [copilot-chat-composer.md](copilot-chat-composer.md)), and `renderParagraph` shows each one as a `<br>`.
+
 Mechanically: the message is split on `\n`, and each line is classified as a heading, a table start,
 a list start, or paragraph text; inline formatting is then applied per line by a single alternation
 regex (`INLINE_RE`). Nothing is ever inserted as HTML — every node is a React element, so anything
