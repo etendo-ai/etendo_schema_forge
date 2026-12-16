@@ -856,6 +856,7 @@ rules, the same as in the app:
 | Code that is not a custom field of the resource (including another account's) | `400 unknown_custom_field` |
 | Inactive custom field | `400 inactive_custom_field` |
 | Value of the wrong type, or not an option of a list | `400 invalid_custom_field_value` |
+| Text longer than 2000 characters (checked by Etendo; the `detail` is its message, naming the field and the limit) | `400 invalid_custom_field_value` |
 | `custom_fields` that is not an object | `400 invalid_custom_fields` |
 | The account has no custom fields (flag off) | `400 custom_fields_disabled` |
 | A mandatory field left empty where the app requires it, or a field locked by the record's state | `422`, Etendo's code and message |
