@@ -17,15 +17,14 @@ import SifAttachmentsSection from '@/windows/custom/shared/SifAttachmentsSection
 import { sifOptionLabel } from '@/windows/custom/shared/InvoiceSifStep.jsx';
 import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
-import { FISCAL_TONE_CLS } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+// ETP-6727: TicketBAI status labels and tones, shared with the list badges and the fiscal monitor.
+import { FISCAL_TONE_CLS, fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 // The one rule that says which SIF fields are mandatory, shared with the "Datos fiscales" step.
 import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js';
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
 // ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
 import { isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
-// ETP-6727: TicketBAI status labels and tones, shared with the list badges and the fiscal monitor.
-import { fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
