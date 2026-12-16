@@ -153,7 +153,11 @@ describe('custom fields — flag on', () => {
     const { etag } = await readWithEtag(path());
     const tooLong = expectErrorDocument(await patchCustom({ [code]: 'x'.repeat(2001) }, etag), 400, 'invalid_custom_field_value');
     assert.equal(tooLong.source.pointer, `/data/attributes/custom_fields/${code}`);
-    assert.doesNotMatch(JSON.stringify(tooLong), /Value too long|ETGO_|textValue/);
+    assert.equal(typeof tooLong.detail, 'string');
+    assert.ok(tooLong.detail.length > 0, 'the refusal carries a translated detail');
+    const leaked = JSON.stringify(tooLong);
+    assert.doesNotMatch(leaked, /Value too long|ETGO_|textValue/);
+    assert.equal(leaked.includes(text.id), false, 'the definition id does not leak');
     const longest = await patchCustom({ [code]: 'x'.repeat(2000) }, etag);
     expectStatus(longest, 200);
     assert.equal((await readWithEtag(path())).res.json.data.attributes.custom_fields[code].length, 2000);
