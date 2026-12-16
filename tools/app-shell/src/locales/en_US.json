@@ -27862,6 +27862,8 @@
     "agingColDocDate": "Document date",
     "agingColCurrent": "Current",
     "agingColCredits": "Credits",
+    "agingColOverdueTotal": "Overdue total",
+    "agingColOverdueNet": "Overdue net",
     "agingOpenInvoice": "Open invoice {doc}",
     "agingBracketsOrder": "Each limit must be greater than the previous one.",
     "taxKpiTaxBase": "Tax base",
