@@ -1,8 +1,8 @@
 {
   "version": "0.8.0",
   "generatedAt": "2026-06-26T17:01:05.650Z",
-  "updatedAt": "2026-12-14T15:27:26.709Z",
-  "checksum": "24f5ffdc27493c0d",
+  "updatedAt": "2026-12-16T13:01:30.425Z",
+  "checksum": "cbc382f6f847f861",
   "frontendContract": {
     "window": {
       "id": "138",
@@ -11,6 +11,7 @@
       "category": "configuration",
       "hidePrint": true,
       "hideCreate": true,
+      "readOnly": true,
       "hideMoreMenu": true,
       "hideDelete": true,
       "hideDeleteButton": true,
@@ -287,6 +288,7 @@
       "category": "configuration",
       "hidePrint": true,
       "hideCreate": true,
+      "readOnly": true,
       "hideMoreMenu": true,
       "hideDelete": true,
       "hideDeleteButton": true,
@@ -514,9 +516,9 @@
       "taxCategory": {
         "get": true,
         "getById": true,
-        "post": true,
-        "put": true,
-        "patch": true,
+        "post": false,
+        "put": false,
+        "patch": false,
         "delete": false,
         "listUrl": "/sws/neo/tax-category/taxCategory",
         "detailUrl": "/sws/neo/tax-category/taxCategory/{id}",
@@ -541,7 +543,8 @@
       "parentFilter": "parentId={id} for child entities"
     },
     "window": {
-      "category": "configuration"
+      "category": "configuration",
+      "readOnly": true
     }
   },
   "testManifest": {
