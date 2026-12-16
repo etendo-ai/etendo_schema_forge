@@ -37,6 +37,12 @@ const CHART_TREE_SUPPORTED = typeof buildRenderChartTree === 'function';
 const { buildRenderGroupsTree, groupsTemplateFile } = await loadReportCli('report-groups').catch(() => ({}));
 const GROUPS_TREE_SUPPORTED = typeof buildRenderGroupsTree === 'function';
 const { buildPeriodMeta, normalizeCompareMode, maxPeriodBucketsFor } = await loadReportCli('report-periods');
+// ETP-6711: the Excel opt-in (contract.xlsxSheet: autofilter + frozen header row), the SAME module the report server applies. It needs
+// a core that ships it and jszip resolvable from there; otherwise the Excel simply comes out unfiltered, the export never fails.
+const { xlsxSheetOptionsFor, applyXlsxSheetOptions } = await loadReportCli('xlsx-sheet-options').catch((e) => {
+  console.warn(`[report-api] xlsxSheet post-processing disabled (${e.message.split('\n')[0]})`);
+  return {};
+});
 
 const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
 const ROOT = resolve(ARTIFACTS_DIR, '..');
@@ -1111,7 +1117,9 @@ export default function reportApiPlugin(options = {}) {
             res.setHeader('Content-Type', contentType);
             const body = Buffer.from(await jsRes.arrayBuffer());
             // ETP-6719: a CSV starts with the UTF-8 BOM (same as the deployed report server), or Excel mangles accents.
-            res.end(format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
+            // ETP-6711: an Excel whose template opts in (contract.xlsxSheet) gets a frozen header row and an autofilter, exactly as in the report server.
+            const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
+            res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
             // ETP-6239: a bad `periods` value is the caller's, not a server failure.
             res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;
