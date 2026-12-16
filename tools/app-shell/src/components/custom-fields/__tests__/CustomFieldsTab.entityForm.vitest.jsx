@@ -31,7 +31,18 @@ import {
   requestNavigation, subscribeNavigationPrompt, savePendingNavigation,
 } from '@/lib/unsavedChanges.js';
 
-const ok = (record) => ({ ok: true, status: 200, json: async () => ({ response: { status: 0, data: [record] } }) });
+// ETP-6747: the wire shape of the record's own window (`attrValues=true`, com.etendoerp.go CustomFieldValuesPayload).
+const wire = ({ id, spec, editable, definitions, _attributes }) => ({
+  response: {
+    status: 0,
+    customFields: { spec, definitions },
+    data: [{
+      id, updated: 'upd', _customFieldsVersion: 'ver', _customFieldsEditable: editable,
+      _customFields: Object.fromEntries(Object.entries(_attributes).map(([key, { value }]) => [key, value])),
+    }],
+  },
+});
+const ok = (record) => ({ ok: true, status: 200, json: async () => wire(record) });
 const DEFS = [
   { id: 'T1', name: 'Reference', dataType: 'T', sequenceNumber: 10 },
   { id: 'N1', name: 'Quantity', dataType: 'N', sequenceNumber: 20 },
@@ -42,8 +53,8 @@ const DEFS = [
   },
 ];
 const record = (overrides = {}) => ({ id: 'R1', spec: 'sales-order', editable: true, definitions: DEFS, _attributes: {}, ...overrides });
-const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1' }, spec: 'sales-order', ...extra });
-const writeBody = () => JSON.parse(mockApiFetch.mock.calls.find(([path]) => path.includes('attributeValue'))[1].body);
+const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1' }, spec: 'sales-order', entity: 'header', ...extra });
+const writeBody = () => JSON.parse(mockApiFetch.mock.calls.find(([, options]) => options?.method === 'PATCH')[1].body);
 
 describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
   const originalTz = process.env.TZ;
@@ -62,8 +73,8 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { N1: { value: 1234.56 } } })));
       await user.click(screen.getByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody()).toEqual({ attrSpec: 'sales-order', recordId: 'R1', values: { N1: 1234.56 } });
-      expect(typeof writeBody().values.N1).toBe('number');
+      expect(writeBody()).toEqual({ updated: 'upd', _customFieldsVersion: 'ver', _customFields: { N1: 1234.56 } });
+      expect(typeof writeBody()._customFields.N1).toBe('number');
     });
 
     it('shows a stored decimal in the localized plain form while read-only (comma, no raw dot)', async () => {
@@ -101,7 +112,7 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record()));
       await user.click(await screen.findByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ D1: '2026-08-11' });
+      expect(writeBody()._customFields).toEqual({ D1: '2026-08-11' });
     });
   });
 
@@ -136,7 +147,7 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record()));
       await user.click(await screen.findByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ L1: null });
+      expect(writeBody()._customFields).toEqual({ L1: null });
     });
 
     it('picking an option posts its key', async () => {
@@ -146,7 +157,7 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { L1: { value: 'S' } } })));
       await user.click(await screen.findByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ L1: 'S' });
+      expect(writeBody()._customFields).toEqual({ L1: 'S' });
     });
   });
 
@@ -158,7 +169,7 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record()));
       fireEvent.click(screen.getByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ T1: null });
+      expect(writeBody()._customFields).toEqual({ T1: null });
     });
 
     it('shows a field refusal under its input and none under the others', async () => {
@@ -205,7 +216,7 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       expect(perform).not.toHaveBeenCalled();
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'keep me' } } })));
       await expect(savePendingNavigation()).resolves.toBe(true);
-      expect(writeBody().values).toEqual({ T1: 'keep me' });
+      expect(writeBody()._customFields).toEqual({ T1: 'keep me' });
       expect(perform).toHaveBeenCalledTimes(1);
       unsubscribe?.();
     });

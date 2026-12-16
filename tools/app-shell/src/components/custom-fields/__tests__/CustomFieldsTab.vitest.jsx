@@ -36,7 +36,19 @@ vi.mock('@/components/contract-ui/EntityForm.jsx', () => ({
 import { toast } from 'sonner';
 import CustomFieldsTab from '../CustomFieldsTab.jsx';
 
-const ok = (record) => ({ ok: true, status: 200, json: async () => ({ response: { status: 0, data: [record] } }) });
+// ETP-6747: the record's own window answers (`attrValues=true`); fixtures are written in the tab's shape and sent
+// in the wire shape of com.etendoerp.go `CustomFieldValuesPayload`.
+const wire = ({ id, spec, editable, definitions, _attributes }) => ({
+  response: {
+    status: 0,
+    customFields: { spec, definitions },
+    data: [{
+      id, updated: `upd-${id}`, _customFieldsVersion: `ver-${id}`, _customFieldsEditable: editable,
+      _customFields: Object.fromEntries(Object.entries(_attributes).map(([key, { value }]) => [key, value])),
+    }],
+  },
+});
+const ok = (record) => ({ ok: true, status: 200, json: async () => wire(record) });
 const record = (overrides = {}) => ({
   id: 'R1', spec: 'sales-order', editable: true,
   definitions: [
@@ -50,10 +62,12 @@ const record = (overrides = {}) => ({
 describe('CustomFieldsTab (ETP-6590)', () => {
   beforeEach(() => { mockApiFetch.mockReset(); vi.mocked(toast.success).mockClear(); vi.mocked(toast.error).mockClear(); });
 
-  it('reads the record fields and posts only the changed keys', async () => {
+  // ETP-6747 repro: a manual role reaches the window but not the Settings window (`attribute-definition` spec), so
+  // both calls must go through the record's own window and never through `/attribute-definition/`.
+  it('reads and writes through the record\'s window, never the attribute-definition spec', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record()));
-    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" />);
-    expect(mockApiFetch.mock.calls[0][0]).toBe('/attribute-definition/attributeDefinition?attrSpec=sales-order&attrRecord=R1');
+    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" entity="header" />);
+    expect(mockApiFetch.mock.calls[0][0]).toBe('/sales-order/header/R1?attrValues=true');
     const qty = await screen.findByTestId('cf-N1');
     expect(screen.getByTestId('cf-T1').value).toBe('abc');
     fireEvent.change(qty, { target: { value: '5' } });
@@ -61,20 +75,22 @@ describe('CustomFieldsTab (ETP-6590)', () => {
     fireEvent.click(screen.getByTestId('custom-fields-save'));
     await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
     const [path, options] = mockApiFetch.mock.calls[1];
-    expect(path).toBe('/attribute-definition/attributeValue');
-    expect(JSON.parse(options.body)).toEqual({ attrSpec: 'sales-order', recordId: 'R1', values: { N1: 5 } });
+    expect(path).toBe('/sales-order/header/R1?attrValues=true');
+    expect(options.method).toBe('PATCH');
+    expect(JSON.parse(options.body)).toEqual({ updated: 'upd-R1', _customFieldsVersion: 'ver-R1', _customFields: { N1: 5 } });
     await waitFor(() => expect(screen.queryByTestId('custom-fields-save')).toBeNull());
+    expect(mockApiFetch.mock.calls.some(([url]) => url.includes('/attribute-definition/'))).toBe(false);
   });
 
   it('a save that finishes after switching record does not show the old record', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record()));
-    const { rerender } = render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" />);
+    const { rerender } = render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" entity="header" />);
     fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '5' } });
     let finishSave;
     mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
     fireEvent.click(screen.getByTestId('custom-fields-save'));
     mockApiFetch.mockResolvedValueOnce(ok(record({ id: 'R2', _attributes: { T1: { value: 'second' } } })));
-    rerender(<CustomFieldsTab recordId="R2" data={{ id: 'R2' }} spec="sales-order" />);
+    rerender(<CustomFieldsTab recordId="R2" data={{ id: 'R2' }} spec="sales-order" entity="header" />);
     await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('second'));
     finishSave(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
     await new Promise((r) => setTimeout(r, 0));
@@ -85,20 +101,20 @@ describe('CustomFieldsTab (ETP-6590)', () => {
   it('hides itself when the window has no custom fields', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record({ definitions: [], _attributes: {} })));
     const onVisibilityChange = vi.fn();
-    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" onVisibilityChange={onVisibilityChange} />);
+    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" entity="header" onVisibilityChange={onVisibilityChange} />);
     await waitFor(() => expect(onVisibilityChange).toHaveBeenCalledWith(false));
   });
 
   it('renders read-only when the server answers editable: false', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false })));
-    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" />);
+    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" entity="header" />);
     expect((await screen.findByTestId('cf-T1')).disabled).toBe(true);
     expect(screen.getByTestId('custom-fields-locked-hint')).toBeTruthy();
   });
 
   it('shows a refusal naming one field under that field', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record()));
-    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" />);
+    render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" entity="header" />);
     fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '7' } });
     mockApiFetch.mockResolvedValueOnce({
       ok: false, status: 422, json: async () => ({ error: { message: 'Bad number', field: 'N1' } }),
@@ -108,7 +124,7 @@ describe('CustomFieldsTab (ETP-6590)', () => {
   });
 
   it('renders nothing and reads nothing on a new record, and declares itself hidden while new', () => {
-    const { container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" />);
+    const { container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" entity="header" />);
     expect(mockApiFetch).not.toHaveBeenCalled();
     expect(container.innerHTML).toBe('');
     expect(CustomFieldsTab.hiddenWhileNew).toBe(true);
@@ -116,9 +132,9 @@ describe('CustomFieldsTab (ETP-6590)', () => {
   });
 
   const refusal = (status, body = {}) => ({ ok: false, status, json: async () => body });
-  const readCalls = () => mockApiFetch.mock.calls.filter(([path]) => path.includes('attributeDefinition'));
-  const writeBody = () => JSON.parse(mockApiFetch.mock.calls.find(([path]) => path.includes('attributeValue'))[1].body);
-  const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1' }, spec: 'sales-order', ...extra });
+  const readCalls = () => mockApiFetch.mock.calls.filter(([, options]) => !options?.method);
+  const writeBody = () => JSON.parse(mockApiFetch.mock.calls.find(([, options]) => options?.method === 'PATCH')[1].body);
+  const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1' }, spec: 'sales-order', entity: 'header', ...extra });
 
   describe('visibility reporting', () => {
     it('reports true when the window has definitions, and never reports before the first answer', async () => {
@@ -140,11 +156,11 @@ describe('CustomFieldsTab (ETP-6590)', () => {
 
   describe('new (unsaved) record', () => {
     it('reads nothing while new and reads once the record is saved (isNew flips, id arrives)', async () => {
-      const { rerender, container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" />);
+      const { rerender, container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" entity="header" />);
       expect(mockApiFetch).not.toHaveBeenCalled();
       expect(container.innerHTML).toBe('');
       mockApiFetch.mockResolvedValueOnce(ok(record()));
-      rerender(<CustomFieldsTab recordId="R1" isNew={false} data={{ id: 'R1' }} spec="sales-order" />);
+      rerender(<CustomFieldsTab recordId="R1" isNew={false} data={{ id: 'R1' }} spec="sales-order" entity="header" />);
       expect(await screen.findByTestId('cf-T1')).toBeTruthy();
       expect(readCalls()).toHaveLength(1);
     });
@@ -185,7 +201,7 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2', updated: 'u1' } })} />);
       await act(async () => {});
       expect(readCalls()).toHaveLength(2);
-      expect(readCalls()[1][0]).toContain('attrRecord=R2');
+      expect(readCalls()[1][0]).toContain('/R2?attrValues=true');
     });
 
     it('re-reads when data.updated changes and keeps showing the record meanwhile', async () => {
@@ -217,7 +233,7 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2' } })} />);
       await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('other'));
       expect(screen.queryByTestId('custom-fields-save')).toBeNull();
-      expect(readCalls()[1][0]).toContain('attrRecord=R2');
+      expect(readCalls()[1][0]).toContain('/R2?attrValues=true');
     });
 
     it('ignores the answer of a previous record that arrives late', async () => {
@@ -281,7 +297,7 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: {} })));
       fireEvent.click(screen.getByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ T1: null });
+      expect(writeBody()._customFields).toEqual({ T1: null });
     });
 
     it('whitespace-only text is sent as null', async () => {
@@ -291,7 +307,7 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: {} })));
       fireEvent.click(screen.getByTestId('custom-fields-save'));
       await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
-      expect(writeBody().values).toEqual({ T1: null });
+      expect(writeBody()._customFields).toEqual({ T1: null });
     });
 
     it('does not offer Save when the edit equals the stored value, and Discard restores it', async () => {

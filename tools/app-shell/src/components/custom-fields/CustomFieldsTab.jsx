@@ -20,8 +20,10 @@ import {
  * Props (DetailView passes the record props to every tab-placement custom component; see AttachmentsTab):
  *   recordId, data, isNew   - the record. A new record has no id to read against: the tab is hidden until the
  *                             record is saved (static `hiddenWhileNew`, read by DetailView) and renders nothing.
- *   spec                    - the window's spec, the `attrSpec` of both calls.
- *   tableName, config       - accepted for the generator's item shape; the record calls need only the spec.
+ *   spec, entity            - the window's spec and its header entity (DetailView's `entity`): both calls go
+ *                             through the record's own window (`/<spec>/<entity>/<id>?attrValues=true`), so access
+ *                             follows that window and never needs the Settings window (ETP-6747).
+ *   tableName, config       - accepted for the generator's item shape; the record calls need only spec + entity.
  *   accessReadOnly          - the role only reads the window: the values are shown, never editable.
  *   isDocumentReadOnly      - NOT used as a lock. Whether the values can change is the server's `editable`, which
  *                             applies the window's own rule (DOCUMENT / PROCESSED / NONE); a status check here
@@ -29,7 +31,8 @@ import {
  *                             takes part in the re-read key, so a completed/reactivated document is read again.
  *   onVisibilityChange      - called with `false` when the window has no active custom fields, so the tab hides.
  *
- * Save / discard: the values are a separate write from the header (`POST .../attributeValue`), so they cannot ride
+ * Save / discard: the values are a separate write from the header (a `PATCH` of the record carrying only its custom
+ * fields, `updated` and their version), so they cannot ride
  * the header's Save. The tab keeps a local draft and shows Save / Discard while it holds edits — the shape of the
  * secondary-tab line editor in DetailView. Only the changed keys are sent (merge semantics). The draft is
  * registered with the unsaved-changes guard, so leaving the record asks first and can save it.
@@ -39,6 +42,7 @@ export default function CustomFieldsTab({
   data,
   isNew,
   spec,
+  entity,
   accessReadOnly = false,
   isDocumentReadOnly,
   onVisibilityChange,
@@ -65,12 +69,12 @@ export default function CustomFieldsTab({
   const dirty = editable && dirtyKeys.length > 0;
 
   const load = useCallback(async () => {
-    if (!persisted || !spec) return;
+    if (!persisted || !spec || !entity) return;
     const seq = ++requestSeq.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const answer = await readRecordFields(apiFetch, ui, spec, recordId);
+      const answer = await readRecordFields(apiFetch, ui, spec, entity, recordId);
       if (seq !== requestSeq.current) return;
       setRecord(answer);
       // A record the server no longer lets change keeps no draft: the user could not save it anyway.
@@ -80,7 +84,7 @@ export default function CustomFieldsTab({
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [apiFetch, ui, spec, recordId, persisted]);
+  }, [apiFetch, ui, spec, entity, recordId, persisted]);
 
   // Another record: start clean.
   useEffect(() => {
@@ -141,7 +145,7 @@ export default function CustomFieldsTab({
     // read) must not overwrite what is on screen now.
     const seq = ++requestSeq.current;
     try {
-      const answer = await writeRecordFields(apiFetch, ui, spec, recordId, values);
+      const answer = await writeRecordFields(apiFetch, ui, spec, entity, record, values);
       toast.success(ui('customFieldsTabSaved'));
       if (seq !== requestSeq.current) return true;
       if (answer) setRecord(answer);
@@ -163,7 +167,7 @@ export default function CustomFieldsTab({
     } finally {
       setSaving(false);
     }
-  }, [apiFetch, ui, spec, recordId, stored, draft, definitions, load]);
+  }, [apiFetch, ui, spec, entity, record, stored, draft, definitions, load]);
 
   useUnsavedChangesGuard(dirty, save);
 

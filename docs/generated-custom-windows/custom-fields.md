@@ -129,7 +129,9 @@ personalizables** / *Custom fields* tab in its record detail, next to Attachment
 
 The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
 administrator gate: any role that can read the window sees the values, and a role with read-only access to
-the window sees them read-only. Windows opted in today: the 25 listed in
+the window sees them read-only. The tab reads and writes through the record's own window
+(`GET`/`PATCH /sws/neo/<spec>/<entity>/<id>?attrValues=true`), never through this page's `attribute-definition`
+spec, so a manual role without access to Settings still fills the values of the windows it can open (ETP-6747). Windows opted in today: the 25 listed in
 `docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
 are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
 through the API.
@@ -196,6 +198,10 @@ All through `useApiFetch(NEO_BASE)` (the app session, its headers and language);
 | Edit / reorder / (de)activate | `PUT …/attributeDefinition/<id>` with `updated` |
 | Options | `POST`/`PUT`/`DELETE …/enumOption[/<id>]` for the added, changed and removed ones |
 | Delete | `DELETE …/attributeDefinition/<id>` |
+
+The record tab does not use this spec: it goes through the record's window (`GET /sws/neo/<spec>/<entity>/<id>?attrValues=true`,
+saved with a `PATCH` of the same URL carrying only `updated`, `_customFieldsVersion` and `_customFields`), so its access
+follows that window (ETP-6747).
 
 Reordering is two `PUT`s (no bulk endpoint); the page reloads after every write, so a half-applied swap is
 shown as the backend holds it, never as the page wished it. Creating a list is one `POST` for the field

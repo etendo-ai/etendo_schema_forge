@@ -1,8 +1,8 @@
 /**
- * ETP-6590 — pure helpers of the "Custom fields" record tab (CustomFieldsTab.jsx): turn the record answer of
- * `GET /sws/neo/attribute-definition/attributeDefinition?attrSpec&attrRecord` (ETP-6588) into the field
- * descriptors and form values `EntityForm` renders, and the user's edits back into the merge payload of
- * `POST /sws/neo/attribute-definition/attributeValue`.
+ * ETP-6590 — pure helpers of the "Custom fields" record tab (CustomFieldsTab.jsx): turn the record answer (read
+ * through the record's window with `attrValues=true` and mapped by `customFieldsApi.toRecordFields`, ETP-6747) into
+ * the field descriptors and form values `EntityForm` renders, and the user's edits back into the merge payload
+ * (`_customFields`) of the record's `PATCH`.
  *
  * Values live in the form as strings, the way EntityForm reports them: text as typed, a number as its clean
  * dot-decimal string (MaskedAmountInput), a date as `yyyy-MM-dd` (DateField), a list value as its option key.
