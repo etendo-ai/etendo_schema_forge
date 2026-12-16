@@ -21280,6 +21280,8 @@
     "copilotFeaturedOnly": "Mostrar solo destacados",
     "copilotBackToProfiles": "Volver a agentes",
     "copilotAttachFile": "Adjuntar archivo",
+    "copilotInputHint": "Intro para enviar, Alt+Intro o Mayús+Intro para nueva línea",
+    "copilotInsertEmoji": "Insertar emoji",
     "copilotConversations": "Conversaciones",
     "copilotNewConversation": "Nueva conversación",
     "copilotSearchConversations": "Buscar conversaciones...",

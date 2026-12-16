@@ -48,6 +48,10 @@ export function SupportCaseView({ caseId }) {
     event.target.value = '';
   };
 
+  const handlePasteFiles = (pasted) => {
+    for (const file of pasted) actions.addPendingFile(file);
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="SupportCaseView">
       <ChatView
@@ -56,6 +60,7 @@ export function SupportCaseView({ caseId }) {
         onInputChange={actions.setInput}
         onSubmit={handleSubmit}
         onFileChange={handleFileChange}
+        onPasteFiles={handlePasteFiles}
         onRemoveFile={actions.removePendingFile}
         files={state.pendingFiles || []}
         isSending={Boolean(state.isSending)}

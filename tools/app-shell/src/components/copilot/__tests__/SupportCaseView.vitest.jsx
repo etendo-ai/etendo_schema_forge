@@ -15,6 +15,7 @@ vi.mock('../ChatView.jsx', () => ({
       {p.messages.map((m) => <span key={m.id}>{m.role}:{m.text}</span>)}
       {p.footer}
       <button type="button" onClick={p.onSubmit}>send</button>
+      <button type="button" onClick={() => p.onPasteFiles?.([{ name: 'p1.png' }, { name: 'p2.png' }])}>paste</button>
     </div>
   ),
 }));
@@ -59,5 +60,16 @@ describe('SupportCaseView renders the Copilot ChatView', () => {
     fireEvent.click(screen.getByText('send'));
     await vi.waitFor(() => expect(actions.sendMessage).toHaveBeenCalled());
     expect(actions.reopenConversation).toHaveBeenCalledWith('C1');
+  });
+});
+
+describe('SupportCaseView pasted files', () => {
+  it('adds every pasted file to the pending files of the case', () => {
+    status = 'open';
+    actions.addPendingFile.mockClear();
+    render(<SupportCaseView caseId="C1" />);
+    fireEvent.click(screen.getByText('paste'));
+    expect(actions.addPendingFile).toHaveBeenCalledTimes(2);
+    expect(actions.addPendingFile).toHaveBeenCalledWith({ name: 'p1.png' });
   });
 });
