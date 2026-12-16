@@ -133,6 +133,16 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   );
 }
 
+/** The unit cost of a row at the stock date and, when comparing, at the compared date; a group (and the total) has none. */
+function CostCells({ row, compare, isGroup }) {
+  return (
+    <>
+      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost)}</td>
+      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost_ref)}</td>}
+    </>
+  );
+}
+
 // "Agotado" (there was stock at the compared date) is a warning; "Sin stock" just states it.
 function SoldOutBadge({ label }) {
   return <Tag variant="yellow" className="ml-2" label={label} data-testid="DynamicStockTable__soldOut" />;
@@ -214,7 +224,9 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           className={cn(TH, compare ? group : right)}
           data-testid="SortableTh__479680">{ui('stockReportQuantity')}</SortableTh>}
         {showUnits && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__uomHead">{ui('stockReportUom')}</th>}
-        {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>}
+        {showCost && (compare
+          ? <th scope="col" colSpan={2} className={cn(TH, group)} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>
+          : <th scope="col" className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>)}
         {showValue && <SortableTh
           field="value"
           sort={sort}
@@ -225,10 +237,11 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
       </tr>
       {compare && (
         <tr className="text-xs font-semibold text-text-primary bg-muted/40 border-b border-border">
-          {[showUnits && 'units', showValue && 'value'].filter(Boolean).flatMap((m) => [
+          {[showUnits && 'units', showCost && 'cost', showValue && 'value'].filter(Boolean).flatMap((m) => [
             ['cur', dates.current], ['ref', dates.compared],
-            ['var', m === 'value' && symbol ? ui('stockReportVariationValue', { symbol }) : ui('stockReportVariation')],
-            (m === 'value' || unitsPct) && ['pct', ui('stockReportVariationPct')],
+            // The cost is a figure of each date: no change columns for it.
+            m !== 'cost' && ['var', m === 'value' && symbol ? ui('stockReportVariationValue', { symbol }) : ui('stockReportVariation')],
+            (m === 'value' || (m === 'units' && unitsPct)) && ['pct', ui('stockReportVariationPct')],
           ].filter(Boolean).map(([k, text], i) => (
             <th key={`${m}-${k}`} scope="col" className={cn(TH, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border-subtle')} data-testid={`DynamicStockTable__${m}-${k}`}>{text}</th>
           )))}
@@ -251,8 +264,8 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
   const symbol = currency ? getCurrencySymbol(currency) : '';
   const showUnits = measure !== 'value';
   const showValue = measure !== 'units';
-  // The average cost is a figure of the day: with a comparison it would need a second column, so it is left out.
-  const showCost = measure === 'both' && !compare;
+  // The cost is a figure of each date: with a comparison the cost at the stock date and at the compared date show side by side.
+  const showCost = measure === 'both';
   const unitsPct = measure === 'units';
   // The drill opens from the units column, or from the value when only the value is shown.
   const drillOn = showUnits ? 'units' : 'value';
@@ -323,7 +336,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
                 {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
-                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost)}</td>}
+                {showCost && <CostCells row={row} compare={compare} isGroup={isGroup} />}
                 {showValue && <MeasureCells
                   row={row}
                   measure="value"
@@ -347,7 +360,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 showPct={unitsPct}
                 data-testid="MeasureCells__stock" />}
               {showUnits && <UomCell row={totals} data-testid="UomCell__stock" />}
-              {showCost && <td className={NUM} />}
+              {showCost && <CostCells row={totals} compare={compare} isGroup />}
               {showValue && <MeasureCells
                 row={totals}
                 measure="value"

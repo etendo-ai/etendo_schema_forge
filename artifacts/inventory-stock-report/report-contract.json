@@ -430,8 +430,8 @@
       "es_ES": "Var. % valor"
     },
     "groupsAvgCostRef": {
-      "en_US": "Average cost compared",
-      "es_ES": "Coste medio comparado"
+      "en_US": "Cost compared",
+      "es_ES": "Coste comparado"
     },
     "groupsTotal": {
       "en_US": "Total",
@@ -461,31 +461,19 @@
       "en_US": "Var. %",
       "es_ES": "Var. %"
     },
-    "hdrGroup": {
-      "en_US": "Group",
-      "es_ES": "Grupo"
+    "hdrWarehouse": {
+      "en_US": "Warehouse",
+      "es_ES": "Almacén"
     },
-    "hdrDepth": {
-      "en_US": "Depth",
-      "es_ES": "Profundidad"
-    },
-    "hdrType": {
-      "en_US": "Type",
-      "es_ES": "Tipo"
+    "hdrCategory": {
+      "en_US": "Category",
+      "es_ES": "Categoría"
     },
     "hdrCode": {
       "en_US": "Code",
       "es_ES": "Código"
     },
-    "hdrName": {
-      "en_US": "Name",
-      "es_ES": "Nombre"
-    },
-    "groupsTypeGroup": {
-      "en_US": "Group",
-      "es_ES": "Grupo"
-    },
-    "groupsTypeProduct": {
+    "hdrProduct": {
       "en_US": "Product",
       "es_ES": "Producto"
     },
