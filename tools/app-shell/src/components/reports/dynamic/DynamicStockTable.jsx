@@ -79,9 +79,22 @@ function UomCell({ row }) {
  * for value or when units is the only measure shown (`showPct`), its %. The quantity of a row that mixes units of measure
  * is "—" in every one of them (the value, in money, always has its figure).
  */
+/** A product (or the group of the products) that never had a stock movement has no value to show: "—" in every value cell (ETP-6711). */
+function NoFigureCells({ compare }) {
+  const ui = useUI();
+  const dash = (id) => <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportNoHistory')} data-testid={`DynamicStockTable__value${id}`}>—</td>;
+  return (
+    <>
+      {dash('')}
+      {compare && <>{dash('Ref')}{dash('Variation')}{dash('VariationPct')}</>}
+    </>
+  );
+}
+
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
+  if (!isUnits && row.noHistory) return <NoFigureCells compare={compare} />;
   if (isUnits && hasMixedUom(row)) {
     return (
       <>
@@ -130,6 +143,10 @@ function NoStockBadge({ label }) {
 }
 
 /** Chevron of a group row; items (and groups with nothing under them) keep the space so the names line up. */
+function NoHistoryBadge({ label }) {
+  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noHistory" />;
+}
+
 function GroupToggle({ row, name, open, onToggle }) {
   const ui = useUI();
   if (!row.hasChildren) return <span className="w-6 h-6 shrink-0" />;
@@ -261,7 +278,10 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
             const open = expanded.has(row.node_id);
             const name = stockRowName(row);
             const label = stockRowLabel(row);
-            const noStock = row.type === 'item' && !isGroup && Number(row.qty) === 0;
+            const noHistory = row.noHistory === true;
+            // A product that never moved is tagged for that, not for "no stock" (ETP-6711); a product group of only such products too.
+            const noHistoryTag = noHistory && (row.type === 'item' || row.groupType === 'product');
+            const noStock = row.type === 'item' && !isGroup && Number(row.qty) === 0 && !noHistory;
             const opener = (which) => (drillable(row) && which === drillOn ? () => onDrill(row, which) : null);
             return (
               <tr
@@ -269,7 +289,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 className={cn(
                   'group transition-colors', REPORT_TABLE.row,
                   isGroup && 'font-semibold bg-muted/20',
-                  noStock && 'text-muted-foreground',
+                  (noStock || noHistory) && 'text-muted-foreground',
                   row.depth === 0 && isGroup && 'shadow-[inset_2px_0_0_hsl(var(--primary)/0.35)]',
                 )}
                 data-testid="DynamicStockTable__row"
@@ -289,7 +309,11 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                     {isGroup && <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums" data-testid="DynamicStockTable__count">({row.childCount})</span>}
                     {row.soldOut && <SoldOutBadge label={ui('stockReportSoldOut')} data-testid="SoldOutBadge__stock" />}
                     {noStock && !row.soldOut && <NoStockBadge label={ui('stockReportNoStock')} data-testid="NoStockBadge__stock" />}
+                    {noHistoryTag && <NoHistoryBadge label={ui('stockReportNoHistory')} data-testid="NoHistoryBadge__stock" />}
                   </div>
+                  {isGroup && noHistory && row.note && (
+                    <div className="text-xs font-normal text-muted-foreground" style={{ paddingLeft: `${row.depth * 16 + 28}px` }} data-testid="DynamicStockTable__note">{row.note}</div>
+                  )}
                 </td>
                 {showUnits && <MeasureCells
                   row={row}
@@ -299,7 +323,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
                 {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
-                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.unit_cost)}</td>}
+                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost)}</td>}
                 {showValue && <MeasureCells
                   row={row}
                   measure="value"

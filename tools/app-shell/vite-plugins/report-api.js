@@ -578,6 +578,8 @@ export default function reportApiPlugin(options = {}) {
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
                 // Scoped by the product's own org and the session's role orgs below, like the servlet.
                 'product-all': productQuery,
+                // ETP-6711: stockable products OR the ones with stock rows in scope (mirrors the servlet's buildStockableProductQuery; see below).
+                'product-stockable': productQuery,
                 'warehouse': {
                   fromWhere: `FROM m_warehouse WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
@@ -677,8 +679,8 @@ export default function reportApiPlugin(options = {}) {
                 },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
-              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
-              const PRODUCT_SELECTORS = ['product', 'product-all'];
+              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'product-stockable': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
+              const PRODUCT_SELECTORS = ['product', 'product-all', 'product-stockable'];
               const UNSTOCKED_PRODUCT_SELECTOR = PRODUCT_SELECTORS[1]; // the one with no stock clause, scoped by the product's own org
               const queryCfg = queries[type];
               if (!queryCfg) throw new Error(`Unknown selector type: ${type}`);
@@ -761,6 +763,28 @@ export default function reportApiPlugin(options = {}) {
                 whereFragments.push(
                   `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`
                 );
+              }
+
+              // ETP-6711: product-stockable = (active stockable product, isstocked 'Y' and producttype 'I', scoped by the product's own org
+              // and the role's orgs) OR (the "product" selector's stock rows in scope). Mirrors ReportSelectorsServlet.buildStockableProductQuery.
+              if (type === 'product-stockable') {
+                const stockable = ["m_product.isstocked = 'Y' AND m_product.producttype = 'I'"];
+                values.push(roleOrgIds);
+                stockable.push(`m_product.ad_org_id = ANY($${values.length})`);
+                const history = [];
+                if (selectedWarehouseIds.length > 0) {
+                  values.push(selectedWarehouseIds);
+                  history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.m_warehouse_id = ANY($${values.length}))`);
+                }
+                if (selectedOrgId) {
+                  values.push(selectedOrgId);
+                  const org = `$${values.length}`;
+                  stockable.push(`(ad_isorgincluded(m_product.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, m_product.ad_org_id, m_product.ad_client_id) <> -1)`);
+                  history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND (ad_isorgincluded(l.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, l.ad_org_id, m_product.ad_client_id) <> -1))`);
+                }
+                values.push(roleOrgIds);
+                history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`);
+                whereFragments.push(`AND ((${stockable.join(' AND ')}) OR (${history.join(' AND ')}))`);
               }
 
               // product-all is scoped by the product's own org (the servlet's `m_product.ad_org_id IN (:roleOrgIds)`).
