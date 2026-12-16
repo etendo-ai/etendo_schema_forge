@@ -38,7 +38,7 @@ describe('enforced HTML policy v3', () => {
     assert.match(csp.ContentSecurityPolicy, /default-src 'self'/);
     assert.match(csp.ContentSecurityPolicy, /frame-ancestors 'none'/);
     assert.match(csp.ContentSecurityPolicy, /upgrade-insecure-requests/);
-    assert.match(csp.ContentSecurityPolicy, /connect-src 'self' https:\/\/dataplane\.rum\.eu-west-3\.amazonaws\.com /);
+    assert.match(csp.ContentSecurityPolicy, /connect-src 'self' blob: https:\/\/dataplane\.rum\.eu-west-3\.amazonaws\.com /);
     assert.match(csp.ContentSecurityPolicy, /https:\/\/glitchtip\.example\.com; upgrade-insecure-requests/);
     assert.deepEqual(p.RemoveHeadersConfig, {
       Quantity: 1, Items: [{ Header: 'Content-Security-Policy-Report-Only' }],
