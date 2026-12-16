@@ -2954,13 +2954,19 @@ points, with one shared rule (`XMLUtils.findExemptionCauseError(Invoice)`):
   and the background process do not go through the completion hook, so the XML builder keeps the
   same check as last line of defense and throws instead of writing an empty `CausaExencion`.
 
-At Confirmar the taxes are read from the invoice **lines** (a summary tax replaced by its child
-taxes, `InvoiceTaxesToSend`), not from the invoice tax rows: those are not final until
-`C_Invoice_Post` recalculates them, and loading them in the hook broke completion when the
+At Confirmar the taxes are read from the tax rows of the invoice **lines** (`C_InvoiceLineTax`,
+`InvoiceTaxesToSend`), which the database fills every time a draft line is saved with the taxes
+really applied: the child taxes of a summary tax, or the component taxes of an "as per BOM"
+category. They are not read from the invoice tax rows (`C_InvoiceTax`): those are not final until
+`C_Invoice_Post` cleans them up, and loading them in the hook broke completion when the
 procedure deleted a stale row ("No row with the given identifier exists: [InvoiceTax#...]",
 QA BUG-1). The XML builder, which runs after posting, checks the final invoice tax rows.
 
-A tax counts as exempt when it is subject (not *No sujeto*) and flagged *Exento*. The cause is
+A tax counts as exempt when it is subject (not *No sujeto*), flagged *Exento* and not a
+withholding. An IRPF withholding flagged *Exento* (the negative child of "Arrendamientos 0% -19%R")
+needs no cause: only its 0% sibling does. The XML leaves such a withholding out of the breakdown,
+so its base is not added to the exempt one, and reports its amount in `RetencionSoportada`. The
+cause is
 resolved as the XML does: the tax value, or the organization SIF override when the tax has none
 (`TicketbaiTaxSif.exemptionCause`). Blank or spaces-only counts as missing. The message
 (`TBAI_EmptyExemptionCause`) names the first exempt tax without a cause. GO rewords it through
