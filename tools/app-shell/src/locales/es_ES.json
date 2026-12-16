@@ -18439,7 +18439,7 @@
     "paymentDoc": "Pago #{number}",
     "quotationDoc": "Presupuesto #{number}",
     "quotation": "Presupuesto",
-    "receiptDoc": "Albarán #{number}",
+    "receiptDoc": "Recibo #{number}",
     "returnDoc": "Devolución #{number}",
     "orderDoc": "Pedido #{number}",
     "creditNoteDoc": "Nota de crédito #{number}",

@@ -249,4 +249,4 @@ feature-level access check). The Java paths and JUnit specs live in the `com.ete
 Each link of the `matching` answer also carries `documentId` (the receipt or order header id). The Inbox result dialog
 renders every link as the related-documents pill (`DocChip`): click goes to `/goods-receipt/{id}` or `/purchase-order/{id}`
 (same tab, dialog closed), Ctrl/Cmd click opens a new tab; a footer "Ver factura" goes to `/purchase-invoice/{id}`.
-A link without `documentId` stays a plain pill. The `receiptDoc` label reads "Albarán" in es_ES and es_AR.
+A link without `documentId` stays a plain pill. The dialog pills say "Albarán" with their own keys; the related-documents chip label `receiptDoc` ("Recibo") is unchanged.

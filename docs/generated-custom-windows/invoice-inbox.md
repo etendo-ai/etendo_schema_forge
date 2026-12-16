@@ -682,8 +682,8 @@ What the SPA shows:
   The footer shows "Ver factura {nº}" (`invoiceInboxMatchViewInvoice*`) when the confirm answer has the invoice id
   (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar"; it is the blue `PopupButton` variant `brand` (`--primary`, the same colour as the Inbox's other primary buttons). Test ids:
   `invoice-inbox-match-pill-{lineNo}-{i}` (`data-navigable`), `invoice-inbox-matching-view-invoice`.
-- The goods-receipt pill label of the related-documents chips (`receiptDoc`) now reads "Albarán #n" in `es_ES` and `es_AR`
-  (it was "Recibo #n"), consistent with the sales shipment chip.
+- The dialog's own pills say "Albarán" (its `invoiceInboxMatchLink*` keys); the related-documents chip label `receiptDoc`
+  ("Recibo #n" in `es_ES` / `es_AR`) is not read by the dialog and was left as it was.
 - The "Cerrar" button is the shared pop-up pill (`PopupButton` variant `secondary` in a `PopupFooter`, ETP-6575; precedent: the result state of `SifSendingModal`), no icon.
 - A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán · línea {n} · {qty}"); no number is invented.
 - Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
