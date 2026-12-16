@@ -6,7 +6,7 @@ import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { Button } from '@/components/ui/button';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { ownsEnvironmentSubscription } from '@/lib/environmentPresentation.js';
-import { useSubscriptionPagePath, useSubscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
+import { MY_COMPANIES_PATH, subscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
 import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import {
   QUOTA_ALERT_PINNED,
@@ -19,11 +19,10 @@ import {
   quotaUsageWithPeriod,
 } from '@/lib/planQuotas.js';
 
-// Same exclusions as the payment banner: the subscription page the CTA leads to (`/account`, or
-// "Mis empresas" with the `my-companies-page` flag on — ETP-6060) already lists every quota with its
-// state, and `/upgrade` is a full-screen overlay the banner would sit invisibly under.
-function isHiddenOnPath(pathname, subscriptionPage) {
-  return [subscriptionPage, '/upgrade']
+// Same exclusions as the payment banner: the subscription page the CTA leads to ("Mis empresas" —
+// ETP-6060) already lists every quota with its state, and `/upgrade` is a full-screen overlay the banner would sit invisibly under.
+function isHiddenOnPath(pathname) {
+  return [MY_COMPANIES_PATH, '/upgrade']
     .some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
@@ -79,10 +78,9 @@ export function QuotaStatusBanner() {
   const items = useMemo(() => quotaAlertItems(quotas), [quotas]);
   const dismissKey = quotaBannerDismissKey(currentClientId, items);
   const [dismissedKey, setDismissedKey] = useState(null);
-  const subscriptionPage = useSubscriptionPagePath();
-  const ctaPath = useSubscriptionPath(currentClientId, MY_COMPANIES_SOURCES.QUOTA_BANNER);
+  const ctaPath = subscriptionPath(currentClientId, MY_COMPANIES_SOURCES.QUOTA_BANNER);
 
-  if (items.length === 0 || isHiddenOnPath(pathname, subscriptionPage)) return null;
+  if (items.length === 0 || isHiddenOnPath(pathname)) return null;
   const denied = items.some((item) => item.verdict === QUOTA_VERDICT_DENY);
   const pinned = items.some((item) => quotaAlertBehavior(item) === QUOTA_ALERT_PINNED);
   if (!pinned && (dismissedKey === dismissKey || readDismissed(dismissKey))) return null;

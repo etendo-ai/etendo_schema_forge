@@ -86,32 +86,66 @@ describe('paging and boxes', () => {
 });
 
 describe('buildSources390Csv', () => {
+  // `locale` is passed explicitly: the default is the stored UI locale (ETP-6719).
+  const EN = { locale: 'en_US' };
+  const ES = { locale: 'es_ES' };
+
   it('writes a BOM, a translated header and one line per row with Impuesto, amounts and boxes', () => {
-    const csv = buildSources390Csv([ROW], t);
-    expect(csv.startsWith('﻿')).toBe(true);
+    const csv = buildSources390Csv([ROW], t, EN);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
     const [header, line] = csv.slice(1).trim().split('\r\n');
     expect(header.split(',')).toContain('fm.m390.sources.col.tax');
     expect(line).toBe('2026-01-15,2026-01-16,F001,fm.sources.type.accrued,Acme,IVA 21%,21,1000.00,210.00,1210.00,05 06 99');
   });
 
-  it('adds the box contribution column with a box filter', () => {
-    const csv = buildSources390Csv([ROW], t, { box: 6 });
+  it('es_ES separates with ";" and writes rate, base, VAT and total with a decimal comma, BOM first', () => {
+    const csv = buildSources390Csv([ROW], t, ES);
+    expect(csv.charCodeAt(0)).toBe(0xFEFF);
     const [header, line] = csv.slice(1).trim().split('\r\n');
-    expect(header).toContain('fm.m390.sources.col.box_amount');
-    expect(line.endsWith(',210.00')).toBe(true);
+    expect(header.split(';')).toHaveLength(11);
+    expect(line).toBe('2026-01-15;2026-01-16;F001;fm.sources.type.accrued;Acme;IVA 21%;21;1000,00;210,00;1210,00;05 06 99');
   });
 
-  it('neutralizes formula-like values and quotes commas (csvField)', () => {
-    const csv = buildSources390Csv([{ ...ROW, party: '=HYPERLINK("http://x")', ref: '@SUM(A1)', tax: 'IVA, 21%', base: '-100.00' }], t);
+  it('defaults to the stored UI locale when none is given (es_ES by default: ";")', () => {
+    const [, line] = buildSources390Csv([ROW], t).slice(1).trim().split('\r\n');
+    expect(line.split(';')).toHaveLength(11);
+  });
+
+  it('adds the box contribution column with a box filter, as a number cell in the locale decimal', () => {
+    const [header, line] = buildSources390Csv([ROW], t, { ...EN, box: 6 }).slice(1).trim().split('\r\n');
+    expect(header).toContain('fm.m390.sources.col.box_amount');
+    expect(line.endsWith(',210.00')).toBe(true);
+    expect(buildSources390Csv([ROW], t, { ...ES, box: 6 }).trim().endsWith(';210,00')).toBe(true);
+  });
+
+  it('neutralizes formula-like TEXT cells and quotes commas and semicolons (csvField)', () => {
+    const csv = buildSources390Csv([{ ...ROW, party: '=HYPERLINK("http://x")', ref: '@SUM(A1)', tax: 'IVA, 21%' }], t, EN);
     const line = csv.slice(1).trim().split('\r\n')[1];
     expect(line).toContain(`"'=HYPERLINK(""http://x"")"`);
     expect(line).toContain("'@SUM(A1)");
     expect(line).toContain('"IVA, 21%"');
-    expect(line).toContain("'-100.00");
+    const es = buildSources390Csv([{ ...ROW, party: 'Acme; SL' }], t, ES).slice(1).trim().split('\r\n')[1];
+    expect(es).toContain('"Acme; SL"');
+  });
+
+  it('a negative amount is a number cell, never neutralized: -57.27 -> -57,27 in es_ES, -57.27 in en_US', () => {
+    const row = { ...ROW, base: '-57.27', vat: '-12.03', total: '-69.30', boxAmounts: { 6: '-12.03' } };
+    const en = buildSources390Csv([row], t, EN).slice(1).trim().split('\r\n')[1];
+    expect(en).toContain(',-57.27,-12.03,-69.30,');
+    expect(en).not.toContain("'-");
+    const es = buildSources390Csv([row], t, { ...ES, box: 6 }).slice(1).trim().split('\r\n')[1];
+    expect(es).toContain(';-57,27;-12,03;-69,30;');
+    expect(es.endsWith(';-12,03')).toBe(true);
+    expect(es).not.toContain("'-");
+  });
+
+  it('a missing amount is an empty cell, and a text in an amount column is still neutralized', () => {
+    const line = buildSources390Csv([{ ...ROW, rate: undefined, vat: null, base: '=1+1' }], t, EN).slice(1).trim().split('\r\n')[1];
+    expect(line).toContain("Acme,IVA 21%,,'=1+1,,1210.00,");
   });
 
   it('writes only the header for no rows', () => {
-    expect(buildSources390Csv([], t).slice(1).trim().split('\r\n')).toHaveLength(1);
+    expect(buildSources390Csv([], t, EN).slice(1).trim().split('\r\n')).toHaveLength(1);
   });
 
   it('names the file after the year and the box', () => {

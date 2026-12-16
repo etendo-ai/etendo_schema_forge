@@ -638,7 +638,7 @@ when the header moved.)
 | Tab | Content |
 |-----|---------|
 | Casillas (`boxes`) | `FmBoxes303` — grid of fiscal box values |
-| Facturas (`sources`) | Invoice rows that feed the boxes, filterable by incidents |
+| Facturas (`sources`) | Invoice rows that feed the boxes, filterable by incidents. Base, VAT and total are in euros, converted like the casillas (see "Sources tab — row amounts in euros (ETP-6744)") |
 | Incidencias (`incidents`) | Blocking and warning validation messages |
 | Justificante (`receipt`, ETP-4456) | Generic `AttachmentsTab` bound to the `ETGO_Fiscal_Decl` record — see below |
 
@@ -852,6 +852,30 @@ mixed reverse-charge-pair-plus-normal-line case both confirm nothing merges acro
 sets and nothing is halved; a negative rectificativa case confirms both rows keep their negative
 sign and land on the corrective box pair; the previously-documented "unpaired line silently halved"
 gap is now closed (full amount, single row). Full `Fiscal303*` suite re-run green.
+
+### Sources tab — row amounts in euros (ETP-6744)
+
+Every "Facturas" row amount (base, VAT and total) is in **euros**, the same currency as the
+casillas. `C_INVOICETAX` amounts are stored in the invoice's own currency, so before this a
+foreign-currency invoice showed its rows in that currency, and they did not add up to the boxes
+they feed.
+
+`Fiscal303SourcesSupport#accumulateInvoiceTax` now converts each tax line's taxable amount and
+(absolute) tax amount with the **same helper the classic engine uses for the boxes**:
+`AEAT303_Utility.getConvertedAmtforInvoice(amount, invoice, AEAT303CalculationsHelper.EURO_ID)`.
+
+- The invoice's stored document conversion rate to euros is used first; if it has none, the rate
+  at the invoice's accounting date.
+- An invoice already in euros is returned unchanged.
+- A missing exchange rate throws the same `OBException` the box computation throws, so the
+  "Facturas" tab and the casillas fail the same way.
+- Conversion happens **before** the sign rule above (the tax is re-signed to match the converted
+  base), and converted amounts are accumulated at full precision; the row is rounded only when
+  it is written.
+
+The rows of an invoice therefore add up to what it contributes to its boxes, up to cent-level
+rounding (each box contribution is rounded to cents on its own — see "Box values are rounded to
+cents per contribution (ETP-6744)").
 
 ### Sources tab — relabelled columns, 349 hides the tax columns, row identity (ETP-5597)
 
@@ -1544,6 +1568,35 @@ entry was missing:
 ### Live data
 
 When in real mode, `FmModel303Page` reads `liveBoxes` / `liveSummary` from the `_precomputed` field passed at navigation. The compute button triggers a fresh `computeBoxes303` call. File generation calls `generate303File(decl, { token, apiBaseUrl })` → `GET /fiscal303/generate?year=&period=&tipo=`.
+
+### Box values are rounded to cents per contribution (ETP-6744)
+
+`GET /fiscal303/boxes` computes the casillas the way the classic AEAT 303 file does, so the screen
+and the file agree to the cent, including for foreign-currency invoices (their converted amounts
+carry many decimals):
+
+- **Each contribution is rounded before it enters its box.** `Fiscal303BoxesHandler#addToBox`
+  rounds every casilla amount (one `calculateAmountsMap` result) to cents, `HALF_UP`, and only
+  then adds it to the box. This mirrors the classic file, which writes every amount line through
+  `NumericAmount303` (`AEAT303_Utility.splitAmount`, scale 2, `HALF_UP`). A contribution that
+  rounds to zero leaves the box untouched, like an exact zero.
+- **27 and 45 are sums of the rounded casillas, and 46 = 27 − 45** (`computeSummaryBoxes`), as
+  in the classic file (`AEAT303Report2014#getLineByPercentage` / `#generatePurchaseLines` add
+  the already-rounded line amounts). 66, 69 and 71 copy 46, as before.
+- **The response always carries 2-decimal values** for every computed box.
+
+**Accepted one-cent divergences from the classic file.** Two classic behaviours are not
+reproduced, so a period can differ by one cent:
+
+| Case | Classic | GO |
+|------|---------|----|
+| Recargo de equivalencia 0.26% (v2024+ forms) | Adds the **unrounded** amount to the total (`AEAT303ReportFromOctober2024#getLineByPercentageEc`) | Rounds it like every other contribution |
+| Old 7% / 8% rates | Merges them into the 10% line (`AEAT303Report2014`, `oldtaxes`) and rounds that line once | Rounds each percentage separately |
+
+The "Facturas" tab rows are converted to euros with the same helper as these boxes — see
+"Sources tab — row amounts in euros (ETP-6744)". Declarations already submitted are served from
+their submission snapshot (see "Freeze once presented"), so they keep the figures computed when
+they were filed.
 
 ### Manual box overrides — shared derivation, mount-time hydration, and KPI/list parity (ETP-5272 pt.6)
 
@@ -3908,13 +3961,28 @@ filter found nothing.
   `resolveInvoiceKeys`) returns `invoiceId → (key → base)` with **every** key the invoice's tax
   lines map to, using the same join and amount expression as `getTaxBaseAmountPerBusinessPartner`
   (purchases halve the base of a line with a non-zero tax amount — the DAO's self-assessed
-  intra-community VAT rule). Keys come back in ascending order; amounts are in the invoice currency.
-- `collectInvoices` → `appendInvoiceRows` emits **one row per (invoice, key)**. A mixed invoice's
-  rows each carry only that key's per-key HQL base (halved for a purchase line with a non-zero tax
-  amount, in the invoice currency); a single-key invoice keeps exactly the row it always had (one
-  row, the invoice's `summedLineAmount`). The rows are origin evidence, not a reconciliation:
-  their bases are **not** guaranteed to add up to the operator's base (a single-key row is neither
-  halved nor currency-converted).
+  intra-community VAT rule). Keys come back in ascending order. The HQL sums per (invoice, key) in
+  the invoice currency — never across invoices, which may use different currencies — and each sum
+  is then converted to euros (see "Row bases in euros" below).
+- `collectInvoices` → `appendInvoiceRows` emits **one row per (invoice, key)**, each carrying that
+  key's per-key base in euros (halved for a purchase line with a non-zero tax amount). Since
+  ETP-5725 this holds for single-key invoices too; the invoice's `summedLineAmount` is used only
+  when no key resolves, and it is converted to euros as well.
+- **Row bases in euros (ETP-6744).** `Fiscal349EuroConverter` converts each base per invoice with
+  the classic operator-total rule (`AEAT3492010ReportDao#getTaxBaseAmountPerBusinessPartner`):
+  - invoice already in euros: the amount as is;
+  - invoice with a document conversion rate to euros (`CurrencyConversionRateDoc`): rate ×
+    amount, unrounded;
+  - otherwise: `C_CURRENCY_CONVERT(amount, invoiceCurrency, EUR, accountingDate, NULL, client)`
+    — client scope, **no organization**, so only client or system-wide rates apply; a missing
+    rate raises the database error, wrapped in an `IllegalStateException` as the DAO does.
+
+  Purchases are halved **before** converting, as in the DAO. The 303 helper
+  (`AEAT303_Utility.getConvertedAmtforInvoice`) is deliberately not used: it passes the invoice's
+  organization to the rate lookup and can pick an org-specific rate the 349 DAO never sees.
+- **Rows reconcile with the operator, up to cents.** An operator's "Facturas origen" rows add up
+  to its base except for cent-level rounding: each row is rounded to cents, while the classic DAO
+  converts once per (partner, key, currency, accounting date) group.
 - `buildInvoiceRow` now also sends `id` (invoice id) and `accountingDate` (`yyyy-MM-dd`, omitted
   when null — same convention as the 303 sources rows).
 - **The base keeps its sign (CP-20).** `buildInvoiceRow` used to `abs()` the base, so a rectifying
@@ -3969,7 +4037,8 @@ only the single-key path trusted the stale column.
 
 **Fix.** `appendInvoiceRows` now always passes the live per-key base (`e.getValue()`), mixed or
 not — `inv.getSummedLineAmount()` is reachable only when `invoiceKeyBases` has no entry at all for
-an invoice (no resolvable key), the one case with no live source to use instead. Nothing else
+an invoice (no resolvable key), the one case with no live source to use instead (since ETP-6744
+that fallback is converted to euros like every other row base). Nothing else
 changed: `collectRectifications`/`correctiveDeltaRows` (the "Rectificaciones" tab's signed-delta
 path) and `appendOperators`/`getTaxBaseAmountPerBusinessPartner` (the Operadores totals and the
 generated `.349` file) are untouched, so the totals per clave, the "Subtotal rectificativas" and
