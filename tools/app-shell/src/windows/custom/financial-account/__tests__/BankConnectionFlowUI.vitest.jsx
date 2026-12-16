@@ -27,22 +27,11 @@ vi.mock('@/hooks/usePsd2ImportSettingsFlag.js', () => ({
   usePsd2ImportSettingsFlag: () => importSettingsFlag.on,
 }));
 
-// Records the props DialogContent receives, so the tests can assert `hideClose` for the real reason
-// (the installed core may not honour it yet, so the DOM alone cannot prove the X is dropped).
-const dialogContentSpy = vi.hoisted(() => ({ last: null }));
-vi.mock('@/components/ui/dialog.jsx', async (importOriginal) => {
-  const actual = await importOriginal();
-  const React = await import('react');
-  return {
-    ...actual,
-    DialogContent: React.forwardRef((props, ref) => {
-      dialogContentSpy.last = props;
-      return React.createElement(actual.DialogContent, { ...props, ref });
-    }),
-  };
-});
+vi.mock('@/components/ui/dialog.jsx', async (importOriginal) =>
+  (await import('@/test/dialogContentSpy.js')).withDialogContentSpy(importOriginal));
 
 import { BankConnectionFlowUI } from '../BankConnectionFlowUI.jsx';
+import { dialogContentSpy } from '@/test/dialogContentSpy.js';
 
 const ACCOUNTS = [
   { saltEdgeAccountId: 'se-1', name: 'Cuenta Nómina', iban: 'ES1111', currency: 'EUR' },

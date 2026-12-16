@@ -8,22 +8,11 @@ const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es
 vi.mock('@/i18n', () => ({ useUI: () => (key, p) => String(globalThis.__labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => p?.[k] ?? '') }));
 globalThis.__labels = labels;
 
-// Records the props DialogContent receives, so the tests can assert `hideClose` for the real reason
-// (the installed core may not honour it yet, so the DOM alone cannot prove the X is dropped).
-const dialogContentSpy = vi.hoisted(() => ({ last: null }));
-vi.mock('@/components/ui/dialog.jsx', async (importOriginal) => {
-  const actual = await importOriginal();
-  const React = await import('react');
-  return {
-    ...actual,
-    DialogContent: React.forwardRef((props, ref) => {
-      dialogContentSpy.last = props;
-      return React.createElement(actual.DialogContent, { ...props, ref });
-    }),
-  };
-});
+vi.mock('@/components/ui/dialog.jsx', async (importOriginal) =>
+  (await import('@/test/dialogContentSpy.js')).withDialogContentSpy(importOriginal));
 
 import InvoiceInboxDiscardDialog from '../InvoiceInboxDiscardDialog.jsx';
+import { dialogContentSpy } from '@/test/dialogContentSpy.js';
 
 const setup = (props = {}) => {
   const onConfirm = vi.fn(); const onClose = vi.fn();
