@@ -684,8 +684,7 @@ describe('FiscalConfigPage — profile: tbai', () => {
     expect(await screen.findByText('fiscal.addComplementary.confirm.production')).toBeInTheDocument();
   });
 
-  // ETP-6759 — SII is stored in the TicketBAI config's environment: a test TicketBAI gets a test
-  // SII, so the dialog must not warn about production.
+  // ETP-6759 — the warning follows the TicketBAI record's production flag; it is not always on.
   it('does not warn about production when TicketBAI is a test configuration', async () => {
     vi.mocked(useFiscalConfig).mockReturnValue({
       loading: false, error: null, profile: 'tbai',

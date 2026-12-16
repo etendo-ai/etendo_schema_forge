@@ -689,11 +689,17 @@ Two activations of the same organization never overlap: the action locks the org
 ### "Añadir SII": confirmation (ETP-6759)
 
 The server stores the SII record **active**, in the TicketBAI configuration's environment —
-production included — the moment `configureFiscalSystem` answers. The environment is copied from
-the TicketBAI config's `PRODUCTION_ENV` (test → `entornoDeProduccin: 'N'`, production → `'Y'`;
-`FiscalSifGuard.tbaiProductionEnvOf` in com.etendoerp.go). Until the ETP-6759 QA fix SII was always
-created in production, even next to a test TicketBAI. The dialog's production warning follows the
-same data: it shows only when the TicketBAI config is in production. The kebab item used to fire that
+production included — the moment `configureFiscalSystem` answers. The two share an environment
+because both follow the client preference `ETSG_ForceTestMode`, not because the activation copies
+TicketBAI's `PRODUCTION_ENV`: `SiiForceTestModeEventHandler` (SII) and `ForceTestModeEventHandler`
+(TicketBAI) overwrite the production flag from the preference on every insert or update of a config,
+whatever the payload says, and updating the preference through the DAL cascades to the client's
+active configs. Changing the preference **by SQL does not cascade** (no observer fires): the existing
+configs keep their old flag until they are next saved, and a SII added then can differ from
+TicketBAI. "Añadir SII" is refused in forced test mode, so whenever it is available the environment
+is production. The dialog's production warning reads the TicketBAI config's flag.
+
+The kebab item used to fire that
 call on a single click, with the menu showing "Creando…" and no confirmation. Now:
 
 - The kebab item (`FiscalConfigPage__addComplementary`) only opens `AddSiiDialog.jsx` (same
