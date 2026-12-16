@@ -661,6 +661,8 @@ async function run() {
     const suiteEnv = (attempt) => childEnv(env, {
       NODE_OPTIONS: reporterNodeOptions(env.NODE_OPTIONS, writeJunit ? attemptFile(attempt, 'junit.xml') : undefined, attemptFile(attempt, 'jsonl')),
       PUBLIC_API_BASE_URL: gatewayUrl,
+      // The suite seeds a custom field definition through NEO with the key it holds (e2e/support/definitions.ts).
+      PUBLIC_API_E2E_NEO_URL: neo,
       PUBLIC_API_KEY: `${full.clientId}:${full.secret}`,
       PUBLIC_API_KEY_READONLY: `${readonly.clientId}:${readonly.secret}`,
     });
