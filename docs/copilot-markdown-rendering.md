@@ -10,7 +10,7 @@ choice. Read this before touching `MarkdownContent.jsx` or `assertInternalPath()
 | The renderer | `tools/app-shell/src/components/copilot/MarkdownContent.jsx` |
 | The navigation/href guard | `tools/app-shell/src/components/copilot/windowRoutes.js` (`assertInternalPath`) |
 | Behavior contract | `tools/app-shell/src/components/copilot/__tests__/MarkdownContent.vitest.jsx` |
-| Consumer | `tools/app-shell/src/components/copilot/ChatView.jsx:134` |
+| Consumer | `tools/app-shell/src/components/copilot/ChatView.jsx` (message bubble `MarkdownContent`) |
 
 ## 1. What renders assistant messages
 
@@ -171,3 +171,12 @@ is not surprised by them.
   never the normalized one. Changing that would change what `navigate_to` navigates to and what
   `resolveWindowPath()` returns — see the second `feedback.md` entry, which is an open question, not
   a decided bug.
+
+## Composer (input) contract
+
+The box the user types in lives in the same `ChatView.jsx` (used by `CopilotWidget` and `SupportCases`).
+
+- It is an auto-growing `<textarea>`: 2 rows when empty, growing with the content up to 128 px (about 5 lines), then scrolling. The 2-to-3-line ask comes from the issue; growth beyond 3 lines is a design choice the PO can revisit.
+- Keys: **Enter** sends (only when the send button is enabled; never while an IME composition is open); **Shift+Enter** and **Alt+Enter** insert a line break at the caret.
+- A smiley button opens a `Popover` with the shared list `components/support/chatEmojis.js` (`CHAT_EMOJIS`, also used by the support chat) and inserts the pick at the caret.
+- The text is sent as typed (only trimmed at the ends), so `\n` reaches `renderParagraph`, which renders it as `<br>`. Note that user bubbles go through `MarkdownContent`, so a user line starting with `- ` or `# ` shows as a list or heading (pre-existing).

@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
+import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, SmileyIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input } from '@/components/ui/input.jsx';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
@@ -10,9 +10,16 @@ import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 import { MessageRating } from './MessageRating.jsx';
+import { CHAT_EMOJIS } from '@/components/support/chatEmojis.js';
+
+// Growth beyond 3 lines is a design choice (the issue asks for 2-3 lines); 128px is about 5 lines.
+const COMPOSER_MAX_HEIGHT = 128;
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
+ *
+ * The composer is an auto-growing textarea (2 to ~5 lines): Enter sends, Shift+Enter and
+ * Alt+Enter insert a line break, and the smiley button inserts an emoji at the caret.
  *
  * Props:
  *   messages          {Array}    [{ id, role, text, timestamp, files?, rateable?, rating? }]
@@ -57,6 +64,9 @@ export function ChatView({
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
+  const pendingCaretRef = React.useRef(null);
+  const [emojiOpen, setEmojiOpen] = React.useState(false);
+  const canSend = Boolean((input.trim() || (allowFileOnlySend && files.length > 0)) && !isSending);
 
   // Auto-scroll to the bottom when messages or sending state changes
   React.useEffect(() => {
@@ -78,6 +88,56 @@ export function ChatView({
     [onSubmit],
   );
 
+  // Grow with the content (also when the host clears or changes `input`) and restore the caret
+  // after a programmatic insert (line break or emoji).
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+    if (pendingCaretRef.current !== null) {
+      el.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
+      pendingCaretRef.current = null;
+    }
+  }, [input]);
+
+  const insertAtCaret = React.useCallback(
+    (text) => {
+      const el = inputRef.current;
+      const start = el ? el.selectionStart : input.length;
+      const end = el ? el.selectionEnd : input.length;
+      pendingCaretRef.current = start + text.length;
+      onInputChange?.(input.slice(0, start) + text + input.slice(end));
+    },
+    [input, onInputChange],
+  );
+
+  const handleKeyDown = React.useCallback(
+    (e) => {
+      if (e.key !== 'Enter') return;
+      // IME composition (Safari reports it as keyCode 229): Enter confirms the candidate.
+      if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+      if (e.altKey) {
+        e.preventDefault();
+        insertAtCaret('\n');
+        return;
+      }
+      if (e.shiftKey) return; // native line break
+      e.preventDefault();
+      if (canSend) onSubmit?.();
+    },
+    [canSend, insertAtCaret, onSubmit],
+  );
+
+  const handleEmojiPick = React.useCallback(
+    (emoji) => {
+      insertAtCaret(emoji);
+      setEmojiOpen(false);
+      inputRef.current?.focus();
+    },
+    [insertAtCaret],
+  );
+
   const handleFilePick = React.useCallback(() => {
     fileInputRef.current?.click();
     onFilePick?.();
@@ -87,6 +147,7 @@ export function ChatView({
     <>
       {/* Message area */}
       <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-4">
+        {/* follow-up: Translate the Retry and Dismiss buttons of the copilot chat error banner */}
         {error && (
           <div
             role="alert"
@@ -242,7 +303,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 p-3">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -265,12 +326,50 @@ export function ChatView({
           <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
         </Button>
 
-        <Input
+        <Popover
+          open={emojiOpen}
+          onOpenChange={setEmojiOpen}
+          data-testid="Popover__61b427">
+          <PopoverTrigger asChild data-testid="PopoverTrigger__61b427">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0"
+              disabled={isSending}
+              aria-label={ui('copilotInsertEmoji')}
+              data-testid="EmojiButton__61b427">
+              <SmileyIcon className="h-4 w-4" data-testid="Smiley__61b427" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="w-72 p-2"
+            onCloseAutoFocus={(e) => e.preventDefault()}
+            data-testid="PopoverContent__61b427">
+            <div className="grid max-h-48 grid-cols-8 gap-1 overflow-y-auto">
+              {CHAT_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  className="rounded p-1 text-lg hover:bg-muted"
+                  aria-label={emoji}
+                  onClick={() => handleEmojiPick(emoji)}>
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <textarea
           ref={inputRef}
+          rows={2}
           value={input}
           onChange={(e) => onInputChange?.(e.target.value)}
+          onKeyDown={handleKeyDown}
           placeholder={inputPlaceholder || ui('askSomething')}
-          className="flex-1 h-9"
+          className="flex min-w-0 flex-1 resize-none overflow-y-auto rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-text-primary transition-colors placeholder:text-text-secondary hover:bg-[hsl(var(--field-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:text-text-disabled"
           disabled={isSending}
           data-testid="Input__61b427" />
 
@@ -278,7 +377,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
+          disabled={!canSend}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />

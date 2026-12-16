@@ -1,7 +1,8 @@
 /**
  * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import * as React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -11,9 +12,6 @@ vi.mock('@/i18n', () => ({
 // UI primitives are thin wrappers; render plain elements so DOM assertions work.
 vi.mock('@/components/ui/button.jsx', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
-}));
-vi.mock('@/components/ui/input.jsx', () => ({
-  Input: (props) => <input {...props} />,
 }));
 vi.mock('@/components/ui/badge.jsx', () => ({
   Badge: ({ children, ...props }) => <span {...props}>{children}</span>,
@@ -226,6 +224,102 @@ describe('ChatView', () => {
     expect(screen.getByLabelText('send')).toBeDisabled();
     expect(screen.getByLabelText('copilotAttachFile')).toBeDisabled();
     expect(screen.getByTestId('Input__61b427')).toBeDisabled();
+    expect(screen.getByLabelText('copilotInsertEmoji')).toBeDisabled();
+  });
+
+  describe('composer', () => {
+    // Controlled wrapper: ChatView is controlled, so line breaks / emojis need real state.
+    function Harness({ onSubmit, initial = '', ...rest }) {
+      const [value, setValue] = React.useState(initial);
+      return <ChatView messages={[]} input={value} onInputChange={setValue} onSubmit={onSubmit} {...rest} />;
+    }
+    const box = () => screen.getByTestId('Input__61b427');
+
+    it('is a multi-line textarea of two rows', () => {
+      render(<ChatView messages={[]} />);
+      expect(box().tagName).toBe('TEXTAREA');
+      expect(box().rows).toBe(2);
+    });
+
+    it('Enter sends when there is text', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} initial="hi" />);
+      await user.click(box());
+      await user.keyboard('{Enter}');
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(box().value).toBe('hi');
+    });
+
+    it('Enter with empty or whitespace text does nothing', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} initial="  " />);
+      await user.click(box());
+      await user.keyboard('{Enter}');
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('Enter sends with only files when the chat allows it', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} files={[{ name: 'a.pdf' }]} allowFileOnlySend />);
+      await user.click(box());
+      await user.keyboard('{Enter}');
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('Alt+Enter inserts a line break at the caret and does not send', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} initial="ab" />);
+      await user.click(box());
+      box().setSelectionRange(1, 1);
+      await user.keyboard('{Alt>}{Enter}{/Alt}');
+      expect(box().value).toBe('a\nb');
+      expect(box().selectionStart).toBe(2);
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('Shift+Enter adds a line break and does not send', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} initial="ab" />);
+      await user.click(box());
+      await user.keyboard('{Shift>}{Enter}{/Shift}');
+      expect(box().value).toContain('\n');
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('Enter while composing (IME) does not send', () => {
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} initial="hola" />);
+      fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('the emoji button opens the picker and inserts the emoji at the caret, keeping focus in the box', async () => {
+      const user = userEvent.setup();
+      render(<Harness initial="ab" />);
+      await user.click(box());
+      box().setSelectionRange(1, 1);
+      await user.click(screen.getByLabelText('copilotInsertEmoji'));
+      await user.click(await screen.findByLabelText('😀'));
+      expect(box().value).toBe('a😀b');
+      await waitFor(() => expect(document.activeElement).toBe(box()));
+      expect(screen.queryByLabelText('😀')).not.toBeInTheDocument();
+    });
+
+    it('grows with the content up to the max height and resets when cleared', () => {
+      const spy = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+      const { rerender } = render(<ChatView messages={[]} input={'x\n'.repeat(20)} />);
+      expect(box().style.height).toBe('128px');
+      spy.mockReturnValue(52);
+      rerender(<ChatView messages={[]} input="" />);
+      expect(box().style.height).toBe('52px');
+      spy.mockRestore();
+    });
   });
 
   it('triggers the hidden file input and onFilePick when the paperclip is clicked', async () => {
