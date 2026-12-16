@@ -25,13 +25,14 @@ export function insertTextAt(value, start, end, text) {
 /**
  * The files carried by a paste event's clipboard. A blob with no name (a pasted screenshot) is wrapped
  * in a File named `pasted-<timestamp>-<n>.<ext>` so it shows in the pending-file bar.
- * Returns none when the clipboard also carries text (Office apps add an image rendering next to the
- * text), so pasting text keeps working.
+ * Returns none when the clipboard also carries `text/plain` (Office apps add an image rendering
+ * next to the text), so pasting text keeps working. An image with only `text/html` (Copy image on a web
+ * page) is still taken.
  * @returns {File[]}
  */
 export function filesFromClipboard(clipboardData) {
   const items = Array.from(clipboardData?.items || []);
-  if (items.some((item) => item?.kind === 'string' && /^text\/(plain|html)/.test(item.type || ''))) return [];
+  if (items.some((item) => item?.kind === 'string' && item.type === 'text/plain')) return [];
   const files = [];
   for (const item of items) {
     if (item?.kind !== 'file') continue;
@@ -183,8 +184,9 @@ export function ChatView({
   const insertAtCaret = React.useCallback((text) => {
     const el = inputRef.current;
     const result = insertTextAt(input, el?.selectionStart, el?.selectionEnd, text);
+    if (!onInputChange) return;
     pendingCaret.current = result.caret;
-    onInputChange?.(result.value);
+    onInputChange(result.value);
   }, [input, onInputChange]);
 
   const handleKeyDown = (e) => {

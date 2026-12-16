@@ -12,9 +12,6 @@ vi.mock('@/i18n', () => ({
 vi.mock('@/components/ui/button.jsx', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
 }));
-vi.mock('@/components/ui/input.jsx', () => ({
-  Input: (props) => <input {...props} />,
-}));
 vi.mock('@/components/ui/badge.jsx', () => ({
   Badge: ({ children, ...props }) => <span {...props}>{children}</span>,
 }));
@@ -372,6 +369,15 @@ describe('ChatView composer', () => {
     const clipboardData = { items: [{ kind: 'string', type: 'text/plain' }, { kind: 'file', type: 'image/png', getAsFile: () => png }] };
     expect(fireEvent.paste(composer(), { clipboardData })).toBe(true);
     expect(onPasteFiles).not.toHaveBeenCalled();
+  });
+
+  it('takes an image that comes with only an html fragment (Copy image on a web page)', () => {
+    const onPasteFiles = vi.fn();
+    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
+    const png = new File(['x'], 'a.png', { type: 'image/png' });
+    const clipboardData = { items: [{ kind: 'string', type: 'text/html' }, { kind: 'file', type: 'image/png', getAsFile: () => png }] };
+    expect(fireEvent.paste(composer(), { clipboardData })).toBe(false);
+    expect(onPasteFiles).toHaveBeenCalledWith([png]);
   });
 
   it('the emoji button inserts the chosen emoji at the caret and refocuses the composer', async () => {

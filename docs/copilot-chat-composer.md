@@ -35,7 +35,9 @@ Ctrl/Cmd+V with files in the clipboard (for example a screenshot) calls `onPaste
 cancels the default paste. A nameless pasted image is named `pasted-<timestamp>-<n>.<ext>`.
 `CopilotWidget` sends them through the same path as the paperclip (`attachPickedFiles`:
 `actions.attachFiles`, or `actions.uploadFile` one by one in the classic chat), so the same types and
-limits (`chatAttachments.js`) apply. A paste with no file, a paste without `onPasteFiles` and a paste
+limits (`chatAttachments.js`) apply. A clipboard that also has `text/plain` (Office cells or rich text, which add an image rendering) pastes
+as text and attaches nothing; an image with only `text/html` (Copy image on a web page) is attached.
+A paste with no file, a paste without `onPasteFiles` and a paste
 while sending are left to the browser (text pastes as usual).
 
 ## Emojis
