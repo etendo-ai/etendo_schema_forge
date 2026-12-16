@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   RobotIcon,
   ClockCounterClockwiseIcon,
+  PlusIcon,
   CircleNotchIcon,
   ArrowsOutIcon,
   ArrowsInIcon,
@@ -245,9 +246,25 @@ function PageHelpLayer({ open, state, actions }) {
   );
 }
 
-function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
+/**
+ * Header action row. `showNewConversation` / `onNewConversation` render the always-visible
+ * "New conversation" button (shown whenever an assistant is selected, in every panel mode).
+ */
+function HeaderActions({ showNewConversation, onNewConversation, showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
   return (
     <div className="flex items-center gap-1">
+      {showNewConversation && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={onNewConversation}
+          aria-label={ui('copilotNewConversation')}
+          title={ui('copilotNewConversation')}
+          data-testid="NewConversationButton__bbc4ba">
+          <PlusIcon className="h-4 w-4" data-testid="NewConversationPlus__bbc4ba" />
+        </Button>
+      )}
       {showHistory && (
         <Button
           variant="ghost"
@@ -255,6 +272,7 @@ function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, 
           className="h-7 w-7"
           onClick={toggleSidebar}
           aria-label={ui('copilotConversations')}
+          title={ui('copilotConversations')}
           data-testid="Button__bbc4ba">
           <ClockCounterClockwiseIcon className="h-4 w-4" data-testid="History__bbc4ba" />
         </Button>
@@ -593,6 +611,8 @@ export function CopilotWidget({ hideTrigger = false }) {
               </div>
             </div>
             <HeaderActions
+              showNewConversation={Boolean(state.selectedAssistant)}
+              onNewConversation={handleNewConversation}
               showHistory={Boolean(state.selectedAssistant) && !wide}
               maximized={maximized}
               toggleSidebar={toggleSidebar}

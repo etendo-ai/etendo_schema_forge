@@ -15,7 +15,7 @@ import { ConversationItem } from './ConversationItem.jsx';
  *   archivedConversations  {Array}         [{ conversation_id, title }]
  *   activeConversationId   {string|null}
  *   onSelect               {Function}      called with conversation object
- *   onNew                  {Function}
+ *   onNew                  {Function}      "New conversation" button (icon + visible label)
  *   onDelete               {Function}      called with conversation_id
  *   onRestore              {Function}      called with conversation_id
  *   onPermanentDelete      {Function}      called with conversation_id
@@ -63,13 +63,14 @@ export function ConversationSidebar({
           {ui('copilotConversations')}
         </span>
         <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1 px-2"
           onClick={onNew}
           aria-label={ui('copilotNewConversation')}
           data-testid="Button__db7c3f">
           <PlusIcon className="h-4 w-4" data-testid="Plus__db7c3f" />
+          <span>{ui('copilotNewConversation')}</span>
         </Button>
       </div>
       {/* Search */}

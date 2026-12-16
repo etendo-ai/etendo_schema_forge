@@ -68,7 +68,9 @@ describe('ConversationSidebar', () => {
     const user = userEvent.setup();
     const onNew = vi.fn();
     render(<ConversationSidebar onNew={onNew} />);
-    await user.click(screen.getByLabelText('copilotNewConversation'));
+    const btn = screen.getByLabelText('copilotNewConversation');
+    expect(btn).toHaveTextContent('copilotNewConversation');
+    await user.click(btn);
     expect(onNew).toHaveBeenCalled();
   });
 

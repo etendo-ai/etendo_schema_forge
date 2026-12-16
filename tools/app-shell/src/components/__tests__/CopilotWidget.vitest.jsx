@@ -99,6 +99,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowLeftIcon: (p) => <span {...p} />,
   RobotIcon: (p) => <span {...p} />,
   ClockCounterClockwiseIcon: (p) => <span {...p} />,
+  PlusIcon: (p) => <span {...p} />,
   ArrowsOutIcon: (p) => <span {...p} />,
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
@@ -206,6 +207,56 @@ describe('CopilotWidget', () => {
     mockIsOpen = true;
     render(<CopilotWidget />);
     expect(document.body.textContent).toContain('copilot');
+  });
+});
+
+describe('CopilotWidget — new conversation header button', () => {
+  const NEW_CONV = { name: 'copilotNewConversation' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsOpen = true;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'Etendo AI' };
+  });
+  afterEach(() => {
+    mockState.selectedAssistant = null;
+    mockUnified = false;
+    mockIsOpen = false;
+  });
+
+  it('is in the header without opening the history, with a tooltip', () => {
+    render(<CopilotWidget />);
+    const btn = screen.getByRole('button', NEW_CONV);
+    expect(btn.getAttribute('title')).toBe('copilotNewConversation');
+    expect(screen.queryByTestId('conversation-sidebar')).toBeNull();
+  });
+
+  it('starts a new conversation, clears the input and closes the list', () => {
+    render(<CopilotWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'copilotConversations' }));
+    expect(screen.getByTestId('conversation-sidebar')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', NEW_CONV));
+    expect(mockActions.startNewConversation).toHaveBeenCalledTimes(1);
+    expect(mockActions.setInput).toHaveBeenCalledWith('');
+    expect(screen.queryByTestId('conversation-sidebar')).toBeNull();
+  });
+
+  it('stays visible when maximized', () => {
+    render(<CopilotWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+    expect(screen.getByRole('button', NEW_CONV)).toBeTruthy();
+  });
+
+  it('is hidden on the assistant picker', () => {
+    mockState.selectedAssistant = null;
+    render(<CopilotWidget />);
+    expect(screen.queryByRole('button', NEW_CONV)).toBeNull();
+  });
+
+  it('works in unified support mode', () => {
+    mockUnified = true;
+    render(<CopilotWidget />);
+    fireEvent.click(screen.getByRole('button', NEW_CONV));
+    expect(mockActions.startNewConversation).toHaveBeenCalledTimes(1);
   });
 });
 
