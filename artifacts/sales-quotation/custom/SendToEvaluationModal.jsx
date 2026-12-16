@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { InfoIcon, CircleNotchIcon, XIcon } from '@phosphor-icons/react';
+import { InfoIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from '@/components/contract-ui/modal-styles.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -126,9 +127,7 @@ export default function SendToEvaluationModal({
         onClick={e => e.stopPropagation()}
         style={dialogStyle}
       >
-        <button type="button" onClick={onClose} aria-label={ui('close')} style={closeBtnStyle}>
-          <XIcon size={20} />
-        </button>
+        <PopupCloseButton onClick={onClose} style={{ top: 6 }} data-testid="send-to-eval-close" />
 
         <div style={headerStyle}>
           <h2 style={MODAL_STYLES.title}>{ui('sqSendToEvalTitle')}</h2>
@@ -146,39 +145,32 @@ export default function SendToEvaluationModal({
 
           <div style={sectionStyle}>
             <div style={alertStyle}>
-              <InfoIcon size={24} style={alertIconStyle} />
+              <InfoIcon size={24} style={alertIconStyle} data-testid="InfoIcon__6d7a64" />
               <p style={alertTextStyle}>{ui('sqSendToEvalDesc')}</p>
             </div>
 
             {error && <div role="alert" style={errorStyle}>{error}</div>}
 
             <div style={footerStyle}>
-              <button type="button" onClick={onClose} disabled={loading} style={cancelBtnStyle}>
+              <PopupButton variant="secondary" onClick={onClose} disabled={loading} data-testid="send-to-eval-cancel">
                 {ui('cancel')}
-              </button>
-              <button
-                type="button"
+              </PopupButton>
+              <PopupButton
                 data-testid="action-confirm-modal"
                 onClick={handleConfirm}
+                loading={loading}
                 disabled={submitDisabled}
-                style={getPrimaryBtnStyle(submitDisabled)}
+                labelOnly={!loading}
+                icon={loading ? <CircleNotchIcon size={20} className="animate-spin" data-testid="CircleNotchIcon__6d7a64" /> : null}
               >
-                {loading && <CircleNotchIcon size={24} className="animate-spin" />}
                 {loading ? ui('soProcessing') : ui('sqSendToEvalConfirm')}
-              </button>
+              </PopupButton>
             </div>
           </div>
         </div>
       </div>
     </div>
   );
-}
-
-function getPrimaryBtnStyle(disabled) {
-  if (disabled) {
-    return primaryBtnDisabledStyle;
-  }
-  return primaryBtnStyle;
 }
 
 /* ── Styles (Figma "PopUps" — Enviar a evaluación) ───────────────── */
@@ -196,13 +188,6 @@ const dialogStyle = {
   position: 'relative',
   width: 720,
   fontFamily: FONT_FAMILY,
-};
-
-const closeBtnStyle = {
-  position: 'absolute', top: 6, right: 8,
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
-  color: 'hsl(var(--icon-secondary))', cursor: 'pointer',
 };
 
 const headerStyle = {
@@ -258,23 +243,6 @@ const errorStyle = {
   borderTop: '0.5px solid hsl(var(--destructive))',
 };
 
+// Footer buttons and the corner close are the shared PopupButton / PopupCloseButton (ETP-6721);
+// only the Figma space-between layout stays local.
 const footerStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between' };
-
-const cancelBtnStyle = {
-  ...MODAL_STYLES.btnCancel,
-  width: 'auto', padding: '8px 20px', lineHeight: '24px',
-};
-
-const primaryBtnStyle = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-  height: 40, padding: '8px 20px', borderRadius: 360, border: 'none',
-  background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
-  fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
-  cursor: 'pointer',
-};
-
-const primaryBtnDisabledStyle = {
-  ...primaryBtnStyle,
-  background: 'hsl(var(--border-control))',
-  cursor: 'not-allowed',
-};

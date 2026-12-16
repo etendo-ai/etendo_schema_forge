@@ -91,7 +91,7 @@ describe('ConfirmDocumentModal', () => {
 
   it('calls onClose when × button is clicked', () => {
     render(<ConfirmDocumentModal {...BASE_PROPS} />);
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(BASE_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 

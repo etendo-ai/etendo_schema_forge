@@ -102,6 +102,7 @@
     "lookups": "entities.<entity>.fields.<field>.publicApi.lookup in decisions.json (top-level resources only)",
     "enums": "the AD list values of a published string field (contract enumValues): dataType.enum plus enumLabels",
     "descriptions": "entities.<entity>.fields.<field>.publicApi.description in decisions.json",
+    "customFields": "window.customFields in decisions.json: the top-level resource gets the custom_fields container",
     "failClosed": true
   },
   "entities": {
@@ -184,6 +185,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [],
@@ -199,7 +212,7 @@
       },
       "source": {
         "artifact": "business-partner-category",
-        "contractVersion": "0.11.0",
+        "contractVersion": "0.13.0",
         "backendEntity": true
       }
     },
@@ -421,6 +434,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [],
@@ -441,7 +466,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.16.0",
+        "contractVersion": "0.18.0",
         "backendEntity": true
       }
     },
@@ -684,7 +709,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.16.0",
+        "contractVersion": "0.18.0",
         "backendEntity": true
       }
     },
@@ -809,7 +834,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.16.0",
+        "contractVersion": "0.18.0",
         "backendEntity": true
       }
     },
@@ -913,7 +938,7 @@
       },
       "source": {
         "artifact": "conversion-rates",
-        "contractVersion": "0.12.0",
+        "contractVersion": "0.14.0",
         "backendEntity": true
       }
     },
@@ -1012,6 +1037,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [],
@@ -1032,7 +1069,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.22.0",
+        "contractVersion": "0.24.0",
         "backendEntity": true
       }
     },
@@ -1156,7 +1193,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.22.0",
+        "contractVersion": "0.24.0",
         "backendEntity": true
       }
     },
@@ -1237,6 +1274,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [],
@@ -1252,7 +1301,7 @@
       },
       "source": {
         "artifact": "product-category",
-        "contractVersion": "0.22.0",
+        "contractVersion": "0.24.0",
         "backendEntity": true
       }
     },
@@ -1485,6 +1534,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [
@@ -1513,7 +1574,7 @@
       },
       "source": {
         "artifact": "purchase-order",
-        "contractVersion": "0.60.0",
+        "contractVersion": "0.62.0",
         "backendEntity": true
       }
     },
@@ -1660,7 +1721,7 @@
       },
       "source": {
         "artifact": "purchase-order",
-        "contractVersion": "0.60.0",
+        "contractVersion": "0.62.0",
         "backendEntity": true
       }
     },
@@ -1836,6 +1897,24 @@
           },
           "reference": "Currency"
         },
+        "project": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "project",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "Project"
+        },
+        "costcenter": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "costcenter",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "Costcenter"
+        },
         "delivery_status": {
           "sourceVisibility": "readOnly",
           "direction": "out",
@@ -1883,6 +1962,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [
@@ -1911,7 +2002,7 @@
       },
       "source": {
         "artifact": "sales-order",
-        "contractVersion": "0.43.0",
+        "contractVersion": "0.46.0",
         "backendEntity": true
       }
     },
@@ -2015,6 +2106,24 @@
           },
           "reference": "UOM"
         },
+        "project": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "project",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "Project"
+        },
+        "costcenter": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "costcenter",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "Costcenter"
+        },
         "id": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -2058,7 +2167,7 @@
       },
       "source": {
         "artifact": "sales-order",
-        "contractVersion": "0.43.0",
+        "contractVersion": "0.46.0",
         "backendEntity": true
       }
     },
@@ -2268,6 +2377,18 @@
             "format": "date-time"
           },
           "reference": null
+        },
+        "custom_fields": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "_customFields",
+          "dataType": {
+            "type": "object",
+            "customFields": true
+          },
+          "reference": null,
+          "queryable": false,
+          "description": "The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>."
         }
       },
       "processes": [],
@@ -2287,7 +2408,7 @@
       },
       "source": {
         "artifact": "sales-quotation",
-        "contractVersion": "0.36.0",
+        "contractVersion": "0.38.0",
         "backendEntity": true
       }
     },
@@ -2434,7 +2555,7 @@
       },
       "source": {
         "artifact": "sales-quotation",
-        "contractVersion": "0.36.0",
+        "contractVersion": "0.38.0",
         "backendEntity": true
       }
     },
@@ -2587,7 +2708,7 @@
       },
       "source": {
         "artifact": "tax",
-        "contractVersion": "0.21.0",
+        "contractVersion": "0.23.0",
         "backendEntity": true
       }
     },
@@ -2746,7 +2867,7 @@
       },
       "source": {
         "artifact": "tax-category",
-        "contractVersion": "0.6.0",
+        "contractVersion": "0.8.0",
         "backendEntity": true
       }
     }

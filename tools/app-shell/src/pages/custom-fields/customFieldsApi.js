@@ -177,7 +177,11 @@ function slug(text) {
   return joined.slice(start, Math.max(start, end));
 }
 
-/** The internal search key of a new field; unique per tenant, never shown to the user. */
+/**
+ * The code (search key) of a new field: unique per tenant and immutable once created (ETP-6584). The edit dialog
+ * shows it read-only for integrations, which key custom_fields by it in the public API. At most 3 + 40 + 1 + 9
+ * characters, within the 60 the backend allows.
+ */
 export function fieldSearchKey(name, now = Date.now()) {
   const key = slug(name).slice(0, 40) || 'FIELD';
   return `CF_${key}_${now.toString(36).toUpperCase()}`;

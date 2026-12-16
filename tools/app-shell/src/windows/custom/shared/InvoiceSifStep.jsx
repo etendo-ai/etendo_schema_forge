@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -719,9 +720,8 @@ export function InvoiceSifStepModal({
             aria-label={ui('close')}
             onClick={onClose}
             disabled={loading}
-            style={{ width: 28, height: 28, fontSize: 18, lineHeight: 1 }}
           >
-            &times;
+            <XIcon size={20} aria-hidden="true" data-testid="XIcon__89f3e2" />
           </PopupButton>
         </div>
         <div ref={bodyRef} className="px-5 py-4 overflow-y-auto">

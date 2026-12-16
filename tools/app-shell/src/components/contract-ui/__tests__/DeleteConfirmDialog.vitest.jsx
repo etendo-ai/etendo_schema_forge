@@ -206,17 +206,18 @@ describe('DeleteConfirmDialog — in-progress state (ETP-5758)', () => {
     expect(onCloseIdle).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the primitive corner X (the content\'s direct <button> child) only while deleting', () => {
-    const { rerender } = render(<DeleteConfirmDialog {...baseProps} />);
+  it('renders its own PopupCloseButton (the primitive X is dropped with hideClose) only while idle', async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<DeleteConfirmDialog {...baseProps} onClose={onClose} />);
     const content = screen.getByTestId('DialogContent__batch-delete');
-    const cornerX = screen.getByRole('button', { name: 'Close' });
-    // Precondition for the `[&>button]:hidden` rule: the X is a DIRECT child, the footer buttons are not.
-    expect(cornerX.parentElement).toBe(content);
-    expect(screen.getByTestId('batch-delete-confirm').parentElement).not.toBe(content);
     expect(content.className).not.toContain('[&>button]:hidden');
+    const close = screen.getByTestId('Button__batch-delete-close');
+    expect(close.parentElement).toBe(content);
+    await userEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     rerender(<DeleteConfirmDialog {...baseProps} deleting />);
-    expect(screen.getByTestId('DialogContent__batch-delete').className).toContain('[&>button]:hidden');
+    expect(screen.queryByTestId('Button__batch-delete-close')).toBeNull();
   });
 
   it('does not call onConfirm when the disabled destructive button is clicked while deleting', async () => {

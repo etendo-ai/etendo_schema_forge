@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
+import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
@@ -141,6 +142,8 @@ export function ChatView({
   onRateMessage,
 }) {
   const ui = useUI();
+  // safe-sw-update: keep the field enabled while sending (readOnly) so focus stays in it.
+  const keepInputFocus = useFeatureFlag(SAFE_SW_UPDATE);
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
@@ -173,21 +176,23 @@ export function ChatView({
   const handleSubmit = React.useCallback(
     (e) => {
       e.preventDefault();
+      if (keepInputFocus && isSending) return;
       onSubmit?.();
     },
-    [onSubmit],
+    [onSubmit, keepInputFocus, isSending],
   );
 
   const canSend = (input.trim() || (allowFileOnlySend && files.length > 0)) && !isSending;
 
   // Applies an insertion at the textarea selection and puts the caret after it once React re-renders.
+  // Nothing is inserted while sending: with safe-sw-update the field is focused but read-only.
   const insertAtCaret = React.useCallback((text) => {
+    if (!onInputChange || isSending) return;
     const el = inputRef.current;
     const result = insertTextAt(input, el?.selectionStart, el?.selectionEnd, text);
-    if (!onInputChange) return;
     pendingCaret.current = result.caret;
     onInputChange(result.value);
-  }, [input, onInputChange]);
+  }, [input, onInputChange, isSending]);
 
   const handleKeyDown = (e) => {
     if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229) return;
@@ -412,8 +417,9 @@ export function ChatView({
           onPaste={handlePaste}
           placeholder={inputPlaceholder || ui('askSomething')}
           title={ui('copilotInputHint')}
-          className="flex min-h-[4.5rem] max-h-40 flex-1 resize-none overflow-y-auto rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={isSending}
+          className="flex min-h-[4.5rem] max-h-40 flex-1 resize-none overflow-y-auto rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 read-only:cursor-not-allowed read-only:opacity-50"
+          disabled={isSending && !keepInputFocus}
+          readOnly={keepInputFocus && isSending}
           data-testid="Input__61b427" />
 
         <Button

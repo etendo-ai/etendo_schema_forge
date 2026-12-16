@@ -1,5 +1,5 @@
 {
-  "ticket": "ETP-6544, ETP-6543, ETP-6636",
+  "ticket": "ETP-6544, ETP-6543, ETP-6636, ETP-6737",
   "script-src": [
     "https://js.hs-scripts.com",
     "https://js.hs-analytics.net",
@@ -7,7 +7,7 @@
     "https://js.hscollectedforms.net",
     "'wasm-unsafe-eval'"
   ],
-  "connect-src": ["https://pagead2.googlesyndication.com"],
+  "connect-src": ["https://pagead2.googlesyndication.com", "blob:"],
   "attachments": [
     { "aliases": ["app.etendo.ai", "app.etendo.software"], "behavior": "default" },
     { "aliases": ["go.experimental.etendo.cloud"], "behavior": "default" }

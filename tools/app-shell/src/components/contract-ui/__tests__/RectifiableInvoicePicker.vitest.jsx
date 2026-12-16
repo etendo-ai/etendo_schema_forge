@@ -1236,7 +1236,7 @@ describe('RectifiableInvoiceField', () => {
       render(<RectifiableInvoiceField {...BASE} onApply={onApply} />);
       fireEvent.click(screen.getByTestId('rectify-open'));
       fireEvent.click(screen.getByTestId('rectify-option-inv-2'));
-      fireEvent.click(within(screen.getByTestId('rectify-picker-modal')).getByLabelText('cancel'));
+      fireEvent.click(within(screen.getByTestId('rectify-picker-modal')).getByLabelText('close'));
       expect(onApply).not.toHaveBeenCalled();
       expect(screen.queryByTestId('rectify-picker-modal')).not.toBeInTheDocument();
     });

@@ -246,13 +246,13 @@ describe('LocationEditorModal', () => {
   // banner) create form guards both states; the second test below pins it explicitly for
   // the legacy-banner-shown state too, so a future split of the two render paths cannot
   // silently regress just one of them.
-  it('renders the Save button with the current blue classes, not the old black/lime set', () => {
+  it('renders the Save button as the primary PopupButton (disabled-blue while the form is empty), not the old black/lime set', () => {
     renderModal();
-    const classList = saveButton().className;
-    expect(classList).toContain('border-primary');
-    expect(classList).toContain('bg-primary');
-    expect(classList).toContain('text-primary-foreground');
-    expect(classList).not.toMatch(/black|lime/i);
+    const style = saveButton().getAttribute('style');
+    // Save is disabled here (empty mandatory fields), so it carries the primary-disabled blue.
+    expect(style).toContain('background: hsl(var(--primary-disabled))');
+    expect(style).toContain('color: hsl(var(--primary-foreground))');
+    expect(style).not.toMatch(/black|lime/i);
   });
 
   it('calls onClose when cancel button is clicked', () => {
@@ -1023,11 +1023,11 @@ describe('LocationEditorModal', () => {
       renderModal({ rowId: 'loc-legacy-color' });
 
       await screen.findByTestId('location-legacy-address-banner');
-      const classList = saveButton().className;
-      expect(classList).toContain('border-primary');
-      expect(classList).toContain('bg-primary');
-      expect(classList).toContain('text-primary-foreground');
-      expect(classList).not.toMatch(/black|lime/i);
+      const style = saveButton().getAttribute('style');
+      // Save is disabled here (empty mandatory fields), so it carries the primary-disabled blue.
+      expect(style).toContain('background: hsl(var(--primary-disabled))');
+      expect(style).toContain('color: hsl(var(--primary-foreground))');
+      expect(style).not.toMatch(/black|lime/i);
     });
 
     it('does not show the banner when editing a record that already has structured fields', async () => {
