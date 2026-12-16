@@ -455,7 +455,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     if (!mountedRef.current) return;
     // ETP-6520: the page-level result dialog survives the panel closing below.
     const matching = normalizeMatching(answer?.matching);
-    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, matching });
+    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, invoiceId: answer?.invoice?.id ?? null, matching });
     if (answer.id === openReviewId) {
       closeReview({ silent: true });
       clearSelection();
@@ -558,6 +558,7 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
       <InvoiceInboxMatchingResultDialog
         open={matchingResult !== null}
         documentNo={matchingResult?.documentNo}
+        invoiceId={matchingResult?.invoiceId}
         matching={matchingResult?.matching ?? []}
         onClose={() => setMatchingResult(null)}
         data-testid="InvoiceInboxMatchingResultDialog__3ab259" />

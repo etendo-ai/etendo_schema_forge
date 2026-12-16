@@ -1230,6 +1230,23 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await expect(tid(page, 'invoice-inbox-filter-count-confirmed')).toHaveText('2');
   });
 
+  test('a link with documentId is a pill that closes the dialog and opens the document; without it, plain text; "Ver factura" opens the invoice', async ({ page }) => {
+    state.matching = { rdy1: [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 6, links: [{ kind: 'receipt', documentNo: 'R-1', lineNo: 20, qty: 6, documentId: 'rcpt-77' }], unlinkedQty: 0 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 4, links: [{ kind: 'order', documentNo: 'O-7', lineNo: 10, qty: 4 }], unlinkedQty: 0 },
+    ] };
+    await openDoc(page, state, 'rdy1');
+    await acceptInvoiceConfirmation(page);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-match-pill-10-0')).toHaveAttribute('data-navigable', 'true');
+    await expect(tid(page, 'invoice-inbox-match-pill-20-0')).toHaveAttribute('data-navigable', 'false');
+    await expect(tid(page, 'invoice-inbox-match-pill-20-0').getByRole('button')).toHaveCount(0);
+    await expect(tid(page, 'invoice-inbox-matching-view-invoice')).toBeVisible();
+    await tid(page, 'invoice-inbox-match-pill-10-0').getByRole('button').click();
+    await expect(page).toHaveURL(/\/goods-receipt\/rcpt-77$/);
+    await expect(tid(page, 'invoice-inbox-matching-dialog')).toHaveCount(0);
+  });
+
   test('engine-shaped output: a line split 60/40 into two linked pieces plus a separate unlinked remainder line', async ({ page }) => {
     state.matching = { rdy1: [
       { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 6, links: [{ kind: 'receipt', documentNo: 'R-1', lineNo: 20, qty: 6 }], unlinkedQty: 0 },

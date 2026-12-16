@@ -178,8 +178,10 @@ function matchNumber(value) {
 }
 
 function normalizeMatchLink(link) {
+  const documentId = link.documentId == null ? '' : String(link.documentId).trim();
   return {
     kind: link.kind,
+    ...(documentId ? { documentId } : {}),
     documentNo: link.documentNo ?? '',
     lineNo: link.lineNo ?? null,
     qty: matchNumber(link.qty),
@@ -189,7 +191,7 @@ function normalizeMatchLink(link) {
 /**
  * ETP-6520 — the per-line matching result the confirm answer carries (`matching`), normalized
  * (pure). A missing or non-array value (an older backend) is `[]`, so nothing extra is shown. A link of an unknown `kind` is dropped.
- * Each entry: `{lineNo, productName, invoicedQty, links: [{kind, documentNo, lineNo, qty}], unlinkedQty}`.
+ * Each entry: `{lineNo, productName, invoicedQty, links: [{kind, documentNo, lineNo, qty, documentId?}], unlinkedQty}`.
  */
 export function normalizeMatching(raw) {
   if (!Array.isArray(raw)) return [];

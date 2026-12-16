@@ -1384,6 +1384,8 @@ describe('InvoiceInboxPage — confirm from the review panel', () => {
       expect(toast.success).toHaveBeenCalledTimes(1);
       expect(toast.success.mock.calls[0][0]).toBe('invoiceInboxReviewConfirmedToast');
       expect(drawer()).toBeNull();
+      // the created invoice id reaches the dialog: the footer offers the invoice
+      expect(screen.getByTestId('invoice-inbox-matching-view-invoice')).toHaveTextContent('invoiceInboxMatchViewInvoiceWithNo:{"documentNo":"FC1"}');
       fireEvent.click(screen.getByTestId('invoice-inbox-matching-close'));
       await waitFor(() => expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull());
     });
