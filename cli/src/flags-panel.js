@@ -55,6 +55,11 @@ const HELP = `flags-panel — read and edit the feature-flags panel
   ring <key> <alpha|beta> add|rm <email|@group>...
   env <key> <environment>       Target environment (Production, Experimental)
   owner <key> <github>  |  team <key> <team>  |  type <key> <type>
+  create <key> [--team <team>] [--env Production,Experimental] --yes
+                                Create in Datadog a flag that is in flags-registry.json but not in
+                                Datadog yet, in its safe state: the code's default for everyone, no
+                                rules. Nobody sees a change until a ring is applied. Without --yes
+                                it only says what it would create
   plan <key>                    What apply would change in Datadog
   apply <key> --yes [--force]   Push the desired state to Datadog, then verify it with check
                                 (--force is required when someone loses access)
@@ -561,6 +566,27 @@ async function apply(key, opts) {
   }
 }
 
+const PANEL_REGISTRY_HINT = 'The panel reads flags-registry.json from its own schema_forge checkout:'
+  + ' when the key is already on origin/main, that checkout is behind. Ask the panel owner to update it,'
+  + ' or create the flag by hand in Datadog Feature Flags (boolean, the code default, no rules).';
+
+/** Creates in Datadog a registered flag Datadog does not have yet, in the safe state the panel uses. */
+async function create(key, opts) {
+  const state = await api('GET', '/api/state');
+  const f = state.flags.find((x) => x.key === key);
+  if (!f) fail(`"${key}" is not in the panel. ${PANEL_REGISTRY_HINT}`);
+  if (f.inDatadog) return console.log(`${key} already exists in Datadog: nothing to create.`);
+  if (f.unregistered) fail(`${key} is not in the panel's flags-registry.json: register it there first.`);
+  if (!f.boolean) fail(`${key} is not a boolean flag: create it in Datadog by hand.`);
+  const environments = (opts.env || 'Production,Experimental').split(',').map((e) => e.trim()).filter(Boolean);
+  const team = opts.team || f.teams?.[0] || null;
+  console.log(`${key}: create in Datadog, boolean, default = the code default, no rules`);
+  console.log(`  enabled in: ${environments.join(', ')} · team: ${team || '-'}`);
+  if (!opts.yes) return console.log('\nDry run. Re-run with --yes to create it.');
+  const r = await api('POST', `/api/flags/${key}/datadog`, { environments, ...(team ? { team } : {}) });
+  return console.log(`Created (id ${r.id}), enabled in ${(r.environments || []).join(', ') || 'no environment'}.`);
+}
+
 // ---------- communication ----------
 // Same endpoints as the panel's "Communication" tab: versioned messages per flag, one email per
 // tester (sent by the panel's Gmail), and a "release-notes" channel that publishes to Novedades.
@@ -992,6 +1018,9 @@ async function main() {
       need(args[0] && args[1], `${cmd} <key> <value>`);
       await api('PUT', `/api/flags/${args[0]}/${cmd}`, { [cmd]: args[1] });
       return console.log(`${args[0]}: ${cmd} = ${args[1]}`);
+    case 'create':
+      need(args[0], 'create <key> [--team <team>] [--env Production,Experimental] --yes');
+      return create(args[0], opts);
     case 'check': {
       need(args[0], 'check <key> [--email a,b] [--env production]');
       const { mismatches } = await check(args[0], opts);
