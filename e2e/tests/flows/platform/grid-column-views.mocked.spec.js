@@ -529,6 +529,25 @@ test.describe('Grid column views — flag ON', () => {
       await expectListAligned(page, 'narrow');
     });
 
+    test('double-clicking the separator fits the column to its widest cell and keeps header and body aligned', async ({ page }) => {
+      await openList(page);
+      await expect(columnsTrigger(page)).toBeEnabled({ timeout: 10_000 });
+      const key = 'documentNo';
+      await resizeHandle(page, key).focus();
+      for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowLeft');
+      const shrunk = (await listHeaders(page)).find((h) => h.key === key).width;
+
+      await resizeHandle(page, key).dblclick();
+      await expect.poll(async () => (await listHeaders(page)).find((h) => h.key === key).width, { timeout: 5000 })
+        .toBeGreaterThan(shrunk);
+      await expectListAligned(page, 'after fit');
+      const widestCell = await page.locator(`tbody [data-grid-column="${key}"]`).evaluateAll(
+        (cells) => Math.max(...cells.map((c) => c.scrollWidth)),
+      );
+      expect((await listHeaders(page)).find((h) => h.key === key).width).toBeGreaterThanOrEqual(widestCell);
+      await expect(saveButton(page)).toBeEnabled();
+    });
+
     test('shrinking a column hard never takes it below its minimum and keeps header and body aligned', async ({ page }) => {
       await openList(page, undefined, { width: 700, height: 800 });
       await expect(columnsTrigger(page)).toBeEnabled({ timeout: 10_000 });

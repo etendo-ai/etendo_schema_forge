@@ -2591,7 +2591,7 @@ function renderMultiFieldHeaderCell(col, { sortColumn, sortDirection, onSort, lo
         })}
       </span>
       {gridReorderHandle(col, gridView, label, ui)}
-      {gridResizeHandle(col, gridView, label, ui)}
+      {gridResizeHandle(col, gridView, label, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2773,7 +2773,7 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
         </span>
       )}
       {gridReorderHandle(col, gridView, colLabel, ui)}
-      {gridResizeHandle(col, gridView, colLabel, ui)}
+      {gridResizeHandle(col, gridView, colLabel, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2839,6 +2839,7 @@ function TableDataRow({
   token,
   hasDimensionsPanel = false,
   quickActionsColWidthPx = 0,
+  gridViewActive = false,
 }) {
   const isSelectedLine = selectedRowId != null && row.id === selectedRowId;
   const rowDisabled = isRowSelectable && !isRowSelectable(row);
@@ -2878,6 +2879,7 @@ function TableDataRow({
             key={col.key}
             data-testid={`cell-${row.id ?? idx}-${col.key}`}
             data-value={row[col.key] ?? ''}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={[
               'text-sm',
               NUMERIC_FIELD_TYPES.has(col.type) && !isLeftAlignedColumn(col) ? 'text-right tabular-nums' : '',
@@ -3157,7 +3159,7 @@ function gateRowWriteHandlers(rowQuickActions, windowReadOnly, onDeleteRowProp, 
 function renderFooterRow({
   totals, showFooterTotals, selectable, visibleColumns, filteredData,
   hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui,
+  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui, gridViewActive = false,
 }) {
   if ((!totals && !serverTotals) || !showFooterTotals) return null;
   return (
@@ -3169,6 +3171,7 @@ function renderFooterRow({
         {visibleColumns.map((col) => (
           <TableCell
             key={col.key}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={col.type === 'amount' ? 'tabular-nums text-right font-semibold' : ''}
             data-testid="TableCell__eb5261">
             {/* ETP-5245 — an `amount` column excluded from the total (summable: false)
@@ -3872,7 +3875,7 @@ export function DataTable({
               editingRowId, handleRowActivation, hoverRowActions, onSaveRow, onCancelEdit,
               onEditRow, onDeleteRow, deletingRows, setDeletingRows, ui, legacyDeleteEnabled,
               onCloneRow, quickActionsEnabled, rowQuickActions, rowWritesOff, entity, apiBaseUrl, token,
-              hasDimensionsPanel, quickActionsColWidthPx,
+              hasDimensionsPanel, quickActionsColWidthPx, gridViewActive: Boolean(gridView?.active),
             })}
             {addRow?.active && (
               <InlineAddRow
@@ -3916,7 +3919,7 @@ export function DataTable({
           {renderFooterRow({
             totals, showFooterTotals: showFooterTotals && !balanceFooter && !hideDataRows, selectable, visibleColumns, filteredData,
             hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-            hasDimensionsPanel, sessionCurrency, serverTotals, ui,
+            hasDimensionsPanel, sessionCurrency, serverTotals, ui, gridViewActive: Boolean(gridView?.active),
           })}
         </Table>
       </div>
