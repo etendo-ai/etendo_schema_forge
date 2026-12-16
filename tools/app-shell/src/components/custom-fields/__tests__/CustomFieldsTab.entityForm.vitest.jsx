@@ -26,6 +26,7 @@ vi.mock('@/lib/backendErrors.js', () => ({
 vi.mock('@/lib/selectorCatalog.js', () => ({ getCatalogOptions: () => [] }));
 
 import CustomFieldsTab from '../CustomFieldsTab.jsx';
+import { CUSTOM_FIELD_TEXT_MAX_LENGTH } from '../customFieldsRecord.js';
 import {
   resetUnsavedChangesForTests, hasUnsavedChanges, canSaveUnsavedChanges,
   requestNavigation, subscribeNavigationPrompt, savePendingNavigation,
@@ -180,6 +181,37 @@ describe('CustomFieldsTab with the real EntityForm (ETP-6590)', () => {
       fireEvent.click(screen.getByTestId('custom-fields-save'));
       expect(await screen.findByText('Too long')).toBeTruthy();
       expect(screen.getAllByText('Too long')).toHaveLength(1);
+    });
+  });
+
+  // ETP-6747: a text over the value column answered a raw 500; the input now stops at the column's length.
+  describe('text length limit (T)', () => {
+    it('caps only the text input at the value column length', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      expect(await screen.findByTestId('field-T1')).toHaveAttribute('maxLength', String(CUSTOM_FIELD_TEXT_MAX_LENGTH));
+      expect(screen.getByTestId('field-N1')).not.toHaveAttribute('maxLength');
+    });
+
+    it('stops typing at the limit and says so for that field only', async () => {
+      const user = userEvent.setup();
+      const almost = 'x'.repeat(CUSTOM_FIELD_TEXT_MAX_LENGTH - 1);
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: almost } } })));
+      render(<CustomFieldsTab {...props()} />);
+      const input = await screen.findByTestId('field-T1');
+      expect(screen.queryByTestId('custom-fields-at-limit-T1')).toBeNull();
+      await user.type(input, 'abc');
+      expect(input.value).toHaveLength(CUSTOM_FIELD_TEXT_MAX_LENGTH);
+      expect(screen.getByTestId('custom-fields-at-limit-T1')).toHaveTextContent('fieldMaxLengthReached');
+      expect(screen.queryByTestId('custom-fields-at-limit-N1')).toBeNull();
+    });
+
+    it('shows no limit hint on a record that cannot change', async () => {
+      const full = 'x'.repeat(CUSTOM_FIELD_TEXT_MAX_LENGTH);
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false, _attributes: { T1: { value: full } } })));
+      render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('custom-fields-locked-hint');
+      expect(screen.queryByTestId('custom-fields-at-limit-T1')).toBeNull();
     });
   });
 

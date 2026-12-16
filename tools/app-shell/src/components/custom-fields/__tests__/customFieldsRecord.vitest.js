@@ -1,7 +1,8 @@
 // @covers tools/app-shell/src/components/custom-fields/customFieldsRecord.js
 import { describe, it, expect } from 'vitest';
 import {
-  buildWritePayload, keepUnchangedDrafts, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, CUSTOM_FIELD_TEXT_MAX_LENGTH, keepUnchangedDrafts, sortedDefinitions, storedValues, textFieldsAtLimit,
+  toFormFields,
 } from '../customFieldsRecord.js';
 
 const record = {
@@ -81,5 +82,23 @@ describe('keepUnchangedDrafts (ETP-6747)', () => {
     const draft = { T1: 'mine', N1: '7' };
     keepUnchangedDrafts(draft, before, { T1: 'theirs', N1: '5' });
     expect(draft).toEqual({ T1: 'mine', N1: '7' });
+  });
+});
+
+// ETP-6747: the value column (ETGO_ATTR_RECORD_VALUE.VALUE_TEXT) holds 2000 characters; NEO refuses more.
+describe('text length limit (ETP-6747)', () => {
+  it('caps a text field at the value column length and no other type', () => {
+    const fields = toFormFields([{ id: 'T1', name: 'Note', dataType: 'T' }, ...sortedDefinitions(record)], 'en_US');
+    expect(CUSTOM_FIELD_TEXT_MAX_LENGTH).toBe(2000);
+    expect(fields[0].maxLength).toBe(CUSTOM_FIELD_TEXT_MAX_LENGTH);
+    expect(fields.slice(1).map((f) => f.maxLength)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('lists the text fields whose value reached the limit', () => {
+    const fields = toFormFields([{ id: 'T1', name: 'Note', dataType: 'T' }, { id: 'T2', name: 'Ref', dataType: 'T' }], 'en_US');
+    const full = 'x'.repeat(CUSTOM_FIELD_TEXT_MAX_LENGTH);
+    expect(textFieldsAtLimit(fields, { T1: full, T2: 'short' }).map((f) => f.key)).toEqual(['T1']);
+    expect(textFieldsAtLimit(fields, { T1: full.slice(1) })).toEqual([]);
+    expect(textFieldsAtLimit(fields, {})).toEqual([]);
   });
 });

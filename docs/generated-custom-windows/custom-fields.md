@@ -176,6 +176,14 @@ as stale (409); the tab shows the toast and reads the record again. After that r
 
 If the re-read finds the record locked, every draft is dropped.
 
+**Text length (ETP-6747).** A text field accepts at most **2000 characters**, the length of the value column
+(`ETGO_ATTR_RECORD_VALUE.VALUE_TEXT`). The input stops there (`maxLength`), and while a field is at the limit a
+note under the form says so (*Has alcanzado el límite de 2000 caracteres en …*, the shared `fieldMaxLengthReached`
+text). The limit lives in one SPA constant, `CUSTOM_FIELD_TEXT_MAX_LENGTH` (`customFieldsRecord.js`), because the
+record answer does not carry it; the backend reads it from its model and refuses a longer value from any client
+(the API, a batch, MCP) with 422 `invalid_value` (`ETGO_CustomFieldValueTooLong`), shown under the field as it
+comes. Before ETP-6747 such a save answered a raw 500. Change the constant together with the column.
+
 Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
 *Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
 deactivated afterwards shows the option's key instead of its label (pending a backend fix); the product

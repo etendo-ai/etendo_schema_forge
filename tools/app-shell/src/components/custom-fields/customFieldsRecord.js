@@ -11,6 +11,14 @@
 import { formatPlainDecimal } from '../../lib/formatCurrency.js';
 import { parseCalendarDate } from '../../lib/dateOnly.js';
 
+/**
+ * ETP-6747 — the most characters a text value holds: the length of `ETGO_ATTR_RECORD_VALUE.VALUE_TEXT`. NEO reads it
+ * from its model and refuses a longer value (422 `invalid_value`, `ETGO_CustomFieldValueTooLong`); the record answer
+ * does not carry it, so the input repeats it here, in this one place, to stop typing at the limit instead of failing
+ * on save. Change it together with the column.
+ */
+export const CUSTOM_FIELD_TEXT_MAX_LENGTH = 2000;
+
 /** Definition `dataType` → EntityForm field `type`. A type outside this map is not rendered. */
 const FIELD_TYPE_BY_DATA_TYPE = Object.freeze({ T: 'string', N: 'decimal', D: 'date', L: 'select' });
 
@@ -40,6 +48,7 @@ export function toFormFields(definitions, locale) {
       // would drop the empty option of a list and set the native `required` attribute.
       requiredVisual: def.mandatory === true,
     };
+    if (def.dataType === 'T') field.maxLength = CUSTOM_FIELD_TEXT_MAX_LENGTH;
     if (def.dataType === 'L') {
       field.options = (Array.isArray(def.options) ? def.options : []).map(option => {
         const label = String(option?.label ?? option?.value ?? '');
@@ -48,6 +57,11 @@ export function toFormFields(definitions, locale) {
     }
     return field;
   });
+}
+
+/** The text fields whose form value reached their `maxLength` (ETP-6747): the input stops there, so say why. */
+export function textFieldsAtLimit(fields, values) {
+  return fields.filter(field => field.maxLength != null && String(values?.[field.key] ?? '').length >= field.maxLength);
 }
 
 /** A local-calendar `Date` as `yyyy-MM-dd`, read with local getters (the counterpart of parseCalendarDate). */

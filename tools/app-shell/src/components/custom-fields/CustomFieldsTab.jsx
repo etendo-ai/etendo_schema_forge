@@ -8,7 +8,8 @@ import { EntityForm } from '@/components/contract-ui/EntityForm.jsx';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
 import { readRecordFields, writeRecordFields } from '@/pages/custom-fields/customFieldsApi.js';
 import {
-  buildWritePayload, changedKeys, formData, keepUnchangedDrafts, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, changedKeys, formData, keepUnchangedDrafts, sortedDefinitions, storedValues, textFieldsAtLimit,
+  toFormFields,
 } from './customFieldsRecord.js';
 
 /**
@@ -68,7 +69,10 @@ export default function CustomFieldsTab({
   storedRef.current = stored;
   const fields = useMemo(() => toFormFields(definitions, locale), [definitions, locale]);
   const dirtyKeys = useMemo(() => changedKeys(stored, draft, definitions), [stored, draft, definitions]);
+  const values = useMemo(() => formData(stored, draft, definitions), [stored, draft, definitions]);
   const editable = record?.editable === true && !accessReadOnly;
+  // ETP-6747: a text input stops at the value column's length; a field that reached it says so.
+  const atLimit = useMemo(() => (editable ? textFieldsAtLimit(fields, values) : []), [editable, fields, values]);
   const dirty = editable && dirtyKeys.length > 0;
 
   const load = useCallback(async () => {
@@ -211,12 +215,22 @@ export default function CustomFieldsTab({
       <EntityForm
         entity="customFields"
         fields={fields}
-        data={formData(stored, draft, definitions)}
+        data={values}
         onChange={handleChange}
         readOnly={!editable || saving}
         layout="horizontal"
         fieldErrors={fieldErrors}
         data-testid="EntityForm__custom-fields" />
+      {atLimit.map(field => (
+        <p
+          key={field.key}
+          className="text-xs text-muted-foreground"
+          role="status"
+          aria-live="polite"
+          data-testid={`custom-fields-at-limit-${field.key}`}>
+          {ui('fieldMaxLengthReached', { field: field.label, max: field.maxLength })}
+        </p>
+      ))}
       {dirty && (
         <div className="flex gap-2" data-testid="custom-fields-actions">
           <Button size="sm" onClick={save} disabled={saving} data-testid="custom-fields-save">
