@@ -17533,6 +17533,7 @@
     "processExecuted": "Process executed: {ok} records processed successfully and {failed} failed.",
     "processExecutedWithOmitted": "Process executed: {ok} records processed successfully, {omitted} omitted (not eligible) and {failed} failed.",
     "bulkFailuresMore": "And {n} more documents; use Post on the row to see the reason.",
+    "bulkOmittedMore": "And {n} more documents not eligible for this action.",
     "ocrInvoiceTitle": "Import PDF with OCR",
     "ocrInvoiceHint": "Upload a PDF invoice and prefill the document with the extracted values.",
     "ocrPickPdf": "Choose a PDF file",
