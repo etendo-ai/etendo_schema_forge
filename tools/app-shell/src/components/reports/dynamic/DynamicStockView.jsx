@@ -375,6 +375,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
         scopeWarehouseNames={state._display_M_Warehouse_ID}
         currency={data?.kpis?.currency ?? null}
         clickedUnits={drill?.clickedUnits ?? null}
+        drillWidth={tpl.layout.drillWidth}
         session={telemetry.session}
         onClose={() => setDrill(null)}
         data-testid="DynamicStockDrillPanel__stock" />
