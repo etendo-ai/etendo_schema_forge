@@ -8,7 +8,11 @@ const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es
 vi.mock('@/i18n', () => ({ useUI: () => (key, p) => String(globalThis.__labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => p?.[k] ?? '') }));
 globalThis.__labels = labels;
 
+vi.mock('@/components/ui/dialog.jsx', async (importOriginal) =>
+  (await import('@/test/dialogContentSpy.js')).withDialogContentSpy(importOriginal));
+
 import InvoiceInboxDiscardDialog from '../InvoiceInboxDiscardDialog.jsx';
+import { dialogContentSpy } from '@/test/dialogContentSpy.js';
 
 const setup = (props = {}) => {
   const onConfirm = vi.fn(); const onClose = vi.fn();
@@ -63,9 +67,17 @@ describe('InvoiceInboxDiscardDialog', () => {
       expect(screen.getByTestId('invoice-inbox-discard-dialog-body')).toHaveTextContent(labels.invoiceInboxDiscardInProgress);
     });
 
-    it('hides the corner X (class) and is not aria-busy when idle', () => {
+    it('drops the primitive X with hideClose and shows no close button while running', () => {
       setup({ running: true });
-      expect(screen.getByTestId('invoice-inbox-discard-dialog').className).toContain('[&>button]:hidden');
+      expect(dialogContentSpy.last.hideClose).toBe(true);
+      expect(screen.queryByTestId('invoice-inbox-discard-dialog-close')).toBeNull();
+    });
+
+    it('drops the primitive X with hideClose and shows its own PopupCloseButton when idle', () => {
+      const { onClose } = setup();
+      expect(dialogContentSpy.last.hideClose).toBe(true);
+      fireEvent.click(screen.getByTestId('invoice-inbox-discard-dialog-close'));
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('ignores Escape and outside clicks', () => {

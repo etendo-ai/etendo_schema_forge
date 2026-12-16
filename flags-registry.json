@@ -3520,7 +3520,8 @@
         "tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx",
         "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
         "tools/app-shell/src/pages/custom-fields/customFieldsApi.js",
-        "tools/app-shell/src/pages/custom-fields/customFieldTargets.js"
+        "tools/app-shell/src/pages/custom-fields/customFieldTargets.js",
+        "gateway/src/public-api/custom-fields.ts"
       ],
       "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol.",
       "testSpecs": {
@@ -3581,6 +3582,26 @@
             "AdvancedFilterBuilder — DistinctEnumPicker",
             "customFieldColumns — buildCustomFieldColumns",
             "ETP-6591"
+          ]
+        },
+        {
+          "id": "public-api-flag-per-key-owner",
+          "kind": "precondition",
+          "note": "ETP-6584 (decision 3, Román 2026-12-15): on the public API (gateway/src/public-api/custom-fields.ts) the custom-fields flag is resolved by Etendo for the API key OWNER's account, plus the tenant. Therefore two keys of the same tenant owned by different accounts can see different contracts: one gets custom_fields and may write it, the other never sees the member and gets 400 custom_fields_disabled when it sends it. Accepted for alpha. Fix before beta: resolve the flag per tenant for public API tokens (or target the flag per tenant), so every key of a tenant sees the same contract. Mirrored in com.etendoerp.go flags-registry.json.",
+          "refs": [
+            "gateway/src/public-api/custom-fields.ts — definitionsOf",
+            "CustomFieldsFlag#isEnabled (com.etendoerp.go)",
+            "ETP-6584"
+          ]
+        },
+        {
+          "id": "custom-fields-version-check-race",
+          "kind": "open",
+          "note": "ETP-6584 (W4, decided by Román on 2026-12-15, accepted for V1): two concurrent custom-only PATCHes carrying the same _customFieldsVersion (the same composite ETag) both pass and the last one wins. On the public API (gateway composite ETag) and the app, CustomFieldValuesPayload (com.etendoerp.go) compares the version and AttributeRecordValues.write then writes, with no lock between check and write (check-then-write). It mirrors the existing stale check on the record's `updated`, which has the same window. Fix: lock the header row (or the value rows) before comparing, e.g. SELECT ... FOR UPDATE on the record inside the write transaction. Mirrored in com.etendoerp.go flags-registry.json.",
+          "refs": [
+            "gateway/src/public-api/custom-fields.ts — composite ETag",
+            "CustomFieldValuesPayload, CustomFieldsWriteContributor#afterWrite (com.etendoerp.go)",
+            "ETP-6584"
           ]
         }
       ]

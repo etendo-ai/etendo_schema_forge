@@ -181,7 +181,7 @@ describe('ActionChoiceModal — fixed structure and style', () => {
   it('paints the primary button with theme tokens, never the blue status palette', () => {
     renderModal();
     const primary = screen.getByTestId(CONTINUE_TEST_ID).getAttribute('style');
-    expect(primary).toContain('hsl(var(--foreground))');
+    expect(primary).toContain('hsl(var(--primary))');
     expect(primary).not.toContain('--status-info');
   });
 
@@ -605,14 +605,14 @@ describe.each(MODES)('ActionChoiceModal — %s: focus when loading ends', (_, mo
 });
 
 // ETP-6516 — optional primary-button variants (`primaryTone`, `primaryIcon`) and dialog width (`width`).
-// The defaults stay as they were: blue/dark primary, arrow when there are options, 720px.
+// The defaults stay as they were (the default primary is the brand blue since ETP-6721), arrow when there are options, 720px.
 describe('ActionChoiceModal — primary tone, icon and width', () => {
   const primary = () => screen.getByTestId(CONTINUE_TEST_ID);
   const dialog = () => screen.getByRole('dialog');
 
-  it('keeps the default primary: neutral background, the arrow icon and the 720px dialog', () => {
+  it('keeps the default primary: brand blue background, the arrow icon and the 720px dialog', () => {
     renderModal();
-    expect(primary().style.background).toContain('var(--foreground)');
+    expect(primary().style.background).toContain('var(--primary)');
     expect(within(primary()).getByTestId('ArrowRight__6f7a22')).toBeInTheDocument();
     expect(within(primary()).queryByTestId('Check__6f7a22')).toBeNull();
     expect(dialog().style.width).toBe('720px');
@@ -650,9 +650,10 @@ describe('ActionChoiceModal — primary tone, icon and width', () => {
     expect(slot.compareDocumentPosition(firstRadio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('the default tone stays the dark foreground button', () => {
+  it('the default tone is the brand blue PopupButton primary (ETP-6721), not the old dark foreground', () => {
     renderModal({});
-    expect(primary().style.background).toContain('var(--foreground)');
+    expect(primary().style.background).toContain('var(--primary)');
+    expect(primary().style.background).not.toContain('var(--foreground)');
   });
 
   it("primaryTone 'danger' also applies to a label-only primary (no options)", () => {

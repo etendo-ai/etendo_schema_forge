@@ -565,12 +565,12 @@ test.describe('Contacts Integration — Full journey', () => {
       // makes this locator provably not the record dialog: if the click ever
       // reaches the record delete again, this resolves to zero elements and
       // fails instead of confirming the wrong deletion. The child dialog's own
-      // destructive button has no dedicated testid (both footer buttons are
-      // `Button__fa3275`), hence the `bg-destructive` variant class.
+      // confirm button carries the `<scope>-delete-confirm` testid of the shared
+      // DeleteConfirmDialog (`secondary-delete` / `line-delete`).
       const childDeleteDialog = page.getByRole('dialog')
         .filter({ hasNot: page.getByTestId('action-delete-confirm') });
       await expect(childDeleteDialog).toBeVisible({ timeout: 5_000 });
-      const deleteConfirm = childDeleteDialog.locator('button.bg-destructive');
+      const deleteConfirm = childDeleteDialog.locator('[data-testid="secondary-delete-confirm"], [data-testid="line-delete-confirm"]');
       await expect(deleteConfirm).toBeVisible({ timeout: 3_000 });
 
       // Sharpest available guard: the DELETE must target the bankAccount child

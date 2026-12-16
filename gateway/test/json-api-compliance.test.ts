@@ -47,9 +47,10 @@ test('no relationship is duplicated inside attributes in the OpenAPI schemas', (
       if (!resource?.properties?.attributes) continue;
       const entityName = resource.properties.type.enum[0];
       const entity = manifest.entities[entityName] as any;
-      // A lookup lists values of a reference (type payment-method, ...), not a published resource.
+      // A lookup lists values of a reference (type payment-method, ...), and custom-fields lists the
+      // tenant's definitions (ETP-6584): neither is a manifest resource.
       if (!entity) {
-        assert.match(path, /\/lookups\//, `${method} ${path}: resource type ${entityName} is not in the manifest`);
+        assert.match(path, /\/lookups\/|^\/api\/v1\/custom-fields(\/|$)/, `${method} ${path}: resource type ${entityName} is not in the manifest`);
         continue;
       }
       for (const [field, definition] of Object.entries(entity.fields as Record<string, any>)) {

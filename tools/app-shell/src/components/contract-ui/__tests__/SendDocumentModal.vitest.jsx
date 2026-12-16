@@ -1278,8 +1278,8 @@ describe('SendDocumentModal — footer layout', () => {
     const send = getSendButton();
     expect(send).toBeDisabled();
     expect(send.style.opacity).toBe('');
-    expect(send.getAttribute('style')).toContain('background: hsl(var(--sf-primary-gray-disabled))');
-    expect(send.getAttribute('style')).toContain('color: hsl(var(--sf-on-primary-gray-disabled))');
+    expect(send.getAttribute('style')).toContain('background: hsl(var(--primary-disabled))');
+    expect(send.getAttribute('style')).toContain('color: hsl(var(--primary-foreground))');
     expect(send.firstElementChild).toHaveAttribute('data-icon', 'Mail');
   });
 
@@ -1288,15 +1288,15 @@ describe('SendDocumentModal — footer layout', () => {
     const send = getSendButton();
     expect(send).not.toBeDisabled();
     expect(send.style.opacity).toBe('');
-    expect(send.getAttribute('style')).toContain('background: hsl(var(--foreground))');
-    expect(send.getAttribute('style')).not.toContain('--sf-primary-gray-disabled');
+    expect(send.getAttribute('style')).toContain('background: hsl(var(--primary))');
+    expect(send.getAttribute('style')).not.toContain('--primary-disabled');
   });
 
-  it('renders Cancel as text only: transparent, no border', () => {
+  it('renders Cancel as the secondary PopupButton pill, not the primary one', () => {
     render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" />);
     const cancel = screen.getByRole('button', { name: 'cancel' });
-    expect(cancel.style.background).toBe('transparent');
-    expect(cancel.style.borderStyle).toBe('none');
+    expect(cancel.getAttribute('style')).not.toContain('background: hsl(var(--primary))');
+    expect(cancel.style.borderRadius).toBe('360px');
   });
 
   it('shows the Plus icon and an underlined label inside the Add CC button', () => {
@@ -1324,8 +1324,9 @@ describe('SendDocumentModal — header', () => {
     const onClose = vi.fn();
     render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" onClose={onClose} />);
     const close = screen.getByRole('button', { name: 'close' });
-    // Figma "Close": the Phosphor X icon, not a text glyph.
-    expect(close.querySelector('[data-icon="X"]')).not.toBeNull();
+    // Figma "Close": the shared PopupCloseButton draws an SVG X, not a text glyph.
+    expect(close.querySelector('svg')).not.toBeNull();
+    expect(close.textContent).toBe('');
     await user.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

@@ -6,6 +6,7 @@ import { useUI } from '@/i18n';
 import { trackDocumentCreated } from '@/lib/observability/health-events.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 
 function fmtDate(raw) {
   if (!raw) return '-';
@@ -210,7 +211,7 @@ export default function NewPaymentModal({ token, apiBaseUrl, windowName, onClose
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30" onClick={handleClose}>
       <div className="bg-card rounded-xl shadow-lg flex flex-col overflow-hidden"
-        style={{ width: 480, maxHeight: '85vh', border: '0.5px solid hsl(var(--border-subtle))' }}
+        style={{ position: 'relative', width: 480, maxHeight: '85vh', border: '0.5px solid hsl(var(--border-subtle))' }}
         onClick={e => e.stopPropagation()}>
 
         {/* Header */}
@@ -220,12 +221,13 @@ export default function NewPaymentModal({ token, apiBaseUrl, windowName, onClose
               <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', marginBottom: 2 }}>{ui('treasuryCollections')}</div>
               <div style={{ fontSize: 14, fontWeight: 500, color: 'hsl(var(--foreground))' }}>{ui('newPayment')}</div>
             </div>
-            <button type="button" onClick={handleClose} style={{ width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 4, border: '0.5px solid hsl(var(--border-subtle))', background: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))', fontSize: 14, lineHeight: 1 }}>&times;</button>
+            <PopupCloseButton onClick={handleClose} style={{ position: 'static' }} data-testid="new-payment-close" />
           </div>
         </div>
 
         {/* Mode selector */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '12px 14px', borderBottom: '1px solid hsl(var(--border-subtle))' }}>
+          {/* popup-button-ok: mode selector card in the body, not a footer action */}
           <button type="button" onClick={() => setMode('credit')}
             style={{
               padding: '12px 14px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
@@ -240,6 +242,7 @@ export default function NewPaymentModal({ token, apiBaseUrl, windowName, onClose
             </div>
             <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))' }}>{ui('creditAdvanceDescription')}</div>
           </button>
+          {/* popup-button-ok: mode selector card in the body, not a footer action */}
           <button type="button" onClick={() => setMode('invoice')}
             style={{
               padding: '12px 14px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
@@ -367,16 +370,14 @@ export default function NewPaymentModal({ token, apiBaseUrl, windowName, onClose
         </div>
 
         {/* Footer */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--border-subtle))', padding: '10px 16px' }}>
-          <button type="button" onClick={handleClose}
-            style={{ fontSize: 13, padding: '6px 14px', borderRadius: 6, border: '0.5px solid hsl(var(--border-subtle))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer' }}>
+        <PopupFooter style={{ justifyContent: 'space-between', background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--border-subtle))', padding: '10px 16px' }}>
+          <PopupButton variant="secondary" onClick={handleClose}>
             {ui('cancel')}
-          </button>
-          <button type="button" onClick={isInvoiceMode ? handleCreateLinked : handleCreateCredit} disabled={saving}
-            style={{ fontSize: 13, fontWeight: 500, padding: '6px 16px', borderRadius: 6, border: 'none', background: 'hsl(var(--foreground))', color: 'hsl(var(--card))', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.5 : 1 }}>
+          </PopupButton>
+          <PopupButton labelOnly onClick={isInvoiceMode ? handleCreateLinked : handleCreateCredit} loading={saving}>
             {saving ? ui('creating') : (isInvoiceMode ? ui('createPayment') : ui('createCredit'))}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>
   );

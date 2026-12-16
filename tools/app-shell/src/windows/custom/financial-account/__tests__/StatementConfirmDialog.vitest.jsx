@@ -65,7 +65,7 @@ describe('StatementConfirmDialog — per-variant copy', () => {
     expect(dialog).toHaveTextContent('financeAccountStatementsProcessBody|Extracto marzo');
     const confirm = screen.getByTestId('statement-confirm-action');
     expect(confirm).toHaveTextContent('financeAccountStatementsProcessConfirm');
-    expect(confirm.className).not.toContain('bg-destructive');
+    expect(confirm.style.background).toBe('hsl(var(--primary))');
   });
 
   it('uses the reactivate copy and a non-destructive confirm', () => {
@@ -76,7 +76,7 @@ describe('StatementConfirmDialog — per-variant copy', () => {
     expect(dialog).toHaveTextContent('financeAccountStatementsReactivateBody|Extracto marzo');
     const confirm = screen.getByTestId('statement-confirm-action');
     expect(confirm).toHaveTextContent('financeAccountStatementsReactivateConfirm');
-    expect(confirm.className).not.toContain('bg-destructive');
+    expect(confirm.style.background).toBe('hsl(var(--primary))');
   });
 
   it('uses the delete copy and marks the confirm as destructive', () => {
@@ -87,7 +87,7 @@ describe('StatementConfirmDialog — per-variant copy', () => {
     expect(dialog).toHaveTextContent('financeAccountStatementsDeleteBody|Extracto marzo');
     const confirm = screen.getByTestId('statement-confirm-action');
     expect(confirm).toHaveTextContent('financeAccountStatementsDeleteConfirm');
-    expect(confirm.className).toContain('bg-destructive');
+    expect(confirm.style.background).toBe('hsl(var(--destructive))');
   });
 
   it('falls back to the process copy for an unmapped variant', () => {

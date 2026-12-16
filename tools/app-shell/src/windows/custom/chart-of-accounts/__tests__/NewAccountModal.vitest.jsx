@@ -16,7 +16,7 @@ vi.mock('@/components/ui/dialog.jsx', () => ({
         {children}
       </div>
     ) : null,
-  DialogContent: ({ children, ...rest }) => <div {...rest}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...rest }) => <div {...rest}>{children}</div>,
   DialogHeader: ({ children, ...rest }) => <div {...rest}>{children}</div>,
   DialogTitle: ({ children, ...rest }) => <div {...rest}>{children}</div>,
   DialogFooter: ({ children, ...rest }) => <div {...rest}>{children}</div>,

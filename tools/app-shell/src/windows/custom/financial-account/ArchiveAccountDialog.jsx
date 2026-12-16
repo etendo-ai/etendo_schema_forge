@@ -8,7 +8,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { translateBackendError } from '@/lib/backendErrors.js';
 import { useAccountMutations } from '@/hooks/useAccountMutations.js';
@@ -34,7 +34,7 @@ const MODES = {
     successKey: 'financeAccountsArchiveSuccess',
     errorKey: 'financeAccountsArchiveError',
     conflictKey: 'financeAccountsArchiveOpenRecon',
-    variant: 'destructive',
+    variant: 'danger',
   },
   unarchive: {
     titleKey: 'financeAccountsUnarchiveConfirmTitle',
@@ -43,7 +43,7 @@ const MODES = {
     successKey: 'financeAccountsUnarchiveSuccess',
     errorKey: 'financeAccountsUnarchiveError',
     conflictKey: null,
-    variant: 'default',
+    variant: 'primary',
   },
 };
 
@@ -85,27 +85,29 @@ export function ArchiveAccountDialog({ open, onClose, onArchived, account }) {
       open={open}
       onOpenChange={(value) => { if (!value) onClose?.(); }}
       data-testid="Dialog__fb3927">
-      <DialogContent className="max-w-md" data-testid="archive-account-dialog">
+      <DialogContent className="max-w-md" hideClose data-testid="archive-account-dialog">
+        <PopupCloseButton onClick={onClose} disabled={submitting} data-testid="PopupCloseButton__fb3927" />
         <DialogHeader data-testid="DialogHeader__fb3927">
           <DialogTitle data-testid="DialogTitle__fb3927">{ui(mode.titleKey)}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__fb3927">{ui(mode.bodyKey)}</DialogDescription>
         </DialogHeader>
         <DialogFooter data-testid="DialogFooter__fb3927">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             disabled={submitting}
             data-testid="Button__fb3927">
             {ui('financeAccountsArchiveCancel')}
-          </Button>
-          <Button
+          </PopupButton>
+          <PopupButton
             variant={mode.variant}
+            labelOnly
             onClick={handleConfirm}
             disabled={submitting}
             data-testid="archive-account-confirm"
           >
             {ui(mode.confirmKey)}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -15,7 +15,7 @@ import {
 import TabStripButton from './TabStripButton.jsx';
 import DetailTabStrip from './DetailTabStrip.jsx';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
+  Dialog, DialogContent,
 } from '@/components/ui/dialog.jsx';
 import { useEntity } from '@/hooks/useEntity';
 import { useCatalogs } from '@/hooks/useCatalogs';
@@ -63,6 +63,7 @@ const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInl
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
 import { toast } from '@/lib/notify.jsx';
 import { buildChildRowDeleteFn } from '@/lib/batchDelete.js';
+import { DeleteConfirmDialog } from './DeleteConfirmDialog.jsx';
 import { useBatchDeleteDialog } from '@/hooks/useBatchDeleteDialog.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
@@ -3144,126 +3145,72 @@ export function DetailView({
           />
         )
       ) : (
-        <Dialog
+        <DeleteConfirmDialog
           open={showDeleteConfirm}
-          onOpenChange={setShowDeleteConfirm}
-          data-testid="Dialog__fa3275">
-          <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-            <DialogHeader data-testid="DialogHeader__fa3275">
-              <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-              <DialogDescription data-testid="DialogDescription__fa3275">
-                {ui('deleteConfirmMessage')}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter data-testid="DialogFooter__fa3275">
-              <DialogClose asChild data-testid="DialogClose__fa3275">
-                <Button variant="outline" size="sm" data-testid="Button__fa3275">{ui('cancel')}</Button>
-              </DialogClose>
-              <Button
-                variant="destructive"
-                size="sm"
-                data-testid="action-delete-confirm"
-                onClick={confirmHeaderDelete}
-              >
-                {ui('delete')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          count={1}
+          title={ui('deleteConfirmTitle')}
+          message={ui('deleteConfirmMessage')}
+          onConfirm={confirmHeaderDelete}
+          onClose={() => setShowDeleteConfirm(false)}
+          testIdScope="action-delete"
+          data-testid="DeleteConfirmDialog__fa3275" />
       )}
-      <Dialog
+      <DeleteConfirmDialog
         open={Boolean(secondaryDeleteConfirm)}
-        onOpenChange={(open) => { if (!open) setSecondaryDeleteConfirm(null); }}
-        data-testid="Dialog__fa3275">
-        <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-          <DialogHeader data-testid="DialogHeader__fa3275">
-            <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription data-testid="DialogDescription__fa3275">
-              {ui('deleteConfirmMessage')}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter data-testid="DialogFooter__fa3275">
-            <DialogClose asChild data-testid="DialogClose__fa3275">
-              <Button variant="outline" size="sm" data-testid="Button__fa3275">{ui('cancel')}</Button>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={async () => {
-                if (!secondaryDeleteConfirm) return;
-                setSavingSecondaryLine(true);
-                try {
-                  const secUrl = `${apiBaseUrl}/${secondaryDeleteConfirm.tabKey}/${secondaryDeleteConfirm.id}`;
-                  const res = await apiFetch(secUrl, {
-                    method: 'DELETE',
-                    token, baseUrl: '',
-                  });
-                  if (res.ok) {
-                    secondaryHooks[secondaryDeleteConfirm.tabIndex]?.handleDeleteChild(secondaryDeleteConfirm.id);
-                    toast.success('Record deleted');
-                    setSecondaryDeleteConfirm(null);
-                    closeSecondaryLine();
-                  } else {
-                    toast.error(await extractErrorMessage(res));
-                  }
-                } catch (err) {
-                  toast.error(err.message || ui('networkErrorRetry'));
-                } finally {
-                  setSavingSecondaryLine(false);
-                }
-              }}
-              data-testid="Button__fa3275">
-              {ui('delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {/* ETP-5758 — bulk delete of lines (primary + secondary tabs); see requestLineBatchDelete. */}
-      {lineBatchDeleteDialog}
-      <Dialog
-        open={Boolean(pendingDeleteConfirm)}
-        onOpenChange={(open) => {
-          if (!open && pendingDeleteConfirm) {
-            pendingDeleteConfirm.resolve(false);
-            setPendingDeleteConfirm(null);
+        count={1}
+        title={ui('deleteConfirmTitle')}
+        message={ui('deleteConfirmMessage')}
+        onClose={() => setSecondaryDeleteConfirm(null)}
+        testIdScope="secondary-delete"
+        onConfirm={async () => {
+          if (!secondaryDeleteConfirm) return;
+          setSavingSecondaryLine(true);
+          try {
+            const secUrl = `${apiBaseUrl}/${secondaryDeleteConfirm.tabKey}/${secondaryDeleteConfirm.id}`;
+            const res = await apiFetch(secUrl, {
+              method: 'DELETE',
+              token, baseUrl: '',
+            });
+            if (res.ok) {
+              secondaryHooks[secondaryDeleteConfirm.tabIndex]?.handleDeleteChild(secondaryDeleteConfirm.id);
+              toast.success('Record deleted');
+              setSecondaryDeleteConfirm(null);
+              closeSecondaryLine();
+            } else {
+              toast.error(await extractErrorMessage(res));
+            }
+          } catch (err) {
+            toast.error(err.message || ui('networkErrorRetry'));
+          } finally {
+            setSavingSecondaryLine(false);
           }
         }}
-        data-testid="Dialog__fa3275">
-        <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-          <DialogHeader data-testid="DialogHeader__fa3275">
-            <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription data-testid="DialogDescription__fa3275">{ui('deleteConfirmMessage')}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter data-testid="DialogFooter__fa3275">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                pendingDeleteConfirm?.resolve(false);
-                setPendingDeleteConfirm(null);
-              }}
-              data-testid="Button__fa3275">
-              {ui('cancel')}
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                pendingDeleteConfirm?.resolve(true);
-                setPendingDeleteConfirm(null);
-              }}
-              data-testid="Button__fa3275">
-              {ui('delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        data-testid="DeleteConfirmDialog__fa3275" />
+      {/* ETP-5758 — bulk delete of lines (primary + secondary tabs); see requestLineBatchDelete. */}
+      {lineBatchDeleteDialog}
+      <DeleteConfirmDialog
+        open={Boolean(pendingDeleteConfirm)}
+        count={1}
+        title={ui('deleteConfirmTitle')}
+        message={ui('deleteConfirmMessage')}
+        onClose={() => {
+          if (!pendingDeleteConfirm) return;
+          pendingDeleteConfirm.resolve(false);
+          setPendingDeleteConfirm(null);
+        }}
+        onConfirm={() => {
+          pendingDeleteConfirm?.resolve(true);
+          setPendingDeleteConfirm(null);
+        }}
+        testIdScope="line-delete"
+        data-testid="DeleteConfirmDialog__fa3275" />
       <Dialog
         open={showProcessingModal && Boolean(draftMode?.processingModal)}
         onOpenChange={() => {}}
         data-testid="Dialog__verifactu-processing">
         <DialogContent
-          className="max-w-sm [&>button]:hidden"
+          className="max-w-sm"
+          hideClose
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
