@@ -802,16 +802,21 @@ test.describe('Fiscal Config — Add complementary SIF (ETP-4785)', () => {
     await openActionsMenu(page);
     await expect(page.getByTestId('FiscalConfigPage__addComplementary')).toBeVisible();
 
+    // ETP-6759 — the item only opens a confirmation dialog; nothing is activated until Confirm.
+    await page.getByTestId('FiscalConfigPage__addComplementary').click();
+    await expect(page.getByTestId('AddSiiDialog__content')).toBeVisible();
+    expect(bodies).toEqual([]);
+
     const [actionReq] = await Promise.all([
       page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/action/configureFiscalSystem')),
-      page.getByTestId('FiscalConfigPage__addComplementary').click(),
+      page.getByTestId('AddSiiDialog__confirm').click(),
     ]);
 
     expect(actionReq.url()).toContain(`/sii-config/siiConfiguration/${MOCK_ORG_ID}/action/configureFiscalSystem`);
     expect(JSON.parse(actionReq.postData() || '{}')).toEqual({ system: 'SII' });
 
-    // After the action the layout switches to sii+tbai:
-    //   renderProfile becomes 'sii+tbai', which renders the TabBar with both tabs.
+    // After the action the dialog closes and the layout switches to sii+tbai (the stored SII
+    // record, then a silent re-read), which renders the TabBar with both tabs.
     await expect(
       page.getByRole('button', { name: t('fiscal.tab.sii') }),
     ).toBeVisible({ timeout: 8_000 });
@@ -819,14 +824,15 @@ test.describe('Fiscal Config — Add complementary SIF (ETP-4785)', () => {
       page.getByRole('button', { name: t('fiscal.tab.tbai') }),
     ).toBeVisible();
 
-    // The "Add SII" button itself disappears (addingComplementary is now set)
+    await expect(page.getByTestId('AddSiiDialog__content')).toHaveCount(0);
+    // "Add SII" is no longer offered: the profile is SII + TicketBAI now.
     await expect(page.getByTestId('FiscalConfigPage__addComplementary')).toHaveCount(0);
     expect(bodies).toEqual([{ system: 'SII' }]);
     // No config record is POSTed by the window: the server built it.
     expect(configPosts).toEqual([]);
   });
 
-  test('a refused "Add SII" shows the server message in the error banner and keeps TicketBAI only', async ({ page }) => {
+  test('a refused "Add SII" shows the server message in the dialog and keeps TicketBAI only', async ({ page }) => {
     const refusal = 'El modo prueba está forzado: no se puede activar SII.';
     await loginWithOrg(page);
     await installAddSiiMocks(page, { refusal });
@@ -835,8 +841,10 @@ test.describe('Fiscal Config — Add complementary SIF (ETP-4785)', () => {
     await expect(page.getByText(t('fiscal.tbai.field.autoSend'))).toBeVisible({ timeout: 8_000 });
     await openActionsMenu(page);
     await page.getByTestId('FiscalConfigPage__addComplementary').click();
+    await page.getByTestId('AddSiiDialog__confirm').click();
 
-    await expect(page.getByText(t('fiscal.addComplementary.err.createFailed', { error: refusal }))).toBeVisible({ timeout: 5_000 });
+    // The refusal is shown inside the dialog, which stays open.
+    await expect(page.getByTestId('AddSiiDialog__error')).toHaveText(t('fiscal.addComplementary.err.createFailed', { error: refusal }), { timeout: 5_000 });
     await expect(page.getByRole('button', { name: t('fiscal.tab.sii') })).toHaveCount(0);
   });
 });

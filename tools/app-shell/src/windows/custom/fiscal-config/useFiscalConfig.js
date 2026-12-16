@@ -114,7 +114,11 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
     earliestVerifactuCutoverDate: null,
   });
 
-  const load = useCallback(async () => {
+  // `{ silent: true }` re-reads without flipping `loading` (ETP-6759): the page keeps its content
+  // mounted while it reconciles with the server, instead of swapping in the loading skeleton.
+  // Only a literal `true` counts, so passing `refetch` straight as an event handler stays a normal load.
+  const load = useCallback(async (options) => {
+    const silent = options?.silent === true;
     if (!orgId) {
       setState({
         loading: false, error: null, profile: 'unconfigured',
@@ -123,7 +127,7 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
       });
       return;
     }
-    setState(s => ({ ...s, loading: true, error: null }));
+    if (!silent) setState(s => ({ ...s, loading: true, error: null }));
     try {
       // NEO reads with NO_ACTIVE_FILTER=true, so a deactivated ("Change SIF")
       // trace row can come back. We keep ALL rows here (not just the active
@@ -149,7 +153,8 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
         earliestVerifactuCutoverDate: earliestCutoverDate(verifactuRows, 'verifactu'),
       });
     } catch (err) {
-      setState(s => ({ ...s, loading: false, error: err.message }));
+      // A failed silent re-read keeps what is on screen: the state it reconciles is already valid.
+      if (!silent) setState(s => ({ ...s, loading: false, error: err.message }));
     }
   }, [orgId, apiFetch]);
 
@@ -163,7 +168,8 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
    * refuses (in the request language) what the wizard would refuse.
    *
    * Returns the created record and puts it in this hook's state (records + profile), so whatever
-   * derives from them — page title, "Estado" panel — shows the combined configuration at once.
+   * derives from them — the "Estado" panel, the SII + TicketBAI tabs — shows the combined
+   * configuration at once. The page follows it with `refetch({ silent: true })` (ETP-6759).
    * Throws with the server's message on refusal, or a `FiscalAccessDeniedError` when the role may
    * not run the action at all.
    *
