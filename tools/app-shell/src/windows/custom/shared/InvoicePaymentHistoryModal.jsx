@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { XIcon } from '@phosphor-icons/react';
+import { XIcon, ArrowsLeftRightIcon } from '@phosphor-icons/react';
 import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { extractBackendMessageKeys, extractBackendMessageParams, translateBackendError } from '@/lib/backendErrors.js';
@@ -13,7 +13,6 @@ import { openCenteredPopup } from '@/lib/popupWindow.js';
 import { isPaymentProcessed, isPaymentVoided, paymentAmountOnInvoice, paymentDisplayState } from './paymentStatuses';
 import NewPaymentEntryModal from './NewPaymentEntryModal.jsx';
 import RemittanceInfoBanner, { remittancesOf } from './RemittanceInfoBanner.jsx';
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react';
 import {
   REMITTANCE_EPSILON, isBlockedByRemittance, resolvePaymentTarget, resolveRemittanceSummary,
 } from './invoiceRemittance.js';
