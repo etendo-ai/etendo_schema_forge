@@ -5,6 +5,7 @@ import { statusLabel } from '@/lib/statusBadge.js';
 import { StatusTag } from '@/components/ui/status-tag';
 import { trackDocumentCreated } from '@/lib/observability/health-events.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 // ETP-5073 / DOC-09 + DOC-10: the dirty-state gate reads the SAME registry the beforeunload
 // guard and the locale switcher read. Gating HERE rather than in each window's topbar is what
@@ -296,7 +297,7 @@ function CloneDoneView({ allFailed, doneTitle, clonedRecords, routePrefix, hover
             <div style={subtitleStyle}>{ui(allFailed ? 'cloneFailedSubtitle' : 'cloneDoneSubtitle')}</div>
           </div>
         </div>
-        <button type="button" onClick={onClose} style={closeBtn}>×</button>
+        <PopupCloseButton onClick={onClose} style={{ position: 'static' }} data-testid="clone-done-close" />
       </div>
       <div style={{ overflowY: 'auto', maxHeight: 360 }}>
         {clonedRecords.map((rec, index) => (
@@ -349,7 +350,7 @@ function CloneConfirmView({ items, phase, blockedByUnsaved, error, confirmTitle,
             <div style={subtitleStyle}>{confirmSub}</div>
           </div>
         </div>
-        <button type="button" onClick={onClose} style={closeBtn} disabled={phase === 'cloning'}>×</button>
+        <PopupCloseButton onClick={onClose} disabled={phase === 'cloning'} style={{ position: 'static' }} data-testid="clone-confirm-close" />
       </div>
       {/* Document list */}
       <div style={{ overflowY: 'auto', maxHeight: 240, borderBottom: '1px solid hsl(var(--muted))' }}>
@@ -379,17 +380,17 @@ function CloneConfirmView({ items, phase, blockedByUnsaved, error, confirmTitle,
         {error && <div style={{ color: 'hsl(var(--destructive))', fontSize: 12 }}>{error}</div>}
 
         {/* Clone button */}
-        <button
-          type="button"
+        <PopupButton
           data-testid="action-clone-record"
           onClick={onClone}
-          disabled={cloning || blockedByUnsaved}
+          loading={cloning}
+          disabled={blockedByUnsaved}
           title={blockedByUnsaved ? ui('cloneBlockedUnsavedChanges') : undefined}
-          style={{ ...btnPrimary, width: '100%', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: 8, opacity: (cloning || blockedByUnsaved) ? 0.6 : 1, cursor: (cloning || blockedByUnsaved) ? 'not-allowed' : 'pointer' }}
+          icon={cloning ? <Spinner data-testid="Spinner__66b049" /> : <CloneIcon size={20} data-testid="CloneIcon__66b049" />}
+          style={{ width: '100%', justifyContent: 'center' }}
         >
-          {cloning ? <Spinner data-testid="Spinner__66b049" /> : <CloneIcon size={15} data-testid="CloneIcon__66b049" />}
           {cloning ? ui(processingKey) : confirmTitle}
-        </button>
+        </PopupButton>
 
       </div>
     </>
@@ -546,12 +547,3 @@ const iconBox = {
 const titleStyle = { fontWeight: 600, fontSize: 15, color: 'hsl(var(--foreground))' };
 const subtitleStyle = { fontSize: 12, color: 'hsl(var(--muted-foreground))', marginTop: 2 };
 
-const btnPrimary = {
-  padding: '9px 16px', borderRadius: 7, border: 'none',
-  background: 'var(--status-info-fg)', color: 'hsl(var(--card))', fontWeight: 500, fontSize: 13,
-};
-
-const closeBtn = {
-  fontSize: 20, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-  background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', flexShrink: 0,
-};

@@ -24,17 +24,11 @@ vi.mock('@/components/related-documents/helpers.js', () => ({
 // Render the shadcn Dialog primitives inline (no portal / a11y machinery).
 vi.mock('@/components/ui/dialog.jsx', () => ({
   Dialog: ({ children, open }) => (open ? <div>{children}</div> : null),
-  DialogContent: ({ children, ...rest }) => <div {...rest}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...rest }) => <div {...rest}>{children}</div>,
   DialogDescription: ({ children, ...rest }) => <p {...rest}>{children}</p>,
   DialogFooter: ({ children }) => <div>{children}</div>,
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children, ...rest }) => <h2 {...rest}>{children}</h2>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, onClick, disabled, ...rest }) => (
-    <button onClick={onClick} disabled={disabled} {...rest}>{children}</button>
-  ),
 }));
 
 vi.mock('@phosphor-icons/react', () => ({

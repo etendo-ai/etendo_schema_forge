@@ -575,7 +575,7 @@ multiple-selection mode — the same shell as the quotation confirm popup (Figma
 close ×, a 5-column summary (Pedido, Contacto, Líneas, Subtotal, Total — the amounts keep the
 ETP-4006/ETP-5132 rules, now in `orderSummaryAmounts`), the label «Generar documentos (opcional)»,
 two side-by-side cards (Phosphor package = albarán, receipt = factura) with a square checkbox at the
-top-right, Cancel and a black check-icon primary. Only `ConfirmModal` shows the yellow warning
+top-right, Cancel and a brand-blue check-icon primary (the `PopupButton` primary; black before ETP-6721). Only `ConfirmModal` shows the yellow warning
 banner «Una vez confirmado no podrá editar el pedido» (`soConfirmLockWarning`, via `aboveOptions`);
 its primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» / «Confirmar +
 albarán + factura» (`soConfirmOrderAction*`, Sales-only keys — the `soConfirmAction*` ones stay with

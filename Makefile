@@ -435,7 +435,7 @@ gateway-dev-local-core: ## Start the gateway dev server against the linked local
 
 .PHONY: public-api-e2e
 public-api-e2e: ## Run the public API end-to-end suite against a RUNNING gateway (PUBLIC_API_BASE_URL, PUBLIC_API_KEY; localhost only)
-	cd gateway && npm run test:e2e
+	cd gateway && npm run test:e2e && npm run test:e2e:serial
 
 # Unattended form used by the full Jenkins pipelines (docs/public-api.md §4.9). The install step
 # packs api-gateway-core from the schema_forge_core tag pinned in package.json (it is not

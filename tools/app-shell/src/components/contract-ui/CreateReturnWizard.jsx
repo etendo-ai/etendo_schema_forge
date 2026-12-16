@@ -8,7 +8,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { formatPlainDecimal } from '@/lib/formatCurrency.js';
@@ -190,9 +190,11 @@ export default function CreateReturnWizard({
       onOpenChange={(v) => { if (!v) onClose(); }}
       data-testid="Dialog__955eac">
       <DialogContent
+        hideClose
         className="sm:max-w-[640px] p-0 gap-0 shadow-none bg-card"
         style={{ border: '0.5px solid hsl(var(--border))', boxShadow: 'none' }}
         data-testid="DialogContent__955eac">
+        <PopupCloseButton onClick={onClose} data-testid="create-return-close" />
         {/* Header */}
         <div className="px-6 pt-5 pb-4" style={{ backgroundColor: 'hsl(var(--card))', borderBottom: '1px solid hsl(var(--border-subtle))', borderTopLeftRadius: 12, borderTopRightRadius: 12 }}>
           <DialogHeader data-testid="DialogHeader__955eac">
@@ -314,16 +316,16 @@ export default function CreateReturnWizard({
           className="px-6 pt-5 pb-4"
           style={{ backgroundColor: 'hsl(var(--muted))', borderTop: '1px solid hsl(var(--border-subtle))' }}
           data-testid="DialogFooter__955eac">
-          <Button variant="ghost" size="sm" onClick={onClose} data-testid="Button__955eac">
+          <PopupButton variant="secondary" onClick={onClose} data-testid="Button__955eac">
             {ui('cancel')}
-          </Button>
-          <Button
-            size="sm"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={handleConfirm}
             disabled={!canProceed || loading}
             data-testid="Button__955eac">
             {loading ? ui('creating') : ui('createReturn')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

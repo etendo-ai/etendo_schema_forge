@@ -11,6 +11,7 @@ import {
   LockIcon,
 } from '@phosphor-icons/react';
 import {useUI} from '@/i18n';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import {toast} from 'sonner';
 import {SquareCheckbox} from './SquareCheckbox';
 import RequiredMark from '@/components/ui/required-mark.jsx';
@@ -471,14 +472,13 @@ function CountryPicker({
             >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle">
                     <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-                    <button
-                        type="button"
+                    <PopupButton
+                        variant="close"
                         onClick={onClose}
-                        className="text-muted-foreground hover:text-muted-foreground transition-colors"
                         aria-label={closeAriaLabel}
-                    >
+                        data-testid="PopupButton__927831">
                         <XIcon size={16} data-testid="X__927831" />
-                    </button>
+                    </PopupButton>
                 </div>
                 <div className="px-4 py-3 border-b border-border-subtle">
                     <div className="relative">
@@ -518,6 +518,7 @@ function renderRegionPickerBody(regionsLoading, ui, regionsLoadFailed, filteredR
     if (regionsLoadFailed) return <PickerMessage text={ui('regionLoadError')} data-testid="PickerMessage__927831" />;
     if (filteredRegions.length === 0) return <PickerMessage text={ui('noResults')} data-testid="PickerMessage__927831" />;
     return filteredRegions.map(region => (
+        // popup-button-ok: option row in a list, not a footer/close button
         <button
             key={region.id}
             type="button"
@@ -1521,13 +1522,13 @@ export default function LocationEditorModal({
                             {ui('locationSelectorTitle')}
                         </div>
                     </div>
-                    <button
+                    <PopupButton
+                        variant="close"
                         onClick={onClose}
                         aria-label={ui('close')}
-                        style={{ width: 28, height: 28, borderRadius: 8, border: 'none', cursor: 'pointer', background: 'none', color: 'hsl(var(--text-disabled))', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 16 }}
-                    >
-                        ✕
-                    </button>
+                        data-testid="PopupButton__927831">
+                        <XIcon size={20} data-testid="X__927831" />
+                    </PopupButton>
                 </div>
 
                 {/* Body */}
@@ -1606,6 +1607,7 @@ export default function LocationEditorModal({
                                                 />
                                             )}
                                         </div>
+                                        {/* popup-button-ok: dismiss control of an inline banner in the body */}
                                         <button
                                             type="button"
                                             onClick={() => setLegacyBannerDismissed(true)}
@@ -1808,6 +1810,7 @@ export default function LocationEditorModal({
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                                 <div>
                                     <div style={FIELD_LABEL}>{ui('countryLabel')}<RequiredMark data-testid="RequiredMark__927831" /></div>
+                                    {/* popup-button-ok: field trigger that opens the country picker */}
                                     <button
                                         type="button"
                                         onClick={() => setCountryPickerOpen(true)}
@@ -1832,6 +1835,7 @@ export default function LocationEditorModal({
 
                                 <div>
                                     <div style={FIELD_LABEL}>{ui('regionLabel')}</div>
+                                    {/* popup-button-ok: field trigger that opens the region picker */}
                                     <button
                                         type="button"
                                         onClick={() => { if (form.country) setRegionPickerOpen(true); }}
@@ -1881,36 +1885,22 @@ export default function LocationEditorModal({
 
                 {/* Footer */}
                 <div style={{ padding: '14px 20px', borderTop: '1px solid hsl(var(--border-subtle))', display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
-                    <button
-                        onClick={onClose}
-                        data-testid="location-cancel"
-                        style={{ font: '400 14px/20px system-ui', padding: '9px 20px', borderRadius: 20, border: '1px solid hsl(var(--border-control))', cursor: 'pointer', background: 'hsl(var(--card))', color: 'hsl(var(--foreground))' }}
-                    >
+                    <PopupButton variant="secondary" onClick={onClose} data-testid="location-cancel">
                         {ui('cancel')}
-                    </button>
+                    </PopupButton>
                     <div style={{ display: 'flex', gap: 8 }}>
-                        <button
+                        {/* ETP-5806 follow-up -- `aria-disabled`, NOT the native `disabled` attribute: a natively
+                            disabled button never fires `onClick`, so `handleSave` (which sets `attemptedSave`) could
+                            never run while a mandatory field was empty and the "required" messages would be dead
+                            code. `handleSave` itself still refuses to save while `saveDisabled` is true. The
+                            inactive look is passed in `style` because PopupButton derives it from `disabled`.
+                            `location-save` is referenced by the `create-contact` walkthrough's closing step
+                            (tools/app-shell/src/walkthrough/flows/create-contact.json): renaming it breaks a tour. */}
+                        <PopupButton
                             onClick={handleSave}
-                            // ETP-5806 follow-up — `aria-disabled`, NOT the native `disabled`
-                            // attribute: a natively-disabled button never fires `onClick`, so
-                            // `handleSave` (which sets `attemptedSave`) could never run while a
-                            // mandatory field was empty, and the "Este campo es obligatorio"
-                            // messages below were dead code. `handleSave` itself still refuses
-                            // to save while `saveDisabled` is true (see its own guard) — this
-                            // only lets the click register so the validation messages can show.
                             aria-disabled={saveDisabled}
-                            // Referenced by the `create-contact` walkthrough's closing step
-                            // (tools/app-shell/src/walkthrough/flows/create-contact.json).
-                            // Renaming it breaks a shipped tour.
                             data-testid="location-save"
-                            // CP-7 (ETP-5806 QA, Isa) — standard primary-action blue, matching
-                            // `InlineCreateModal`'s actual submit button (`inline-create-submit`:
-                            // `bg-primary text-primary-foreground` / `enabled:hover:bg-primary/90`).
-                            // A previous comment here claimed the black/lime pattern below
-                            // "matches every other primary action... including InlineCreateModal's
-                            // save" — that was factually wrong; InlineCreateModal uses `bg-primary`.
-                            className="border border-primary bg-primary text-primary-foreground transition-colors enabled:hover:bg-primary/90"
-                            style={{ font: '600 14px/20px system-ui', padding: '9px 20px', borderRadius: 20, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: saveDisabled ? 0.5 : 1 }}
+                            style={saveDisabled ? { background: 'hsl(var(--primary-disabled))', color: 'hsl(var(--primary-foreground))', cursor: 'not-allowed' } : undefined}
                         >
                             {saving && <CircleNotchIcon
                                 size={13}
@@ -1918,7 +1908,7 @@ export default function LocationEditorModal({
                                 data-testid="Loader2__927831" />}
                             {!saving && <CheckIcon size={14} data-testid="Check__927831" />}
                             {ui('save')}
-                        </button>
+                        </PopupButton>
                     </div>
                 </div>
 
@@ -1933,7 +1923,13 @@ export default function LocationEditorModal({
                     <div style={PICKER_CONTENT} onMouseDown={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid hsl(var(--border-subtle))' }}>
                             <span style={{ font: '600 16px/22px system-ui', color: 'hsl(var(--foreground))' }}>{ui('countryLabel')}</span>
-                            <button onClick={() => setCountryPickerOpen(false)} aria-label={ui('cancel')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 16 }}>✕</button>
+                            <PopupButton
+                                variant="close"
+                                onClick={() => setCountryPickerOpen(false)}
+                                aria-label={ui('cancel')}
+                                data-testid="PopupButton__927831">
+                                <XIcon size={20} data-testid="X__927831" />
+                            </PopupButton>
                         </div>
                         <div style={{ padding: '12px 20px', borderBottom: '1px solid hsl(var(--muted))' }}>
                             <div style={{ position: 'relative' }}>
@@ -1949,6 +1945,7 @@ export default function LocationEditorModal({
                             {countriesLoadFailed && <div style={{ padding: '24px 16px', textAlign: 'center', fontSize: 14, color: 'hsl(var(--text-disabled))' }}>{ui('countryLoadError')}</div>}
                             {!countriesLoading && !countriesLoadFailed && filteredCountries.length === 0 && <div style={{ padding: '24px 16px', textAlign: 'center', fontSize: 14, color: 'hsl(var(--text-disabled))' }}>{ui('noResults')}</div>}
                             {filteredCountries.map(country => (
+                                // popup-button-ok: option row in a list, not a footer/close button
                                 <button key={country.id} type="button" onClick={() => handleCountrySelect(country.id)}
                                     style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', fontSize: 14, textAlign: 'left', border: 'none', cursor: 'pointer', background: form.country === country.id ? 'hsl(var(--muted))' : 'hsl(var(--card))', color: form.country === country.id ? 'hsl(var(--foreground))' : 'hsl(var(--muted-foreground))', fontWeight: form.country === country.id ? 600 : 400 }}>
                                     <span style={{ width: 16, flexShrink: 0 }}>{form.country === country.id && <CheckIcon size={13} data-testid="Check__927831" />}</span>
@@ -1975,7 +1972,13 @@ export default function LocationEditorModal({
                     <div style={PICKER_CONTENT} onMouseDown={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid hsl(var(--border-subtle))' }}>
                             <span style={{ font: '600 16px/22px system-ui', color: 'hsl(var(--foreground))' }}>{ui('regionLabel')}</span>
-                            <button onClick={() => setRegionPickerOpen(false)} aria-label={ui('cancel')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 16 }}>✕</button>
+                            <PopupButton
+                                variant="close"
+                                onClick={() => setRegionPickerOpen(false)}
+                                aria-label={ui('cancel')}
+                                data-testid="PopupButton__927831">
+                                <XIcon size={20} data-testid="X__927831" />
+                            </PopupButton>
                         </div>
                         <div style={{ padding: '12px 20px', borderBottom: '1px solid hsl(var(--muted))' }}>
                             <div style={{ position: 'relative' }}>

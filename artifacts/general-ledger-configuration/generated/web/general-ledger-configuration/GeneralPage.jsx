@@ -15,6 +15,7 @@ const breadcrumb = 'Accounting / General Ledger Configuration';
 // @sf-generated-start summary:General
 const summary = [
   { key: 'organization', column: 'AD_Org_ID', type: 'selector' },
+  { key: 'gAAP', column: 'GAAP', type: 'enum' },
 ];
 
 const statusField = null;
@@ -37,7 +38,7 @@ const draftMode = null;
 // @sf-generated-end draftMode:General
 
 // @sf-generated-start requiredHeaderFields:General
-const requiredHeaderFields = ['name', 'gAAP', 'currency'];
+const requiredHeaderFields = ['name', 'currency'];
 // @sf-generated-end requiredHeaderFields:General
 
 // @sf-generated-start addLineFields:Dimensiones
@@ -76,21 +77,32 @@ export const api = {
       "post": true,
       "put": true,
       "patch": true,
-      "delete": true,
+      "delete": false,
       "listUrl": "/sws/neo/general-ledger-configuration/General",
       "detailUrl": "/sws/neo/general-ledger-configuration/General/{id}",
-      "supportedFilters": []
+      "supportedFilters": [],
+      "methods": [
+        "GET",
+        "GETBYID",
+        "POST",
+        "PUT",
+        "PATCH"
+      ]
     },
     "Dimensiones": {
       "get": true,
       "getById": true,
-      "post": true,
-      "put": true,
-      "patch": true,
-      "delete": true,
+      "post": false,
+      "put": false,
+      "patch": false,
+      "delete": false,
       "listUrl": "/sws/neo/general-ledger-configuration/Dimensiones",
       "detailUrl": "/sws/neo/general-ledger-configuration/Dimensiones/{id}",
-      "supportedFilters": []
+      "supportedFilters": [],
+      "methods": [
+        "GET",
+        "GETBYID"
+      ]
     },
     "Cuentas generales": {
       "get": true,
@@ -112,13 +124,19 @@ export const api = {
     "Valores por defecto": {
       "get": true,
       "getById": true,
-      "post": true,
+      "post": false,
       "put": true,
       "patch": true,
-      "delete": true,
+      "delete": false,
       "listUrl": "/sws/neo/general-ledger-configuration/Valores por defecto",
       "detailUrl": "/sws/neo/general-ledger-configuration/Valores por defecto/{id}",
-      "supportedFilters": []
+      "supportedFilters": [],
+      "methods": [
+        "GET",
+        "GETBYID",
+        "PUT",
+        "PATCH"
+      ]
     }
   },
   "selectors": [

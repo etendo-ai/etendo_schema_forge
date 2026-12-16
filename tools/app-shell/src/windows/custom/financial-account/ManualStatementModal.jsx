@@ -13,6 +13,7 @@ import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency, getCurrencySymbol } from '@/lib/formatCurrency.js';
 import { isCurrencySymbolRightSide } from '@/lib/currencyFormatConfig.js';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { DateField } from '@/components/ui/date-field';
 import { cn } from '@/lib/utils';
 import { isInPortalLayer } from '@/lib/portalLayers';
@@ -391,6 +392,7 @@ function EditRow({ row, onChange, onRemove, ui, currencySym, currencySymRightSid
       {amountCell('out', 'manual-line-out')}
       {amountCell('in', 'manual-line-in')}
       <span className="flex items-center justify-end">
+        {/* popup-button-ok: per-row remove icon inside the lines grid, not a footer action */}
         <button type="button" onClick={() => onRemove(row.id)}
           aria-label={ui('financeAccountStatementsManualRemoveLine')} data-testid="manual-line-remove"
           className="flex h-8 w-8 items-center justify-center rounded-full text-[hsl(var(--destructive))] opacity-0 transition-opacity hover:bg-[var(--status-destructive-bg)] focus:opacity-100 group-hover:opacity-100">
@@ -631,6 +633,7 @@ function SaveSplitButton({ creating, onProcess, onDraft, ui }) {
 
   return (
     <div ref={wrapRef} className="relative flex items-stretch">
+      {/* popup-button-ok: segment of the save split button (primary + chevron menu), not a plain footer button */}
       <button
         type="button"
         onClick={onProcess}
@@ -641,6 +644,7 @@ function SaveSplitButton({ creating, onProcess, onDraft, ui }) {
         <CheckIcon className="h-4 w-4" data-testid="Check__6b4086" />
         {creating ? ui('financeAccountStatementsManualSaving') : ui('financeAccountStatementsManualSaveProcess')}
       </button>
+      {/* popup-button-ok: chevron segment of the save split button */}
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -662,6 +666,7 @@ function SaveSplitButton({ creating, onProcess, onDraft, ui }) {
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: 256, zIndex: 9999, pointerEvents: 'auto' }}
           className="overflow-hidden rounded-lg border border-[hsl(var(--border-subtle))] bg-card shadow-lg"
         >
+          {/* popup-button-ok: menu item of the save split button */}
           <button
             type="button"
             role="menuitem"
@@ -901,7 +906,9 @@ export function ManualStatementModal({
           style={{ background: 'var(--surface-overlay, hsl(var(--card)))' }}
           onPointerDownOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => { e.preventDefault(); requestClose(); }}
+          hideClose
           data-testid="DialogContent__6b4086">
+          <PopupCloseButton onClick={requestClose} data-testid="PopupCloseButton__6b4086" />
           <div className="bg-card px-6 pt-6">
             <h2 className="text-xl font-semibold leading-7 text-[hsl(var(--foreground))]">
               {ui(editing ? 'financeAccountStatementsManualEditTitle' : 'financeAccountStatementsManualTitle')}
@@ -955,7 +962,8 @@ export function ManualStatementModal({
         open={confirmClose}
         onOpenChange={(v) => { if (!v) setConfirmClose(false); }}
         data-testid="Dialog__6b4086">
-        <DialogContent className="max-w-sm bg-card" data-testid="DialogContent__6b4086">
+        <DialogContent className="max-w-sm bg-card" hideClose data-testid="DialogContent__6b4086">
+          <PopupCloseButton onClick={() => setConfirmClose(false)} data-testid="PopupCloseButton__manual-discard" />
           <div data-testid="manual-discard-overlay">
             <h3 className="text-base font-semibold text-[hsl(var(--foreground))]">
               {ui('financeAccountStatementsManualDiscardTitle')}
@@ -964,22 +972,17 @@ export function ManualStatementModal({
               {ui('financeAccountStatementsManualDiscardBody')}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmClose(false)}
-                data-testid="manual-discard-keep"
-                className="inline-flex h-10 items-center rounded-lg border border-[hsl(var(--border-control))] bg-card px-3 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]"
-              >
+              <PopupButton variant="secondary" onClick={() => setConfirmClose(false)} data-testid="manual-discard-keep">
                 {ui('financeAccountStatementsManualDiscardKeep')}
-              </button>
-              <button
-                type="button"
+              </PopupButton>
+              <PopupButton
+                variant="danger"
+                labelOnly
                 onClick={() => { setConfirmClose(false); onClose(); }}
                 data-testid="manual-discard-confirm"
-                className="inline-flex h-10 items-center rounded-lg bg-[hsl(var(--destructive))] px-3 text-sm font-medium text-primary-foreground hover:bg-[hsl(var(--destructive))]"
               >
                 {ui('financeAccountStatementsManualDiscardConfirm')}
-              </button>
+              </PopupButton>
             </div>
           </div>
         </DialogContent>

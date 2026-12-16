@@ -25,6 +25,7 @@
   --text-primary: var(--brand-ink);
   --primary: var(--brand-blue);
   --primary-foreground: 0 0% 100%;
+  --primary-disabled: 229.4 100% 84.5%; /* #B0BEFF: disabled solid primary (Figma Etendo AI 2026) */
   --focus-ring: var(--brand-blue);
   --sidebar-primary: var(--brand-blue);
   --sidebar-primary-foreground: 0 0% 100%;
@@ -58,6 +59,7 @@
   --text-primary: 0 0% 98%;
   --primary: var(--brand-blue);
   --primary-foreground: 0 0% 100%;
+  --primary-disabled: 229 45% 38%; /* muted blue: disabled solid primary on dark */
   --focus-ring: var(--brand-blue);
   --sidebar-primary: var(--brand-blue);
   --sidebar-primary-foreground: 222 47% 11%;

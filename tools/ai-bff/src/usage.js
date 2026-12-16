@@ -10,6 +10,8 @@
  * failure collapses into one log line.
  */
 
+import { sumCacheTokens } from './promptCache.js';
+
 export const USAGE_TIMEOUT_MS = 3_000;
 
 /** `…/sws/mcp` → `…/sws/neo/usage`; `ETENDO_USAGE_URL` overrides the derivation. */
@@ -24,10 +26,15 @@ export function usageEndpoint(mcpUrl, override = process.env.ETENDO_USAGE_URL) {
  * {@link sumStepCost}) is a top-level field, not a property: NEO stores it in its own
  * `COST_USD` column, which the billing engine sums; it is omitted when nothing was priced.
  */
-export function buildAgentMessageEvent({ outcome, durationMs, sessionKey, target, model, usage, steps, finishReason }) {
+export function buildAgentMessageEvent({ outcome, durationMs, sessionKey, target, model, usage, steps, finishReason, subCalls = [] }) {
   const stepList = steps || [];
-  const cached = usage?.inputTokenDetails?.cacheReadTokens;
-  const cost = sumStepCost(stepList);
+  // Prompt caching (flag `support-prompt-cache`): tokens read from and written to the provider's cache, when it says.
+  const stepCache = sumCacheTokens(stepList);
+  const cached = usage?.inputTokenDetails?.cacheReadTokens ?? stepCache.read;
+  const mainCost = sumStepCost(stepList);
+  // consult_code (consultCode.js): a bounded sub-call of another model, outside the main steps. Its tokens and cost are part of the turn.
+  const sub = summarizeSubCalls(subCalls);
+  const cost = mainCost === undefined && sub.cost === undefined ? undefined : (mainCost || 0) + (sub.cost || 0);
   return {
     eventType: 'ai.agent.message',
     source: 'ai-bff',
@@ -39,14 +46,47 @@ export function buildAgentMessageEvent({ outcome, durationMs, sessionKey, target
     ...(cost === undefined ? {} : { costUsd: cost }),
     properties: {
       ...(model ? { model } : {}),
-      inputTokens: usage?.inputTokens ?? 0,
-      outputTokens: usage?.outputTokens ?? 0,
-      ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+      inputTokens: (usage?.inputTokens ?? 0) + sub.inputTokens,
+      outputTokens: (usage?.outputTokens ?? 0) + sub.outputTokens,
+      ...(cached === undefined && !sub.cached ? {} : { cachedInputTokens: (cached || 0) + sub.cached }),
+      ...(stepCache.write === undefined && !sub.cacheWrite ? {} : { cacheWriteInputTokens: (stepCache.write || 0) + sub.cacheWrite }),
       steps: stepList.length,
       toolCalls: stepList.reduce((count, step) => count + (step.toolCalls?.length || 0), 0),
       ...(finishReason ? { finishReason } : {}),
+      ...(sub.runs ? {
+        consultCodeRuns: sub.runs,
+        consultCodeModel: sub.models.join(','),
+        consultCodeSteps: sub.steps,
+        consultCodeInputTokens: sub.inputTokens,
+        consultCodeOutputTokens: sub.outputTokens,
+        consultCodeCachedInputTokens: sub.cached,
+        ...(sub.cost === undefined ? {} : { consultCodeCostUsd: sub.cost }),
+      } : {}),
     },
   };
+}
+
+/**
+ * What the consult_code sub-calls spent: tokens (in the turn's totals) and, apart, who did it. Its model is named
+ * in `consultCodeModel`, so the cost of the strong model can be told from the base one's.
+ */
+export function summarizeSubCalls(subCalls) {
+  const out = { inputTokens: 0, outputTokens: 0, cached: 0, cacheWrite: 0, cost: undefined, steps: 0, runs: 0, models: [] };
+  for (const call of subCalls || []) {
+    const steps = call?.steps || [];
+    const total = sumStepUsage(steps);
+    const cache = sumCacheTokens(steps);
+    out.inputTokens += total.inputTokens;
+    out.outputTokens += total.outputTokens;
+    out.cached += cache.read || 0;
+    out.cacheWrite += cache.write || 0;
+    const cost = sumStepCost(steps);
+    if (cost !== undefined) out.cost = (out.cost || 0) + cost;
+    out.steps += steps.length;
+    out.runs += 1;
+    if (call?.model && !out.models.includes(call.model)) out.models.push(call.model);
+  }
+  return out;
 }
 
 /** Sum per-step usage — for the error and abort paths, where the SDK gives no aggregate. */
@@ -109,6 +149,7 @@ export function postUsageEvent(event, { url, headers, fetchImpl = fetch, log = c
 export function createTurnRecorder({ url, headers, sessionKey, target, modelId, now = Date.now, fetchImpl, log }) {
   const startedAt = now();
   const trackedSteps = [];
+  const subCalls = [];
   let recorded = false;
 
   const record = (outcome, { usage, steps, model, finishReason }) => {
@@ -124,6 +165,7 @@ export function createTurnRecorder({ url, headers, sessionKey, target, modelId, 
         usage,
         steps,
         finishReason,
+        subCalls,
       });
       postUsageEvent(event, { url, headers, fetchImpl, log });
     } catch (error) {
@@ -133,6 +175,8 @@ export function createTurnRecorder({ url, headers, sessionKey, target, modelId, 
 
   return {
     track(step) { trackedSteps.push(step); },
+    /** A sub-call of another model made by a tool (consult_code): `{name, model, steps}`; counted in the turn's tokens and cost. */
+    subCall(call) { subCalls.push(call); },
     finish(event) {
       record('ok', {
         usage: event?.usage ?? event?.totalUsage,

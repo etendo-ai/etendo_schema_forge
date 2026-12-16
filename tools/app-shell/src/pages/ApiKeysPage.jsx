@@ -11,7 +11,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -158,7 +159,7 @@ export default function ApiKeysPage() {
       <Dialog
         open={dialog.open}
         onOpenChange={(open) => setDialog((state) => ({ ...state, open }))}
-        data-testid="Dialog__5d273f"><DialogContent data-testid="DialogContent__5d273f"><form onSubmit={submit}><DialogHeader data-testid="DialogHeader__5d273f"><DialogTitle data-testid="DialogTitle__5d273f">{dialog.key ? ui('apiKeysEditTitle') : ui('apiKeysCreateTitle')}</DialogTitle><DialogDescription data-testid="DialogDescription__5d273f">{dialog.key ? ui('apiKeysEditDescription') : ui('apiKeysCreateDescription')}</DialogDescription></DialogHeader><div className="grid gap-4 py-4"><div className="grid gap-2"><Label htmlFor="api-key-name" data-testid="Label__5d273f">{ui('name')}</Label><Input
+        data-testid="Dialog__5d273f"><DialogContent hideClose data-testid="DialogContent__5d273f"><PopupCloseButton onClick={() => setDialog({ open: false, key: null })} data-testid="api-key-dialog-close" /><form onSubmit={submit}><DialogHeader data-testid="DialogHeader__5d273f"><DialogTitle data-testid="DialogTitle__5d273f">{dialog.key ? ui('apiKeysEditTitle') : ui('apiKeysCreateTitle')}</DialogTitle><DialogDescription data-testid="DialogDescription__5d273f">{dialog.key ? ui('apiKeysEditDescription') : ui('apiKeysCreateDescription')}</DialogDescription></DialogHeader><div className="grid gap-4 py-4"><div className="grid gap-2"><Label htmlFor="api-key-name" data-testid="Label__5d273f">{ui('name')}</Label><Input
         id="api-key-name"
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -169,11 +170,10 @@ export default function ApiKeysPage() {
         id="api-key-active"
         checked={active}
         onCheckedChange={setActive}
-        data-testid="Switch__5d273f" /></div>}</div><DialogFooter data-testid="DialogFooter__5d273f"><Button
-        type="button"
-        variant="outline"
+        data-testid="Switch__5d273f" /></div>}</div><PopupFooter data-testid="DialogFooter__5d273f"><PopupButton
+        variant="secondary"
         onClick={() => setDialog({ open: false, key: null })}
-        data-testid="Button__5d273f">{ui('cancel')}</Button><Button type="submit" disabled={submitting} data-testid="Button__5d273f">{submitLabel}</Button></DialogFooter></form></DialogContent></Dialog>
+        data-testid="Button__5d273f">{ui('cancel')}</PopupButton><PopupButton type="submit" labelOnly disabled={submitting} data-testid="Button__5d273f">{submitLabel}</PopupButton></PopupFooter></form></DialogContent></Dialog>
       {confirm && <ConfirmDialog
         open
         title={confirm.title}

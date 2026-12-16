@@ -413,7 +413,7 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     expect(screen.getByTestId('periods-bulk-confirm-body')).toHaveTextContent(
       enUS.genericLabels.periodsBulkConfirmPermanentBody,
     );
-    expect(screen.getByTestId('periods-bulk-confirm-ok')).toHaveAttribute('variant', 'destructive');
+    expect(screen.getByTestId('periods-bulk-confirm-ok').style.background).toBe('hsl(var(--destructive))');
   });
 
   it.each([

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { XIcon } from '@phosphor-icons/react';
 import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -182,8 +183,7 @@ export default function ConfirmDocumentModal({
             variant="close"
             onClick={onClose}
             aria-label={ui('close')}
-            style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}
-            data-testid="PopupButton__cdf8d1">&times;</PopupButton>
+            data-testid="PopupButton__cdf8d1"><XIcon size={20} aria-hidden="true" data-testid="XIcon__cdf8d1" /></PopupButton>
         </div>
 
         {docInfo && (docInfo.bpName || docInfo.documentNo) && (

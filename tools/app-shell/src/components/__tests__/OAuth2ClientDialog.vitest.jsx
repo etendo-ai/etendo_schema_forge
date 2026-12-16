@@ -361,7 +361,7 @@ describe('ConfirmDialog', () => {
       />
     );
     const btn = Array.from(document.querySelectorAll('button'))
-      .find((b) => b.getAttribute('data-variant') === 'destructive');
+      .find((b) => b.style.background.includes('--destructive'));
     expect(btn).toBeTruthy();
   });
 

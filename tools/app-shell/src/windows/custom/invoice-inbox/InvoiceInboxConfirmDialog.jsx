@@ -9,6 +9,7 @@ import { useUI } from '@/i18n';
 import { useCurrency } from '@/hooks/useCurrency';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { summarizeConfirm } from './invoiceInboxConfirmModel.js';
+import { PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /** Radix dismissal events (Escape, click outside) are cancelled outright while the batch runs. */
 function preventWhile(locked) {
@@ -143,10 +144,7 @@ function confirmButtonKey({ previewFailed, running }) {
 }
 
 /** The design's 660px popup (with a viewport margin), 16px radius, white surface, 28px side padding; the busy lock hides the corner X. */
-function dialogClass(running) {
-  const base = 'flex w-[calc(100%-2rem)] max-w-[660px] flex-col gap-0 rounded-2xl bg-card px-7 pb-5 pt-6 sm:rounded-2xl max-[480px]:px-5';
-  return running ? `${base} [&>button]:hidden` : base;
-}
+const DIALOG_CLASS = 'flex w-[calc(100%-2rem)] max-w-[660px] flex-col gap-0 rounded-2xl bg-card px-7 pb-5 pt-6 sm:rounded-2xl max-[480px]:px-5';
 
 /** Pill buttons (40px high, content-sized: not stretched). */
 const PILL_BUTTON_CLASS = 'h-10 rounded-full px-6 text-sm font-medium';
@@ -181,7 +179,8 @@ export default function InvoiceInboxConfirmDialog({
       onOpenChange={(next) => { if (!next && !running) onClose?.(); }}
       data-testid="Dialog__invoice-inbox-confirm">
       <DialogContent
-        className={dialogClass(running)}
+        className={DIALOG_CLASS}
+        hideClose
         aria-busy={running || previewLoading || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}
@@ -192,6 +191,7 @@ export default function InvoiceInboxConfirmDialog({
         onWheelCapture={onActivity ?? undefined}
         onScrollCapture={onActivity ?? undefined}
         data-testid="invoice-inbox-confirm-dialog">
+        {!running && <PopupCloseButton onClick={onClose} data-testid="invoice-inbox-confirm-dialog-close" />}
         <ConfirmHeader
           title={confirmTitle({ single, previewReady, ui, count, skipped: summary.skipped })}
           body={confirmBodyText({ single, previewReady, previewLoading, ui, count, bodyProgress, skipped: summary.skipped })}

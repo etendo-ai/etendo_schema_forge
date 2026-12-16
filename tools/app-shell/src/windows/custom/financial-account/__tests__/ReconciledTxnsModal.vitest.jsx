@@ -25,7 +25,7 @@ vi.mock('@/i18n', () => ({
 // Minimal Dialog stub: render children only when open.
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ open, children }) => (open ? <div data-testid="dialog">{children}</div> : null),
-  DialogContent: ({ children, ...props }) => <div {...props}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...props }) => <div {...props}>{children}</div>,
   DialogTitle: ({ children, ...props }) => <h2 {...props}>{children}</h2>,
 }));
 
