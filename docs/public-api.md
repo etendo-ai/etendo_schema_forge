@@ -568,7 +568,7 @@ make public-api-e2e                                    # or: cd gateway && npm r
 5. when the suite fails, runs **once more every file that has a failing test**, whole (see *Retry and flaky tests* below);
 6. always (failure and `SIGINT`/`SIGTERM` included) stops the suite's whole process group, then the gateway, deletes both keys and closes the session, and exits with the status after the retry (`1` when the setup failed, `130`/`143` when interrupted).
 
-**Two passes, one verdict.** The results, the JUnit file, the retry and the exit status cover both passes (`attempt-<n>.jsonl` and `attempt-<n>-serial.jsonl`); the run fails when either pass fails, and a failing `*.serial.ts` file is retried alone, after the parallel retry. `make public-api-e2e` runs the same two commands in order.
+**Two passes, one verdict.** The results, the JUnit file, the retry and the exit status cover both passes (`attempt-<n>.jsonl` and `attempt-<n>-serial.jsonl`); the run fails when either pass fails, and a failing `*.serial.ts` file is retried alone, after the parallel retry. `make public-api-e2e` runs the same two commands in order, joined by `&&`: locally the serial pass runs only when the parallel pass passed, and nothing is retried.
 
 **Retry and flaky tests.** A failure is retried once, whatever it was: the retry is never keyed on an HTTP status, because a `412` or a `422` is a contract answer and a status-based retry would hide a real regression. The unit retried is the **file**, not the test. The tests of a file are a chain over shared state (create, read, `PATCH` with the read's ETag, delete), so re-running one test alone either runs against a record its earlier steps never made or repeats a write. Each file already runs in its own process with its own `RUN_PREFIX` and its own `after` cleanup, so a re-run file starts clean. The retry's result replaces the first attempt's for that file:
 
@@ -875,17 +875,24 @@ current answers `412 stale_record`, like a stale `updated`.
 | `text` | `eq`, `ne`, `contains` (all case-insensitive) | text up to 255 characters |
 | `number` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | decimal with a point |
 | `date` | `eq`, `gt`, `gte`, `lt`, `lte` | `yyyy-MM-dd` |
-| `list` | `eq`, `ne`, `in` | option codes (`in`: comma-separated) |
+| `list` | `eq`, `ne`, `in` | option codes (`in`: comma-separated, up to 100, none empty) |
 
-`ne` excludes the records without a value for that field, as it does on a built-in field (v1 has no operator
-for "no value"). An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
+No value may be empty. `ne` excludes the records without a value for that field, as it does on a built-in field (v1 has no operator
+for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
+unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
 `400 invalid_query_parameter`, as does filtering by a custom field when the account has none. Records without
 a value sort last, ascending and descending.
+
+The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
+`attrSortDef` / `attrSortDir`, by definition id), next to the list's single `criteria`, which they never join:
+the list still sends one criteria object, never several joined by `__;__` (which Etendo refuses, `neo-headless.md`).
+Every custom filter is ANDed with the built-in ones. Each such list costs one extra Etendo call to read the
+definitions (*Access follows the resource*, below).
 
 **Definitions.** Read-only in v1:
 
 - `GET /api/v1/custom-fields?filter[resource]=<resource>`: the definitions of one resource, inactive ones
-  included (`active: false`), ordered as in Settings. `filter[resource]` is required; a resource without
+  included (`active: false`), ordered by `sequence_number` (as in Settings), then by `code`. `filter[resource]` is required; a resource without
   custom fields, or any other parameter, answers `400`. When the account has no custom fields the answer is
   `data: []`.
 - `GET /api/v1/custom-fields/{id}`: one definition, if it belongs to a resource the key can read; otherwise `404`.
