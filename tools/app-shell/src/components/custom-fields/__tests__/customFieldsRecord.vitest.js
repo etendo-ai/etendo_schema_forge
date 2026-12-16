@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/custom-fields/customFieldsRecord.js
 import { describe, it, expect } from 'vitest';
 import {
-  buildWritePayload, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, keepUnchangedDrafts, sortedDefinitions, storedValues, toFormFields,
 } from '../customFieldsRecord.js';
 
 const record = {
@@ -41,5 +41,45 @@ describe('customFieldsRecord (ETP-6590)', () => {
     expect(buildWritePayload(stored, { D2: '' }, defs)).toEqual({ D2: null });
     // No client-side mandatory rule: clearing a mandatory value is sent; the backend decides.
     expect(buildWritePayload(stored, { N3: '' }, defs)).toEqual({ N3: null });
+  });
+});
+
+describe('keepUnchangedDrafts (ETP-6747)', () => {
+  const before = { T1: 'abc', N1: '5', D1: '' };
+
+  it('drops a draft whose server value changed and keeps the ones it did not', () => {
+    const next = keepUnchangedDrafts({ T1: 'mine', N1: '7' }, before, { T1: 'theirs', N1: '5', D1: '' });
+    expect(next).toEqual({ N1: '7' });
+  });
+
+  it('returns the same draft object when no server value changed', () => {
+    const draft = { T1: 'mine' };
+    expect(keepUnchangedDrafts(draft, before, { ...before })).toBe(draft);
+  });
+
+  it('compares trimmed strings: whitespace or null/empty on the server is not a change', () => {
+    const draft = { T1: 'mine', D1: '2026-01-01' };
+    expect(keepUnchangedDrafts(draft, before, { T1: ' abc ', N1: '5', D1: null })).toBe(draft);
+  });
+
+  it('a field absent from the re-read (definition removed or inactive) drops the draft only if it had a value', () => {
+    // T1 had 'abc' and is gone now → a change; D1 was empty and is gone → no change.
+    expect(keepUnchangedDrafts({ T1: 'mine', D1: '2026-01-01' }, before, { N1: '5' })).toEqual({ D1: '2026-01-01' });
+  });
+
+  it('a draft key unknown to both reads is kept', () => {
+    const draft = { GONE: 'x' };
+    expect(keepUnchangedDrafts(draft, before, before)).toBe(draft);
+  });
+
+  it('an empty draft stays empty whatever the server changed', () => {
+    const draft = {};
+    expect(keepUnchangedDrafts(draft, before, { T1: 'theirs' })).toBe(draft);
+  });
+
+  it('does not mutate the draft it drops keys from', () => {
+    const draft = { T1: 'mine', N1: '7' };
+    keepUnchangedDrafts(draft, before, { T1: 'theirs', N1: '5' });
+    expect(draft).toEqual({ T1: 'mine', N1: '7' });
   });
 });

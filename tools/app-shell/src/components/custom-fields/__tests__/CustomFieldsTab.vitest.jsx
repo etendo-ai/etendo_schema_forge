@@ -222,6 +222,38 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       expect(readCalls()).toHaveLength(2);
     });
 
+    // ETP-6747 (Alex S1): a re-read from a `data.updated` change, not a 409, merges the draft the same way.
+    it('a data.updated re-read drops the draft of a server-changed field and keeps the unchanged one', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
+      const { rerender } = render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'mine' } });
+      fireEvent.change(screen.getByTestId('cf-N1'), { target: { value: '7' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'theirs' }, N1: { value: 5 } } })));
+      rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't2' } })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('theirs'));
+      expect(screen.getByTestId('cf-N1').value).toBe('7');
+      expect(screen.getByTestId('custom-fields-save')).toBeTruthy();
+      expect(readCalls()).toHaveLength(2);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    // A keystroke landing while the re-read is in flight joins the draft before the answer merges it, so it is
+    // judged like any other drafted key: kept on a field the server did not change, dropped on one it did.
+    it('a field typed while a re-read is in flight is kept unless the server changed that field', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
+      const { rerender } = render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);
+      await screen.findByTestId('cf-T1');
+      let finishRead;
+      mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve; }));
+      rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't2' } })} />);
+      await waitFor(() => expect(readCalls()).toHaveLength(2));
+      fireEvent.change(screen.getByTestId('cf-N1'), { target: { value: '8' } });
+      fireEvent.change(screen.getByTestId('cf-T1'), { target: { value: 'typed' } });
+      await act(async () => { finishRead(ok(record({ _attributes: { T1: { value: 'theirs' }, N1: { value: 5 } } }))); });
+      expect(screen.getByTestId('cf-N1').value).toBe('8');
+      expect(screen.getByTestId('cf-T1').value).toBe('theirs');
+    });
+
     it('re-reads when isDocumentReadOnly flips, so a completed document becomes read-only', async () => {
       mockApiFetch.mockResolvedValueOnce(ok(record()));
       const { rerender } = render(<CustomFieldsTab {...props({ isDocumentReadOnly: false })} />);
