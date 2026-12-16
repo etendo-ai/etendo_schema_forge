@@ -4,7 +4,7 @@ import {
   ArrowLeftIcon,
   RobotIcon,
   ClockCounterClockwiseIcon,
-  NotePencilIcon,
+  PlusIcon,
   CircleNotchIcon,
   ArrowsOutIcon,
   ArrowsInIcon,
@@ -257,7 +257,7 @@ function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, 
           onClick={onNew}
           aria-label={ui('copilotNewConversation')}
           data-testid="Button__bbc4ba">
-          <NotePencilIcon className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
+          <PlusIcon className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
         </Button>
       )}
       {showHistory && (
