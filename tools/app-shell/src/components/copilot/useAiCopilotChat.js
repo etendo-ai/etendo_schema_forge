@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
+import { beginWork, endWork } from '@/lib/workInProgress.js';
 import { buildWriteHeaders } from '@/auth/api.js';
 import { getStoredLocale, useMenuLabel, useUI } from '@/i18n';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
@@ -687,6 +689,33 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     persistTurn(chat.messages);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on status transitions only
   }, [chat.status]);
+
+  // safe-sw-update: save the user's message as soon as it is sent (not only when the answer
+  // ends), so a reload mid-answer does not lose the question.
+  const safeSwUpdate = useFeatureFlag(SAFE_SW_UPDATE);
+  const isResponding = chat.status === 'submitted' || chat.status === 'streaming';
+  useEffect(() => {
+    if (!safeSwUpdate || chat.status !== 'submitted') return;
+    persistTurn(chat.messages.filter(message => message.role === 'user'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on status transitions only
+  }, [safeSwUpdate, chat.status]);
+
+  // safe-sw-update: while answering, block automatic reloads/full navigations and ask the
+  // browser to confirm before the user leaves the page.
+  useEffect(() => {
+    if (!safeSwUpdate || !isResponding) return undefined;
+    beginWork('copilot-responding');
+    const guard = (event) => {
+      event.preventDefault();
+      event.returnValue = 'copilot-responding';
+      return 'copilot-responding';
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => {
+      window.removeEventListener('beforeunload', guard);
+      endWork('copilot-responding');
+    };
+  }, [safeSwUpdate, isResponding]);
 
   const selectConversation = useCallback(async conv => {
     const id = conv?.conversation_id;

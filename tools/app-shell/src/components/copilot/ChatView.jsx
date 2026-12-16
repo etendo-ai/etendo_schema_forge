@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
+import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
@@ -61,6 +62,8 @@ export function ChatView({
   onRateMessage,
 }) {
   const ui = useUI();
+  // safe-sw-update: keep the field enabled while sending (readOnly) so focus stays in it.
+  const keepInputFocus = useFeatureFlag(SAFE_SW_UPDATE);
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
   const messagesEndRef = React.useRef(null);
@@ -83,9 +86,10 @@ export function ChatView({
   const handleSubmit = React.useCallback(
     (e) => {
       e.preventDefault();
+      if (keepInputFocus && isSending) return;
       onSubmit?.();
     },
-    [onSubmit],
+    [onSubmit, keepInputFocus, isSending],
   );
 
   // Grow with the content (also when the host clears or changes `input`) and restore the caret
@@ -375,7 +379,8 @@ export function ChatView({
           onKeyDown={handleKeyDown}
           placeholder={inputPlaceholder || ui('askSomething')}
           className="flex min-w-0 flex-1 resize-none overflow-y-auto rounded-lg border border-border-control bg-muted px-3 py-2 text-sm text-text-primary transition-colors placeholder:text-text-secondary hover:bg-[hsl(var(--field-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:text-text-disabled"
-          disabled={isSending}
+          disabled={isSending && !keepInputFocus}
+          readOnly={keepInputFocus && isSending}
           data-testid="Input__61b427" />
 
         <Button
