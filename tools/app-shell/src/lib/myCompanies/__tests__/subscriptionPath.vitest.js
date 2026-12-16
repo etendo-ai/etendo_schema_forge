@@ -1,32 +1,22 @@
 // @covers tools/app-shell/src/lib/myCompanies/subscriptionPath.js
+import { describe, expect, it } from 'vitest';
 
-import { subscriptionPagePath, subscriptionPathFor } from '../subscriptionPath.js';
+import { MY_COMPANIES_PATH, subscriptionPath } from '../subscriptionPath.js';
 
-// ETP-6060 — where "see / manage the subscription" leads, with and without "Mis empresas".
-describe('subscriptionPathFor', () => {
-  it('keeps /account while the my-companies-page flag is off', () => {
-    expect(subscriptionPathFor(false, 'CLIENT-1')).toBe('/account');
-    expect(subscriptionPathFor(false, null)).toBe('/account');
-  });
-
-  it("opens the company's row on My companies while the flag is on", () => {
-    expect(subscriptionPathFor(true, 'CLIENT 1')).toBe('/companies?subscription=CLIENT+1');
+// ETP-6060 — where "see / manage the subscription" leads: "Mis empresas" (unconditional since
+// ETP-6731 retired the my-companies-page flag).
+describe('subscriptionPath', () => {
+  it("opens the company's row on My companies", () => {
+    expect(subscriptionPath('CLIENT 1')).toBe('/companies?subscription=CLIENT+1');
   });
 
   it('names the CTA that opened the page, for the visit attribution', () => {
-    expect(subscriptionPathFor(true, 'C1', 'billing_banner'))
+    expect(subscriptionPath('C1', 'billing_banner'))
       .toBe('/companies?subscription=C1&from=billing_banner');
-    expect(subscriptionPathFor(false, 'C1', 'billing_banner')).toBe('/account');
   });
 
   it('opens My companies folded when no company is known', () => {
-    expect(subscriptionPathFor(true, null)).toBe('/companies');
-  });
-});
-
-describe('subscriptionPagePath', () => {
-  it('is the page the subscription lives on', () => {
-    expect(subscriptionPagePath(false)).toBe('/account');
-    expect(subscriptionPagePath(true)).toBe('/companies');
+    expect(subscriptionPath(null)).toBe(MY_COMPANIES_PATH);
+    expect(subscriptionPath(null, 'blocked_screen')).toBe('/companies?from=blocked_screen');
   });
 });

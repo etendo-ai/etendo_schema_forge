@@ -1,6 +1,8 @@
 // @covers tools/app-shell/src/lib/myCompanies/companies.js
 
-import { groupCompanies, isOpenInvitation, uniqueCompanies } from '../companies.js';
+import {
+  companyPlanPrice, groupCompanies, isOpenInvitation, uniqueCompanies,
+} from '../companies.js';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 
@@ -138,5 +140,37 @@ describe('groupCompanies', () => {
 
   it('tolerates a missing invitation list', () => {
     expect(groupCompanies(environments, null, NOW).pendingInvitations).toEqual([]);
+  });
+});
+
+// ETP-6731 — the plan cell's input: all four catalog fields, or nothing.
+describe('companyPlanPrice', () => {
+  const PRO = {
+    planName: 'Pro', planDisplayPrice: '45.00', planCurrency: 'EUR', planBillingInterval: 'month',
+  };
+
+  it('reads the catalog plan and price of an owned company', () => {
+    expect(companyPlanPrice(PRO))
+      .toEqual({ planName: 'Pro', value: 45, currency: 'EUR', interval: 'month' });
+  });
+
+  it.each([
+    ['no plan name', { planName: ' ' }],
+    ['no price', { planDisplayPrice: null }],
+    ['an empty price', { planDisplayPrice: '' }],
+    ['a price that is not a number', { planDisplayPrice: 'n/a' }],
+    ['no currency', { planCurrency: undefined }],
+    ['no billing interval', { planBillingInterval: '' }],
+  ])('returns null with %s', (_label, override) => {
+    expect(companyPlanPrice({ ...PRO, ...override })).toBeNull();
+  });
+
+  it('returns null for a demo or an older backend that sends none of the fields', () => {
+    expect(companyPlanPrice({ clientId: 'c-1', plan: 'free' })).toBeNull();
+    expect(companyPlanPrice(null)).toBeNull();
+  });
+
+  it('keeps a free plan priced at zero', () => {
+    expect(companyPlanPrice({ ...PRO, planDisplayPrice: '0' })?.value).toBe(0);
   });
 });

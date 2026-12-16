@@ -24,10 +24,10 @@ import { installPlansMock, PRODUCTIVE_PLAN } from '../../helpers/plan-catalog-mo
  * otherwise. It detects this from the `/sws/neo/windowaccessmap` call `fetchWindowAccess()`
  * (App.jsx) makes on every session bootstrap, and `AppLayoutAccessGate` (layout/AppLayout.jsx)
  * renders `BlockedAccessScreen` instead of the normal sidebar/Outlet whenever a BLOCKING
- * decision (`DEMO_TRIAL_EXPIRED` or `SUBSCRIPTION_REQUIRED`) is recorded — except on `/account`
- * and `/upgrade`, which stay reachable because both resolve through the account's own platform
- * token, independent of the blocked tenant session, and are literally where the screen's own
- * CTA sends the user.
+ * decision (`DEMO_TRIAL_EXPIRED` or `SUBSCRIPTION_REQUIRED`) is recorded — except on `/account`,
+ * `/companies` and `/upgrade`, which stay reachable because they resolve through the account's own
+ * platform token, independent of the blocked tenant session. `/companies` (with this company's
+ * subscription unfolded) and `/upgrade` are where the screen's own CTA sends the user.
  *
  * Coverage:
  *   - every blocking decision x every body shape (structured = current backend, message-only =
@@ -84,8 +84,9 @@ const DECISIONS = {
   SUBSCRIPTION_REQUIRED: {
     title: /access suspended for non-payment|acceso suspendido por falta de pago/i,
     screenTestId: BLOCKED_SCREEN_TESTID,
-    ctaPath: '/account',
-    landingTestId: 'account-settings-page',
+    // "Mis empresas" with the blocked company's subscription unfolded (ETP-6731).
+    ctaPath: '/companies\\?subscription=e2e-mock-client&from=blocked_screen',
+    landingTestId: 'MyCompaniesPage',
   },
   DEMO_TRIAL_EXPIRED: {
     title: /your trial has ended\. choose your plan|tu prueba (ha terminado|terminó)\. (elige|elegí) tu plan/i,
@@ -166,7 +167,7 @@ for (const shape of BODY_SHAPES) {
       await installPlansMock(page);
     });
 
-    test('SUBSCRIPTION_REQUIRED shows the blocked screen with a CTA to /account, and /account still renders', async ({ page }) => {
+    test('SUBSCRIPTION_REQUIRED shows the blocked screen with a CTA to Mis empresas, and Mis empresas still renders', async ({ page }) => {
       await installEnvironmentAccessBlock(page, shape.build('SUBSCRIPTION_REQUIRED'));
       await expectBlockedScreenFor(page, 'SUBSCRIPTION_REQUIRED');
     });
@@ -194,7 +195,7 @@ test.describe('Environment access block — structured decision precedence', () 
       message: `${ENVIRONMENT_ACCESS_PREFIX}SUBSCRIPTION_REQUIRED`,
     }));
 
-    // Had the message been read, the title would say "non-payment" and the CTA would go to /account.
+    // Had the message been read, the title would say "non-payment" and the CTA would go to /companies.
     await expect(page.getByTestId(TRIAL_EXPIRED_SCREEN_TESTID)).toBeVisible();
     await expect(page.getByTestId('blocked-access-title'))
       .not.toHaveText(DECISIONS.SUBSCRIPTION_REQUIRED.title);

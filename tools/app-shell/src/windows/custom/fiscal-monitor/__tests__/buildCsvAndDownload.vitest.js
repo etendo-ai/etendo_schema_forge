@@ -1,10 +1,13 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/FmPrimitives.jsx
 // Mock heavy FmPrimitives dependencies before importing the module.
+const stored = vi.hoisted(() => ({ locale: 'en_US' }));
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
   useLabel: () => (key) => key,
   useMenuLabel: () => (key) => key,
   useLocale: () => ({ genericLabels: {}, statuses: {} }),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => stored.locale,
 }));
 vi.mock('@phosphor-icons/react', () => ({
   WarningIcon: () => null,
@@ -28,6 +31,7 @@ let anchorStub;
 let blobContents;
 
 function installDomMocks() {
+  stored.locale = 'en_US';
   anchorStub = { click: vi.fn(), href: '', download: '' };
 
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock');
@@ -233,6 +237,67 @@ describe('buildCsvAndDownload — edge cases', () => {
     const numCols = [{ label: 'Qty', get: r => r.qty }];
     expect(() => buildCsvAndDownload('test', numCols, [{ qty: 42 }])).not.toThrow();
     const csv = blobContents[0];
-    expect(csv).toContain('"42"');
+    // A JS number is a number cell now (ETP-6719): unquoted.
+    expect(csv.replace(/^\uFEFF/, '').split('\n')[1]).toBe('42');
+  });
+});
+
+// ETP-6719 — the separator follows the stored UI locale, a JS number is a number cell, text is still always quoted.
+describe('buildCsvAndDownload — locale, BOM and number cells (ETP-6719)', () => {
+  beforeEach(installDomMocks);
+  afterEach(() => vi.restoreAllMocks());
+
+  const lines = () => blobContents[0].replace(/^\uFEFF/, '').split('\n');
+
+  it('es_ES separates with ";" in the header and every row, and keeps the BOM', () => {
+    stored.locale = 'es_ES';
+    buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: '100' }]);
+    expect(blobContents[0].charCodeAt(0)).toBe(0xFEFF);
+    expect(lines()).toEqual(['"Name";"Amount"', '"Alice";"100"']);
+  });
+
+  it('es_AR behaves as Spanish too; en_US keeps ","', () => {
+    stored.locale = 'es_AR';
+    buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 'b' }]);
+    expect(lines()[1]).toBe('"A";"b"');
+    stored.locale = 'en_US';
+    buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 'b' }]);
+    expect(lines()[1]).toBe('"A","b"');
+  });
+
+  it('a JS number cell is written unquoted with the locale decimal: "," for es_ES, "." for en_US', () => {
+    stored.locale = 'es_ES';
+    buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: 1234.5 }]);
+    expect(lines()[1]).toBe('"Alice";1234,5');
+    stored.locale = 'en_US';
+    buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: 1234.5 }]);
+    expect(lines()[1]).toBe('"Alice",1234.5');
+  });
+
+  it('a negative JS number is not neutralized, in either locale', () => {
+    for (const [locale, cell] of [['es_ES', '-57,27'], ['en_US', '-57.27']]) {
+      stored.locale = locale;
+      buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: -57.27 }]);
+      expect(lines()[1].endsWith(cell)).toBe(true);
+      expect(lines()[1]).not.toContain("'-");
+    }
+  });
+
+  it('the same value as a STRING is still quoted and neutralized (only a JS number skips it)', () => {
+    stored.locale = 'es_ES';
+    buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: '-57.27' }]);
+    expect(lines()[1]).toBe('"Alice";"\'-57.27"');
+  });
+
+  it('a string holding ";" stays inside one quoted cell', () => {
+    stored.locale = 'es_ES';
+    buildCsvAndDownload('test', COLS, [{ name: 'Molina; S.L.', amount: '1' }]);
+    expect(lines()[1]).toBe('"Molina; S.L.";"1"');
+  });
+
+  it('a JS number printed in exponent notation is not a plain number: it is written as the text String() gives', () => {
+    stored.locale = 'en_US';
+    buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 1e21 }]);
+    expect(lines()[1]).toBe('"A",1e+21');
   });
 });

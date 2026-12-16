@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/ReportDrawer.jsx
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -12,6 +13,7 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
   useLocale: () => ({}),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => 'es_ES',
 }));
 
 // Mock useAnimatedOpen to just pass through
@@ -36,7 +38,8 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 import { useUI } from '@/i18n';
-import ReportDrawer from '../ReportDrawer.jsx';
+import ReportDrawer, { renderViaJsreport } from '../ReportDrawer.jsx';
+import Handlebars from 'handlebars';
 
 const BASE_PROPS = {
   open: true,
@@ -439,5 +442,76 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
     await waitFor(() => expect(lastReportPayload()).not.toBeNull());
 
     expect(lastReportPayload().data.meta.title).toBe('Informe');
+  });
+});
+
+// ETP-6719 — the list export follows the UI locale: the payload says which, and the listing template writes
+// typed number cells in Excel and keeps formatCurrency in the PDF.
+describe('ReportDrawer — renderViaJsreport locale and typed Excel cells (ETP-6719)', () => {
+  const COLUMNS = [
+    { key: 'name', label: 'Name', type: 'string' },
+    { key: 'total', label: 'Total', type: 'amount' },
+    { key: 'qty', label: 'Qty', type: 'quantity' },
+  ];
+  const ROWS = [{ name: 'A', total: -1234.5, qty: 3 }, { name: 'B', total: null, qty: 2.5 }];
+
+  async function render_(recipe) {
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue({ ok: true });
+    await renderViaJsreport(recipe, 'T', COLUMNS, ROWS, [], {});
+    return JSON.parse(mockFetch.mock.calls[0][1].body);
+  }
+
+  /** Compiles the exact template + helpers string the payload carries, as jsreport would. */
+  function compile(payload) {
+    const names = [...payload.template.helpers.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+    const fns = new Function(`${payload.template.helpers}\nreturn { ${names.join(', ')} };`)();
+    const hb = Handlebars.create();
+    for (const [n, fn] of Object.entries(fns)) hb.registerHelper(n, fn);
+    return hb.compile(payload.template.content)(payload.data);
+  }
+
+  it('puts the stored locale, the Excel flag and the numeric column types in meta', async () => {
+    const xlsx = (await render_('html-to-xlsx')).data.meta;
+    expect(xlsx.locale).toBe('es_ES');
+    expect(xlsx.isXlsx).toBe(true);
+    expect(xlsx.numericTypes).toEqual({ number: true, price: true, quantity: true, decimal: true, integer: true });
+    const pdf = (await render_('chrome-pdf')).data.meta;
+    expect(pdf.isXlsx).toBe(false);
+    const csv = (await render_('text')).data.meta;
+    expect(csv.locale).toBe('es_ES');
+  });
+
+  it('Excel: amount cells are typed numbers with the #,##0.00 format, an empty amount is a string cell', async () => {
+    const html = compile(await render_('html-to-xlsx'));
+    expect(html).toContain('<td class="cell-amount" data-cell-type="number" data-cell-format-str="#,##0.00">-1234.5</td>');
+    expect(html).toMatch(/<td class="cell-amount" data-cell-type="string" data-cell-format-str="#,##0\.00"><\/td>/);
+    expect(html).not.toContain('1.234,50');
+  });
+
+  it('Excel: a `number` column is a typed number cell too', async () => {
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue({ ok: true });
+    await renderViaJsreport('html-to-xlsx', 'T', [{ key: 'n', label: 'N', type: 'number' }], [{ n: -3.5 }], [], {});
+    expect(compile(JSON.parse(mockFetch.mock.calls[0][1].body))).toContain('<td data-cell-type="number">-3.5</td>');
+  });
+
+  it('Excel: a quantity column is a typed number cell, a text column stays untyped', async () => {
+    const html = compile(await render_('html-to-xlsx'));
+    expect(html).toContain('<td data-cell-type="number">3</td>');
+    expect(html).toContain('<td data-cell-type="number">2.5</td>');
+    expect(html).toContain('<td>A</td>');
+  });
+
+  it('PDF: the amount keeps going through formatCurrency, with no typed cell', async () => {
+    const html = compile(await render_('chrome-pdf'));
+    expect(html).toMatch(/<td class="cell-amount">[^<]*1[.,]234[.,]50[^<]*<\/td>/);
+    expect(html).not.toContain('data-cell-type');
+  });
+
+  it('CSV: BOM first, ";" separator and "," decimal for es_ES, amounts at two decimals, negatives not neutralized', async () => {
+    const csv = compile(await render_('text'));
+    expect(csv.charCodeAt(0)).toBe(0xFEFF);
+    expect(csv.slice(1).split('\n')).toEqual(['Name;Total;Qty', 'A;-1234,50;3', 'B;;2,5', '']);
   });
 });

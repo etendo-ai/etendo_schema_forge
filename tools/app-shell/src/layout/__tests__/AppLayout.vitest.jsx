@@ -1177,8 +1177,8 @@ describe('AppLayout — no-access explanation (ETP-5202, ETP-4576)', () => {
  * `null`) — this file only mocks the React binding (`useEnvironmentAccessGate`), same as it
  * already does for useRoleMenu/useCapabilitiesSafe.
  *
- * `/account` and `/upgrade` are the two routes this screen's own CTA sends the user to, and
- * both resolve through the account's platform token rather than the blocked tenant session —
+ * `/companies` ("Mis empresas", ETP-6060) and `/upgrade` are the routes this screen's own CTA sends
+ * the user to; they and `/account` resolve through the account's platform token rather than the blocked tenant session —
  * so they must stay reachable while blocked. That is also why the 402 folding
  * `useRoleMenu()`'s allowedIds into a confirmed empty Set (same shape ETP-4514's
  * NoAccessScreen reacts to) must NOT show up as "your role has no access" on those two paths.
@@ -1279,7 +1279,7 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     expect(screen.queryByTestId('NoAccessScreen__488148')).not.toBeInTheDocument();
   });
 
-  it('navigates to /account when the subscription-required CTA is clicked', async () => {
+  it("navigates to the company's row on My companies when the subscription-required CTA is clicked", async () => {
     vi.mocked(useEnvironmentAccessGate).mockReturnValue('SUBSCRIPTION_REQUIRED');
     vi.mocked(useRoleMenu).mockReturnValue(new Set());
     const user = userEvent.setup();
@@ -1287,7 +1287,8 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     render(<AppLayout {...defaultProps} />);
     await user.click(screen.getByTestId('blocked-access-cta'));
 
-    expect(navigateMock).toHaveBeenCalledWith('/account');
+    expect(navigateMock)
+      .toHaveBeenCalledWith('/companies?subscription=CLIENT-CURRENT&from=blocked_screen');
   });
 
   // Regression: an ALLOWED environment whose role simply grants no windows is a DIFFERENT

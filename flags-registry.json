@@ -685,11 +685,39 @@
       "owner": "fran-roig",
       "jira": "ETP-5734",
       "created": "2026-10-13",
-      "flag": {
+      "paths": [
+        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
+        "tools/app-shell/src/lib/myCompanies/"
+      ],
+      "$pathsComment": "Owned code only. UserAvatarButton.jsx (the user-menu entry), runtime-routes.jsx, AccountSettingsPage.jsx (the pointer to the page), lib/myCompanies/subscriptionPath.js callers (BillingStatusBanner, QuotaStatusBanner, AppLayout) and the three locale files are touch points; none evaluates a flag since ETP-6731. The backend is authorized by the account session: EnvironmentDetails appends userCount and, since ETP-6731, the catalog plan and price of an owned company's open subscription (planName, planDisplayPrice, planCurrency, planBillingInterval) to GET /sws/go/environments?details=true. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js declares the MY_COMPANIES_* events.",
+      "$measurementComment": "Usage measurement (lib/myCompanies/telemetry.js, Mixpanel): my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. The feature_flag_evaluated exposure of my-companies-page ended with the flag (ETP-6731).",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
+            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+          }
+        ],
+        "e2e": []
+      },
+      "$deferredItemsClosedComment": "2026-12-15, ETP-6731: per-company-amount CLOSED — each owned row now reads '<plan> · <price>/<interval>' from the catalog plan of its open subscription (EnvironmentDetails + MyCompaniesPage planLabel, no Stripe call; a live charge such as a promotion still shows only in the unfolded subscription section). company-row-actions and invitation-answer-in-app were RE-HOMED to ETP-6733 by the owner's decision (see retirement.accepted); they no longer score here.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (my-companies-page) was removed in ETP-6731, not the entry. The user-menu entry, the billing banners' and the blocked screen's CTAs and the /account pointer no longer evaluate the flag: the subscription lives on \"Mis empresas\" for everyone, /account only points there and no longer hosts SubscriptionSection. Re-grepped after removal: the remaining matches of the flag key are historical comments naming ETP-6731. The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
         "key": "my-companies-page",
-        "defaultValue": false,
-        "ttl": "2026-12-31",
-        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
         "symbols": [
           "my-companies-page",
           "MY_COMPANIES_PAGE",
@@ -697,57 +725,41 @@
           "menu-my-companies",
           "myCompanies"
         ],
-        "$symbolsComment": "MyCompaniesPage is how runtime-routes.jsx references the feature without naming the flag; menu-my-companies is the user-menu item test id in UserAvatarButton.jsx; myCompanies is the prefix of every genericLabels key this feature adds to the three locale files, none of which contains the flag key."
-      },
-      "paths": [
-        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
-        "tools/app-shell/src/lib/myCompanies/"
-      ],
-      "$pathsComment": "Owned code only. UserAvatarButton.jsx, runtime-routes.jsx, flag-keys.js, lib/flags/index.js and the three locale files are shared toggle points. The backend is NOT gated by the flag (frontend-only flag, see targeting-key-divergence): EnvironmentDetails and the extra /company-invitations/mine fields are additive, authorized by the account session, and would stay if the page is kept. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js is a touch point too: it declares the MY_COMPANIES_* events.",
-      "$measurementComment": "Rollout measurement (lib/myCompanies/telemetry.js, Mixpanel): exposure is feature_flag_evaluated (flagKey my-companies-page, enabled true); my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. KPI targets and the rollout decision are tracked outside this repo.",
-      "testSpecs": {
-        "unit": [
+        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
+        "evidence": {
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx",
-            "expected": true
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js",
-            "expected": true
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
-            "expected": true,
-            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
           }
         ],
-        "e2e": []
-      },
-      "deferredItems": [
-        {
-          "id": "company-row-actions",
-          "kind": "scope",
-          "note": "The design's row menu also offers Renombrar, Transferir propiedad, Eliminar empresa (owner) and Abandonar empresa (invitee). None has a backend yet; left out of this iteration by scope decision. Each needs its own ticket, and delete/transfer need explicit confirmation plus a server-side permission check independent of this flag."
-        },
-        {
-          "id": "invitation-answer-in-app",
-          "kind": "scope",
-          "note": "Pending invitations are listed only. Accepting still needs the emailed token (acceptExistingAccount takes the raw token, which the list cannot return) and there is no decline endpoint. Answering from the page needs an accept-by-id endpoint that checks the invitation email against the account, and a decline status."
-        },
-        {
-          "id": "per-company-amount",
-          "kind": "scope",
-          "note": "The design shows a plan name and an amount per company. The model has one Stripe subscription per account and only free/productive plans, so the page shows the plan and the stored renewal date without an amount."
-        }
-      ]
+        "accepted": [
+          {
+            "item": "company-row-actions",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          },
+          {
+            "item": "invitation-answer-in-app",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          }
+        ]
+      }
     },
     {
       "id": "billing-reconciliation-schedule",
@@ -2221,23 +2233,44 @@
     {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5389",
       "created": "2026-09-24",
-      "flag": {
-        "key": "onboarding-tenant-pool",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
-        "symbols": [
-          "onboarding-tenant-pool",
-          "ONBOARDING_TENANT_POOL"
-        ]
-      },
       "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []
+      },
+      "$ownerComment": "2026-12-15, ETP-6731: ownership moved from sebastianbarrozo to fran-roig with sebastianbarrozo's agreement, to carry the retirement.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (onboarding-tenant-pool) was removed in ETP-6731, not the entry: the pool is permanent. com.etendoerp.go dropped GoFeatureFlags.FLAG_ONBOARDING_TENANT_POOL, TenantPoolConfig.isEnabled and the flag-off branches of PooledTenantClaimService and TenantPoolFillProcess; its registry entry is now a contribution. A pool size of 0 (etendo.go.onboarding.pool.size / ETGO_ONBOARDING_POOL_SIZE) keeps an instance's pool empty. Re-grepped after removal: the remaining matches are comments naming ETP-6731.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
+        "key": "onboarding-tenant-pool",
+        "symbols": [
+          "onboarding-tenant-pool",
+          "ONBOARDING_TENANT_POOL"
+        ],
+        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
+        "evidence": {
+          "datadog": "https://flags.jc.proxy.vpn.etendo.cloud/#/flag/onboarding-tenant-pool/launch — Production allocation 'Everyone -> true' (onboarding-tenant-pool-production-everyone) since 2026-10-14T17:50Z, unchanged; Datadog marks it STALE / FULLY_ROLLED_OUT",
+          "userDocs": "not-user-visible: backend provisioning path; the signup sees the same onboarding, only faster",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
+          {
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
+          },
+          {
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
+          },
+          {
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
+          }
+        ]
       }
     },
     {
@@ -2979,6 +3012,123 @@
         ]
       },
       "$testSpecsComment": "No Playwright spec on purpose (product preference); the layout and the live behaviour are validated by hand per ETP-6631."
+    },
+    {
+      "id": "purchase-invoice-auto-matching",
+      "description": "Completing a purchase invoice (window, Invoice Inbox, REST, MCP) links its stocked-item lines to completed goods receipts first and then purchase orders, oldest first, splitting a line that consumes several sources; the Invoice Inbox confirm also returns the per-line result and shows it in a dialog only when at least one line was linked (otherwise the toast alone carries the unlinked count). Off: the matching engine is inert (no matching, and the confirm answer carries `matching: []`), but ONE change is NOT behind the flag: a refused or failed completion (any non-200, any invoice, sales included, via REST/MCP/Inbox) now discards what the request wrote before the refusal instead of committing it (batches keep owning their transaction).",
+      "owner": "jortolano",
+      "jira": "ETP-6520",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "purchase-invoice-auto-matching",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-04-30",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (ETP-6520, 2026-12-14). Revisit once the first account is targeted; retire when the rollout to every account is done and the deferred items below are resolved or accepted.",
+        "symbols": [
+          "purchase-invoice-auto-matching",
+          "FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "ETGO_FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "etendo.go.flags.purchase-invoice-auto-matching",
+          "InvoiceCompletionMatchingHook",
+          "PurchaseInvoiceMatchingService",
+          "PurchaseInvoiceMatchingPlanner",
+          "PurchaseInvoiceMatchingReport",
+          "InvoiceLineSplitSupport",
+          "InvoiceInboxMatchingResultDialog",
+          "normalizeMatching",
+          "hasMatchingLinks",
+          "matchingSummaryText"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Evaluated only in com.etendoerp.go, per ETGO_ACCOUNT email (forAccount), by the completion hook on every channel. The SPA does not read it: with the flag off the confirm answer carries `matching: []` (an older backend sends none, read as empty) and the Invoice Inbox shows nothing extra. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle point: InvoiceCompletionMatchingHook (com.etendoerp.go) is a no-op for an account with the flag off. SPA: invoiceInboxConfirmModel.js and InvoiceInboxPage.jsx are shared files and only read `matching` defensively (missing = []).",
+      "paths": [
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxMatchingResultDialog.jsx"
+      ],
+      "$pathsComment": "Owned paths of THIS repo only. The Java classes (InvoiceCompletionMatchingHook, PurchaseInvoiceMatchingService, PurchaseInvoiceMatchingPlanner, InvoiceLineSplitSupport, PurchaseInvoiceMatchingReport) and their JUnit specs belong to com.etendoerp.go's contribution (same id, flagKey). invoiceInboxConfirmModel.js, InvoiceInboxPage.jsx and useInvoiceInboxConfirm.js are shared touch points, not owned.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxMatchingResultDialog.vitest.jsx",
+            "note": "The dialog: per-line product, invoiced quantity, receipt/order links, highlighted unlinked quantity, neutral not-linked state, singular/plural summary."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/invoiceInboxConfirmModel.test.js",
+            "note": "hasMatchingLinks (true only when some line has a link, false for []/non-array), matchingSummaryText, normalizeMatching and the toast tail."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
+            "note": "A single panel confirm whose answer links nothing opens NO matching dialog (toast only, with the unlinked count); one with at least one link opens it."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useInvoiceInboxConfirm.vitest.jsx",
+            "note": "The confirm entry carries the normalized matching."
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/purchases/invoice-inbox-review-panel.mocked.spec.js",
+            "note": "Mocked: the matching dialog after a panel confirm."
+          }
+        ]
+      },
+      "deferredItems": [
+        {
+          "id": "ungated-completion-rollback",
+          "kind": "precondition",
+          "note": "NOT behind the flag: InvoiceCompletionService.discardUnlessCompleted now rolls back on ANY non-200 completion (any invoice, sales included, via REST/MCP/Inbox; batches keep owning their transaction). Core ProcessInvoiceUtil returns without rollback on a preProcess hook refusal, a business-partner currency check failure or a hook exception, and the NEO request layer commits an error response; so the writes made before completion (total-discount line, SII claveTipo/tipoRectif corrections, Verifactu native UPDATE, documentAction='CO') used to be committed on those refusals and are now discarded. Unverified: no runtime check that nothing relies on those writes surviving; the Verifactu GenerateRF / AccountingAdjuster preProcess writes were not inspected; the MCP route is not confirmed to use the same DAL filter. And therefore: with the flag off, the behaviour of refused completions already differs for every account, and turning the flag off does not restore the old one. Close these checks, or have the product owner accept the risk, before the flag is on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionService — discardUnlessCompleted",
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "classic-hook-order",
+          "kind": "precondition",
+          "note": "In the Classic window, a refusal by ANOTHER ProcessInvoiceHook after our matching write does not roll the matches back there (hook order is not guaranteed), so a completion refused later can leave matches behind. And therefore: close it, or accept it explicitly, before the flag is turned on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionMatchingHook — rollback on a non-success completion",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "cross-invoice-overmatch",
+          "kind": "open",
+          "note": "The standard C_INVOICE_POST (core, unchanged) does not cap over-matching ACROSS invoices: two invoices can match the same receipt quantity when confirmed concurrently or through other channels. And therefore: the matched quantity of a receipt can exceed what it delivered until core caps it; our planner only guarantees the cap within its own transaction.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingPlanner — effective pending",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.3 Effective pending"
+          ]
+        },
+        {
+          "id": "result-only-in-inbox",
+          "kind": "open",
+          "note": "The per-line result exists only in the Invoice Inbox confirm answer; REST, MCP and the window complete the invoice and match, but return no per-line result. And therefore: users of those channels cannot see what was linked or left unlinked without opening the invoice.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.5 Result and idempotency"
+          ]
+        },
+        {
+          "id": "split-limits",
+          "kind": "open",
+          "note": "Lines with per-line tax DocTaxAmount='L' or with accounting-dimension / offer children are never split (guarded in code): they are linked whole to a single source or left unlinked. And therefore: a line of such a shape that needs several sources, or whose quantity no single source covers, shows its quantity as unlinked even though candidates exist. BOM parent lines with exploded children are not specially handled (rare on purchase invoices).",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService (NOT_SPLITTABLE_SQL) and PurchaseInvoiceMatchingPlanner — lines that are not split"
+          ]
+        },
+        {
+          "id": "no-feature-access-check",
+          "kind": "open",
+          "note": "There is no feature-level role or window-access check on receipts and orders beyond organization access: a user who can complete the invoice can link receipts and orders of any organization they can read, even if their role has no access to those windows. And therefore: link metadata (document numbers) is shown in the result dialog regardless of window access.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService — candidate query, readable organizations",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 2 Org"
+          ]
+        }
+      ]
     }
   ]
 }

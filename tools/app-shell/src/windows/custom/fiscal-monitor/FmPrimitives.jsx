@@ -1,6 +1,7 @@
 // Shared UI primitives for the Fiscal Monitor.
 import { useState, useRef, useEffect } from 'react';
-import { useUI } from '@/i18n';
+import { useUI, getStoredLocale } from '@/i18n';
+import { CSV_BOM, csvNumber, csvSeparator } from '@etendo-ai/app-shell-core/lib/csv/csvSerializer.js';
 import { WarningIcon, ArrowUpRightIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { neutralizeSpreadsheetCell } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
@@ -181,12 +182,18 @@ export async function fetchCsvAndDownload(apiFetch, path, params, filename, colu
  * out of a security fix.
  */
 export function buildCsvAndDownload(filename, columnDefs, rows) {
-  const cell = (value) => `"${neutralizeSpreadsheetCell(value).replace(/"/g, '""')}"`;
-  const header = columnDefs.map(c => cell(c.label)).join(',');
+  // ETP-6719: separator and decimal follow the UI locale; a JS number (the SII total) is a number cell, unquoted and
+  // never neutralized, so a negative amount is not turned into text by the apostrophe.
+  const locale = getStoredLocale();
+  const sep = csvSeparator(locale);
+  const cell = (value) => (typeof value === 'number'
+    ? csvNumber(value, locale)
+    : `"${neutralizeSpreadsheetCell(value).replace(/"/g, '""')}"`);
+  const header = columnDefs.map(c => cell(c.label)).join(sep);
   const body = rows.map(row =>
-    columnDefs.map(c => cell(c.get(row) ?? '')).join(',')
+    columnDefs.map(c => cell(c.get(row) ?? '')).join(sep)
   );
-  const csv = '﻿' + [header, ...body].join('\n');
+  const csv = CSV_BOM + [header, ...body].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

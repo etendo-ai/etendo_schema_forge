@@ -9,6 +9,7 @@ import {
   CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail, vendorAddressFieldsTail,
   reprocessToast, reprocessSkipKey, reprocessErrorKey, REPROCESS_SKIP_LABEL_KEYS, REPROCESS_ERROR_LABEL_KEYS,
   REPROCESS_SKIP_FALLBACK_KEY, REPROCESS_ERROR_FALLBACK_KEY,
+  PROCESSING_STAGE_LABEL_KEYS, processingStageLabelKey,
 } from '../invoiceInboxMessages.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -347,5 +348,24 @@ describe('the new vendor address refusal never shows internal field names (ETP-6
       assert.ok(locales[locale].invoiceInboxConfirmErrorVendorAddress.length > 10, locale);
       assert.doesNotMatch(locales[locale].invoiceInboxConfirmErrorVendorAddress, /streetName|cityName/);
     }
+  });
+});
+
+describe('processingStageLabelKey (ETP-6615)', () => {
+  it('maps the two server stages to their label keys', () => {
+    assert.equal(processingStageLabelKey('queued'), 'invoiceInboxStageQueued');
+    assert.equal(processingStageLabelKey('reading'), 'invoiceInboxStageReading');
+    assert.deepEqual(Object.keys(PROCESSING_STAGE_LABEL_KEYS).sort(), ['queued', 'reading']);
+  });
+
+  it('returns null for an unknown, empty, null or undefined stage', () => {
+    for (const stage of ['warming-up', 'QUEUED', '', null, undefined, 0, {}]) {
+      assert.equal(processingStageLabelKey(stage), null, String(stage));
+    }
+  });
+
+  it('does not resolve inherited object properties', () => {
+    assert.equal(processingStageLabelKey('toString'), null);
+    assert.equal(processingStageLabelKey('constructor'), null);
   });
 });

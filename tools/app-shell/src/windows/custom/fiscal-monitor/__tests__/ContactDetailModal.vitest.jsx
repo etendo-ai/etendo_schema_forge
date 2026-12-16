@@ -5,7 +5,7 @@ const stableApiFetch = vi.fn(() => Promise.resolve({
   json: async () => ({ response: { data: [{ id: 'bp1', name: 'Test BP', taxID: 'B123', oBTIKTaxIDKey: '' }] } }),
 }));
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@phosphor-icons/react', () => ({

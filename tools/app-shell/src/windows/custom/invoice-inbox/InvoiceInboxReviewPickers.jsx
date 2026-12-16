@@ -47,7 +47,7 @@ const NO_OPTIONS = Object.freeze([]);
  *   `onClear` (ETP-6361, optional fields such as the region): when given the picker shows the clear X and calls it
  *   when the user clears the value; without it the field is required and cannot be cleared.
  */
-export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', searchPlaceholder = '', emptyLabel = '', fieldKey, onPick, onClear = null, params = null }) {
+export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', searchPlaceholder = '', emptyLabel = '', fieldKey, onPick, onClear = null, params = null, dropdownMinWidth = 0 }) {
   const ui = useUI();
   const spec = PICKER_SELECTORS[kind];
   const selectorUrl = useMemo(
@@ -74,6 +74,7 @@ export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', place
       emptyLabel={emptyLabel}
       escapeClosesList
       clearOnType={false}
+      dropdownMinWidth={dropdownMinWidth}
       onChange={(id, name, option) => {
         if (id) onPick({ id, name, option: option ?? {} });
         else if (clearable) onClear();
