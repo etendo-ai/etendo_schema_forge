@@ -17368,6 +17368,8 @@
     "onboardingLoginLinkEnter": "Entrar a Etendo",
     "onboardingLoginLinkGoToLogin": "Ir a iniciar sesión",
     "onboardingLoginLinkInvalid": "Este enlace de acceso ya no es válido: ya se usó o venció. Inicia sesión, o usa \"¿Olvidaste tu contraseña?\" para crear una.",
+    "onboardingLoginLinkInvalidTitle": "Este enlace ya no es válido",
+    "onboardingLoginLinkInvalidDescription": "El enlace de acceso ya se usó o venció: cada enlace sirve una sola vez. Tu cuenta y tu entorno siguen disponibles. Inicia sesión para entrar o, si creaste tu cuenta sin contraseña, usa \"¿Olvidaste tu contraseña?\" para crear una.",
     "onboardingEmailVerifyFailed": "No pudimos confirmar tu correo electrónico. Vuelve a intentarlo.",
     "computedFreshnessQueued": "Este valor se calcula en segundo plano y puede tardar unos minutos en actualizarse.",
     "computedFreshnessManual": "Este valor se calcula y se actualiza manualmente.",
