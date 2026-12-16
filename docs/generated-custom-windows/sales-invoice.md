@@ -2963,8 +2963,12 @@ invoice line); Classic shows the Spanish module text.
 as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
 `TbaiXmlgeneratorHandler` records the failed attempt (TicketBAI chip "Error") and `SifSendingModal`
 shows the text in the TicketBAI result line, prefixed by the territory sync sentence ("Se ha
-producido un error durante la sincronización <territorio>: ..."). Nothing is sent to the Hacienda
-Foral.
+producido un error durante la sincronización <territorio>: ..."; Bizkaia: "Se ha producido un
+error: ..."). Nothing is sent to the Hacienda Foral. The wrapper closes with a single period:
+`TBAI_syncError` ends in its own period, which `TbaiErrorMessages.wrap` drops when the inner text
+already ends in terminal punctuation (it used to read "..", for every TicketBAI send error). The
+same helper builds `TBAI_syncVoidError`, `TBAI_errorOccurred` and `TBAI_errorLROE`; the
+`AD_MESSAGE` texts are unchanged.
 
 Manual check: with TicketBAI active, give a sales invoice a line whose tax is exempt and has no
 TicketBAI exemption cause, and click Confirmar: the invoice stays in draft with the message naming
