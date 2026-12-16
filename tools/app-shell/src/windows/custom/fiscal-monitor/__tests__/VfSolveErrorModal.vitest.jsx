@@ -5,7 +5,7 @@ const mockApiFetch = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError   = vi.fn();
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: (...a) => mockToastSuccess(...a), error: (...a) => mockToastError(...a) } }));
 vi.mock('@phosphor-icons/react', () => ({

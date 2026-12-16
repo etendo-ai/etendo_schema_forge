@@ -1,3 +1,7 @@
+// @covers artifacts/aging-payable/template-excel.hbs
+// @covers artifacts/aging-payable/template-csv.hbs
+// @covers artifacts/aging-receivable/template-excel.hbs
+// @covers artifacts/aging-receivable/template-csv.hbs
 /**
  * ETP-4900 — bug: `aging-payable`'s and `aging-receivable`'s
  * `template-excel.hbs` / `template-csv.hbs` (byte-identical between the two
@@ -119,7 +123,7 @@ function renderExcel(artifactDir, { rows, showDetails, showBucket2 = true, showB
   });
 }
 
-function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true } = {}) {
+function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true, locale } = {}) {
   const helpersCode = loadHelpers(artifactDir);
   const helpers = evalHelpers(helpersCode);
   const hb = Handlebars.create();
@@ -127,7 +131,7 @@ function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBuc
   const templateSrc = readFileSync(resolve(artifactDir, 'template-csv.hbs'), 'utf8');
   const template = hb.compile(templateSrc);
   return template({
-    meta: { ...META_BASE, showDetails, showBucket2, showBucket3, showBucket4 },
+    meta: { ...META_BASE, locale, showDetails, showBucket2, showBucket3, showBucket4 },
     rows,
   });
 }
@@ -165,6 +169,13 @@ for (const reportId of REPORTS) {
       // 2nd and 3rd <td> are both empty. No document row can produce this
       // (docNo/dateInvoiced are always populated in real data).
       assert.doesNotMatch(html, /<td>[^<]*<\/td>\s*<td><\/td>\s*<td><\/td>/);
+    });
+
+    it('every money cell (buckets, credit, net) carries the #,##0.00 number format (ETP-6719)', () => {
+      const html = renderExcel(artifactDir, { rows: buildDocs(), showDetails: true });
+      const cells = [...extractRow(html, 'DOC-001').matchAll(/<td data-cell-type="number"( data-cell-format-str="#,##0\.00")?>/g)];
+      assert.ok(cells.length >= 8, 'expected the bucket, credit and net cells');
+      for (const c of cells) assert.ok(c[1], `a number cell without the money format: ${c[0]}`);
     });
 
     it('DOC-001 (only days30 nonzero): Credit is literal 0, Net = sum of its own bucket amounts', () => {
@@ -241,10 +252,19 @@ for (const reportId of REPORTS) {
       assert.ok(doc001 && doc002);
       const fields001 = doc001.split(',');
       const fields002 = doc002.split(',');
-      assert.equal(fields001[fields001.length - 2], '0');
+      assert.equal(fields001[fields001.length - 2], '0.00');
       assert.equal(Number(fields001[fields001.length - 1]), 100);
-      assert.equal(fields002[fields002.length - 2], '0');
+      assert.equal(fields002[fields002.length - 2], '0.00');
       assert.equal(Number(fields002[fields002.length - 1]), 50);
+    });
+
+    it('es_ES: ";" separator and "," decimal, fixed2; en_US keeps "," and "." (ETP-6719)', () => {
+      const es = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'es_ES' });
+      const esLine = dataLines(es).find((l) => l.includes('DOC-101'));
+      assert.ok(esLine.endsWith(';25,50;10,25;0,00;0,00;0,00;0,00;0,00;35,75'), esLine);
+      assert.equal(es.split('\n')[0].split(';').length, esLine.split(';').length);
+      const en = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'en_US' });
+      assert.ok(dataLines(en).find((l) => l.includes('DOC-101')).endsWith(',25.50,10.25,0.00,0.00,0.00,0.00,0.00,35.75'));
     });
 
     it('DOC-101 trailing fields reflect the decimal sum (Credit 0, Net 35.75)', () => {
@@ -253,7 +273,7 @@ for (const reportId of REPORTS) {
       const doc101 = lines.find((l) => l.includes('DOC-101'));
       assert.ok(doc101);
       const fields = doc101.split(',');
-      assert.equal(fields[fields.length - 2], '0');
+      assert.equal(fields[fields.length - 2], '0.00');
       assert.equal(Number(fields[fields.length - 1]), 35.75);
     });
 
@@ -270,7 +290,7 @@ for (const reportId of REPORTS) {
       const doc102 = lines.find((l) => l.includes('DOC-102'));
       assert.ok(doc102);
       const fields = doc102.split(',');
-      assert.equal(fields[fields.length - 2], '0');
+      assert.equal(fields[fields.length - 2], '0.00');
       assert.equal(Number(fields[fields.length - 1]), 50);
     });
   });
