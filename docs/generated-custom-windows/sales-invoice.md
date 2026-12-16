@@ -2954,6 +2954,12 @@ points, with one shared rule (`XMLUtils.findExemptionCauseError(Invoice)`):
   and the background process do not go through the completion hook, so the XML builder keeps the
   same check as last line of defense and throws instead of writing an empty `CausaExencion`.
 
+At Confirmar the taxes are read from the invoice **lines** (a summary tax replaced by its child
+taxes, `InvoiceTaxesToSend`), not from the invoice tax rows: those are not final until
+`C_Invoice_Post` recalculates them, and loading them in the hook broke completion when the
+procedure deleted a stale row ("No row with the given identifier exists: [InvoiceTax#...]",
+QA BUG-1). The XML builder, which runs after posting, checks the final invoice tax rows.
+
 A tax counts as exempt when it is subject (not *No sujeto*) and flagged *Exento*. The cause is
 resolved as the XML does: the tax value, or the organization SIF override when the tax has none
 (`TicketbaiTaxSif.exemptionCause`). Blank or spaces-only counts as missing. The message
