@@ -16,6 +16,8 @@
 .stock-tree .tree-row.item td { font-weight: 400; }
 .stock-tree .cell-amount { white-space: nowrap; }
 .stock-tree .sold-out { display: inline-block; margin-left: 2mm; padding: 0 2mm; font-size: 7.5pt; font-weight: 600; color: #b91c1c; border: 1px solid #fecaca; border-radius: 2mm; }
+.stock-tree .no-history { display: inline-block; margin-left: 2mm; padding: 0 2mm; font-size: 7.5pt; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 2mm; }
+.stock-tree .row-note { font-weight: 400; font-size: 7.5pt; color: #64748b; }
 .stock-tree .var-down { color: #b91c1c; }
 .stock-tree .var-zero, .stock-tree .var-none { color: #64748b; }
 /* Headline cards, like the on-screen strip and the P&L PDF (ETP-6239): one row of three. */
@@ -97,7 +99,7 @@
     <tbody>
       {{#each rows}}
       <tr class="tree-row {{this.type}}">
-        <td style="padding-left: calc(4px + {{this.indent}} * 12px);">{{#if (eq this.type 'item')}}{{#unless (eq @root.meta.groupsGroupBy 'product')}}{{#unless (eq @root.meta.groupsThenBy 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/unless}}{{/unless}}{{else}}{{#if (eq this.groupType 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/if}}{{/if}}{{#if this.name}}{{this.name}}{{else}}{{@root.meta.labels.groupsNoCategory}}{{/if}}{{#if this.soldOut}}<span class="sold-out">{{@root.meta.labels.groupsSoldOut}}</span>{{/if}}</td>
+        <td style="padding-left: calc(4px + {{this.indent}} * 12px);">{{#if (eq this.type 'item')}}{{#unless (eq @root.meta.groupsGroupBy 'product')}}{{#unless (eq @root.meta.groupsThenBy 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/unless}}{{/unless}}{{else}}{{#if (eq this.groupType 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/if}}{{/if}}{{#if this.name}}{{this.name}}{{else}}{{@root.meta.labels.groupsNoCategory}}{{/if}}{{#if this.soldOut}}<span class="sold-out">{{@root.meta.labels.groupsSoldOut}}</span>{{/if}}{{#if this.noHistory}}{{#if (eq this.type 'item')}}<span class="no-history">{{@root.meta.labels.groupsNoHistory}}</span>{{else if this.note}}<div class="row-note">{{this.note}}</div>{{/if}}{{/if}}</td>
         {{#unless (eq @root.meta.groupsMeasure 'value')}}
         {{#if (eq this.uom null)}}
         <td class="cell-amount" title="{{@root.meta.labels.groupsMixedUom}}">—</td>{{#if @root.meta.groupsCompare}}<td class="cell-amount">—</td><td class="cell-amount">—</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">—</td>{{/if}}{{/if}}
@@ -107,10 +109,10 @@
         {{/if}}
         <td>{{this.uom}}</td>
         {{/unless}}
-        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td>{{/unless}}{{/if}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if this.noHistory}}—{{else if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td>{{/unless}}{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
-        <td class="cell-amount">{{#if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq this.valueVarKind 'zero')}}—{{else}}{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
+        <td class="cell-amount">{{#if this.noHistory}}—{{else if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if this.noHistory}}—{{else if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq this.valueVarKind 'zero')}}—{{else}}{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
         {{/unless}}
       </tr>
       {{/each}}

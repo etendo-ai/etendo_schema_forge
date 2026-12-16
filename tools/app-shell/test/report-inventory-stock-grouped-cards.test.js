@@ -348,7 +348,7 @@ describe('inventory-stock-report — the dynamic view is added to the contract, 
   it('stays a NEO report for the old viewer and the MCP, and declares the groups tree and its SQL', () => {
     assert.equal(CONTRACT.source, 'neo');
     assert.equal(CONTRACT.neo.endpoint, '/sws/neo/inventory-stock-report');
-    assert.equal(CONTRACT.neo.handler, 'inventoryStockReportHandler');
+    assert.equal(CONTRACT.neo.handler, undefined); // ETP-6711: the handler is bound by @NeoExtension now, no qualifier
     assert.equal(CONTRACT.tree, 'groups');
     assert.equal(typeof CONTRACT.sql.query, 'string');
   });
