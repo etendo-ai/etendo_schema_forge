@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  effectiveStatus, failingFiles, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
+  effectiveStatus, failingFiles, isSerialFile, SERIAL_PASS, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
@@ -475,5 +475,22 @@ describe('public-api-e2e-ci helpers', () => {
       // eslint-disable-next-line no-control-regex
       assert.doesNotMatch(out, /[\u0000-\u0008\u000B\u000C\u000E-\u001F\ud800-\udfff]/u);
     });
+  });
+});
+
+describe('serial pass', () => {
+  it('tells *.serial.ts files from the parallel ones', () => {
+    assert.equal(isSerialFile('/g/e2e/custom-fields-mandatory.serial.ts'), true);
+    assert.equal(isSerialFile('/g/e2e/custom-fields.e2e.ts'), false);
+    assert.equal(isSerialFile('/g/e2e/serial.ts.e2e.ts'), false);
+    assert.equal(SERIAL_PASS, '-serial');
+  });
+
+  it('a failing serial file is retried like any other: failingFiles keeps it and mergeAttempts replaces it', () => {
+    const file = '/g/e2e/custom-fields-mandatory.serial.ts';
+    const rec = (status, extra = {}) => ({ file, path: ['mandatory'], name: 't', status, durationMs: 0, ...extra });
+    assert.deepEqual(failingFiles([rec('fail'), { ...rec('pass'), file: '/g/e2e/a.e2e.ts' }]), [file]);
+    const final = mergeAttempts([rec('fail', { message: 'x' })], [rec('pass')], [file]);
+    assert.equal(final[0].status, 'flaky');
   });
 });

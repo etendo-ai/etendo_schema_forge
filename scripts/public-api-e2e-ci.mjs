@@ -15,7 +15,8 @@
 //        through /oauth2/api-keys with a per-run name: read+write, and read;
 //     3. starts the built gateway against that NEO on a free localhost port with a high rate
 //        limit and waits for /healthz;
-//     4. runs `npm run test:e2e` with PUBLIC_API_BASE_URL / PUBLIC_API_KEY / PUBLIC_API_KEY_READONLY;
+//     4. runs `npm run test:e2e` (the files in parallel), then `npm run test:e2e:serial` (the *.serial.ts files,
+//        alone: they change a tenant rule that binds every other file) with PUBLIC_API_BASE_URL / PUBLIC_API_KEY / PUBLIC_API_KEY_READONLY;
 //        when it fails, runs each FILE with a failing test once more (PUBLIC_API_E2E_RETRIES=0
 //        disables it). A test that failed and then passed is FLAKY: junit.xml marks it with
 //        <flakyFailure> and results.json lists it, so it never reads as a clean pass;
@@ -41,6 +42,9 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 /** Capabilities of the two keys the run creates: `process` lets the suite run business actions. */
 export const FULL_CAPABILITIES = ['public-api:read', 'public-api:write', 'public-api:process'];
 export const READONLY_CAPABILITIES = ['public-api:read'];
+/** Suffix of the files the parallel glob skips and the serial pass runs alone (`npm run test:e2e:serial`). */
+export const SERIAL_PASS = '-serial';
+export const isSerialFile = (file) => /\.serial\.ts$/.test(file);
 const HEALTH_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_RUN_TIMEOUT_MINUTES = 30;
@@ -526,7 +530,7 @@ async function run() {
   const resultsDir = resolve(env.PUBLIC_API_E2E_RESULTS_DIR?.trim() || join(GATEWAY_DIR, 'e2e-results'));
   const writeJunit = env.PUBLIC_API_E2E_JUNIT !== '0';
   const junitFile = join(resultsDir, 'junit.xml');
-  const attemptFile = (attempt, ext) => join(resultsDir, `attempt-${attempt}.${ext}`);
+  const attemptFile = (attempt, ext, pass = '') => join(resultsDir, `attempt-${attempt}${pass}.${ext}`);
   const retries = retryCount(env);
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const timeoutMinutes = runTimeoutMinutes(env);
@@ -658,8 +662,8 @@ async function run() {
     await waitForHealth(gatewayUrl, gateway);
 
     const [full, readonly] = keys;
-    const suiteEnv = (attempt) => childEnv(env, {
-      NODE_OPTIONS: reporterNodeOptions(env.NODE_OPTIONS, writeJunit ? attemptFile(attempt, 'junit.xml') : undefined, attemptFile(attempt, 'jsonl')),
+    const suiteEnv = (attempt, pass) => childEnv(env, {
+      NODE_OPTIONS: reporterNodeOptions(env.NODE_OPTIONS, writeJunit ? attemptFile(attempt, 'junit.xml', pass) : undefined, attemptFile(attempt, 'jsonl', pass)),
       PUBLIC_API_BASE_URL: gatewayUrl,
       // The suite seeds a custom field definition through NEO with the key it holds (e2e/support/definitions.ts).
       PUBLIC_API_E2E_NEO_URL: neo,
@@ -667,16 +671,39 @@ async function run() {
       PUBLIC_API_KEY_READONLY: `${readonly.clientId}:${readonly.secret}`,
     });
     // Own process group (detached) so cleanup can stop npm, tsx and every test process at once.
-    const runSuite = (attempt, files) => new Promise((done) => {
-      const [command, args] = files ? [TSX_BIN, ['--test', ...files]] : ['npm', ['run', 'test:e2e']];
-      suite = spawn(command, args, { cwd: GATEWAY_DIR, stdio: 'inherit', detached: true, env: suiteEnv(attempt) });
+    // `pass` is '' for the parallel files and SERIAL_PASS for the serial ones (see isSerialFile).
+    const runSuite = (attempt, files, pass = '') => new Promise((done) => {
+      const [command, args] = files
+        ? [TSX_BIN, ['--test', ...(pass ? ['--test-concurrency=1'] : []), ...files]]
+        : ['npm', ['run', pass ? 'test:e2e:serial' : 'test:e2e']];
+      suite = spawn(command, args, { cwd: GATEWAY_DIR, stdio: 'inherit', detached: true, env: suiteEnv(attempt, pass) });
       suite.once('error', (error) => { console.error(`[public-api-e2e-ci] could not start the suite: ${error.message}`); done(1); });
       suite.once('exit', (code, signal) => done(code ?? (signal ? 1 : 0)));
     });
+    // One attempt = the parallel pass, then the serial pass alone (its files change the tenant's
+    // rules while they run, so no other file may run beside them). Its status is the worse of both.
+    const runAttempt = async (attempt, files) => {
+      const serialFiles = files?.filter(isSerialFile);
+      const parallelFiles = files?.filter((file) => !isSerialFile(file));
+      let attemptStatus = 0;
+      if (!files || parallelFiles.length) {
+        attemptStatus = await runSuite(attempt, files && parallelFiles);
+      }
+      if (!files || serialFiles.length) {
+        if (!cleaningUp) {
+          log('running the serial pass (files that must not run beside the others)');
+          attemptStatus = (await runSuite(attempt, files && serialFiles, SERIAL_PASS)) || attemptStatus;
+        }
+      }
+      const records = [
+        ...parseResultLines(readIfExists(attemptFile(attempt, 'jsonl'))),
+        ...parseResultLines(readIfExists(attemptFile(attempt, 'jsonl', SERIAL_PASS))),
+      ];
+      return { attemptStatus, records };
+    };
 
     log('running the end-to-end suite');
-    const firstStatus = await runSuite(1);
-    const first = parseResultLines(readIfExists(attemptFile(1, 'jsonl')));
+    const { attemptStatus: firstStatus, records: first } = await runAttempt(1);
     let status = effectiveStatus(firstStatus, first);
     let final = first.map((record) => ({ ...record, attempts: 1 }));
     let retried = [];
@@ -687,8 +714,8 @@ async function run() {
         // Not keyed on a status code (a 412 is a contract answer): any failure, once, the whole file.
         log(`suite failed (exit ${status}): running the ${retried.length} failing file(s) once more: `
           + retried.map((file) => relativeFile(file, GATEWAY_DIR)).join(', '));
-        const retryStatus = await runSuite(2, retried);
-        final = mergeAttempts(first, parseResultLines(readIfExists(attemptFile(2, 'jsonl'))), retried);
+        const { attemptStatus: retryStatus, records: retryRecords } = await runAttempt(2, retried);
+        final = mergeAttempts(first, retryRecords, retried);
         status = retryStatus !== 0 || final.some((record) => record.status === 'fail') ? 1 : 0;
       } else {
         log('the suite failed without a failing test on record (a crash or a kill): nothing to retry');

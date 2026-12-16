@@ -19,7 +19,7 @@ export interface SeededDefinition {
   code: string;
   /** Marks the definition mandatory or not; it only binds while active. */
   setMandatory(mandatory: boolean): Promise<void>;
-  /** Leaves the tenant as found: deletes the definition, or, when it holds values, deactivates it and clears `mandatory`. */
+  /** Leaves the tenant as found: clears `mandatory` and deactivates (retried once, throws naming the code if it fails), then tries to delete. */
   cleanup(): Promise<void>;
 }
 
@@ -51,16 +51,44 @@ async function neo(method: string, path: string, body?: unknown) {
   return { status: res.status, json };
 }
 
+const CODE_PREFIX = 'CF_E2E_';
+
+/** Makes a definition stop binding: not mandatory, not active. Reads it first (NEO wants its `updated`). */
+async function neutralize(id: string, label: string): Promise<void> {
+  const read = await neo('GET', `${DEFINITION}/${id}`);
+  const updated: string | undefined = read.json?.response?.data?.[0]?.updated;
+  if (!updated) throw new Error(`the definition ${label} could not be read (${read.status})`);
+  const res = await neo('PATCH', `${DEFINITION}/${id}`, { mandatory: false, active: false, updated });
+  if (res.status !== 200) throw new Error(`PATCH of the definition ${label} answered ${res.status}`);
+}
+
+/** Definitions of an earlier run (CF_E2E_*) that still bind: a crashed run must not break this one. */
+async function neutralizeLeftovers(): Promise<void> {
+  const list = await neo('GET', `${DEFINITION}?_startRow=0&_endRow=500`);
+  const rows: Array<{ id: string; searchKey?: string; active?: boolean; mandatory?: boolean }> = list.json?.response?.data ?? [];
+  for (const row of rows) {
+    if (row.searchKey?.startsWith(CODE_PREFIX) && (row.active || row.mandatory)) await neutralize(row.id, row.searchKey);
+  }
+}
+
 export async function seedDefinition(
   window: keyof typeof SPEC_IDS,
   attributes: { code: string; name: string; dataType: 'T' | 'N' | 'D' | 'L'; sequenceNumber?: number },
 ): Promise<SeededDefinition | { skipReason: string }> {
   if (!NEO_URL) return { skipReason: 'PUBLIC_API_E2E_NEO_URL is not set: the suite cannot seed a custom field definition (scripts/public-api-e2e-ci.mjs sets it)' };
+  await neutralizeLeftovers().catch(() => {});
   const post = await neo('POST', DEFINITION, {
     spec: SPEC_IDS[window], searchKey: attributes.code, name: attributes.name, dataType: attributes.dataType,
     sequenceNumber: attributes.sequenceNumber ?? 99, active: true, mandatory: false,
   });
-  const id: string | undefined = post.json?.response?.data?.[0]?.id;
+  let id: string | undefined = post.json?.response?.data?.[0]?.id;
+  if (post.status === 200 && !id) {
+    // Created but unreadable answer: find it by its search key so it cannot stay behind, binding.
+    const list = await neo('GET', `${DEFINITION}?_startRow=0&_endRow=500`);
+    const found = (list.json?.response?.data ?? []).find((row: { searchKey?: string }) => row.searchKey === attributes.code);
+    if (found) await neutralize(found.id, attributes.code).catch(() => {});
+    return { skipReason: `the definition ${attributes.code} was created but its id could not be read from the answer; it was deactivated` };
+  }
   if (post.status !== 200 || !id) {
     return { skipReason: `the API key may not create a custom field definition through NEO (POST answered ${post.status}), so the mandatory case cannot be seeded` };
   }
@@ -77,8 +105,18 @@ export async function seedDefinition(
     code: attributes.code,
     setMandatory: (mandatory) => update({ mandatory }),
     async cleanup() {
-      // Order matters: a definition that is not mandatory can no longer refuse any completion.
-      await update({ mandatory: false, active: false }).catch(() => {});
+      // Everything rests on this PATCH (a definition with values cannot be deleted): a mandatory,
+      // active definition left on the persistent account would break every later completion.
+      try {
+        await neutralize(id!, attributes.code);
+      } catch {
+        try {
+          await neutralize(id!, attributes.code);
+        } catch (error) {
+          throw new Error(`could not deactivate the seeded custom field ${attributes.code} (id ${id}): it may still be mandatory and active, `
+            + `which refuses every sales order completion; deactivate it in Settings -> Custom fields. ${(error as Error).message}`);
+        }
+      }
       await neo('DELETE', `${DEFINITION}/${id}`).catch(() => {});
     },
   };
