@@ -608,7 +608,7 @@ describe('deployed Report-Only plan', () => {
     assert.equal(outcome.awsReadBackConfirmed, true);
     const confirmed = receipt();
     assert.equal(confirmed.status, 'applied');
-    assert.ok(confirmed.additions['script-src'].includes("'wasm-unsafe-eval'"));
+    assert.deepEqual(confirmed.additions, { 'script-src': [], 'img-src': [], 'connect-src': ['blob:'] });
     assert.match(confirmed.afterRevisionFingerprint, /^[a-f0-9]{64}$/);
     assert.deepEqual(plan().additions, { 'script-src': [], 'img-src': [], 'connect-src': [] });
     assert.doesNotMatch(JSON.stringify(confirmed), /TESTPOLICY|PROD1|EXPERIMENTAL1|revision-[12]|collector\.example\.test/);
