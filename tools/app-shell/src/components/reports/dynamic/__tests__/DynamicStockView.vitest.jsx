@@ -5,7 +5,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockDrillPanel.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/stockReport.js
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import contract from '@generated/inventory-stock-report/report-contract.json';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 
@@ -457,12 +457,12 @@ describe('DynamicStockView', () => {
     expect(screen.queryByTestId('DynamicStockTable__noStock')).toBeNull();
     expect(screen.getByTestId('DynamicStockTable__note')).toHaveTextContent(NO_HISTORY_NOTE);
     const dashed = ['value', ...(compare ? ['valueRef', 'valueVariation', 'valueVariationPct'] : [])];
+    // Scope to the group and item rows: the Total row renders cells with the same test ids.
+    const [groupRow, itemRow] = screen.getAllByTestId('DynamicStockTable__row');
     for (const id of dashed) {
-      const cells = screen.getAllByTestId(`DynamicStockTable__${id}`);
-      expect(cells).toHaveLength(2); // the group and its item
-      for (const cell of cells) expect(cell).toHaveTextContent(/^—$/);
+      for (const row of [groupRow, itemRow]) expect(within(row).getByTestId(`DynamicStockTable__${id}`)).toHaveTextContent(/^—$/); // the group and its item
     }
-    if (!compare) expect(screen.getAllByTestId('DynamicStockTable__avgCost').at(-1)).toHaveTextContent(/^—$/); // the item's (a group has none)
+    if (!compare) expect(within(itemRow).getByTestId('DynamicStockTable__avgCost')).toHaveTextContent(/^—$/); // the item's (a group has none)
     expect(screen.queryByTestId('DynamicStockTable__unitsDrill')).toBeNull();
   });
 
