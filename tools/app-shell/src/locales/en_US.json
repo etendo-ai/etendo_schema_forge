@@ -22075,6 +22075,7 @@
     "listConjunctionAnd": "and",
     "backendError.invoiceReactivateFiscalRectified": "This invoice cannot be reactivated: it has already been accepted by {fiscalSystem} and is rectified by: {rectificativas}.",
     "backendError.invoiceReactivateVoidedPayments": "The invoice has voided or returned payments ({payments}) and cannot be reactivated.",
+    "backendError.invoiceReactivateTbaiSent": "This invoice cannot be reactivated: it has already been sent to TicketBAI. To correct it, issue a corrective invoice.",
     "backendError.invoiceReactivateInRemittance.pending": "The invoice is in remittance {remittances} ({status}). Remove it from the remittance to edit it.",
     "backendError.invoiceReactivateInRemittance.sent": "The invoice is in remittance {remittances} ({status}). Reactivate the remittance and remove the invoice from it to edit the invoice.",
     "backendError.invoiceReactivateInRemittance.collected": "The invoice is collected in remittance {remittances} ({status}).",

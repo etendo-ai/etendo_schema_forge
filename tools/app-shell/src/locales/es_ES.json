@@ -22311,6 +22311,7 @@
     "listConjunctionAnd": "y",
     "backendError.invoiceReactivateFiscalRectified": "No se puede reactivar esta factura: ya ha sido aceptada por {fiscalSystem} y está rectificada por: {rectificativas}.",
     "backendError.invoiceReactivateVoidedPayments": "La factura tiene cobros o pagos anulados o devueltos ({payments}) y no se puede reactivar.",
+    "backendError.invoiceReactivateTbaiSent": "No se puede reactivar esta factura: ya se ha enviado a TicketBAI. Para corregirla, emite una factura rectificativa.",
     "backendError.invoiceReactivateInRemittance.pending": "La factura está en la remesa {remittances} ({status}). Quítala de la remesa para poder editarla.",
     "backendError.invoiceReactivateInRemittance.sent": "La factura está en la remesa {remittances} ({status}). Reactiva la remesa y quítala para poder editar la factura.",
     "backendError.invoiceReactivateInRemittance.collected": "La factura está cobrada en la remesa {remittances} ({status}).",
