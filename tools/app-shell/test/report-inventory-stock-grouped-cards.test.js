@@ -347,6 +347,10 @@ const paramNames = (c) => (c.parameters || []).map((p) => p.name);
 const placeholdersOf = (sql) => [...new Set([...sql.matchAll(/__([A-Z0-9_]+)__/g)].map((m) => m[1]))];
 
 describe('inventory-stock-report — the dynamic view is added to the contract, the NEO path is not touched (ETP-6417)', () => {
+  it('opts the flat Excel into autofilter and a frozen header row, and only that template (ETP-6711)', () => {
+    assert.deepEqual(CONTRACT.xlsxSheet, { 'template-groups-excel.hbs': { autoFilter: true, freezeHeaderRow: true } });
+    assert.equal(CONTRACT.xlsxSheet['template-excel.hbs'], undefined);
+  });
   it('stays a NEO report for the old viewer and the MCP, and declares the groups tree and its SQL', () => {
     assert.equal(CONTRACT.source, 'neo');
     assert.equal(CONTRACT.neo.endpoint, '/sws/neo/inventory-stock-report');

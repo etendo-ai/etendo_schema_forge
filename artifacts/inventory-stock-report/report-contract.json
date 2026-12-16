@@ -365,6 +365,12 @@
     "field": "productSearchKey",
     "direction": "asc"
   },
+  "xlsxSheet": {
+    "template-groups-excel.hbs": {
+      "autoFilter": true,
+      "freezeHeaderRow": true
+    }
+  },
   "outputs": [
     "pdf",
     "xlsx",
