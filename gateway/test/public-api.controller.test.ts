@@ -1392,6 +1392,66 @@ test('a write of custom_fields with the flag off answers 400 custom_fields_disab
   assert.ok(calls.every((url) => !/\/product\/P1/.test(url)), 'the record write never reaches Etendo');
 });
 
+// With the flag off (the probe carries no customFields member) every write that sends custom_fields
+// is refused the same way, whatever the verb or the value, and nothing reaches the record.
+const flagOffNeo = () => {
+  const calls: string[] = [];
+  const fakeFetch = async (url: string) => {
+    calls.push(url);
+    return new Response(JSON.stringify({ response: { data: [] } }), { status: 200 });
+  };
+  const schema = {
+    apiVersion: 'v1',
+    entities: {
+      product: {
+        publicApi: true,
+        specName: 'product',
+        entityName: 'product',
+        operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH'],
+        fields: {
+          name: { publicApi: true, direction: 'inout', internalPath: 'name' },
+          updated: { publicApi: true, direction: 'out', internalPath: 'updated' },
+          custom_fields: { publicApi: true, direction: 'inout', internalPath: '_customFields', dataType: { type: 'object', customFields: true } },
+        },
+      },
+    },
+  } as unknown as PublicApiSchema;
+  return { calls, controller: new PublicApiController(schema, 'http://neo.local/etendo', fakeFetch as typeof fetch) };
+};
+
+type FlagOffWrite = (controller: PublicApiController, attributes: Record<string, unknown>) => Promise<unknown>;
+const flagOffRequest = { neoJwt: 'jwt' } as any;
+const FLAG_OFF_WRITES: Array<[string, FlagOffWrite]> = [
+  ['PUT', (c, attributes) => c.update('product', 'P1', { data: { attributes } }, flagOffRequest, toEtag(VERSION))],
+  ['POST', (c, attributes) => c.create('product', { data: { attributes } }, flagOffRequest)],
+  ['PATCH', (c, attributes) => c.patch('product', 'P1', { data: { attributes } }, flagOffRequest, toEtag(VERSION))],
+];
+
+async function assertDisabledAndUntouched(verb: string, write: FlagOffWrite, attributes: Record<string, unknown>) {
+  const { calls, controller } = flagOffNeo();
+  const { status, errors } = await statusAndErrors(write(controller, attributes));
+  assert.equal(status, 400, verb);
+  assert.equal(errors![0].code, 'custom_fields_disabled', verb);
+  assert.equal(errors![0].source.pointer, '/data/attributes/custom_fields', verb);
+  assert.ok(calls.every((url) => isProbe(url)), `${verb}: only the definitions probe reaches Etendo`);
+}
+
+test('with the flag off a PUT or a POST of custom_fields answers 400 custom_fields_disabled at the container', async () => {
+  for (const [verb, write] of FLAG_OFF_WRITES.filter(([name]) => name !== 'PATCH')) {
+    await assertDisabledAndUntouched(verb, write, { custom_fields: { CF_COLOR: 'Rosa' } });
+  }
+});
+
+test('with the flag off custom_fields: null is refused like any other value, on PUT, POST and PATCH', async () => {
+  for (const [verb, write] of FLAG_OFF_WRITES) await assertDisabledAndUntouched(verb, write, { custom_fields: null });
+});
+
+test('with the flag off a write mixing custom_fields and a plain field saves nothing', async () => {
+  for (const [verb, write] of FLAG_OFF_WRITES) {
+    await assertDisabledAndUntouched(verb, write, { name: 'must not land', custom_fields: { CF_COLOR: 'Rosa' } });
+  }
+});
+
 // ── Custom fields (ETP-6584): composite ETag, writes, probe, definitions resource ──
 
 const CF_VERSION = 'AbCdEfGhIjKlMnOpQrSt_-';
