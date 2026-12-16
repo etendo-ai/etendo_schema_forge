@@ -21,6 +21,7 @@ vi.mock('../fiscalConfig.utils.js', async (importActual) => ({
 // --- Import under test ----------------------------------------------------
 
 import { useFiscalConfig, earliestCutoverDate, clearFiscalConfigCache } from '../useFiscalConfig.js';
+import { syncFiscalConfigCacheWithSession } from '../fiscalConfigCache.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { detectProfile } from '../fiscalConfig.utils.js';
 
@@ -449,5 +450,158 @@ describe('useFiscalConfig — a second mount starts from the last loaded configu
   it('starts empty for an organization never loaded', () => {
     const { result } = renderHook(() => useFiscalConfig('org-never-loaded', '/api'));
     expect(result.current.profile).toBeNull();
+  });
+});
+
+// ETP-6759 (review W1/W2) — a configuration belongs to the organization, and to the user, it was
+// read for.
+describe('useFiscalConfig — one organization or user never sees another one\'s configuration', () => {
+  // org id -> its TicketBAI id, 'fail', or a promise of either.
+  let orgs;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearFiscalConfigCache();
+    vi.mocked(useApiFetch).mockReturnValue(mockApiFetch);
+    vi.mocked(detectProfile).mockImplementation((sii, tbai) => (
+      [sii && `sii:${sii.id}`, tbai && `tbai:${tbai.id}`].filter(Boolean).join('+') || 'unconfigured'));
+    orgs = { A: 'a1', B: 'b1' };
+    mockApiFetch.mockImplementation(async (path) => {
+      const ok = (data) => ({ ok: true, status: 200, json: async () => ({ response: { data } }), text: async () => '' });
+      if (path.includes('/action/configureFiscalSystem')) return ok({ created: [{ system: 'SII', id: 'sii-new' }] });
+      if (path.endsWith('/sii-new')) return ok([{ id: 'sii-new' }]);
+      if (!path.startsWith('/tbai-config/')) return ok([]);
+      const org = new URLSearchParams(path.split('?')[1]).get('organization');
+      const answer = await orgs[org];
+      return answer === 'fail' ? { ok: false, status: 500 } : ok([{ id: answer }]);
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(detectProfile).mockReset().mockReturnValue('sii');
+    clearFiscalConfigCache();
+  });
+
+  const mount = (org) => {
+    const profiles = [];
+    const view = renderHook(({ orgId }) => {
+      const value = useFiscalConfig(orgId, '/api');
+      profiles.push(value.profile);
+      return value;
+    }, { initialProps: { orgId: org } });
+    return { ...view, profiles };
+  };
+  const settled = (view, profile) => waitFor(() => {
+    expect(view.result.current.loading).toBe(false);
+    expect(view.result.current.profile).toBe(profile);
+  });
+  const firstProfileOf = (org) => {
+    const view = mount(org);
+    view.unmount();
+    return view.profiles[0];
+  };
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('A to B with a failed read of B: shows nothing of A, and B is not remembered as A', async () => {
+    orgs.B = 'fail';
+    const view = mount('A');
+    await settled(view, 'tbai:a1');
+    view.profiles.length = 0;
+
+    view.rerender({ orgId: 'B' });
+    await waitFor(() => expect(view.result.current.error).toContain('500'));
+
+    expect(view.result.current.profile).toBeNull();
+    expect(view.result.current.tbaiRecord).toBeNull();
+    expect(view.profiles).not.toContain('tbai:a1');
+    expect(firstProfileOf('B')).toBeNull();
+    expect(firstProfileOf('A')).toBe('tbai:a1');
+  });
+
+  it('no organization, then A: the good entry of A is not overwritten with "unconfigured"', async () => {
+    const seed = mount('A');
+    await settled(seed, 'tbai:a1');
+    seed.unmount();
+
+    const view = mount(null);
+    await settled(view, 'unconfigured');
+    orgs.A = 'fail';
+    view.rerender({ orgId: 'A' });
+    await waitFor(() => expect(view.result.current.error).toContain('500'));
+
+    expect(view.result.current.profile).toBe('tbai:a1');
+    expect(firstProfileOf('A')).toBe('tbai:a1');
+  });
+
+  it('ignores the late answer of the previous organization', async () => {
+    const late = deferred();
+    orgs.A = late.promise;
+    const view = mount('A');
+    view.rerender({ orgId: 'B' });
+    await settled(view, 'tbai:b1');
+
+    await act(async () => { late.resolve('a1'); await late.promise; });
+
+    expect(view.result.current.profile).toBe('tbai:b1');
+    expect(firstProfileOf('B')).toBe('tbai:b1');
+  });
+
+  it('ignores the late failure of the previous organization', async () => {
+    const late = deferred();
+    orgs.A = late.promise;
+    const view = mount('A');
+    view.rerender({ orgId: 'B' });
+    await settled(view, 'tbai:b1');
+
+    await act(async () => { late.resolve('fail'); await late.promise; });
+
+    expect(view.result.current.error).toBeNull();
+    expect(view.result.current.profile).toBe('tbai:b1');
+  });
+
+  it('remembers the configuration "Añadir SII" leaves, under its own organization', async () => {
+    const view = mount('A');
+    await settled(view, 'tbai:a1');
+    await act(() => view.result.current.createComplementary('A'));
+
+    expect(view.result.current.profile).toBe('sii:sii-new+tbai:a1');
+    expect(firstProfileOf('A')).toBe('sii:sii-new+tbai:a1');
+    expect(firstProfileOf('B')).toBeNull();
+  });
+
+  const SESSION = { username: 'ana', clientId: 'c1', selectedRole: { id: 'r1' }, selectedOrg: { id: 'A' } };
+  it.each([
+    ['another user', { ...SESSION, username: 'luis' }, null],
+    ['another client', { ...SESSION, clientId: 'c2' }, null],
+    ['another role', { ...SESSION, selectedRole: { id: 'r2' } }, null],
+    ['no session', {}, null],
+    ['the same user with a rotated token', { ...SESSION, token: 'new' }, 'tbai:a1'],
+    ['another organization', { ...SESSION, selectedOrg: { id: 'B' } }, 'tbai:a1'],
+  ])('a session change to %s', async (_label, next, expected) => {
+    syncFiscalConfigCacheWithSession(SESSION);
+    const view = mount('A');
+    await settled(view, 'tbai:a1');
+    view.unmount();
+
+    syncFiscalConfigCacheWithSession(next);
+
+    expect(firstProfileOf('A')).toBe(expected);
+  });
+
+  it('does not remember an answer that lands after the session changed', async () => {
+    const late = deferred();
+    orgs.A = late.promise;
+    syncFiscalConfigCacheWithSession(SESSION);
+    const view = mount('A');
+    syncFiscalConfigCacheWithSession({ ...SESSION, username: 'luis' });
+    await act(async () => { late.resolve('a1'); await late.promise; });
+    await settled(view, 'tbai:a1');
+    view.unmount();
+
+    expect(firstProfileOf('A')).toBeNull();
   });
 });

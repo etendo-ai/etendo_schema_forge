@@ -719,9 +719,18 @@ call on a single click, with the menu showing "Creando…" and no confirmation. 
   active, so "Guardar" stays disabled until a field is edited.
 
 `useFiscalConfig` also remembers the last configuration loaded per NEO base + organization
-(module-level, `clearFiscalConfigCache()` for tests): a consumer that mounts again — the invoice
+(module-level, `fiscalConfigCache.js`): a consumer that mounts again — the invoice
 toolbar's fiscal badges, the kebab's «Enviar a SII/TicketBAI» entry — starts from it instead of
-`profile: null` and still re-reads (ETP-6759, see sales-invoice.md).
+`profile: null` and still re-reads (ETP-6759, see sales-invoice.md). Its rules:
+
+- **One organization never shows another one's configuration.** A successful read (and "Añadir SII")
+  stores its result under the organization it was made for; an answer or a failure for an
+  organization that is no longer the current one is ignored. When the organization changes, the hook
+  starts at once from what it remembers of the new one, or from an empty state, even if its read fails.
+- **One user never starts from another one's records.** `App.jsx` (`clearSessionScopedState`) clears
+  it on logout and whenever the session passes to another user, client or role
+  (`syncFiscalConfigCacheWithSession`). A read that started before the clear is not stored when it
+  lands. A token rotation and an organization switch keep it.
 
 What stays in the window is presentation only: `fiscalCatalog.js` keeps the territory order, the
 wizard's questions (`regime`, `askNational`, `askVolume`) and the labels; no allowed systems and

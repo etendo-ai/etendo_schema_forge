@@ -42,6 +42,7 @@ import { clearStoredDateRange } from '@/components/dashboard/DashboardDateRangeC
 import { clearAccountIdentity } from '@/lib/flags/bootstrap.js';
 import { clearIdentityContext } from '@/lib/observability/identityContext.js';
 import { leaveFeature } from '@/lib/observability/featureUsage.js';
+import { clearFiscalConfigCache, syncFiscalConfigCacheWithSession } from '@/windows/custom/fiscal-config/fiscalConfigCache.js';
 import { detectBasePath, getNeoBaseUrl } from '@/lib/neoBaseUrl.js';
 import { withSupportModeCapabilities } from '@/lib/supportSession.js';
 import { useSupportSessionSync } from '@/hooks/useSupportSessionSync.js';
@@ -453,6 +454,9 @@ function SurveyManager() {
 // expired session. A normalized empty session marks logout; cookie sessions have no token.
 // `useLogout` stays as the explicit clear-then-logout choke point for the UI entry points.
 function clearSessionScopedState(session) {
+  // ETP-6759 — the remembered fiscal configurations are one user's records. Outside the block
+  // below because a user, client or role switch on the same tab never publishes an empty session.
+  syncFiscalConfigCacheWithSession(session);
   if (!session?.token && !session?.username && !session?.clientId) {
     clearStoredDateRange();
     // ETP-5202 — the cached account identity (`sf_account_id` / `sf_account_email`) is not part
@@ -464,6 +468,7 @@ function clearSessionScopedState(session) {
     void clearIdentityContext(); // NOSONAR -- fire-and-forget, like the clears above.
     // ETP-5646 — the tab's feature (request attribution + RUM `featureKey`) must not label the next user.
     void leaveFeature(); // NOSONAR -- fire-and-forget, like the clears above.
+    clearFiscalConfigCache();
   }
 }
 
