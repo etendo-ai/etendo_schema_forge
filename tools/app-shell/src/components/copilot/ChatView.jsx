@@ -94,7 +94,12 @@ export function ChatView({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+    // Hidden container: scrollHeight is 0, keep the natural rows={2} height.
+    if (el.scrollHeight > 0) {
+      // scrollHeight excludes the border, which border-box sizing needs.
+      const border = el.offsetHeight - el.clientHeight;
+      el.style.height = `${Math.min(el.scrollHeight + border, COMPOSER_MAX_HEIGHT)}px`;
+    }
     if (pendingCaretRef.current !== null) {
       el.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
       pendingCaretRef.current = null;

@@ -316,9 +316,17 @@ describe('ChatView', () => {
       const { rerender } = render(<ChatView messages={[]} input={'x\n'.repeat(20)} />);
       expect(box().style.height).toBe('128px');
       spy.mockReturnValue(52);
+      // 2px of border: offsetHeight - clientHeight.
+      const offset = vi.spyOn(HTMLTextAreaElement.prototype, 'offsetHeight', 'get').mockReturnValue(54);
+      const client = vi.spyOn(HTMLTextAreaElement.prototype, 'clientHeight', 'get').mockReturnValue(52);
       rerender(<ChatView messages={[]} input="" />);
-      expect(box().style.height).toBe('52px');
+      expect(box().style.height).toBe('54px');
+      spy.mockReturnValue(0);
+      rerender(<ChatView messages={[]} input="x" />);
+      expect(box().style.height).toBe('auto');
       spy.mockRestore();
+      offset.mockRestore();
+      client.mockRestore();
     });
   });
 

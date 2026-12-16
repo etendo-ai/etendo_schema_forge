@@ -1,5 +1,5 @@
 /**
- * @covers tools/app-shell/src/locales/en_US.json
+ * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  *
  * No existing locale test owns the copilot composer's labels (`useUI()` echoes a raw key
  * when a locale lacks it, so a gap would show `copilotInsertEmoji` as the aria-label).
