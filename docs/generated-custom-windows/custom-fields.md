@@ -128,16 +128,53 @@ personalizables** / *Custom fields* tab in its record detail, next to Attachment
 5. Deactivate every field of a window here: the tab disappears from that window's records.
 
 The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
-administrator gate: any role that can read the window sees the values, and a role with read-only access to
-the window sees them read-only. The tab reads and writes through the record's own window
-(`GET`/`PATCH /sws/neo/<spec>/<entity>/<id>?attrValues=true`), never through this page's `attribute-definition`
-spec, so a manual role without access to Settings still fills the values of the windows it can open (ETP-6747). If someone else
-saved the record or its values after the tab read them, the save is refused as stale and the tab reads the record
-again: a field the other person changed shows their value (the user's edit of that field is dropped), and a field
-they did not change keeps the user's edit. Windows opted in today: the 25 listed in
+administrator gate: any role that can read the window sees the values. Windows opted in today: the 25 listed in
 `docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
 are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
 through the API.
+
+### Manual roles and who can edit (ETP-6747)
+
+The tab reads and writes through the record's own window, never through this page's `attribute-definition`
+spec (whose window is Settings):
+
+- Read: `GET /sws/neo/<spec>/<entity>/<id>?attrValues=true` (definitions in `response.customFields`, values in the
+  row's `_customFields`, lock state in the row's `_customFieldsEditable`).
+- Save: `PATCH` of the same URL carrying only `updated`, `_customFieldsVersion` and `_customFields` (the changed
+  keys; `null` deletes a value), so the record's own fields are not touched.
+
+So access follows the window. A **manual role** (a role whose window access is granted by hand and that does not
+include Settings) that can open, say, Contacts or Sales Order reads and fills their custom fields; Settings ›
+Custom fields stays closed to it, and the tab sends no request to `attribute-definition`.
+
+What the user sees, by case:
+
+| Case | Values | Hint |
+|---|---|---|
+| Draft document, or any record of a window without lock (`NONE`), role with read-write window access | editable; **Guardar** / **Descartar** while there are changes | none |
+| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizables."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
+| Role with **read-only** access to the window | read-only, no Save | none: the record is not locked, the role just cannot write |
+
+The read-only-access row is decided by the app, not by the backend: `_customFieldsEditable` reflects only the
+window's lock rule, so a read-only role gets `true` on a draft. The tab combines it with the window's access
+level (`editable = _customFieldsEditable === true && !accessReadOnly`); an answer without the flag is read-only.
+Exact flag semantics: `com.etendoerp.go` `docs/product-attributes.md` → *the `attrValues` payload*.
+
+**Where the tab is.** It is one more tab of the record's bottom tab strip. On windows with many tabs (Contacts,
+for example) it may not fit and is folded into the strip's **Más** / **More** menu; picking it there brings it
+into the strip's last slot (generic strip behaviour, `docs/ui-customization.md` → *The "More" overflow menu of
+the Form View tab strip*).
+
+**Concurrent edits.** The save carries the record's `updated` and the values' `_customFieldsVersion` as the tab
+read them. If someone else saved the record (its header or its values) meanwhile, the backend refuses the save
+as stale (409); the tab shows the toast and reads the record again. After that re-read (and after any re-read):
+
+- a field whose stored value the other person changed shows **their** value, and the user's edit of that field
+  is dropped (saving it would silently overwrite them);
+- a field they did not change **keeps the user's edit**, ready to save again (typical when the stale came from a
+  header edit only).
+
+If the re-read finds the record locked, every draft is dropped.
 
 Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
 *Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
@@ -247,3 +284,13 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
    window's Custom fields tab, or the API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
    are locked. Remove the used option: the backend's translated refusal (`ETGO_CustomFieldOptionInUse`) is
    shown in the dialog.
+8. Log in as a manual role that reaches Contacts and Sales Order (read-write) but not Settings: a contact's
+   Custom fields tab (from **Más** / **More** if it does not fit) saves a value that survives a reload, and the
+   network shows no `attribute-definition` request; a completed sales order shows the values read-only with the
+   locked hint. Automated by `e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js`
+   (`docs/e2e-testing-guide.md` → *Custom Fields Tab — Manual Role*).
+9. With a role whose access to the window is read-only, open a draft: the values are read-only and no hint
+   is shown.
+10. Open the same record in two sessions, change a field in one and save, then change a different field in the
+    other and save: the second save is refused as stale, the tab re-reads, the first session's value appears
+    and the second session's edit of the other field is still there to save again.
