@@ -680,7 +680,7 @@ What the SPA shows:
   a plain click closes the dialog and goes to the document in the same tab; Ctrl/Cmd/Shift click or the middle button opens
   the same route in a new tab (`getRouterBase()` + path) and keeps the dialog. Without `documentId` it is a plain pill.
   The footer shows "Ver factura {nº}" (`invoiceInboxMatchViewInvoice*`) when the confirm answer has the invoice id
-  (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar". Test ids:
+  (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar"; it is the blue `PopupButton` variant `brand` (`--primary`, the same colour as the Inbox's other primary buttons). Test ids:
   `invoice-inbox-match-pill-{lineNo}-{i}` (`data-navigable`), `invoice-inbox-matching-view-invoice`.
 - The goods-receipt pill label of the related-documents chips (`receiptDoc`) now reads "Albarán #n" in `es_ES` and `es_AR`
   (it was "Recibo #n"), consistent with the sales shipment chip.

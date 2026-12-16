@@ -126,6 +126,7 @@ function InvoiceInboxMatchingResultDialogView({ open, documentNo = null, invoice
         <PopupFooter data-testid="PopupFooter__invoice-inbox-matching">
           {invoiceId && (
             <PopupButton
+              variant="brand"
               labelOnly
               onClick={(event) => go(purchaseInvoicePath(invoiceId), event)}
               data-testid="invoice-inbox-matching-view-invoice">
