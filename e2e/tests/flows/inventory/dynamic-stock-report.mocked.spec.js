@@ -501,5 +501,38 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Almacén 2', { exact: true }) }).getByTestId('DynamicStockTable__avgCost')).toHaveText('');
       await expect(page.getByTestId('DynamicStockKpis__showZero')).toHaveCount(0);
     });
+
+    // ETP-6711: products that never had a movement. The resize handle of the drill panels (role="separator") is not covered here:
+    // it comes from core's resizable sheet, which this bundle only has once the core version with it is published.
+    test('a product with no stock history is tagged, has no drill and no figures, its group says why, and the picker lists the stockable products', async ({ page }) => {
+      const NOTE = 'Nunca tuvieron entradas ni salidas en ningún almacén';
+      await installMocks(page);
+      await page.route('**/api/reports/inventory-stock-report/query', (route) => route.fulfill(json({
+        ...stockAnswer({ groupBy: 'warehouse', thenBy: 'none' }),
+        rows: [
+          group('W1', 'Almacén 1', 7, 70, 1, false, 'Ud'),
+          item('W1', 'Almacén 1', 'P1', 'SK-1', 'Silla', 7, 70, false),
+          { ...group('__no_history__', 'Sin historial de stock', 0, 0, 1, false, 'Ud'), value: null, noHistory: true, note: NOTE },
+          { ...item('__no_history__', '', 'P9', 'SK-9', 'Sofá', 0, 0, false, 'Ud'), warehouse_id: '', warehouse_name: '', value: null, unit_cost: null, noHistory: true },
+        ],
+        kpis: { ...stockAnswer({}).kpis, productCount: 2, productsWithStock: 1, productsWithoutStock: 1, productsNoHistory: 1 },
+      })));
+      const selectorUrls = [];
+      page.on('request', (req) => { if (req.url().includes('/sws/report-selectors/')) selectorUrls.push(req.url()); });
+      await page.goto(`${REPORT}&M_Product_ID=P9`);
+      await expect(rows(page).first()).toBeVisible();
+
+      const sofa = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Sofá', { exact: true }) });
+      await expect(sofa.getByTestId('DynamicStockTable__noHistory')).toHaveText(t('stockReportNoHistory'));
+      await expect(page.getByTestId('DynamicStockTable__noStock')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockTable__note')).toHaveText(NOTE);
+      await expect(sofa.getByTestId('DynamicStockTable__unitsDrill')).toHaveCount(0);
+      await expect(sofa.getByTestId('DynamicStockTable__value')).toHaveText('—');
+      await expect(sofa.getByTestId('DynamicStockTable__avgCost')).toHaveText('—');
+      await expect(page.getByTestId('DynamicStockKpis__noHistory')).toBeVisible();
+      // The picked product resolves its name through the stockable selector, never the contract's `product` one.
+      await expect.poll(() => selectorUrls.some((u) => u.includes('/report-selectors/product-stockable?ids=P9'))).toBe(true);
+      expect(selectorUrls.filter((u) => /\/report-selectors\/product(-all)?\?/.test(u))).toEqual([]);
+    });
   });
 });

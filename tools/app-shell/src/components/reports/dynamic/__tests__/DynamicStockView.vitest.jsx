@@ -21,8 +21,8 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, onChange, items, 'data-testid': testId }) => (
-    <button type="button" data-testid={testId} data-items={JSON.stringify(items ?? null)} onClick={() => onChange('W1', 'Almacén 1', ['Almacén 1'], [{ id: 'W1', name: 'Almacén 1', active: 'N' }])}>{label}</button>
+  PopupMultiSelector: ({ label, onChange, items, selector, 'data-testid': testId }) => (
+    <button type="button" data-testid={testId} data-selector={selector} data-items={JSON.stringify(items ?? null)} onClick={() => onChange('W1', 'Almacén 1', ['Almacén 1'], [{ id: 'W1', name: 'Almacén 1', active: 'N' }])}>{label}</button>
   ),
 }));
 
@@ -78,7 +78,7 @@ function route(url) {
   if (url.includes('/report-selectors/acctschema')) return Promise.resolve(json({ items: [] }));
   if (url.endsWith('/inventory-stock-movements/query')) return Promise.resolve(json(movementsAnswer));
   if (url.endsWith('/inventory-stock-document/query')) return Promise.resolve(json(documentAnswer));
-  if (url.includes('/report-selectors/product?')) return Promise.resolve(json({ items: productsOffered }));
+  if (/\/report-selectors\/product(-stockable)?\?/.test(url)) return Promise.resolve(json({ items: productsOffered }));
   if (url.endsWith('/query')) return Promise.resolve(json(stockAnswer));
   return Promise.reject(new Error(`unexpected ${url}`));
 }
@@ -400,8 +400,78 @@ describe('DynamicStockView', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_Category_ID'));
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_Category_ID: 'W1', M_Product_ID: '' }));
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toEqual([]); // its picked rows go too
-    const lookup = apiFetchMock.mock.calls.map(([url]) => url).find((u) => u.includes('/report-selectors/product?ids=W1&categoryIds=W1'));
+    const lookup = apiFetchMock.mock.calls.map(([url]) => url).find((u) => u.includes('/report-selectors/product-stockable?ids=W1&categoryIds=W1'));
     expect(lookup).toBeTruthy();
+  });
+
+  // ETP-6711 — products that never had a stock movement.
+  const NO_HISTORY_NOTE = 'Nunca tuvieron entradas ni salidas en ningún almacén';
+  const noHistoryAnswer = (over = {}) => ({
+    ...STOCK,
+    rows: [
+      group({ node_id: 'warehouse:__no_history__', id: '__no_history__', name: 'Sin historial de stock', qty: 0, value: null, noHistory: true, note: NO_HISTORY_NOTE }),
+      item({ node_id: 'warehouse:__no_history__|item::P3', parentId: 'warehouse:__no_history__', warehouse_id: '', warehouse_name: '', product_id: 'P3', product_value: 'SK-3', product_name: 'Sofá', name: 'Sofá', qty: 0, value: null, unit_cost: null, noHistory: true }),
+    ],
+    kpis: { ...STOCK.kpis, productCount: 1, productsWithStock: 0, productsWithoutStock: 1, productsNoHistory: 1 },
+    ...over,
+  });
+
+  // The "Sin stock" tag, the drill link and the figures of the other tests all assume a product that moved; this one is the other branch.
+  it.each([
+    ['without a comparison', false],
+    ['with a comparison', true],
+  ])('a no-history product (%s) wears the no-history tag, its group shows the note, cost and value read "—" and the quantity opens no drill', async (_name, compare) => {
+    const base = noHistoryAnswer();
+    stockAnswer = compare ? noHistoryAnswer({ compare: true, rows: base.rows.map((r) => ({ ...r, qty_ref: 0, value_ref: null })) }) : base;
+    renderView(compare ? { search: '?compare=previous-month' } : {});
+    await screen.findByTestId('DynamicStockTable');
+    await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__row')).toHaveLength(2));
+    expect(screen.getByTestId('DynamicStockTable__noHistory')).toHaveTextContent('stockReportNoHistory');
+    expect(screen.queryByTestId('DynamicStockTable__noStock')).toBeNull();
+    expect(screen.getByTestId('DynamicStockTable__note')).toHaveTextContent(NO_HISTORY_NOTE);
+    const dashed = ['value', ...(compare ? ['valueRef', 'valueVariation', 'valueVariationPct'] : [])];
+    for (const id of dashed) {
+      const cells = screen.getAllByTestId(`DynamicStockTable__${id}`);
+      expect(cells).toHaveLength(2); // the group and its item
+      for (const cell of cells) expect(cell).toHaveTextContent(/^—$/);
+    }
+    if (!compare) expect(screen.getAllByTestId('DynamicStockTable__avgCost').at(-1)).toHaveTextContent(/^—$/); // the item's (a group has none)
+    expect(screen.queryByTestId('DynamicStockTable__unitsDrill')).toBeNull();
+  });
+
+  // The count is "never moved", not dated: the compared card reads the Ref figure when the answer has it.
+  it.each([
+    ['0 hides the line', false, { productsNoHistory: 0 }, null],
+    ['no comparison reads the plain count', false, { productsNoHistory: 6, productsNoHistoryRef: 4 }, '6'],
+    ['a comparison reads the Ref count', true, { productsNoHistory: 6, productsNoHistoryRef: 4 }, '4'],
+    ['a comparison without a Ref falls back to the plain count', true, { productsNoHistory: 6 }, '6'],
+  ])('the "sin historial" KPI line: %s', async (_name, compare, kpis, expected) => {
+    const answer = (extra = {}) => ({ ...STOCK, ...extra, kpis: { ...STOCK.kpis, productCount: 8, productsWithoutStock: 7, ...kpis, ...(compare ? { stockValueRef: 70, unitsRef: 7, productsWithStockRef: 1, productsWithoutStockRef: 7 } : {}) } });
+    stockAnswer = answer();
+    renderView();
+    await screen.findByTestId('DynamicStockKpis__withoutStockValue');
+    if (compare) {
+      stockAnswer = answer({ compare: true });
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
+      await screen.findByTestId('DynamicStockKpis__withoutStockRef');
+    }
+    if (expected === null) expect(screen.queryByTestId('DynamicStockKpis__noHistory')).toBeNull();
+    else expect(screen.getByTestId('DynamicStockKpis__noHistory')).toHaveTextContent(`stockReportKpiNoHistory:${expected}`);
+  });
+
+  it('the Products picker lists the stockable products with "Incluir productos sin stock" off and on', async () => {
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    expect(screen.getByTestId('DynamicReportPanel__M_Product_ID')).toHaveAttribute('data-selector', 'product-stockable');
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__toggle-includeZeroStock'));
+    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ includeZeroStock: 'true' }));
+    expect(screen.getByTestId('DynamicReportPanel__M_Product_ID')).toHaveAttribute('data-selector', 'product-stockable');
+  });
+
+  it('a product restored from the link resolves its name through the stockable selector, not the contract\'s product one', async () => {
+    renderView({ search: '?M_Product_ID=PR1' });
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.includes('/report-selectors/product-stockable?ids=PR1'))).toBe(true));
+    expect(apiFetchMock.mock.calls.map(([u]) => u).filter((u) => u.includes('/report-selectors/product'))).toEqual(['/sws/report-selectors/product-stockable?ids=PR1']);
   });
 
   it('removing the product chip clears the picked rows with the ids', async () => {

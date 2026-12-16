@@ -40,6 +40,7 @@ const ARTIFACT_DIR = resolve(import.meta.dirname, '../../../artifacts/inventory-
 const LABELS = {
   productSearchKey: 'Clave', product: 'Producto', warehouse: 'Almacen', category: 'Categoría',
   uom: 'UdM', qtyOnHand: 'Stock Disponible', unitCost: 'Coste Unitario', totalValuation: 'Valoración',
+  groupsNoHistory: 'Sin historial de stock',
 };
 
 function row(overrides) {
@@ -407,13 +408,27 @@ describe('inventory-stock-report — the dynamic view is added to the contract, 
     assert.match(sql, /COALESCE\(pc\.em_etgo_issystemcategory, 'N'\) <> 'Y'/);
   });
 
+  // ETP-6711: a stockable product with no m_transaction at all is a leaf of its own, and the movements are no longer cut at the dates.
+  it('lists the never-moved stockable products as no_history leaves after the costs, and no longer cuts the movements at the later date', () => {
+    const sql = CONTRACT.sql.query;
+    const neverMoved = sql.slice(sql.indexOf('never_moved AS ('), sql.indexOf('SELECT wh.m_warehouse_id'));
+    assert.match(neverMoved, /p\.isstocked = 'Y'/);
+    assert.match(neverMoved, /p\.producttype = 'I'/);
+    assert.match(neverMoved, /NOT EXISTS \(SELECT 1 FROM m_transaction t WHERE t\.m_product_id = p\.m_product_id\)/);
+    assert.match(sql, /true AS no_history FROM never_moved n/);
+    assert.match(sql, /false AS no_history FROM scoped x/);
+    assert.ok(sql.indexOf('never_moved AS (') > sql.indexOf('costs AS MATERIALIZED'), 'never_moved is placed after costs');
+    const tx = sql.slice(sql.indexOf('tx AS ('), sql.indexOf('scoped AS ('));
+    assert.doesNotMatch(tx, /lim_max/);
+  });
+
   it('has no unguarded cast of an optional date (a blank compare date must not break the plan)', () => {
     assert.doesNotMatch(CONTRACT.sql.query, /'__COMPAREDATE__'::date/);
     assert.match(CONTRACT.sql.query, /to_date\(NULLIF\(regexp_replace\('__COMPAREDATE__'/);
   });
 
   it('declares the labels the groups templates print, in both languages', () => {
-    for (const key of ['groupsConcept', 'groupsUnits', 'groupsUom', 'groupsMixedUom', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory']) {
+    for (const key of ['groupsConcept', 'groupsUnits', 'groupsUom', 'groupsMixedUom', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory', 'groupsNoHistory', 'groupsNoHistoryNote', 'groupsKpiNoHistory']) {
       assert.ok(CONTRACT.labels[key]?.en_US && CONTRACT.labels[key]?.es_ES, key);
     }
     // CP-27: the column is "Coste" / "Cost" (the PO's wording), not "Coste medio".
@@ -945,6 +960,58 @@ describe('inventory-stock-document — template.hbs renders its mock rows (ETP-6
   it('names every column with its label and leaves no unresolved placeholder or NaN', () => {
     assert.deepEqual(headers(html), ['Documento', 'Fecha', 'Referencia', 'Producto', 'Cantidad', 'Coste unit.']);
     assert.doesNotMatch(html, /NaN|\{\{|undefined/);
+  });
+});
+
+// ETP-6711 — a never-moved product reaches the templates with no warehouse (null) and `noStockHistory` (classic) / `noHistory` (groups).
+describe('inventory-stock-report — products with no stock history in the templates (ETP-6711)', () => {
+  const NH_ROW = row({ productSearchKey: 'NH-1', product: 'Sofá', warehouse: null, noStockHistory: true, qtyOnHand: 0, unitCost: null, totalValuation: null });
+  const TAG = 'Sin historial de stock';
+  const rowOf = (html, key) => html.split(/<tr[ >]/).find((r) => r.includes(key));
+
+  it.each([
+    ['ungrouped table', { dimensionField: '' }, /<td>Sin historial de stock<\/td>/],
+    ['grouped by product (warehouse column)', { dimensionField: 'product' }, /<td>Sin historial de stock<\/td>/],
+    ['grouped by warehouse (card head)', { dimensionField: 'warehouse' }, /<span class="value">Sin historial de stock<\/span>/],
+  ])('template.hbs, %s: the missing warehouse prints the no-history label, never null or undefined', (_name, meta, expected) => {
+    const html = render(meta, [NH_ROW]);
+    assert.match(html, expected);
+    assert.doesNotMatch(rowOf(html, 'NH-1'), /null|undefined/);
+  });
+
+  it('template-csv.hbs and template-excel.hbs print the label in the warehouse cell and never null or undefined', () => {
+    const csvLine = renderTemplate('template-csv.hbs', [NH_ROW]).split('\n').find((l) => l.includes('NH-1'));
+    assert.match(csvLine, /^NH-1,Sofá,Sin historial de stock,/);
+    assert.doesNotMatch(csvLine, /null|undefined/);
+    const excelRow = rowOf(renderTemplate('template-excel.hbs', [NH_ROW]), 'NH-1');
+    assert.match(excelRow, /<td>Sin historial de stock<\/td>/);
+    assert.doesNotMatch(excelRow, /null|undefined/);
+  });
+
+  describe('template-groups.hbs (PDF)', () => {
+    const noHistory = { noHistory: true, uom: 'Ud', ...figs(0, 0) };
+    const rows = [
+      { type: 'group', groupType: 'warehouse', name: 'Sin historial de stock', note: 'Nunca tuvieron entradas ni salidas', indent: 0, product_value: '', ...noHistory },
+      { type: 'item', name: 'Sofá', product_value: 'SK-3', indent: 1, unit_cost: 0, ...noHistory },
+    ].map(withKinds);
+    const meta = (over) => groupsMeta({ labels: L({ groupsNoHistory: TAG }), groupsTotals: withKinds({ ...figs(0, 0), itemCount: 1, uom: 'Ud' }), ...over }, rows);
+    const cellsOf = (html, name) => [...html.split(`${name}`)[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+
+    it('the item wears the tag and the group prints its note; cost and value are "—" even when they arrive as 0', () => {
+      const html = renderGroups('template-groups.hbs', meta(), rows);
+      assert.match(html, /<span class="no-history">Sin historial de stock<\/span>/);
+      assert.match(html, /<div class="row-note">Nunca tuvieron entradas ni salidas<\/div>/);
+      assert.deepEqual(cellsOf(html, '>SK-3 Sofá').slice(-2), ['—', '—']); // cost, value (a zero would read 0,00)
+      assert.deepEqual(cellsOf(html, '>Sin historial de stock').slice(-1), ['—']); // the group's value
+    });
+
+    it('with a comparison the value block of the no-history item is "—" for the figure and the compared one', () => {
+      const cmpRows = rows.map((r) => withKinds({ ...r, qty_ref: 0, value_ref: 0, valueVariation: 0, valueVariationPct: null }));
+      const html = renderGroups('template-groups.hbs', meta({ groupsCompare: true }), cmpRows);
+      const valueBlock = cellsOf(html, '>SK-3 Sofá').slice(-4);
+      assert.deepEqual(valueBlock.slice(0, 2), ['—', '—']); // value now, value at the compared date
+      assert.doesNotMatch(valueBlock.join(' '), /0,00/);
+    });
   });
 });
 
