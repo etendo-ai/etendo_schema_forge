@@ -2991,17 +2991,26 @@ their XML takes the base from the lines.
 
 **Official rules behind these checks:**
 
-| Rule | Gipuzkoa | Araba |
-|---|---|---|
-| The breakdown needs `Sujeta`, `NoSujeta` or both, although the XSD accepts it empty | 1141 | 010-63 (`DesgloseFactura`), 010-64 (`PrestacionServicios`), 010-65 (`Entrega`) |
-| The breakdown must match the detail lines and the invoice total | 5017 (`NoSujeta` and `Exenta` amounts) | 010-78, 010-79 (except regimes 03, 05, 06, 09 and 17) |
-| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` | 6026 | 010-131 |
+| Rule | Gipuzkoa | Araba | Bizkaia |
+|---|---|---|---|
+| The breakdown needs `Sujeta`, `NoSujeta` or both, although the XSD accepts it empty | 1141 | 010-63 (`DesgloseFactura`), 010-64 (`PrestacionServicios`), 010-65 (`Entrega`) | B4_2000029; B4_2000030 (`Sujeta` needs `Exenta`, `NoExenta` or both) |
+| The breakdown must match the detail lines and the invoice total | 5017 (`NoSujeta` and `Exenta` amounts) | 010-78, 010-79 (except regimes 03, 05, 06, 09 and 17) | not checked |
+| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` (Bizkaia also allows `19`, guarantor software) | 6026 | 010-131 | B4_2000026 |
 
 Sources: Gipuzkoa,
 [validations and errors of the TicketBAI registration file, v2.0](https://egoitza.gipuzkoa.eus/documents/2456431/27508852/cast+04+01+TICKETBAI+ALTA+2.0.pdf/160167ef-6b84-3c0e-725a-9871e6aa553a);
 Araba,
 [error correction guide, updated 2025-12-15](https://tae.araba.eus/documents/d/araba/guia-correcion-de-errores-pdf).
-The equivalent rules of Bizkaia were not verified.
+Bizkaia,
+[LROE validations and errors, v1.0.13, 2026-06-26](https://www.batuz.eus/fitxategiak/batuz/lroe/batuz_lroe_validaciones_errores_v1_0_13.pdf).
+
+The severity differs. In Bizkaia these are `B4_2` errors ("Incorrecto"), which section 5.2 of that
+document lists as a rejection: the invoice is not recorded. In Gipuzkoa and Araba the invoice is
+received with an error notice.
+
+The key combinations above are those of issued invoices. For received invoices (Bizkaia only,
+`PurchaseInvoiceProcessor`) B4_2000026 has its own list: first key `12` allows only `08`, and `01` is
+not listed as a first key combined with others.
 
 **Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
 as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
