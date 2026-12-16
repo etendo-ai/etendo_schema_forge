@@ -10,10 +10,18 @@ vi.mock('@/i18n', () => {
   return { useUI: () => ui, useLocaleSwitch: () => ({ locale: 'es_ES' }) };
 });
 vi.mock('@/hooks/useUnsavedChangesGuard.js', () => ({ useUnsavedChangesGuard: () => {} }));
-vi.mock('@/lib/backendErrors.js', () => ({
-  extractBackendErrorCode: () => null, extractBackendMessageKeys: () => undefined, hasMappedMessageKey: () => false,
-  isDuplicateConflict: () => false, translateBackendErrorBody: (body, ui, fallback) => body?.error?.message ?? fallback,
-}));
+vi.mock('@/lib/backendErrors.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    extractBackendErrorCode: () => null, extractBackendMessageKeys: () => undefined, hasMappedMessageKey: () => false,
+    isDuplicateConflict: () => false,
+    // The stale refusal goes through the real translator, so the toast is the production mapping's key. Its ui
+    // brackets the key: the translator drops a translation equal to its key as missing.
+    translateBackendErrorBody: (body, ui, fallback) => (body?.error === 'stale_record'
+      ? actual.translateBackendErrorBody(body, (k) => `[${k}]`, fallback)
+      : body?.error?.message ?? fallback),
+  };
+});
 // EntityForm is the real form elsewhere; here a stub exposing value, read-only state and errors per field.
 vi.mock('@/components/contract-ui/EntityForm.jsx', () => ({
   EntityForm: ({ fields, data, onChange, readOnly, fieldErrors }) => (
@@ -365,6 +373,26 @@ describe('CustomFieldsTab (ETP-6590)', () => {
         expect(screen.queryByTestId('cf-err-NOT_A_DEFINITION')).toBeNull();
       });
     }
+
+    // ETP-6747 S1: the window's PATCH refuses a save over a newer version with 409 stale_record.
+    it('409 stale_record: toasts the stale message and re-reads the record through its window', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'mine' } });
+      mockApiFetch.mockResolvedValueOnce(refusal(409, {
+        status: 409, error: 'stale_record',
+        message: 'This record was modified by someone else after you read it. Your changes were not saved.',
+      }));
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'theirs' }, N1: { value: 9 } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('[backendError.staleRecord]'));
+      await waitFor(() => expect(readCalls()).toHaveLength(2));
+      expect(readCalls()[1][0]).toBe('/sales-order/header/R1?attrValues=true');
+      // The field the user did not edit shows the other writer's value (the edited one keeps the draft).
+      await waitFor(() => expect(screen.getByTestId('cf-N1').value).toBe('9'));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(mockApiFetch.mock.calls.some(([url]) => url.includes('/attribute-definition/'))).toBe(false);
+    });
 
     it('a load error shows the message with Retry, and Retry reads again', async () => {
       mockApiFetch.mockResolvedValueOnce(refusal(500, { error: { message: 'Boom' } }));
