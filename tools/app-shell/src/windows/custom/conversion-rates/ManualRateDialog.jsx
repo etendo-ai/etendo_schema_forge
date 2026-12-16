@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, GlobeIcon, InfoIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, GlobeIcon, InfoIcon, WarningCircleIcon, WarningIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog.jsx';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
@@ -196,7 +196,8 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onBack(); }} data-testid="Dialog__convrate-confirm">
       <DialogContent
         role="alertdialog"
-        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0 [&>button]:hidden"
+        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0"
+        hideClose
         aria-busy={saving || undefined}
         data-testid="convrate-confirm-dialog">
         <div className="flex items-start gap-3.5 px-[22px] pb-2 pt-[22px]">
@@ -222,14 +223,17 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
             </DialogDescription>
           </div>
         </div>
-        <div className="flex justify-end gap-2.5 px-[22px] py-[18px]">
-          <Button type="button" variant="outline" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
+        <PopupFooter
+          className="px-[22px] py-[18px]"
+          style={{ flexWrap: 'nowrap' }}
+          data-testid="PopupFooter__51f9a2">
+          <PopupButton variant="secondary" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
             {ui('convRateConfirmBack')}
-          </Button>
-          <Button type="button" onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
+          </PopupButton>
+          <PopupButton labelOnly onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
             {saving ? ui('saving') : ui('convRateConfirmSubmit')}
-          </Button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
@@ -608,25 +612,14 @@ const FOOTER_STYLE = { ...MODAL_STYLES.footer, padding: '12px 28px', height: '64
 
 function DialogFooterButtons({ submitting, canSubmit, submitLabel, submitWidth = 'min-w-[110px]', onClose, ui }) {
   return (
-    <div style={FOOTER_STYLE} data-testid="convrate-dialog-footer">
-      <Button
-        type="button"
-        variant="outline"
-        onClick={onClose}
-        disabled={submitting}
-        style={MODAL_STYLES.btnCancel}
-        className="leading-6 hover:!bg-muted"
-        data-testid="convrate-dialog-cancel">
+    <PopupFooter style={FOOTER_STYLE} data-testid="convrate-dialog-footer">
+      <PopupButton variant="secondary" onClick={onClose} disabled={submitting} data-testid="convrate-dialog-cancel">
         {ui('cancel')}
-      </Button>
-      <Button
-        type="submit"
-        disabled={!canSubmit}
-        className={`h-10 ${submitWidth} rounded-full px-5 text-sm font-medium leading-6`}
-        data-testid="convrate-dialog-submit">
+      </PopupButton>
+      <PopupButton type="submit" labelOnly disabled={!canSubmit} className={submitWidth} data-testid="convrate-dialog-submit">
         {submitting ? ui('saving') : submitLabel}
-      </Button>
-    </div>
+      </PopupButton>
+    </PopupFooter>
   );
 }
 
@@ -1049,24 +1042,14 @@ export function ManualRateDialog({
   return (
     <Dialog open={open} onOpenChange={closeHandler(blocked, onClose)} data-testid="Dialog__convrate">
       <DialogContent
-        className="flex w-[920px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-lg border-0 bg-card px-0 py-2 shadow-none [&>button]:hidden"
+        className="flex w-[920px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-lg border-0 bg-card px-0 py-2 shadow-none"
+        hideClose
         style={{ boxShadow: MODAL_STYLES.dialog.boxShadow }}
         aria-busy={writes.submitting || undefined}
         data-testid="convrate-dialog"
         data-mode={mode}>
         <form ref={formRef} onSubmit={submit} onKeyDown={enterSubmitHandler(formRef)} noValidate className="flex flex-col">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            disabled={writes.submitting}
-            aria-label={ui('close')}
-            title={ui('close')}
-            className="absolute right-1 top-1 h-8 w-8 rounded-full text-muted-foreground"
-            data-testid="convrate-dialog-close">
-            <XIcon className="!size-5" aria-hidden="true" data-testid="XIcon__convrate" />
-          </Button>
+          <PopupCloseButton onClick={onClose} disabled={writes.submitting} data-testid="convrate-dialog-close" />
           <DialogHeader
             className="flex flex-col gap-0.5 space-y-0 px-7 py-3 text-left"
             data-testid="DialogHeader__51f9a2">

@@ -442,8 +442,47 @@ function attachLookups({ fields, lookups, specName, entityName, parent }) {
   }
 }
 
+// The public name and internal path of the custom fields container (ETP-6584). The manifest only declares the
+// container; Etendo validates what goes inside (codes, types, options), so the manifest stays static and fail-closed.
+export const CUSTOM_FIELDS_FIELD = 'custom_fields';
+export const CUSTOM_FIELDS_PATH = '_customFields';
+
+/**
+ * Whether a window opts in to custom fields (`window.customFields` in decisions.json): `true`, or an object whose
+ * `enabled` is not `false`. The same reading as the app's Custom fields tab (ETP-6590).
+ */
+export function customFieldsEnabled(decisions) {
+  const value = decisions?.window?.customFields;
+  if (value === true) return true;
+  return value !== null && typeof value === 'object' && value.enabled !== false;
+}
+
+/** The custom fields container of a top-level resource whose window opts in (ETP-6584). */
+export function customFieldsField(writable) {
+  return {
+    sourceVisibility: 'editable',
+    direction: writable ? 'inout' : 'out',
+    internalPath: CUSTOM_FIELDS_PATH,
+    dataType: { type: 'object', customFields: true },
+    reference: null,
+    queryable: false,
+    description: 'The custom fields of the record, keyed by the code of each field (GET /api/v1/custom-fields lists '
+      + 'them): text as a string, number as a number, date as yyyy-MM-dd, list as the option code; null clears a '
+      + 'field on a write, and a write changes only the codes it sends. Filter and sort with custom_fields.<code>.',
+  };
+}
+
+/** Adds the custom fields container to the top-level resource of a window that opts in; never to a child. */
+function attachCustomFields({ fields, customFields, parent, specName, entityName, writable }) {
+  if (!customFields || parent) return;
+  if (fields[CUSTOM_FIELDS_FIELD]) {
+    throw new Error(`Public field name collision in ${specName}/${entityName}: ${CUSTOM_FIELDS_FIELD}`);
+  }
+  fields[CUSTOM_FIELDS_FIELD] = customFieldsField(writable);
+}
+
 export function buildEntity({
-  specName, entityName, contract, functional, parent, rawEntity, inputFields = [],
+  specName, entityName, contract, functional, parent, rawEntity, inputFields = [], customFields = false,
   policy = { actions: [], readOnly: false, readOnlyFields: new Set(), requiredFields: new Set(), lookups: new Map(), descriptions: new Map() },
 }) {
   if (parent && pathSegment(entityName) === LOOKUPS_SEGMENT) {
@@ -561,6 +600,8 @@ export function buildEntity({
   if (fields.id) fields.id.internalPath = 'id';
 
   attachLookups({ fields, lookups: policy.lookups, specName, entityName, parent });
+
+  attachCustomFields({ fields, customFields, parent, specName, entityName, writable });
 
   // A resource with nothing to write is read-only: create, update and delete
   // would bypass the processes that own those rows (matching, tax recompute).
@@ -696,7 +737,7 @@ export async function generateManifest({
         // Keep the generated resource available, but make the missing guide
         // explicit so documentation work can fill the gap without guessing.
       }
-      const entity = buildEntity({ specName: entry.name, entityName, contract, functional, parent, rawEntity, inputFields: inputFieldsOf(decisions, entityName), policy: exposurePolicyOf(decisions, entityName) });
+      const entity = buildEntity({ specName: entry.name, entityName, contract, functional, parent, rawEntity, inputFields: inputFieldsOf(decisions, entityName), policy: exposurePolicyOf(decisions, entityName), customFields: customFieldsEnabled(decisions) });
       entities[entity.publicName] = entity;
     }
   }
@@ -752,6 +793,7 @@ export async function generateManifest({
       lookups: 'entities.<entity>.fields.<field>.publicApi.lookup in decisions.json (top-level resources only)',
       enums: 'the AD list values of a published string field (contract enumValues): dataType.enum plus enumLabels',
       descriptions: 'entities.<entity>.fields.<field>.publicApi.description in decisions.json',
+      customFields: 'window.customFields in decisions.json: the top-level resource gets the custom_fields container',
       failClosed: true,
     },
     entities,

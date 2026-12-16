@@ -6,12 +6,12 @@ import {
   ArrowsOutIcon,
   PlusIcon,
   MagnifyingGlassIcon,
-  XIcon,
 } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { hasClientPdf, buildClientPdfBlob } from '@/windows/custom/shared/documentPdfRegistry.js';
 import { documentEmailBodyKey, sendDocumentEmail } from './documentEmailSend.js';
 import RecipientChipEditor from './RecipientChipEditor.jsx';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { buildRecipientEdits, normalizeRecipientList } from './recipientEdits.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -203,6 +203,7 @@ function RecipientFields({ editableRecipients, ccEnabled, toRecipients, ccRecipi
         onValidityChange={onToValidityChange}
         data-testid="RecipientChipEditor__afec0a" />
       {ccEnabled && !ccExpanded && (
+        /* popup-button-ok: inline text link in the form body, not a footer button */
         <button
           type="button"
           data-testid="send-modal-add-cc"
@@ -411,42 +412,35 @@ function HtmlPreviewFrame({ pdfLoading, pdfError, waitingForBlob, iframeRef, ui 
   );
 }
 
-// Figma "Button md / Pill": 40px high, Inter 500 14/24, 20px leading icon, 8px gap.
-const PILL_BUTTON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 40, padding: '8px 12px', borderRadius: 9999, fontSize: 14, lineHeight: '24px', fontWeight: 500, boxSizing: 'border-box', whiteSpace: 'nowrap' };
-
 function DownloadPdfButton({ downloading, onDownload, ui }) {
   return (
-    <button
-      type="button"
+    <PopupButton
+      variant="secondary"
       data-testid="send-modal-download"
       onClick={onDownload}
       disabled={downloading}
-      style={{ ...PILL_BUTTON, border: '1px solid hsl(var(--sf-border-input))', background: 'hsl(var(--sf-surface-overlay))', boxShadow: 'var(--sf-shadow-xs)', color: 'hsl(var(--sf-gray-900))', cursor: downloading ? 'wait' : 'pointer' }}
+      icon={<DownloadSimpleIcon size={20} color={SF_ICON} data-testid="Download__afec0a" />}
+      style={downloading ? { cursor: 'wait' } : undefined}
     >
-      <DownloadSimpleIcon size={20} color={SF_ICON} data-testid="Download__afec0a" />
       {downloading ? ui('sendModalDownloading') : ui('downloadPdf')}
-    </button>
+    </PopupButton>
   );
 }
 
 function SendButton({ onSend, sendDisabled, sending, ui }) {
   return (
-    <button
-      type="button"
+    <PopupButton
       onClick={onSend}
       disabled={sendDisabled}
-      style={{ ...PILL_BUTTON, border: 'none', ...(sendDisabled
-        // Figma primary-gray-disabled: #D1D4DB with white text and icon (white in both themes).
-        ? { background: 'hsl(var(--sf-primary-gray-disabled))', color: 'hsl(var(--sf-on-primary-gray-disabled))' }
-        : { background: 'hsl(var(--foreground))', color: 'hsl(var(--card))' }), cursor: sendDisabled ? 'not-allowed' : 'pointer' }}
-    >
+      labelOnly={sending}
+      data-testid="PopupButton__afec0a">
       {sending ? ui('sendModalSending') : (
         <>
           <EnvelopeSimpleIcon size={20} data-testid="Mail__afec0a" />
           {ui('sendModalSend')}
         </>
       )}
-    </button>
+    </PopupButton>
   );
 }
 
@@ -457,7 +451,7 @@ function SendButton({ onSend, sendDisabled, sending, ui }) {
  */
 function SendModalFooter({ allowEmail, onClose, sendFeedback, downloading, onDownload, onSend, sendDisabled, sending, ui }) {
   const closeButton = (
-    <button type="button" onClick={onClose} style={{ ...PILL_BUTTON, border: 'none', background: 'transparent', color: 'hsl(var(--sf-gray-900))', cursor: 'pointer' }}>{allowEmail ? ui('cancel') : ui('close')}</button>
+    <PopupButton variant="secondary" onClick={onClose} data-testid="PopupButton__afec0a">{allowEmail ? ui('cancel') : ui('close')}</PopupButton>
   );
   const downloadButton = <DownloadPdfButton downloading={downloading} onDownload={onDownload} ui={ui} data-testid="DownloadPdfButton__afec0a" />;
   return (
@@ -829,15 +823,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
           ui={ui}
           data-testid="SendModalFooter__afec0a" />
         {/* Figma "Close": xs round tertiary button floating on the modal root, not in the header row. */}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={ui('close')}
-          className="bg-transparent hover:bg-muted transition-colors"
-          style={{ position: 'absolute', top: 8, right: 8, width: 24, height: 24, padding: 2, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 9999, border: 'none', cursor: 'pointer', color: SF_ICON }}
-        >
-          <XIcon size={20} data-testid="X__afec0a" />
-        </button>
+        <PopupCloseButton onClick={onClose} data-testid="PopupCloseButton__afec0a" />
       </div>
     </div>
     </>
@@ -852,6 +838,7 @@ export function SendDocumentButton({ onClick }) {
   const label = ui('quickAction.email');
   return (
     <div style={{ position: 'relative' }} className="group">
+      {/* popup-button-ok: window topbar icon button that opens the modal */}
       <button
         type="button"
         data-testid="action-send-email"

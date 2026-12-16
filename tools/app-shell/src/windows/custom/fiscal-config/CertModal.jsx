@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { CheckIcon, EyeIcon, EyeSlashIcon, FileTextIcon, InfoIcon, LockIcon, UploadSimpleIcon, WarningIcon } from '@phosphor-icons/react';
@@ -19,6 +19,7 @@ function AlertBox({ type, title, body, onDismiss }) {
           data-testid="TriangleAlert__a22bc2" />
         <span className="flex-1">{title}</span>
         {onDismiss && (
+          // popup-button-ok: dismiss of an inline notice banner, not a footer action
           <button type="button" onClick={onDismiss} className="flex-shrink-0 text-muted-foreground hover:text-foreground">✕</button>
         )}
       </div>
@@ -206,7 +207,7 @@ export default function CertModal({ context, orgId, apiBaseUrl, onClose, onUploa
       onClick={onClose}
     >
       <div
-        className="bg-background rounded-2xl shadow-2xl w-full max-w-[540px] mx-4 flex flex-col overflow-hidden"
+        className="relative bg-background rounded-2xl shadow-2xl w-full max-w-[540px] mx-4 flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -215,14 +216,7 @@ export default function CertModal({ context, orgId, apiBaseUrl, onClose, onUploa
             <h2 className="text-base font-bold">{ui('fiscal.cert.modal.title')}</h2>
             <p className="text-xs text-muted-foreground mt-0.5 max-w-sm">{subtitle}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors flex-shrink-0"
-            aria-label={ui('fiscal.cert.close')}
-          >
-            ✕
-          </button>
+          <PopupCloseButton onClick={onClose} style={{ position: 'static' }} data-testid="cert-modal-close" />
         </div>
 
         <MiniStepper step={step} ui={ui} data-testid="MiniStepper__a22bc2" />
@@ -321,6 +315,7 @@ export default function CertModal({ context, orgId, apiBaseUrl, onClose, onUploa
                       autoComplete="new-password"
                       className="w-full h-10 rounded-lg border border-[hsl(var(--border-control))] bg-card px-3 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-foreground/20"
                     />
+                    {/* popup-button-ok: show/hide toggle inside the password field */}
                     <button
                       type="button"
                       onClick={() => setShowPwd(v => !v)}
@@ -409,48 +404,48 @@ export default function CertModal({ context, orgId, apiBaseUrl, onClose, onUploa
         <div className="flex items-center justify-between px-6 py-4 border-t border-border gap-3">
           {step === 'pick' && (
             <div className="flex items-center justify-end w-full">
-              <Button
+              <PopupButton
                 onClick={verify}
                 disabled={!file || !pwd}
-                className="rounded-full"
+                icon={<CheckIcon size={20} data-testid="Check__a22bc2" />}
                 data-testid="Button__a22bc2">
-                <CheckIcon size={14} className="mr-1.5" data-testid="Check__a22bc2" />{ui('fiscal.cert.btn.verify')}
-              </Button>
+                {ui('fiscal.cert.btn.verify')}
+              </PopupButton>
             </div>
           )}
           {step === 'verify' && (
             <>
               <span />
-              <Button variant="outline" disabled data-testid="Button__a22bc2">{ui('fiscal.cert.btn.cancel')}</Button>
+              <PopupButton variant="secondary" disabled data-testid="Button__a22bc2">{ui('fiscal.cert.btn.cancel')}</PopupButton>
             </>
           )}
           {step === 'confirmNif' && (
             <>
-              <Button
-                variant="outline"
+              <PopupButton
+                variant="secondary"
                 onClick={() => { setStep('pick'); setPendingNif(null); }}
                 data-testid="Button__a22bc2">
                 {ui('fiscal.cert.btn.change')}
-              </Button>
-              <Button
+              </PopupButton>
+              <PopupButton
+                labelOnly
                 onClick={confirmWithNif}
-                className="rounded-full"
                 data-testid="Button__a22bc2">
                 {ui('fiscal.cert.btn.useNif', { nif: pendingNif })}
-              </Button>
+              </PopupButton>
             </>
           )}
           {step === 'done' && (
             <>
               <span />
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
+                <PopupButton
+                  variant="secondary"
                   onClick={() => { setStep('pick'); setFile(null); setPwd(''); setCertDetails(null); setPendingNif(null); }}
                   data-testid="Button__a22bc2">
                   {ui('fiscal.cert.btn.change')}
-                </Button>
-                <Button onClick={finish} className="rounded-full" data-testid="Button__a22bc2">{ui('fiscal.cert.btn.use')}</Button>
+                </PopupButton>
+                <PopupButton labelOnly onClick={finish} data-testid="Button__a22bc2">{ui('fiscal.cert.btn.use')}</PopupButton>
               </div>
             </>
           )}

@@ -10,8 +10,8 @@
  * of ETP-4830 — show a single actionable toast on `onAfterCreate` whose action
  * re-navigates with `location.state.openSecondaryTab` and focuses
  * `AssignTemplateRolesControl`. The old ETP-4894 `InvitationInfoBanner`/
- * `InviteUserDialog` wiring was removed from this file entirely (ETP-4830) — see
- * `InviteUserDialog.vitest.jsx` for that component's own (now-unwired) coverage.
+ * `InviteUserDialog` wiring was removed from this file entirely (ETP-4830); the
+ * standalone dialog itself was later deleted as dead code (ETP-6721).
  *
  * Mirrors `windows/custom/warehouse/__tests__/index.vitest.jsx`'s convention of
  * capturing the generated page's props via a mock and driving its callbacks directly.

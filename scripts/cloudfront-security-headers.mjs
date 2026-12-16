@@ -224,16 +224,22 @@ function parseHttpsSource(source) {
   return { host: match[1].toLowerCase(), port: match[2] && match[2] !== '443' ? match[2] : '443' };
 }
 
-// The one keyword approvable in script-src: WebAssembly compilation only (etendo-ai/etendo-ai#291).
+// The only non-origin sources approvable, each in one directive and matched exactly:
+// - script-src `'wasm-unsafe-eval'`: WebAssembly compilation only (etendo-ai/etendo-ai#291).
+// - connect-src `blob:`: the SPA reading back blob: URLs it created itself, e.g. the PDF preview
+//   (ETP-6737). A blob: URL can only be minted by a document of the same origin.
 // `'unsafe-eval'` and `'unsafe-inline'` are never approvable.
-const APPROVED_SCRIPT_KEYWORDS = new Set(["'wasm-unsafe-eval'"]);
+const APPROVED_KEYWORDS = {
+  'script-src': new Set(["'wasm-unsafe-eval'"]),
+  'connect-src': new Set(['blob:']),
+};
 
-// Pure validator: an approved source is a plain https origin (or, in script-src only, the exact
-// `'wasm-unsafe-eval'` keyword), so `'unsafe-inline'`, `'unsafe-eval'`, `*`, `https:`, wildcard hosts
-// and non-https schemes can never reach the header.
+// Pure validator: an approved source is a plain https origin (or one of the exact keywords above,
+// only in its directive), so `'unsafe-inline'`, `'unsafe-eval'`, `*`, `https:`, `data:`, wildcard
+// hosts and non-https schemes can never reach the header.
 export function validateApprovedOrigins(name, additional) {
   const approved = (source) => typeof source === 'string'
-    && (HTTPS_ORIGIN.test(source) || (name === 'script-src' && APPROVED_SCRIPT_KEYWORDS.has(source)));
+    && (HTTPS_ORIGIN.test(source) || APPROVED_KEYWORDS[name]?.has(source) === true);
   if (!Array.isArray(additional) || !additional.every(approved)) {
     throw new Error(`invalid approved origins for ${name}`);
   }
