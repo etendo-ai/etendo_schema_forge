@@ -281,7 +281,7 @@ Its value (36 characters) stays under the gateway's opaque-value scrub. `errorCo
 | `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens; in the Stock report (ETP-6417) `movements` and `document` are both timed from the click to the answer of their query, `document` answered at once, without a duration, when its source has no document query), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
 | `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`; the Stock report folds the panel with the same `auto_compare`, at any width and with any measure, ETP-6417; before that fix it emitted its own `auto_comparison`, only with both measures on a narrow screen), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
 
-### Stock report telemetry (ETP-6417, flag `dynamic-reports`)
+### Stock report telemetry (ETP-6417, flag `dynamic-stock-report`)
 
 The interactive Stock report (`DynamicStockView`) emits the same five `report_*` events through `reportTelemetry.js`, with these differences from the accounting reports:
 

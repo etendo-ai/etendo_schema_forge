@@ -13,7 +13,7 @@ import { chooseReportOption } from '../../helpers/selectors.js';
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 
 /**
- * Inventory Stock report, interactive view (ETP-6417, flag `dynamic-reports`, mocked).
+ * Inventory Stock report, interactive view (ETP-6417, flag `dynamic-stock-report`, mocked).
  *
  * Pins what only shows end to end: the grouped table and the KPI strip render and answer to the panel
  * (date shortcut, "Nivel", "Mostrar", the comparison), the comparison headers, the panel that folds by itself when a
@@ -25,8 +25,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * skip themselves unless the server was started with it, as in `dynamic-profit-loss.mocked.spec.js`:
  *
  *   npx vite --port 3105        # flag off (default): only the flag-off test runs
- *   VITE_FEATURE_FLAGS='{"dynamic-reports":true}' npx vite --port 3105
- *   E2E_USE_MOCK=1 BASE_URL=http://localhost:3105 E2E_DYNAMIC_REPORTS_FLAG=on \
+ *   VITE_FEATURE_FLAGS='{"dynamic-stock-report":true}' npx vite --port 3105
+ *   E2E_USE_MOCK=1 BASE_URL=http://localhost:3105 E2E_DYNAMIC_STOCK_REPORT_FLAG=on \
  *     npx playwright test tests/flows/inventory/dynamic-stock-report.mocked.spec.js --project=mocked
  *
  * The catalog entry is built from the real contract (as the dev server's `listReports()` does: the
@@ -34,8 +34,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * Routes are installed AFTER `login()` so they beat its generic `/sws/**` stub.
  */
 
-const FLAG_ON = process.env.E2E_DYNAMIC_REPORTS_FLAG === 'on';
-const SKIP_REASON = 'needs VITE_FEATURE_FLAGS={"dynamic-reports":true} and E2E_DYNAMIC_REPORTS_FLAG=on';
+const FLAG_ON = process.env.E2E_DYNAMIC_STOCK_REPORT_FLAG === 'on';
+const SKIP_REASON = 'needs VITE_FEATURE_FLAGS={"dynamic-stock-report":true} and E2E_DYNAMIC_STOCK_REPORT_FLAG=on';
 const REPORT_ID = 'inventory-stock-report';
 const REPORT = `/report-viewer?report=${REPORT_ID}`;
 const LOCALE = (process.env.LOCALE || 'es_ES').replace('_', '-');
@@ -173,7 +173,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
   });
 
   test('flag off: the old viewer opens and still runs the report, with its exports enabled', async ({ page }) => {
-    test.skip(FLAG_ON, 'server started with dynamic-reports on');
+    test.skip(FLAG_ON, 'server started with dynamic-stock-report on');
     const seen = await installMocks(page);
     await page.goto(REPORT);
     await expect(page.getByTestId('action-cancel')).toBeVisible();

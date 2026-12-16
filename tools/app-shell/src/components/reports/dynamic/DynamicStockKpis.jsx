@@ -10,11 +10,14 @@ const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 const moneyOf = (currency) => (v) => (v == null ? '—' : formatCurrency(currency ?? null, v));
 const units = (v) => (v == null ? '—' : formatGroupedNumber(v, UNITS));
 
-/** The change of a figure against the compared date; a decrease is red, an increase is neutral. */
-function Delta({ amount, text, id }) {
+/**
+ * The change of a figure against the compared date; a decrease is red, an increase is neutral. A `neutral` figure (one where
+ * neither direction is good or bad, ETP-6417 QA CP-30) is neutral both ways.
+ */
+function Delta({ amount, text, id, neutral = false }) {
   if (amount == null) return null;
   return (
-    <Tag variant={Number(amount) < 0 ? 'red' : 'neutral'} className="tabular-nums" data-testid={`DynamicStockKpis__${id}Delta`}>
+    <Tag variant={!neutral && Number(amount) < 0 ? 'red' : 'neutral'} className="tabular-nums" data-testid={`DynamicStockKpis__${id}Delta`}>
       {Number(amount) > 0 ? '+' : ''}{text(amount)}
     </Tag>
   );
@@ -31,13 +34,13 @@ function Card({ id, label, value, children }) {
 }
 
 /** "vs <compared>" and the difference, under a figure, when the report compares two dates. */
-function Compared({ id, current, previous, text, comparedLabel }) {
+function Compared({ id, current, previous, text, comparedLabel, neutral = false }) {
   const ui = useUI();
   if (previous == null && current == null) return null;
   const diff = current != null && previous != null ? Math.round((current - previous) * 1e6) / 1e6 : null;
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-xs text-muted-foreground">
-      <Delta amount={diff} text={text} id={id} data-testid="Delta__cf5f57" />
+      <Delta amount={diff} text={text} id={id} neutral={neutral} data-testid="Delta__cf5f57" />
       <span className="tabular-nums whitespace-nowrap" data-testid={`DynamicStockKpis__${id}Ref`}>{ui('dynamicReportKpiVs', { value: text(previous) })} · {comparedLabel}</span>
     </span>
   );
@@ -47,7 +50,8 @@ function Compared({ id, current, previous, text, comparedLabel }) {
  * ETP-6417 — the summary strip above the Stock report's table: stock value, products with stock (of N) and products
  * without stock. With a comparison all three show the compared figure and the difference. There is deliberately no units
  * card: the stock mixes units of measure (units, kg, m) and their quantities cannot be added up (the table shows each row's
- * quantity with its unit instead). "Productos con stock" is "of N"
+ * quantity with its unit instead). The variation of "Productos sin stock" is always neutral, never red or green (fewer products
+ * without stock is an improvement, so a decrease must not read as bad; CP-30). "Productos con stock" is "of N"
  * with N = every product of the scope, and "Productos sin stock" is always counted (the answer carries the zero-stock products
  * the table leaves out): while the table leaves them out, a link under the count turns "Incluir productos sin stock" on.
  */
@@ -100,6 +104,7 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           previous={kpis.productsWithoutStockRef}
           text={units}
           comparedLabel={comparedLabel}
+          neutral
           data-testid="Compared__withoutStock" />}
       </Card>
     </div>
