@@ -351,6 +351,8 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
 
   const IF_COND_OPTIONS = { fn: () => 'TRUTHY', inverse: () => 'FALSY' };
 
+  const ES = { data: { root: { meta: { locale: 'es_ES' } } } };
+  const EN = { data: { root: { meta: { locale: 'en_US' } } } };
   const CASES = {
     formatDate: [
       [null], [undefined], [''], [0],
@@ -463,7 +465,18 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
       ['＝1+1'], ['＋SUM(A1:A2)'], ['－CMD'], ['＠SUM(A1:A2)'],
       ["'=1+1"], ['-500.00'], ['Normal Value'], ['  Normal Value'],
       ['Total = 1+1'], ['texto, con coma'], ['con "comillas"'], ['line\nbreak'],
-      ['=1+1,extra'], [''], [null], [undefined], [0], [42],
+      ['=1+1,extra'], [''], [null], [undefined], [0], [42], ['a;b'], ['=a;b'],
+    ],
+    // ETP-6719: the CSV separator and number cell follow meta.locale (es* -> ';' and ',' decimal).
+    csvSep: [
+      [{ data: { root: { meta: { locale: 'es_ES' } } } }], [{ data: { root: { meta: { locale: 'es_AR' } } } }],
+      [{ data: { root: { meta: { locale: 'en_US' } } } }], [{ data: { root: { meta: {} } } }],
+      [{ data: { root: {} } }], [{ data: {} }], [{}], [undefined],
+    ],
+    csvNum: [
+      [-57.27, ES], ['2504.85', ES], [3, ES], ['0', ES], [-57.27, EN], ['2504.85', EN], [3, EN],
+      ['=1+1', ES], ['-1+1', ES], ['-1+1', EN], ['a;b', ES], ['1.2.3', ES], ['1e5', EN], ['', ES], [null, ES], [undefined, EN],
+      [-57.27, undefined], ['-1+1', {}],
     ],
     // ETP-6239: period columns — label per grain and locale, the "*" of a partial bucket, the
     // range total (idx 0), a missing period; the total-last orderings; the comparison mode.

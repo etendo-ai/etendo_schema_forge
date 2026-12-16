@@ -5,7 +5,8 @@
 // Contract: {etendo_root}/modules/com.etendoerp.go/docs/aeat-390-endpoints.md, "GET
 // /fiscal390/sources". Every row lists the boxes it feeds and, per box, the amount it
 // contributes (`boxAmounts`): for each box, the sum over its rows equals the box value.
-import { csvField } from '@etendo-ai/app-shell-core/lib/csv/csvSerializer.js';
+import { csvField, csvNumber, csvSeparator } from '@etendo-ai/app-shell-core/lib/csv/csvSerializer.js';
+import { getStoredLocale } from '@/i18n';
 
 /** Rows per page of the tab. */
 export const SOURCES_PAGE_SIZE = 25;
@@ -94,13 +95,16 @@ export function rowTypeLabel(row, t) {
 
 /**
  * The CSV of the filtered rows. Every header and cell goes through `csvField` (formula
- * neutralization + RFC 4180 quoting — CLAUDE.md, CSV policy); amounts are the backend's plain
- * 2-decimal strings and dates ISO `yyyy-MM-dd`, so a spreadsheet reads them as numbers/dates
- * (a negative amount is neutralized like any other `-` value, as the policy requires). With a
+ * neutralization + RFC 4180 quoting — CLAUDE.md, CSV policy) except the rate and the amounts:
+ * the backend's plain 2-decimal strings go through `csvNumber` (ETP-6719), in the UI locale's
+ * decimal and never neutralized, so a negative amount stays a number; the separator follows
+ * the locale too. Dates are ISO `yyyy-MM-dd`, which a spreadsheet reads as dates. With a
  * box filter a last column carries each row's contribution to that box, which adds up to it.
  * Starts with a UTF-8 BOM so Excel opens accents correctly.
  */
-export function buildSources390Csv(rows, t, { box = null } = {}) {
+export function buildSources390Csv(rows, t, { box = null, locale = getStoredLocale() } = {}) {
+  const sep = csvSeparator(locale);
+  const num = (v) => csvNumber(v ?? '', locale);
   const header = [
     t('fm.sources.col.date'), t('fm.sources.col.accountingDate'), t('fm.sources.col.ref'),
     t('fm.sources.col.type'), t('fm.sources.col.party'), t('fm.m390.sources.col.tax'),
@@ -108,15 +112,15 @@ export function buildSources390Csv(rows, t, { box = null } = {}) {
     t('fm.sources.col.total'), t('fm.sources.col.boxes'),
   ];
   if (box != null) header.push(t('fm.m390.sources.col.box_amount', { box: boxLabel(box) }));
-  const lines = [header.map(csvField).join(',')];
+  const lines = [header.map(csvField).join(sep)];
   for (const r of rows ?? []) {
     const cells = [
-      r.date ?? '', r.accountingDate ?? '', r.ref ?? '', rowTypeLabel(r, t), r.party ?? '',
-      r.tax ?? '', r.rate ?? '', r.base ?? '', r.vat ?? '', r.total ?? '',
-      String(r.boxes ?? '').split(',').filter(Boolean).map(boxLabel).join(' '),
-    ];
-    if (box != null) cells.push(rowBoxAmount(r, box) ?? '');
-    lines.push(cells.map(csvField).join(','));
+      r.date ?? '', r.accountingDate ?? '', r.ref ?? '', rowTypeLabel(r, t), r.party ?? '', r.tax ?? '',
+    ].map(csvField);
+    cells.push(num(r.rate), num(r.base), num(r.vat), num(r.total),
+      csvField(String(r.boxes ?? '').split(',').filter(Boolean).map(boxLabel).join(' ')));
+    if (box != null) cells.push(num(rowBoxAmount(r, box)));
+    lines.push(cells.join(sep));
   }
   return `﻿${lines.join('\r\n')}\r\n`;
 }

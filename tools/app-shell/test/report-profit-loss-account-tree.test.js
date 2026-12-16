@@ -657,7 +657,7 @@ describe('profit-loss template-csv.hbs', () => {
   it('appends the reference-amount column only when compareTo === "true"', () => {
     const on = csvTable(renderCsv({ compareTo: true }));
     assert.equal(on[0], 'Group,Level,Type,Subtotal,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${GROUP},0,Heading,Yes,P.G.1,Importe neto de la cifra de negocios,8716.16,8000,,`);
+    assert.equal(on[1], `${GROUP},0,Heading,Yes,P.G.1,Importe neto de la cifra de negocios,8716.16,8000.00,,`);
 
     const off = csvTable(renderCsv({ compareTo: false }));
     assert.equal(off[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
@@ -906,8 +906,8 @@ describe('profit-loss exports — variation (ETP-6080)', () => {
   it('CSV: raw variation values, empty % when the reference is 0', () => {
     const [header, first, second] = csvTable(renderCsv({ compareTo: true, rows: VAR_ROWS }));
     assert.ok(header.endsWith(',"Variation","Variation %"') || header.endsWith(',Variation,Variation %'), header);
-    assert.ok(first.endsWith(',8000,716.16,8.95'), first);
-    assert.ok(second.endsWith(',0,-22.48,'), second);
+    assert.ok(first.endsWith(',8000.00,716.16,8.95'), first);
+    assert.ok(second.endsWith(',0.00,-22.48,'), second);
     assert.doesNotMatch(csvTable(renderCsv({ compareTo: false, rows: VAR_ROWS })).join('\n'), /Variation/);
   });
 
@@ -1011,7 +1011,7 @@ describe('profit-loss exports — headline cards and compared period (ETP-6239)'
     const hbJs = Handlebars.create();
     for (const [name, fn] of Object.entries(emitted)) hbJs.registerHelper(name, fn);
     const csv = csvTable(hbJs.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'))(data));
-    assert.match(csv[0], /,"?T1 26 Comparado \(T4 25\)"?,/);
+    assert.match(csv[0], /;"?T1 26 Comparado \(T4 25\)"?;/);
     assert.doesNotMatch(csv[0], /&quot;|&amp;/);
   });
 
@@ -1068,9 +1068,9 @@ describe('profit-loss exports — nullable variation cells (ETP-6080)', () => {
 
   it('CSV rows: empty cell for null, 0 for 0, rounded values', () => {
     const lines = csvTable(renderCsv({ compareTo: true, rows: NROWS })).slice(1);
-    assert.ok(lines[0].endsWith(',8000,5,'), lines[0]);
-    assert.ok(lines[1].endsWith(',0,0,0'), lines[1]);
-    assert.ok(lines[2].endsWith(',0,12.35,91.55'), lines[2]);
+    assert.ok(lines[0].endsWith(',8000.00,5,'), lines[0]);
+    assert.ok(lines[1].endsWith(',0.00,0,0'), lines[1]);
+    assert.ok(lines[2].endsWith(',0.00,12.35,91.55'), lines[2]);
   });
 
   describe('period columns', () => {
@@ -1101,8 +1101,8 @@ describe('profit-loss exports — nullable variation cells (ETP-6080)', () => {
 
     it('CSV: reference 0 gives an empty % cell, long decimals are rounded', () => {
       const row = (d) => csvTable(csv(d))[1];
-      assert.ok(row(mk({ amount: 0, variationAmount: 10, variationPct: null })).endsWith(',10,0,10,'));
-      assert.ok(row(mk({ amount: 5, variationAmount: 5, variationPct: 91.5492957746479 })).endsWith(',5,5,91.55'));
+      assert.ok(row(mk({ amount: 0, variationAmount: 10, variationPct: null })).endsWith(',10.00,0.00,10,'));
+      assert.ok(row(mk({ amount: 5, variationAmount: 5, variationPct: 91.5492957746479 })).endsWith(',10.00,5.00,5,91.55'));
     });
   });
 });
