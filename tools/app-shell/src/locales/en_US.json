@@ -17132,6 +17132,8 @@
     "onboardingLoginLinkEnter": "Enter Etendo",
     "onboardingLoginLinkGoToLogin": "Go to sign in",
     "onboardingLoginLinkInvalid": "This access link is no longer valid: it was already used or it expired. Sign in, or use \"Forgot password?\" to set one.",
+    "onboardingLoginLinkInvalidTitle": "This link is no longer valid",
+    "onboardingLoginLinkInvalidDescription": "The access link was already used or it expired: each link works only once. Your account and your environment are still there. Sign in to enter, or, if you created your account without a password, use \"Forgot password?\" to set one.",
     "onboardingEmailVerifyFailed": "We couldn't confirm your email address. Please try again.",
     "Factura rectificativa: error fundado en derecho": "Corrective invoice: Article 80(1), 80(2) and 80(6)",
     "Factura rectificativa: artículo 80 Tres de la Ley del IVA.": "Corrective invoice: Article 80(3)",
