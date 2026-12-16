@@ -254,7 +254,8 @@ What an agent or API client can do now matches what the page does.
   | Cuentas generales | GET, GET by id, PUT, PATCH | unchanged (ETP-5724) |
   | Dimensiones | GET, GET by id | the page toggles dimensions only through the aggregate save, which guards mandatory and locked rows |
 
-- `gAAP` (Accounting Standard) is read-only, as on the page's General tab.
+- `gAAP` (Accounting Standard) is read-only on `PUT`/`PATCH` of `General`, as on the page's General tab.
+  The aggregate save still applies `general.gAAP`; the page never sends it.
 
 Nothing changes on screen. Backend detail: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`
 (example "read/write symmetry for agents (ETP-6561)").
