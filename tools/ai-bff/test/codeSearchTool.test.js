@@ -79,8 +79,15 @@ test('negative: a 404 (flag off in the core), 429, 500, a network error, a timeo
   }
   const boom = async () => { throw new Error('down'); };
   assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: boom })).status, 'unavailable');
+  // AbortSignal.timeout() is unref'd: with a fetch that only settles on abort, Node 22 empties the event loop
+  // before the abort fires and node:test cancels the file. A ref'd timer keeps the loop alive.
+  const keepAlive = setInterval(() => {}, 100);
   const slow = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('timeout'))));
-  assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: slow, timeoutMs: 20 })).status, 'unavailable');
+  try {
+    assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: slow, timeoutMs: 20 })).status, 'unavailable');
+  } finally {
+    clearInterval(keepAlive);
+  }
   const badJson = async () => ({ status: 200, json: async () => { throw new Error('not json'); } });
   assert.equal((await fetchCodeSearch({ credentialHeaders: HEADERS, baseUrl: BASE, query: 'x y', fetchImpl: badJson })).status, 'unavailable');
 });
