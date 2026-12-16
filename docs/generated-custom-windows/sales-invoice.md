@@ -2151,7 +2151,7 @@ this window:
 | System | Keys |
 |---|---|
 | VERI\*FACTU | `ETVFAC_invoice_type_rectifying`, `ETVFAC_reversed_invoice` (Tipo de Factura in the SIF tab vs the Rectificaciones tab), `ETVFAC_Missing_DocType_Config`, `ETVFAC_error_code_idtype` (Clave NIF País Residencia of the contact) |
-| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección), and `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) |
+| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección), and `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only an exempt withholding; ETP-6759) |
 | SII | `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`, `AEATSII_SII_ACCRUAL_DATE_EMPTY` (Fecha incorporación al SII), and the literal `siiMissingInvoiceType` (below) |
 | AEAT 349 | `AEAT349_CINVREV_CHECK` (the Rectificaciones tab mixes Year/Period) |
 
@@ -2980,6 +2980,28 @@ premises rental with key `11` was sent with `11` and `01`). Equivalence surcharg
 out. The limit of 3 keys, the 0% rate rule (keys 03, 05 and 09) and the regime `06` check that adds
 `BaseImponibleACoste` ignore withholdings too. If an invoice has no other tax, the withholding key
 is kept so `Claves` is not empty.
+
+**Line with only an exempt withholding.** Some summary taxes ("Arrendamientos 0% -19,5%R", "-20%R"
+and "-21%R (cobros)") have the withholding as their only child, so no tax declares the base of the
+line: the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar /
+Anular and the XML builder refuse the invoice with `TBAI_WithholdingWithoutBase`, which names the tax
+of the line (`XMLUtils.findWithholdingWithoutBaseError`, checked line by line). The user picks a tax
+that has both the VAT, even if exempt, and the withholding. Purchase invoices are not affected:
+their XML takes the base from the lines.
+
+**Official rules behind these checks:**
+
+| Rule | Gipuzkoa | Araba |
+|---|---|---|
+| The breakdown needs `Sujeta`, `NoSujeta` or both, although the XSD accepts it empty | 1141 | 010-63 (`DesgloseFactura`), 010-64 (`PrestacionServicios`), 010-65 (`Entrega`) |
+| The breakdown must match the detail lines and the invoice total | 5017 (`NoSujeta` and `Exenta` amounts) | 010-78, 010-79 (except regimes 03, 05, 06, 09 and 17) |
+| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` | 6026 | 010-131 |
+
+Sources: Gipuzkoa,
+[validations and errors of the TicketBAI registration file, v2.0](https://egoitza.gipuzkoa.eus/documents/2456431/27508852/cast+04+01+TICKETBAI+ALTA+2.0.pdf/160167ef-6b84-3c0e-725a-9871e6aa553a);
+Araba,
+[error correction guide, updated 2025-12-15](https://tae.araba.eus/documents/d/araba/guia-correcion-de-errores-pdf).
+The equivalent rules of Bizkaia were not verified.
 
 **Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
 as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
