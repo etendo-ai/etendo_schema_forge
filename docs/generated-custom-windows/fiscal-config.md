@@ -708,6 +708,11 @@ call on a single click, with the menu showing "Creando…" and no confirmation. 
   `tabSectionBinding` and the org-bar error strip are gone): the record is already stored and
   active, so "Guardar" stays disabled until a field is edited.
 
+`useFiscalConfig` also remembers the last configuration loaded per NEO base + organization
+(module-level, `clearFiscalConfigCache()` for tests): a consumer that mounts again — the invoice
+toolbar's fiscal badges, the kebab's «Enviar a SII/TicketBAI» entry — starts from it instead of
+`profile: null` and still re-reads (ETP-6759, see sales-invoice.md).
+
 What stays in the window is presentation only: `fiscalCatalog.js` keeps the territory order, the
 wizard's questions (`regime`, `askNational`, `askVolume`) and the labels; no allowed systems and
 no derived values.

@@ -20,7 +20,7 @@ vi.mock('../fiscalConfig.utils.js', async (importActual) => ({
 
 // --- Import under test ----------------------------------------------------
 
-import { useFiscalConfig, earliestCutoverDate } from '../useFiscalConfig.js';
+import { useFiscalConfig, earliestCutoverDate, clearFiscalConfigCache } from '../useFiscalConfig.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { detectProfile } from '../fiscalConfig.utils.js';
 
@@ -405,5 +405,49 @@ describe('useFiscalConfig — createComplementary updates the state (SII added t
 
     expect(result.current.profile).toBe('tbai');
     expect(result.current.siiRecord).toBeNull();
+  });
+});
+
+// ETP-6759 — after "Confirmar" on an invoice the toolbar re-renders and its fiscal badges mounted
+// again with `profile: null`: the VERI*FACTU badge vanished until the configuration was read again.
+// A consumer that mounts again for the same organization now starts from the last configuration
+// loaded, and still re-reads it.
+describe('useFiscalConfig — a second mount starts from the last loaded configuration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearFiscalConfigCache();
+    vi.mocked(useApiFetch).mockReturnValue(mockApiFetch);
+    vi.mocked(detectProfile).mockReturnValue('verifactu');
+    mockApiFetch.mockImplementation(() => makeSuccessResponse({ id: 'cfg-1', active: true }));
+  });
+
+  afterEach(() => {
+    vi.mocked(detectProfile).mockReturnValue('sii');
+    clearFiscalConfigCache();
+  });
+
+  it('renders the known profile on the first render of a remount, then re-reads', async () => {
+    const first = renderHook(() => useFiscalConfig('org-remount', '/api'));
+    await waitFor(() => expect(first.result.current.profile).toBe('verifactu'));
+    first.unmount();
+    const readsBefore = mockApiFetch.mock.calls.length;
+
+    const profiles = [];
+    const second = renderHook(() => {
+      const value = useFiscalConfig('org-remount', '/api');
+      profiles.push(value.profile);
+      return value;
+    });
+    // No null frame: every render of the remount, the first included, carries the profile.
+    expect(profiles[0]).toBe('verifactu');
+    await waitFor(() => expect(mockApiFetch.mock.calls.length).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+    expect(second.result.current.profile).toBe('verifactu');
+    expect(profiles).not.toContain(null);
+  });
+
+  it('starts empty for an organization never loaded', () => {
+    const { result } = renderHook(() => useFiscalConfig('org-never-loaded', '/api'));
+    expect(result.current.profile).toBeNull();
   });
 });

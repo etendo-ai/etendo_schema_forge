@@ -98,21 +98,46 @@ export function earliestCutoverDate(rows, system) {
   return earliestRaw;
 }
 
+const EMPTY_STATE = {
+  loading: false,
+  error: null,
+  profile: null,
+  siiRecord: null,
+  tbaiRecord: null,
+  verifactuRecord: null,
+  // ETP-5229: earliest-ever cutover date per system, across ALL config rows
+  // (active or deactivated) — see earliestCutoverDate() above.
+  earliestSiiCutoverDate: null,
+  earliestTbaiCutoverDate: null,
+  earliestVerifactuCutoverDate: null,
+};
+
+/**
+ * ETP-6759 — the last configuration loaded per NEO base + organization, kept for the page's life.
+ * A consumer that mounts again (the invoice toolbar's fiscal badges after "Confirmar" re-renders
+ * the toolbar, the kebab's "Enviar a TicketBAI" entry each time the menu opens) used to start from
+ * `profile: null` and render nothing until its own read came back: the VERI*FACTU badge vanished
+ * for a moment after completing an invoice. It now starts from the last known configuration and
+ * still re-reads it on mount, so a change made elsewhere arrives as before.
+ */
+const lastLoaded = new Map();
+
+const cacheKey = (apiBaseUrl, orgId) => `${neoBase(apiBaseUrl)}|${orgId}`;
+
+/** Forgets every remembered configuration (tests; a session change). */
+export function clearFiscalConfigCache() {
+  lastLoaded.clear();
+}
+
 export function useFiscalConfig(orgId, apiBaseUrl) {
   const apiFetch = useApiFetch(neoBase(apiBaseUrl));
-  const [state, setState] = useState({
-    loading: false,
-    error: null,
-    profile: null,
-    siiRecord: null,
-    tbaiRecord: null,
-    verifactuRecord: null,
-    // ETP-5229: earliest-ever cutover date per system, across ALL config rows
-    // (active or deactivated) — see earliestCutoverDate() above.
-    earliestSiiCutoverDate: null,
-    earliestTbaiCutoverDate: null,
-    earliestVerifactuCutoverDate: null,
-  });
+  const key = orgId ? cacheKey(apiBaseUrl, orgId) : null;
+  const [state, setState] = useState(() => (key && lastLoaded.get(key)) || EMPTY_STATE);
+
+  // Remember every settled, error-free configuration of a real organization (a load, "Añadir SII").
+  useEffect(() => {
+    if (key && !state.loading && !state.error && state.profile) lastLoaded.set(key, state);
+  }, [key, state]);
 
   // `{ silent: true }` re-reads without flipping `loading` (ETP-6759): the page keeps its content
   // mounted while it reconciles with the server, instead of swapping in the loading skeleton.

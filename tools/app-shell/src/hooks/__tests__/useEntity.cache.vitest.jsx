@@ -736,7 +736,7 @@ describe('useEntity — shared cache integration (ETP-4563)', () => {
     let releaseStale;
     const staleGate = new Promise((r) => { releaseStale = r; });
     let phase = 'initial';
-    const { fetchMock, counts } = makeFetch({
+    const { fetchMock } = makeFetch({
       handler: ({ method, path }) => {
         if (method === 'GET' && path === '/header/42') {
           if (phase === 'stale') {
@@ -775,12 +775,54 @@ describe('useEntity — shared cache integration (ETP-4563)', () => {
     expect(a.result.current.loading).toBe(false);
 
     // The superseded read's lines were stored in the cache AFTER the delete invalidated it, so
-    // they must have been evicted: reselecting within the freshness window re-asks the server
-    // and shows the post-mutation lines, never the stale s1..s3.
-    const linesBefore = counts.children;
+    // they must have been evicted. Since ETP-6759 the superseded FORCED read is issued again (23e),
+    // so the entry now holds the post-mutation lines that re-read fetched: reselecting within the
+    // freshness window shows them, never the stale s1..s3.
     await act(async () => { a.result.current.handleSelect({ id: '42', grandTotalAmount: 10 }); });
-    await waitFor(() => expect(counts.children).toBe(linesBefore + 1));
     await waitFor(() => expect(a.result.current.children.map(c => c.id)).toEqual(['l2']));
+  });
+
+  // ETP-6759 — "Documento reactivado" with the header still Completado until a reload: the forced
+  // re-read that follows a document action was dropped when another invalidation landed while it
+  // was in flight, and nothing read the record again. It is now re-issued against the newer state.
+  it('23e. a forced re-read superseded by an invalidation is read again and commits the post-action record', async () => {
+    let releaseFirst;
+    const firstGate = new Promise((r) => { releaseFirst = r; });
+    let headerReads = 0;
+    const { fetchMock } = makeFetch({
+      handler: ({ method, path }) => {
+        if (method === 'GET' && path === '/header/77') {
+          headerReads += 1;
+          if (headerReads === 1) return { ...recordOk({ id: '77', documentStatus: 'CO' }), _label: 'record' };
+          if (headerReads === 2) {
+            // The post-action read: held until a second invalidation has landed.
+            return { ok: true, status: 200, _label: 'record', json: async () => { await firstGate; return { response: { data: [{ id: '77', documentStatus: 'DR' }] } }; } };
+          }
+          return { ...recordOk({ id: '77', documentStatus: 'DR' }), _label: 'record' };
+        }
+        return null;
+      },
+    });
+    globalThis.fetch = fetchMock;
+
+    const a = renderHook(() => useEntity('header', 'lines', opts({ skipListFetch: true })), { wrapper });
+    await act(async () => { await a.result.current.fetchById('77'); });
+    expect(a.result.current.selected?.documentStatus).toBe('CO');
+
+    // The document action's refresh: invalidate, then a forced read...
+    let refresh;
+    await act(async () => {
+      a.result.current.invalidateEntityCache();
+      refresh = a.result.current.fetchById('77', { force: true });
+    });
+    // ...and another invalidation lands while that read is in flight.
+    await act(async () => { a.result.current.invalidateEntityCache(); });
+    await act(async () => { releaseFirst(); await refresh; });
+
+    await waitFor(() => expect(a.result.current.selected?.documentStatus).toBe('DR'));
+    expect(a.result.current.editing?.documentStatus).toBe('DR');
+    expect(headerReads).toBe(3);
+    expect(a.result.current.loading).toBe(false);
   });
 
   it('24. a successful handleProcess refetches the cached children of the record', async () => {
