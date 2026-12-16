@@ -1022,12 +1022,13 @@ describe('editing — read-only documents', () => {
     expect(maybe('invoice-inbox-review-save-state')).toBeNull();
   });
 
-  it('a foreign receiver keeps only Discard in the footer', async () => {
+  it('a foreign receiver keeps only Discard in the header and renders no footer', async () => {
     await mountLoaded(ro({ status: 'ERROR', errorCode: 'FOREIGN_RECEIVER', editable: false }));
-    const footer = tid('invoice-inbox-review-footer');
-    expect(within(footer).getByTestId('invoice-inbox-review-discard')).toBeInTheDocument();
-    expect(within(footer).queryByTestId('invoice-inbox-review-confirm')).toBeNull();
-    expect(within(footer).queryByTestId('invoice-inbox-review-mark-reviewed')).toBeNull();
+    const actions = tid('invoice-inbox-review-header-actions');
+    expect(within(actions).getByTestId('invoice-inbox-review-discard')).toBeInTheDocument();
+    expect(within(actions).queryByTestId('invoice-inbox-review-confirm')).toBeNull();
+    expect(within(actions).queryByTestId('invoice-inbox-review-mark-reviewed')).toBeNull();
+    expect(maybe('invoice-inbox-review-footer')).toBeNull();
   });
 });
 
@@ -1528,7 +1529,7 @@ describe('editing — any sign, zero and missing values (ETP-6050 S2)', () => {
     typeAndBlur('invoice-inbox-review-line-0-quantity', '3');
     await waitFor(() => expect(editOps()).toEqual([{ op: 'setLine', index: 0, quantity: 3 }]));
     await waitFor(() => expect(tid('invoice-inbox-review-line-0-quantity')).not.toHaveAttribute('aria-invalid'));
-    expect(tid('invoice-inbox-review-pending')).not.toHaveTextContent(/pendiente/);
+    expect(maybe('invoice-inbox-review-pending')).toBeNull();
     expect(tid('invoice-inbox-review-mark-reviewed')).not.toBeDisabled();
   });
 
@@ -1980,46 +1981,46 @@ describe('editing — confirm flushes the autosave first (ETP-6051)', () => {
   });
 });
 
-describe('editing — the confirm dialog mismatch warning follows the document, not the list row (ETP-6361 live QA)', () => {
+describe('editing — the panel mismatch banner follows the document, not the list row; the confirm popup has no mismatch note (ETP-6361)', () => {
   const printed = (totalAmount) => makeReview({}, { header: { totalAmount, totalSource: 'printed' } });
-  const mismatchWarning = () => maybe('invoice-inbox-confirm-mismatch');
-
-  it('no warning when lines and printed total are 121,00, even though the list row still carries totalMismatch Y', async () => {
-    await mountLoaded(printed(121), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
-    expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull();
-    fireEvent.click(tid('invoice-inbox-review-confirm'));
-    await screen.findByTestId('invoice-inbox-confirm-dialog');
-    expect(mismatchWarning()).toBeNull();
-  });
-
-  it('warns when the document really diverges, even though the list row says totalMismatch N', async () => {
-    await mountLoaded(printed(150), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'N' }, onConfirmed: vi.fn() });
-    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
-    fireEvent.click(tid('invoice-inbox-review-confirm'));
-    await screen.findByTestId('invoice-inbox-confirm-dialog');
-    expect(mismatchWarning()).toBeInTheDocument();
-  });
-
-  it('an edit that makes the lines match the printed total clears the warning in the dialog too', async () => {
-    await mountLoaded(printed(60.5), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
-    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
-    typeAndBlur('invoice-inbox-review-line-0-quantity', '1');
-    await waitFor(() => expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull());
-    fireEvent.click(tid('invoice-inbox-review-confirm'));
-    await screen.findByTestId('invoice-inbox-confirm-dialog');
-    expect(mismatchWarning()).toBeNull();
-  });
-});
-
-describe('editing — the single confirm dialog shows the panel total, not the list row (ETP-6361 live QA, BUG-A)', () => {
-  const stale = { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', grandTotalAmount: 121 };
-  const dialogTotal = () => tid('invoice-inbox-confirm-total-EUR');
   const openConfirm = async () => {
     fireEvent.click(tid('invoice-inbox-review-confirm'));
     await screen.findByTestId('invoice-inbox-confirm-dialog');
   };
 
-  it('after editing a quantity the dialog total equals the panel total, not the saved 121', async () => {
+  it('no banner when lines and printed total are 121,00, even though the list row still carries totalMismatch Y', async () => {
+    await mountLoaded(printed(121), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
+    expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull();
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+
+  it('the banner shows when the document really diverges (list row says N), and the popup still has no mismatch note', async () => {
+    await mountLoaded(printed(150), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'N' }, onConfirmed: vi.fn() });
+    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+
+  it('an edit that makes the lines match the printed total clears the banner', async () => {
+    await mountLoaded(printed(60.5), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
+    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
+    typeAndBlur('invoice-inbox-review-line-0-quantity', '1');
+    await waitFor(() => expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull());
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+});
+
+describe('editing — the single confirm popup summary shows the panel total and vendor, not the list row (ETP-6361 live QA, BUG-A)', () => {
+  const stale = { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', grandTotalAmount: 121 };
+  const dialogTotal = () => tid('invoice-inbox-confirm-single-total-value');
+  const openConfirm = async () => {
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+  };
+
+  it('after editing a quantity the popup total equals the panel total, not the saved 121', async () => {
     await mountLoaded(makeReview(), { row: stale, onConfirmed: vi.fn() });
     typeAndBlur('invoice-inbox-review-line-0-quantity', '21');
     await waitFor(() => expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(1270.5)));
@@ -2028,7 +2029,7 @@ describe('editing — the single confirm dialog shows the panel total, not the l
     expect(dialogTotal()).not.toHaveTextContent(M(121));
   });
 
-  it('with a global discount the dialog total is the discounted panel total', async () => {
+  it('with a global discount the popup total is the discounted panel total', async () => {
     await mountLoaded(makeReview(), { row: stale, onConfirmed: vi.fn() });
     typeAndBlur('invoice-inbox-review-discount-input', '10');
     await waitFor(() => expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(108.9)));
@@ -2040,6 +2041,12 @@ describe('editing — the single confirm dialog shows the panel total, not the l
     await mountLoaded(makeReview(), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW' }, onConfirmed: vi.fn() });
     await openConfirm();
     expect(dialogTotal()).toHaveTextContent(M(121));
+  });
+
+  it('the vendor cell falls back to the list row identifier when the panel has no vendor yet', async () => {
+    await mountLoaded(makeReview(), { row: { ...stale, 'businessPartner$_identifier': 'ACME SL' }, onConfirmed: vi.fn() });
+    await openConfirm();
+    expect(tid('invoice-inbox-confirm-single-vendor-value')).toHaveTextContent('ACME SL');
   });
 });
 

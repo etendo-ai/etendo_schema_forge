@@ -608,3 +608,31 @@ describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured ad
     assert.match(addressSource, /['"`]regionSearchPlaceholder['"`]/);
   });
 });
+
+describe('Invoice Inbox phase-3 locale keys (ETP-6361)', () => {
+  const PHASE3_KEYS = [
+    'invoiceInboxReviewFieldAddress2', 'invoiceInboxConfirmSingleTitle', 'invoiceInboxConfirmSingleBody',
+    'invoiceInboxConfirmSingleSummary', 'invoiceInboxConfirmSingleVendor', 'invoiceInboxConfirmSingleTotal',
+    'invoiceInboxReviewConfirmedToast', 'invoiceInboxConfirmBatchTitleMany', 'invoiceInboxConfirmBatchBodyMany',
+    'invoiceInboxConfirmBatchTitleNone',
+  ];
+  const placeholders = (text) => [...String(text).matchAll(/\{+\s*(\w+)\s*\}+/g)].map((m) => m[1]).sort();
+
+  it('every key exists, non-empty, in en_US, es_ES and es_AR with the same placeholders', () => {
+    for (const key of PHASE3_KEYS) {
+      const reference = placeholders(locales.en_US.genericLabels[key]);
+      for (const [locale, json] of Object.entries(locales)) {
+        const text = json.genericLabels[key];
+        assert.ok(typeof text === 'string' && text.trim() !== '', `${key} missing or empty in ${locale}`);
+        assert.deepEqual(placeholders(text), reference, `${key} placeholders differ in ${locale}`);
+      }
+    }
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxConfirmBatchTitleMany), ['count']);
+  });
+
+  it('the address first line reads "Primera línea" / "First line"', () => {
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
+    assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewFieldAddress, 'First line');
+  });
+});

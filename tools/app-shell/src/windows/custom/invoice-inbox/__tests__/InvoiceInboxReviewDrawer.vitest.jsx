@@ -178,11 +178,10 @@ describe('review drawer — shell, loading and the header', () => {
     expect(findIcon(tid('invoice-inbox-review-header'), ImageIcon)).toBe(tid('FileIcon__review-header'));
   });
 
-  it('header: "{n} de {total}" never wraps, and prev / next call the nav', async () => {
+  it('header: there is no "N de M" position counter, and prev / next call the nav', async () => {
     const { nav } = await renderLoaded(makeReview());
-    const position = tid('invoice-inbox-review-position');
-    expect(position).toHaveTextContent('2 de 5');
-    expect(position.className).toMatch(/whitespace-nowrap/);
+    expect(maybe('invoice-inbox-review-position')).toBeNull();
+    expect(screen.queryByText(/\b2 de 5\b/)).toBeNull();
     fireEvent.click(tid('invoice-inbox-review-prev'));
     fireEvent.click(tid('invoice-inbox-review-next'));
     // Moving on first waits for the pending saves (`flush`), so the nav call is async.
@@ -190,9 +189,27 @@ describe('review drawer — shell, loading and the header', () => {
     await waitFor(() => expect(nav.goNext).toHaveBeenCalledTimes(1));
   });
 
-  it('header: no position text when the document is not among the loaded rows; chevrons disable at the ends', async () => {
+  it('header: prev / next sit right after the file name, on the left cluster; the actions on the right in the design order', async () => {
+    await renderLoaded(makeReview({}, { validation: { missing: [] } }), { onReprocess: vi.fn(), onConfirmed: vi.fn() });
+    const follows = (a, b) => Boolean(tid(a).compareDocumentPosition(tid(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows('invoice-inbox-review-prev', 'invoice-inbox-review-next')).toBe(true);
+    expect(follows('invoice-inbox-review-title', 'invoice-inbox-review-prev')).toBe(true);
+    expect(follows('invoice-inbox-review-next', 'invoice-inbox-review-header-actions')).toBe(true);
+    const actions = tid('invoice-inbox-review-header-actions');
+    const order = ['confirm', 'mark-reviewed', 'reprocess', 'discard'].map((n) => tid(`invoice-inbox-review-${n}`));
+    order.forEach((el) => expect(actions).toContainElement(el));
+    for (let i = 0; i < order.length - 1; i += 1) {
+      expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(follows('invoice-inbox-review-discard', 'invoice-inbox-review-close')).toBe(true);
+    expect(tid('invoice-inbox-review-discard').textContent.trim()).toBe('');
+    // No action button lives in the footer any more.
+    const footer = maybe('invoice-inbox-review-footer');
+    if (footer) expect(footer.querySelector('button')).toBeNull();
+  });
+
+  it('header: chevrons disable at the ends', async () => {
     await renderLoaded(makeReview(), { nav: { position: null, canPrev: false, canNext: false } });
-    expect(maybe('invoice-inbox-review-position')).toBeNull();
     expect(tid('invoice-inbox-review-prev')).toBeDisabled();
     expect(tid('invoice-inbox-review-next')).toBeDisabled();
   });
@@ -896,19 +913,18 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
-  it('says the individual confirmation reactivates an inactive term instead of creating one (D24)', async () => {
+  it('the individual confirmation says nothing about reactivating an inactive term (D24)', async () => {
     await withConfirm(makeReview({}, { header: {
       dueDate: '2026-08-31',
       proposedPaymentTerms: { name: '45 Días', days: 45, scopeKey: 'ORG1', reactivate: true },
     } }));
     fireEvent.click(confirmBtn());
-    expect(await screen.findByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toHaveTextContent(
-      L('invoiceInboxConfirmReactivatePaymentTermOne', { count: 1 }),
-    );
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+    expect(maybe('invoice-inbox-confirm-reactivated-payment-terms')).toBeNull();
     expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
   });
 
-  it('shows the deferred payment term in the individual confirmation before sending the request', async () => {
+  it('the individual confirmation shows no payment-term note and sends nothing until accepted', async () => {
     await withConfirm(makeReview({}, { header: {
       mixedPaymentSchedule: true,
       printedDueDate: '2026-08-30',
@@ -922,9 +938,8 @@ describe('review drawer — confirm', () => {
       L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
     );
     fireEvent.click(confirmBtn());
-    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent(
-      L('invoiceInboxConfirmNewPaymentTermOne', { count: 1 }),
-    );
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+    expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
     expect(confirmCalls()).toHaveLength(0);
     fireEvent.click(tid('invoice-inbox-confirm-cancel'));
     expect(maybe('invoice-inbox-confirm-confirm')).toBeNull();
@@ -1068,10 +1083,22 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
-  it('the footer keeps 76px of right padding clear of the chat bubble and its actions wrap in their own group', async () => {
-    await withConfirm(makeReview());
-    expect(tid('invoice-inbox-review-footer').className).toContain('pr-[76px]');
-    expect(within(tid('invoice-inbox-review-footer-actions')).getByTestId('invoice-inbox-review-confirm')).toBeInTheDocument();
+  it('the footer keeps 76px of right padding clear of the chat bubble and holds only the counter text, no buttons', async () => {
+    await withConfirm(makeReview({}, { validation: { missing: ['vendor', 'invoiceDate'] } }));
+    const footer = tid('invoice-inbox-review-footer');
+    expect(footer.className).toContain('pr-[76px]');
+    expect(footer).toHaveTextContent('2 obligatorios pendientes');
+    expect(footer.querySelector('button')).toBeNull();
+    expect(maybe('invoice-inbox-review-footer-actions')).toBeNull();
+  });
+
+  it('the footer renders nothing for a document with no pending field that is not READY, and "Revisada por ti" for a READY one', async () => {
+    const plain = await withConfirm(makeReview());
+    expect(maybe('invoice-inbox-review-footer')).toBeNull();
+    plain.unmount();
+    await withConfirm(makeReview({ status: 'READY' }));
+    expect(tid('invoice-inbox-review-footer')).toHaveTextContent('Revisada por ti');
+    expect(tid('invoice-inbox-review-footer').querySelector('button')).toBeNull();
   });
 
   it('the duplicate banner says the confirm is blocked until it is resolved', async () => {
