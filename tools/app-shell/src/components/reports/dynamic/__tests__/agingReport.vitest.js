@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/agingReport.js
 import {
-  agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingDocBalance, agingExportShowDetails, agingFilterRows, agingInitialState,
-  agingIsOpen, agingNextSort, agingOverdueAmount, agingOverdueRows, agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
+  agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingDocBalance, agingExportScope, agingFilterRows, agingInitialState,
+  agingIsOpen, agingNextSort, agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
 } from '../agingReport.js';
 
 const REPORT = {
@@ -39,6 +39,11 @@ describe('agingInitialState / agingQueryParams / agingRequestBody', () => {
     const state = { orgId: 'O1', dateTo: '2026-12-09', bPartnerId: 'B1', column1: '30', column2: '60', column3: '90', column4: '120' };
     expect(agingQueryParams(state, 'GL1')).toEqual({ orgId: 'O1', glId: 'GL1', currentDate: '2026-12-09', bPartnerId: 'B1', column1: '30', column2: '60', column3: '90', column4: '120' });
     expect(agingQueryParams({ ...state, bPartnerId: undefined, column2: undefined })).toMatchObject({ glId: '', bPartnerId: '', column2: '' });
+  });
+
+  it('sends the overdue filter only when enabled', () => {
+    expect(agingQueryParams({ overdueOnly: true })).toHaveProperty('overdueOnly', true);
+    expect(agingQueryParams({ overdueOnly: false })).not.toHaveProperty('overdueOnly');
   });
 
   it('the bracket limits are sent as typed: an empty one stays empty', () => {
@@ -87,8 +92,9 @@ describe('agingBracketColumns / agingAmountFields', () => {
   });
 
   it('amount fields run current, the brackets shown, total, credits, net', () => {
-    expect(agingAmountFields(agingBracketColumns({ ...meta, showBucket2: false, showBucket3: false, showBucket4: false })))
-      .toEqual(['current', 'days30', 'days150plus', 'total', 'credits', 'net']);
+    const brackets = agingBracketColumns({ ...meta, showBucket2: false, showBucket3: false, showBucket4: false });
+    expect(agingAmountFields(brackets)).toEqual(['current', 'days30', 'days150plus', 'total', 'credits', 'net']);
+    expect(agingAmountFields(brackets, true)).toEqual(['days30', 'days150plus', 'total', 'credits', 'net']);
   });
 });
 
@@ -105,7 +111,9 @@ describe('totals, document balance, filter, sort, fold', () => {
   });
 
   it('a document balance is the sum of its buckets', () => {
-    expect(agingDocBalance({ current: 1, days30: 2, days60: '3', days150plus: 4 })).toBe(10);
+    const doc = { current: 1, days30: 2, days60: '3', days150plus: 4 };
+    expect(agingDocBalance(doc)).toBe(10);
+    expect(agingDocBalance(doc, true)).toBe(9);
     expect(agingDocBalance(undefined)).toBe(0);
   });
 
@@ -129,43 +137,33 @@ describe('totals, document balance, filter, sort, fold', () => {
     expect(agingNextSort({ field: 'total', direction: 'desc' }, 'total')).toEqual({ field: 'total', direction: 'asc' });
   });
 
-  it('a contact is open when the base says so, flipped by the toggled ones; the export asks for details only if one is open', () => {
+  it('a contact is open when the base says so, flipped by the toggled ones', () => {
     expect(agingIsOpen({ all: false, flipped: new Set() }, rows[0])).toBe(false);
     expect(agingIsOpen({ all: false, flipped: new Set(['b1']) }, rows[0])).toBe(true);
     expect(agingIsOpen({ all: true, flipped: new Set(['b1']) }, rows[0])).toBe(false);
-    expect(agingExportShowDetails(rows, { all: false, flipped: new Set() })).toBe(false);
-    expect(agingExportShowDetails(rows, { all: false, flipped: new Set(['b2']) })).toBe(true);
-    expect(agingExportShowDetails(rows, { all: true, flipped: new Set() })).toBe(true);
+  });
+
+  it('exports the displayed order and only expanded contacts in that order', () => {
+    const ordered = [rows[1], rows[0]];
+    expect(agingExportScope(ordered, { all: true, flipped: new Set() })).toEqual({
+      visibleContactIds: ['b2', 'b1'], expandedContactIds: ['b2', 'b1'], showDetails: true,
+    });
+    expect(agingExportScope(ordered, { all: true, flipped: new Set(['b2', 'hidden']) })).toEqual({
+      visibleContactIds: ['b2', 'b1'], expandedContactIds: ['b1'], showDetails: true,
+    });
+  });
+
+  it('exports explicit empty arrays after a search hides every contact, even when expand-all is active', () => {
+    expect(agingExportScope([], { all: true, flipped: new Set() })).toEqual({
+      visibleContactIds: [], expandedContactIds: [], showDetails: false,
+    });
+    expect(agingExportScope([rows[0]], { all: false, flipped: new Set(['b2']) })).toEqual({
+      visibleContactIds: ['b1'], expandedContactIds: [], showDetails: false,
+    });
   });
 });
 
-describe('agingOverdueAmount / agingOverdueRows / agingShortcuts', () => {
-  const rows = [
-    { bPartnerId: 'A', current: 10, days30: 0, days150plus: 0, docs: [{ docNo: '1', current: 10 }] },
-    { bPartnerId: 'B', current: 5, days30: 2, days60: 3, docs: [{ docNo: '2', current: 5 }, { docNo: '3', days60: 3 }, { docNo: '4', days30: 2 }] },
-    { bPartnerId: 'C', current: 1, days120: 4 },
-  ];
-
-  it('overdue is every bucket but current', () => {
-    expect(agingOverdueAmount(rows[0])).toBe(0);
-    expect(agingOverdueAmount(rows[1])).toBe(5);
-    expect(agingOverdueAmount({ days30: -3, days60: 2 })).toBe(-1);
-    expect(agingOverdueAmount(undefined)).toBe(0);
-  });
-
-  it('off keeps the rows as they are', () => {
-    expect(agingOverdueRows(rows, false)).toBe(rows);
-  });
-
-  it('on drops fully-current contacts and current documents, keeping every column, and does not mutate the input', () => {
-    const out = agingOverdueRows(rows, true);
-    expect(out.map((r) => r.bPartnerId)).toEqual(['B', 'C']);
-    expect(out[0].docs.map((d) => d.docNo)).toEqual(['3', '4']);
-    expect(out[0]).toMatchObject({ current: 5, days30: 2, days60: 3 });
-    expect(out[1]).not.toHaveProperty('docs');
-    expect(rows[1].docs).toHaveLength(3);
-  });
-
+describe('agingShortcuts', () => {
   it('shortcuts come from currentDate, known kinds only; today when none is declared', () => {
     const report = (shortcuts) => ({ parameters: [{ name: 'currentDate', shortcuts }] });
     expect(agingShortcuts(report(['today', 'lastMonthEnd', 'bogus']))).toEqual(['today', 'lastMonthEnd']);
