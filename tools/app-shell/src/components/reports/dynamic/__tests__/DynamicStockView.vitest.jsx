@@ -240,7 +240,7 @@ describe('DynamicStockView', () => {
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ compareDate: '2026-10-31' }));
   });
 
-  it('a product row shows its reference apart, "Sin stock" on a zero-stock one and no average cost with a comparison', async () => {
+  it('a product row shows its reference apart, "Sin stock" on a zero-stock one and a cost per date (no change columns) with a comparison', async () => {
     stockAnswer = { ...STOCK, rows: [STOCK.rows[0], item({ node_id: 'warehouse:W1|item:W1:P1', qty: 0, value: 0 })], kpis: { ...STOCK.kpis, productsWithoutStock: 1, productCount: 2 } };
     renderView();
     await screen.findByTestId('DynamicStockTable');
@@ -251,7 +251,12 @@ describe('DynamicStockView', () => {
     stockAnswer = { ...stockAnswer, compare: true, rows: stockAnswer.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -7, valueVariation: -70, qtyVariationPct: -100, valueVariationPct: -100 })) };
     fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous-month' } });
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct').length).toBeGreaterThan(0));
-    expect(screen.queryByTestId('DynamicStockTable__avgCostHead')).toBeNull();
+    // The cost is a figure of each date: one cost group header, a column per date, and no variation columns for it.
+    expect(screen.getByTestId('DynamicStockTable__avgCostHead')).toHaveAttribute('colspan', '2');
+    expect(screen.getByTestId('DynamicStockTable__cost-cur')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicStockTable__cost-ref')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicStockTable__cost-var')).toBeNull();
+    expect(screen.queryByTestId('DynamicStockTable__cost-pct')).toBeNull();
     // Units % only when units is the only measure; value always has it.
     expect(screen.queryAllByTestId('DynamicStockTable__unitsVariationPct')).toHaveLength(0);
     expect(screen.getAllByTestId('DynamicStockTable__valueVariationPct')[0]).toHaveTextContent('▼');
@@ -584,7 +589,7 @@ describe('DynamicStockView', () => {
     });
   });
 
-  // CP-27: the cost column is "Coste" and a product with no stock still shows what it costs.
+  // CP-27: the cost column is "Coste" and a product with no stock still shows what it costs; CP-34: with a comparison it shows at both dates.
   describe('cost column', () => {
     const rowOf = (id) => screen.getAllByTestId('DynamicStockTable__row').find((r) => r.dataset.nodeId === id);
     const costOf = (id) => rowOf(id).querySelector('[data-testid="DynamicStockTable__avgCost"]');
@@ -610,7 +615,7 @@ describe('DynamicStockView', () => {
       expect(rowOf('warehouse:W1|item:W1:P2').textContent).toMatch(/0[.,]00/); // the value of a product with no stock stays 0,00
     });
 
-    it('the cost column stays hidden with a comparison and with a single measure', async () => {
+    it('the cost column stays hidden with a single measure (quantity alone, value alone)', async () => {
       stockAnswer = ZERO;
       renderView();
       await screen.findByTestId('DynamicStockTable');
@@ -620,6 +625,35 @@ describe('DynamicStockView', () => {
       await waitFor(() => expect(screen.queryByTestId('DynamicStockTable__sort-qty')).toBeNull());
       expect(screen.queryByTestId('DynamicStockTable__avgCostHead')).toBeNull();
       expect(screen.queryAllByTestId('DynamicStockTable__avgCost')).toHaveLength(0);
+      expect(screen.queryAllByTestId('DynamicStockTable__avgCostRef')).toHaveLength(0);
+    });
+
+    it('with a comparison and "Cantidad, unidad y valor" the cost shows at both dates; a group and the total leave both blank; without a comparison there is only one', async () => {
+      const compared = (r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20, qtyVariationPct: -28.6, valueVariationPct: -28.6 });
+      stockAnswer = {
+        ...ZERO,
+        compare: true,
+        rows: ZERO.rows.map((r) => compared(r.type === 'item' && r.product_id === 'P1' ? { ...r, unit_cost: 10, unit_cost_ref: 8.5 } : r)),
+        totals: compared({ ...ZERO.totals, qty: 5, value: 50 }),
+      };
+      renderView({ search: '?compare=previous-month' });
+      await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__avgCostRef').length).toBeGreaterThan(0));
+      const refOf = (id) => rowOf(id).querySelector('[data-testid="DynamicStockTable__avgCostRef"]');
+      expect(costOf('warehouse:W1|item:W1:P1').textContent).toMatch(/10/);
+      expect(refOf('warehouse:W1|item:W1:P1').textContent).toMatch(/8[.,]5/);
+      expect(refOf('warehouse:W1|item:W1:P3')).toHaveTextContent('—'); // no cost at the compared date either
+      for (const cell of [costOf('warehouse:W1'), refOf('warehouse:W1')]) expect(cell).toHaveTextContent(/^$/);
+      const totals = screen.getByTestId('DynamicStockTable__totals');
+      for (const id of ['avgCost', 'avgCostRef']) expect(totals.querySelector(`[data-testid="DynamicStockTable__${id}"]`)).toHaveTextContent(/^$/);
+      expect(screen.getByTestId('DynamicStockTable__cost-cur')).toBeInTheDocument();
+    });
+
+    it('with a comparison and the value alone (or the quantity alone) there is no cost column', async () => {
+      stockAnswer = { ...ZERO, compare: true, rows: ZERO.rows.map((r) => ({ ...r, qty_ref: 7, value_ref: 70, qtyVariation: -2, valueVariation: -20, qtyVariationPct: -28.6, valueVariationPct: -28.6 })) };
+      renderView({ search: '?compare=previous-month&measure=value' });
+      await screen.findByTestId('DynamicStockTable');
+      expect(screen.queryByTestId('DynamicStockTable__avgCostHead')).toBeNull();
+      expect(screen.queryAllByTestId('DynamicStockTable__avgCostRef')).toHaveLength(0);
     });
   });
 

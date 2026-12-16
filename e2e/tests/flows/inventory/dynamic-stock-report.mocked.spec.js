@@ -251,12 +251,14 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicStockKpis__stockValueRef')).toContainText(fmtDate('2023-02-28'));
     });
 
-    test('comparison headers per measure; the average cost column is hidden while comparing', async ({ page }) => {
+    test('comparison headers per measure; the cost column shows at both dates while comparing', async ({ page }) => {
       await open(page, `&dateTo=${LEAP_DAY}`);
-      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // both measures, no comparison
+      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // both measures, no comparison: a single cost column
       await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
-      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // one cost header over a column per date
+      await expect(page.getByTestId('DynamicStockTable__cost-cur')).toBeVisible();
+      await expect(page.getByTestId('DynamicStockTable__cost-ref')).toBeVisible();
       // All three KPI cards compare, "Productos sin stock" too (CP-22): 1 now against 2 then.
       await expect(page.getByTestId('DynamicStockKpis__withoutStockRef')).toContainText(fmtDate('2024-01-31'));
       await expect(page.getByTestId('DynamicStockKpis__withoutStockDelta')).toContainText('1');
