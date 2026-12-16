@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /**
  * Inline-create sub-modal opened from RejectQuotationModal when the user
@@ -70,15 +71,7 @@ export default function CreateRejectReasonModal({
       <div onClick={(e) => e.stopPropagation()} style={cardStyle}>
 
         <div style={{ padding: '14px 16px 0', position: 'relative' }}>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            style={{ ...closeBtnStyle, opacity: loading ? 0.5 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
-            aria-label={ui('cancel')}
-          >
-            &times;
-          </button>
+          <PopupCloseButton onClick={onClose} disabled={loading} style={{ top: 6, right: 6 }} data-testid="create-reject-reason-close" />
           <div style={{ fontSize: 14, fontWeight: 500, color: 'hsl(var(--foreground))', marginBottom: 12 }}>
             {ui('createRejectReasonTitle')}
           </div>
@@ -121,36 +114,24 @@ export default function CreateRejectReasonModal({
           display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8,
           padding: '12px 16px', borderTop: '0.5px solid hsl(var(--border-subtle))',
         }}>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            style={{
-              ...btnSecondary,
-              opacity: loading ? 0.5 : 1,
-              cursor: loading ? 'not-allowed' : 'pointer',
-            }}
-          >
+          <PopupButton variant="secondary" onClick={onClose} disabled={loading} data-testid="create-reject-reason-cancel">
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
             onClick={handleSubmit}
+            loading={loading}
             disabled={!canSubmit}
-            style={{
-              ...(canSubmit ? btnPrimary : btnPrimaryDisabled),
-              cursor: canSubmit ? 'pointer' : 'not-allowed',
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-            }}
-          >
-            {loading && (
-              <svg style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }}
+            labelOnly={!loading}
+            icon={loading ? (
+              <svg style={{ width: 20, height: 20, animation: 'spin 1s linear infinite' }}
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
               </svg>
-            )}
+            ) : null}
+            data-testid="create-reject-reason-confirm"
+          >
             {loading ? ui('soProcessing') : ui('rejectReasonCreateConfirm')}
-          </button>
+          </PopupButton>
           <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
         </div>
       </div>
@@ -170,12 +151,6 @@ const cardStyle = {
   boxShadow: '0 8px 30px hsl(var(--foreground) / 0.12)', border: '0.5px solid hsl(var(--border-subtle))',
 };
 
-const closeBtnStyle = {
-  position: 'absolute', top: 10, right: 12,
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-  background: 'none', border: 'none', color: 'hsl(var(--muted-foreground))',
-};
-
 const inputStyle = {
   width: '100%', fontSize: 13, color: 'hsl(var(--foreground))',
   border: '1px solid hsl(var(--border-control))', borderRadius: 6, padding: '7px 10px',
@@ -183,28 +158,3 @@ const inputStyle = {
   outline: 'none',
 };
 
-// Mirrors the cancel / save palette used by EntityCreationModal (see
-// tools/app-shell/src/components/contract-ui/modal-styles.js → btnCancel /
-// btnSaveEnabled). Same fontFamily, same rounded-full radius, same
-// black-on-disabled-grey contrast as "Guardar contacto".
-const btnSecondary = {
-  fontSize: 14, fontWeight: 500, padding: '8px 18px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  border: '1px solid hsl(var(--border-control))', background: 'hsl(var(--card))', color: 'hsl(var(--foreground))',
-  boxShadow: '0px 1px 2px hsl(var(--foreground) / 0.05)',
-};
-
-const btnPrimary = {
-  fontSize: 14, fontWeight: 500, padding: '8px 18px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  border: 'none', background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
-};
-
-const btnPrimaryDisabled = {
-  fontSize: 14, fontWeight: 500, padding: '8px 18px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  // ETP-5378 QA follow-up — same ETP-4554 mis-mapping as RejectQuotationModal, which this
-  // modal is opened from: the Figma light grey became `--card` (the surface white), matching
-  // the label colour and making the button invisible. See the note there for the full history.
-  border: 'none', background: 'hsl(var(--border-control))', color: 'hsl(var(--card))',
-};

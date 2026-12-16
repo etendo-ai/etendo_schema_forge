@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog.jsx';
-import { Button } from '@/components/ui/button.jsx';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI } from '@/i18n';
 import { extractErrorMessage } from '@/hooks/useEntity';
@@ -73,29 +73,28 @@ export function useRowDelete({ apiBaseUrl, entity = 'header', token, onSuccess, 
       open={Boolean(pending)}
       onOpenChange={(open) => { if (!open) close(); }}
       data-testid="Dialog__ab22b5">
-      <DialogContent className="max-w-sm" data-testid="DialogContent__ab22b5">
+      <DialogContent hideClose className="max-w-sm" data-testid="DialogContent__ab22b5">
+        <PopupCloseButton onClick={close} data-testid="row-delete-close" />
         <DialogHeader data-testid="DialogHeader__ab22b5">
           <DialogTitle data-testid="DialogTitle__ab22b5">{ui('deleteConfirmTitle')}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__ab22b5">{ui('deleteConfirmMessage')}</DialogDescription>
         </DialogHeader>
-        <DialogFooter data-testid="DialogFooter__ab22b5">
-          <DialogClose asChild data-testid="DialogClose__ab22b5">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={deleting}
-              data-testid="Button__ab22b5">{ui('cancel')}</Button>
-          </DialogClose>
-          <Button
-            variant="destructive"
-            size="sm"
+        <PopupFooter data-testid="DialogFooter__ab22b5">
+          <PopupButton
+            variant="secondary"
+            onClick={close}
+            disabled={deleting}
+            data-testid="Button__ab22b5">{ui('cancel')}</PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly
             disabled={deleting}
             data-testid="row-quick-action-delete-confirm"
             onClick={confirm}
           >
             {ui('delete')}
-          </Button>
-        </DialogFooter>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

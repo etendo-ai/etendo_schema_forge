@@ -94,7 +94,7 @@ describe('InvoicePickerModal — shell', () => {
     const onClose = vi.fn();
     render(<InvoicePickerModal {...BASE} onSelect={onSelect} onClose={onClose} />);
     const dialog = within(screen.getByTestId('invoice-picker-picker-modal'));
-    fireEvent.click(dialog.getByLabelText('cancel'));
+    fireEvent.click(dialog.getByLabelText('close'));
     fireEvent.click(dialog.getByText('cancel'));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(onSelect).not.toHaveBeenCalled();

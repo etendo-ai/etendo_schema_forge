@@ -5,7 +5,8 @@ import {
 import { useUI } from '@/i18n';
 import { CopyButton } from '@/components/ui/copy-button.jsx';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -126,7 +127,8 @@ export default function CustomFieldDialog({
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !saving) onCancel(); }} data-testid="Dialog__cf6589">
-      <DialogContent className="sm:max-w-lg" data-testid="CustomFieldDialog">
+      <DialogContent className="sm:max-w-lg" hideClose data-testid="CustomFieldDialog">
+        <PopupCloseButton onClick={() => { if (!saving) onCancel(); }} data-testid="CustomFieldDialog__close" />
         <form onSubmit={submit} noValidate>
           <DialogHeader data-testid="DialogHeader__cf6589">
             <DialogTitle data-testid="DialogTitle__cf6589">{title}</DialogTitle>
@@ -168,6 +170,7 @@ export default function CustomFieldDialog({
                 {TYPE_CHOICES.map(({ type, Icon, labelKey, hintKey }) => {
                   const selected = dataType === type;
                   return (
+                    // popup-button-ok: type picker card (radio), body content
                     <button
                       key={type}
                       type="button"
@@ -205,6 +208,7 @@ export default function CustomFieldDialog({
                   <div className="grid justify-items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__optionsError">
                     <span>{optionsError}</span>
                     {onRetryOptions && (
+                      // popup-button-ok: inline retry link inside the options body
                       <Button type="button" variant="outline" size="sm" onClick={onRetryOptions} data-testid="CustomFieldDialog__optionsRetry">{ui('retry')}</Button>
                     )}
                   </div>
@@ -224,6 +228,7 @@ export default function CustomFieldDialog({
                             if (event.key === 'Enter') { event.preventDefault(); addOption(); }
                           }}
                           data-testid="CustomFieldDialog__option" />
+                        {/* popup-button-ok: option reorder icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -234,6 +239,7 @@ export default function CustomFieldDialog({
                           title={ui('customFieldsMoveUp')}
                           onClick={() => moveOption(index, -1)}
                           data-testid="CustomFieldDialog__optionUp"><ArrowUpIcon className="h-4 w-4" data-testid="ArrowUpIcon__cf6589" /></Button>
+                        {/* popup-button-ok: option reorder icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -244,6 +250,7 @@ export default function CustomFieldDialog({
                           title={ui('customFieldsMoveDown')}
                           onClick={() => moveOption(index, 1)}
                           data-testid="CustomFieldDialog__optionDown"><ArrowDownIcon className="h-4 w-4" data-testid="ArrowDownIcon__cf6589" /></Button>
+                        {/* popup-button-ok: option icon button, body content */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -259,6 +266,7 @@ export default function CustomFieldDialog({
                   </ol>
                 )}
                 <div>
+                  {/* popup-button-ok: add-option row control in the body */}
                   <Button type="button" variant="outline" size="sm" onClick={addOption} disabled={optionsLoading} data-testid="CustomFieldDialog__addOption">
                     <PlusIcon className="mr-1.5 h-4 w-4" data-testid="PlusIcon__cf6589" />{ui('customFieldsAddOption')}
                   </Button>
@@ -282,13 +290,18 @@ export default function CustomFieldDialog({
             </div>
             {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__error">{error}</p>}
           </div>
-          <DialogFooter data-testid="DialogFooter__cf6589">
-            <Button type="button" variant="outline" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</Button>
-            <Button type="submit" disabled={saving || (dataType === 'L' && (optionsLoading || Boolean(optionsError)))} data-testid="CustomFieldDialog__submit">
-              {saving && <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="CircleNotchIcon__cf6589" />}
+          <PopupFooter data-testid="DialogFooter__cf6589">
+            <PopupButton variant="secondary" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</PopupButton>
+            <PopupButton
+              type="submit"
+              loading={saving}
+              disabled={dataType === 'L' && (optionsLoading || Boolean(optionsError))}
+              icon={saving ? <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="CircleNotchIcon__cf6589" /> : null}
+              labelOnly={!saving}
+              data-testid="CustomFieldDialog__submit">
               {field ? ui('saveChanges') : ui('customFieldsCreate')}
-            </Button>
-          </DialogFooter>
+            </PopupButton>
+          </PopupFooter>
         </form>
       </DialogContent>
     </Dialog>

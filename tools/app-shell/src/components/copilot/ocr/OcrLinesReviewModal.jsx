@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import KindRenderer from './kinds/KindRenderer.jsx';
 
 /* eslint-disable react/prop-types */
@@ -45,14 +46,13 @@ export default function OcrLinesReviewModal({ columns = [], lines = [], initialR
             <h2 className="text-lg font-semibold text-foreground">{ui('ocrLinesReviewTitle')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{ui('ocrLinesReviewSubtitle')}</p>
           </div>
-          <button
-            type="button"
+          <PopupButton
+            variant="close"
             onClick={onCancel}
             aria-label={ui('ocrReviewCancel')}
-            className="text-muted-foreground hover:text-muted-foreground"
-          >
+            data-testid="PopupButton__cdff87">
             <XIcon size={18} data-testid="X__cdff87" />
-          </button>
+          </PopupButton>
         </div>
 
         <div className="flex-1 overflow-auto px-5 pb-3">
@@ -105,32 +105,24 @@ export default function OcrLinesReviewModal({ columns = [], lines = [], initialR
 
         <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-5 py-3">
           {onBack && (
-            <button
-              type="button"
+            <PopupButton
+              variant="secondary"
               onClick={() => {
                 onStateChange?.(rows.map((row) => ({ ...row })));
                 onBack();
               }}
-              className="mr-auto rounded-full border border-border-control bg-card px-5 py-2 text-sm font-medium text-foreground hover:bg-muted"
+              style={{ marginRight: 'auto' }}
               data-testid="ocr-lines-back"
             >
               {ui('back')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-full border border-border-control bg-card px-5 py-2 text-sm font-medium text-foreground hover:bg-muted"
-          >
+          <PopupButton variant="secondary" onClick={onCancel} data-testid="PopupButton__cdff87">
             {ui('ocrReviewCancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            className="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
+          </PopupButton>
+          <PopupButton labelOnly onClick={handleSubmit} data-testid="PopupButton__cdff87">
             {ui('ocrReviewSubmit')}
-          </button>
+          </PopupButton>
         </div>
       </div>
     </div>
