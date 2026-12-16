@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
-import { isTotalMismatch } from './invoiceInboxConfirmModel.js';
+import { isTotalMismatch, normalizeMatching } from './invoiceInboxConfirmModel.js';
 import { confirmInboxDocument } from './invoiceInboxApi.js';
 import { isConfirmableRow } from './invoiceInboxFilters.js';
 import {
@@ -17,7 +17,7 @@ const NETWORK_CODE = 'network';
  * the request's `timing` when above 0.
  *
  * @returns {Promise<{ok: true, entry: object} | {ok: false, failure: object, stops: boolean}>}
- *   `entry` is `{id, documentNo, invoiceId, createdProducts, createdVendor, alreadyConfirmed}`;
+ *   `entry` is `{id, documentNo, invoiceId, createdProducts, createdVendor, alreadyConfirmed, matching}`;
  *   `failure` is `{id, fileName, code, reasonKey, detail}` or, for a network error, `{…, reasonText}`
  *   (already translated)
  */
@@ -37,6 +37,7 @@ export async function confirmRow(apiFetch, row, { shareMs = 0 } = {}) {
           createdVendor: Boolean(result.createdVendor),
           alreadyConfirmed: Boolean(result.alreadyConfirmed),
           totalMismatch: isTotalMismatch(result.totalMismatch),
+          matching: normalizeMatching(result.matching),
         },
       };
     }

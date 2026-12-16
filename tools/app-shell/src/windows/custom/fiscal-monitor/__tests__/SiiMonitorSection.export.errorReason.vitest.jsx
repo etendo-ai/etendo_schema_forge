@@ -29,7 +29,7 @@ function mockApiFetch(mainRows, siiDataRows) {
 
 let currentApiFetch = mockApiFetch([], []);
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => currentApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@/lib/formatAmount.js', () => ({ formatAmount: (v) => String(v ?? '') }));
@@ -289,5 +289,28 @@ describe('SiiMonitorSection — cutover criteria uses the direction date', () =>
     const calls = criteriaFields('receivedInvoices');
     expect(calls.length).toBeGreaterThanOrEqual(2); // list + export
     for (const fields of calls) expect(fields).toEqual(['accountingDate']);
+  });
+});
+
+// An invoice in SII scope that was never sent has no stored status: it reads "Pendiente" like in
+// the invoice list, on screen and in the CSV.
+describe('SiiMonitorSection — invoice without a stored status', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads as pending from the cutover date on, in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    const getCsv = captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+
+    expect(await screen.findByTestId('status-pill')).toHaveTextContent('PE');
+    await userEvent.click(screen.getByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    expect(getCsv()).toContain('"fiscalMonitor.status.sii.PE"');
+  });
+
+  it('keeps the status empty when the organization has no cutover date', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    render(<SiiMonitorSection {...baseProps} />);
+    expect(await screen.findByTestId('status-pill')).toBeEmptyDOMElement();
   });
 });

@@ -247,23 +247,23 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   the date is the viewer's local calendar day of the `graceEndsAt` instant, formatted with
   `formatCalendarDate` in the UI locale.
   - Owner (`ownedByAccount: true`, the signal ETP-5742 gates re-subscription on, via
-    `ownsEnvironmentSubscription`): **Update payment** → `/account`, where the Subscription section
-    opens the Stripe Customer Portal. With the `my-companies-page` flag on (ETP-6060) it leads to
-    `/companies?subscription=<clientId>` instead, which opens "Mis empresas" with that company's
-    subscription unfolded (`useSubscriptionPath`, `lib/myCompanies/subscriptionPath.js`).
+    `ownsEnvironmentSubscription`): **Update payment** → `/companies?subscription=<clientId>`
+    (ETP-6060), which opens "Mis empresas" with that company's subscription unfolded; its
+    Subscription section opens the Stripe Customer Portal (`subscriptionPath`,
+    `lib/myCompanies/subscriptionPath.js`). Before ETP-6731 retired the `my-companies-page` flag,
+    the flag-off destination was `/account`.
   - Anyone else: *"Contact your company's administrator."*, no button.
 - **Escalation:** more than 3 days (`BILLING_WARNING_ESCALATION_DAYS`) before `graceEndsAt` it is
   amber and can be dismissed for the browser session (sessionStorage key
   `etendo:billing-warning-dismissed:<clientId>:<graceEndsAt>`, so a new failed payment warns
   again; storage failures only mean it shows again). In the last 3 days it is red
   (`data-variant="destructive"`, `role="alert"`) and has no close button.
-- **Hidden on `/account` and `/upgrade`:** `/account` is the CTA's own destination and already
+- **Hidden on `/companies` and `/upgrade`:** `/companies` is the CTA's own destination and already
   shows the grace countdown next to the portal button. `/upgrade` is a full-screen overlay
   (`upgrade-page-shell`, `fixed inset-0 z-50`) drawn over the layout, so the banner would be
   invisible there yet still in the accessibility tree — escalated, an unseen `role="alert"`. It
-  stays on `/companies` and on every in-environment page, where nothing else says it. With the
-  `my-companies-page` flag on, the CTA's destination is `/companies`, so it is hidden there and on
-  `/upgrade`, and shown on `/account`, which no longer carries the subscription.
+  stays on `/account`, which no longer carries the subscription, and on every in-environment page,
+  where nothing else says it.
 - **The kill switch — neutral wording (ETP-5051, `open-and-notable-topics.md` §4.17):** with the
   backend kill switch `environment-access-enforcement-off` on for the tenant, the environment is
   **not** blocked on `graceEndsAt`. `GET /sws/go/environments` now carries `accessEnforced` per
@@ -334,12 +334,10 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   there until the next login: the key already named the verdicts, so a WARN turning into a DENY
   would have shown again. The banner still showed the environment list read at page load, which
   nothing re-read while the app stayed open; the **Freshness** triggers above fix that.
-- **CTA:** the owner (`ownsEnvironmentSubscription`) gets **View plan usage** → `/account`; anyone
-  else reads *"Contact your company's administrator."*. Hidden on `/account` and `/upgrade`, for the
-  same reasons as the payment banner. With the `my-companies-page` flag on (ETP-6060), the CTA goes
-  to `/companies?subscription=<clientId>` and the hidden paths become `/companies` and `/upgrade`,
-  exactly as the payment banner; the blocked-access screen's **Manage subscription** follows the
-  same rule.
+- **CTA:** the owner (`ownsEnvironmentSubscription`) gets **View plan usage** →
+  `/companies?subscription=<clientId>` (ETP-6060); anyone else reads *"Contact your company's
+  administrator."*. Hidden on `/companies` and `/upgrade`, for the same reasons as the payment
+  banner; the blocked-access screen's **Manage subscription** follows the same rule.
 - **Test ids:** `quota-status-banner` (with `data-variant`), `quota-status-banner-items`,
   `quota-status-banner-item` (with `data-verdict`), `quota-status-banner-cta`,
   `quota-status-banner-member-hint`, `quota-status-banner-dismiss` (WARN-only banners).
@@ -446,8 +444,15 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   `{ "clientId": … }`, so the Stripe portal that opens is that row's environment's, even from
   another environment. A 404 `NO_SUBSCRIPTION` (the environment has no purchase of its own) toasts
   "This company has no subscription to manage." (`upgradePortalNoSubscription`); any other failure
-  keeps `subscriptionManageError`. `/account` still posts no body and gets the entered
-  environment's portal.
+  keeps `subscriptionManageError`.
+- **Plan column (ETP-6731):** a productive owned row reads "<plan> · <price>/<interval>" (for
+  example "Pro · 45,00 €/mes") from the catalog plan of its open subscription, which
+  `GET /sws/go/environments?details=true` appends to owned entries (`planName`,
+  `planDisplayPrice`, `planCurrency`, `planBillingInterval`; read from `ETGO_SUBSCRIPTION` /
+  `ETGO_PLAN`, no Stripe call). The price goes through `formatCurrency`. It is the plan's catalog
+  price, not a live charge: a promotion or proration shows only in the unfolded subscription
+  section, which reads Stripe. A row without the four fields (a demo, no open subscription, a plan
+  with no catalog price, an older backend) keeps the "Productive" / "Demo" label.
 - **Subscription per owned company (ETP-6060):** a productive owned row has a **Show subscription**
   toggle (test id `my-companies-subscription-toggle-<clientId>`, `aria-expanded`). Unfolding it
   adds a row (`my-companies-subscription-<clientId>`) with `SubscriptionSection` for that company
@@ -457,11 +462,10 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   a company the account did not buy reads "This environment has no subscription.". Rows start
   folded, so the page makes no provider call until the user asks. Demo rows and invited companies
   never offer it.
-- **`/account` and the `my-companies-page` flag (ETP-6060):** with the flag on, `/account` no
-  longer hosts the Subscription section; it shows a notice (`account-settings-subscription-moved`,
-  `accountSubscriptionMoved`) with a **Go to My companies** button
-  (`account-settings-go-to-companies` → `/companies`). With the flag off, `/account` keeps the
-  section exactly as before (the entered environment's subscription, else the newest).
+- **`/account` (ETP-6060):** `/account` no longer hosts the Subscription section; it shows a
+  notice (`account-settings-subscription-moved`, `accountSubscriptionMoved`) with a **Go to My
+  companies** button (`account-settings-go-to-companies` → `/companies`). Unconditional since
+  ETP-6731 retired the `my-companies-page` flag.
 - **`?subscription=<clientId>` (ETP-6060):** opens the page with that productive owned row already
   unfolded; the billing banners' and the blocked screen's CTAs send it. A demo or unknown id is
   ignored.

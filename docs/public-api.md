@@ -575,6 +575,7 @@ make public-api-e2e                                    # or: cd gateway && npm r
 - a test that failed and passes on the retry is **flaky**, not passed: `junit.xml` keeps it as a passing `<testcase>` that carries a `<flakyFailure>` with the first failure (the Maven Surefire rerun convention, which Jenkins' JUnit plugin reads), `results.json` lists it under `flakyTests` with its first failure, and the log prints a `FLAKY` line;
 - a first-attempt failure becomes flaky **only** when the retry reports it as passed. One the retry fails, skips (several flows skip at runtime) or marks todo, or does not report at all, stays **failed**, and the run exits `1`;
 - a failure outside any test counts as a failure of its file and gets the file retried: an `after`/`before` hook or a `describe()` body that throws (recorded under the describe's name), and a file node reports as failed with no failing line of its own;
+- that last case is also what a test defined in a support module produces (for example `e2e/support/orders.ts`, registered by `sales-order.e2e.ts`): its line carries the support module as its file, so the entry file that failed has no line of its own. Its file-level failure becomes flaky when node reports that same entry file as passed on the retry, so a test that passed on the retry does not keep the run red;
 - a run that failed without any failing test on record (a crash or a kill) is not retried, and neither is one interrupted by a signal or by `PUBLIC_API_E2E_TIMEOUT_MINUTES`;
 - `junit.xml` and `results.json` never read better than the exit code: an exit status no record explains is added as a failure named after it. Nor does the exit code read better than the records: node 22 exits `0` when only a describe's `after` hook throws, and the script then treats the run as failed (and retries it).
 
@@ -635,6 +636,8 @@ Values are parsed against the field's data type before anything is forwarded:
 | date and date-time | `eq`, `gt`, `gte`, `lt`, `lte` | calendar date `yyyy-MM-dd` that exists (`2026-02-30` is refused) |
 
 `contains` is case-insensitive and matches anywhere in the text; `%`, `_` and `|` are literal (NEO escapes them), but each space in the value matches any run of characters (`acme corp` matches `Acme Holding Corp`). `in` takes a comma-separated list (up to 100 values, none empty); a value cannot contain a comma. Dates are whole calendar days with no timezone: `filter[updated][gte]=2026-10-01` means from that day on, and `filter[updated]=2026-10-01` is the whole day, on date and date-time fields alike (the same day-level semantics as the Etendo grids). A timestamp with a time or an offset is refused. Date-time fields are not filterable at second precision in v1.
+
+A text value cannot contain the sequence `__;__` either: the gateway forwards it, and Etendo refuses the whole list with `400` and `code: "query_parameter_refused"` (an Etendo error, so it carries no `source.parameter`; `com.etendoerp.go` `docs/neo-headless.md` §7, *List parameters core reads as query text*, ETP-6712).
 
 Examples (brackets are shown unencoded; clients may percent-encode them):
 

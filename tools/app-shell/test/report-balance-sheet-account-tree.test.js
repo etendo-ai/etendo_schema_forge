@@ -844,7 +844,7 @@ describe('balance-sheet template-csv.hbs', () => {
   it('writes the group, the tree depth, the account type and the raw dot-decimal amount', () => {
     const lines = csvTable(renderCsv({ compareTo: false }));
     assert.equal(lines[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85`);
-    assert.equal(lines[5], `${PASIVO},3,Account,No,129,Resultados del ejercicio,36967.9`);
+    assert.equal(lines[5], `${PASIVO},3,Account,No,129,Resultados del ejercicio,36967.90`);
     assert.doesNotMatch(lines.join('\n'), /-157\.271,85/, 'amounts must never go through formatCurrency in the CSV export');
   });
 
@@ -872,7 +872,7 @@ describe('balance-sheet template-csv.hbs', () => {
   it('appends the reference-amount and variation columns only when compareTo === "true"', () => {
     const on = csvTable(renderCsv({ compareTo: true }));
     assert.equal(on[0], 'Group,Level,Type,Subtotal,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85,-100000,-57271.85,-57.27`);
+    assert.equal(on[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85,-100000.00,-57271.85,-57.27`);
 
     const off = csvTable(renderCsv({ compareTo: false }));
     assert.equal(off[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');

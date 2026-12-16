@@ -239,13 +239,29 @@ export function parseResultLines(text) {
   }
   for (const file of failedFiles) {
     if (!records.some((r) => r.file === file && r.status === 'fail')) {
-      records.push({ file, path: [], name: file, status: 'fail', durationMs: 0, message: UNEXPLAINED_FILE_FAILURE });
+      records.push({ file, path: [], name: file, status: 'fail', durationMs: 0, message: UNEXPLAINED_FILE_FAILURE, unexplained: true });
     }
   }
   return records;
 }
 
 const UNEXPLAINED_FILE_FAILURE = 'node reported this file as failed, but no failing test or hook was recorded (see the step log)';
+
+/**
+ * The files node reported as passed (their summary line). A test defined in a support module
+ * carries that module as its file, so the entry file that registered it has no line of its own:
+ * its summary is the only proof that it passed.
+ */
+export function passedFiles(text) {
+  const passed = new Set();
+  for (const line of (text ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    let record;
+    try { record = JSON.parse(line); } catch { continue; }
+    if (record?.summary === true && record.success !== false && typeof record.file === 'string') passed.add(record.file);
+  }
+  return passed;
+}
 
 /** Identity of a test across attempts: its file, its describe() chain and its name. */
 export function testKey(record) {
@@ -263,8 +279,11 @@ export function failingFiles(records) {
  * first time is `flaky` only when the retry says `pass` (it keeps the first failure's message);
  * any other retry result (fail, skip, todo) or none at all leaves it `fail`: it was not proven to
  * pass. A runtime skip on the retry must never turn a failure into a green run.
+ * The unexplained failure parseResultLines adds for a file has no counterpart on a retry that
+ * passed; it is `flaky` only when node reports that same file as passed on the retry
+ * (`retryPassedFiles`, from passedFiles).
  */
-export function mergeAttempts(first, retry, retriedFiles) {
+export function mergeAttempts(first, retry, retriedFiles, retryPassedFiles = new Set()) {
   const retried = new Set(retriedFiles);
   const firstFailures = new Map(first.filter((r) => r.status === 'fail').map((r) => [testKey(r), r]));
   const final = first.filter((r) => !retried.has(r.file)).map((r) => ({ ...r, attempts: 1 }));
@@ -284,7 +303,12 @@ export function mergeAttempts(first, retry, retriedFiles) {
     }
   }
   for (const [key, earlier] of firstFailures) {
-    if (retried.has(earlier.file) && !seen.has(key)) final.push({ ...earlier, attempts: 1 });
+    if (!retried.has(earlier.file) || seen.has(key)) continue;
+    if (earlier.unexplained && retryPassedFiles.has(earlier.file)) {
+      final.push({ ...earlier, status: 'flaky', attempts: 2 });
+    } else {
+      final.push({ ...earlier, attempts: 1 });
+    }
   }
   return final;
 }
@@ -695,11 +719,10 @@ async function run() {
           attemptStatus = (await runSuite(attempt, files && serialFiles, SERIAL_PASS)) || attemptStatus;
         }
       }
-      const records = [
-        ...parseResultLines(readIfExists(attemptFile(attempt, 'jsonl'))),
-        ...parseResultLines(readIfExists(attemptFile(attempt, 'jsonl', SERIAL_PASS))),
-      ];
-      return { attemptStatus, records };
+      const lines = [readIfExists(attemptFile(attempt, 'jsonl')), readIfExists(attemptFile(attempt, 'jsonl', SERIAL_PASS))];
+      const records = lines.flatMap((text) => parseResultLines(text));
+      const passed = new Set(lines.flatMap((text) => [...passedFiles(text)]));
+      return { attemptStatus, records, passed };
     };
 
     log('running the end-to-end suite');
@@ -714,8 +737,8 @@ async function run() {
         // Not keyed on a status code (a 412 is a contract answer): any failure, once, the whole file.
         log(`suite failed (exit ${status}): running the ${retried.length} failing file(s) once more: `
           + retried.map((file) => relativeFile(file, GATEWAY_DIR)).join(', '));
-        const { attemptStatus: retryStatus, records: retryRecords } = await runAttempt(2, retried);
-        final = mergeAttempts(first, retryRecords, retried);
+        const { attemptStatus: retryStatus, records: retryRecords, passed: retryPassed } = await runAttempt(2, retried);
+        final = mergeAttempts(first, retryRecords, retried, retryPassed);
         status = retryStatus !== 0 || final.some((record) => record.status === 'fail') ? 1 : 0;
       } else {
         log('the suite failed without a failing test on record (a crash or a kill): nothing to retry');

@@ -29,15 +29,6 @@ export const PUBLIC_API_KEYS = 'public-api-keys';
  */
 export const IMPORT_BATCH_SIZE = 'import-batch-size';
 
-/**
- * Reveals the "Mis empresas" entry in the user menu (ETP-5734): the page that lists the account's
- * companies, split into owned and invited, with pending invitations. Visual gating only: the
- * `/companies` route is registered unconditionally and every backend call it makes is
- * authorized by the account session, never by this flag. Frontend-only on purpose — see the
- * `targeting-key-divergence` item in flags-registry.json.
- */
-export const MY_COMPANIES_PAGE = 'my-companies-page';
-
 /** Enables personal column views on supported business grids (ETP-5835). */
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
 
@@ -87,6 +78,14 @@ export const DYNAMIC_BALANCE_REPORTS = 'dynamic-balance-reports';
 export const TREASURY_AGING_REPORTS = 'treasury-aging-reports';
 
 /**
+ * ETP-6417 — interactive Stock report (inventory-stock-report, Warehouse cell) on the dynamic report engine
+ * (`DynamicStockView`, `tree: 'groups'`). On: the report opens the dynamic view (stock at a date, grouping, comparison, KPIs,
+ * movements and document drill). Off: today's viewer, byte for byte. Rolled out apart from `dynamic-reports`: neither flag
+ * affects the other. Frontend-only: the handler answers the same whatever this says. Visual gating only, like `dynamic-reports`.
+ */
+export const DYNAMIC_STOCK_REPORT = 'dynamic-stock-report';
+
+/**
  * ETP-6151 — PSD2 statement import settings. On: connecting a bank account asks for "Importar
  * desde" and the statement grouping (both required, sent with the link), the edit panel enforces
  * them with help text, and statements of a bank-connected account can be deleted (processed ones
@@ -121,13 +120,13 @@ export const FLAG_DEFAULTS = Object.freeze({
   [PAGE_HELP_SUGGESTIONS]: false,
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,
-  [MY_COMPANIES_PAGE]: false,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
   [DYNAMIC_REPORTS]: false,
   [DYNAMIC_BALANCE_REPORTS]: false,
   [TREASURY_AGING_REPORTS]: false,
+  [DYNAMIC_STOCK_REPORT]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),

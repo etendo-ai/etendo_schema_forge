@@ -14,7 +14,7 @@
 export const BRACKET_PARAMS = Object.freeze(['column1', 'column2', 'column3', 'column4']);
 
 const AGING_SHORTCUT_KINDS = Object.freeze(['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd']);
-const BUCKET_FIELDS = Object.freeze(['current', 'days30', 'days60', 'days90', 'days120', 'days150plus']);
+const OVERDUE_BUCKET_FIELDS = Object.freeze(['days30', 'days60', 'days90', 'days120', 'days150plus']);
 /** The amount columns of the contact rows, in table order (the buckets sit between `current` and `total`). */
 const SUMMARY_TAIL = Object.freeze(['total', 'credits', 'net']);
 
@@ -63,6 +63,7 @@ export function agingQueryParams(state, glId = '') {
     currentDate: state.dateTo,
     bPartnerId: state.bPartnerId || '',
     ...Object.fromEntries(BRACKET_PARAMS.map((name) => [name, typed(state, name)])),
+    ...(state.overdueOnly ? { overdueOnly: true } : {}),
   };
 }
 
@@ -102,23 +103,11 @@ export function agingBracketColumns(meta) {
 }
 
 /** Every numeric column of a contact row, in the order the table shows them. */
-export const agingAmountFields = (bracketColumns) => ['current', ...bracketColumns.map((c) => c.field), ...SUMMARY_TAIL];
+export const agingAmountFields = (bracketColumns, overdueOnly = false) => [
+  ...(overdueOnly ? [] : ['current']), ...bracketColumns.map((c) => c.field), ...SUMMARY_TAIL,
+];
 
 const num = (v) => Number(v) || 0;
-
-/** What a contact row or a document owes past due: every bucket but `current` (a credit-only row can be negative, so only > 0 is overdue). */
-export const agingOverdueAmount = (item) => BUCKET_FIELDS.filter((field) => field !== 'current').reduce((sum, field) => sum + num(item?.[field]), 0);
-
-/**
- * "Solo vencido": the contacts with an overdue amount, each keeping every column but only its overdue documents. Client-side,
- * the request is not touched. Without the option the rows come back as they are.
- */
-export function agingOverdueRows(rows, overdueOnly) {
-  if (!overdueOnly) return rows;
-  return rows
-    .filter((row) => agingOverdueAmount(row) > 0)
-    .map((row) => (row.docs ? { ...row, docs: row.docs.filter((doc) => agingOverdueAmount(doc) > 0) } : row));
-}
 
 /** The end-date shortcuts the single date offers (`currentDate.shortcuts` in the contract), the known kinds only; "today" when none is declared. */
 export function agingShortcuts(report) {
@@ -127,7 +116,9 @@ export function agingShortcuts(report) {
 }
 
 /** A document's own balance: the sum of its bucket amounts (the handler sends no total, credit or net per document). */
-export const agingDocBalance = (doc) => BUCKET_FIELDS.reduce((sum, field) => sum + num(doc?.[field]), 0);
+export const agingDocBalance = (doc, overdueOnly = false) => (
+  OVERDUE_BUCKET_FIELDS.reduce((sum, field) => sum + num(doc?.[field]), overdueOnly ? 0 : num(doc?.current))
+);
 
 /** The footer: every amount column added up over `rows` (the rows shown). */
 export function agingTotals(rows, fields) {
@@ -162,5 +153,9 @@ export const agingNextSort = (sort, field) => ({ field, direction: sort.field ==
 /** A contact is open when the fold's base says so, flipped for the contacts the user toggled since (`foldState = { all, flipped }`). */
 export const agingIsOpen = (foldState, row) => foldState.all !== foldState.flipped.has(row.bPartnerId);
 
-/** `showDetails` of the export: with at least one contact open the documents print, otherwise only the summary. */
-export const agingExportShowDetails = (rows, foldState) => rows.some((row) => agingIsOpen(foldState, row));
+/** The server uses visible IDs for row order and expanded IDs to decide which contacts print documents. */
+export function agingExportScope(rows, foldState) {
+  const visibleContactIds = rows.map((row) => row.bPartnerId);
+  const expandedContactIds = rows.filter((row) => agingIsOpen(foldState, row)).map((row) => row.bPartnerId);
+  return { visibleContactIds, expandedContactIds, showDetails: expandedContactIds.length > 0 };
+}
