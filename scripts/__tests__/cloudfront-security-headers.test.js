@@ -345,6 +345,7 @@ describe('deployed Report-Only plan', () => {
     assert.deepEqual(result.additions['img-src'], ['https://d1uuj3mi6rzwpm.cloudfront.net']);
     assert.ok(result.additions['connect-src'].includes('https://www.googletagmanager.com'));
     assert.ok(result.additions['connect-src'].includes('https://pagead2.googlesyndication.com'));
+    assert.equal(result.additions['connect-src'].at(-1), 'blob:');
     assert.doesNotMatch(loadPolicyByName(HTML, ENV).SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy, /pagead2/);
     assert.ok(!result.additions['connect-src'].includes('https://www.google-analytics.com'));
     assert.equal(
@@ -401,6 +402,20 @@ describe('deployed Report-Only plan', () => {
     }
     const committed = JSON.parse(readFileSync(new URL('../../infra/cloudfront-response-headers/etendo-go-report-only-additions.json', import.meta.url), 'utf8'));
     assert.deepEqual(validateApprovedOrigins('script-src', committed['script-src']), [...HUBSPOT_SCRIPTS, WASM]);
+    assert.deepEqual(validateApprovedOrigins('connect-src', committed['connect-src']), ['https://pagead2.googlesyndication.com', 'blob:']);
+  });
+
+  it('approves blob: only in connect-src and only as the exact scheme source', () => {
+    assert.deepEqual(validateApprovedOrigins('connect-src', ['blob:']), ['blob:']);
+    for (const name of ['script-src', 'img-src']) {
+      assert.throws(() => validateApprovedOrigins(name, ['blob:']), new RegExp(`invalid approved origins for ${name}`));
+    }
+    for (const bad of ['blob', 'blob: ', 'BLOB:', 'blob:https://app.etendo.ai', 'data:', 'filesystem:', 'https:', "'self' blob:"]) {
+      assert.throws(() => validateApprovedOrigins('connect-src', [bad]), /invalid approved origins for connect-src/);
+    }
+    const live = fixture();
+    live.CustomHeadersConfig.Items[0].Value = live.CustomHeadersConfig.Items[0].Value.replace("connect-src 'self'", "connect-src 'self' blob:");
+    assert.ok(!planReportOnlyUpdate(live).additions['connect-src'].includes('blob:'));
   });
 
   // Pins the reviewed template on purpose. If this fails after a template refresh, the header budget
@@ -414,7 +429,8 @@ describe('deployed Report-Only plan', () => {
     live.CustomHeadersConfig.Items[1].Value = template.reportingEndpoints.replace('{{REPORT_URI}}', () => collector);
     const result = planReportOnlyUpdate(live);
     assert.ok(result.proposedLength <= 1783, `proposed ${result.proposedLength} bytes`);
-    assert.deepEqual(result.additions['script-src'], [...HUBSPOT_SCRIPTS, WASM]);
+    // The template records the deployed header (ETP-6737 refresh): only the pending addition remains.
+    assert.deepEqual(result.additions, { 'script-src': [], 'img-src': [], 'connect-src': ['blob:'] });
   });
 
   it('omits only the AWS empty native CSP object when preparing an update or rollback payload', () => {
