@@ -135,10 +135,12 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
 
 /** The unit cost of a row at the stock date and, when comparing, at the compared date; a group (and the total) has none. */
 function CostCells({ row, compare, isGroup }) {
+  const cost = row.noHistory ? null : row.unit_cost;
+  const costRef = row.noHistory ? null : row.unit_cost_ref;
   return (
     <>
-      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost)}</td>
-      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(row.noHistory ? null : row.unit_cost_ref)}</td>}
+      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(cost)}</td>
+      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(costRef)}</td>}
     </>
   );
 }
