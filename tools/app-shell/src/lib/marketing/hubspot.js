@@ -30,7 +30,16 @@ function inSupportSession() {
   }
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * A plain shape check: one `@` with something before it, and a dot inside the domain.
+ * Index arithmetic instead of a regex, so the check stays linear on any input.
+ */
+function looksLikeEmail(address) {
+  const at = address.indexOf('@');
+  if (at < 1 || at !== address.lastIndexOf('@') || /\s/.test(address)) return false;
+  const dot = address.lastIndexOf('.');
+  return dot > at + 1 && dot < address.length - 1;
+}
 
 let identifiedEmail = null;
 let stopListening = null;
@@ -44,7 +53,7 @@ let stopListening = null;
  */
 export function identifyHubSpotVisitor(email, win = globalThis.window) {
   const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  if (!win || !isGtmInstalled(win) || inSupportSession() || !EMAIL_PATTERN.test(address) || address === identifiedEmail) {
+  if (!win || !isGtmInstalled(win) || inSupportSession() || !looksLikeEmail(address) || address === identifiedEmail) {
     return false;
   }
   forgetHubSpotVisitor();

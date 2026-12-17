@@ -82,6 +82,12 @@ describe('identifyHubSpotVisitor', () => {
     const { win } = productionWindow();
     expect(identifyHubSpotVisitor(undefined, win)).toBe(false);
     expect(identifyHubSpotVisitor('not-an-email', win)).toBe(false);
+    expect(identifyHubSpotVisitor('ana@bob@example.com', win)).toBe(false);
+    expect(identifyHubSpotVisitor('@example.com', win)).toBe(false);
+    expect(identifyHubSpotVisitor('ana@example', win)).toBe(false);
+    expect(identifyHubSpotVisitor('ana@.com', win)).toBe(false);
+    expect(identifyHubSpotVisitor('ana@example.', win)).toBe(false);
+    expect(identifyHubSpotVisitor('ana maria@example.com', win)).toBe(false);
     expect(win._hsp).toBeUndefined();
   });
 
