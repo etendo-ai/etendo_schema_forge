@@ -160,6 +160,10 @@ The `discount` field keeps a `min: 0` constraint and shows a red border when the
 
 See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#shared-validation--ux-changes--etp-4005) for behaviors common to all document windows (required field validation, single confirmation toast, callout message sanitization).
 
+### Server-side enforcement of the contract validation — ETP-6817
+
+NEO enforces the window's contract field validation (`minimum`/`maximum`, `required`, `maxLength`, ...) on REST, batch and MCP writes, not only the UI: `discount` outside `0..100` on a line answers `400 VALIDATION_FAILED` and is not saved. NEO reads it from the exported `ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, so a validation change in `decisions.json` takes effect only after `make regen ONLY=purchase-order PUSH_TO_NEO=1` + `./gradlew export.database` and the committed XML; `make check-neo-validation-drift` fails while they disagree (rules: `{etendo_root}/modules/com.etendoerp.go/docs/neo-declarative-validation.md`, check: [pipeline validation](../agent-guide/pipeline-validation-and-guardrails.md#neo-validation-drift-contract-vs-exported-mcp_config)).
+
 ## Automated evidence
 
 - **ETP-6528 — mocked Playwright coverage:** The purchase case in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` covers confirmation of an order with two tax buckets and a 66% total discount. It checks the exact confirmed amounts and that Subtotal + Tax equals Total.

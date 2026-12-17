@@ -32,11 +32,13 @@ column (spec by name, entity by tab, field by column via the AD cache; columns w
 one is compared. A validated contract field with no resolved row in an entity that has rows whose
 `AD_COLUMN_ID` the AD cache does not know is reported as `AD cache missing column` (unverifiable,
 not OK): refresh `cli/cache/ad-snapshot`.
-- An enforced window whose `contract.json` has no `backendContract.entities` fails. `--xml-dir`
-  without a value exits 2 with the usage line.
 
-- Windows in `ENFORCED_SPECS` fail it (exit 1); every other window is a `WARN` line with a count
-  (`VERBOSE=1` lists the fields). ETP-6839 grows the list to all windows.
+- Windows in `ENFORCED_SPECS` (`sales-order`, `sales-quotation`, `purchase-order`) fail it (exit 1);
+  every other window is a `WARN` line with a count (`VERBOSE=1` lists the fields). ETP-6839 grows
+  the list to all windows. An enforced window also fails when its `contract.json` is missing or has
+  no `backendContract.entities`, or when its spec has no exported `ETGO_SF_SPEC` row.
+- Exit 2 when the `ETGO_SF_*.xml` files are not found, or when `--xml-dir` is given without a value
+  (usage line).
 - Runs in the **Offline Regen Check** workflow of both repos (shared section, mirrored with
   `make sync-regen-check-workflow`). Locally it finds `../modules/com.etendoerp.go` or takes
   `XML_DIR=<sourcedata>`.
