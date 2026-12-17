@@ -9,6 +9,8 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
+import { track } from '@/lib/observability.js';
+import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { CUSTOM_FIELDS_CAPABILITY } from '@/lib/capabilityVisibility.js';
 import menuConfig from '@/menu.json';
 import StatusCard from '@/components/StatusCard.jsx';
@@ -251,6 +253,10 @@ export default function CustomFieldsSettingsPage() {
     let saveError = '';
     try {
       await saveDialogValues(field, values);
+      const event = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_DEFINITION_SAVED, {
+        operation: field ? 'update' : 'create', specName: selectedWindow.spec, type: values.dataType,
+      });
+      Promise.resolve(track(event.name, event.properties)).catch(() => {});
       closeDialog();
     } catch (error) {
       saveError = error.message || ui('customFieldsSaveFailed');

@@ -13,6 +13,8 @@ vi.mock('@/auth/AuthContext.jsx', () => ({ useAuth: () => authState.value }));
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => apiFetch }));
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: () => {} }));
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/observability.js', () => ({ track }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // Radix menus do not open under jsdom pointer events; render the items inline.
@@ -243,6 +245,18 @@ describe('CustomFieldsSettingsPage', () => {
       expect(toast.success).toHaveBeenCalledWith(ui('customFieldsCreated', { name: 'Peso' }));
     });
 
+    // ETP-6592 (KR3.2 usage): operation, window and data type only, never the field name.
+    it('tracks custom_field_definition_saved on a create, without the name', async () => {
+      const user = await renderLoaded([field({ sequenceNumber: 30 })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__create'));
+      await user.type(await screen.findByTestId('CustomFieldDialog__name'), 'Peso');
+      await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(track).toHaveBeenCalledWith('custom_field_definition_saved', {
+        operation: 'create', specName: 'sales-order', type: 'N',
+      }));
+    });
+
     it('shows a backend 422 message in the dialog, keeps it open and does not toast it as success', async () => {
       updateField.mockRejectedValueOnce(Object.assign(new Error('Type is locked: values exist'), { status: 422 }));
       const user = await renderLoaded([field({ valueCount: null })]);
@@ -252,6 +266,7 @@ describe('CustomFieldsSettingsPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Type is locked: values exist');
       expect(screen.getByTestId('CustomFieldDialog')).toBeInTheDocument();
       expect(toast.success).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalled();
     });
 
     it('edits only the changed properties and loads then saves the options of a list', async () => {

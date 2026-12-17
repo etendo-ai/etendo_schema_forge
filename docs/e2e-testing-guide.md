@@ -575,6 +575,43 @@ it; use a test tenant.
 
 ---
 
+## Custom Fields With the Flags On — the `@custom-fields` CI pass (ETP-6592)
+
+CI's environment has every flag off, so the integration suite only proves custom fields are inert.
+The full pipeline (`.github/workflows/full-pipeline.yml` here, `full-pipeline-pilot.yml` in
+com.etendoerp.go) adds a second pass to its `integration` job, gated like the `public-api` job:
+
+- **When:** on a PR into main whose diff touches custom fields (SF: any path outside `docs/` whose
+  name matches `custom-?fields?`, case-insensitive; GO: `src/com/etendoerp/go/attributes/`,
+  `src-db/database/model/tables/ETGO_ATTR_*` and any path naming custom fields outside `docs/` and
+  `src-test/`), and always on a push to main or a dispatch. It runs after the flag-off pass, even
+  when that one failed.
+- **How:** Tomcat restarts with `ETGO_FLAG_CUSTOM_FIELDS=true` (the backend flag, read at start), the
+  bundle is rebuilt with `VITE_FEATURE_FLAGS='{"grid-column-views":true}'` (a frontend flag, baked at
+  build time; the custom-field grid columns need it) and `make test-e2e-headless` runs with
+  `E2E_GREP=@custom-fields`, which `scripts/run-e2e-full.sh` passes to Playwright as `--grep`.
+  `onboarding-setup` is a dependency project, so it still runs and registers the pass's own tenant.
+- **What the specs see:** `E2E_CUSTOM_FIELDS_FLAG=on` and `E2E_GRID_COLUMN_VIEWS_FLAG=on`. A spec that
+  must run only with the feature on reads them; a spec without the `@custom-fields` tag never runs in
+  this pass.
+- **Report:** the artifact `playwright-report-integration-custom-fields`; the first pass's Tomcat
+  output is kept as `tomcat-custom-fields-off.log` in `local-env-logs`.
+
+The public API suite gets custom fields on in its existing flag-on restart (together with
+`structured-address-for-sepa`), so the flag-on cases of `gateway/e2e/custom-fields.e2e.ts` and
+`custom-fields-mandatory.serial.ts` run in its second run and skip in the first.
+
+Tag a spec with `{ tag: '@custom-fields' }` (or `@custom-fields` in its title) to put it in the pass.
+Locally:
+
+```bash
+ETGO_FLAG_CUSTOM_FIELDS=true local-env start --tomcat   # or etendo.go.flags.custom-fields=true
+VITE_FEATURE_FLAGS='{"grid-column-views":true}' E2E_SUITE=integration E2E_GREP=@custom-fields \
+  E2E_CUSTOM_FIELDS_FLAG=on E2E_GRID_COLUMN_VIEWS_FLAG=on make test-e2e-headless
+```
+
+Feature PRs into develop do not run it: the mini pipeline has no backend, as for the public API suite.
+
 ## Per-Record Write Serialisation — the `openOnArrival` pattern (ETP-5255)
 
 Four panels wrote one record from two independent UI triggers and let the two writes overlap.

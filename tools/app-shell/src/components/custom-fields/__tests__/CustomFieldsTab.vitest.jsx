@@ -9,6 +9,8 @@ vi.mock('@/i18n', () => {
   const ui = (k) => k;
   return { useUI: () => ui, useLocaleSwitch: () => ({ locale: 'es_ES' }) };
 });
+const mockTrack = vi.fn();
+vi.mock('@/lib/observability.js', () => ({ track: (...args) => mockTrack(...args) }));
 vi.mock('@/hooks/useUnsavedChangesGuard.js', () => ({ useUnsavedChangesGuard: () => {} }));
 // The app's shared data cache (DataProvider). Null by default (no provider: every read goes to the network); a test
 // sets a real query cache to cover the cached reads (ETP-6747).
@@ -377,6 +379,30 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'new' } } })));
       fireEvent.click(screen.getByTestId('custom-fields-save'));
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('customFieldsTabSaved'));
+    });
+
+    // ETP-6592 (KR3.2 usage): one event per successful save, window and field count only.
+    it('tracks custom_field_values_saved with the spec and the number of fields saved, no values', async () => {
+      mockTrack.mockClear();
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'new' } });
+      fireEvent.change(screen.getByTestId('cf-N1'), { target: { value: '4' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'new' }, N1: { value: 4 } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(mockTrack).toHaveBeenCalledTimes(1));
+      expect(mockTrack).toHaveBeenCalledWith('custom_field_values_saved', { specName: 'sales-order', count: 2 });
+    });
+
+    it('does not track a refused save', async () => {
+      mockTrack.mockClear();
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '7' } });
+      mockApiFetch.mockResolvedValueOnce(refusal(422, { error: { message: 'Bad number', field: 'N1' } }));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await screen.findByTestId('cf-err-N1');
+      expect(mockTrack).not.toHaveBeenCalled();
     });
   });
 
