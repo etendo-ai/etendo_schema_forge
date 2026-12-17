@@ -1,3 +1,4 @@
+// @covers artifacts/purchase-order/custom/PurchaseOrderActions.jsx
 /**
  * Confirm-modal lifecycle of the LIVE purchase-order topbar actions (ETP-5255).
  *
@@ -103,11 +104,10 @@ const baseProps = {
 };
 
 /**
- * The confirm button inside `ConfirmModal` — the only element of that modal carrying a real
- * `data-testid` (`PoCheckboxCard` accepts the prop and never applies it, reported separately).
+ * The confirm popup's dialog (ETP-6760: `ActionChoiceModal` with `testId="purchase-order-confirm-modal"`).
  * Its presence is the modal's presence.
  */
-const confirmModal = () => screen.queryByTestId('action-confirm-modal');
+const confirmModal = () => screen.queryByTestId('purchase-order-confirm-modal');
 
 /** The event DetailView's draftMode Confirm button dispatches. This is the real entry point. */
 async function dispatchOpenConfirm() {
@@ -226,7 +226,7 @@ describe('PurchaseOrderActions — confirm modal lifecycle', () => {
     await act(async () => {
       screen.getByText('poCreateReceiptTitle').click();
     });
-    expect(screen.getByText('poConfirmActionReceipt')).toBeInTheDocument();
+    expect(screen.getByText('poConfirmOrderActionReceipt')).toBeInTheDocument();
 
     globalThis.fetch = vi.fn(() => new Promise(() => {}));
     await act(async () => {
@@ -236,7 +236,7 @@ describe('PurchaseOrderActions — confirm modal lifecycle', () => {
     // A preserved instance still reads "Confirm + receipt"; a remounted one reverts to the
     // nothing-selected label because `createReceipt` is false again.
     expect(
-      screen.queryByText('poConfirmActionReceipt'),
+      screen.queryByText('poConfirmOrderActionReceipt'),
       'ConfirmModal was REMOUNTED across the DR→CO transition, so it lost `error`, '
       + '`orderConfirmed`, `receiptResult` and `invoiceResult`. The retry then re-confirms an '
       + 'already-confirmed order and never retries the step that failed.',
