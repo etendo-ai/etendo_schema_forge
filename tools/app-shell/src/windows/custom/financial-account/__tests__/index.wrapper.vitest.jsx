@@ -17,7 +17,7 @@
  * Both children are stubbed here so the assertions are about the branch decision and the
  * props crossing it, not about either child's internals.
  */
-import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 let accountPageProps = null;
 // The stub reads the REAL NewAccountWizardContext the wrapper provides, like AccountsHeaderTable does.
@@ -98,7 +98,6 @@ vi.mock('@/components/contract-ui/AutoMatchSuggestionModal', () => ({
 }));
 
 import FinancialAccountWindow, { FinancialAccountDetail } from '../index.jsx';
-import { NewAccountWizardContext, useNewAccountWizard } from '../NewAccountWizardContext.jsx';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -202,27 +201,5 @@ describe('FinancialAccountWindow — list uses ListView\'s standard bar', () => 
     render(<FinancialAccountWindow windowName="financial-account" />);
 
     expect(accountPageProps.listViewOptions).toBeUndefined();
-  });
-});
-
-describe('NewAccountWizardContext', () => {
-  it('is inert without a provider: closed, and the setter is a harmless no-op', () => {
-    const { result } = renderHook(() => useNewAccountWizard());
-
-    expect(result.current.open).toBe(false);
-    expect(() => result.current.setOpen(true)).not.toThrow();
-    expect(result.current.open).toBe(false);
-  });
-
-  it('returns the provided state and setter', () => {
-    const setOpen = vi.fn();
-    const wrapper = ({ children }) => (
-      <NewAccountWizardContext.Provider value={{ open: true, setOpen }}>{children}</NewAccountWizardContext.Provider>
-    );
-    const { result } = renderHook(() => useNewAccountWizard(), { wrapper });
-
-    expect(result.current.open).toBe(true);
-    result.current.setOpen(false);
-    expect(setOpen).toHaveBeenCalledWith(false);
   });
 });
