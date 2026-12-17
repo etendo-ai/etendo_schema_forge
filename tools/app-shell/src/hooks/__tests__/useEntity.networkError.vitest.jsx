@@ -12,7 +12,7 @@ import { renderHook, act } from '@testing-library/react';
 import {
   registerErrorTranslator, resetErrorTranslatorForTests,
 } from '@etendo-ai/app-shell-core/auth';
-import { useEntity } from '../useEntity';
+import { useEntity, SAVE_FAILURE_TOAST_DURATION_MS } from '../useEntity';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -87,7 +87,7 @@ describe('useEntity — network failures (ETP-5424)', () => {
 
       expect(saved).toBeNull();
       expect(result.current.saveError).toBe(TRANSLATED);
-      expect(toast.error).toHaveBeenCalledWith(TRANSLATED);
+      expect(toast.error).toHaveBeenCalledWith(TRANSLATED, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
       expectNoBrowserProse();
     });
   });
@@ -159,7 +159,7 @@ describe('useEntity — network failures (ETP-5424)', () => {
 
       expect(added).toBeNull();
       expect(result.current.saveError).toBe(TRANSLATED);
-      expect(toast.error).toHaveBeenCalledWith(TRANSLATED);
+      expect(toast.error).toHaveBeenCalledWith(TRANSLATED, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
       expectNoBrowserProse();
     });
 
@@ -176,7 +176,7 @@ describe('useEntity — network failures (ETP-5424)', () => {
 
       // The i18n mock echoes the key, so the translated fallback reads as the key itself.
       expect(result.current.saveError).toBe('networkErrorRetry');
-      expect(toast.error).toHaveBeenCalledWith('networkErrorRetry');
+      expect(toast.error).toHaveBeenCalledWith('networkErrorRetry', { duration: SAVE_FAILURE_TOAST_DURATION_MS });
       expectNoBrowserProse();
     });
   });
