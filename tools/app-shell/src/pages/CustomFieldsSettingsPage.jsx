@@ -28,6 +28,7 @@ import {
   swapOrder, updateField,
 } from './custom-fields/customFieldsApi.js';
 import { buildMenuEntryBySpec, groupTargets } from './custom-fields/customFieldTargets.js';
+import { keepTargetsWithTab } from './custom-fields/customFieldWindows.js';
 
 const MENU_ENTRY_BY_SPEC = buildMenuEntryBySpec(menuConfig?.menu);
 const NO_OPTIONS = Object.freeze([]);
@@ -118,7 +119,10 @@ export default function CustomFieldsSettingsPage() {
     setLoading(true);
     setLoadError('');
     try {
-      const [nextTargets, nextFields] = await Promise.all([listTargets(apiFetch, ui), listFields(apiFetch, ui)]);
+      // A field defined on a window without the tab (only through the API) is not listed: no user could see it.
+      const [nextTargets, nextFields] = await Promise.all([
+        listTargets(apiFetch, ui).then(keepTargetsWithTab), listFields(apiFetch, ui),
+      ]);
       setTargets(nextTargets);
       setFields(nextFields);
       setSelectedSpec(current => (nextTargets.some(target => target.spec === current) ? current : nextTargets[0]?.spec ?? null));

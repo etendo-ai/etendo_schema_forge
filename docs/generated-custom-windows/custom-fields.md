@@ -134,9 +134,15 @@ personalizables** / *Custom fields* tab in its record detail, next to Attachment
 
 The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
 administrator gate: any role that can read the window sees the values. Windows opted in today: the 25 listed in
-`docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
-are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
-through the API.
+`docs/decisions-reference.md` → *Custom fields*.
+
+**This page offers only windows that show the tab (ETP-6592).** The backend accepts 28 windows
+(`?attributeTargets=true`); the page keeps those whose generated contract opts into `window.customFields`
+(`tools/app-shell/src/pages/custom-fields/customFieldWindows.js`, the same flag that adds the tab), so an
+administrator cannot define a field nobody would see. `payment-term`, `return-from-customer` and `return-to-vendor`
+are therefore not listed: the backend still accepts them, so fields defined there through the API keep working and
+are read and written through the API only; the page does not list them either. Opting a window into
+`window.customFields` makes it appear here with no other change.
 
 ### Manual roles and who can edit (ETP-6747)
 

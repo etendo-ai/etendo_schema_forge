@@ -41,6 +41,10 @@ vi.mock('../custom-fields/customFieldsApi.js', async (importOriginal) => ({
   swapOrder: vi.fn(),
 }));
 
+// The tab rule reads the generated contracts; the page tests use made-up windows, so every one passes here
+// (the rule itself: customFieldWindows.vitest.js).
+vi.mock('../custom-fields/customFieldWindows.js', () => ({ keepTargetsWithTab: vi.fn(async targets => targets) }));
+
 import CustomFieldsSettingsPage, { canManageCustomFields } from '../CustomFieldsSettingsPage.jsx';
 import {
   createField, deleteField, listFields, listOptions, listTargets, saveOptions, swapOrder, updateField,

@@ -502,7 +502,7 @@ Any other key is forwarded verbatim to the component as `config`.
 
 - **Whitespace-only text clears the value.** Values are trimmed before they are compared and sent, so a text field holding only spaces is sent as `null` and the stored value is deleted (the backend refuses a blank text anyway, `ETGO_CustomFieldValueEmpty`).
 - **A deactivated list option shows its key.** A value that still points at a list option deactivated afterwards is displayed by its internal key instead of its label. Pending a backend fix.
-- **Three allowlisted windows are not covered:** `payment-term`, `return-from-customer` and `return-to-vendor` accept custom fields in the backend (and are offered in Settings), but their `decisions.json` does not opt in, so their values are reachable only through the API.
+- **Three allowlisted windows are not covered:** `payment-term`, `return-from-customer` and `return-to-vendor` accept custom fields in the backend, but their `decisions.json` does not opt in, so Settings › Custom fields does not offer them (it lists only windows whose contract opts in, ETP-6592) and their values are reachable only through the API.
 - **Not offered in the product create popup.** The popup that creates a product from a line's product selector (`docs/ui-customization.md` section 19) does not offer the Custom fields tab; fill the values afterwards from the Products window.
 
 **Grid columns (ETP-6591).** The same opt-in also gives the window's list one column per active custom field. Nothing is generated for it: `WindowLoader` reads `window.customFields` off the runtime `contract.json` (same rule as the generator) and passes `customFieldsSurface` to the generated page, whose prop spread forwards it to `ListView`. Behaviour:
