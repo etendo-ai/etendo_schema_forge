@@ -18,6 +18,10 @@ the preview and the SIF tab (`shared/FiscalStatusBadge.jsx`) for SII, TicketBAI 
 light fill, tinted text and border, with pending statuses in yellow. Change both places together.
 Their wording also matches the SIF tab (`sifDataTabs.status.*`), in the grid and in the CSV exports.
 
+The SII and TicketBAI CSV exports write the invoice date as `DD/MM/YYYY`, like the grid, through
+`csvDate()` (`fmtDateUtils.js`); TicketBAI used to export the `DD-MM-YYYY` date taken from the
+invoice identifier (ETP-6598). A missing date exports as an empty cell.
+
 An invoice in SII scope that was never sent has no stored `aeatsiiEstado`: the SII section shows it
 (and exports it) as `PE`, like the invoice list. With no SII cutover date on file the scope is
 unknown and the cell is a plain dash, never a coloured pill.
