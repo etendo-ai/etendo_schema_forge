@@ -52,6 +52,11 @@ function notifyReactivationBlocked(data, ui, navigate) {
     toast.error(formatReactivateVoidedPayments(data.reactivationBlockedPayments, ui) ?? ui('actionFailed'));
     return;
   }
+  // ETP-6759: already sent to TicketBAI — the reason alone, no parameters.
+  if (data.reactivationBlockedReason === 'tbaiSent') {
+    toast.error(ui('backendError.invoiceReactivateTbaiSent'));
+    return;
+  }
   notifyFiscalReactivationBlocked(data, ui);
 }
 

@@ -77,7 +77,7 @@ function InvoiceInboxEmailCard() {
 export default function InvoiceInboxDropZone({ onPick }) {
   const ui = useUI();
   return (
-    <div className="grid gap-3 grid-cols-1 lg:[grid-template-columns:minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid gap-3 grid-cols-1 lg:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]">
       <div
         className={`${CARD_CLASS} border-[1.5px] border-dashed border-border bg-card`}
         data-testid="invoice-inbox-dropzone"

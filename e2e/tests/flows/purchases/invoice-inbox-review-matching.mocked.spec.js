@@ -304,7 +304,7 @@ test.describe('Invoice Inbox review — vendor chosen by name similarity', () =>
     await openDoc(page, state);
     await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
     await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s0');
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por OCR · 75 %');
+    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por Copilot · 75 %');
     await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0')).toHaveAttribute('aria-checked', 'true');
     await expect(checkedCandidates(page)).toHaveCount(1);
@@ -318,7 +318,7 @@ test.describe('Invoice Inbox review — vendor chosen by name similarity', () =>
   test('85.71 %: collapsed with "2 otros proveedores probables"; "Cambiar" expands it with the chosen one checked', async ({ page }) => {
     const state = seed(similarityVendor([cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]));
     await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por OCR · 86 %');
+    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por Copilot · 86 %');
     await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-vendor-others')).toHaveText('2 otros proveedores probables');
     await tid(page, 'invoice-inbox-review-vendor-change').click();
@@ -526,12 +526,12 @@ test.describe('Invoice Inbox review — product match quality', () => {
     missing: ['line[1].product'],
   });
 
-  test('a suggested product (72 %) is collapsed with its "Elegido por OCR · 72 %" chip; an ambiguous one (63 %) starts expanded with nothing selected', async ({ page }) => {
+  test('a suggested product (72 %) is collapsed with its "Elegido por Copilot · 72 %" chip; an ambiguous one (63 %) starts expanded with nothing selected', async ({ page }) => {
     const state = productState();
     await openDoc(page, state);
     const suggested = tid(page, 'invoice-inbox-review-line-0-product');
     await expect(suggested).toHaveAttribute('aria-expanded', 'false');
-    await expect(tid(page, 'invoice-inbox-review-line-0-product-suggested')).toHaveText('Elegido por OCR · 72 %');
+    await expect(tid(page, 'invoice-inbox-review-line-0-product-suggested')).toHaveText('Elegido por Copilot · 72 %');
     const ambiguous = tid(page, 'invoice-inbox-review-line-1-product');
     await expect(ambiguous).toHaveAttribute('aria-expanded', 'true');
     await expect(ambiguous).toHaveAttribute('data-state', 'pick');

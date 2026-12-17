@@ -3,6 +3,10 @@ import { createPortal } from 'react-dom';
 import { SIF_OPEN_SEND_EVENT, getSifBodyKey, isSifSendRequestFor } from './sifSending.js';
 import SifSendingModal from './SifSendingModal.jsx';
 
+function notifyInvoiceUpdated(specName, invoiceId) {
+  window.dispatchEvent(new CustomEvent(`${specName}:invoice-updated`, { detail: { invoiceId } }));
+}
+
 /**
  * Hosts the "send to the fiscal system" modal for the invoice open in the form view,
  * on behalf of the form kebab entry (`SifSendMenuItem`).
@@ -13,8 +17,12 @@ import SifSendingModal from './SifSendingModal.jsx';
  * request is never lost. The kebab entry already computed the pending targets with
  * `useInvoiceSifSending`, so the host only opens the modal for them.
  *
- * After a successful send it fires `${specName}:invoice-updated`, the event the window's
- * topbar already listens to in order to refresh the record.
+ * Once a send finishes it fires `${specName}:invoice-updated`, the event the window's
+ * topbar already listens to in order to force-refresh the record (and with it the fiscal
+ * badges), and fires it again when the modal closes. ETP-6759: it used to fire only on close
+ * and only when a target succeeded, so a refused send left the header on «Pendiente» although
+ * the fiscal status had changed to Error, and a success kept the old badge behind the result
+ * dialog. Any finished send can change the fiscal status, so the outcome does not matter.
  *
  * @param {object} props
  * @param {string} props.apiBaseUrl the window's NEO base (`/sws/neo/<spec>`)
@@ -53,12 +61,11 @@ export default function SifSendModalHost({ apiBaseUrl, recordId }) {
         const sent = sentRef.current;
         sentRef.current = false;
         setRequest(null);
-        if (sent) {
-          window.dispatchEvent(new CustomEvent(`${specName}:invoice-updated`, { detail: { invoiceId: request.recordId } }));
-        }
+        if (sent) notifyInvoiceUpdated(specName, request.recordId);
       }}
-      onAfterSend={(next) => {
-        if (Object.values(next).some((r) => r?.ok)) sentRef.current = true;
+      onAfterSend={() => {
+        sentRef.current = true;
+        notifyInvoiceUpdated(specName, request.recordId);
       }}
       data-testid="SifSendingModal__menuHost" />,
     document.body,

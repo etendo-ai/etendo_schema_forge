@@ -260,6 +260,38 @@ Props received: same as `ListView` (`token`, `apiBaseUrl`, `windowName`, `api`, 
 
 ---
 
+### 2b. `window.listViewOptions.toolbarLinks` — navigation buttons in the list toolbar
+
+An outlined primary button (icon + label, 40 px) drawn in the list toolbar just left of the New button, that navigates to another window with the router (no full reload). It is the declarative answer to "this list needs a shortcut to a sibling window"; no custom component or generator change is needed, because `listViewOptions` already reaches `ListView` as-is.
+
+**Use when:** a list needs a prominent entry point to another window (e.g. Purchase Invoice -> Invoice Inbox).
+
+```json
+"window": {
+  "listViewOptions": {
+    "toolbarLinks": [
+      {
+        "key": "go-to-inbox",
+        "menuItem": "invoice-inbox",
+        "icon": "tray",
+        "labelKey": "listToolbarInvoiceInbox",
+        "tooltipKey": "listToolbarInvoiceInboxTooltip",
+        "testId": "purchase-invoice-go-to-inbox"
+      }
+    ]
+  }
+}
+```
+
+- `menuItem` is the `name` of a `menu.json` item. The route, the rollout capability and the window access all come from that item (`lib/listToolbarLinks.js`), so the button is hidden for anyone who could not open the destination: `isHiddenByCapability(item, capabilities)` (the sidebar's own function) and, when the item has a `windowId`, a `read-only` / `full` tier in `windowAccess`. Both fail closed while the access maps load. Nothing about access is declared in `decisions.json`.
+- `labelKey` / `tooltipKey` are `genericLabels` keys (add them to `en_US`, `es_ES` and `es_AR`). The tooltip is the native `title`.
+- `icon` is a key of `LINK_ICONS` in `components/contract-ui/ListToolbarLinks.jsx` (`tray` = Phosphor `TrayIcon`); add a Phosphor icon there to offer another.
+- `testId` is the stable `data-testid`; it defaults to `list-toolbar-link-<key>`.
+
+Props/behaviour live in `ListToolbarLinks.jsx` (one component per link, so the access hooks run a fixed number of times). **Real example:** `purchase-invoice` (-> `invoice-inbox`).
+
+---
+
 ### 3. `window.headerExtra` — extra section at the bottom of the detail form
 
 Imports a custom form component and passes it as `formFooter` to `DetailView`. Renders below the main entity form in the detail view.
