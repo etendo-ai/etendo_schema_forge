@@ -2251,56 +2251,6 @@
       "$pathsComment": "Backend owned files added with ETP-6236 (com.etendoerp.go). The mcp-tests harness support (routines = true targets, the child KR) lives in this repo and reads no flag."
     },
     {
-      "id": "mcp-batch-steps",
-      "description": "The steps form of the MCP tool etendo_batch (etendo-ai#51 part A): any MCP verb as a step with $ref/$item/$param references, forEach, when, a return projection and a plan-then-confirm dry-run when a step is irreversible. With the flag off etendo_batch declares no steps and a call carrying them is refused as an unknown argument; the operations form is never affected.",
-      "owner": "valenvivaldi",
-      "jira": "ETP-6567",
-      "created": "2026-12-04",
-      "$flagRetiredComment": "KILLED — the `flag` object (mcp-batch-steps) was removed in ETP-6694 together with the feature: the steps form of etendo_batch is gone and flows of different calls are etendo_routine exec (ETP-6621). McpBatchSteps, McpBatchStepsSchema, McpBatchStepsFlag and GoFeatureFlags.FLAG_MCP_BATCH_STEPS were deleted; the engine files the form shared with routines (McpStepsPlan, McpStepConditions, McpStepReferences) moved to the mcp-routines contribution in com.etendoerp.go. This entry stays only until the Production close-out (retirement.production) is recorded; then it is deleted.",
-      "paths": [],
-      "$pathsComment": "Backend owned files added with ETP-6567 (com.etendoerp.go).",
-      "retirement": {
-        "branch": "kill",
-        "ticket": "ETP-6694",
-        "key": "mcp-batch-steps",
-        "symbols": [
-          "mcp-batch-steps",
-          "MCP_BATCH_STEPS"
-        ],
-        "ttlNote": "Decide on this date whether the steps form goes GA (retire the flag), stays in beta with a new TTL or is rolled back, based on its use and errors and the KR2.1 first-call success per arm (ETP-6600).",
-        "evidence": {
-          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303 — internal alpha only (9 people) from 2026-12-11, never announced; stage off applied in Production on 2026-12-14 (Datadog serves false to everyone). The 30-day window was waived by the owner in that comment.",
-          "userDocs": "not-user-visible: internal alpha only, never announced to testers and never documented on help.etendo.ai",
-          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
-        },
-        "production": {
-          "removalCommits": [
-            { "repo": "com.etendoerp.go", "sha": "15e51669fe2d03b225f658772b397e72298a393a" },
-            { "repo": "schema_forge", "sha": "54ee69be6" }
-          ],
-          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/210/",
-          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152627"
-        },
-        "ticketItems": [
-          {
-            "id": "remeasure-etp-6600",
-            "note": "Re-measure with the ETP-6600 tests once the removal is in Production: first-call success must not drop",
-            "accepted": {
-              "by": "valenvivaldi",
-              "date": "2026-12-14",
-              "ref": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
-            },
-            "rehomedTo": "ETP-6794"
-          }
-        ],
-        "signOff": {
-          "by": "valenvivaldi",
-          "date": "2026-12-14",
-          "ref": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
-        }
-      }
-    },
-    {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
       "owner": "fran-roig",
