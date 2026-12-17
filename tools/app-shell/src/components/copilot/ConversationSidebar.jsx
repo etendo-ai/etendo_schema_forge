@@ -63,13 +63,14 @@ export function ConversationSidebar({
           {ui('copilotConversations')}
         </span>
         <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
+          size="sm"
+          className="h-7 gap-1 px-2.5"
           onClick={onNew}
           aria-label={ui('copilotNewConversation')}
+          title={ui('copilotNewConversation')}
           data-testid="Button__db7c3f">
           <PlusIcon className="h-4 w-4" data-testid="Plus__db7c3f" />
+          <span>{ui('copilotNewConversationShort')}</span>
         </Button>
       </div>
       {/* Search */}

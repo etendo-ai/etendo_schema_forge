@@ -1,0 +1,174 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/ChatView.jsx
+ * @covers tools/app-shell/src/components/copilot/EmojiPicker.jsx
+ */
+import * as React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+vi.mock('@/i18n', () => ({
+  useUI: () => (key) => key,
+}));
+
+import { ChatView } from '../ChatView.jsx';
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+const box = () => screen.getByTestId('Input__61b427');
+
+// Controlled host, as CopilotWidget does it.
+function Host({ initial = '', ...props }) {
+  const [input, setInput] = React.useState(initial);
+  return <ChatView messages={[]} input={input} onInputChange={setInput} {...props} />;
+}
+
+function clipboard({ files = [], text = '' } = {}) {
+  return { files, items: [], getData: (type) => (type === 'text/plain' ? text : '') };
+}
+
+describe('ChatView text box', () => {
+  it('is a multi-line box that shows at least three rows', () => {
+    render(<ChatView messages={[]} />);
+    expect(box().tagName).toBe('TEXTAREA');
+    expect(box()).toHaveAttribute('rows', '3');
+  });
+
+  it('Enter sends and does not add a line break', () => {
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="hola" onSubmit={onSubmit} />);
+    const notPrevented = fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(notPrevented).toBe(false);
+  });
+
+  it('Enter with nothing to send does not submit', () => {
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="  " onSubmit={onSubmit} />);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Shift+Enter does not send and keeps the native line break', () => {
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="hola" onSubmit={onSubmit} />);
+    const notPrevented = fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(notPrevented).toBe(true);
+  });
+
+  it('Alt+Enter does not send and inserts a line break at the cursor', () => {
+    const onSubmit = vi.fn();
+    render(<Host initial="holamundo" onSubmit={onSubmit} />);
+    box().setSelectionRange(4, 4);
+    fireEvent.keyDown(box(), { key: 'Enter', altKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(box()).toHaveValue('hola\nmundo');
+  });
+
+  it('does not send while an IME composition is active', () => {
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="にほん" onSubmit={onSubmit} />);
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Enter does not send while a reply is being sent', () => {
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="hola" isSending onSubmit={onSubmit} />);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatView paste', () => {
+  const png = () => new File(['x'], 'image.png', { type: 'image/png' });
+
+  it('adds a pasted image through onFileChange with a readable name', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    const notPrevented = fireEvent.paste(box(), { clipboardData: clipboard({ files: [png()] }) });
+    expect(notPrevented).toBe(false);
+    expect(onFileChange).toHaveBeenCalledTimes(1);
+    const { files } = onFileChange.mock.calls[0][0].target;
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toMatch(/^imagen-\d{8}-\d{6}\.png$/);
+    expect(files[0].type).toBe('image/png');
+  });
+
+  it('numbers several pasted images so their names differ', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    fireEvent.paste(box(), { clipboardData: clipboard({ files: [png(), png()] }) });
+    const names = onFileChange.mock.calls[0][0].target.files.map((f) => f.name);
+    expect(new Set(names).size).toBe(2);
+  });
+
+  it('lets a plain text paste through untouched', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    const notPrevented = fireEvent.paste(box(), { clipboardData: clipboard({ text: 'hola' }) });
+    expect(notPrevented).toBe(true);
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the text when the clipboard carries both text and an image', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    fireEvent.paste(box(), { clipboardData: clipboard({ files: [png()], text: 'celda' }) });
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+
+  it('ignores images the chat does not accept', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} accept=".pdf,application/pdf" onFileChange={onFileChange} />);
+    const notPrevented = fireEvent.paste(box(), { clipboardData: clipboard({ files: [png()] }) });
+    expect(notPrevented).toBe(true);
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+
+  it('accepts images when accept lists the image wildcard or the exact type', () => {
+    const onFileChange = vi.fn();
+    const { rerender } = render(<ChatView messages={[]} accept="image/*" onFileChange={onFileChange} />);
+    fireEvent.paste(box(), { clipboardData: clipboard({ files: [png()] }) });
+    rerender(<ChatView messages={[]} accept="image/png,.pdf" onFileChange={onFileChange} />);
+    fireEvent.paste(box(), { clipboardData: clipboard({ files: [png()] }) });
+    expect(onFileChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores non-image files', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    const pdf = new File(['x'], 'a.pdf', { type: 'application/pdf' });
+    fireEvent.paste(box(), { clipboardData: clipboard({ files: [pdf] }) });
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatView emoji picker', () => {
+  it('inserts the chosen emoji at the cursor', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="holamundo" />);
+    box().setSelectionRange(4, 4);
+    await user.click(screen.getByLabelText('copilotInsertEmoji'));
+    await user.click(await screen.findByRole('button', { name: '👍' }));
+    expect(box()).toHaveValue('hola👍mundo');
+    expect(box().selectionStart).toBe('hola👍'.length);
+  });
+
+  it('replaces the selected text with the emoji', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="hola mundo" />);
+    box().setSelectionRange(4, 10);
+    await user.click(screen.getByLabelText('copilotInsertEmoji'));
+    await user.click(await screen.findByRole('button', { name: '😀' }));
+    expect(box()).toHaveValue('hola😀');
+  });
+
+  it('is disabled while sending', () => {
+    render(<ChatView messages={[]} isSending />);
+    expect(screen.getByLabelText('copilotInsertEmoji')).toBeDisabled();
+  });
+});

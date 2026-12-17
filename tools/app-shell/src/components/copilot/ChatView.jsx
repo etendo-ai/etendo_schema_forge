@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input } from '@/components/ui/input.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
@@ -11,6 +10,53 @@ import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 import { MessageRating } from './MessageRating.jsx';
+import { EmojiPicker } from './EmojiPicker.jsx';
+
+// Same field look as the shadcn Input, as a multi-line box (the project has no Textarea primitive).
+const TEXTAREA_CLASS =
+  'flex w-full min-h-[4.5rem] max-h-44 flex-1 resize-none overflow-y-auto rounded-lg border border-border-control bg-muted px-3 py-2 text-sm leading-5 text-text-primary transition-colors placeholder:text-text-secondary hover:bg-[hsl(var(--field-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:bg-[hsl(var(--field-hover))] disabled:border-[hsl(var(--field-disabled-border))] disabled:text-text-disabled';
+
+const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
+
+// Does the file input's `accept` ("image/*,.pdf,application/pdf") allow this file? No accept = anything.
+function isAccepted(file, accept) {
+  const tokens = String(accept || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const type = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  return tokens.some((token) => {
+    if (token.startsWith('.')) return name.endsWith(token);
+    if (token.endsWith('/*')) return type.startsWith(token.slice(0, -1));
+    return type === token;
+  });
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Images pasted from the clipboard all arrive as "image.png": give them a readable, unique name.
+function nameClipboardImage(file, index, total) {
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const ext = IMAGE_EXTENSIONS[file.type] || (file.type.split('/')[1] || 'png').split('+')[0];
+  const suffix = total > 1 ? `-${index + 1}` : '';
+  return new File([file], `imagen-${stamp}${suffix}.${ext}`, { type: file.type, lastModified: file.lastModified });
+}
+
+// The accepted image files of a paste event ([] when the paste carries text or no acceptable image).
+function pastedImages(clipboardData, accept) {
+  if (!clipboardData) return [];
+  // A paste that carries text (e.g. cells copied from a spreadsheet also bring a picture) stays a text paste.
+  if (clipboardData.getData?.('text/plain')) return [];
+  let files = Array.from(clipboardData.files || []);
+  if (files.length === 0) {
+    files = Array.from(clipboardData.items || [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile?.())
+      .filter(Boolean);
+  }
+  const images = files.filter((file) => (file.type || '').startsWith('image/') && isAccepted(file, accept));
+  return images.map((file, index) => nameClipboardImage(file, index, images.length));
+}
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
@@ -86,6 +132,65 @@ export function ChatView({
     fileInputRef.current?.click();
     onFilePick?.();
   }, [onFilePick]);
+
+  const canSend = !((!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending);
+
+  // Grow with the text up to the CSS max-height (then it scrolls).
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+  }, [input]);
+
+  // Put the caret where an insertion ended, once the controlled value has re-rendered.
+  const pendingCaret = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (pendingCaret.current == null || !inputRef.current) return;
+    inputRef.current.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  }, [input]);
+
+  const insertAtCursor = React.useCallback(
+    (text) => {
+      const el = inputRef.current;
+      const start = el?.selectionStart ?? input.length;
+      const end = el?.selectionEnd ?? input.length;
+      pendingCaret.current = start + text.length;
+      onInputChange?.(input.slice(0, start) + text + input.slice(end));
+    },
+    [input, onInputChange],
+  );
+
+  const handleKeyDown = React.useCallback(
+    (e) => {
+      if (e.key !== 'Enter') return;
+      // Never send (or break a line) while an IME is composing: Enter confirms the composition.
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.shiftKey) return; // native newline
+      if (e.altKey) {
+        // Browsers do not insert a newline on Alt+Enter by themselves.
+        e.preventDefault();
+        if (!e.currentTarget.readOnly) insertAtCursor('\n');
+        return;
+      }
+      e.preventDefault();
+      if (canSend) handleSubmit(e);
+    },
+    [canSend, handleSubmit, insertAtCursor],
+  );
+
+  const handlePaste = React.useCallback(
+    (e) => {
+      if (!onFileChange || isSending) return;
+      const images = pastedImages(e.clipboardData, accept);
+      if (images.length === 0) return;
+      e.preventDefault();
+      // The same entry point as the paperclip's file input.
+      onFileChange({ target: { files: images, value: '' } });
+    },
+    [onFileChange, accept, isSending],
+  );
 
   return (
     <>
@@ -246,7 +351,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 p-3">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -269,12 +374,22 @@ export function ChatView({
           <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
         </Button>
 
-        <Input
+        <EmojiPicker
+          onSelect={insertAtCursor}
+          onClosed={() => inputRef.current?.focus()}
+          disabled={isSending}
+          data-testid="EmojiPicker__61b427" />
+
+        <textarea
           ref={inputRef}
+          rows={3}
           value={input}
           onChange={(e) => onInputChange?.(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={inputPlaceholder || ui('askSomething')}
-          className="flex-1 h-9"
+          title={ui('copilotInputHint')}
+          className={TEXTAREA_CLASS}
           disabled={isSending && !keepInputFocus}
           readOnly={keepInputFocus && isSending}
           data-testid="Input__61b427" />
@@ -283,7 +398,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
+          disabled={!canSend}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
