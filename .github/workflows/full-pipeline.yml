@@ -353,7 +353,8 @@ jobs:
       # and Settings page, the gateway resource, their e2e specs and helpers), plus CF_PATHS, the
       # paths that change custom fields without naming them:
       #   - contract-ui DetailView.jsx, detailViewHelpers.jsx, DetailTabStrip.jsx: mount the tab
-      #   - windows/custom/financial-account/: its own DetailTabs mounts the tab
+      #   - contract-ui ListView.jsx, hooks/useEntity.js, windows/WindowLoader.jsx: the list columns
+      #   - windows/custom/financial-account/ index.jsx, DetailTabs.jsx: its own DetailTabs mounts the tab
       #   - e2e helpers invited-user-helpers.js, onboarding-helpers.js: used by the custom-fields specs
       - name: Does this change touch custom fields?
         id: cf-changes
@@ -364,7 +365,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "Not a PR: the custom-fields pass runs."; exit 0
           fi
           files="$(git -C cf-diff diff --name-only "origin/$BASE_REF...HEAD")" || { echo "run=true" >> "$GITHUB_OUTPUT"; echo "::warning::Could not diff against origin/$BASE_REF: the custom-fields pass runs."; exit 0; }
-          CF_PATHS='^tools/app-shell/src/components/contract-ui/(DetailView|detailViewHelpers|DetailTabStrip)\.jsx$|^tools/app-shell/src/windows/custom/financial-account/|^e2e/tests/helpers/(invited-user|onboarding)-helpers\.js$'
+          CF_PATHS='^tools/app-shell/src/components/contract-ui/(DetailView|detailViewHelpers|DetailTabStrip|ListView)\.jsx$|^tools/app-shell/src/hooks/useEntity\.js$|^tools/app-shell/src/windows/WindowLoader\.jsx$|^tools/app-shell/src/windows/custom/financial-account/(index|DetailTabs)\.jsx$|^e2e/tests/helpers/(invited-user|onboarding)-helpers\.js$'
           hits="$(printf '%s\n' "$files" | grep -v '^docs/' | grep -iE "custom-?fields?|$CF_PATHS" || true)"
           if [ -n "$hits" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"

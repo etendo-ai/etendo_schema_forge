@@ -13,6 +13,17 @@ describe('keepTargetsWithTab', () => {
     expect((await keepTargetsWithTab(targets)).map(target => target.spec)).toEqual(['sales-order']);
   });
 
+  it('hides only the window whose contract fails to load', async () => {
+    const opted = async () => ({ default: { frontendContract: { window: { customFields: true } } } });
+    const loaders = new Map([
+      ['a', opted],
+      ['broken', () => Promise.reject(new Error('chunk load failed'))],
+      ['b', opted],
+    ]);
+    const targets = [{ spec: 'a' }, { spec: 'broken' }, { spec: 'b' }];
+    expect((await keepTargetsWithTab(targets, loaders)).map(target => target.spec)).toEqual(['a', 'b']);
+  });
+
   it('answers an empty list for no targets', async () => {
     expect(await keepTargetsWithTab([])).toEqual([]);
   });

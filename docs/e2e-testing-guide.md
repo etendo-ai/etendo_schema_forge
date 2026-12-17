@@ -592,8 +592,9 @@ com.etendoerp.go) adds a second pass to its `integration` job, gated like the `p
   naming custom fields (`custom-?fields?`, case-insensitive) or on the explicit `CF_PATHS` list next to
   the regex in each workflow, for files that change custom fields without naming them:
   - SF (outside `docs/`): contract-ui `DetailView.jsx`, `detailViewHelpers.jsx` and
-    `DetailTabStrip.jsx` (they mount the tab), `windows/custom/financial-account/` (its own
-    `DetailTabs`), and the e2e helpers `invited-user-helpers.js` and `onboarding-helpers.js`.
+    `DetailTabStrip.jsx` (they mount the tab), contract-ui `ListView.jsx`, `hooks/useEntity.js` and
+    `windows/WindowLoader.jsx` (the list columns), `windows/custom/financial-account/` `index.jsx` and
+    `DetailTabs.jsx` (its own `DetailTabs`), and the e2e helpers `invited-user-helpers.js` and `onboarding-helpers.js`.
   - GO (outside `docs/` and `src-test/`): `attributes/`, the `ETGO_ATTR_*` tables, and the `attrValues`
     read/write chain in `schemaforge/` (`NeoCrudHandler`, `NeoWritePreflight`, `NeoServletSupport`,
     the list and write contributor classes, `NeoContributorDiscovery`, and the
