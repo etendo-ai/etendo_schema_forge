@@ -79,6 +79,7 @@ function MailNotice({ mail }) {
 function Receipt({ row, ui, locale }) {
   const delivered = row.state === 'DELIVERED';
   const processing = row.state === 'READY';
+  const pendingOrRejectedTone = processing ? 'warning' : 'destructive';
   const status = delivered || processing || row.state === 'DELIVERY_FAILED' ? row.state : 'REJECTED_INVOICE';
   const reason = row.reason || (status !== row.state ? row.state : null);
   const date = formatDateTimeParts(row.receivedAt, locale);
@@ -94,7 +95,7 @@ function Receipt({ row, ui, locale }) {
       <TableCell data-testid="TableCell__c7323a">
         <StatusTag
           label={reasonLabel(ui, status)}
-          tone={delivered ? 'success' : processing ? 'warning' : 'destructive'}
+          tone={delivered ? 'success' : pendingOrRejectedTone}
           data-testid="StatusTag__c7323a" />
       </TableCell>
       <TableCell className="whitespace-normal break-all" data-testid="TableCell__c7323a">
