@@ -575,13 +575,12 @@ now uses a dedicated `fiscal.territory.system.verifactu` i18n key ("VERI*FACTU")
 sharing `fiscal.territory.system.siiver` with `baleares`/`canarias`.
 
 **Not changed / accepted as-is:** the `siiver` territory GROUP header shared by
-`baleares`/`canarias`/`ceuta` ("SII / VERI*FACTU" / *"Se preguntará según tu volumen de
-facturación"*) still describes the group as a whole rather than per-territory — restructuring
-the group itself (splitting Ceuta/Melilla into its own group row) is a larger structural/visual
-change than this fix warrants and was left out of scope; only the per-territory badge on the
-individual card was corrected. Note that this group hint
-(`fiscal.territory.group.siiver.desc`) still mentions the billing volume, while the question it
-announces is now "¿Estás obligado al SII?".
+`baleares`/`canarias`/`ceuta` ("SII / VERI*FACTU" / *"Se preguntará si estás obligado al
+SII"*) still describes the group as a whole rather than per-territory — restructuring the group
+itself (splitting Ceuta/Melilla into its own group row) is a larger structural/visual change
+than this fix warrants and was left out of scope; only the per-territory badge on the
+individual card was corrected. The group hint (`fiscal.territory.group.siiver.desc`) no longer
+mentions the billing volume: it announces the "¿Estás obligado al SII?" question (ETP-6598).
 
 ### Error-message bug — investigated, NOT fixed here (out of scope)
 
