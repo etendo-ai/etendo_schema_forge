@@ -29,6 +29,19 @@ test.describe('Custom fields — mandatory field on completion', { tag: CUSTOM_F
   test.skip(!RUN, 'live backend only: set E2E_USE_MOCK=0 (or BASE_URL)');
   test.describe.configure({ mode: 'serial', timeout: 240_000 });
 
+  // The `finally` below cannot run on a timeout (Playwright tears the page down first): this one always can.
+  test.afterAll(async ({ browser }) => {
+    const page = await browser.newPage();
+    try {
+      await adminLogin(page);
+      if (await isCustomFieldsOn(page)) {
+        for (const row of await listDefinitions(page)) if (row.searchKey === CODE) await removeCustomField(page, row);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
   test('completing without the mandatory value is refused, and filling it lets the order complete', async ({ page }) => {
     await adminLogin(page);
     test.skip(!(await isCustomFieldsOn(page)), 'the custom-fields flag is off for this account');

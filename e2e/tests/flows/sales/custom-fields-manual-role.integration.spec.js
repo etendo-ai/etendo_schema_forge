@@ -43,6 +43,7 @@ test.describe('Custom fields tab — manual role', { tag: CUSTOM_FIELDS_TAG }, (
   let admin;
   let fixture = null;
   let skipReason = null;
+  const seededFields = [];
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(300_000);
@@ -53,7 +54,9 @@ test.describe('Custom fields tab — manual role', { tag: CUSTOM_FIELDS_TAG }, (
     if (skipReason) return;
     const targets = await customFieldTargets(admin);
     const contactField = await ensureCustomField(admin, { spec: 'contacts', code: 'e2e_manual_contacts_t', name: 'E2E Manual', dataType: 'T' });
+    seededFields.push(contactField);
     const orderField = await ensureCustomField(admin, { spec: 'sales-order', code: 'e2e_manual_so_t', name: 'E2E Manual', dataType: 'T' });
+    seededFields.push(orderField);
     const contact = await ensureEditableRecord(admin, targets.find((row) => row.spec === 'contacts'), targets, 'manual');
     const order = await createDraftSalesOrderWithLine(admin);
     skipReason = contact.skipReason ?? order.skipReason ?? null;
@@ -67,11 +70,8 @@ test.describe('Custom fields tab — manual role', { tag: CUSTOM_FIELDS_TAG }, (
   test.afterAll(async () => {
     if (!admin) return;
     try {
-      if (fixture) {
-        await removeInvitedUser(admin, fixture.user.userId);
-        await removeCustomField(admin, fixture.contactField);
-        await removeCustomField(admin, fixture.orderField);
-      }
+      if (fixture) await removeInvitedUser(admin, fixture.user.userId);
+      for (const field of seededFields) await removeCustomField(admin, field);
     } finally {
       await admin.close();
     }

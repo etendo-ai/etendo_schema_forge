@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
 const ETENDO_BASE_URL = trimTrailingSlash(process.env.ETENDO_URL || 'http://localhost:8080/etendo');
-const TOKEN = process.env.E2E_ETENDOGO_JWT || resolveJwt();
+// Resolved in beforeAll, not at load: a run that only selects other specs must still load this file.
+let TOKEN;
 
 const DOCUMENT_SCENARIOS = [
   {
@@ -43,6 +44,7 @@ const MOVEMENT_SCENARIOS = [
 
 test.describe('Etendo GO contextual selector live integration', () => {
   test.describe.configure({ timeout: 120_000 });
+  test.beforeAll(() => { TOKEN = process.env.E2E_ETENDOGO_JWT || resolveJwt(); });
 
   for (const scenario of DOCUMENT_SCENARIOS) {
     test(`${scenario.spec} selectors return data with Etendo GO context params`, async ({ request }) => {

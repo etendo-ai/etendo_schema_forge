@@ -124,42 +124,45 @@ test.describe('Custom fields — refusals with the flag on', { tag: CUSTOM_FIELD
     test.skip(Boolean(skipReason), skipReason);
     const targets = await customFieldTargets(page);
     const contacts = targets.find((row) => row.spec === 'contacts');
-    const definition = await ensureCustomField(page, { spec: 'contacts', code: 'e2e_isolation_t', name: 'E2E Isolation', dataType: 'T' });
     const [record] = await firstRows(page, contacts.url, 1);
     test.skip(!record, 'needs one contact');
-    expect((await writeRecordCustomFields(page, contacts, record.id, { [definition.id]: `e2e-iso-${Date.now()}` })).status).toBe(200);
-    const grid = await neoGet(page, `${contacts.url}?_startRow=0&_endRow=50&attrGrid=true&criteria=${encodeURIComponent(JSON.stringify({ fieldName: 'id', operator: 'equals', value: record.id }))}`);
-    const valueId = grid.body?.response?.data?.find((row) => row.id === record.id)?._attributes?.[definition.id]?.id;
-    expect(valueId, 'the value row id from the attrGrid read').toEqual(expect.any(String));
-    const ownCodes = (await listDefinitions(page)).map((row) => row.searchKey);
-
-    const credentials = await secondClientCredentials(browser);
-    const context = await browser.newContext({ baseURL: process.env.BASE_URL });
+    const definition = await ensureCustomField(page, { spec: 'contacts', code: 'e2e_isolation_t', name: 'E2E Isolation', dataType: 'T' });
     try {
-      const other = await context.newPage();
-      await login(other, credentials);
-      test.skip((await customFieldsFlagState(other)) !== 'on', 'the custom-fields flag is off for client B');
-      const theirs = await listDefinitions(other);
-      expect(theirs.filter((row) => ownCodes.includes(row.searchKey) && row.id === definition.id)).toEqual([]);
-      expect(theirs.map((row) => row.id)).not.toContain(definition.id);
-      // NEO answers a GET by an id the session cannot read exactly as one by an id that does not exist: 200 with no
-      // rows. So "unreachable" is: no row comes back.
-      const unreachable = async (path) => {
-        const res = await neoGet(other, path);
-        expect(res.status, path).toBe(200);
-        expect(res.body?.response?.data, path).toEqual([]);
-      };
-      await unreachable(`${DEFINITIONS}/${definition.id}`);
-      const patch = await other.request.fetch(`/sws/neo/attribute-definition/attributeValue/${valueId}`, {
-        method: 'PATCH',
-        headers: { ...(await apiAuthHeaders(other)), 'Content-Type': 'application/json' },
-        data: JSON.stringify({ textValue: 'from-client-b' }),
-      });
-      expect(patch.status()).toBe(404);
-      // The record itself is not reachable through B's window either.
-      await unreachable(`${contacts.url}/${record.id}?attrValues=true`);
+      expect((await writeRecordCustomFields(page, contacts, record.id, { [definition.id]: `e2e-iso-${Date.now()}` })).status).toBe(200);
+      const grid = await neoGet(page, `${contacts.url}?_startRow=0&_endRow=50&attrGrid=true&criteria=${encodeURIComponent(JSON.stringify({ fieldName: 'id', operator: 'equals', value: record.id }))}`);
+      const valueId = grid.body?.response?.data?.find((row) => row.id === record.id)?._attributes?.[definition.id]?.id;
+      expect(valueId, 'the value row id from the attrGrid read').toEqual(expect.any(String));
+      const ownCodes = (await listDefinitions(page)).map((row) => row.searchKey);
+
+      const credentials = await secondClientCredentials(browser);
+      const context = await browser.newContext({ baseURL: process.env.BASE_URL });
+      try {
+        const other = await context.newPage();
+        await login(other, credentials);
+        test.skip((await customFieldsFlagState(other)) !== 'on', 'the custom-fields flag is off for client B');
+        const theirs = await listDefinitions(other);
+        expect(theirs.filter((row) => ownCodes.includes(row.searchKey) && row.id === definition.id)).toEqual([]);
+        expect(theirs.map((row) => row.id)).not.toContain(definition.id);
+        // NEO answers a GET by an id the session cannot read exactly as one by an id that does not exist: 200 with no
+        // rows. So "unreachable" is: no row comes back.
+        const unreachable = async (path) => {
+          const res = await neoGet(other, path);
+          expect(res.status, path).toBe(200);
+          expect(res.body?.response?.data, path).toEqual([]);
+        };
+        await unreachable(`${DEFINITIONS}/${definition.id}`);
+        const patch = await other.request.fetch(`/sws/neo/attribute-definition/attributeValue/${valueId}`, {
+          method: 'PATCH',
+          headers: { ...(await apiAuthHeaders(other)), 'Content-Type': 'application/json' },
+          data: JSON.stringify({ textValue: 'from-client-b' }),
+        });
+        expect(patch.status()).toBe(404);
+        // The record itself is not reachable through B's window either.
+        await unreachable(`${contacts.url}/${record.id}?attrValues=true`);
+      } finally {
+        await context.close();
+      }
     } finally {
-      await context.close();
       await removeCustomField(page, definition);
     }
   });
