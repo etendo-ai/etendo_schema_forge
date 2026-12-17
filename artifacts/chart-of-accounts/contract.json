@@ -1,8 +1,8 @@
 {
   "version": "0.11.0",
   "generatedAt": "2026-03-09T10:00:00.000Z",
-  "updatedAt": "2026-12-14T15:27:23.534Z",
-  "checksum": "c528413d7c814b11",
+  "updatedAt": "2026-12-16T16:45:08.009Z",
+  "checksum": "66a696bc96def6ba",
   "frontendContract": {
     "window": {
       "id": "118",
@@ -203,8 +203,7 @@
               "source": "E"
             }
           }
-        ],
-        "javaQualifier": "chart-of-accounts"
+        ]
       }
     }
   },
@@ -529,8 +528,7 @@
               "required": true
             }
           }
-        ],
-        "javaQualifier": "chart-of-accounts"
+        ]
       }
     },
     "endpoints": [

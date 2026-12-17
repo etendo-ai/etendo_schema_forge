@@ -28,6 +28,9 @@ export function itemMessage(item, ui) {
  * Progress ring: determinate (the share of the file the browser has sent) or, while no progress is known
  * (`percent` null: no event yet, an older core, a total the browser cannot compute), a spinning arc with no number.
  */
+// One card is ~42 px (py-2 + a 13 px name line + borders); 3 rows + 2 gap-2 (16) + the list's p-2 (16) = 158 px.
+const LIST_SCROLL_CLASS = 'max-h-[158px] overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+
 function ProgressRing({ percent, index, label }) {
   const known = typeof percent === 'number';
   const value = known ? Math.max(0, Math.min(100, percent)) : 25;
@@ -289,11 +292,20 @@ export default function InvoiceInboxUploadTray({ items, finished, pending = 0, o
           {ui('invoiceInboxUploadStayNotice', { count: pending })}
         </p>
       )}
-      <ul className="grid gap-2 p-2 [grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))]">
-        {items.map((item, index) => (
-          <TrayItem key={item.key} item={item} index={index} onRemove={onRemove} onRetry={onRetry} data-testid="TrayItem__fad457" />
-        ))}
-      </ul>
+      {/* Only the cards scroll: at most 3 rows (3 x card + 2 gaps + the list padding), the header stays put. */}
+      <div
+        role="region"
+        tabIndex={0}
+        aria-label={ui('invoiceInboxUploadPanelTitle')}
+        className={LIST_SCROLL_CLASS}
+        data-testid="invoice-inbox-upload-tray-list"
+      >
+        <ul className="grid gap-2 p-2 [grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))]">
+          {items.map((item, index) => (
+            <TrayItem key={item.key} item={item} index={index} onRemove={onRemove} onRetry={onRetry} data-testid="TrayItem__fad457" />
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }

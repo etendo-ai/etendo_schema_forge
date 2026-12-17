@@ -164,7 +164,7 @@ function radioHandler(view, actions) {
 
 /**
  * The tag of a linked vendor: how it was matched. A vendor the server chose by name similarity (ETP-6361) carries the
- * "Chosen by OCR · N %" chip, the style of the product's; every other match keeps its green tag.
+ * "Chosen by Copilot · N %" chip, the style of the product's; every other match keeps its green tag.
  */
 function LinkedVendorTag({ view, pick }) {
   const ui = useUI();

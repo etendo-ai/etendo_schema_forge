@@ -11,6 +11,7 @@ import { useBulkActionToast } from '@/hooks/useBulkActionToast';
 import { useRowDelete } from '@/hooks/useRowDelete';
 import PurchaseInvoiceHeaderTable from './PurchaseInvoiceHeaderTable.jsx';
 import HeaderPage from '@generated/purchase-invoice/generated/web/purchase-invoice/HeaderPage';
+import decisions from '@generated/purchase-invoice/decisions.json';
 import InvoicePreview from '../shared/InvoicePreview.jsx';
 import { PURCHASE_RELATED_DOCS } from '@/components/related-documents';
 import PurchaseInvoiceTopbar from './PurchaseInvoiceTopbar.jsx';
@@ -349,6 +350,9 @@ export default function PurchaseInvoiceWindow(props) {
         entityLabel="Purchase Invoice"
         breadcrumb={breadcrumb}
         labelOverrides={LABEL_OVERRIDES}
+        /* This list bypasses the generated HeaderPage, so its `listViewOptions` prop never
+           arrives; read the same declaration from decisions.json (toolbarLinks: Invoice Inbox shortcut). */
+        listViewOptions={decisions.window.listViewOptions}
         subsetFilters={INVOICE_SUBSET_FILTERS}
         initialColumnFilters={initialColumnFilters}
         initialAdvancedFilter={initialAdvancedFilter}
