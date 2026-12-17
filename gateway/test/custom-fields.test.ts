@@ -318,6 +318,20 @@ test('an input refusal on a write is a 400 pointing at the code, without the def
   }
 });
 
+// ETP-6747: NEO refuses a text longer than its value column (2000) with 422 invalid_value; before, the DAL answered a
+// raw 500 that echoed the value. The public API answers it like the other value errors.
+test('a text too long for the value column is a 400 invalid_custom_field_value pointing at the code', () => {
+  const body = { error: { message: 'Note accepts at most 2,000 characters.', code: 'invalid_value', messageKeys: ['ETGO_CustomFieldValueTooLong'], field: 'D1' } };
+  const error = customFieldRefusal(422, body, DEFS, true)!;
+  assert.equal(error.getStatus(), 400);
+  const [first] = (error.getResponse() as { errors: Array<Record<string, any>> }).errors;
+  assert.equal(first.status, '400');
+  assert.equal(first.code, 'invalid_custom_field_value');
+  assert.deepEqual(first.source, { pointer: '/data/attributes/custom_fields/CF_NOTE' });
+  assert.equal(first.detail, 'Note accepts at most 2,000 characters.');
+  assert.doesNotMatch(JSON.stringify(first), /"D1"|ETGO_|Value too long/);
+});
+
 test('a mandatory or lock refusal keeps its 422 and still points at the code', () => {
   for (const key of ['ETGO_CustomFieldMandatoryMissing', 'ETGO_CustomFieldRecordProcessed']) {
     const error = customFieldRefusal(422, neoRefusal(key, 'D3'), DEFS, true)!;

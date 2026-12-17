@@ -403,19 +403,19 @@ describe('CopilotWidget — new conversation button and pasted files', () => {
     expect(screen.queryByRole('button', { name: 'copilotNewConversation' })).toBeNull();
   });
 
-  it('pasted files go to attachFiles together in the agent chat', async () => {
+  it('pasted or dropped files go to attachFiles together in the agent chat', async () => {
     mockActions.attachFiles = vi.fn();
     render(<CopilotWidget />);
     const files = [new File(['x'], 'a.png', { type: 'image/png' })];
-    await lastChatProps.onPasteFiles(files);
+    await lastChatProps.onFileChange({ target: { files, value: '' } });
     expect(mockActions.attachFiles).toHaveBeenCalledWith(files);
     expect(mockActions.uploadFile).not.toHaveBeenCalled();
   });
 
-  it('pasted files are uploaded one by one in the classic chat', async () => {
+  it('pasted or dropped files are uploaded one by one in the classic chat', async () => {
     render(<CopilotWidget />);
     const files = [new File(['x'], 'a.png', { type: 'image/png' }), new File(['y'], 'b.png', { type: 'image/png' })];
-    await lastChatProps.onPasteFiles(files);
+    await lastChatProps.onFileChange({ target: { files, value: '' } });
     expect(mockActions.uploadFile).toHaveBeenCalledTimes(2);
     expect(mockActions.uploadFile).toHaveBeenNthCalledWith(1, files[0]);
   });

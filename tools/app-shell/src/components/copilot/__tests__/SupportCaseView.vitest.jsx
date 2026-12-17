@@ -15,7 +15,7 @@ vi.mock('../ChatView.jsx', () => ({
       {p.messages.map((m) => <span key={m.id}>{m.role}:{m.text}</span>)}
       {p.footer}
       <button type="button" onClick={p.onSubmit}>send</button>
-      <button type="button" onClick={() => p.onPasteFiles?.([{ name: 'p1.png' }, { name: 'p2.png' }])}>paste</button>
+      <button type="button" onClick={() => p.onFileChange?.({ target: { files: [{ name: 'p1.png' }, { name: 'p2.png' }], value: '' } })}>paste</button>
     </div>
   ),
 }));

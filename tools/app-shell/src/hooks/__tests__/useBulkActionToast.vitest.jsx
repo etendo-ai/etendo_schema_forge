@@ -389,8 +389,9 @@ describe('useBulkActionToast', () => {
           failed: [{ documentNo: 'ALB-09', message: 'x', messageKeys: ['ProductNotNullAndMovementQtyZero'] }],
         });
       });
-      expect(toast.warning).toHaveBeenCalledWith('0 processed, 1 omitted, 1 failed');
-      expect(toast.warning.mock.calls[0]).toHaveLength(1);
+      // ETP-6759 — the skipped row's own reason is listed; the failure's keys are still unused.
+      expect(toast.warning).toHaveBeenCalledWith('0 processed, 1 omitted, 1 failed',
+        expect.objectContaining({ description: 'ALB-08 — bulkRowAlreadyPosted' }));
     });
   });
 });
@@ -689,5 +690,62 @@ describe('showBulkActionToast — opt-in failure listing (ETP-6286)', () => {
   it('without the option, a multi-record failure keeps the plain count (ETP-5316)', () => {
     showBulkActionToast(ui, { ok: 1, failed: [row('A', 'Boom'), row('B', 'Other')] });
     expect(toast.warning.mock.calls[0]).toEqual(['1 ok, 2 failed']);
+  });
+});
+
+// ETP-6759 — a row a `rowFilter` skipped carries the filter's reason; the toast must say it, not
+// only count "1 omitted (not eligible)".
+describe('showBulkActionToast — reasons of the rows a row filter skipped (ETP-6759)', () => {
+  const ui = (key) => ({
+    processExecuted: '{ok} ok, {failed} failed',
+    processExecutedWithOmitted: '{ok} ok, {omitted} omitted, {failed} failed',
+    bulkOmittedMore: 'And {n} more not eligible.',
+  }[key] ?? key);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the reason of the single skipped row', () => {
+    showBulkActionToast(ui, {
+      ok: 0,
+      failed: [],
+      omitted: [{ documentNo: 'FV1000055', message: 'Sent to TicketBAI, cannot be reactivated.' }],
+    });
+
+    expect(toast.warning).toHaveBeenCalledWith('0 ok, 1 omitted, 0 failed', expect.objectContaining({
+      description: 'FV1000055 — Sent to TicketBAI, cannot be reactivated.',
+    }));
+  });
+
+  it('groups the skipped rows by distinct reason', () => {
+    showBulkActionToast(ui, {
+      ok: 1,
+      failed: [],
+      omitted: [
+        { documentNo: 'FV1', message: 'In a remittance.' },
+        { documentNo: 'FV2', message: 'Sent to TicketBAI.' },
+        { documentNo: 'FV3', message: 'In a remittance.' },
+      ],
+    });
+
+    expect(toast.warning.mock.calls[0][1].description)
+      .toBe('FV1, FV3 — In a remittance.\nFV2 — Sent to TicketBAI.');
+  });
+
+  it('counts the rows of the reasons past the cap in one line', () => {
+    const omitted = ['a', 'b', 'c', 'd', 'e'].map((r, i) => ({ documentNo: `FV${i}`, message: r }));
+
+    showBulkActionToast(ui, { ok: 0, failed: [], omitted });
+
+    const lines = toast.warning.mock.calls[0][1].description.split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('And 2 more not eligible.');
+  });
+
+  it('keeps the plain count when the filter gave no text reason', () => {
+    showBulkActionToast(ui, { ok: 1, failed: [], omitted: [{ documentNo: 'FV1', message: false }] });
+
+    expect(toast.warning.mock.calls[0]).toHaveLength(1);
   });
 });

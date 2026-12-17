@@ -4,8 +4,8 @@
 /**
  * ETP-6590 — the generated `customFields` custom tab inside a full DetailView render: the capability gate, the
  * self-hiding tab (main strip, customTabsAfterBottom strip, footer), the new-record rule and the record switch.
- * The REAL CustomFieldsTab is mounted; its backend answers (`attributeDefinition`) are served per record by
- * `useApiFetch`, so "the component never mounts" is observable as "no attributeDefinition request".
+ * The REAL CustomFieldsTab is mounted; its backend answers (the record's window, `attrValues=true`) are served per
+ * record by `useApiFetch`, so "the component never mounts" is observable as "no attrValues request".
  */
 import { render, screen, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -141,15 +141,22 @@ const DEFS = [{ id: 'T1', name: 'Reference', dataType: 'T', sequenceNumber: 10 }
 const fieldsRecord = (id, definitions) => ({ id, spec: 'sales-order', editable: true, definitions, _attributes: {} });
 const answers = vi.hoisted(() => ({ byRecord: {} }));
 const respond = (data) => Promise.resolve({ ok: true, status: 200, json: async () => ({ response: { status: 0, data } }) });
+// ETP-6747: the tab reads through the record's own window (`/<spec>/<entity>/<id>?attrValues=true`).
+const respondFields = (rec) => Promise.resolve({
+  ok: true, status: 200, json: async () => ({ response: rec ? {
+    status: 0, customFields: { spec: rec.spec, definitions: rec.definitions },
+    data: [{ id: rec.id, _customFieldsEditable: rec.editable, _customFields: {} }],
+  } : { status: 0, data: [] } }),
+});
 function answerApiFetch(url) {
   const u = String(url);
-  if (u.includes('attributeDefinition')) {
-    const id = new URL(u, 'http://x').searchParams.get('attrRecord');
-    return respond([answers.byRecord[id]].filter(Boolean));
+  if (u.includes('attrValues=true')) {
+    const id = decodeURIComponent(new URL(u, 'http://x').pathname.split('/').pop());
+    return respondFields(answers.byRecord[id]);
   }
   return respond([]);
 }
-const definitionReads = () => mockApiFetch.mock.calls.filter(([u]) => String(u).includes('attributeDefinition'));
+const definitionReads = () => mockApiFetch.mock.calls.filter(([u]) => String(u).includes('attrValues=true'));
 
 const Other = () => <div data-testid="other-panel">other</div>;
 const CF = { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: 'sales-order', config: {} } };
@@ -224,7 +231,7 @@ describe('DetailView — generated Custom fields tab (ETP-6590)', () => {
         await waitFor(() => expect(screen.getByTestId('custom-fields-tab-panel')).toBeInTheDocument());
         if (hasButton) expect(screen.getByTestId(CF_TAB)).toBeInTheDocument();
         expect(definitionReads()).toHaveLength(1);
-        expect(definitionReads()[0][0]).toContain('attrSpec=sales-order&attrRecord=R1');
+        expect(definitionReads()[0][0]).toBe('/sales-order/header/R1?attrValues=true');
       });
     }
 
@@ -249,7 +256,7 @@ describe('DetailView — generated Custom fields tab (ETP-6590)', () => {
     it('main strip: if the ACTIVE custom tab hides itself the strip falls back to a remaining tab', async () => {
       // Hold the first answer so the tab can be activated while it is still listed.
       let release;
-      mockApiFetch.mockImplementation((url) => (String(url).includes('attributeDefinition')
+      mockApiFetch.mockImplementation((url) => (String(url).includes('attrValues=true')
         ? new Promise((resolve) => { release = () => resolve(answerApiFetch(url)); })
         : answerApiFetch(url)));
       await renderView({ customTabs: [OTHER, CF] });

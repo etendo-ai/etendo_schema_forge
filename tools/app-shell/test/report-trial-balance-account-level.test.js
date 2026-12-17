@@ -734,8 +734,9 @@ describe('trial balance — Classic semantics and the include-closing-entries pa
   });
 
   for (const [name, sql] of [['query', query], ['treeQuery', treeQuery], ['periodQuery', periodQuery]]) {
-    it(`${name}: R/C count as movements only when the parameter is on and they precede the end date`, () => {
-      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < /);
+    it(`${name}: every O/R/C entry in the range counts as a movement when the parameter is on, with no end-date guard`, () => {
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true'/);
+      assert.doesNotMatch(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND/);
     });
   }
 
@@ -777,14 +778,21 @@ describe('trial balance + general ledger — closing-entry predicates in every q
       assert.ok(expr.includes('__INCLUDECLOSINGENTRIES__'), 'same movement rule as activity');
     });
 
-    it(`${name}: the include-closing-entries branch keeps R/C dated ON the end date out`, () => {
-      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < (?:'__DATETO__'::date|b\.t)\)/);
+    it(`${name}: the include-closing-entries branch counts R/C dated ON the end date (no '< end date' guard)`, () => {
+      assert.match(sql, /OR '__INCLUDECLOSINGENTRIES__' = 'true'/);
+      assert.doesNotMatch(sql, /\.dateacct < (?:'__DATETO__'::date|b\.(?:t|st|pt))\)/);
     });
   }
 
-  it('general ledger period filter is the Trial Balance clause (includeClosingEntries); the opening is unfiltered (ETP-6512)', () => {
-    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date)))";
-    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the TB closing-entries clause');
+  it('general ledger lists R/C dated on the end date unless balanceAtDate; the opening is unfiltered', () => {
+    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date OR '__BALANCEATDATE__' <> 'true')))";
+    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the closing-entries clause with the balanceAtDate escape');
+    const p = GL.parameters.find((x) => x.name === 'balanceAtDate');
+    assert.ok(p, 'balanceAtDate declared');
+    assert.equal(p.type, 'toggle');
+    assert.equal(p.default, false);
+    assert.equal(p.hidden, true);
+    assert.doesNotMatch(GL.sql.openingQuery, /BALANCEATDATE/);
     assert.doesNotMatch(GL.sql.openingQuery, /factaccttype\s+(NOT\s+)?IN/);
     assert.doesNotMatch(GL.sql.openingQuery, /'[RC]'/);
     assert.doesNotMatch(GL.sql.openingQuery, /INCLUDECLOSINGENTRIES/);

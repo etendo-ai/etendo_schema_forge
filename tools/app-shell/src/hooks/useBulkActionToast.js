@@ -70,10 +70,16 @@ export function showBulkActionToast(ui, result, { listFailures = false } = {}) {
   // description (see `bulkFailureDescription`): a plan-quota refusal (ETP-5051) and a reason
   // every failure shares (ETP-5591). A caller that opts into `listFailures` (ETP-6286) gets the
   // capped, grouped listing instead; a quota refusal still wins there too.
-  const listing = listFailures && failed.length > 0;
-  const description = listing
+  // ETP-6759 — rows a `rowFilter` skipped carry the filter's (already translated) reason; the
+  // count alone ("1 omitted (not eligible)") never said why, so their reasons are listed too,
+  // grouped and capped like the failure listing, for every bulk action that uses a row filter.
+  const omittedReasons = omittedListing(omitted, ui);
+  const listing = (listFailures && failed.length > 0) || omittedReasons != null;
+  const failureDescription = listFailures && failed.length > 0
     ? (quotaRefusalMessage(failed) ?? failureListing(failed, ui))
     : bulkFailureDescription(failed, ui);
+  const description = [failureDescription, omittedReasons].filter(Boolean).join('\n')
+    || undefined;
   let options;
   if (listing) {
     options = {
@@ -170,10 +176,30 @@ function clip(text, max) {
  * caller's) or `documentNo` (BulkDocumentAction's); rows with neither are only counted.
  */
 function failureListing(failed, ui) {
+  return groupedListing(failed, (f) => failureText(ui, f), ui('bulkFailuresMore'));
+}
+
+/**
+ * ETP-6759 — the rows a `rowFilter` skipped, grouped by the reason the filter returned
+ * ("FV1, FV2 — <reason>"), or `null` when no skipped row carries a text reason (a filter that
+ * only answers `false` keeps the plain count).
+ */
+function omittedListing(omitted, ui) {
+  const withReason = omitted.filter((o) => typeof o?.message === 'string' && o.message.trim());
+  if (withReason.length === 0) return null;
+  return groupedListing(withReason, (o) => o.message, ui('bulkOmittedMore'));
+}
+
+/**
+ * Rows grouped by reason, one line per reason: "Doc A, Doc B +2 — <reason>". At most
+ * MAX_REASON_LINES lines; the rows of the remaining reasons are counted in one `moreTemplate`
+ * line ({n}).
+ */
+function groupedListing(rows, reasonOf, moreTemplate) {
   const groups = new Map();
-  for (const f of failed) {
+  for (const f of rows) {
     // ETP-5109 line errors carry newlines; one reason must stay one line.
-    const reason = clip(failureText(ui, f).replace(/\s+/g, ' ').trim(), MAX_REASON_LENGTH);
+    const reason = clip(String(reasonOf(f)).replace(/\s+/g, ' ').trim(), MAX_REASON_LENGTH);
     if (!groups.has(reason)) groups.set(reason, []);
     groups.get(reason).push(f.label ?? f.documentNo ?? '');
   }
@@ -188,7 +214,7 @@ function failureListing(failed, ui) {
     return `${shown.join(', ')}${more} — ${reason}`;
   });
   const hidden = entries.slice(MAX_REASON_LINES).reduce((n, [, labels]) => n + labels.length, 0);
-  if (hidden > 0) lines.push(ui('bulkFailuresMore').replace('{n}', String(hidden)));
+  if (hidden > 0) lines.push(moreTemplate.replace('{n}', String(hidden)));
   return lines.join('\n');
 }
 

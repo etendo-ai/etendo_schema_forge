@@ -55,7 +55,8 @@ export function buildSifRowMenuAction({ row, specName, fiscalConfig, onSend }) {
  * @param {string} params.specName `sales-invoice` | `purchase-invoice`
  * @param {string} params.apiBaseUrl the window's NEO base (`/sws/neo/<spec>`)
  * @param {boolean} [params.enabled=true] false under the read-only access tier
- * @param {() => void} [params.onRefresh] refreshes the list after a successful send
+ * @param {() => void} [params.onRefresh] refreshes the list once a send finishes (success or
+ *   failure — either can change the fiscal status columns) and again when the modal closes
  * @param {boolean} [params.loadConfig=true] false skips the fiscal-config fetch (e.g. a
  *   window in its form view, where the grid is not mounted and nothing else reads it)
  * @returns {{ fiscalConfig: object, sifMenuActions: (row: object) => object|null, sifModal: React.ReactNode }}
@@ -96,8 +97,12 @@ export function useSifRowSendAction({ specName, apiBaseUrl, enabled = true, onRe
             onRefresh?.();
           }
         }}
-        onAfterSend={(next) => {
-          if (Object.values(next).some((r) => r?.ok)) sentRef.current = true;
+        onAfterSend={() => {
+          // ETP-6759 — refresh right away, whatever the outcome: a refused send also moves the
+          // row's fiscal status (e.g. Pendiente → Error), and it used to stay stale because the
+          // list only refreshed on close after a successful target.
+          sentRef.current = true;
+          onRefresh?.();
         }}
         titleId="send-to-sif-row-title"
         data-testid="SifSendingModal__rowSend" />,

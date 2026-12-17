@@ -723,7 +723,7 @@ const _PRE2023_BICOLUMN_OP = { op: 'patchRow', section: 'resultado_final', row: 
 }};
 
 // 2023 / pre-Oct 2024 complementaria ops — identical layout, shared array.
-// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_M9'].
+// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_T3'] / PATCHES['2024_01'] … PATCHES['2024_09'].
 const _2024_COMPLEMENTARIA_OPS = [
   { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
   { op: 'deleteRow', section: 'iva_devengado', row: '165' },
@@ -801,9 +801,9 @@ const PATCHES = {
     { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: { rows: _RESULTADO_ROWS_PRE2026 } },
   ],
 
-  // 2024 T4/M10/M11 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
+  // 2024 T4 / months 10-12 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
   //       resultado_final: has reg_anual (68) + otros_ajustes (108) but no importe_devolucion / rectificacion_importe (111).
-  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–M9 only).
+  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–T3 and months 01–09 only).
   '2024': [
     { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
     { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: {
@@ -827,8 +827,10 @@ const PATCHES = {
 
 // ── 2024 period-specific assignments ─────────────────────────────
 // Pre-October 2024 periods use the same ops as 2023 (declared above as _2024_COMPLEMENTARIA_OPS).
-// Oct+ 2024 (T4, M10, M11) falls through to PATCHES['2024'].
-['T1', 'T2', 'T3', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'].forEach(p => {
+// Oct+ 2024 (T4, months 10-12) falls through to PATCHES['2024']. Months use the declaration's
+// period codes '01'..'12' (fiscalPeriods.js); the former 'M1'..'M9' keys never matched, so
+// January-September 2024 monthly declarations got the Oct+ layout (ETP-6598).
+['T1', 'T2', 'T3', '01', '02', '03', '04', '05', '06', '07', '08', '09'].forEach(p => {
   PATCHES[`2024_${p}`] = _2024_COMPLEMENTARIA_OPS;
 });
 

@@ -483,6 +483,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         atDate={ledgerStart}
         clicked={drill?.clicked ?? null}
         calculated={drill?.calculated ?? 0}
+        drillWidth={layout.drillWidth}
         queryParams={queryParams}
         session={telemetry.session}
         canOpenEntry={canOpen(ENTRY_REPORT_ID)}

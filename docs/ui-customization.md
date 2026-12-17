@@ -260,6 +260,38 @@ Props received: same as `ListView` (`token`, `apiBaseUrl`, `windowName`, `api`, 
 
 ---
 
+### 2b. `window.listViewOptions.toolbarLinks` — navigation buttons in the list toolbar
+
+An outlined primary button (icon + label, 40 px) drawn in the list toolbar just left of the New button, that navigates to another window with the router (no full reload). It is the declarative answer to "this list needs a shortcut to a sibling window"; no custom component or generator change is needed, because `listViewOptions` already reaches `ListView` as-is.
+
+**Use when:** a list needs a prominent entry point to another window (e.g. Purchase Invoice -> Invoice Inbox).
+
+```json
+"window": {
+  "listViewOptions": {
+    "toolbarLinks": [
+      {
+        "key": "go-to-inbox",
+        "menuItem": "invoice-inbox",
+        "icon": "tray",
+        "labelKey": "listToolbarInvoiceInbox",
+        "tooltipKey": "listToolbarInvoiceInboxTooltip",
+        "testId": "purchase-invoice-go-to-inbox"
+      }
+    ]
+  }
+}
+```
+
+- `menuItem` is the `name` of a `menu.json` item. The route, the rollout capability and the window access all come from that item (`lib/listToolbarLinks.js`), so the button is hidden for anyone who could not open the destination: `isHiddenByCapability(item, capabilities)` (the sidebar's own function) and, when the item has a `windowId`, a `read-only` / `full` tier in `windowAccess`. Both fail closed while the access maps load. Nothing about access is declared in `decisions.json`.
+- `labelKey` / `tooltipKey` are `genericLabels` keys (add them to `en_US`, `es_ES` and `es_AR`). The tooltip is the native `title`.
+- `icon` is a key of `LINK_ICONS` in `components/contract-ui/ListToolbarLinks.jsx` (`tray` = Phosphor `TrayIcon`); add a Phosphor icon there to offer another.
+- `testId` is the stable `data-testid`; it defaults to `list-toolbar-link-<key>`.
+
+Props/behaviour live in `ListToolbarLinks.jsx` (one component per link, so the access hooks run a fixed number of times). **Real example:** `purchase-invoice` (-> `invoice-inbox`).
+
+---
+
 ### 3. `window.headerExtra` — extra section at the bottom of the detail form
 
 Imports a custom form component and passes it as `formFooter` to `DetailView`. Renders below the main entity form in the detail view.
@@ -1858,7 +1890,7 @@ I want row quick actions on my window
 
 **Edit / delete hover buttons without `DataTable` — `ListModalRowActions` (ETP-6365).** A custom table that does not render through `DataTable` (e.g. the grouped history of Currency Conversion, whose group header rows `DataTable` cannot draw) reuses the list-modal hover buttons: `contract-ui/ListModalRowActions.jsx`, extracted unchanged from `ListModalWindow` (payment terms, match rules). Pencil + trash on the shared 32px `rowVisuals.js` buttons, a spinner while `deleting`, hidden at rest and shown on hover of the nearest `group/row` ancestor (put `group/row` on the `<tr>`) or on keyboard focus. Each button renders only when its handler (`onEdit` / `onClone` / `onDelete`) is passed. Optional props, defaulting to what `ListModalWindow` always rendered: `editLabel` / `deleteLabel` (accessible names, default `ui('edit')` / `ui('delete')`) and `testIdPrefix` (default `list-modal`, so the buttons are `${prefix}-edit-${row.id}` / `${prefix}-delete-${row.id}`).
 
-**Printing a custom list — `ReportDrawer`'s `rows` prop (ETP-6365).** `contract-ui/ReportDrawer.jsx` (the list print drawer `ListView` opens: preview, PDF, Excel, CSV, the organization's list-print design) normally reads every record of `entity` itself. A custom page whose list is a filtered or grouped view (Currency Conversion) passes `rows` — the display rows to print, keyed by the `columns`' `key`s — plus `activeFilters` (`[{label, value}]`), and the drawer prints them as given. Without `rows` nothing changes.
+**Printing a custom list — `ReportDrawer`'s `rows` prop (ETP-6365).** `contract-ui/ReportDrawer.jsx` (the list print drawer `ListView` opens: preview, PDF, Excel, CSV, the organization's list-print design) normally reads every record of `entity` itself, sorted exactly like the grid: `_sortBy` comes from the grid's `resolveBackendSort` (a selector column by `$_identifier`, a missing direction as asc, `creationDate desc` with no sort column; a custom-field sort falls back to the window's, ETP-6766). A custom page whose list is a filtered or grouped view (Currency Conversion) passes `rows` — the display rows to print, keyed by the `columns`' `key`s — plus `activeFilters` (`[{label, value}]`), and the drawer prints them as given. Without `rows` nothing changes.
 
 **Visibility is inherited from the edit view.** When an action does not apply to a record (AD permission, document state, `documentPreview` absent, delete gate), it is **hidden** — never rendered as a disabled, greyed-out button. Disabled state is reserved exclusively for the in-flight case (see below). The Delete visibility gate (`hideDeleteWhenComplete` + status check) lives in the shared utility `tools/app-shell/src/utils/recordActions.js`, which is the single source of truth used by both `DetailView` and `RowQuickActions`. Custom `visibleWhen` predicates are AND-chained with that base visibility — they refine, never force-show.
 

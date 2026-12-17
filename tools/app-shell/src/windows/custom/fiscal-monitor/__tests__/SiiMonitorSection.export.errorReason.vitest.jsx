@@ -247,10 +247,23 @@ describe('SiiMonitorSection — CSV export is translated', () => {
       'fiscalMonitor.col.date', 'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.sii.party.cliente',
       'fiscalMonitor.col.type', 'fiscalMonitor.col.total', 'currency', 'fiscalMonitor.col.status',
       'fiscalMonitor.col.csv', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
-    ].map((h) => `"${h}"`).join(','));
+    ].map((h) => `"${h}"`).join(';'));
     expect(dataLine).toContain('"fiscalMonitor.status.sii.EE"');
     expect(dataLine).not.toContain('"EE"');
     expect(dataLine).toContain('"fiscalMonitor.sii.tipo.F2"');
+  });
+
+  // QA pass 1 (CP-12): SII and TicketBAI exports must share the grid's date format.
+  it('exports the invoice date as DD/MM/YYYY', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    const getCsv = captureDownloadedCsv();
+
+    render(<SiiMonitorSection {...baseProps} />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    const dataLine = getCsv().replace(/^\uFEFF/, '').split('\n')[1];
+    expect(dataLine.startsWith('"10/01/2026";')).toBe(true);
   });
 });
 

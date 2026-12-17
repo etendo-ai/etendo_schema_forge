@@ -401,11 +401,6 @@ export function CopilotWidget({ hideTrigger = false }) {
     event.target.value = '';
   }, [actions]);
 
-  const handlePasteFiles = React.useCallback(
-    (files) => attachPickedFiles(actions, files),
-    [actions],
-  );
-
   const handleSelectConversation = React.useCallback((conv) => {
     if (conv?.kind === 'support') {
       setSupportCaseId(conv.supportId);
@@ -552,7 +547,6 @@ export function CopilotWidget({ hideTrigger = false }) {
     onInputChange: actions.setInput,
     onSubmit: handleSendMessage,
     onFileChange: handleFileChange,
-    onPasteFiles: handlePasteFiles,
     onRemoveFile: actions.removeFile,
     files: state.files,
     accept: state.fileAccept,

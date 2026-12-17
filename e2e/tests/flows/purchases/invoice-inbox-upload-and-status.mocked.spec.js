@@ -387,6 +387,26 @@ test.describe('Invoice Inbox', () => {
     }
   });
 
+  test('with many uploads only the card list scrolls (at most ~3 rows tall); the tray header stays put', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles(Array.from({ length: 12 }, (_, i) => pdf(`f${i}.pdf`)));
+    await expect.poll(() => state.uploads.length).toBe(12);
+    const list = page.getByTestId('invoice-inbox-upload-tray-list');
+    await expect(list).toBeVisible();
+    await expect(page.getByTestId('invoice-inbox-upload-complete')).toBeVisible();
+    await expect(list.locator('[data-status="accepted"]')).toHaveCount(12);
+    const { clientHeight, scrollHeight } = await list.evaluate((el) => ({ clientHeight: el.clientHeight, scrollHeight: el.scrollHeight }));
+    expect(clientHeight).toBeLessThanOrEqual(158);
+    expect(scrollHeight).toBeGreaterThan(clientHeight);
+    // The header is outside the scrolling region, so scrolling the list does not move it.
+    const title = page.getByTestId('invoice-inbox-upload-title');
+    const before = await title.boundingBox();
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const after = await title.boundingBox();
+    expect(after.y).toBe(before.y);
+    await expect(page.getByTestId('invoice-inbox-upload-item-11')).toBeInViewport();
+  });
+
   test('an upload operation sends ONE review-time report with an equal ms share per delivered document', async ({ page }) => {
     await openInbox(page, state);
     await page.getByTestId('invoice-inbox-file-input').setInputFiles([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);

@@ -149,24 +149,24 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
 
   it('leaves amount columns untouched — they never go through csvField', () => {
     const dataLine = renderCsv('Talleres Molina').trim().split('\n')[1];
-    assert.match(dataLine, /,100\.00,0\.00,/);
+    assert.match(dataLine, /;100,00;0,00;/);
   });
 
-  // ETP-6719 — the separator and the number cell follow meta.locale.
+  // ETP-6719 — the separator and the number cell never depend on meta.locale.
   it('es_ES: ";" separator and "," decimal, a negative amount stays a number (no apostrophe)', () => {
     const [header, line] = renderCsv('Talleres', { locale: 'es_ES', amount: '-57.27' }).trim().split('\n');
     assert.equal(header.split(';').length, 6);
     assert.equal(line, '10000;Talleres;10/06/2026;-57,27;0,00;Ventas');
   });
 
-  it('en_US keeps "," and "." and a negative amount is not neutralized either', () => {
+  it('en_US uses the same ";" and "," decimal, and a negative amount is not neutralized either', () => {
     const line = renderCsv('Talleres', { locale: 'en_US', amount: '-57.27' }).trim().split('\n')[1];
-    assert.equal(line, '10000,Talleres,10/06/2026,-57.27,0.00,Ventas');
+    assert.equal(line, '10000;Talleres;10/06/2026;-57,27;0,00;Ventas');
   });
 
-  it('a missing locale falls back to "," and "."', () => {
+  it('a missing locale still uses ";" and the decimal comma', () => {
     const line = renderCsv('Talleres').trim().split('\n')[1];
-    assert.equal(line, '10000,Talleres,10/06/2026,100.00,0.00,Ventas');
+    assert.equal(line, '10000;Talleres;10/06/2026;100,00;0,00;Ventas');
   });
 
   it('es_ES quotes a text cell containing ";" and still neutralizes a formula', () => {

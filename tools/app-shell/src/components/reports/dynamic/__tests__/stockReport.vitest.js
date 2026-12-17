@@ -2,7 +2,7 @@
 import {
   addDays, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, documentParams, drillPeriod, drillTarget, filterMovements,
   levelToggleType, movementDocument, movementKind, movementsSummary, nextSort, previousMonthEnd, sameDateLastYear, sortForMeasure,
-  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, movementTypes, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName,
+  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, movementTypes, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR,
 } from '../stockReport.js';
 
 describe('stock report dates', () => {
@@ -64,6 +64,12 @@ describe('stock report request and rows', () => {
     expect(drillTarget({ type: 'item', product_id: 'P2', product_value: 'SK-2', product_name: 'Mesa', warehouse_id: 'W2', warehouse_name: 'Alm 2', unit_cost: 3 }, rows)).toMatchObject({ productId: 'P2', warehouseId: 'W2' });
   });
 
+  it('drillTarget: a no-history item or group has no movements to open (ETP-6711)', () => {
+    const rows = [{ node_id: 'w', type: 'group', groupType: 'warehouse', id: 'W1', name: 'Almacén 1', parentId: null }];
+    expect(drillTarget({ type: 'item', noHistory: true, product_id: 'P3', product_value: 'SK-3', product_name: 'Sofá', warehouse_id: 'W1' }, rows)).toBeNull();
+    expect(drillTarget({ type: 'group', groupType: 'product', noHistory: true, id: 'P3', name: 'Sofá', parentId: 'w' }, rows)).toBeNull();
+  });
+
   it('stockRowName: a product is "reference name", an item of a product group is named by its warehouse', () => {
     expect(stockRowName({ type: 'item', name: 'Silla', product_name: 'Silla', product_value: 'SK-1' })).toBe('SK-1 Silla');
     expect(stockRowName({ type: 'item', name: 'Almacén 1', product_name: 'Silla', product_value: 'SK-1' })).toBe('Almacén 1');
@@ -72,13 +78,25 @@ describe('stock report request and rows', () => {
 });
 
 describe('stock rows and levels', () => {
-  it('stockRowLabel keeps the reference apart from the name, and names the warehouse of an item that sits under none', () => {
+  it('stockRowLabel keeps the reference apart from the name; an item is never named after its warehouse (it has a column), whatever flags the row carries', () => {
     const item = { type: 'item', name: 'Silla', product_name: 'Silla', product_value: 'SK-1', warehouse_name: 'Madrid' };
     expect(stockRowLabel(item)).toEqual({ sku: 'SK-1', name: 'Silla' });
-    expect(stockRowLabel({ ...item, showWarehouse: true })).toEqual({ sku: 'SK-1', name: 'Silla · Madrid' });
+    // Legacy flags that used to append "· Madrid": a no-history row, or one that asked for the warehouse, still reads as its product alone.
+    expect(stockRowLabel({ ...item, showWarehouse: true })).toEqual({ sku: 'SK-1', name: 'Silla' });
+    expect(stockRowLabel({ ...item, showWarehouse: true, noHistory: true })).toEqual({ sku: 'SK-1', name: 'Silla' });
     expect(stockRowLabel({ ...item, name: 'Madrid' })).toEqual({ sku: '', name: 'Madrid' });
     expect(stockRowLabel({ type: 'group', groupType: 'product', name: 'Silla', product_value: 'SK-1' })).toEqual({ sku: 'SK-1', name: 'Silla' });
     expect(stockRowLabel({ type: 'group', groupType: 'category', name: 'Muebles' })).toEqual({ sku: '', name: 'Muebles' });
+  });
+
+  it.each([
+    ['product', STOCKABLE_PRODUCT_SELECTOR],
+    ['warehouse', 'warehouse'],
+    ['product-category', 'product-category'],
+    ['product-all', 'product-all'],
+  ])('stockSelectorFor(%s) -> %s: only the contract product picker is swapped for the stockable one (ETP-6711)', (selector, expected) => {
+    expect(stockSelectorFor(selector)).toBe(expected);
+    expect(STOCKABLE_PRODUCT_SELECTOR).toBe('product-stockable');
   });
 
   it('levels: one per group level plus the items; the default opens the first group level (two levels shown at most)', () => {

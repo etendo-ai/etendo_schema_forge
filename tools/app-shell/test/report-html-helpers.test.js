@@ -89,22 +89,19 @@ describe('report-html-helpers — csvSep / csvNum (ETP-6719)', () => {
   const { csvSep, csvNum, csvField } = createReportHelpers();
   const opt = (locale) => ({ data: { root: { meta: { locale } } } });
 
-  it('csvSep is ";" for es_* and "," for anything else or a missing locale', () => {
-    assert.equal(csvSep(opt('es_ES')), ';');
-    assert.equal(csvSep(opt('es_AR')), ';');
-    assert.equal(csvSep(opt('en_US')), ',');
-    assert.equal(csvSep(opt(undefined)), ',');
-    assert.equal(csvSep({}), ',');
-    assert.equal(csvSep(undefined), ',');
+  it('csvSep is always ";", whatever the locale or a missing one', () => {
+    for (const o of [opt('es_ES'), opt('es_AR'), opt('en_US'), opt(undefined), {}, undefined]) {
+      assert.equal(csvSep(o), ';');
+    }
   });
 
-  it('csvNum writes a plain number with the locale decimal, unquoted and not neutralized', () => {
+  it('csvNum writes a plain number with a decimal comma in every locale, unquoted and not neutralized', () => {
     assert.equal(csvNum(-57.27, opt('es_ES')), '-57,27');
     assert.equal(csvNum('2504.85', opt('es_ES')), '2504,85');
     assert.equal(csvNum(3, opt('es_ES')), '3');
-    assert.equal(csvNum(-57.27, opt('en_US')), '-57.27');
-    assert.equal(csvNum('2504.85', opt('en_US')), '2504.85');
-    assert.equal(csvNum(-57.27), '-57.27');
+    assert.equal(csvNum(-57.27, opt('en_US')), '-57,27');
+    assert.equal(csvNum('2504.85', opt('en_US')), '2504,85');
+    assert.equal(csvNum(-57.27), '-57,27');
   });
 
   it('csvNum sends anything that is not a plain number through csvField', () => {

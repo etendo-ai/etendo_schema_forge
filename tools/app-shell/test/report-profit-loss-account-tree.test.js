@@ -622,30 +622,30 @@ describe('profit-loss template-csv.hbs', () => {
     const lines = renderCsv({ compareTo: false }).split('\n');
     const afterFilters = 1 + META_BASE.filters.length;
     assert.equal(lines[afterFilters], '');
-    assert.match(lines[afterFilters + 1], /^Group,Level,Type,/);
+    assert.match(lines[afterFilters + 1], /^Group;Level;Type;/);
   });
 
-  it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
+  it('emits real semicolon-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
     assert.doesNotMatch(csv, /</, 'the CSV export must contain no markup at all');
-    // ETP-6722 — the title and one "label,value" line per filter come first.
-    assert.deepEqual(csv.split('\n').slice(0, 3), ['Profit & Loss', 'Year,2026', 'Account Level,Account']);
+    // ETP-6722 — the title and one "label;value" line per filter come first.
+    assert.deepEqual(csv.split('\n').slice(0, 3), ['Profit & Loss', 'Year;2026', 'Account Level;Account']);
     const lines = csvTable(csv);
     assert.equal(lines.length, ROWS.length + 1);
     // ETP-4899 — a leading Group column (the c_acct_rpt_group name);
     // ETP-5663 — same columns and header labels as template-excel.hbs; ETP-6722 — Level and Subtotal.
-    assert.equal(lines[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
+    assert.equal(lines[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
   });
 
-  it('writes the group, the tree depth, the account type and the raw dot-decimal amount', () => {
+  it('writes the group, the tree depth, the account type and the plain amount with a decimal comma', () => {
     const csv = renderCsv({ compareTo: false });
     const lines = csvTable(csv);
-    assert.equal(lines[1], `${GROUP},0,Heading,Yes,P.G.1,Importe neto de la cifra de negocios,8716.16`);
-    assert.equal(lines[4], `${GROUP},2,Breakdown,No,6000,Compras de mercaderías,-22.48`);
+    assert.equal(lines[1], `${GROUP};0;Heading;Yes;P.G.1;Importe neto de la cifra de negocios;8716,16`);
+    assert.equal(lines[4], `${GROUP};2;Breakdown;No;6000;Compras de mercaderías;-22,48`);
     assert.doesNotMatch(csv, /8\.716,16/, 'amounts must never go through formatCurrency in the CSV export');
     // Every data line carries its group, not just the first of each band.
-    for (const line of lines.slice(1)) assert.ok(line.startsWith(`${GROUP},`), `missing group prefix: ${line}`);
+    for (const line of lines.slice(1)) assert.ok(line.startsWith(`${GROUP};`), `missing group prefix: ${line}`);
   });
 
   it('quotes a name containing a comma and doubles embedded quotes (no &quot; leak)', () => {
@@ -656,26 +656,26 @@ describe('profit-loss template-csv.hbs', () => {
 
   it('appends the reference-amount column only when compareTo === "true"', () => {
     const on = csvTable(renderCsv({ compareTo: true }));
-    assert.equal(on[0], 'Group,Level,Type,Subtotal,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${GROUP},0,Heading,Yes,P.G.1,Importe neto de la cifra de negocios,8716.16,8000.00,,`);
+    assert.equal(on[0], 'Group;Level;Type;Subtotal;Code;Name;Amount;Reference Amount;Variation;Variation %');
+    assert.equal(on[1], `${GROUP};0;Heading;Yes;P.G.1;Importe neto de la cifra de negocios;8716,16;8000,00;;`);
 
     const off = csvTable(renderCsv({ compareTo: false }));
-    assert.equal(off[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
-    assert.equal(off[1], `${GROUP},0,Heading,Yes,P.G.1,Importe neto de la cifra de negocios,8716.16`);
+    assert.equal(off[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
+    assert.equal(off[1], `${GROUP};0;Heading;Yes;P.G.1;Importe neto de la cifra de negocios;8716,16`);
   });
 
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv({ compareTo: true, locale: 'es_ES' });
-    assert.equal(csvTable(csv)[0], 'Grupo,Nivel,Tipo,Subtotal,Código,Nombre,Importe,Importe de Referencia,Variación,Variación %');
-    assert.equal(csvTable(csv)[1].split(',')[3], 'Sí');
-    assert.equal(csvTable(csv)[4].split(',')[3], 'No');
+    assert.equal(csvTable(csv)[0], 'Grupo;Nivel;Tipo;Subtotal;Código;Nombre;Importe;Importe de Referencia;Variación;Variación %');
+    assert.equal(csvTable(csv)[1].split(';')[3], 'Sí');
+    assert.equal(csvTable(csv)[4].split(';')[3], 'No');
   });
 
   it('quotes a group name containing a comma through csvField', () => {
     const rows = ROWS.map((r) => ({ ...r, group: 'Activo, corriente' }));
     const csv = renderCsv({ compareTo: false, rows });
     for (const line of csvTable(csv).slice(1)) {
-      assert.ok(line.startsWith('"Activo, corriente",'), `group must be quoted: ${line}`);
+      assert.ok(line.startsWith('"Activo, corriente";'), `group must be quoted: ${line}`);
     }
   });
 });
@@ -905,9 +905,9 @@ describe('profit-loss exports — variation (ETP-6080)', () => {
 
   it('CSV: raw variation values, empty % when the reference is 0', () => {
     const [header, first, second] = csvTable(renderCsv({ compareTo: true, rows: VAR_ROWS }));
-    assert.ok(header.endsWith(',"Variation","Variation %"') || header.endsWith(',Variation,Variation %'), header);
-    assert.ok(first.endsWith(',8000.00,716.16,8.95'), first);
-    assert.ok(second.endsWith(',0.00,-22.48,'), second);
+    assert.ok(header.endsWith(';"Variation";"Variation %"') || header.endsWith(';Variation;Variation %'), header);
+    assert.ok(first.endsWith(';8000,00;716,16;8,95'), first);
+    assert.ok(second.endsWith(';0,00;-22,48;'), second);
     assert.doesNotMatch(csvTable(renderCsv({ compareTo: false, rows: VAR_ROWS })).join('\n'), /Variation/);
   });
 
@@ -1068,9 +1068,9 @@ describe('profit-loss exports — nullable variation cells (ETP-6080)', () => {
 
   it('CSV rows: empty cell for null, 0 for 0, rounded values', () => {
     const lines = csvTable(renderCsv({ compareTo: true, rows: NROWS })).slice(1);
-    assert.ok(lines[0].endsWith(',8000.00,5,'), lines[0]);
-    assert.ok(lines[1].endsWith(',0.00,0,0'), lines[1]);
-    assert.ok(lines[2].endsWith(',0.00,12.35,91.55'), lines[2]);
+    assert.ok(lines[0].endsWith(';8000,00;5;'), lines[0]);
+    assert.ok(lines[1].endsWith(';0,00;0;0'), lines[1]);
+    assert.ok(lines[2].endsWith(';0,00;12,35;91,55'), lines[2]);
   });
 
   describe('period columns', () => {
@@ -1101,8 +1101,8 @@ describe('profit-loss exports — nullable variation cells (ETP-6080)', () => {
 
     it('CSV: reference 0 gives an empty % cell, long decimals are rounded', () => {
       const row = (d) => csvTable(csv(d))[1];
-      assert.ok(row(mk({ amount: 0, variationAmount: 10, variationPct: null })).endsWith(',10.00,0.00,10,'));
-      assert.ok(row(mk({ amount: 5, variationAmount: 5, variationPct: 91.5492957746479 })).endsWith(',10.00,5.00,5,91.55'));
+      assert.ok(row(mk({ amount: 0, variationAmount: 10, variationPct: null })).endsWith(';10,00;0,00;10;'));
+      assert.ok(row(mk({ amount: 5, variationAmount: 5, variationPct: 91.5492957746479 })).endsWith(';10,00;5,00;5;91,55'));
     });
   });
 });

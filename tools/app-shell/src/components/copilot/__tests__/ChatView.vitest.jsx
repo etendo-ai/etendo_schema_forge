@@ -1,7 +1,7 @@
 /**
  * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  */
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -37,7 +37,7 @@ vi.mock('../AttachmentChips.jsx', () => ({
   ),
 }));
 
-import { ChatView, insertTextAt, filesFromClipboard } from '../ChatView.jsx';
+import { ChatView } from '../ChatView.jsx';
 
 // jsdom does not implement scrollIntoView; stub it for the auto-scroll effect.
 beforeAll(() => {
@@ -273,159 +273,5 @@ describe('ChatView', () => {
     Element.prototype.scrollIntoView.mockClear();
     rerender(<ChatView messages={[{ id: '1', role: 'user', text: 'new' }]} />);
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
-  });
-});
-
-describe('ChatView composer', () => {
-  const composer = () => screen.getByTestId('Input__61b427');
-  const pngPaste = (file) => ({ clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } });
-
-  it('is a textarea that shows at least 3 lines', () => {
-    render(<ChatView messages={[]} />);
-    expect(composer().tagName).toBe('TEXTAREA');
-    expect(Number(composer().getAttribute('rows'))).toBeGreaterThanOrEqual(3);
-  });
-
-  it('Enter sends when there is text, and is not inserted as a character', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    const onInputChange = vi.fn();
-    render(<ChatView messages={[]} input="hola" onSubmit={onSubmit} onInputChange={onInputChange} />);
-    await user.type(composer(), '{Enter}');
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onInputChange).not.toHaveBeenCalled();
-  });
-
-  it('Enter with no text and no files does not send; with a file and allowFileOnlySend it does', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    const { rerender } = render(<ChatView messages={[]} input="  " onSubmit={onSubmit} />);
-    await user.type(composer(), '{Enter}');
-    expect(onSubmit).not.toHaveBeenCalled();
-    rerender(<ChatView messages={[]} input="" files={[{ name: 'a.png' }]} allowFileOnlySend onSubmit={onSubmit} />);
-    await user.type(composer(), '{Enter}');
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-  });
-
-  it('Enter while a message is being sent does not send', () => {
-    const onSubmit = vi.fn();
-    render(<ChatView messages={[]} input="hola" isSending onSubmit={onSubmit} />);
-    fireEvent.keyDown(composer(), { key: 'Enter' });
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it.each([['altKey'], ['shiftKey']])('%s+Enter inserts a new line at the caret and does not send', (modifier) => {
-    const onSubmit = vi.fn();
-    const onInputChange = vi.fn();
-    render(<ChatView messages={[]} input="ab" onSubmit={onSubmit} onInputChange={onInputChange} />);
-    composer().setSelectionRange(1, 1);
-    fireEvent.keyDown(composer(), { key: 'Enter', [modifier]: true });
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(onInputChange).toHaveBeenCalledWith('a\nb');
-  });
-
-  it('Enter during an IME composition does not send', () => {
-    const onSubmit = vi.fn();
-    render(<ChatView messages={[]} input="hola" onSubmit={onSubmit} />);
-    fireEvent.keyDown(composer(), { key: 'Enter', isComposing: true });
-    fireEvent.keyDown(composer(), { key: 'Enter', keyCode: 229 });
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('pasting an image hands the files to onPasteFiles and stops the default paste', () => {
-    const onPasteFiles = vi.fn();
-    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
-    const png = new File(['x'], 'shot.png', { type: 'image/png' });
-    const notPrevented = fireEvent.paste(composer(), pngPaste(png));
-    expect(onPasteFiles).toHaveBeenCalledWith([png]);
-    expect(notPrevented).toBe(false);
-  });
-
-  it('pasting text only leaves the default paste alone', () => {
-    const onPasteFiles = vi.fn();
-    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
-    const notPrevented = fireEvent.paste(composer(), {
-      clipboardData: { items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }] },
-    });
-    expect(onPasteFiles).not.toHaveBeenCalled();
-    expect(notPrevented).toBe(true);
-  });
-
-  it('pasting a file without onPasteFiles, or while sending, is left alone', () => {
-    const png = new File(['x'], 'shot.png', { type: 'image/png' });
-    const { unmount } = render(<ChatView messages={[]} />);
-    expect(fireEvent.paste(composer(), pngPaste(png))).toBe(true);
-    unmount();
-    const onPasteFiles = vi.fn();
-    render(<ChatView messages={[]} isSending onPasteFiles={onPasteFiles} />);
-    fireEvent.paste(composer(), pngPaste(png));
-    expect(onPasteFiles).not.toHaveBeenCalled();
-  });
-
-  it('leaves the default paste alone when the clipboard also carries text', () => {
-    const onPasteFiles = vi.fn();
-    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
-    const png = new File(['x'], 'a.png', { type: 'image/png' });
-    const clipboardData = { items: [{ kind: 'string', type: 'text/plain' }, { kind: 'file', type: 'image/png', getAsFile: () => png }] };
-    expect(fireEvent.paste(composer(), { clipboardData })).toBe(true);
-    expect(onPasteFiles).not.toHaveBeenCalled();
-  });
-
-  it('takes an image that comes with only an html fragment (Copy image on a web page)', () => {
-    const onPasteFiles = vi.fn();
-    render(<ChatView messages={[]} onPasteFiles={onPasteFiles} />);
-    const png = new File(['x'], 'a.png', { type: 'image/png' });
-    const clipboardData = { items: [{ kind: 'string', type: 'text/html' }, { kind: 'file', type: 'image/png', getAsFile: () => png }] };
-    expect(fireEvent.paste(composer(), { clipboardData })).toBe(false);
-    expect(onPasteFiles).toHaveBeenCalledWith([png]);
-  });
-
-  it('the emoji button inserts the chosen emoji at the caret and refocuses the composer', async () => {
-    const user = userEvent.setup();
-    const onInputChange = vi.fn();
-    render(<ChatView messages={[]} input="ab" onInputChange={onInputChange} />);
-    composer().setSelectionRange(1, 1);
-    await user.click(screen.getByLabelText('copilotInsertEmoji'));
-    await user.click(await screen.findByText('😀'));
-    expect(onInputChange).toHaveBeenCalledWith('a😀b');
-    await waitFor(() => expect(screen.queryByText('😀')).toBeNull());
-    await waitFor(() => expect(composer()).toHaveFocus());
-  });
-
-  it('keeps the line breaks of a user message', () => {
-    const { container } = render(<ChatView messages={[{ id: '1', role: 'user', text: 'one\ntwo' }]} />);
-    expect(container.querySelector('p br')).toBeInTheDocument();
-  });
-});
-
-describe('insertTextAt', () => {
-  it('inserts at the start, middle and end', () => {
-    expect(insertTextAt('ab', 0, 0, 'X')).toEqual({ value: 'Xab', caret: 1 });
-    expect(insertTextAt('ab', 1, 1, 'X')).toEqual({ value: 'aXb', caret: 2 });
-    expect(insertTextAt('ab', 2, 2, 'X')).toEqual({ value: 'abX', caret: 3 });
-  });
-
-  it('replaces the selection and appends when there is no selection info', () => {
-    expect(insertTextAt('abcd', 1, 3, '\n')).toEqual({ value: 'a\nd', caret: 2 });
-    expect(insertTextAt('ab', undefined, undefined, 'X')).toEqual({ value: 'abX', caret: 3 });
-  });
-});
-
-describe('filesFromClipboard', () => {
-  it('returns [] without clipboard data and skips non-file items', () => {
-    expect(filesFromClipboard(null)).toEqual([]);
-    expect(filesFromClipboard({ items: [{ kind: 'string', getAsFile: () => null }] })).toEqual([]);
-  });
-
-  it('keeps a named file and names a nameless pasted image, keeping its type', () => {
-    const named = new File(['x'], 'a.png', { type: 'image/png' });
-    const blob = new File(['y'], '', { type: 'image/jpeg' });
-    const files = filesFromClipboard({ items: [
-      { kind: 'file', getAsFile: () => named },
-      { kind: 'file', getAsFile: () => blob },
-    ] });
-    expect(files[0]).toBe(named);
-    expect(files[1].name).toMatch(/^pasted-\d+-1\.jpeg$/);
-    expect(files[1].type).toBe('image/jpeg');
   });
 });

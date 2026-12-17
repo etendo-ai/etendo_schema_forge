@@ -15,6 +15,18 @@
     },
     "hideDeleteWhenComplete": true,
     "hidePrintWhen": true,
+    "listViewOptions": {
+      "toolbarLinks": [
+        {
+          "key": "go-to-inbox",
+          "menuItem": "invoice-inbox",
+          "icon": "tray",
+          "labelKey": "listToolbarInvoiceInbox",
+          "tooltipKey": "listToolbarInvoiceInboxTooltip",
+          "testId": "purchase-invoice-go-to-inbox"
+        }
+      ]
+    },
     "relatedDocuments": true,
     "notesField": "description",
     "noHeaderBorder": true,

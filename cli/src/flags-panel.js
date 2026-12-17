@@ -600,6 +600,16 @@ export function pickVersion(comms, n) {
   return versions.find((v) => v.version === Number(n));
 }
 
+/**
+ * The version a new one of `channel` is based on: the latest of that same communication. The
+ * panel refuses a base from another one ("invalid base version"), e.g. a release note after the
+ * alpha/beta emails. `null` when the channel has none yet.
+ */
+export function baseVersion(comms, channel) {
+  const same = (comms.versions || []).filter((v) => (v.communication ?? v.channel) === channel);
+  return same.at(-1)?.version ?? null;
+}
+
 /** Who a notify emails: the stage's testers not notified yet, optionally narrowed to `emails`. */
 export function notifyTargets(recipients, emails) {
   const pending = (recipients?.pending || []).map((e) => e.toLowerCase());
@@ -639,12 +649,12 @@ async function comms(key, sub, opts) {
     case 'save': {
       need(opts['body-file'] && (opts.subject || channel === 'release-notes'), 'comms <key> save --subject <s> --body-file <file.md> [--channel email|release-notes]');
       const body = fs.readFileSync(opts['body-file'], 'utf8');
-      await api('POST', commsPath, { channel, subject: opts.subject || '', body, basedOn: latest?.version ?? null });
+      await api('POST', commsPath, { channel, subject: opts.subject || '', body, basedOn: baseVersion(c, channel) });
       const v = pickVersion(await api('GET', commsPath));
       return console.log(`${key}: saved v${v.version} (${v.channel}). Next: comms ${key} preview, then notify ${key}`);
     }
     case 'draft': {
-      await api('POST', `${commsPath}/generate`, { channel, instructions: opts.instructions || '', basedOn: latest?.version ?? null });
+      await api('POST', `${commsPath}/generate`, { channel, instructions: opts.instructions || '', basedOn: baseVersion(c, channel) });
       const v = pickVersion(await api('GET', commsPath));
       console.log(`${key}: AI drafted v${v.version} (${v.channel}). Review it before notifying.\n`);
       return console.log(`Subject: ${v.subject}\n\n${v.body}`);

@@ -3989,3 +3989,19 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
   keeps issuing from there. R58 leaves that as is, and the window shows a "next number" below its
   "starting number" for that tenant. R58 is dated after R57 (`20261112T120000Z`), so the watermark
   of a tenant that already ran R57 does not skip it.
+- **2026-12-17 — Summary-tax line gross (ETP-6323, R63, gap N11).** `C_Tax` cascade flag is column
+  `cascade` (not `iscascade`); `baseamount` and `c_taxbase_id` complete the "complex" test. 155 of 163
+  local summary taxes are simple (children `LNA`, no cascade): for them
+  `round(net + net*SUM(child.rate)/100, stdprecision)` equals `TaxAmountCalculator.lineRate`
+  exactly (Postgres `round` on numeric == Java HALF_UP); the 8 others (REAGYP sobre bruto, IEPS,
+  Super Tax, 4 inactive Entregas IVA+RE) are never touched and are listed by `@report`. Inactive
+  children are INCLUDED (core loops them with no `IsActive` filter). `Line_Gross_Amount = 0` is the
+  dominant legacy state (8,912/8,928 order lines of one tenant): "not maintained", never rewritten.
+  UPDATing `Line_Gross_Amount` is NOT inert: `C_OrderLine_Trg`, `C_InvoiceLine_Before_Trg` (tax-included
+  price lists recompute net) and `C_*Line_Trg2` (rebuild `C_*LineTax` on non-processed headers) fire, so
+  the fix wraps it in `ad_disable_triggers()`/`ad_enable_triggers()`. Header grand totals, `C_InvoiceTax`
+  and payment schedules do not derive from the line gross on tax-excluded documents. Optional-module
+  tables (`aeatsii_facturas`, `etvfac_c_invoice_verifactu`, `tbai_syncinvoice`, all keyed by
+  `c_invoice_id`) are read through `to_regclass` + `query_to_xml` dynamic SQL so a fix does not fail
+  when a module is absent (do not write `:client_id` inside such a string: the runner inlines it
+  textually). The before-values table `etgo_r63_line_gross_backup` lives outside the AD model.

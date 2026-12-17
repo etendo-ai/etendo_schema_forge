@@ -92,20 +92,26 @@ export function drillPeriod({ dateTo, compareDate }) {
   return { dateFrom: `${dateTo.slice(0, 4)}-01-01`, dateTo, sinceCompare: false };
 }
 
+/**
+ * The selector a picker of the Stock report really queries. The contract keeps `product` (the classic viewer's picker), the interactive
+ * view always lists the stockable products instead, plus any product with stock rows in scope, so a product that never moved can be
+ * picked (ETP-6711). One place for the panel, the restore of a link and the pruning to categories.
+ */
+export const STOCKABLE_PRODUCT_SELECTOR = 'product-stockable';
+export const stockSelectorFor = (selector) => (selector === 'product' ? STOCKABLE_PRODUCT_SELECTOR : selector);
+
 /** What a product is called in a crumb or an aria-label: "reference name". The screen shows the reference apart (`stockRowLabel`). */
 export const productLabel = (row) => (row?.product_value ? `${row.product_value} ${row.product_name ?? row.name ?? ''}` : (row?.product_name ?? row?.name ?? ''));
 
 /**
  * What a row of the table shows, as `{ sku, name }`: a product (an item, or a product group) as its reference and its name
- * apart, any other group by its name alone. An item that is named by its product but sits under no warehouse group
- * (`showWarehouse`: "Sin agrupar", or grouped by category only) carries its warehouse: "Producto · Almacén".
+ * apart, any other group by its name alone. An item's warehouse is never part of its name: it has a column of its own (ETP-6711).
  */
 export function stockRowLabel(row) {
   if (row.type === 'item') {
     // An item named by something other than its product (product is a group level) shows that name.
     if (row.name !== row.product_name && row.name !== '') return { sku: '', name: row.name };
-    const name = row.showWarehouse && row.warehouse_name ? `${row.product_name ?? ''} · ${row.warehouse_name}` : (row.product_name ?? '');
-    return { sku: row.product_value ?? '', name };
+    return { sku: row.product_value ?? '', name: row.product_name ?? '' };
   }
   return row.groupType === 'product' ? { sku: row.product_value ?? '', name: row.name } : { sku: '', name: row.name };
 }
@@ -181,9 +187,10 @@ function categoryAbove(row, byId) {
  * What a row's drill-down opens: the product (and warehouse) behind it, or null when the row is no single product.
  * An item is one warehouse × product; a product group takes its warehouse from the warehouse group above it, if any.
  * `scopeWarehouses` (the comma-joined ids of the Almacenes filter, '' for none) applies when no row pins a warehouse.
+ * A row (item or group) that stands for products with no stock history has no movements to drill into: null (ETP-6711).
  */
 export function drillTarget(row, rows, scopeWarehouses = '') {
-  if (!row) return null;
+  if (!row || row.noHistory) return null;
   if (row.type === 'item') {
     return {
       productId: row.product_id, productName: productLabel(row), productValue: row.product_value ?? '', productTitle: row.product_name ?? '',

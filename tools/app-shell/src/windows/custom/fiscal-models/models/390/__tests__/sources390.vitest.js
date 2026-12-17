@@ -94,8 +94,8 @@ describe('buildSources390Csv', () => {
     const csv = buildSources390Csv([ROW], t, EN);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const [header, line] = csv.slice(1).trim().split('\r\n');
-    expect(header.split(',')).toContain('fm.m390.sources.col.tax');
-    expect(line).toBe('2026-01-15,2026-01-16,F001,fm.sources.type.accrued,Acme,IVA 21%,21,1000.00,210.00,1210.00,05 06 99');
+    expect(header.split(';')).toContain('fm.m390.sources.col.tax');
+    expect(line).toBe('2026-01-15;2026-01-16;F001;fm.sources.type.accrued;Acme;IVA 21%;21;1000,00;210,00;1210,00;05 06 99');
   });
 
   it('es_ES separates with ";" and writes rate, base, VAT and total with a decimal comma, BOM first', () => {
@@ -111,10 +111,10 @@ describe('buildSources390Csv', () => {
     expect(line.split(';')).toHaveLength(11);
   });
 
-  it('adds the box contribution column with a box filter, as a number cell in the locale decimal', () => {
+  it('adds the box contribution column with a box filter, as a number cell with a decimal comma', () => {
     const [header, line] = buildSources390Csv([ROW], t, { ...EN, box: 6 }).slice(1).trim().split('\r\n');
     expect(header).toContain('fm.m390.sources.col.box_amount');
-    expect(line.endsWith(',210.00')).toBe(true);
+    expect(line.endsWith(';210,00')).toBe(true);
     expect(buildSources390Csv([ROW], t, { ...ES, box: 6 }).trim().endsWith(';210,00')).toBe(true);
   });
 
@@ -128,10 +128,10 @@ describe('buildSources390Csv', () => {
     expect(es).toContain('"Acme; SL"');
   });
 
-  it('a negative amount is a number cell, never neutralized: -57.27 -> -57,27 in es_ES, -57.27 in en_US', () => {
+  it('a negative amount is a number cell, never neutralized: -57.27 -> -57,27 in es_ES and en_US', () => {
     const row = { ...ROW, base: '-57.27', vat: '-12.03', total: '-69.30', boxAmounts: { 6: '-12.03' } };
     const en = buildSources390Csv([row], t, EN).slice(1).trim().split('\r\n')[1];
-    expect(en).toContain(',-57.27,-12.03,-69.30,');
+    expect(en).toContain(';-57,27;-12,03;-69,30;');
     expect(en).not.toContain("'-");
     const es = buildSources390Csv([row], t, { ...ES, box: 6 }).slice(1).trim().split('\r\n')[1];
     expect(es).toContain(';-57,27;-12,03;-69,30;');
@@ -141,7 +141,7 @@ describe('buildSources390Csv', () => {
 
   it('a missing amount is an empty cell, and a text in an amount column is still neutralized', () => {
     const line = buildSources390Csv([{ ...ROW, rate: undefined, vat: null, base: '=1+1' }], t, EN).slice(1).trim().split('\r\n')[1];
-    expect(line).toContain("Acme,IVA 21%,,'=1+1,,1210.00,");
+    expect(line).toContain("Acme;IVA 21%;;'=1+1;;1210,00;");
   });
 
   it('writes only the header for no rows', () => {
