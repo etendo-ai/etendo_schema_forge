@@ -766,7 +766,7 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
     only `fiscal-config` declares a gate, and that the team row points at `/user`.
   - `tools/app-shell/src/pages/__tests__/FirstStepsPage.vitest.jsx` — the gate's yes / no /
     failed-write / re-ask-after-untick paths.
-  - `e2e/tests/flows/first-steps-onboarding.mocked.spec.js` — the gate in a real browser
+  - `e2e/tests/flows/onboarding/first-steps-onboarding.mocked.spec.js` — the gate in a real browser
     (Sí → navigation, No → completion persisted, un-tick → asked again).
   - ETP-5577: `pages/first-steps/__tests__/calendarReviewStep.vitest.js` (splice, totals, done
     state), `FirstStepsPage.vitest.jsx` (panel actions, refusals, Ver guía) and
@@ -789,6 +789,12 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
      year. Sign in as a non-owner and confirm Confirmar answers "only the owner", and that a
      refused document offers **Ir al calendario**. Create next year's periods in Calendar as that
      non-owner and confirm the owner can no longer regenerate (409, calendar in use).
+  7. (ETP-6378) On a productive tenant with the review pending, confirm "Revisar calendario
+     contable" sits alone at the top under a red **Obligatorio** tag and its hint, the other steps
+     sit below under a grey **Configuración inicial** tag, Datos de tu empresa is still the row
+     opened by default, and the counter reads N/8. Confirm the calendar: the row stays at the top,
+     done. On a tenant without the review (or a trial plan) confirm a single card with no tags.
+     Repeat in English (Mandatory / Initial setup).
 
 ### 4. Entity list/detail data flow
 
