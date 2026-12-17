@@ -3829,7 +3829,27 @@ view mode (capability gating is applied by `ListView` on top), and a table that 
 at render time (for example `UserHeaderTable`) must NOT declare it. Without `listColumns` the list
 still works: columns arrive through `onColumnsReady`, page 0 is reloaded with the resolved query
 and every later page extends it. See `docs/list-filters.md` (State persistence).
-follow-up: Declare listColumns on the custom list tables
+
+A wrapper that only hands a constant to a generated table (`<HeaderTable columns={LIST_COLUMNS} {...props} />`)
+declares that constant; a wrapper that only re-orders rows reuses the generated table's own
+(`SequenceHeaderTable.listColumns = SequenceTable.listColumns`).
+
+State of the hand-written list tables (ETP-6676):
+
+| Declares `listColumns` | Table |
+|---|---|
+| Yes | `ProductCustomTable` (product), `YearTableWithCloseStatus` (calendar), `WarehouseCustomTable` (warehouse), `SequenceHeaderTable` (document-sequence), the `Table=` wrappers of sales-order, purchase-order, goods-receipt, goods-shipment and physical-inventory |
+| Not needed | amortization and price-list render the generated table, which already declares it |
+| No: columns built at render time | `UserHeaderTable` (flags, capabilities), `BpCategoryTable` (`contact-category-type` flag), `ContactsTable` (labels and inline-edit state), `AccountsHeaderTable` (labels, locale, handlers), `AccountTreeView` (labels), `PaymentHeaderTableBase` for payment-in/out (labels, locale), sales-invoice `InvoiceHeaderTable` and purchase-invoice `PurchaseInvoiceHeaderTable` (fiscal-config columns), the sales-quotation `Table=` wrapper (translated status labels) |
+
+The tables in the last row keep the `onColumnsReady` path. Making one of them static means moving
+everything it computes at render time out of the column array first; declaring a constant that
+only approximates the rendered columns is not allowed. The `Yes` declarations are guarded by
+`tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`, which
+renders each table and checks that DataTable receives that very array; add a new declaration there.
+The one exception is `YearTableWithCloseStatus` (calendar): it swaps the Fiscal Year cell's `render`
+per render to mark the current year. Keys, AD columns and types are those of its static array, so
+the resolved list query is the same and the list is not requested twice.
 
 ## Custom `headerTable` toolbar & column hooks (ETP-5188, not `decisions.json` options)
 

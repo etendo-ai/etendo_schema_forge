@@ -48,9 +48,13 @@ const LIST_COLUMNS = [
   { key: 'eTGODeliveryStatus', column: 'EM_ETGO_Delivery_Status', type: 'percent', label: 'Shipment Status' },
 ];
 
-function CustomHeaderTable(props) {
+export function CustomHeaderTable(props) {
   return <HeaderTable columns={LIST_COLUMNS} {...props} data-testid="HeaderTable__6339e4" />;
 }
+
+// ETP-6676 — exactly the array DataTable receives, so ListView reads it on its first render and a
+// restored sort/filter travels in the first list request.
+CustomHeaderTable.listColumns = LIST_COLUMNS;
 
 const LABEL_OVERRIDES = {
   es_ES: {
