@@ -1892,7 +1892,7 @@ export function DetailView({
           data={data}
           token={token}
           apiBaseUrl={apiBaseUrl}
-          api={api} isDocumentReadOnly={isDocumentReadOnly} accessReadOnly={menuActionsReadOnly}
+          api={api} entity={entity} isDocumentReadOnly={isDocumentReadOnly} accessReadOnly={menuActionsReadOnly}
           isActive={isActive} onHeaderRefresh={() => hook.refreshHeaderTotals?.(data?.id || recordId)}
           isNew={isNew}
           onSaveHeader={isNew ? saveHeaderForCustomTab : undefined}
@@ -3061,7 +3061,7 @@ export function DetailView({
                                         data={data}
                                         token={token}
                                         apiBaseUrl={apiBaseUrl}
-                                        api={api} isDocumentReadOnly={isDocumentReadOnly}
+                                        api={api} entity={entity} isDocumentReadOnly={isDocumentReadOnly}
                                         layout="chips"
                                         docsRefreshSignal={docsRefreshSignal}
                                         {...(ct.props || {})}
