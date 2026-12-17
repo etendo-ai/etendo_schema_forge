@@ -1,6 +1,6 @@
 # Invoice Inbox email pilot
 
-ETP-6522 stages the UI behind the default-off `invoice-inbox-email` flag. The backend stack is deployed before testing the UI. The mailbox transport uses the pilot environment's dedicated AWS receipt rule and queue, and each pilot organization has a scoped technical user.
+ETP-6522 uses the existing backend `invoice-inbox` flag for the window and email settings. The backend stack is deployed before testing the UI. The mailbox transport uses the pilot environment's dedicated AWS receipt rule and queue, and each pilot organization has a scoped technical user.
 
 Backend dependencies in order:
 
@@ -12,15 +12,20 @@ Backend dependencies in order:
 
 The module integration suite ran against the PostgreSQL instance provisioned by `local-env up`. It covered routing, receipt reconciliation, sender and attachment rejection history, transactional duplicate prevention, and a committed email PDF processed under a dedicated organization technical role. The transport fixtures substitute AWS SDK responses and the worker fixture substitutes the OCR provider. The SPA test suite passed 80 tests across email settings, Invoice Inbox and the flag-key registry.
 
-## Staging evidence
+## Live pilot evidence
 
-Status: pending live staging deployment and receipt of test mail.
+Status: pending deployment and receipt of test mail in the approved pilot environment.
+The SPA workflow targets Experimental for `develop`. Confirm the pilot target before
+deployment, along with the dedicated receiving subdomain and its MX record. Follow
+GO's `infra/inbound-mail/README.md` for SES, queue, worker and technical-user setup.
 
 Record the environment, deployed frontend and backend SHAs, flag targeting, test time (UTC), result status and non-sensitive event references for each case.
 
 | Case | Expected result |
 | --- | --- |
-| Flag off and on | Settings hidden with the flag off and visible to authorized administrators with the flag on. |
+| Flag off and on | With the flag off, the window is hidden and settings GET and PUT return 403. With it on, authorized administrators can manage mail settings. |
+| Configure the alias | Check that the saved alias appears, edit it and cancel. The original still works. Save a unique alias, verify the fixed domain and copy the new address. A collision leaves the dialog open. |
+| Email history | Open Settings → Email History and confirm that Configure opens the same dialog as the inbox card. Follow the card history action, refresh, check attachment outcomes and rejection reasons, page through 50-row results, switch the session organization and verify the previous history clears. Neither page has an organization selector. |
 | Two organizations with distinct aliases | Each PDF appears only in the intended organization's Inbox. The history and settings deny access outside the administrator's organization scope. |
 | SMTP BCC | The receipt uses the SMTP recipient even when the visible To header names another mailbox. |
 | More than one organization in the SMTP envelope | The receipt remains in Platform diagnostics without an attached organization or an Invoice Inbox document. |

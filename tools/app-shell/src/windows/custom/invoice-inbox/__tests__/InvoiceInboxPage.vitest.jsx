@@ -160,7 +160,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
-  const utils = render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" />);
+  const utils = render(<InvoiceInboxPage onHistory={vi.fn()} apiBaseUrl="/sws/neo/invoice-inbox" />);
   await screen.findByTestId('row-p1');
   return utils;
 }
@@ -280,9 +280,9 @@ describe('InvoiceInboxPage — batch bar and upload cards', () => {
     });
   });
 
-  it('hides organization email when the feature flag is off', async () => {
+  it('shows organization email on the authorized inbox route without a second flag', async () => {
     await renderPage();
-    expect(screen.queryByTestId('invoice-inbox-email-card')).not.toBeInTheDocument();
+    expect(screen.getByTestId('invoice-inbox-email-card')).toBeInTheDocument();
   });
 });
 

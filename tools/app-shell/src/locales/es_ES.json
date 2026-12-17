@@ -16765,6 +16765,24 @@
     "invoiceInboxDropOverlayHint": "PDF, JPG o PNG · hasta 20 archivos",
     "invoiceInboxUploadButton": "Cargar facturas",
     "invoiceMailSettings": "Recibir facturas por correo",
+    "invoiceMailConfigure": "Configurar",
+    "invoiceMailDate": "Fecha de recepción",
+    "invoiceMailSender": "Remitente",
+    "invoiceMailStatus": "Estado",
+    "invoiceMailFiles": "Adjuntos",
+    "invoiceMailDetail": "Detalle",
+    "invoiceMailDescription": "Edita la parte anterior a @. El dominio es fijo.",
+    "invoiceMailAlias": "Alias de correo",
+    "invoiceMailInvalid": "Usa letras de la a a la z y números. Puedes separarlos con un punto, guion bajo o guion.",
+    "invoiceMailTaken": "Esta dirección ya está en uso. Elige otro alias.",
+    "invoiceMailDisabled": "Recepción desactivada",
+    "invoiceMailUnknown": "Remitente desconocido",
+    "invoiceMailPrevious": "Anterior",
+    "invoiceMailNext": "Siguiente",
+    "invoiceMailRetry": "Reintentar",
+    "invoiceMailForbidden": "No tienes acceso al correo de esta organización.",
+    "invoiceMailRename": "Al guardar, la dirección anterior dejará de recibir facturas.",
+    "invoiceMailUnavailable": "La recepción por correo no está disponible en este entorno.",
     "invoiceMailHistory": "Historial de correo",
     "invoiceMailEmpty": "Todavía no se recibieron correos.",
     "invoiceMailRejected": "Rechazado",
@@ -16783,7 +16801,6 @@
     "invoiceMailSaved": "Ajustes de correo guardados.",
     "invoiceMailCopied": "Dirección copiada.",
     "invoiceMailCopyError": "No se pudo copiar la dirección.",
-    "invoiceMailOrganization": "Organización",
     "invoiceMailPendingIdentity": "Plataforma todavía tiene que configurar la entrega.",
     "invoiceMailEnable": "Habilitar recepción por correo",
     "invoiceMailSenders": "Remitentes permitidos",
@@ -28220,6 +28237,9 @@
     },
     "Currency Conversion": {
       "label": "Conversión de divisas"
+    },
+    "Email History": {
+      "label": "Historial de correo"
     },
     "Invoice Inbox": {
       "label": "Bandeja de facturas"

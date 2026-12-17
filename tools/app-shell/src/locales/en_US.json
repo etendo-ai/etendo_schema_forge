@@ -16529,6 +16529,24 @@
     "invoiceInboxDropOverlayHint": "PDF, JPG or PNG · up to 20 files",
     "invoiceInboxUploadButton": "Upload invoices",
     "invoiceMailSettings": "Receive invoices by email",
+    "invoiceMailConfigure": "Configure",
+    "invoiceMailDate": "Received on",
+    "invoiceMailSender": "Sender",
+    "invoiceMailStatus": "Status",
+    "invoiceMailFiles": "Attachments",
+    "invoiceMailDetail": "Details",
+    "invoiceMailDescription": "Edit the part before @. The domain is fixed.",
+    "invoiceMailAlias": "Email alias",
+    "invoiceMailInvalid": "Use letters a–z and numbers, separated by single dots, underscores or hyphens.",
+    "invoiceMailTaken": "This address is already in use. Choose another alias.",
+    "invoiceMailDisabled": "Email intake disabled",
+    "invoiceMailUnknown": "Unknown sender",
+    "invoiceMailPrevious": "Previous",
+    "invoiceMailNext": "Next",
+    "invoiceMailRetry": "Try again",
+    "invoiceMailForbidden": "You do not have access to email for this organization.",
+    "invoiceMailRename": "After saving, the previous address will stop receiving invoices.",
+    "invoiceMailUnavailable": "Email intake is unavailable in this environment.",
     "invoiceMailHistory": "Email history",
     "invoiceMailEmpty": "No emails have been received.",
     "invoiceMailRejected": "Rejected",
@@ -16547,7 +16565,6 @@
     "invoiceMailSaved": "Email settings saved.",
     "invoiceMailCopied": "Email address copied.",
     "invoiceMailCopyError": "Could not copy the email address.",
-    "invoiceMailOrganization": "Organization",
     "invoiceMailPendingIdentity": "Delivery is pending setup by Platform.",
     "invoiceMailEnable": "Enable email intake",
     "invoiceMailSenders": "Allowed senders",
@@ -27982,6 +27999,9 @@
     },
     "Currency Conversion": {
       "label": "Currency Conversion"
+    },
+    "Email History": {
+      "label": "Email history"
     },
     "Invoice Inbox": {
       "label": "Invoice Inbox"
