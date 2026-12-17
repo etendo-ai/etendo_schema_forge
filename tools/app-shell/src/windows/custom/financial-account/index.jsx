@@ -39,6 +39,9 @@ import { splitAutoMatchGroups } from '@/components/contract-ui/bouncePairs.js';
 import { SyncStatusInline } from '@/components/financial-accounts/SyncStatusInline';
 import { RefreshButton } from '@/components/financial-accounts';
 import { ACCOUNT_TYPE } from '@/components/financial-accounts/tokens';
+import { CustomFieldsTab } from '@/components/custom-fields';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { CUSTOM_FIELDS_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 
 /** Tabs whose content `handleExport` knows how to stream as CSV. */
 const EXPORTABLE_TABS = new Set(['movements', 'statements']);
@@ -333,11 +336,17 @@ export function FinancialAccountDetail({ recordId }) {
   // ETP-4795: cash accounts close their drawer instead of matching bank-statement lines, so both
   // the Reconciliation tab body and the automatch engine branch on this.
   const isCashAccount = account?.type === ACCOUNT_TYPE.CASH;
+  // ETP-6592 — the Custom fields tab, gated like the generic DetailView one: the `customFields` capability
+  // (flag + role, fails closed), then hidden by CustomFieldsTab itself when the window has no active field.
+  const capabilities = useCapabilitiesSafe();
+  const customFieldsEnabled = isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
+  const [customFieldsHasDefinitions, setCustomFieldsHasDefinitions] = useState(true);
+  const showCustomFields = customFieldsEnabled && customFieldsHasDefinitions;
   // Tab visibility takes the type as THREE states — `undefined` until the account loads — so a
   // type-dependent tab never renders for a frame and then disappears (see DetailTabs.TAB_DEFS).
   const visibleTabs = useMemo(
-    () => getVisibleTabs(account ? isCashAccount : undefined),
-    [account, isCashAccount],
+    () => getVisibleTabs(account ? isCashAccount : undefined, { customFields: showCustomFields }),
+    [account, isCashAccount, showCustomFields],
   );
 
   // Guard: keep `activeTab` pointing at a tab that is actually rendered. Without it, a hidden tab
@@ -623,6 +632,7 @@ export function FinancialAccountDetail({ recordId }) {
             value={activeTab}
             onValueChange={handleTabChange}
             isCash={account ? isCashAccount : undefined}
+            showCustomFields={showCustomFields}
             badges={{
               movements: movements.length,
               reconciliation: account?.pendingCount ?? 0,
@@ -703,6 +713,20 @@ export function FinancialAccountDetail({ recordId }) {
               loading={reconciliationsLoading}
               onRefresh={reloadReconciliations}
               data-testid="ReconciliationListTab__f7dbb3" />
+          )}
+          {/* Mounted while the capability is on, active or not (as DetailView mounts its tab-placement
+              tabs), so it can report a window without active fields and hide its own trigger. */}
+          {customFieldsEnabled && (
+            <div hidden={activeTab !== 'customFields'} className="p-4" data-testid="financial-account-custom-fields">
+              <CustomFieldsTab
+                recordId={recordId}
+                data={account ?? {}}
+                spec="financial-account"
+                entity="account"
+                accessReadOnly={windowReadOnly}
+                onVisibilityChange={setCustomFieldsHasDefinitions}
+                data-testid="CustomFieldsTab__f7dbb3" />
+            </div>
           )}
         </div>
       </div>

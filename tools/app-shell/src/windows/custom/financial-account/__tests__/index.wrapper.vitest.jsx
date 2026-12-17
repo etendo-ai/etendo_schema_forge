@@ -36,6 +36,8 @@ vi.mock('@/i18n', () => ({
 }));
 
 vi.mock('@/auth/AuthContext.jsx', () => ({
+  // ETP-6592 — the detail reads `capabilities` (Custom fields tab gate); none here.
+  useAuth: () => ({ capabilities: {} }),
   useWindowAccess: () => 'full',
   WindowAccessGuard: () => <div data-testid="window-access-guard" />,
 }));
