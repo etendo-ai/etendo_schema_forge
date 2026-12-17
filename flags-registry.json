@@ -2230,25 +2230,44 @@
     },
     {
       "id": "mcp-routines",
-      "description": "The MCP tool etendo_routine (etendo-ai#51): several calls of the existing tools in one call (exec), and personal, versioned, parameterized routines saved to run them again (save, run, list, describe, update, delete, execution, help). With the flag off the tool is neither listed in tools/list nor routed (a call answers tool_disabled); the routine tables and their rows stay.",
+      "description": "The MCP tool etendo_routine (etendo-ai#51): several calls of the existing tools in one call (exec), and personal, versioned, parameterized routines saved to run them again (save, run, list, describe, update, delete, execution, help). Offered to every session with read scope since the flag was retired (ETP-6794); the routine tables and their rows are its own.",
       "owner": "valenvivaldi",
       "jira": "ETP-6236",
       "created": "2026-11-13",
-      "flag": {
+      "$flagRetiredComment": "SHIPPED — the `flag` object (mcp-routines) was removed in ETP-6794, not the entry: etendo_routine went GA in Production on 2026-12-16 (ETP-6236) and is now unconditional. McpRoutinesFlag, GoFeatureFlags.FLAG_MCP_ROUTINES and McpRouterErrorBodies.routinesDisabled were deleted; ToolRegistry always lists the tool, McpToolRouter always routes it and etendo_how_to always carries the routines guide. The com.etendoerp.go entry is now a contribution. The retirement record is complete only when the help page, the 14-day Datadog window and the Production evidence are linked.",
+      "paths": [],
+      "$pathsComment": "Backend owned files added with ETP-6236 (com.etendoerp.go). The mcp-tests harness support (routines = true targets, the child KR) lives in this repo and reads no flag.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6794",
         "key": "mcp-routines",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttl": "2026-12-07",
-        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. The same day the flag went to beta in Production (@comite, @smfconsulting, @etendo-ai, @etendo-software, @salva: 72 accounts plus the alpha), managed in the flags panel. Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes GA (retire the flag, keep the tool), stays in beta with a new TTL or is rolled back, based on the beta's use and errors and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
         "symbols": [
           "mcp-routines",
           "MCP_ROUTINES"
         ],
-        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_MCP_ROUTINES and its one evaluator McpRoutinesFlag (com.etendoerp.go); retiring the flag is a grep for that class."
-      },
-      "$gatingComment": "Toggle points in com.etendoerp.go: ToolRegistry.generateTools (listing) and McpToolRouter (routing, McpRouterErrorBodies.routinesDisabled). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
-      "paths": [],
-      "$pathsComment": "Backend owned files added with ETP-6236 (com.etendoerp.go). The mcp-tests harness support (routines = true targets, the child KR) lives in this repo and reads no flag."
+        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. The same day the flag went to beta in Production (@comite, @smfconsulting, @etendo-ai, @etendo-software, @salva: 72 accounts plus the alpha), managed in the flags panel. Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes GA (retire the flag, keep the tool), stays in beta with a new TTL or is rolled back, based on the beta's use and errors and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6794?focusedCommentId=152686 — GA (everyone true) applied in Production on 2026-12-16 and checked with make flags check; the owner shortened the 14-day window to 4 and set the merge on 2026-12-20 (nobody available 20-30/12).",
+          "userDocs": "https://help.etendo.ai/primeros-pasos/como-usar-rutinas-con-tu-agente/como-usar-rutinas-con-tu-agente/",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6236?focusedCommentId=152517"
+        },
+        "ticketItems": [
+          {
+            "id": "remeasure-etp-6600",
+            "note": "Re-measure with the ETP-6600 tests (KR2.1) once the release without the flag is in Production",
+            "accepted": {
+              "by": "valenvivaldi",
+              "date": "2026-12-16",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6794?focusedCommentId=152518"
+            }
+          }
+        ],
+        "signOff": {
+          "by": "valenvivaldi",
+          "date": "2026-12-16",
+          "ref": "https://etendoproject.atlassian.net/browse/ETP-6794?focusedCommentId=152518"
+        }
+      }
     },
     {
       "id": "onboarding-tenant-pool",
