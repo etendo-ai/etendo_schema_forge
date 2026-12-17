@@ -772,13 +772,11 @@ export default function reportApiPlugin(options = {}) {
               }
 
               // ETP-6711: product-stockable = (active stockable product, isstocked 'Y' and producttype 'I', scoped by the product's own org
-              // and the role's orgs, the latter only when the role has any, like the servlet) OR (the "product" selector's stock rows in scope). Mirrors ReportSelectorsServlet.buildStockableProductQuery.
+              // and the role's orgs, the latter always applied: an empty list matches nothing) OR (the "product" selector's stock rows in scope). Mirrors ReportSelectorsServlet.buildStockableProductQuery.
               if (type === 'product-stockable') {
                 const stockable = ["m_product.isstocked = 'Y' AND m_product.producttype = 'I'"];
-                if (roleOrgIds.length > 0) {
-                  values.push(roleOrgIds);
-                  stockable.push(`m_product.ad_org_id = ANY($${values.length})`);
-                }
+                values.push(roleOrgIds);
+                stockable.push(`m_product.ad_org_id = ANY($${values.length})`);
                 const history = [];
                 if (selectedWarehouseIds.length > 0) {
                   values.push(selectedWarehouseIds);
@@ -790,12 +788,8 @@ export default function reportApiPlugin(options = {}) {
                   stockable.push(`(ad_isorgincluded(m_product.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, m_product.ad_org_id, m_product.ad_client_id) <> -1)`);
                   history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND (ad_isorgincluded(l.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, l.ad_org_id, m_product.ad_client_id) <> -1))`);
                 }
-                if (roleOrgIds.length > 0) {
-                  values.push(roleOrgIds);
-                  history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`);
-                }
-                // No scope at all: any stock row qualifies, like the servlet.
-                if (history.length === 0) history.push('EXISTS (SELECT 1 FROM m_storage_detail sd WHERE sd.m_product_id = m_product.m_product_id)');
+                values.push(roleOrgIds);
+                history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`);
                 whereFragments.push(`AND ((${stockable.join(' AND ')}) OR (${history.join(' AND ')}))`);
               }
 
