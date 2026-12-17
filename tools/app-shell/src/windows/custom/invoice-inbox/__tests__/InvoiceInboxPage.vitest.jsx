@@ -160,7 +160,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
-  const utils = render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" />);
+  const utils = render(<InvoiceInboxPage onHistory={vi.fn()} apiBaseUrl="/sws/neo/invoice-inbox" />);
   await screen.findByTestId('row-p1');
   return utils;
 }
@@ -280,10 +280,9 @@ describe('InvoiceInboxPage — batch bar and upload cards', () => {
     });
   });
 
-  it('the e-mail card Copy button is disabled and says "copy e-mail"', async () => {
+  it('shows organization email on the authorized inbox route without a second flag', async () => {
     await renderPage();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toBeDisabled();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toHaveTextContent('invoiceInboxEmailCopy');
+    expect(screen.getByTestId('invoice-inbox-email-card')).toBeInTheDocument();
   });
 });
 
