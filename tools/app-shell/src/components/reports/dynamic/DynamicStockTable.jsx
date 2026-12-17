@@ -94,7 +94,7 @@ function NoFigureCells({ compare }) {
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
-  if (!isUnits && row.noHistory) return <NoFigureCells compare={compare} />;
+  if (!isUnits && row.noHistory) return <NoFigureCells compare={compare} data-testid="NoFigureCells__479680" />;
   if (isUnits && hasMixedUom(row)) {
     return (
       <>
@@ -342,7 +342,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
                 {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
-                {showCost && <CostCells row={row} compare={compare} isGroup={isGroup} />}
+                {showCost && <CostCells row={row} compare={compare} isGroup={isGroup} data-testid="CostCells__479680" />}
                 {showValue && <MeasureCells
                   row={row}
                   measure="value"
@@ -367,7 +367,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 showPct={unitsPct}
                 data-testid="MeasureCells__stock" />}
               {showUnits && <UomCell row={totals} data-testid="UomCell__stock" />}
-              {showCost && <CostCells row={totals} compare={compare} isGroup />}
+              {showCost && <CostCells row={totals} compare={compare} isGroup data-testid="CostCells__479680" />}
               {showValue && <MeasureCells
                 row={totals}
                 measure="value"
