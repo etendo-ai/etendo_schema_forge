@@ -247,7 +247,7 @@ describe('SiiMonitorSection — CSV export is translated', () => {
       'fiscalMonitor.col.date', 'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.sii.party.cliente',
       'fiscalMonitor.col.type', 'fiscalMonitor.col.total', 'currency', 'fiscalMonitor.col.status',
       'fiscalMonitor.col.csv', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
-    ].map((h) => `"${h}"`).join(','));
+    ].map((h) => `"${h}"`).join(';'));
     expect(dataLine).toContain('"fiscalMonitor.status.sii.EE"');
     expect(dataLine).not.toContain('"EE"');
     expect(dataLine).toContain('"fiscalMonitor.sii.tipo.F2"');
