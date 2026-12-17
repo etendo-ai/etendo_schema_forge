@@ -185,7 +185,8 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   never-opened) and then runs the year-end accounting; Permanently Closed periods are left alone.
   **Deshacer Cierre de Año** (Undo Close Year) reverses it as Classic does, with no guard.
 - **New productive tenants start with every period never-opened (ETP-5577).** Which periods to
-  open is the owner's decision: the "Revisar calendario contable" First Steps row (confirm the
+  open is the owner's decision: the "Revisar calendario contable" First Steps row, shown at the
+  top under an **Obligatorio** tag (ETP-6378) (confirm the
   calendar, or regenerate it with another fiscal-year start while nothing depends on it — see
   `com.etendoerp.go/docs/onboarding-flow.md`, "Accounting calendar review") ends here, on
   `/calendar`. Opening any period also completes that row. The MCP cannot regenerate the calendar: the `fiscal-calendar` `year` agent prompt tells
