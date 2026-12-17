@@ -515,3 +515,37 @@ describe('ReportDrawer — renderViaJsreport locale and typed Excel cells (ETP-6
     expect(csv.slice(1).split('\n')).toEqual(['Name;Total;Qty', 'A;-1234,50;3', 'B;;2,5', '']);
   });
 });
+
+// The print fetch sends the same `_sortBy` term the grid sends (resolveBackendSort): one the NEO query parameter guard
+// accepts (`path`, `-path` or `path asc|desc`), never a bare or unknown direction.
+describe('ReportDrawer — data fetch sort term', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/jsreport/api/ping')
+      ? { ok: false }
+      : { ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
+  });
+
+  async function sentSortBy(props) {
+    render(<ReportDrawer {...BASE_PROPS} {...props} />);
+    let url;
+    await waitFor(() => {
+      url = mockFetch.mock.calls.map(([u]) => u).find(u => typeof u === 'string' && u.includes('_startRow='));
+      expect(url).toBeDefined();
+    });
+    return new URL(url, 'http://x').searchParams.get('_sortBy');
+  }
+
+  it.each([
+    ['an undefined direction defaults to asc, like the grid', 'documentNo', undefined, 'documentNo asc'],
+    ['an unknown direction defaults to asc', 'documentNo', 'none', 'documentNo asc'],
+    ['asc', 'documentNo', 'asc', 'documentNo asc'],
+    ['desc', 'documentNo', 'desc', 'documentNo desc'],
+    ['no sort column falls back to newest first', undefined, undefined, 'creationDate desc'],
+    ['no sort column ignores a lone direction', null, 'asc', 'creationDate desc'],
+    ['a selector column sorts by its identifier, desc as a minus prefix', 'partner', 'desc', '-partner$_identifier'],
+  ])('%s', async (_name, sortColumn, sortDirection, expected) => {
+    const columns = [...BASE_PROPS.columns, { key: 'partner', label: 'Partner', type: 'selector' }];
+    expect(await sentSortBy({ sortColumn, sortDirection, columns })).toBe(expected);
+  });
+});
