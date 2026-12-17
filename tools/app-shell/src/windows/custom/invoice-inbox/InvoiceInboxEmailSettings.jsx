@@ -71,7 +71,7 @@ function MailNotice({ mail }) {
   return (
     <div role="alert" className="flex items-center gap-3 text-sm">
       {ui('invoiceMailLoadError')}
-      <Button variant="outline" onClick={mail.refresh}>{ui('invoiceMailRetry')}</Button>
+      <Button variant="outline" onClick={mail.refresh} data-testid="Button__c7323a">{ui('invoiceMailRetry')}</Button>
     </div>
   );
 }
@@ -83,18 +83,21 @@ function Receipt({ row, ui, locale }) {
   const reason = row.reason || (status !== row.state ? row.state : null);
   const date = formatDateTimeParts(row.receivedAt, locale);
   return (
-    <TableRow>
-      <TableCell>
+    <TableRow data-testid="TableRow__c7323a">
+      <TableCell data-testid="TableCell__c7323a">
         <time dateTime={row.receivedAt} className="whitespace-nowrap tabular-nums">
           <span className="font-semibold">{date?.date ?? '—'}</span>
           <span className="block text-xs text-muted-foreground">{date?.time}</span>
         </time>
       </TableCell>
-      <TableCell className="break-all font-medium">{row.sender || ui('invoiceMailUnknown')}</TableCell>
-      <TableCell>
-        <StatusTag label={reasonLabel(ui, status)} tone={delivered ? 'success' : processing ? 'warning' : 'destructive'} />
+      <TableCell className="break-all font-medium" data-testid="TableCell__c7323a">{row.sender || ui('invoiceMailUnknown')}</TableCell>
+      <TableCell data-testid="TableCell__c7323a">
+        <StatusTag
+          label={reasonLabel(ui, status)}
+          tone={delivered ? 'success' : processing ? 'warning' : 'destructive'}
+          data-testid="StatusTag__c7323a" />
       </TableCell>
-      <TableCell className="whitespace-normal break-all">
+      <TableCell className="whitespace-normal break-all" data-testid="TableCell__c7323a">
         {row.attachments?.length ? (
           <ul className="space-y-1">
             {row.attachments.map((item) => (
@@ -110,7 +113,9 @@ function Receipt({ row, ui, locale }) {
           </ul>
         ) : '—'}
       </TableCell>
-      <TableCell className="whitespace-normal text-muted-foreground">{reason ? reasonLabel(ui, reason) : '—'}</TableCell>
+      <TableCell
+        className="whitespace-normal text-muted-foreground"
+        data-testid="TableCell__c7323a">{reason ? reasonLabel(ui, reason) : '—'}</TableCell>
     </TableRow>
   );
 }
@@ -118,22 +123,36 @@ function Receipt({ row, ui, locale }) {
 function HistoryTable({ rows, ui }) {
   const { locale } = useLocaleSwitch();
   return (
-    <Table className="min-w-[860px] text-sm" aria-label={ui('invoiceMailHistory')}>
-      <TableHeader className="bg-muted/50">
-        <TableRow>
-          <TableHead className="w-44">{ui('invoiceMailDate')}</TableHead>
-          <TableHead className="w-1/4">{ui('invoiceMailSender')}</TableHead>
-          <TableHead className="w-36">{ui('invoiceMailStatus')}</TableHead>
-          <TableHead className="w-1/4">{ui('invoiceMailFiles')}</TableHead>
-          <TableHead>{ui('invoiceMailDetail')}</TableHead>
+    <Table
+      className="min-w-[860px] text-sm"
+      aria-label={ui('invoiceMailHistory')}
+      data-testid="Table__c7323a">
+      <TableHeader className="bg-muted/50" data-testid="TableHeader__c7323a">
+        <TableRow data-testid="TableRow__c7323a">
+          <TableHead className="w-44" data-testid="TableHead__c7323a">{ui('invoiceMailDate')}</TableHead>
+          <TableHead className="w-1/4" data-testid="TableHead__c7323a">{ui('invoiceMailSender')}</TableHead>
+          <TableHead className="w-36" data-testid="TableHead__c7323a">{ui('invoiceMailStatus')}</TableHead>
+          <TableHead className="w-1/4" data-testid="TableHead__c7323a">{ui('invoiceMailFiles')}</TableHead>
+          <TableHead data-testid="TableHead__c7323a">{ui('invoiceMailDetail')}</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
-        {rows.map((row) => <Receipt locale={locale} row={row} key={row.id} ui={ui} />)}
+      <TableBody data-testid="TableBody__c7323a">
+        {rows.map((row) => <Receipt
+          locale={locale}
+          row={row}
+          key={row.id}
+          ui={ui}
+          data-testid="Receipt__c7323a" />)}
         {!rows.length && (
-          <TableRow>
-            <TableCell colSpan={5} className="h-48 text-center text-muted-foreground">
-              <EnvelopeSimpleIcon className="mx-auto mb-2 h-8 w-8" aria-hidden="true" />
+          <TableRow data-testid="TableRow__c7323a">
+            <TableCell
+              colSpan={5}
+              className="h-48 text-center text-muted-foreground"
+              data-testid="TableCell__c7323a">
+              <EnvelopeSimpleIcon
+                className="mx-auto mb-2 h-8 w-8"
+                aria-hidden="true"
+                data-testid="EnvelopeSimpleIcon__c7323a" />
               {ui('invoiceMailEmpty')}
             </TableCell>
           </TableRow>
@@ -154,33 +173,62 @@ export function InvoiceMailHistoryPage({ apiBaseUrl }) {
   useSetPageMeta({ title, breadcrumb }, [title, breadcrumb]);
   return (
     <section data-testid="invoice-mail-history" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-tl-2xl bg-card text-sm" aria-label={title}>
-      {!data && <div className="p-4"><MailNotice mail={mail} /></div>}
+      {!data && <div className="p-4"><MailNotice mail={mail} data-testid="MailNotice__c7323a" /></div>}
       {data && (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
             <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-              <EnvelopeSimpleIcon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+              <EnvelopeSimpleIcon
+                className="h-5 w-5 text-muted-foreground"
+                aria-hidden="true"
+                data-testid="EnvelopeSimpleIcon__c7323a" />
               <span className="font-semibold">{data.orgName}</span>
               <span className="break-all text-muted-foreground">{data.enabled ? data.address : ui('invoiceMailDisabled')}</span>
             </div>
-            <Button size="sm" variant="outline" onClick={mail.refresh}>
-              <ArrowsClockwiseIcon className="h-4 w-4" aria-hidden="true" />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={mail.refresh}
+              data-testid="Button__c7323a">
+              <ArrowsClockwiseIcon
+                className="h-4 w-4"
+                aria-hidden="true"
+                data-testid="ArrowsClockwiseIcon__c7323a" />
               {ui('invoiceMailRefresh')}
             </Button>
-            <ConfigureMail mail={mail} onSave={(saved) => { setOffset(0); mail.update(saved); }} />
+            <ConfigureMail
+              mail={mail}
+              onSave={(saved) => { setOffset(0); mail.update(saved); }}
+              data-testid="ConfigureMail__c7323a" />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <HistoryTable rows={data.history} ui={ui} />
+            <HistoryTable rows={data.history} ui={ui} data-testid="HistoryTable__c7323a" />
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border py-2 pl-2 pr-20">
-            <Button size="sm" variant="ghost" disabled={!offset} onClick={() => setOffset(offset - PAGE_SIZE)}>
-              <CaretLeftIcon className="h-4 w-4" aria-hidden="true" />
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!offset}
+              onClick={() => setOffset(offset - PAGE_SIZE)}
+              data-testid="Button__c7323a">
+              <CaretLeftIcon
+                className="h-4 w-4"
+                aria-hidden="true"
+                data-testid="CaretLeftIcon__c7323a" />
               {ui('invoiceMailPrevious')}
             </Button>
             <span className="tabular-nums">{1 + offset / PAGE_SIZE}</span>
-            <Button size="sm" variant="ghost" disabled={!data.hasMore} onClick={() => setOffset(offset + PAGE_SIZE)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!data.hasMore}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+              data-testid="Button__c7323a">
               {ui('invoiceMailNext')}
-              <CaretRightIcon className="h-4 w-4" aria-hidden="true" />
+              <CaretRightIcon
+                className="h-4 w-4"
+                aria-hidden="true"
+                data-testid="CaretRightIcon__c7323a" />
             </Button>
           </div>
         </>
@@ -264,9 +312,19 @@ function SettingsForm({ mail, onSave, saving, setSaving, onCancel }) {
         <span className="text-xs text-muted-foreground">{ui('invoiceMailSendersHint')}</span>
       </label>
       {error && <p role="alert" className="text-destructive">{ui(error)}</p>}
-      <DialogFooter className="border-t border-border pt-4">
-        <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>{ui('cancel')}</Button>
-        <Button type="submit" disabled={saving || !data.domain}>{ui('save')}</Button>
+      <DialogFooter
+        className="border-t border-border pt-4"
+        data-testid="DialogFooter__c7323a">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={saving}
+          onClick={onCancel}
+          data-testid="Button__c7323a">{ui('cancel')}</Button>
+        <Button
+          type="submit"
+          disabled={saving || !data.domain}
+          data-testid="Button__c7323a">{ui('save')}</Button>
       </DialogFooter>
     </form>
   );
@@ -279,28 +337,50 @@ function ConfigureMail({ mail, onSave }) {
   const [saving, setSaving] = useState(false);
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <GearIcon className="h-4 w-4" aria-hidden="true" />
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+        data-testid="Button__c7323a">
+        <GearIcon className="h-4 w-4" aria-hidden="true" data-testid="GearIcon__c7323a" />
         {ui('invoiceMailConfigure')}
       </Button>
-      <Dialog open={open} onOpenChange={(value) => { if (!saving) setOpen(value); }}>
-        <DialogContent className="max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto border-border bg-card p-5 text-card-foreground sm:rounded-xl" hideClose={saving}>
-          <DialogHeader className="border-b border-border pb-4 pr-6 text-left">
-            <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
+      <Dialog
+        open={open}
+        onOpenChange={(value) => { if (!saving) setOpen(value); }}
+        data-testid="Dialog__c7323a">
+        <DialogContent
+          className="max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto border-border bg-card p-5 text-card-foreground sm:rounded-xl"
+          hideClose={saving}
+          data-testid="DialogContent__c7323a">
+          <DialogHeader
+            className="border-b border-border pb-4 pr-6 text-left"
+            data-testid="DialogHeader__c7323a">
+            <DialogTitle
+              className="flex items-center gap-2 text-lg font-semibold"
+              data-testid="DialogTitle__c7323a">
               <span className="rounded-lg bg-primary/10 p-2 text-primary">
-                <EnvelopeSimpleIcon className="h-5 w-5" aria-hidden="true" />
+                <EnvelopeSimpleIcon
+                  className="h-5 w-5"
+                  aria-hidden="true"
+                  data-testid="EnvelopeSimpleIcon__c7323a" />
               </span>
               {ui('invoiceMailSettings')}
             </DialogTitle>
-            <DialogDescription className="text-sm">
+            <DialogDescription className="text-sm" data-testid="DialogDescription__c7323a">
               <span className="font-semibold text-foreground">{data.orgName}</span> · {ui('invoiceMailDescription')}
             </DialogDescription>
           </DialogHeader>
-          <MailNotice mail={mail} />
+          <MailNotice mail={mail} data-testid="MailNotice__c7323a" />
           {data && (
             <>
-              <SettingsForm mail={mail} saving={saving} setSaving={setSaving} onCancel={() => setOpen(false)}
-                onSave={(saved) => { setOpen(false); onSave(saved); }} />
+              <SettingsForm
+                mail={mail}
+                saving={saving}
+                setSaving={setSaving}
+                onCancel={() => setOpen(false)}
+                onSave={(saved) => { setOpen(false); onSave(saved); }}
+                data-testid="SettingsForm__c7323a" />
             </>
           )}
         </DialogContent>
@@ -328,10 +408,13 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
   return (
     <section className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3" data-testid="invoice-inbox-email-card">
       <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <EnvelopeSimpleIcon className="h-5 w-5" aria-hidden="true" />
+        <EnvelopeSimpleIcon
+          className="h-5 w-5"
+          aria-hidden="true"
+          data-testid="EnvelopeSimpleIcon__c7323a" />
         {ui('invoiceMailSettings')}
       </h2>
-      <MailNotice mail={mail} />
+      <MailNotice mail={mail} data-testid="MailNotice__c7323a" />
       {status && <p role="status" className="text-sm">{ui(status)}</p>}
       {data && (
         <>
@@ -340,8 +423,8 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
             {data.enabled && data.address ? (
               <>
                 <code className="break-all">{data.address}</code>
-                <Button size="sm" variant="ghost" onClick={copy}>
-                  <CopyIcon className="h-4 w-4" aria-hidden="true" />{ui('copy')}
+                <Button size="sm" variant="ghost" onClick={copy} data-testid="Button__c7323a">
+                  <CopyIcon className="h-4 w-4" aria-hidden="true" data-testid="CopyIcon__c7323a" />{ui('copy')}
                 </Button>
               </>
             ) : <span>{ui('invoiceMailDisabled')}</span>}
@@ -350,9 +433,19 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
             <p className="text-sm text-muted-foreground">{ui('invoiceMailPendingIdentity')}</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <ConfigureMail mail={mail} onSave={(saved) => { mail.update(saved); setStatus('invoiceMailSaved'); }} />
-            <Button size="sm" variant="outline" onClick={() => onHistory()}>
-              <ClockCounterClockwiseIcon className="h-4 w-4" aria-hidden="true" />
+            <ConfigureMail
+              mail={mail}
+              onSave={(saved) => { mail.update(saved); setStatus('invoiceMailSaved'); }}
+              data-testid="ConfigureMail__c7323a" />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onHistory()}
+              data-testid="Button__c7323a">
+              <ClockCounterClockwiseIcon
+                className="h-4 w-4"
+                aria-hidden="true"
+                data-testid="ClockCounterClockwiseIcon__c7323a" />
               {ui('invoiceMailHistory')}
             </Button>
           </div>

@@ -51,7 +51,12 @@ export default function InvoiceInboxRoute(props) {
   const admin = isCapabilityVisible(capabilities, 'isAdminOrClientAdmin');
   if (props.windowName === 'invoice-mail-history') {
     if (!admin) return <AccessDeniedMessage data-testid="mail-history-denied" />;
-    return <InvoiceMailHistoryPage key={activeOrg} apiBaseUrl={props.apiBaseUrl} />;
+    return (
+      <InvoiceMailHistoryPage
+        key={activeOrg}
+        apiBaseUrl={props.apiBaseUrl}
+        data-testid="InvoiceMailHistoryPage__9a1bef" />
+    );
   }
   return <InvoiceInboxPage {...props} activeOrg={activeOrg} onHistory={admin ? () => navigate('/invoice-mail-history') : null}
     data-testid="InvoiceInboxPage__9a1bef" />;
