@@ -68,7 +68,7 @@ function escalation(responses = [{ status: 200, payload: { ticket: 'EGS-1' } }])
   };
   resetRoadmapChecks();
   recordRoadmapCheck(CHAT, 'una idea cualquiera', 'not_found'); // suggestions need a lookup first
-  return { tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl, userReports: true }).escalate_to_person, calls };
+  return { tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl, userReports: true, uiMessages: [{ role: 'user', parts: [{ type: 'text', text: 'Pásalo al equipo, por favor' }] }] }).escalate_to_person, calls };
 }
 
 test('suggestion and bug say handedToPerson false; person and system_failure results do not carry it (they do hand over)', async () => {
