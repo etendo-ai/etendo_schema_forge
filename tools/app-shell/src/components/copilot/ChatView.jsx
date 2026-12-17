@@ -14,7 +14,7 @@ import { EmojiPicker } from './EmojiPicker.jsx';
 
 // Same field look as the shadcn Input, as a multi-line box (the project has no Textarea primitive).
 const TEXTAREA_CLASS =
-  'flex w-full min-h-[4.5rem] max-h-44 flex-1 resize-none overflow-y-auto rounded-lg border border-border-control bg-muted px-3 py-2 text-sm leading-5 text-text-primary transition-colors placeholder:text-text-secondary hover:bg-[hsl(var(--field-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:bg-[hsl(var(--field-hover))] disabled:border-[hsl(var(--field-disabled-border))] disabled:text-text-disabled';
+  'flex w-full min-h-[4.5rem] max-h-44 resize-none overflow-y-auto rounded-t-xl border-0 bg-transparent px-3 py-2 text-sm leading-5 text-text-primary placeholder:text-text-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:text-text-disabled';
 
 const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
 
@@ -351,7 +351,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-end gap-2 p-3">
+      <form onSubmit={handleSubmit} className="w-full p-3" data-testid="Form__61b427">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -362,47 +362,55 @@ export function ChatView({
           onChange={onFileChange}
         />
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          onClick={handleFilePick}
-          disabled={isSending}
-          aria-label={ui('copilotAttachFile')}
-          data-testid="Button__61b427">
-          <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
-        </Button>
+        <div
+          className="flex w-full flex-col rounded-xl border border-input bg-background focus-within:ring-2 focus-within:ring-focus-ring"
+          data-testid="Composer__61b427">
+          <textarea
+            ref={inputRef}
+            rows={3}
+            value={input}
+            onChange={(e) => onInputChange?.(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={inputPlaceholder || ui('askSomething')}
+            title={ui('copilotInputHint')}
+            className={TEXTAREA_CLASS}
+            disabled={isSending && !keepInputFocus}
+            readOnly={keepInputFocus && isSending}
+            data-testid="Input__61b427" />
 
-        <EmojiPicker
-          onSelect={insertAtCursor}
-          onClosed={() => inputRef.current?.focus()}
-          disabled={isSending}
-          data-testid="EmojiPicker__61b427" />
+          <div className="flex items-center justify-between gap-2 px-2 pb-2" data-testid="Toolbar__61b427">
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={handleFilePick}
+                disabled={isSending}
+                aria-label={ui('copilotAttachFile')}
+                data-testid="Button__61b427">
+                <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
+              </Button>
 
-        <textarea
-          ref={inputRef}
-          rows={3}
-          value={input}
-          onChange={(e) => onInputChange?.(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder={inputPlaceholder || ui('askSomething')}
-          title={ui('copilotInputHint')}
-          className={TEXTAREA_CLASS}
-          disabled={isSending && !keepInputFocus}
-          readOnly={keepInputFocus && isSending}
-          data-testid="Input__61b427" />
+              <EmojiPicker
+                onSelect={insertAtCursor}
+                onClosed={() => inputRef.current?.focus()}
+                disabled={isSending}
+                data-testid="EmojiPicker__61b427" />
+            </div>
 
-        <Button
-          type="submit"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          disabled={!canSend}
-          aria-label={ui('send')}
-          data-testid="Button__61b427">
-          <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
-        </Button>
+            <Button
+              type="submit"
+              size="icon"
+              className="h-8 w-8 shrink-0"
+              disabled={!canSend}
+              aria-label={ui('send')}
+              data-testid="Button__61b427">
+              <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
+            </Button>
+          </div>
+        </div>
       </form>
     </>
   );

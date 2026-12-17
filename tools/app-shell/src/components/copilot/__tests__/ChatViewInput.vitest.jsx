@@ -83,6 +83,31 @@ describe('ChatView text box', () => {
   });
 });
 
+describe('ChatView composer layout', () => {
+  it('puts the text box on top and the icons in a toolbar inside one container', () => {
+    render(<ChatView messages={[]} />);
+    const composer = screen.getByTestId('Composer__61b427');
+    const toolbar = screen.getByTestId('Toolbar__61b427');
+    expect(composer).toContainElement(box());
+    expect(composer).toContainElement(toolbar);
+    // textarea comes before the toolbar
+    expect(box().compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolbar).toContainElement(screen.getByLabelText('copilotAttachFile'));
+    expect(toolbar).toContainElement(screen.getByLabelText('copilotInsertEmoji'));
+    expect(toolbar).toContainElement(screen.getByLabelText('send'));
+    // attach + emoji on the left, send on the right
+    expect(toolbar.lastElementChild).toContainElement(screen.getByLabelText('send'));
+    expect(toolbar.firstElementChild).toContainElement(screen.getByLabelText('copilotAttachFile'));
+  });
+
+  it('uses the full width of the chat column', () => {
+    render(<ChatView messages={[]} />);
+    expect(screen.getByTestId('Composer__61b427').className).toMatch(/\bw-full\b/);
+    expect(box().className).toMatch(/\bw-full\b/);
+    expect(screen.getByTestId('Composer__61b427').className).not.toMatch(/max-w/);
+  });
+});
+
 describe('ChatView paste', () => {
   const png = () => new File(['x'], 'image.png', { type: 'image/png' });
 
