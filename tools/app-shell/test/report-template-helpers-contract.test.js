@@ -435,6 +435,11 @@ describe('report helper modules — cross-repo parity contract (ETP-4910)', () =
       // ...and the relative specifier has a target inside the context, which is why
       // the rewritten form is the correct one here.
       assert.ok(existsSync(join(outDir, 'cli', 'src', 'report-i18n.js')));
+      // Every top-level module of core's report-server rides along (server.js imports
+      // siblings with './', e.g. xlsx-sheet-options.js; a stale list broke the build).
+      for (const f of readdirSync(join(coreDir, 'tools', 'report-server')).filter((n) => n.endsWith('.js'))) {
+        assert.ok(existsSync(join(outDir, 'tools', 'report-server', f)), `missing ${f} in the context`);
+      }
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

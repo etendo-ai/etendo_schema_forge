@@ -501,6 +501,8 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
     pctRatio: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [12.35], [-21.0469783271705], [91.5492957746479], ['8.95'], [100], [0.00004]],
     sheetName: [[null], [undefined], [''], [0], ['Profit & Loss'], ['a[b]c:d*e?f/g\\h'], ['x'.repeat(40)], ['Balance de Sumas y Saldos de la compañía'], [12345]],
     fixed2: [[null], [undefined], [''], ['abc'], [NaN], [0], [-0], [1.5], [-1e-12], [10], [-21.0469783271705], [1.005]],
+    // ETP-6417: the one-decimal "Var. % valor" text of the flat Stock exports.
+    fixed1: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [-0], [5.05], [-12.34], [0.04], [-0.04], [-0.05], ['7.25'], [1e21]],
     periodMode: [['sly'], ['prev'], ['none'], [''], [null], [undefined], ['bogus']],
     periodSpan: [[2, 'sly'], [2, 'prev'], [7, 'none'], [1, undefined], [0, 'sly']],
     // ETP-6239: what Comparado is compared against (month / quarter label, or the dates for the
@@ -764,6 +766,21 @@ describe('pctRatio / sheetName — pinned output, live and emitted (ETP-6722)', 
       assert.equal(h.sheetName('x'.repeat(40)), 'x'.repeat(31));
       assert.equal(h.sheetName('Profit & Loss'), 'Profit & Loss');
       for (const v of [null, undefined, '']) assert.equal(h.sheetName(v), 'Report');
+    });
+  }
+});
+
+// ETP-6417 — the Var. % valor text of the flat Stock CSV / Excel: one decimal, no "%" sign, never "-0.0", empty without a value.
+describe('fixed1 — pinned output, live and emitted (ETP-6417)', () => {
+  const live = createReportHelpers();
+  const emitted = evalBuiltHelpers(buildJsreportHelpersString(), ['fixed1']);
+  const TABLE = [
+    [null, ''], [undefined, ''], ['', ''], [NaN, ''], [Infinity, ''],
+    [0, '0.0'], [-0, '0.0'], [5.05, '5.1'], [-12.34, '-12.3'], [0.04, '0.0'], [-0.04, '0.0'], [-0.05, '-0.1'], ['7.25', '7.3'],
+  ];
+  for (const [who, h] of [['live', live], ['emitted', emitted]]) {
+    it(`fixed1 [${who}]: one decimal half away from zero, "0.0" for no change, empty when there is no number`, () => {
+      for (const [input, expected] of TABLE) assert.equal(h.fixed1(input), expected, String(input));
     });
   }
 });

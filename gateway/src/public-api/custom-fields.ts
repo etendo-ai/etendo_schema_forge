@@ -217,6 +217,8 @@ const INPUT_REFUSALS: Record<string, string> = {
   ETGO_CustomFieldValueTypeMismatch: 'invalid_custom_field_value',
   ETGO_CustomFieldEnumValueNotOption: 'invalid_custom_field_value',
   ETGO_CustomFieldOneValueColumn: 'invalid_custom_field_value',
+  // ETP-6747: a text longer than NEO's value column (2000 characters).
+  ETGO_CustomFieldValueTooLong: 'invalid_custom_field_value',
   ETGO_CustomFieldUnknown: 'unknown_custom_field',
   ETGO_CustomFieldDefinitionInactive: 'inactive_custom_field',
 };

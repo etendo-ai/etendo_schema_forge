@@ -14,7 +14,8 @@
  *
  * ETP-6590 — the record-level calls (`readRecordFields` / `writeRecordFields`) back the generic "Custom fields" tab
  * of a window's detail (`components/custom-fields/CustomFieldsTab.jsx`): one record's definitions, values and
- * whether its window's lock rule still lets them change (contract frozen in ETP-6588).
+ * whether its window's lock rule still lets them change. ETP-6747: they go through the record's own window
+ * (`/<spec>/<entity>/<id>?attrValues=true`), not through this spec, so access follows that window.
  */
 import {
   extractBackendErrorCode, extractBackendMessageKeys, hasMappedMessageKey, isDuplicateConflict, translateBackendErrorBody,
@@ -22,7 +23,6 @@ import {
 
 const DEFINITIONS = '/attribute-definition/attributeDefinition';
 const OPTIONS = '/attribute-definition/enumOption';
-const RECORD_VALUES = '/attribute-definition/attributeValue';
 const LOAD_FAILED = { fallbackKey: 'customFieldsLoadFailed' };
 
 /** The four field types the backend stores (`ConfigurableAttributeRules`). */
@@ -293,24 +293,53 @@ export async function swapOrder(apiFetch, ui, first, second) {
 }
 
 /**
- * ETP-6590 — one record's custom fields: `{ id, spec, editable, definitions, _attributes }` (ETP-6588), or `null`
- * when the answer carries no record. `editable` is the server's answer to the window's lock rule (DOCUMENT,
- * PROCESSED or NONE); the caller must not second-guess it from the record's status.
+ * ETP-6590 / ETP-6747 — one record's custom fields as the tab uses them: `{ id, spec, editable, definitions,
+ * _attributes, updated, version }`, or `null` when the answer carries no record.
+ *
+ * Served by the record's own window (`attrValues=true`, com.etendoerp.go `CustomFieldValuesPayload`), never by the
+ * `attribute-definition` spec: access follows the window, so a manual role that opens the window without the
+ * Settings window still reads and fills its custom fields (ETP-6747). `editable` is the server's answer to the
+ * window's lock rule (`_customFieldsEditable`: DOCUMENT, PROCESSED or NONE); the caller must not second-guess it from
+ * the record's status, and an answer without it is read-only. Inactive definitions are dropped: the tab shows only
+ * the fields that can hold a value. `updated` and `version` are what the next write must carry back.
  */
-export async function readRecordFields(apiFetch, ui, spec, recordId) {
-  const params = new URLSearchParams({ attrSpec: spec, attrRecord: recordId });
-  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?${params}`), ui, LOAD_FAILED);
-  return rowsOf(payload)[0] ?? null;
+export function toRecordFields(payload, spec) {
+  const row = rowsOf(payload)[0];
+  if (!row) return null;
+  const definitions = payload?.response?.customFields?.definitions;
+  const values = row._customFields && typeof row._customFields === 'object' ? row._customFields : {};
+  return {
+    id: row.id,
+    spec,
+    editable: row._customFieldsEditable === true,
+    definitions: (Array.isArray(definitions) ? definitions : []).filter(def => def?.active !== false),
+    _attributes: Object.fromEntries(Object.entries(values).map(([id, value]) => [id, { value }])),
+    updated: row.updated,
+    version: row._customFieldsVersion,
+  };
+}
+
+const recordPath = (spec, entity, recordId) =>
+  `/${encodeURIComponent(spec)}/${encodeURIComponent(entity)}/${encodeURIComponent(recordId)}?attrValues=true`;
+
+/** Reads one record's custom fields through its window (`spec` + header `entity`). See `toRecordFields`. */
+export async function readRecordFields(apiFetch, ui, spec, entity, recordId) {
+  const payload = await ensureOk(await apiFetch(recordPath(spec, entity, recordId)), ui, LOAD_FAILED);
+  return toRecordFields(payload, spec);
 }
 
 /**
- * ETP-6590 — writes some custom field values of one record. Merge semantics: only the keys of `values` (definition
- * ids) change, `null` deletes a value. Answers the record as `readRecordFields` does. A refusal tied to one key
- * throws with `error.field` set to that definition id.
+ * Writes some custom field values of one record through its window: a `PATCH` of the record that carries only
+ * `updated`, `_customFieldsVersion` and `_customFields`, so the record's own fields are not touched. Merge semantics:
+ * only the keys of `values` (definition ids) change, `null` deletes a value. A record or values changed by someone
+ * else since `record` was read answers the backend's stale refusal. Answers the record as `readRecordFields` does. A
+ * refusal tied to one key throws with `error.field` set to that definition id.
  */
-export async function writeRecordFields(apiFetch, ui, spec, recordId, values) {
-  const payload = await ensureOk(await apiFetch(RECORD_VALUES, {
-    method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ attrSpec: spec, recordId, values }),
+export async function writeRecordFields(apiFetch, ui, spec, entity, record, values) {
+  const payload = await ensureOk(await apiFetch(recordPath(spec, entity, record.id), {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ updated: record.updated, _customFieldsVersion: record.version, _customFields: values }),
   }), ui, { fallbackKey: 'customFieldsSaveFailed' });
-  return rowsOf(payload)[0] ?? null;
+  return toRecordFields(payload, spec);
 }

@@ -8,7 +8,7 @@ import { neoBase } from '@/components/related-documents/helpers.js';
 import { formatAmount } from '@/lib/formatAmount.js';
 import { UploadSimpleIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, csvDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { pickMostRecentMotivo } from './fiscalMonitor.utils.js';
 import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 import {
@@ -57,7 +57,7 @@ const SUBTAB_ENTITIES = {
 // the StatusPill label, not the raw AD code (ETP-6598).
 function buildSiiExportCols(motivoMap, ui, partyLabelKey, defaultEstado) {
   return [
-    { label: ui('fiscalMonitor.col.date'),          get: r => r.invoiceDate ?? '' },
+    { label: ui('fiscalMonitor.col.date'),          get: r => csvDate(r.invoiceDate) },
     { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r.documentNo ?? '' },
     { label: ui(partyLabelKey),                     get: r => r['businessPartner$_identifier'] ?? r.businessPartnerIdentifier ?? r.businessPartner ?? '' },
     { label: ui('fiscalMonitor.col.type'),          get: r => siiTipoLabel(ui, r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
