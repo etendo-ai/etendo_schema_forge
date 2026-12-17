@@ -68,27 +68,6 @@ describe('Invoice Inbox locale keys', () => {
     }
   });
 
-  // The link-row keys are built from a template string (`${base}NoNumber`), which the literal scan above
-  // cannot see: check them explicitly.
-  it('the link-row keys, with and without a document number, exist in every locale with the right placeholders', () => {
-    const withNumber = ['invoiceInboxMatchLinkReceipt', 'invoiceInboxMatchLinkOrder'];
-    const noNumber = withNumber.map((k) => `${k}NoNumber`);
-    for (const [locale, json] of Object.entries(locales)) {
-      for (const key of withNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{documentNo}', '{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-      }
-      for (const key of noNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-        assert.ok(!text.includes('{documentNo}'), `${locale} ${key} must not carry {documentNo}`);
-        assert.doesNotMatch(text, / {2}/, `${locale} ${key} has a double space`);
-      }
-    }
-  });
-
   it('the upload tray keeps its stay notice in every locale', () => {
     assert.ok(inboxKeys.includes('invoiceInboxUploadStayNotice'));
     for (const json of Object.values(locales)) assert.ok(json.genericLabels.invoiceInboxUploadStayNotice);

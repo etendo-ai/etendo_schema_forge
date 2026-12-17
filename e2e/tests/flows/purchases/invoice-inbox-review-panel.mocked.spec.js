@@ -1206,8 +1206,10 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await expect(tid(page, 'invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'partial');
     await expect(tid(page, 'invoice-inbox-match-line-30')).toHaveAttribute('data-state', 'unlinked');
     await expect(tid(page, 'invoice-inbox-match-product-20')).toContainText('Gadget');
-    await expect(tid(page, 'invoice-inbox-match-link-20-0')).toContainText('R-2');
-    await expect(tid(page, 'invoice-inbox-match-link-20-0')).toContainText('6,5');
+    // Native related-document pill: "<Type> #<number>" + completed badge; no line, no quantity, no "Facturado".
+    await expect(tid(page, 'invoice-inbox-match-link-20-0')).toHaveText(/^Recibo #R-2\s*Completado$/);
+    await expect(tid(page, 'invoice-inbox-match-link-20-0')).not.toContainText('6,5');
+    await expect(tid(page, 'invoice-inbox-matching-lines')).not.toContainText('Facturado');
     await expect(tid(page, 'invoice-inbox-match-unlinked-20')).toContainText('3,5');
     await expect(tid(page, 'invoice-inbox-match-none-30')).toBeVisible();
     // ETP-6361: the toast is the plain confirmed message and the panel is already closed behind the dialog.
@@ -1259,8 +1261,8 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await expect(tid(page, 'invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'linked');
     await expect(tid(page, 'invoice-inbox-match-line-11')).toHaveAttribute('data-state', 'linked');
     await expect(tid(page, 'invoice-inbox-match-line-12')).toHaveAttribute('data-state', 'unlinked');
-    await expect(tid(page, 'invoice-inbox-match-link-10-0')).toContainText('R-1');
-    await expect(tid(page, 'invoice-inbox-match-link-11-0')).toContainText('O-7');
+    await expect(tid(page, 'invoice-inbox-match-link-10-0')).toContainText('Recibo #R-1');
+    await expect(tid(page, 'invoice-inbox-match-link-11-0')).toContainText('Pedido #O-7');
     await expect(tid(page, 'invoice-inbox-match-none-12')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-matching-summary')).toContainText('2 líneas vinculadas');
     await expect(tid(page, 'invoice-inbox-matching-summary')).toContainText('1 línea con unidades sin vincular');
