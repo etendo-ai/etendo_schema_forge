@@ -40,7 +40,7 @@
       <tr>
         <td>{{lookup this 'productSearchKey'}}</td>
         <td>{{lookup this 'product'}}</td>
-        <td>{{lookup this 'warehouse'}}</td>
+        <td>{{#if (lookup this 'warehouse')}}{{lookup this 'warehouse'}}{{else if (lookup this 'noStockHistory')}}{{@root.meta.labels.groupsNoHistory}}{{/if}}</td>
         <td>{{lookup this 'category'}}</td>
         <td>{{lookup this 'uom'}}</td>
         <td data-cell-type="number" data-cell-format-str="#,##0.00">{{round2 (lookup this 'qtyOnHand')}}</td>

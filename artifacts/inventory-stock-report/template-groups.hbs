@@ -6,7 +6,9 @@
       `formatNumber` (grouped, no forced decimals); money and the variation percentages go through
       `formatCurrency`, the canonical two-decimal grouped formatter. The quantity is followed by its unit of measure
       (`this.uom`); a group (and the total) whose items mix several units has `uom` null and no readable quantity: "—"
-      in every quantity cell (the value in money still sums). --}}
+      in every quantity cell (the value in money still sums). ETP-6711: a Warehouse column follows the concept unless a grouping level
+      is the warehouse (`meta.groupsShowWarehouse`; a no-history item shows "—"); an item's name is bold whether or not it has stock,
+      and so is the "no stock history" group title; the value of a row with no cost or no quantity is "—" (core value rule). --}}
 <!DOCTYPE html>
 <html><head><meta charset="UTF-8">
 <style>
@@ -14,8 +16,13 @@
 .report-table thead th { white-space: normal; line-height: 1.2; }
 .stock-tree .tree-row.group td { font-weight: 700; background: #f8fafc; }
 .stock-tree .tree-row.item td { font-weight: 400; }
+/* ETP-6711: a product's name is always bold (with or without stock, with or without history); its code and the tags stay light. */
+.stock-tree .row-name { font-weight: 600; }
+.stock-tree .group .row-name { font-weight: 700; }
 .stock-tree .cell-amount { white-space: nowrap; }
 .stock-tree .sold-out { display: inline-block; margin-left: 2mm; padding: 0 2mm; font-size: 7.5pt; font-weight: 600; color: #b91c1c; border: 1px solid #fecaca; border-radius: 2mm; }
+.stock-tree .no-history { display: inline-block; margin-left: 2mm; padding: 0 2mm; font-size: 7.5pt; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 2mm; }
+.stock-tree .row-note { font-weight: 400; font-size: 7.5pt; color: #64748b; }
 .stock-tree .var-down { color: #b91c1c; }
 .stock-tree .var-zero, .stock-tree .var-none { color: #64748b; }
 /* Headline cards, like the on-screen strip and the P&L PDF (ETP-6239): one row of three. */
@@ -67,20 +74,25 @@
   {{/with}}
 
   {{!-- Headers read like the screen: with a comparison, a two-row header whose second row carries the dates; the average
-        cost is a figure of the day, so it is left out; the quantity has a % only when it is the only measure shown and is
+        cost is a figure of each date, so both dates' costs show side by side (no variation); the quantity has a % only when it is the only measure shown and is
         followed by its unit of measure. --}}
   <table class="report-table stock-tree" style="table-layout: auto;">
     <thead>
       {{#if meta.groupsCompare}}
       <tr>
         <th rowspan="2">{{meta.labels.groupsConcept}}</th>
+        {{#if meta.groupsShowWarehouse}}<th rowspan="2">{{meta.labels.hdrWarehouse}}</th>{{/if}}
         {{#unless (eq meta.groupsMeasure 'value')}}<th class="cell-amount" colspan="{{#if (eq meta.groupsMeasure 'units')}}4{{else}}3{{/if}}">{{meta.labels.groupsUnits}}</th><th rowspan="2">{{meta.labels.groupsUom}}</th>{{/unless}}
+        {{#if (eq meta.groupsMeasure 'both')}}<th class="cell-amount" colspan="2">{{meta.labels.groupsAvgCost}}</th>{{/if}}
         {{#unless (eq meta.groupsMeasure 'units')}}<th class="cell-amount" colspan="4">{{meta.labels.groupsValue}}{{#if meta.groupsCurrencySymbol}} ({{meta.groupsCurrencySymbol}}){{/if}}</th>{{/unless}}
       </tr>
       <tr>
         {{#unless (eq meta.groupsMeasure 'value')}}
         <th class="cell-amount">{{formatDateLocale meta.params.dateTo meta.locale}}</th><th class="cell-amount">{{formatDateLocale meta.params.compareDate meta.locale}}</th><th class="cell-amount">{{meta.labels.groupsVar}}</th>{{#if (eq meta.groupsMeasure 'units')}}<th class="cell-amount">{{meta.labels.groupsVarPct}}</th>{{/if}}
         {{/unless}}
+        {{#if (eq meta.groupsMeasure 'both')}}
+        <th class="cell-amount">{{formatDateLocale meta.params.dateTo meta.locale}}</th><th class="cell-amount">{{formatDateLocale meta.params.compareDate meta.locale}}</th>
+        {{/if}}
         {{#unless (eq meta.groupsMeasure 'units')}}
         <th class="cell-amount">{{formatDateLocale meta.params.dateTo meta.locale}}</th><th class="cell-amount">{{formatDateLocale meta.params.compareDate meta.locale}}</th><th class="cell-amount">{{meta.labels.groupsVar}}{{#if meta.groupsCurrencySymbol}} {{meta.groupsCurrencySymbol}}{{/if}}</th><th class="cell-amount">{{meta.labels.groupsVarPct}}</th>
         {{/unless}}
@@ -88,6 +100,7 @@
       {{else}}
       <tr>
         <th>{{meta.labels.groupsConcept}}</th>
+        {{#if meta.groupsShowWarehouse}}<th>{{meta.labels.hdrWarehouse}}</th>{{/if}}
         {{#unless (eq meta.groupsMeasure 'value')}}<th class="cell-amount">{{meta.labels.groupsUnits}}</th><th>{{meta.labels.groupsUom}}</th>{{/unless}}
         {{#if (eq meta.groupsMeasure 'both')}}<th class="cell-amount">{{meta.labels.groupsAvgCost}}</th>{{/if}}
         {{#unless (eq meta.groupsMeasure 'units')}}<th class="cell-amount">{{meta.labels.groupsValue}}{{#if meta.groupsCurrencySymbol}} ({{meta.groupsCurrencySymbol}}){{/if}}</th>{{/unless}}
@@ -97,7 +110,8 @@
     <tbody>
       {{#each rows}}
       <tr class="tree-row {{this.type}}">
-        <td style="padding-left: calc(4px + {{this.indent}} * 12px);">{{#if (eq this.type 'item')}}{{#unless (eq @root.meta.groupsGroupBy 'product')}}{{#unless (eq @root.meta.groupsThenBy 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/unless}}{{/unless}}{{else}}{{#if (eq this.groupType 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/if}}{{/if}}{{#if this.name}}{{this.name}}{{else}}{{@root.meta.labels.groupsNoCategory}}{{/if}}{{#if this.soldOut}}<span class="sold-out">{{@root.meta.labels.groupsSoldOut}}</span>{{/if}}</td>
+        <td style="padding-left: calc(4px + {{this.indent}} * 12px);">{{#if (eq this.type 'item')}}{{#unless (eq @root.meta.groupsGroupBy 'product')}}{{#unless (eq @root.meta.groupsThenBy 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/unless}}{{/unless}}{{else}}{{#if (eq this.groupType 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/if}}{{/if}}<span class="row-name">{{#if this.name}}{{this.name}}{{else}}{{@root.meta.labels.groupsNoCategory}}{{/if}}</span>{{#if this.soldOut}}<span class="sold-out">{{@root.meta.labels.groupsSoldOut}}</span>{{/if}}{{#if this.noHistory}}{{#if (eq this.type 'item')}}<span class="no-history">{{@root.meta.labels.groupsNoHistory}}</span>{{else if this.note}}<div class="row-note">{{this.note}}</div>{{/if}}{{/if}}</td>
+        {{#if @root.meta.groupsShowWarehouse}}<td>{{#if (eq this.type 'item')}}{{#if this.warehouse_name}}{{this.warehouse_name}}{{else}}—{{/if}}{{/if}}</td>{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'value')}}
         {{#if (eq this.uom null)}}
         <td class="cell-amount" title="{{@root.meta.labels.groupsMixedUom}}">—</td>{{#if @root.meta.groupsCompare}}<td class="cell-amount">—</td><td class="cell-amount">—</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">—</td>{{/if}}{{/if}}
@@ -107,16 +121,17 @@
         {{/if}}
         <td>{{this.uom}}</td>
         {{/unless}}
-        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td>{{/unless}}{{/if}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if this.noHistory}}—{{else if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td>{{else}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if this.noHistory}}—{{else if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td><td class="cell-amount">{{#if (eq this.type 'item')}}{{#if this.noHistory}}—{{else if (eq this.unit_cost_ref null)}}—{{else}}{{formatCurrency this.unit_cost_ref}}{{/if}}{{/if}}</td>{{/unless}}{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
-        <td class="cell-amount">{{#if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq this.valueVarKind 'zero')}}—{{else}}{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
+        <td class="cell-amount">{{#if this.noHistory}}—{{else if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if this.noHistory}}—{{else if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq this.valueVarKind 'zero')}}—{{else}}{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
         {{/unless}}
       </tr>
       {{/each}}
       {{#with meta.groupsTotals as |t|}}
       <tr class="total-row">
         <td>{{@root.meta.labels.groupsTotal}}</td>
+        {{#if @root.meta.groupsShowWarehouse}}<td></td>{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'value')}}
         {{#if (eq t.uom null)}}
         <td class="cell-amount" title="{{@root.meta.labels.groupsMixedUom}}">—</td>{{#if @root.meta.groupsCompare}}<td class="cell-amount">—</td><td class="cell-amount">—</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">—</td>{{/if}}{{/if}}
@@ -126,7 +141,7 @@
         {{/if}}
         <td>{{t.uom}}</td>
         {{/unless}}
-        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount"></td>{{/unless}}{{/if}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}<td class="cell-amount"></td>{{#if @root.meta.groupsCompare}}<td class="cell-amount"></td>{{/if}}{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
         <td class="cell-amount">{{#if (eq t.value null)}}—{{else}}{{formatCurrency t.value}}{{/if}}</td>
         {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq t.value_ref null)}}—{{else}}{{formatCurrency t.value_ref}}{{/if}}</td><td class="cell-amount var-{{t.valueVarKind}}">{{#if (eq t.valueVarKind 'up')}}+{{formatCurrency t.valueVariation}}{{else if (eq t.valueVarKind 'down')}}{{formatCurrency t.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq t.valueVarKind 'zero')}}—{{else}}{{#if t.valueVariationPct}}{{formatCurrency t.valueVariationPct}} %{{else}}{{#ifCond t.valueVariationPct '===' 0}}{{formatCurrency t.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}

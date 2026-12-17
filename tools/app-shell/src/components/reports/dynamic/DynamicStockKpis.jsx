@@ -52,12 +52,17 @@ function Compared({ id, current, previous, text, comparedLabel, neutral = false 
  * card: the stock mixes units of measure (units, kg, m) and their quantities cannot be added up (the table shows each row's
  * quantity with its unit instead). The variation of "Productos sin stock" is always neutral, never red or green (fewer products
  * without stock is an improvement, so a decrease must not read as bad; CP-30). "Productos con stock" is "of N"
- * with N = every product of the scope, and "Productos sin stock" is always counted (the answer carries the zero-stock products
- * the table leaves out): while the table leaves them out, a link under the count turns "Incluir productos sin stock" on.
+ * with N = every active stockable product of the scope plus every product that has movements (ETP-6711; it no longer
+ * depends on movements, so N is the same at both dates), and "Productos sin stock" is always counted (the answer carries the
+ * zero-stock products the table leaves out): while the table leaves them out, a link under the count turns "Incluir productos
+ * sin stock" on. Under it "X sin historial de stock" says how many of them never had a movement (`kpis.productsNoHistory`; it
+ * is not dated, so the compared date has the very same count: with a comparison the Ref figure is read when present).
  */
 export default function DynamicStockKpis({ kpis, compare, comparedLabel, includeZero, onShowZero }) {
   const ui = useUI();
   const money = moneyOf(kpis.currency);
+  // Never moved is not a dated fact: with a comparison the Ref figure (when the answer has one) is the one that matches the card's compared line.
+  const noHistoryCount = Number((compare ? kpis.productsNoHistoryRef : null) ?? kpis.productsNoHistory ?? 0);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5" data-testid="DynamicStockKpis">
       <Card
@@ -78,7 +83,7 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
         label={ui('stockReportKpiWithStock')}
         value={units(kpis.productsWithStock)}
         data-testid="Card__cf5f57">
-        {/* N = every product of the scope with movements, the ones the table leaves out included. */}
+        {/* N = every stockable product of the scope plus the ones with movements, the ones the table leaves out included. */}
         <span className="text-xs text-muted-foreground tabular-nums" data-testid="DynamicStockKpis__withStockOf">{ui('stockReportKpiOf', { count: kpis.productCount })}</span>
         {compare && <Compared
           id="withStock"
@@ -93,6 +98,9 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
         label={ui('stockReportKpiWithoutStock')}
         value={units(kpis.productsWithoutStock)}
         data-testid="Card__cf5f57">
+        {noHistoryCount > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums" data-testid="DynamicStockKpis__noHistory">{ui('stockReportKpiNoHistory', { count: units(noHistoryCount) })}</span>
+        )}
         {!includeZero && Number(kpis.productsWithoutStock) > 0 && (
           <Button type="button" variant="link" className="self-start h-auto p-0 text-xs font-normal" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
             {ui('stockReportKpiShowWithoutStock')}

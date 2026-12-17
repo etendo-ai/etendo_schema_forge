@@ -17,8 +17,8 @@
     "gateway:link-local-core": "make gateway-link-local-core"
   },
   "devDependencies": {
-    "@etendo-ai/app-shell-core": "0.3.161",
-    "@etendo-ai/schema-forge-cli": "0.3.161",
+    "@etendo-ai/app-shell-core": "0.3.162",
+    "@etendo-ai/schema-forge-cli": "0.3.162",
     "@etendo-ai/schema-forge-core": "0.3.161",
     "esbuild": "^0.28.0",
     "handlebars": "^4.7.9",
