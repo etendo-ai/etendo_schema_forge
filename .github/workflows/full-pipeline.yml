@@ -24,7 +24,8 @@ name: Full Pipeline
 #                coverage gate against main and the quality gate (.github/actions/unit-tests-sonar).
 #                They ran in test.yml on every PR and push before.
 # A push to main that merges a validated cut skips every test job; validated-cut-sonar keeps main's
-# Sonar analysis (the base the next PRs compare against) with the coverage of the cut's PR run.
+# Sonar analysis (the base the next PRs compare against) with the coverage of the cut's PR run, and
+# gradle-cache fills main's Gradle cache, the only one the cut PRs can read (ETP-6809).
 #
 # Where the results are: the run summary and, for 30 days, the run's artifacts:
 #   cell-report                    TESTS POR CÉLULA (index.html) and its summary.json
@@ -308,6 +309,40 @@ jobs:
           retention-days: ${{ env.RETENTION_DAYS }}
           if-no-files-found: ignore
 
+  # ETP-6809: a validated push skips the jobs that would save main's Gradle cache. This one resolves
+  # the dependencies of the merged tree into it instead, with com.etendoerp.go's action.
+  gradle-cache:
+    name: Gradle cache
+    needs: route
+    if: needs.route.outputs.validated_run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout etendo_core
+        uses: actions/checkout@v4
+        with:
+          repository: etendo-ai/etendo_core
+          token: ${{ secrets.ETENDOBOT_TOKEN }}
+          ref: ${{ env.CORE_BRANCH }}
+          path: etendo_core
+
+      - name: Checkout com.etendoerp.go
+        uses: actions/checkout@v4
+        with:
+          repository: etendo-ai/com.etendoerp.go
+          token: ${{ secrets.ETENDOBOT_TOKEN }}
+          ref: main
+          path: etendo_core/modules/com.etendoerp.go
+
+      - name: Fill the Gradle cache
+        uses: ./etendo_core/modules/com.etendoerp.go/.github/actions/etendo-env
+        with:
+          etendobot_token: ${{ secrets.ETENDOBOT_TOKEN }}
+          bitbucket_ssh_key: ${{ secrets.BITBUCKET_SSH_KEY }}
+          core_branch: ${{ env.CORE_BRANCH }}
+          module_branch: ${{ env.MODULE_BRANCH }}
+          gradle_cache: warm
+
   integration:
     name: Integration (Tomcat + Playwright)
     needs: route
@@ -383,6 +418,7 @@ jobs:
           base_ref: ${{ github.base_ref }}
           localenv_s3_key: ${{ secrets.LOCALENV_CACHE_RO_KEY }}
           localenv_s3_secret: ${{ secrets.LOCALENV_CACHE_RO_SECRET }}
+          gradle_cache: ${{ github.event_name == 'pull_request' && 'restore' || 'save' }}
 
       # The action checks out the branch, this run tests one commit: a newer push to the PR cancels
       # this run, so they only differ on a re-run of an older attempt. Then test the run's commit.
