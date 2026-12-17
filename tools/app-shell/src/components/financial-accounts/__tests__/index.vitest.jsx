@@ -6,11 +6,9 @@ describe('financial-accounts barrel exports', () => {
     expect(featureExports.AccountLogoAvatar).toBeDefined();
     expect(featureExports.SyncStatusInline).toBeDefined();
     expect(featureExports.ReconcilePill).toBeDefined();
-    expect(featureExports.AccountTypeFilter).toBeDefined();
     expect(featureExports.AccountRowMenu).toBeDefined();
-    expect(featureExports.AccountsToolbar).toBeDefined();
     expect(featureExports.AccountsSidebar).toBeDefined();
-    // Shared by the four financial-account toolbars that draw themselves instead of
+    // Shared by the financial-account toolbars that draw themselves instead of
     // using ListView's idle bar, so they import it through this barrel.
     expect(featureExports.RefreshButton).toBeDefined();
   });

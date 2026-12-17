@@ -39,12 +39,25 @@ import { ReconcilePill } from './ReconcilePill.jsx';
  * renderer. Degradation, never a crash.
  */
 export const ACCOUNT_CELL_TYPES = {
-  accountName: (row, ctx) => <NameCell
-    account={row}
-    ui={ctx.ui}
-    onConnect={ctx.onConnect}
-    windowReadOnly={ctx.windowReadOnly}
-    data-testid="NameCell__c4cfe9" />,
+  // `-mx-3 -my-2.5` cancels the grid cell's standard padding (12px sides, 10px top/bottom):
+  // NameCell spaces its own avatar and text lines and the avatar sits flush with the column's
+  // left edge, so without it every row would grow by 20px and the avatar would move 12px right now
+  // that the Cuenta column no longer opts out of the cell padding (`cellClass: 'p-0'`) to stay
+  // configurable.
+  // COUPLED: -mx-3 / -my-2.5 mirror the body-cell padding `px-3 py-2.5` of `TableCell` in
+  // `@etendo-ai/app-shell-core` `src/components/ui/table.jsx` (line 90, the className of the <td>).
+  // If that padding ever changes, change this wrapper in the same commit, or the avatar drifts
+  // off the column edge and the row heights change.
+  accountName: (row, ctx) => (
+    <div className="-mx-3 -my-2.5">
+      <NameCell
+        account={row}
+        ui={ctx.ui}
+        onConnect={ctx.onConnect}
+        windowReadOnly={ctx.windowReadOnly}
+        data-testid="NameCell__c4cfe9" />
+    </div>
+  ),
 
   accountType: (row, ctx) => <TypeCell account={row} ui={ctx.ui} data-testid="TypeCell__c4cfe9" />,
 

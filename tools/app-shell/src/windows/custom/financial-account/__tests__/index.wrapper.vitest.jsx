@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/windows/custom/financial-account/index.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/NewAccountWizardContext.jsx
 /**
  * FinancialAccountWindow — list/detail branch of the window entry point.
  *
@@ -15,15 +17,24 @@
  * Both children are stubbed here so the assertions are about the branch decision and the
  * props crossing it, not about either child's internals.
  */
-import { render, screen } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent, act } from '@testing-library/react';
 
 let accountPageProps = null;
-vi.mock('@generated/financial-account/generated/web/financial-account/AccountPage', () => ({
-  default: (props) => {
-    accountPageProps = props;
-    return <div data-testid="generated-account-page" />;
-  },
-}));
+// The stub reads the REAL NewAccountWizardContext the wrapper provides, like AccountsHeaderTable does.
+vi.mock('@generated/financial-account/generated/web/financial-account/AccountPage', async () => {
+  const { useNewAccountWizard } = await import('../NewAccountWizardContext.jsx');
+  return {
+    default: (props) => {
+      accountPageProps = props;
+      const { open, setOpen } = useNewAccountWizard();
+      return (
+        <div data-testid="generated-account-page" data-wizard-open={String(open)}>
+          <button type="button" data-testid="probe-close" onClick={() => setOpen(false)} />
+        </div>
+      );
+    },
+  };
+});
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -87,6 +98,7 @@ vi.mock('@/components/contract-ui/AutoMatchSuggestionModal', () => ({
 }));
 
 import FinancialAccountWindow, { FinancialAccountDetail } from '../index.jsx';
+import { NewAccountWizardContext, useNewAccountWizard } from '../NewAccountWizardContext.jsx';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -148,5 +160,69 @@ describe('FinancialAccountWindow — branch selection', () => {
     render(<FinancialAccountDetail recordId="acc-1" />);
 
     expect(screen.getByTestId('detail-tabs')).toBeInTheDocument();
+  });
+});
+
+describe('FinancialAccountWindow — list uses ListView\'s standard bar', () => {
+  it('passes New as the wizard opener with the "Nueva cuenta" label', () => {
+    render(<FinancialAccountWindow windowName="financial-account" />);
+
+    expect(accountPageProps.newLabel).toBe('financeAccountsNewAccount');
+    expect(typeof accountPageProps.onNew).toBe('function');
+  });
+
+  it('opens the shared wizard state through onNew and closes it through the context setter', () => {
+    render(<FinancialAccountWindow windowName="financial-account" />);
+    expect(screen.getByTestId('generated-account-page')).toHaveAttribute('data-wizard-open', 'false');
+
+    act(() => { accountPageProps.onNew(); });
+    expect(screen.getByTestId('generated-account-page')).toHaveAttribute('data-wizard-open', 'true');
+
+    fireEvent.click(screen.getByTestId('probe-close'));
+    expect(screen.getByTestId('generated-account-page')).toHaveAttribute('data-wizard-open', 'false');
+  });
+
+  it('seeds the Estado filter with Activa (enumLabel, [\'true\']) as a default', () => {
+    render(<FinancialAccountWindow windowName="financial-account" />);
+
+    expect(accountPageProps.initialColumnFilters).toEqual({
+      active: { mode: 'enumLabel', value: ['true'], originalValue: 'true' },
+    });
+  });
+
+  it('keeps the same initialColumnFilters object across re-renders (stable for ListView\'s lazy init)', () => {
+    const { rerender } = render(<FinancialAccountWindow windowName="financial-account" />);
+    const first = accountPageProps.initialColumnFilters;
+    rerender(<FinancialAccountWindow windowName="financial-account" other="x" />);
+
+    expect(accountPageProps.initialColumnFilters).toBe(first);
+  });
+
+  it('does not override listViewOptions, so the decisions.json options (toolbarLinks) survive', () => {
+    render(<FinancialAccountWindow windowName="financial-account" />);
+
+    expect(accountPageProps.listViewOptions).toBeUndefined();
+  });
+});
+
+describe('NewAccountWizardContext', () => {
+  it('is inert without a provider: closed, and the setter is a harmless no-op', () => {
+    const { result } = renderHook(() => useNewAccountWizard());
+
+    expect(result.current.open).toBe(false);
+    expect(() => result.current.setOpen(true)).not.toThrow();
+    expect(result.current.open).toBe(false);
+  });
+
+  it('returns the provided state and setter', () => {
+    const setOpen = vi.fn();
+    const wrapper = ({ children }) => (
+      <NewAccountWizardContext.Provider value={{ open: true, setOpen }}>{children}</NewAccountWizardContext.Provider>
+    );
+    const { result } = renderHook(() => useNewAccountWizard(), { wrapper });
+
+    expect(result.current.open).toBe(true);
+    result.current.setOpen(false);
+    expect(setOpen).toHaveBeenCalledWith(false);
   });
 });

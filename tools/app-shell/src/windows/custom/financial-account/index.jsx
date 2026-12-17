@@ -30,6 +30,7 @@ import {
   BankSyncProvider, useBankSync, useBankSyncDone, useBankSyncTracking,
 } from './BankSyncContext.jsx';
 import { BankSyncBanner } from './BankSyncBanner.jsx';
+import { NewAccountWizardContext } from './NewAccountWizardContext.jsx';
 import { useFinancialAccountCacheInvalidation } from './financialAccountCacheInvalidation';
 import { useBankConnectionFlow } from '@/hooks/useBankConnectionFlow';
 import { AutoMatchSuggestionModal } from '@/components/contract-ui/AutoMatchSuggestionModal';
@@ -800,39 +801,55 @@ export default function FinancialAccountWindow(props) {
   );
 }
 
+// ListView's default grid: only ACTIVE accounts (Estado = Activa). The user widens it from the
+// Estado dropdown (Archivada / Todos los estados). It is a DEFAULT, not a forced filter: a list
+// state saved by ListView's session snapshot (list -> account -> list, F5) wins over it, and an
+// explicit "Todos los estados" is saved as such. Module-level so ListView's lazy state init
+// compares against a stable object. Same mechanism as sales-invoice/index.jsx.
+const INITIAL_COLUMN_FILTERS = {
+  active: { mode: 'enumLabel', value: ['true'], originalValue: 'true' },
+};
+
+/**
+ * The list half of the window: the generated AccountPage (ListView + the AccountsHeaderTable slot,
+ * driven by decisions.json). ListView draws the whole standard bar — type tabs, Estado, "Filtros",
+ * sort, refresh, "Reglas de matcheo" and "Nueva cuenta" — so filters persist through its own
+ * session snapshot. A component of its own so the wizard's open state and `useUI` sit above the
+ * `recordId` branch.
+ */
+function FinancialAccountList(props) {
+  const ui = useUI();
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const wizard = useMemo(() => ({ open: wizardOpen, setOpen: setWizardOpen }), [wizardOpen]);
+  return (
+    <NewAccountWizardContext.Provider value={wizard}>
+      <AccountPage
+        {...props}
+        recordId={undefined}
+        // ListView pads the table region horizontally by default (`px-2`). The slot draws its own
+        // full-bleed rule between the KPI panel and the rows, which the padding would inset from
+        // both edges. The slot handles its own inner spacing instead.
+        tablePaddingX=""
+        // ETP-5111 — no `isRowDeletable` here any more (the prop is gone from ListView): the
+        // unified delete rule is "let the user try, then explain the failure", so the bulk-delete
+        // button stays enabled even when the selection includes an account with dependent
+        // records. The per-row "Eliminar cuenta" kebab item (AccountRowMenu) still reads
+        // `row.deletable` directly and is unaffected.
+        //
+        // `listViewOptions` is NOT passed: the window's options (`tableOwnsScroll`, the "Reglas de
+        // matcheo" `toolbarLinks`) come from decisions.json through the generated page. Passing
+        // one here would shadow them (`{...props}` is spread after the generated props).
+        onNew={() => setWizardOpen(true)}
+        newLabel={ui('financeAccountsNewAccount')}
+        initialColumnFilters={INITIAL_COLUMN_FILTERS}
+        data-testid="AccountPage__f7dbb3" />
+    </NewAccountWizardContext.Provider>
+  );
+}
+
 function FinancialAccountWindowBody(props) {
   if (props.recordId) {
     return <FinancialAccountDetail recordId={props.recordId} data-testid="FinancialAccountDetail__f7dbb3" />;
   }
-  // `listViewOptions` reaches ListView through AccountPage's `{...props}` spread.
-  // AccountsHeaderTable renders the window's whole toolbar itself, so ListView's
-  // native list bar must be dropped entirely — the individual hide* flags leave an
-  // empty padded strip behind (sort/refresh have no flag of their own).
-  return (
-    <AccountPage
-      {...props}
-      recordId={undefined}
-      // ListView pads the table region horizontally by default (`px-2`). This slot draws
-      // its own full-bleed rules — under the toolbar and between the KPI panel and the
-      // rows — which the padding would inset from both edges. The slot handles its own
-      // inner spacing instead.
-      tablePaddingX=""
-      // ETP-5111 — no `isRowDeletable` here any more (the prop is gone from ListView): the
-      // unified delete rule is "let the user try, then explain the failure", so the bulk-delete
-      // button stays enabled even when the selection includes an account with dependent
-      // records. The per-row "Eliminar cuenta" kebab item (AccountRowMenu) still reads
-      // `row.deletable` directly and is unaffected.
-      listViewOptions={{
-        ...(props.listViewOptions || {}),
-        // Drops the IDLE list bar only. ListView's SELECTION bar still renders on top of
-        // this slot — that is where ETP-4656's "Eliminar seleccionados" lives, and
-        // AccountsHeaderTable hides its own toolbar while rows are picked so the two read
-        // as one swap rather than two stacked bars.
-        hideListBar: true,
-        // AccountsHeaderTable pins its toolbar + KPI sidebar and scrolls only the rows,
-        // so it must not sit inside ListView's own ScrollPane.
-        tableOwnsScroll: true,
-      }}
-      data-testid="AccountPage__f7dbb3" />
-  );
+  return <FinancialAccountList {...props} data-testid="FinancialAccountList__f7dbb3" />;
 }

@@ -2717,7 +2717,13 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
   // formula involved. Must match renderMainColgroup's identical `col.grow`
   // check on the body table's own <col>, or the two drift apart (see
   // StickyHeaderRow's doc comment).
-  const headStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  const baseHeadStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  // Opt-in `col.headerIndentPx`: extra left inset (px) of the header label on top of the cell's
+  // standard 12px padding, for a column whose body cell draws leading media (an avatar) so the
+  // header lines up with the text that follows it instead of with the media.
+  const headStyle = col.headerIndentPx > 0
+    ? { ...baseHeadStyle, paddingLeft: `calc(0.75rem + ${col.headerIndentPx}px)` }
+    : baseHeadStyle;
   // `multiField` columns expose N constituent fields as independently
   // sortable header segments (e.g. "Identifier & Name"); each part cycles the
   // sort on its own NEO field key. Non-multiField columns keep the single-label

@@ -8,8 +8,8 @@ import { openAccountRowMenu } from '../../helpers/financial-account-helpers.js';
  * Financial Accounts list (Cuentas) — landing smoke (mocked).
  *
  * Validates the accounts list: the FIN_Financial_Account rows, the left "Saldo" sidebar
- * (balance + currency breakdown + pending reconciliation card) and the toolbar (type filter,
- * search, matching-rules button, new-account button).
+ * (balance + currency breakdown + pending reconciliation card) and ListView's standard toolbar
+ * (ETP-6815: type tabs, Estado dropdown, Filtros funnel, matching-rules link, New button).
  *
  * ETP-4658 moved this screen off the hand-assembled `pages/FinancialAccountsPage.jsx` (which
  * lived on a hardcoded `finance/accounts` route, outside the window system) and onto the
@@ -101,7 +101,7 @@ const ACCOUNTS = [
     bankConnected: false,
     active: true,
   },
-  // Archived — must never show in the default view (only under the "Inactivas" filter).
+  // Archived — must never show in the default view (only under Estado = Archivada).
   {
     id: 'acc-5',
     name: 'Caja Antigua',
@@ -185,25 +185,75 @@ async function installAccountDetailMock(page, getRows = () => ACCOUNTS, summary 
   });
 }
 
+function rowMatchesCriteria(row, node) {
+  if (!node) return true;
+  if (node._constructor === 'AdvancedCriteria') {
+    const combinator = node.operator === 'or' ? 'some' : 'every';
+    return (node.criteria || [])[combinator]((c) => rowMatchesCriteria(row, c));
+  }
+  const { fieldName, operator, value } = node;
+  const raw = row[fieldName];
+  if (operator === 'equals') return String(raw ?? '') === String(value ?? '');
+  if (operator === 'iContains') return String(raw ?? '').toLowerCase().includes(String(value ?? '').toLowerCase());
+  return true;
+}
+
+/** Applies the `criteria` the way the server does for the fields this spec drives (active, type, name). */
+function filterByCriteria(rows, criteriaRaw) {
+  if (!criteriaRaw) return rows;
+  let criteria;
+  try { criteria = JSON.parse(criteriaRaw); } catch { return rows; }
+  if (!Array.isArray(criteria)) criteria = [criteria];
+  return rows.filter((r) => criteria.every((node) => rowMatchesCriteria(r, node)));
+}
+
+/** Every criterion (flattened) of one list URL. */
+function criteriaOf(url) {
+  const out = [];
+  const walk = (n) => {
+    if (Array.isArray(n)) n.forEach(walk);
+    else if (n?.criteria) walk(n.criteria);
+    else if (n) out.push(n);
+  };
+  for (const raw of new URL(url).searchParams.getAll('criteria')) {
+    try { walk(JSON.parse(raw)); } catch { /* not JSON */ }
+  }
+  return out;
+}
+
 /**
  * Install the `account` entity mock of the financial-account W spec. Must run AFTER login()
- * so this specific handler wins over the generic /sws/** stub. The list GET answers with the
- * rows plus the `summary` sibling; every other verb/shape (per-id GET, DELETE) falls through, so
- * a mutation route registered EARLIER in the same test still gets its turn (Playwright resolves
- * `route.fallback()` towards the handler registered before this one). The detail view reads a
- * different endpoint entirely — see `installAccountDetailMock`, which this installs too so every
- * test that navigates into `/financial-account/{id}` gets a loadable record.
+ * so this specific handler wins over the generic /sws/** stub. The list GET honours `criteria`
+ * (ETP-6815: type tabs, Estado, "Filtros" are server-side now, so the mock must filter like the
+ * server) and answers `_distinct` for the Estado menu. Every other verb/shape (per-id GET,
+ * DELETE) falls through, so a mutation route registered EARLIER in the same test still gets its
+ * turn. The detail view reads a different endpoint entirely — see `installAccountDetailMock`,
+ * which this installs too so every test that navigates into `/financial-account/{id}` gets a
+ * loadable record.
  *
- * `getRows` is a callback, not an array, so a suite that mutates server state between
- * requests (bulk delete: the archived ids) re-reads it on every fetch and a refetch really
- * reflects the mutation. `summary` lets a test feed a different sidebar aggregate (ETP-5580).
+ * `getRows` is a callback so a suite that mutates server state between requests re-reads it on
+ * every fetch. `summary` lets a test feed a different sidebar aggregate (ETP-5580). Returns the
+ * list of list-request URLs seen, for assertions on what was asked.
  */
 async function installAccountsMock(page, getRows = () => ACCOUNTS, summary = SUMMARY) {
+  const listUrls = [];
   await installAccountDetailMock(page, getRows, summary);
   await page.route('**/sws/neo/financial-account/account{/**,}**', async (route) => {
     const req = route.request();
-    if (req.method() === 'GET' && !/\/account\/[^/?]+/.test(req.url())) {
-      const rows = getRows();
+    if (req.method() === 'GET' && !/\/account\/[^/?]+/.test(new URL(req.url()).pathname)) {
+      const url = new URL(req.url());
+      const distinctField = url.searchParams.get('_distinct');
+      if (distinctField) {
+        const data = [...new Set(getRows().map((r) => r[distinctField]).filter((v) => v != null))];
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ response: { data, totalRows: data.length, hasMore: false } }),
+        });
+        return;
+      }
+      listUrls.push(req.url());
+      const rows = filterByCriteria(getRows(), url.searchParams.get('criteria'));
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -215,7 +265,19 @@ async function installAccountsMock(page, getRows = () => ACCOUNTS, summary = SUM
     }
     await route.fallback();
   });
+  return listUrls;
 }
+
+/** ListView's Estado dropdown: opens it and picks one option by its visible label. */
+async function pickEstado(page, label) {
+  await page.getByTestId('filter-status').click();
+  const popover = page.getByRole('dialog');
+  await expect(popover).toBeVisible();
+  await popover.getByText(label, { exact: true }).first().click();
+  await page.keyboard.press('Escape').catch(() => {});
+}
+
+const tabs = (page) => page.getByTestId('list-toolbar-tabs');
 
 test.describe('Financial Accounts list — Cuentas', () => {
   test.beforeEach(async ({ page }) => {
@@ -303,32 +365,76 @@ test.describe('Financial Accounts list — Cuentas', () => {
     await expect(page.getByTestId('balance-by-currency-USD')).toBeVisible();
   });
 
-  test('account-type filter narrows the table to Tarjeta', async ({ page }) => {
-    await page.getByTestId('account-type-filter-trigger').click();
-    await page.getByTestId('account-type-filter-option-ca').click();
+  test('the type tabs narrow the table server-side: Banco, Caja, Tarjeta and back to Todas las cuentas', async ({ page }) => {
+    await expect(tabs(page).getByTestId('filter-all')).toBeVisible();
 
+    await tabs(page).getByTestId('filter-card').click();
     await expect(page.getByTestId('row-acc-2')).toBeVisible();
     await expect(page.getByTestId('row-acc-1')).toHaveCount(0);
     await expect(page.getByTestId('row-acc-3')).toHaveCount(0);
     await expect(page.getByTestId('row-acc-4')).toHaveCount(0);
+
+    await tabs(page).getByTestId('filter-bank').click();
+    await expect(page.getByTestId('row-acc-1')).toBeVisible();
+    await expect(page.getByTestId('row-acc-3')).toBeVisible();
+    await expect(page.getByTestId('row-acc-2')).toHaveCount(0);
+
+    await tabs(page).getByTestId('filter-cash').click();
+    await expect(page.getByTestId('row-acc-4')).toBeVisible();
+    await expect(page.getByTestId('row-acc-1')).toHaveCount(0);
+
+    await tabs(page).getByTestId('filter-all').click();
+    await expect(page.getByTestId('row-acc-1')).toBeVisible();
+    await expect(page.getByTestId('row-acc-2')).toBeVisible();
+    await expect(page.getByTestId('row-acc-4')).toBeVisible();
   });
 
-  test('the Inactivas filter shows only the archived account', async ({ page }) => {
-    await page.getByTestId('account-type-filter-trigger').click();
-    await page.getByTestId('account-type-filter-option-inactive').click();
+  test('the Estado dropdown defaults to Activa and switches to Archivada', async ({ page }) => {
+    await expect(page.getByTestId('filter-status')).toContainText('Activa');
+
+    await pickEstado(page, 'Archivada');
 
     await expect(page.getByTestId('row-acc-5')).toBeVisible();
     await expect(page.getByTestId('row-acc-1')).toHaveCount(0);
     await expect(page.getByTestId('row-acc-4')).toHaveCount(0);
   });
 
-  test('search filters by name (case-insensitive)', async ({ page }) => {
-    await page.getByTestId('cuentas-search-input').fill('sabadell');
+  test('Todos los estados lists active and archived accounts together', async ({ page }) => {
+    await pickEstado(page, 'Todos los estados');
+
+    await expect(page.getByTestId('row-acc-5')).toBeVisible();
+    await expect(page.getByTestId('row-acc-1')).toBeVisible();
+  });
+
+  test('the Filtros funnel filters by account name ("Nombre contiene"), server-side', async ({ page }) => {
+    await page.getByTestId('filter-advanced').click();
+    const panel = page.getByRole('dialog');
+    await expect(panel).toBeVisible();
+
+    await panel.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: 'Nombre', exact: true }).click();
+    await panel.getByRole('combobox').nth(1).click();
+    await page.getByRole('option', { name: 'Contiene', exact: true }).click();
+    await panel.getByRole('textbox').first().fill('sabadell');
+
+    const [request] = await Promise.all([
+      page.waitForRequest((r) => r.url().includes('/sws/neo/financial-account/account') && r.url().includes('iContains')),
+      panel.getByRole('button', { name: 'Aplicar' }).click(),
+    ]);
+    expect(criteriaOf(request.url())).toContainEqual(
+      expect.objectContaining({ fieldName: 'name', operator: 'iContains', value: 'sabadell' }),
+    );
 
     await expect(page.getByTestId('row-acc-3')).toBeVisible();
     await expect(page.getByTestId('row-acc-1')).toHaveCount(0);
     await expect(page.getByTestId('row-acc-2')).toHaveCount(0);
-    await expect(page.getByTestId('row-acc-4')).toHaveCount(0);
+  });
+
+  test('the standard bar carries the matching-rules link and the New button, and no copy-link button', async ({ page }) => {
+    await expect(page.getByTestId('cuentas-matching-rules-button')).toBeVisible();
+    await expect(page.getByTestId('cuentas-matching-rules-button-icon')).toBeVisible();
+    await expect(page.getByTestId('action-new')).toBeVisible();
+    await expect(page.getByTestId('list-share-link')).toHaveCount(0);
   });
 
   test('the pending pill deep-links to the reconciliation tab without a plain row click', async ({ page }) => {
@@ -400,7 +506,7 @@ test.describe('Financial Accounts list — Cuentas', () => {
   // The canonical sticky quick-actions cell must stay operable beside pending-count variants
   // beyond the plain numeric badge already exercised above — the "Conciliado" pill (acc-4,
   // eTGOPendingCount = 0) and an archived row's extra badges (acc-5, only visible under the
-  // "Inactivas" filter).
+  // Estado = Archivada).
   test('the row kebab opens on a zero-pending ("Conciliado") row and on an archived row', async ({ page }) => {
     const zeroPendingRow = page.getByTestId('row-acc-4');
     await expect(zeroPendingRow).toBeVisible();
@@ -408,9 +514,8 @@ test.describe('Financial Accounts list — Cuentas', () => {
     await expect(page.getByTestId('account-row-menu-archive-acc-4')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // Switch to the "Inactivas" filter to reveal the archived row.
-    await page.getByTestId('account-type-filter-trigger').click();
-    await page.getByTestId('account-type-filter-option-inactive').click();
+    // Switch Estado to "Archivada" to reveal the archived row.
+    await pickEstado(page, 'Archivada');
 
     const archivedRow = page.getByTestId('row-acc-5');
     await expect(archivedRow).toBeVisible();
@@ -454,7 +559,7 @@ test.describe('Financial Accounts list — Cuentas', () => {
  *     the checkbox is reached as `Checkbox__eb5261` SCOPED INSIDE `row-{id}` (the same testid
  *     is also on the select-all header checkbox).
  *   - `hideListBar` gates only the idle filter bar, so the selection bar itself still renders.
- *     ETP-5111: the slot KEEPS its own `cuentas-toolbar` mounted while a selection is active, so
+ *     ETP-5111: ListView's standard `list-toolbar` stays mounted while a selection is active, so
  *     the floating pill is an addition rather than a replacement — ticking a row no longer costs
  *     the user the type filter, the search box and Reglas de conciliación.
  *
@@ -466,6 +571,85 @@ test.describe('Financial Accounts list — Cuentas', () => {
  * The mock tracks archived ids in memory so the list mock and the DELETE mock stay consistent
  * across the refetch the batch outcome triggers.
  */
+/**
+ * ETP-6815 regression — the list's filters survive leaving and coming back.
+ *
+ * Type tabs, Estado and "Filtros" used to live in an in-memory toolbar of the slot, so opening an
+ * account and going back reset them to Todas + Activa. They are ListView's own now, persisted in
+ * its sessionStorage snapshot (list -> account -> list, F5) exactly like Facturas. Leaving for
+ * ANOTHER window starts clean again.
+ */
+test.describe('Financial Accounts list — filters survive navigation (ETP-6815)', () => {
+  let listUrls;
+
+  /** Caja tab + Estado Archivada: the only match is the archived cash account `acc-5`. */
+  async function filterCajaArchivada(page) {
+    await tabs(page).getByTestId('filter-cash').click();
+    await pickEstado(page, 'Archivada');
+    await expect(page.getByTestId('row-acc-5')).toBeVisible();
+    await expect(page.getByTestId('row-acc-4')).toHaveCount(0);
+  }
+
+  async function expectCajaArchivadaRestored(page) {
+    await expect(page.getByTestId('row-acc-5')).toBeVisible();
+    await expect(page.getByTestId('row-acc-4')).toHaveCount(0);
+    await expect(page.getByTestId('row-acc-1')).toHaveCount(0);
+    await expect(page.getByTestId('filter-status')).toContainText('Archivada');
+    // The FIRST request after returning already carries both criteria: no flash of the default list.
+    const criteria = criteriaOf(listUrls.at(-1));
+    expect(criteria).toContainEqual(expect.objectContaining({ fieldName: 'type', value: 'C' }));
+    expect(criteria).toContainEqual(expect.objectContaining({ fieldName: 'active', value: 'false' }));
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    listUrls = await installAccountsMock(page);
+    await page.goto('/financial-account');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await filterCajaArchivada(page);
+  });
+
+  test('browser Back from an account restores the Caja tab and Estado Archivada', async ({ page }) => {
+    await page.getByTestId('cell-acc-5-name').click();
+    await expect(page).toHaveURL(/\/financial-account\/acc-5$/);
+
+    await page.goBack();
+
+    await expect(page).toHaveURL(/\/financial-account$/);
+    await expectCajaArchivadaRestored(page);
+  });
+
+  test('the breadcrumb back to the list restores both filters', async ({ page }) => {
+    await page.getByTestId('cell-acc-5-name').click();
+    await expect(page).toHaveURL(/\/financial-account\/acc-5$/);
+
+    await page.getByTestId('topbar-breadcrumb').getByRole('button', { name: 'Cuentas', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/financial-account$/);
+    await expectCajaArchivadaRestored(page);
+  });
+
+  test('F5 on the list keeps both filters', async ({ page }) => {
+    await page.reload();
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    await expectCajaArchivadaRestored(page);
+  });
+
+  test('going to another window and coming back resets to Todas las cuentas + Activa', async ({ page }) => {
+    await page.locator('a[href="/contacts"]').click();
+    await expect(page).toHaveURL(/\/contacts/);
+    await page.getByRole('button', { name: 'Tesorería', exact: true }).click();
+    await page.getByTestId('menu-item-financial-account').click();
+    await expect(page).toHaveURL(/\/financial-account$/);
+
+    await expect(page.getByTestId('filter-status')).toContainText('Activa');
+    await expect(page.getByTestId('row-acc-1')).toBeVisible();
+    await expect(page.getByTestId('row-acc-4')).toBeVisible();
+    await expect(page.getByTestId('row-acc-5')).toHaveCount(0);
+  });
+});
+
 // ETP-5580 — the converted-total contract of the "Saldo" sidebar. Each test installs its own
 // summary before navigating, so it does not share the default beforeEach above.
 test.describe('Financial Accounts list — Saldo converted total (ETP-5580)', () => {
@@ -603,7 +787,7 @@ test.describe('Financial Accounts — bulk delete selection bar (ETP-4656)', () 
   // unmounted, so ticking one row cost the user the type filter, the search box and Reglas de
   // conciliación; the floating pill is an ADDITION now, not a replacement.
   test('selecting rows adds the selection bar and keeps the toolbar, with the right count', async ({ page }) => {
-    await expect(page.getByTestId('cuentas-toolbar')).toBeVisible();
+    await expect(page.getByTestId('list-toolbar')).toBeVisible();
     await expect(page.getByTestId('selection-count')).toHaveCount(0);
 
     await rowCheckbox(page, 'acc-1').click();
@@ -611,7 +795,7 @@ test.describe('Financial Accounts — bulk delete selection bar (ETP-4656)', () 
     // The bar has no wrapper testid — its count and its delete trigger are the two markers.
     await expect(page.getByTestId('selection-count')).toBeVisible();
     await expect(page.getByTestId('bulk-delete-selected')).toBeVisible();
-    await expect(page.getByTestId('cuentas-toolbar')).toBeVisible();
+    await expect(page.getByTestId('list-toolbar')).toBeVisible();
     await expect(page.getByTestId('selection-count')).toContainText('1');
 
     await rowCheckbox(page, 'acc-2').click();
@@ -636,7 +820,7 @@ test.describe('Financial Accounts — bulk delete selection bar (ETP-4656)', () 
 
     await expect(page.getByTestId('selection-count')).toHaveCount(0);
     await expect(page.getByTestId('bulk-delete-selected')).toHaveCount(0);
-    await expect(page.getByTestId('cuentas-toolbar')).toBeVisible();
+    await expect(page.getByTestId('list-toolbar')).toBeVisible();
     // The checkboxes themselves reset with the selection state.
     await expect(rowCheckbox(page, 'acc-1').locator('input')).not.toBeChecked();
     await expect(rowCheckbox(page, 'acc-2').locator('input')).not.toBeChecked();
@@ -678,6 +862,90 @@ test.describe('Financial Accounts — bulk delete selection bar (ETP-4656)', () 
     await expect(page.getByTestId('row-acc-3')).toHaveCount(0);
     await expect(page.getByTestId('selection-count')).toHaveCount(0);
     await expect(page.getByTestId('bulk-delete-selected')).toHaveCount(0);
-    await expect(page.getByTestId('cuentas-toolbar')).toBeVisible();
+    await expect(page.getByTestId('list-toolbar')).toBeVisible();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Personal grid views on Cuentas (ETP-6815). The feature sits behind the frontend flag
+// `grid-column-views`, baked at Vite start, so this describe skips itself unless the server was
+// started with it on AND `E2E_GRID_COLUMN_VIEWS_FLAG=on` is exported (same gate as
+// `platform/grid-column-views.mocked.spec.js`, which documents the commands):
+//   cd tools/app-shell && VITE_FEATURE_FLAGS='{"grid-column-views":true}' npx vite --port <free port>
+//   cd e2e && CI=1 E2E_RETRIES=0 E2E_USE_MOCK=1 BASE_URL=http://localhost:<port> E2E_GRID_COLUMN_VIEWS_FLAG=on \
+//     npx playwright test tests/flows/finance/financial-accounts-page.mocked.spec.js --project=mocked -g "personal grid view"
+// ---------------------------------------------------------------------------
+test.describe('Financial Accounts list — personal grid view (ETP-6815)', () => {
+  test.skip(process.env.E2E_GRID_COLUMN_VIEWS_FLAG !== 'on',
+    'Needs grid-column-views ON at server start (VITE_FEATURE_FLAGS) and E2E_GRID_COLUMN_VIEWS_FLAG=on');
+
+  const DATA_COLUMNS = ['name', 'type', 'currency', 'country', 'currentBalance', 'eTGOPendingCount'];
+  const SCOPE_URL = /\/sws\/neo\/grid-views\/financial-account\/account(\?|$)/;
+  let journal;
+
+  async function installGridViewsMock(page) {
+    journal = { saves: [], store: null };
+    await page.route('**/sws/neo/grid-views/**', async (route) => {
+      const req = route.request();
+      if (req.method() === 'GET') {
+        if (journal.store == null) return route.fulfill({ status: 204, body: '' });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(journal.store) });
+      }
+      if (req.method() === 'PUT' || req.method() === 'POST') {
+        const body = JSON.parse(req.postData() ?? '{}');
+        journal.saves.push({ url: req.url(), body });
+        journal.store = body;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      }
+      return route.fallback();
+    });
+  }
+
+  const columnsTrigger = (page) => page.getByTestId('grid-view-columns-trigger');
+  const toggle = (page, key) => page.getByTestId(`grid-view-column-${key}`);
+  async function openList(page) {
+    await login(page);
+    await installAccountsMock(page);
+    await installGridViewsMock(page);
+    await page.goto('/financial-account');
+    await expect(page.getByTestId('row-acc-1')).toBeVisible({ timeout: 15_000 });
+    await expect(columnsTrigger(page)).toBeEnabled({ timeout: 10_000 });
+  }
+
+  test('the Columns menu lists the six data columns, never Estado or IBAN, and Cuenta cannot be hidden', async ({ page }) => {
+    await openList(page);
+    await columnsTrigger(page).click();
+
+    for (const key of DATA_COLUMNS) await expect(toggle(page, key), `${key} is offered`).toBeVisible();
+    for (const key of ['active', 'iBAN', 'iban']) await expect(toggle(page, key), `${key} is filter-only`).toHaveCount(0);
+    await expect(toggle(page, 'name')).toBeDisabled();
+    for (const key of DATA_COLUMNS.filter((k) => k !== 'name')) await expect(toggle(page, key)).toBeEnabled();
+  });
+
+  test('hiding País removes it from header and body and it stays hidden after saving and reloading', async ({ page }) => {
+    await openList(page);
+    await expect(page.getByTestId('column-header-country')).toBeVisible();
+
+    await columnsTrigger(page).click();
+    await toggle(page, 'country').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('column-header-country')).toHaveCount(0);
+    await expect(page.getByTestId('cell-acc-1-country')).toHaveCount(0);
+    await expect(page.getByTestId('column-header-name')).toBeVisible();
+
+    const saved = page.waitForRequest((r) => r.method() === 'PUT' && SCOPE_URL.test(r.url()));
+    await page.getByTestId('grid-view-save').click();
+    await saved;
+    expect(journal.saves).toHaveLength(1);
+    expect(journal.saves[0].body.columns.find((c) => c.id.endsWith(':field:country')).visible).toBe(false);
+    expect(journal.saves[0].body.columns.find((c) => c.id.endsWith(':field:name')).visible).toBe(true);
+
+    await page.reload();
+    await expect(page.getByTestId('row-acc-1')).toBeVisible({ timeout: 15_000 });
+    await expect(columnsTrigger(page)).toBeEnabled({ timeout: 10_000 });
+    await expect(page.getByTestId('column-header-country')).toHaveCount(0);
+    await expect(page.getByTestId('cell-acc-1-country')).toHaveCount(0);
+    await expect(page.getByTestId('column-header-name')).toBeVisible();
+  });
+});
+
