@@ -518,6 +518,9 @@ const BACKEND_ERROR_KEY_MAP = {
   // refuses it too). `messageParams.payments` is an array of document numbers, so
   // translateInvoiceReactivateVoidedPayments joins it with the locale conjunction ahead of this route.
   ETGO_InvoiceReactivateVoidedPayments: 'backendError.invoiceReactivateVoidedPayments',
+  // ETP-6759 — an invoice already sent to TicketBAI cannot be reactivated (the TicketBAI module's
+  // own TBAI_REACTIVATE_INV refuses it in the database); InvoiceReactivationGuard refuses it first.
+  ETGO_InvoiceReactivateTbaiSent: 'backendError.invoiceReactivateTbaiSent',
   // ETP-6247 CP-43 — an invoice in a (non-voided) remittance cannot be reactivated. The sentence
   // depends on the remittance status, so translateInvoiceReactivateInRemittance picks it ahead of
   // this generic route; the entry stays so the key is recognised as mapped.

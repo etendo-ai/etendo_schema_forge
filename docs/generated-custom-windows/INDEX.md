@@ -99,7 +99,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | File | Description |
 |------|-------------|
 | [tax.md](tax.md) | Generated tax-rate maintenance window |
-| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249) |
+| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249); read-only in UI, REST and MCP since ETP-6759 |
 | [tax-report.md](tax-report.md) | Tax and withholding summaries and invoice navigation from the report preview; interactive view (groupings, tax filters, KPIs, tree exports) behind the backend flag `dynamic-tax-report` (ETP-6618) |
 | [fiscal-monitor.md](fiscal-monitor.md) | Custom fiscal monitor window — real-time invoice submission status for SII, TBAI, and Verifactu |
 | [fiscal-config.md](fiscal-config.md) | Custom fiscal configuration window — onboarding wizard (SII/TBAI/Verifactu) and ongoing config maintenance; SIF activation through the backend `fiscalSystemCatalog` / `configureFiscalSystem` actions on `sii-config` (ETP-6053) |

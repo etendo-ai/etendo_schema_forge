@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { detectProfile, activeOrNull, isActiveRecord } from './fiscalConfig.utils.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { parseAdoptionDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { configureFiscalSystem, fetchCreatedRecords } from './fiscalSystemApi.js';
+import {
+  clearFiscalConfigCache, fiscalConfigCacheEpoch, rememberedFiscalConfig, rememberFiscalConfig,
+} from './fiscalConfigCache.js';
 
 // Confirmed from artifacts/*/contract.json → backendContract.window.primaryEntity
 const SII_ENTITY      = 'siiConfiguration';
@@ -98,32 +101,69 @@ export function earliestCutoverDate(rows, system) {
   return earliestRaw;
 }
 
+const EMPTY_STATE = {
+  loading: false,
+  error: null,
+  profile: null,
+  siiRecord: null,
+  tbaiRecord: null,
+  verifactuRecord: null,
+  // ETP-5229: earliest-ever cutover date per system, across ALL config rows
+  // (active or deactivated) — see earliestCutoverDate() above.
+  earliestSiiCutoverDate: null,
+  earliestTbaiCutoverDate: null,
+  earliestVerifactuCutoverDate: null,
+};
+
+const UNCONFIGURED_STATE = { ...EMPTY_STATE, profile: 'unconfigured' };
+
+const cacheKey = (apiBaseUrl, orgId) => `${neoBase(apiBaseUrl)}|${orgId}`;
+
+export { clearFiscalConfigCache };
+
+/**
+ * ETP-6759 — what a consumer shows for an organization before its own read answers: the last
+ * configuration loaded for it, else nothing. A consumer that mounts again (the invoice toolbar's
+ * fiscal badges after "Confirmar" re-renders the toolbar, the kebab's "Enviar a TicketBAI" entry
+ * each time the menu opens) used to start from `profile: null` and render nothing until its read
+ * came back: the VERI*FACTU badge vanished for a moment after completing an invoice. It still
+ * re-reads on mount, so a change made elsewhere arrives as before.
+ */
+const startingState = (key) => rememberedFiscalConfig(key) ?? EMPTY_STATE;
+
+/** `value` with the SII record added and its profile detected again. */
+const withSiiRecord = (value, siiRecord) => ({
+  ...value,
+  siiRecord,
+  profile: detectProfile(siiRecord, value.tbaiRecord, value.verifactuRecord),
+});
+
 export function useFiscalConfig(orgId, apiBaseUrl) {
   const apiFetch = useApiFetch(neoBase(apiBaseUrl));
-  const [state, setState] = useState({
-    loading: false,
-    error: null,
-    profile: null,
-    siiRecord: null,
-    tbaiRecord: null,
-    verifactuRecord: null,
-    // ETP-5229: earliest-ever cutover date per system, across ALL config rows
-    // (active or deactivated) — see earliestCutoverDate() above.
-    earliestSiiCutoverDate: null,
-    earliestTbaiCutoverDate: null,
-    earliestVerifactuCutoverDate: null,
-  });
+  const key = orgId ? cacheKey(apiBaseUrl, orgId) : null;
+  // The state carries the key it belongs to: when the organization changes, the previous one's
+  // configuration stops being shown at once, whatever happens to the new read.
+  const [stored, setStored] = useState(() => ({ key, value: startingState(key) }));
+  const state = stored.key === key ? stored.value : startingState(key);
+  const currentKeyRef = useRef(key);
+  currentKeyRef.current = key;
 
-  const load = useCallback(async () => {
+  // `{ silent: true }` re-reads without flipping `loading` (ETP-6759): the page keeps its content
+  // mounted while it reconciles with the server, instead of swapping in the loading skeleton.
+  // Only a literal `true` counts, so passing `refetch` straight as an event handler stays a normal load.
+  const load = useCallback(async (options) => {
+    const silent = options?.silent === true;
+    // A read of an organization that is no longer the current one is ignored, answer or failure.
+    const update = (change) => {
+      if (currentKeyRef.current !== key) return;
+      setStored(s => ({ key, value: change(s.key === key ? s.value : startingState(key)) }));
+    };
     if (!orgId) {
-      setState({
-        loading: false, error: null, profile: 'unconfigured',
-        siiRecord: null, tbaiRecord: null, verifactuRecord: null,
-        earliestSiiCutoverDate: null, earliestTbaiCutoverDate: null, earliestVerifactuCutoverDate: null,
-      });
+      update(() => UNCONFIGURED_STATE);
       return;
     }
-    setState(s => ({ ...s, loading: true, error: null }));
+    const epoch = fiscalConfigCacheEpoch();
+    if (!silent) update(s => ({ ...s, loading: true, error: null }));
     try {
       // NEO reads with NO_ACTIVE_FILTER=true, so a deactivated ("Change SIF")
       // trace row can come back. We keep ALL rows here (not just the active
@@ -137,7 +177,7 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
       const sii = activeOrNull(pickDisplayRecord(siiRows));
       const tbai = activeOrNull(pickDisplayRecord(tbaiRows));
       const verifactu = activeOrNull(pickDisplayRecord(verifactuRows));
-      setState({
+      const loaded = {
         loading: false,
         error: null,
         siiRecord: sii,
@@ -147,11 +187,15 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
         earliestSiiCutoverDate: earliestCutoverDate(siiRows, 'sii'),
         earliestTbaiCutoverDate: earliestCutoverDate(tbaiRows, 'tbai'),
         earliestVerifactuCutoverDate: earliestCutoverDate(verifactuRows, 'verifactu'),
-      });
+      };
+      // Remembered under the key this read was made for, never under the one on screen.
+      if (currentKeyRef.current === key) rememberFiscalConfig(key, loaded, epoch);
+      update(() => loaded);
     } catch (err) {
-      setState(s => ({ ...s, loading: false, error: err.message }));
+      // A failed silent re-read keeps what is on screen: the state it reconciles is already valid.
+      if (!silent) update(s => ({ ...s, loading: false, error: err.message }));
     }
-  }, [orgId, apiFetch]);
+  }, [orgId, key, apiFetch]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -163,7 +207,8 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
    * refuses (in the request language) what the wizard would refuse.
    *
    * Returns the created record and puts it in this hook's state (records + profile), so whatever
-   * derives from them — page title, "Estado" panel — shows the combined configuration at once.
+   * derives from them — the "Estado" panel, the SII + TicketBAI tabs — shows the combined
+   * configuration at once. The page follows it with `refetch({ silent: true })` (ETP-6759).
    * Throws with the server's message on refusal, or a `FiscalAccessDeniedError` when the role may
    * not run the action at all.
    *
@@ -171,6 +216,8 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
    * @returns {Promise<object|null>} the created SII record
    */
   async function createComplementary(orgId) {
+    const targetKey = cacheKey(apiBaseUrl, orgId);
+    const epoch = fiscalConfigCacheEpoch();
     const outcome = await configureFiscalSystem(apiFetch, orgId, { system: 'SII' });
     const records = await fetchCreatedRecords(apiFetch, outcome?.created);
     const created = records.sii ?? null;
@@ -179,10 +226,9 @@ export function useFiscalConfig(orgId, apiBaseUrl) {
     // title and the "Estado" panel kept showing the single system until the page was reloaded
     // (ETP-6053). Not a refetch: that would flip `loading` and unmount the tab being edited.
     if (created) {
-      setState(s => {
-        const next = { ...s, siiRecord: created };
-        return { ...next, profile: detectProfile(next.siiRecord, next.tbaiRecord, next.verifactuRecord) };
-      });
+      const remembered = rememberedFiscalConfig(targetKey);
+      if (remembered) rememberFiscalConfig(targetKey, withSiiRecord(remembered, created), epoch);
+      setStored(s => (s.key === targetKey ? { ...s, value: withSiiRecord(s.value, created) } : s));
     }
     return created;
   }
