@@ -253,10 +253,13 @@ export default function CustomFieldsSettingsPage() {
     let saveError = '';
     try {
       await saveDialogValues(field, values);
-      const event = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_DEFINITION_SAVED, {
-        operation: field ? 'update' : 'create', specName: selectedWindow.spec, type: values.dataType,
-      });
-      Promise.resolve(track(event.name, event.properties)).catch(() => {});
+      // Tracking never turns a saved definition into an error.
+      try {
+        const event = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_DEFINITION_SAVED, {
+          operation: field ? 'update' : 'create', specName: selectedWindow.spec, type: values.dataType,
+        });
+        Promise.resolve(track(event.name, event.properties)).catch(() => {});
+      } catch { /* ignored: telemetry only */ }
       closeDialog();
     } catch (error) {
       saveError = error.message || ui('customFieldsSaveFailed');

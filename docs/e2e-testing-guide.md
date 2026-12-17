@@ -580,11 +580,18 @@ CI's environment has every flag off, so the integration suite only proves custom
 The full pipeline (`.github/workflows/full-pipeline.yml` here, `full-pipeline-pilot.yml` in
 com.etendoerp.go) adds a second pass to its `integration` job, gated like the `public-api` job:
 
-- **When:** on a PR into main whose diff touches custom fields (SF: any path outside `docs/` whose
-  name matches `custom-?fields?`, case-insensitive; GO: `src/com/etendoerp/go/attributes/`,
-  `src-db/database/model/tables/ETGO_ATTR_*` and any path naming custom fields outside `docs/` and
-  `src-test/`), and always on a push to main or a dispatch. It runs after the flag-off pass, even
-  when that one failed.
+- **When:** on a PR into main whose diff touches custom fields, and always on a push to main or a
+  dispatch. It runs after the flag-off pass, even when that one failed. A PR matches on any path
+  naming custom fields (`custom-?fields?`, case-insensitive) or on the explicit `CF_PATHS` list next to
+  the regex in each workflow, for files that change custom fields without naming them:
+  - SF (outside `docs/`): contract-ui `DetailView.jsx`, `detailViewHelpers.jsx` and
+    `DetailTabStrip.jsx` (they mount the tab), `windows/custom/financial-account/` (its own
+    `DetailTabs`), and the e2e helpers `invited-user-helpers.js` and `onboarding-helpers.js`.
+  - GO (outside `docs/` and `src-test/`): `attributes/`, the `ETGO_ATTR_*` tables, and the `attrValues`
+    read/write chain in `schemaforge/` (`NeoCrudHandler`, `NeoWritePreflight`, `NeoServletSupport`,
+    the list and write contributor classes, `NeoContributorDiscovery`, and the
+    `AttributeDefinitionReadHandler` and `AttributeValueHandler` handlers).
+  A new file in that chain that does not name custom fields must be added to the list.
 - **How:** Tomcat restarts with `ETGO_FLAG_CUSTOM_FIELDS=true` (the backend flag, read at start), the
   bundle is rebuilt with `VITE_FEATURE_FLAGS='{"grid-column-views":true}'` (a frontend flag, baked at
   build time; the custom-field grid columns need it) and `make test-e2e-headless` runs with

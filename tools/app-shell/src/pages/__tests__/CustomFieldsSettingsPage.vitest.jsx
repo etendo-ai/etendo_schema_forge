@@ -257,6 +257,20 @@ describe('CustomFieldsSettingsPage', () => {
       }));
     });
 
+    it('a tracker that throws does not turn a successful create into an error', async () => {
+      track.mockImplementation(() => { throw new Error('tracker down'); });
+      const user = await renderLoaded([field({ sequenceNumber: 30 })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__create'));
+      await user.type(await screen.findByTestId('CustomFieldDialog__name'), 'Peso');
+      await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(screen.queryByTestId('CustomFieldDialog')).not.toBeInTheDocument());
+      expect(track).toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledWith(ui('customFieldsCreated', { name: 'Peso' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      track.mockReset();
+    });
+
     it('shows a backend 422 message in the dialog, keeps it open and does not toast it as success', async () => {
       updateField.mockRejectedValueOnce(Object.assign(new Error('Type is locked: values exist'), { status: 422 }));
       const user = await renderLoaded([field({ valueCount: null })]);

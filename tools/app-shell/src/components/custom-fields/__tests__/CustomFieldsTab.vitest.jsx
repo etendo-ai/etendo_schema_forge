@@ -394,6 +394,21 @@ describe('CustomFieldsTab (ETP-6590)', () => {
       expect(mockTrack).toHaveBeenCalledWith('custom_field_values_saved', { specName: 'sales-order', count: 2 });
     });
 
+    it('a tracker that throws does not turn a successful save into an error', async () => {
+      mockTrack.mockReset();
+      mockTrack.mockImplementation(() => { throw new Error('tracker down'); });
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'new' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'new' } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('customFieldsTabSaved'));
+      await waitFor(() => expect(screen.queryByTestId('custom-fields-save')).toBeNull());
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(mockTrack).toHaveBeenCalled();
+      mockTrack.mockReset();
+    });
+
     it('does not track a refused save', async () => {
       mockTrack.mockClear();
       mockApiFetch.mockResolvedValueOnce(ok(record()));
