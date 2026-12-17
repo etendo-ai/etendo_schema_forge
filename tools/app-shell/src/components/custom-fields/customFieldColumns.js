@@ -164,7 +164,7 @@ export function hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns,
   return [...hiddenColumns, ...customFieldColumns.map(column => column.key)];
 }
 
-/** The print fetch sends `_sortBy` raw, which cannot name a custom field: such a sort falls back to the window's. */
+/** The print fetch sorts only through `_sortBy`, which cannot name a custom field: such a sort falls back to the window's. */
 export function resolvePrintableSort(sortColumn, sortDirection, windowSortColumn, windowSortDirection) {
   return isCustomFieldKey(sortColumn)
     ? { sortColumn: windowSortColumn, sortDirection: windowSortDirection }
