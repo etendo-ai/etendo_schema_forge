@@ -255,13 +255,13 @@ describe('inventory-stock-report — template-csv.hbs with a product that has no
   const lines = renderTemplate('template-csv.hbs', COST_ROWS).split('\n');
 
   it('a row with cost keeps both amounts', () => {
-    assert.ok(lines.find((l) => l.includes('With cost')).endsWith(',10,9.56,95.6'));
+    assert.ok(lines.find((l) => l.includes('With cost')).endsWith(';10;9,56;95,6'));
   });
 
   it('a null-cost row ends with an em dash in both amount columns (no empty trailing fields)', () => {
     const l = lines.find((x) => x.includes('No cost'));
-    assert.ok(l.endsWith(',5,\u2014,\u2014'), l);
-    assert.equal(l.split(',').length, 8);
+    assert.ok(l.endsWith(';5;\u2014;\u2014'), l);
+    assert.equal(l.split(';').length, 8);
   });
 
   it('stays one line per row (header + 3 rows)', () => {
@@ -270,7 +270,7 @@ describe('inventory-stock-report — template-csv.hbs with a product that has no
 
   it('a real zero cost renders 0, not blank', () => {
     const l = lines.find((x) => x.includes('Zero cost'));
-    assert.ok(l.endsWith(',3,0,0'), l);
+    assert.ok(l.endsWith(';3;0;0'), l);
   });
 });
 
@@ -694,10 +694,10 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (fla
     assert.match(html, /<td data-cell-type="string"(?: data-cell-format-str="[^"]*")?><\/td>/);
   });
 
-  it('en_US keeps "," and "." in the groups CSV, and a negative variation stays a number (ETP-6719)', () => {
+  it('en_US uses the same ";" and "," decimal in the groups CSV, and a negative variation stays a number (ETP-6719)', () => {
     const rows = flat([{ node_id: 'r', parentId: null, type: 'item', name: 'X', product_value: 'SK-1', indent: 0, unit_cost: 1, ...figs(8, 8, { qty: 10, value: 10 }) }].map(withKinds));
     const out = lines(csvOf(flatMeta({ locale: 'en_US', groupsMeasure: 'value' }), rows));
-    assert.match(out[1], /,8\.00,10\.00,-2\.00,-20$/);
+    assert.match(out[1], /;8,00;10,00;-2,00;-20$/);
     const es = lines(csvOf(flatMeta({ groupsMeasure: 'value' }), rows));
     assert.match(es[1], /;8,00;10,00;-2,00;-20$/);
     assert.doesNotMatch(es.join('\n'), /'-/);

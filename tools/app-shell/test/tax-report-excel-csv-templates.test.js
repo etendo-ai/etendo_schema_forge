@@ -316,8 +316,8 @@ describe('tax-report — template-csv.hbs', () => {
     const csv = renderCsv(ROWS_DETAIL);
     assert.match(csv, /01-08-2026/); // docDate 2026-08-01 -> dd-mm-yyyy
     assert.match(csv, /02-08-2026/); // acctDate 2026-08-02
-    assert.match(csv, /100\.5/);
-    assert.doesNotMatch(csv, /100,5/, 'amounts must never go through formatCurrency in the CSV export');
+    assert.match(csv, /;100,50;/); // plain number with a decimal comma, no thousands grouping, no currency symbol
+    assert.doesNotMatch(csv, /100\.5/, 'the CSV decimal is always a comma');
   });
 
   it('exports ONLY the Detail data — no Summary-by-Category or Summary-by-Rate content', () => {
@@ -333,7 +333,7 @@ describe('tax-report — template-csv.hbs', () => {
     assert.doesNotMatch(csv, /SHOULD_NOT_APPEAR/);
   });
 
-  // ETP-6719 — the separator and the decimal follow meta.locale; an amount is always a number cell.
+  // ETP-6719 — the separator is always ';' and the decimal always ','; an amount is always a number cell.
   it('es_ES: ";" separator, "," decimal, a negative amount stays a number and a contact with ";" is quoted', () => {
     const rows = JSON.parse(JSON.stringify(ROWS_DETAIL));
     rows.purchase.detail[0].docs[0].taxBaseAmt = -100.5;
@@ -346,22 +346,22 @@ describe('tax-report — template-csv.hbs', () => {
     assert.equal(csv.split('\n')[0].split(';').length, 12);
   });
 
-  it('en_US keeps "," and "." and a negative amount is not neutralized', () => {
+  it('en_US uses the same ";" and "," decimal, and a negative amount is not neutralized', () => {
     const rows = JSON.parse(JSON.stringify(ROWS_DETAIL));
     rows.purchase.detail[0].docs[0].taxBaseAmt = -100.5;
     const line = renderCsv(rows, 'en_US', 'en_US').split('\n').find((l) => l.includes('INV-001'));
-    assert.match(line, /,-100\.50,/);
+    assert.match(line, /;-100,50;/);
     assert.doesNotMatch(line, /'-/);
   });
 
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv(ROWS_DETAIL, 'es_ES');
-    assert.match(csv, /^Tipo de Transacción,Impuesto,Nº Doc\.,Tipo Doc\.,Fecha Doc\.,Fecha Contable,Contacto,País,Región,Base Imponible,Importe Impuesto,Importe Total/m);
+    assert.match(csv, /^Tipo de Transacción;Impuesto;Nº Doc\.;Tipo Doc\.;Fecha Doc\.;Fecha Contable;Contacto;País;Región;Base Imponible;Importe Impuesto;Importe Total/m);
   });
 
   it('header row uses translated labels [en_US]', () => {
     const csv = renderCsv(ROWS_DETAIL, 'en_US');
-    assert.match(csv, /^Transaction Type,Tax Name,Doc No\.,Doc Type,Doc Date,Acct Date,Contact,Country,Region,Tax Base,Tax Amount,Total/m);
+    assert.match(csv, /^Transaction Type;Tax Name;Doc No\.;Doc Type;Doc Date;Acct Date;Contact;Country;Region;Tax Base;Tax Amount;Total/m);
   });
 });
 
@@ -418,7 +418,7 @@ const DYN_ROWS = {
 const ES_LABELS = Object.fromEntries(Object.entries(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).labels)
   .map(([k, v]) => [k, v.es_ES]));
 
-// RFC 4180 split of one CSV line (quoted fields may hold commas and doubled quotes).
+// RFC 4180 split of one ';'-separated CSV line (quoted fields may hold separators and doubled quotes).
 function csvCells(line) {
   const cells = [];
   let cur = '';
@@ -426,7 +426,7 @@ function csvCells(line) {
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i];
     if (quoted && ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = !quoted;
-    else if (ch === ',' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
+    else if (ch === ';' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
   }
   cells.push(cur);
   return cells;
@@ -561,7 +561,7 @@ describe('tax-report — dynamic exports print the shown rows with their total r
     });
   };
   const csvRows = (rows) => render('template-csv.hbs', 'es_ES', rows, csvHelpers).split('\n').filter((l) => l.trim() !== '').slice(1)
-    .map(csvCells).map((c) => [c[2] === 'Factura' ? c[3] : c[1], Number(c[12]), Number(c[13])]);
+    .map(csvCells).map((c) => [c[2] === 'Factura' ? c[3] : c[1], Number(c[12].replace(',', '.')), Number(c[13].replace(',', '.'))]);
 
   for (const { name, rows, expected } of OPEN_CASES) {
     for (const [format, read] of [['Excel', excelRows], ['CSV', csvRows]]) {

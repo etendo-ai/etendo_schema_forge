@@ -328,8 +328,8 @@ filtered and paged):
   with a box filter, the box total plus a "Cuadra con la casilla [nn]" check against the box value
   (amber "No cuadra" otherwise — should never happen).
 - **Exportar CSV:** re-requests every filtered row (`pageSize=0`) and downloads
-  `facturas_390_<year>[_casilla_<nn>].csv` (`buildSources390Csv`): UTF-8 BOM, separator and
-  decimal of the UI locale (`;` and `-100,00` in Spanish, `,` and `-100.00` otherwise, ETP-6719),
+  `facturas_390_<year>[_casilla_<nn>].csv` (`buildSources390Csv`): UTF-8 BOM, `;` separator and
+  decimal comma (`-100,00`) in every UI language (ETP-6719),
   ISO dates, rate and amounts through `csvNumber` (a number cell, never neutralized), every other
   header and cell through the canonical `csvField` (formula neutralization).
 - **Filter ownership:** `FmModel390Page` holds the filter, so "Ver facturas" (Casillas tab, and an

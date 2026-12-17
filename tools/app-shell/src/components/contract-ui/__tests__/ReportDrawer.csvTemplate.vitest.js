@@ -48,23 +48,23 @@ function dataLine(name, city = 'Barcelona') {
 describe('ReportDrawer CSV_TEMPLATE — formula neutralization', () => {
   it('exports the HYPERLINK payload as literal text in a single cell', () => {
     expect(dataLine('=HYPERLINK("http://example.com","Click aqui")')).toBe(
-      '"\'=HYPERLINK(""http://example.com"",""Click aqui"")",Barcelona',
+      '"\'=HYPERLINK(""http://example.com"",""Click aqui"")";Barcelona',
     );
   });
 
   it('neutralizes each classic trigger', () => {
-    expect(dataLine('=1+1')).toBe("'=1+1,Barcelona");
-    expect(dataLine('+SUM(A1:A2)')).toBe("'+SUM(A1:A2),Barcelona");
-    expect(dataLine('-CMD')).toBe("'-CMD,Barcelona");
-    expect(dataLine('@SUM(A1:A2)')).toBe("'@SUM(A1:A2),Barcelona");
+    expect(dataLine('=1+1')).toBe("'=1+1;Barcelona");
+    expect(dataLine('+SUM(A1:A2)')).toBe("'+SUM(A1:A2);Barcelona");
+    expect(dataLine('-CMD')).toBe("'-CMD;Barcelona");
+    expect(dataLine('@SUM(A1:A2)')).toBe("'@SUM(A1:A2);Barcelona");
   });
 
   it('neutralizes the DDE payload', () => {
-    expect(dataLine("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0,Barcelona");
+    expect(dataLine("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0;Barcelona");
   });
 
   it('neutralizes a trigger hidden behind leading whitespace', () => {
-    expect(dataLine('   =1+1')).toBe("'   =1+1,Barcelona");
+    expect(dataLine('   =1+1')).toBe("'   =1+1;Barcelona");
   });
 
   it('neutralizes a formula-shaped column LABEL too', () => {
@@ -73,22 +73,22 @@ describe('ReportDrawer CSV_TEMPLATE — formula neutralization', () => {
   });
 
   it('leaves ordinary values untouched', () => {
-    expect(dataLine('Talleres Molina')).toBe('Talleres Molina,Barcelona');
+    expect(dataLine('Talleres Molina')).toBe('Talleres Molina;Barcelona');
   });
 });
 
 describe('ReportDrawer CSV_TEMPLATE — RFC 4180 correctness', () => {
   it('keeps a value containing a comma in one cell', () => {
-    expect(dataLine('Molina, S.L.')).toBe('"Molina, S.L.",Barcelona');
+    expect(dataLine('Molina, S.L.')).toBe('"Molina, S.L.";Barcelona');
   });
 
   it('doubles an embedded quote instead of breaking the cell', () => {
-    expect(dataLine('He said "hi"')).toBe('"He said ""hi""",Barcelona');
+    expect(dataLine('He said "hi"')).toBe('"He said ""hi""";Barcelona');
   });
 
   it('quotes a value containing a line break, so the embedded newline stays inside the cell', () => {
     const csv = renderCsv(COLUMNS, [{ name: 'line one\nline two', city: 'Barcelona' }]);
-    expect(csv.trim()).toBe('Name,City\n"line one\nline two",Barcelona');
+    expect(csv.trim()).toBe('Name;City\n"line one\nline two";Barcelona');
   });
 
   it('never HTML-escapes its own quotes (the triple-stash requirement)', () => {
@@ -98,13 +98,13 @@ describe('ReportDrawer CSV_TEMPLATE — RFC 4180 correctness', () => {
     expect(csv).not.toContain('&amp;');
   });
 
-  it('emits one header line and one line per row, comma separated', () => {
+  it('emits one header line and one line per row, semicolon separated', () => {
     const csv = renderCsv(COLUMNS, [{ name: 'A', city: 'B' }, { name: 'C', city: 'D' }]);
-    expect(csv.trim().split('\n')).toEqual(['Name,City', 'A,B', 'C,D']);
+    expect(csv.trim().split('\n')).toEqual(['Name;City', 'A;B', 'C;D']);
   });
 });
 
-// ETP-6719 — the export follows the UI locale: BOM, separator, decimal, typed number columns.
+// ETP-6719 — the export never depends on the UI locale: BOM, ';' separator, decimal comma, typed number columns.
 describe('ReportDrawer CSV_TEMPLATE — locale, BOM and number columns (ETP-6719)', () => {
   const NUMERIC = { number: true, price: true, quantity: true, decimal: true, integer: true };
   const COLS = [
@@ -129,14 +129,14 @@ describe('ReportDrawer CSV_TEMPLATE — locale, BOM and number columns (ETP-6719
     expect(line([{ name: 'A', total: 10, qty: 1 }], 'es_AR')).toBe('A;10,00;1');
   });
 
-  it('en_US and a missing locale keep "," and "."', () => {
-    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], 'en_US')).toBe('A,1234.50,2.5');
-    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], undefined)).toBe('A,1234.50,2.5');
+  it('en_US and a missing locale write the same ";" and decimal comma', () => {
+    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], 'en_US')).toBe('A;1234,50;2,5');
+    expect(line([{ name: 'A', total: 1234.5, qty: 2.5 }], undefined)).toBe('A;1234,50;2,5');
   });
 
-  it('a negative amount stays a number: no apostrophe, in es and en', () => {
+  it('a negative amount stays a number: no apostrophe, in es and en alike', () => {
     expect(line([{ name: 'A', total: -57.27, qty: -3 }], 'es_ES')).toBe('A;-57,27;-3');
-    expect(line([{ name: 'A', total: -57.27, qty: -3 }], 'en_US')).toBe('A,-57.27,-3');
+    expect(line([{ name: 'A', total: -57.27, qty: -3 }], 'en_US')).toBe('A;-57,27;-3');
   });
 
   it('a text cell containing ";" is quoted, and a text cell that looks like a negative formula is still neutralized', () => {
@@ -145,7 +145,7 @@ describe('ReportDrawer CSV_TEMPLATE — locale, BOM and number columns (ETP-6719
   });
 
   it('a non-numeric value in a number column goes through csvField, a null one is empty', () => {
-    expect(line([{ name: 'A', total: null, qty: '=1+1' }], 'en_US')).toBe("A,,'=1+1");
+    expect(line([{ name: 'A', total: null, qty: '=1+1' }], 'en_US')).toBe("A;;'=1+1");
     expect(line([{ name: 'A', total: null, qty: '' }], 'es_ES')).toBe('A;;');
   });
 
@@ -154,9 +154,9 @@ describe('ReportDrawer CSV_TEMPLATE — locale, BOM and number columns (ETP-6719
     expect(renderCsv(cols, [{ p: 9.999, d: -0.125, i: 7 }], meta('es_ES')).split('\n')[1]).toBe('9,999;-0,125;7');
   });
 
-  it('a generated `number` column with a negative fraction is an unquoted number cell: es -3,5, en -3.5', () => {
+  it('a generated `number` column with a negative fraction is an unquoted number cell with a decimal comma, in es and en', () => {
     const cols = [{ key: 'n', label: 'N', type: 'number' }];
     expect(renderCsv(cols, [{ n: -3.5 }], meta('es_ES')).split('\n')[1]).toBe('-3,5');
-    expect(renderCsv(cols, [{ n: -3.5 }], meta('en_US')).split('\n')[1]).toBe('-3.5');
+    expect(renderCsv(cols, [{ n: -3.5 }], meta('en_US')).split('\n')[1]).toBe('-3,5');
   });
 });

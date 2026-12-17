@@ -827,31 +827,31 @@ describe('balance-sheet template-csv.hbs', () => {
     const lines = renderCsv({ compareTo: false }).split('\n');
     const afterFilters = 1 + META_BASE.filters.length;
     assert.equal(lines[afterFilters], '');
-    assert.match(lines[afterFilters + 1], /^Group,Level,Type,/);
+    assert.match(lines[afterFilters + 1], /^Group;Level;Type;/);
   });
 
-  it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
+  it('emits real semicolon-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
     assert.doesNotMatch(csv, /</, 'the CSV export must contain no markup at all');
-    // ETP-6722 — the title and one "label,value" line per filter come first.
-    assert.deepEqual(csv.split('\n').slice(0, 3), ['Balance Sheet', 'Year,2026', 'Account Level,Account']);
+    // ETP-6722 — the title and one "label;value" line per filter come first.
+    assert.deepEqual(csv.split('\n').slice(0, 3), ['Balance Sheet', 'Year;2026', 'Account Level;Account']);
     const lines = csvTable(csv);
     assert.equal(lines.length, ROWS.length + 1);
-    assert.equal(lines[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
+    assert.equal(lines[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
   });
 
-  it('writes the group, the tree depth, the account type and the raw dot-decimal amount', () => {
+  it('writes the group, the tree depth, the account type and the plain amount with a decimal comma', () => {
     const lines = csvTable(renderCsv({ compareTo: false }));
-    assert.equal(lines[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85`);
-    assert.equal(lines[5], `${PASIVO},3,Account,No,129,Resultados del ejercicio,36967.90`);
+    assert.equal(lines[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85`);
+    assert.equal(lines[5], `${PASIVO};3;Account;No;129;Resultados del ejercicio;36967,90`);
     assert.doesNotMatch(lines.join('\n'), /-157\.271,85/, 'amounts must never go through formatCurrency in the CSV export');
   });
 
   it('carries the group on EVERY data line, not only the band starts', () => {
     const lines = csvTable(renderCsv({ compareTo: false })).slice(1);
     assert.deepEqual(
-      lines.map((l) => l.split(',')[0]),
+      lines.map((l) => l.split(';')[0]),
       [ACTIVO, ACTIVO, ACTIVO, ACTIVO, PASIVO, PASIVO]
     );
   });
@@ -865,25 +865,25 @@ describe('balance-sheet template-csv.hbs', () => {
   it('quotes a group name containing a comma through csvField', () => {
     const rows = ROWS.map((r) => ({ ...r, group: 'Activo, corriente' }));
     for (const line of csvTable(renderCsv({ compareTo: false, rows })).slice(1)) {
-      assert.ok(line.startsWith('"Activo, corriente",'), `group must be quoted: ${line}`);
+      assert.ok(line.startsWith('"Activo, corriente";'), `group must be quoted: ${line}`);
     }
   });
 
   it('appends the reference-amount and variation columns only when compareTo === "true"', () => {
     const on = csvTable(renderCsv({ compareTo: true }));
-    assert.equal(on[0], 'Group,Level,Type,Subtotal,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85,-100000.00,-57271.85,-57.27`);
+    assert.equal(on[0], 'Group;Level;Type;Subtotal;Code;Name;Amount;Reference Amount;Variation;Variation %');
+    assert.equal(on[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85;-100000,00;-57271,85;-57,27`);
 
     const off = csvTable(renderCsv({ compareTo: false }));
-    assert.equal(off[0], 'Group,Level,Type,Subtotal,Code,Name,Amount');
-    assert.equal(off[1], `${ACTIVO},0,Heading,Yes,A.B,ACTIVO CORRIENTE,-157271.85`);
+    assert.equal(off[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
+    assert.equal(off[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85`);
   });
 
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv({ compareTo: true, locale: 'es_ES' });
-    assert.equal(csvTable(csv)[0], 'Grupo,Nivel,Tipo,Subtotal,Código,Nombre,Importe,Importe de Referencia,Variación,Variación %');
+    assert.equal(csvTable(csv)[0], 'Grupo;Nivel;Tipo;Subtotal;Código;Nombre;Importe;Importe de Referencia;Variación;Variación %');
     // A.B has a listed child ("Sí"); the "129" account is a leaf ("No").
-    assert.deepEqual(csvTable(csv).slice(1).map((l) => l.split(',')[3]), ['Sí', 'Sí', 'No', 'Sí', 'No', 'Sí']);
+    assert.deepEqual(csvTable(csv).slice(1).map((l) => l.split(';')[3]), ['Sí', 'Sí', 'No', 'Sí', 'No', 'Sí']);
   });
 });
 
@@ -965,7 +965,7 @@ function excelColumn(html, index) {
   );
 }
 
-/** RFC 4180 field split for one CSV line (quoted fields may hold commas). */
+/** RFC 4180 field split for one CSV line (';'-separated; quoted fields may hold separators). */
 function csvFields(line) {
   const fields = [];
   let cur = '';
@@ -977,7 +977,7 @@ function csvFields(line) {
       else if (ch === '"') quoted = false;
       else cur += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ',') { fields.push(cur); cur = ''; }
+    else if (ch === ';') { fields.push(cur); cur = ''; }
     else cur += ch;
   }
   fields.push(cur);
