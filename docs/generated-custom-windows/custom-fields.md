@@ -303,7 +303,7 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
    Custom fields tab (from **Más** / **More** if it does not fit) saves a value that survives a reload, and the
    network shows no `attribute-definition` request; a completed sales order shows the values read-only with the
    locked hint. Automated by `e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js`
-   (`docs/e2e-testing-guide.md` → *Custom Fields Tab — Manual Role*).
+   (`docs/e2e-testing-guide.md` → *Custom Fields — the `@custom-fields` integration specs*).
 9. With a role whose access to the window is read-only, open a draft: the values are read-only and no hint
    is shown.
 10. Open the same record in two sessions, change a field in one and save, then change a different field in the
