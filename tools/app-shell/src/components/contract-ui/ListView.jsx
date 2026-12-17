@@ -1944,7 +1944,7 @@ export function ListView({
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
+          // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
           sortColumn={printableSort.sortColumn}
           sortDirection={printableSort.sortDirection}
           data-testid="ReportDrawer__620cbc" />

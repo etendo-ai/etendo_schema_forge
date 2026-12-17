@@ -26,12 +26,26 @@ Not in this story:
 - there is no row menu (the design's hover state has no kebab): Confirm exists in the batch bar and in the review panel's header;
 - "Mark for review" batch action — logic not in this story. The button is in the batch bar, shown
   disabled ("Próximamente"), as in the design;
-- inbound e-mail — out of phase 1. The e-mail card is a mockup (example address, Copy disabled);
 - purge of discarded documents — ETP-6361 adds the 90-day purge on the server (Log Clean Up); this SPA only shows the
   expiry (see "Discard"). The purge runs ONLY when an administrator has scheduled the "Log Clean Up" process (Process
   Request, any recurrence, e.g. daily); until then discarded documents are never deleted and the "Se eliminará el ..."
   date is only an expectation. The purge deletes the whole row and its attachments and keeps NO audit record (owner
   decision, a deliberate deviation from the task text). See "Discard" for the server side.
+
+## Organization email (ETP-6522)
+
+The backend `invoice-inbox` flag controls both the window and its email settings API.
+The email card beside Upload shows the saved organization address and copy action.
+Configure opens a dialog for enablement, alias and allowed senders in the active session organization.
+The server determines the organization for every read. Save includes its ID to reject stale edits after a session switch.
+The domain is fixed. Existing addresses remain in place until Save. Only organizations without an address get a prefilled alias. A saved rename retires the old address.
+Settings → Email History (`/invoice-mail-history`) opens a dedicated administrator page.
+The inbox card links to it. Both locations open the same configuration dialog.
+The menu and route require the Invoice Inbox window, the invoiceInbox capability
+and isAdminOrClientAdmin. The independent Settings page provides a refresh action and 50-row table pages. Each receipt lists sender, date, delivery state and attachment outcomes. The server
+checks organization access. Delivery stays pending until Platform assigns the
+organization's technical user. Accepted attachments enter the same OCR and review
+flow as manual uploads. See the [email pilot](../ops/invoice-inbox-email-pilot.md).
 
 ## Access gate
 
@@ -1281,8 +1295,7 @@ The list was aligned with her Figma. These points are NOT settled and must be as
 - **3. Toolbar text search.** Removed on purpose. The top-bar contextual search does NOT cover the inbox today: only windows
   whose contract declares `window.vectorSearch.target` get the scoped chip, and the inbox is a custom window without one.
   Until that is decided, the inbox has no free-text search.
-- **4. Known small differences vs the Figma.** The card icon is slightly smaller; "Copiar correo" is disabled (the e-mail
-  feature is a mockup); a secondary text grey differs slightly.
+- **4. Known small differences vs the Figma.** The card icon is slightly smaller; a secondary text grey differs slightly.
 - **5. Header badge vs "Todas".** The badge counts what needs work (Pendientes + Con errores); Todas also counts Confirmadas (see
   "Filters, counters and order"). Figma frames disagree with each other; confirm which one is meant.
 - **6. List vs the Figma, remaining differences.** Consolidated in "Questions and decisions to discuss with Alexandra" below (items (i) and (j) of that table).
@@ -1296,7 +1309,6 @@ the e-mail conversations was KEPT on purpose, until Alexandra decides.
 | Item | What we kept | Source | Status / who must decide |
 |---|---|---|---|
 | Panel "Resultado de tus cargas" | REMOVED (it was Valeria's design, not in the Figma; it duplicated the tabs and its numbers were unreliable) | Not in the Figma | Ask Alexandra whether an end-of-batch toast is wanted |
-| "Copiar correo" | Shown and disabled with a "Próximamente" tooltip; the address is a translated example | The e-mail feature is a mockup in Valeria's design; the Figma draws the button without defining behavior | Alexandra / product, when the e-mail intake exists |
 | Estado column | Visible, the 6th data column: after Fecha factura, before Total (the last); status tag plus a secondary line (reason, created invoice or purge date) | The Figma frames show it in that position; the Figma note about "evaluating" this column is to confirm | To confirm with Alexandra whether the column stays |
 | Funnel / advanced-filters button | Not added | The Figma draws it, undefined by Alexandra | Alexandra defines it first |
 | Toolbar free-text search | Removed (vendor, upload date and origin filters remain) | Figma premise: the top-bar search covers it; that search is not available for the inbox (needs `window.vectorSearch.target`, see open design question 3 above) | Product / Alexandra |
@@ -1312,7 +1324,6 @@ is verifiable in code or in this guide is stated; anything else is marked "to co
 | Item | Figma (Alexandra) | What we built | Why | Question / decision needed |
 |---|---|---|---|---|
 | (a) Panel "Resultado de tus cargas" | Not in the Figma | REMOVED: the tabs (Pendientes, Con errores, Confirmadas, Descartadas) already show what became of an upload; the panel's numbers were unreliable (carried-over counts on a fresh load, old and new batches mixed). The per-file progress stays in the upload tray | Product decision after live QA | Does she want a short end-of-batch notice (toast) after uploads? |
-| (b) "Copiar correo" and the e-mail address | A real address and a working copy button | Button shown, DISABLED ("Próximamente"); the address is a translated example, `facturas.<empresa>@in.etendo.ai` (`invoiceInboxEmailExample`) | E-mail intake is a mockup: no mailbox exists yet | When does e-mail intake exist, and what is the real address pattern? |
 | (c) Top-bar scoped chip "Bandeja de facturas x" vs the general search | The chip scopes the top-bar search to the inbox; there is no search box in the list toolbar | Neither the chip nor a toolbar search; the list has vendor, upload date and origin filters | The chip needs a contract with `window.vectorSearch.target` (the inbox, a custom window, has none) and, to confirm, a backend vector index | Is the scoped search wanted for the inbox? Product / backend scope to confirm |
 | (d) Funnel / advanced filters button | Drawn next to the filters, behavior undefined | NOT added | Nothing to implement | Define what it opens |
 | (e) Title badge vs the "Todas" counter | Frames disagree with each other (22 / 23 in some, 25 / 25 in others) | Badge = `workCount` = Pendientes + Con errores (24 in the example); "Todas" counts every status (27 in the example) | The badge means "what needs work" | Which number does the badge mean? Align the frames |
@@ -1475,7 +1486,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 
 `tools/app-shell/src/windows/custom/invoice-inbox/`: `index.jsx` (route guard), `InvoiceInboxPage.jsx`,
 `InvoiceInboxToolbar.jsx` (tabs only), `InvoiceInboxTable.jsx`, `InvoiceInboxCells.jsx`, `InvoiceInboxDropZone.jsx`
-(drop card, hidden input, e-mail mockup), `InvoiceInboxDragOverlay.jsx`, `InvoiceInboxUploadTray.jsx`,
+(drop card, hidden input), `InvoiceInboxEmailSettings.jsx`, `InvoiceInboxDragOverlay.jsx`, `InvoiceInboxUploadTray.jsx`,
 `InvoiceInboxSelectionBar.jsx`, `InvoiceInboxRowActions.jsx`, `InvoiceInboxDiscardDialog.jsx`, `InvoiceInboxViewBar.jsx`, `InvoiceInboxReprocessDialog.jsx`, `useInvoiceInboxReprocess.js`,
 `invoiceInboxFilters.js`, `invoiceInboxApi.js`, `invoiceInboxMessages.js`,
 `invoiceInboxUploadPolicy.js`, `useInvoiceInboxList.js`, `useInvoiceInboxUpload.js` (also `freshIds` / `dismissFresh`, the "new" bar),
@@ -1495,7 +1506,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 
 `invoice-inbox-page`, `invoice-inbox-dropzone`, `invoice-inbox-file-input` (use `setInputFiles()`),
 `invoice-inbox-upload-button`, `invoice-inbox-drag-overlay`, `invoice-inbox-email-card`,
-`invoice-inbox-email-copy`, `invoice-inbox-upload-tray`, `invoice-inbox-upload-title`, `invoice-inbox-upload-progress` ("N de M cargados" chip), `invoice-inbox-upload-errors`, `invoice-inbox-upload-complete`,
+`invoice-inbox-upload-tray`, `invoice-inbox-upload-title`, `invoice-inbox-upload-progress` ("N de M cargados" chip), `invoice-inbox-upload-errors`, `invoice-inbox-upload-complete`,
 `invoice-inbox-upload-item-{index}` (with `data-status`), `invoice-inbox-upload-item-name-{index}`, `invoice-inbox-upload-item-message-{index}` (the reason of a failed or unconfirmed file; tooltips: `…-tooltip`), `invoice-inbox-upload-item-percent-{index}` (`aria-hidden`: the ring carries the value), `-ring-{index}` (`role=progressbar`, named `aria-label` "Cargando {file}" (`invoiceInboxUploadProgressAria`); `aria-valuenow` and `data-indeterminate="false"` when the percentage is known, `data-indeterminate="true"` and no number otherwise), `-size-{index}`, `-queued-{index}`, `-chip-{index}`, `-remove-{index}` (the X), `-retry-{index}`, `invoice-inbox-upload-close`,
 `invoice-inbox-upload-stay-notice`,
 `invoice-inbox-refresh`, `invoice-inbox-filter-{all|pending|error|confirmed|discarded}`,
@@ -1558,7 +1569,7 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
 
 1. Admin with the flag on: "Bandeja de facturas" as the last item of Compras; flag off or a Ventas role: no entry, and
    `/invoice-inbox` typed by hand shows the access-denied screen.
-2. Title and breadcrumb "Bandeja de facturas"; e-mail card with Copy disabled.
+2. Title and breadcrumb "Bandeja de facturas". Verify email settings using the pilot linked above.
 3. Pick 3 files: panel "N de 3 cargados" with a card per file (percentage, ring, size, X), one `POST …/upload` per file in Network, close button only at
    the end (chip "Completada"), three `PROCESSING` rows with placeholders. X on a sending card: the request is cancelled in Network and the card goes away; X on a queued one: it is never sent.
    The three new rows have a blue bar on the left (grey placeholders, not tinted); closing the upload panel, "Actualizar", a new sort or another tab keeps them; opening one row removes only that row's bar; a reload removes all.

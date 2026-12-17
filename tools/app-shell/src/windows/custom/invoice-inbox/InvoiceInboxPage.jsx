@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMenuLabel, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import InvoiceInboxEmailSettings from './InvoiceInboxEmailSettings.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
@@ -291,7 +292,7 @@ function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, 
  *
  * Guide: docs/generated-custom-windows/invoice-inbox.md.
  */
-export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
+export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, onHistory }) {
   const ui = useUI();
   // apiBaseUrl points to the spec (`/sws/neo/invoice-inbox`): list `/header`, upload `/upload`.
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -478,7 +479,10 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onFiles={handleFiles}
         data-testid="InvoiceInboxFileInput__3ab259" />
       <div className="flex flex-col gap-2 p-2">
-        <InvoiceInboxDropZone onPick={openPicker} data-testid="InvoiceInboxDropZone__3ab259" />
+        <InvoiceInboxDropZone
+          onPick={openPicker}
+          emailSettings={onHistory && <InvoiceInboxEmailSettings key={activeOrg} onHistory={onHistory} apiBaseUrl={apiBaseUrl} data-testid="InvoiceInboxEmailSettings__3ab259" />}
+          data-testid="InvoiceInboxDropZone__3ab259" />
         <InvoiceInboxUploadTray
           items={upload.items}
           finished={upload.finished}

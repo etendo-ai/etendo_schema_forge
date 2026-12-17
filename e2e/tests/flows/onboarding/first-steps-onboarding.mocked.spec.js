@@ -437,6 +437,17 @@ test.describe('First Steps — accounting calendar review (ETP-5577)', () => {
     await expect(row.getByTestId('first-steps-toggle-calendar-review')).toHaveCount(0);
   });
 
+  test('the pending row sits in the mandatory group, under its badge', async ({ page }) => {
+    await setupFirstSteps(page);
+    await installCalendarReviewMock(page);
+    await page.goto('/first-steps');
+    const group = page.getByTestId('first-steps-group-mandatory');
+    await expect(page.getByTestId('first-steps-group-mandatory-badge')).toBeVisible();
+    await expect(group.getByTestId('first-steps-step-calendar-review')).toBeVisible();
+    await expect(page.getByTestId('first-steps-group-setup')
+      .getByTestId('first-steps-step-calendar-review')).toHaveCount(0);
+  });
+
   test('Confirmar marks it reviewed and sends the owner to Calendar', async ({ page }) => {
     const mock = await setupFirstSteps(page);
     const calendar = await installCalendarReviewMock(page);
@@ -448,6 +459,11 @@ test.describe('First Steps — accounting calendar review (ETP-5577)', () => {
     expect(calendar.posts[0].url).toContain('/calendar-review/confirm');
     // Server-owned: nothing goes to the per-account checklist store.
     expect(mock.writes).toHaveLength(0);
+    // Back on the checklist the reviewed row stays in the mandatory group, rendered done.
+    await page.goto('/first-steps');
+    const row = page.getByTestId('first-steps-group-mandatory').getByTestId('first-steps-step-calendar-review');
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('first-steps-done-calendar-review')).toBeVisible();
   });
 
   test('a tenant without the review marker never sees the row', async ({ page }) => {

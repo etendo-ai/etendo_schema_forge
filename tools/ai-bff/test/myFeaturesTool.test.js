@@ -11,7 +11,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FEATURES_TIMEOUT_MS, fetchMyFeatures, myFeaturesTools, normalizeFeatures } from '../src/myFeaturesTool.js';
+import { FEATURES_TIMEOUT_MS, featuresNote, fetchMyFeatures, myFeaturesTools, normalizeFeatures } from '../src/myFeaturesTool.js';
 import { normalizeRoadmap } from '../src/roadmapTool.js';
 import { readSupportCapabilities, supportToolSet } from '../src/supportTool.js';
 import { USER_FEATURES_RULES, buildSystemPrompt } from '../src/systemPrompt.js';
@@ -150,6 +150,26 @@ test('the rules say what to answer for each case and never hand the model a prod
   for (const fact of [/remesa/i, /movimiento/i, /sepa/i, /historial/i, /moneda/i]) {
     assert.doesNotMatch(USER_FEATURES_RULES, fact);
   }
+});
+
+test('featuresNote: the titles the account has and has not, nothing else; null when the list was not read', () => {
+  const note = featuresNote(normalizeFeatures(CORE));
+  assert.deepEqual(note.not_available_in_this_account, ['Historial de movimientos por producto']);
+  assert.deepEqual(note.available_in_this_account, ['Remesas de cobros y pagos']);
+  assert.doesNotMatch(JSON.stringify(note), /sepa-remittances|product-movements-tab|ETP-/);
+  assert.match(note.guidance, /do not say it can be done and do not give its steps/);
+  assert.match(note.guidance, /Never mention flags/);
+  for (const bad of [null, undefined, normalizeFeatures(null), { status: 'found', features: [] }]) assert.equal(featuresNote(bad), null);
+});
+
+test('the rules tell the model what to do with a feature the account does not have: no steps, not available yet, offer a request; enabled answers normally', () => {
+  assert.match(USER_FEATURES_RULES, /not_available_in_this_account/);
+  assert.match(USER_FEATURES_RULES, /do NOT say it can be done and do NOT give its steps, menus or screens, even when the manual describes them/);
+  assert.match(USER_FEATURES_RULES, /not available in their account yet/);
+  assert.match(USER_FEATURES_RULES, /offer to pass a request to the team/);
+  assert.match(USER_FEATURES_RULES, /available list, answer normally/);
+  assert.match(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, userFeatures: true }), /not_available_in_this_account/);
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true }), /not_available_in_this_account/);
 });
 
 test('my_features is an internal tool: the browser gets only {status, matches}; the turn log gets the status and the count', async () => {

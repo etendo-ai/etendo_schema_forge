@@ -9,21 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { readOrderPendingDocs } from '../../../../tools/app-shell/src/windows/custom/shared/orderPendingDocs.js';
 import { ETGO_DTO_PRODUCT_ID } from '../../../../tools/app-shell/src/lib/documentTotals.js';
 import { translateBackendErrorBody } from '../../../../tools/app-shell/src/lib/backendErrors.js';
-import { isDraftStatus } from '../../../../tools/app-shell/src/lib/docStatus.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, '..', 'OrderCreateInvoice.jsx'), 'utf8');
-
-/**
- * Evaluates the REAL `orderSummaryAmounts(d)` of the source (the totals both popups show) with
- * the real `isDraftStatus` it imports, so the arithmetic is executed rather than pinned as text.
- */
-function evaluateOrderSummaryAmounts(d) {
-  const m = src.match(/function orderSummaryAmounts\(d\) \{[\s\S]*?\n\}/);
-  assert.ok(m, 'could not locate function orderSummaryAmounts(d) in the source');
-  // eslint-disable-next-line no-new-func -- deliberately eval'ing the literal source under test
-  return new Function('isDraftStatus', 'd', `${m[0]}\nreturn orderSummaryAmounts(d);`)(isDraftStatus, d);
-}
 
 describe('OrderCreateInvoice', () => {
   it('exports a default function component', () => {
@@ -176,67 +164,26 @@ describe('OrderCreateInvoice', () => {
     });
   });
 
-  describe('ConfirmModal total-discount preview (ETP-4006)', () => {
-    // ETP-6575 — the totals moved into the module-level `orderSummaryAmounts(d)` shared by both
-    // popups, and the draft check now goes through `isDraftStatus`. Evaluated, not pinned as text.
-    for (const [status, expectedSubtotal] of [['DR', 90], ['CO', 100]]) {
-      it(`applies the total-discount factor to the subtotal only while the order is in draft (${status})`, () => {
-        const { totalLines } = evaluateOrderSummaryAmounts({
-          documentStatus: status, etgoTotalDiscount: 10, grandTotalAmount: 90, summedLineAmount: 100,
-        });
-        assert.equal(totalLines, expectedSubtotal);
-      });
-    }
-
-    it('computes grandTotal as grossBase directly, not totalLines + a re-derived tax delta (ETP-5132 double-discount fix, supersedes ETP-4017)', () => {
-      // ETP-5132 (confirm-modal double-discount regression — see
-      // docs/bug-reports/2026-09-09-etp5132-confirm-modal-double-discount.md):
-      // grossBase (d.grandTotalAmount) is ALREADY GET-time-compensated for a
-      // pending total discount by the backend (ETP-4029) whenever the order is
-      // still in DR. The old ETP-4017 formula re-applied discountFactor on top
-      // of that already-discounted value, double-discounting the tax portion.
-      // totalLines (the Subtotal row) still needs the client-side factor —
-      // netBase/summedLineAmount is never backend-compensated — only the
-      // grandTotal (Total row) computation itself changes.
-      assert.match(src, /const round2\s*=\s*\(n\) => Math\.round\(\(n \+ Number\.EPSILON\) \* 100\) \/ 100/);
-      assert.match(src, /const grossBase\s*=\s*Number\(d\.grandTotalAmount\) \|\| 0/);
-      assert.match(src, /const netBase\s*=\s*Number\(d\.summedLineAmount \?\? d\.totalLines \?\? grossBase\) \|\| 0/);
-      assert.match(src, /const totalLines\s*=\s*round2\(netBase \* discountFactor\)/);
-      assert.match(src, /const grandTotal\s*=\s*grossBase;/);
-      assert.doesNotMatch(
-        src,
-        /const grandTotal\s*=\s*totalLines \+ round2\(\(grossBase - netBase\) \* discountFactor\)/,
-        'the superseded ETP-4017 formula must not be reintroduced — it double-discounts grossBase',
-      );
+  // ETP-6760 — the totals arithmetic (ETP-4006 draft-only discount factor, ETP-5132 gross as-is,
+  // rounding) lives in the shared `orderSummary.js`, used by Sales and Purchase; its numbers are
+  // proven in tools/app-shell/src/windows/custom/shared/__tests__/orderSummary.test.js. What is
+  // Sales-specific, and pinned here, is that both popups build their strip from that one module
+  // with no Sales options (the gross is read from `grandTotalAmount` only) and keep no local copy.
+  describe('popup summary strip comes from the shared orderSummary (ETP-4006 / ETP-5132)', () => {
+    it('imports the shared module and builds the strip of both popups with it', () => {
+      assert.match(src, /import \{ orderSummary, selectedDocIds \} from '@\/windows\/custom\/shared\/orderSummary\.js'/);
+      assert.match(src, /orderSummary\(ui, d, lineCount, 'sales-order-confirm-grand-total'\)/);
+      assert.match(src, /orderSummary\(ui, d, lineCount\);/);
     });
-  });
 
-  // ETP-5132 — proves the double-discount fix with concrete numbers, not just
-  // the literal-formula regex above. Extracts the REAL totals computation
-  // block from the live source (not a hand-copied re-implementation) and
-  // executes it via `new Function(...)`, mirroring the extraction pattern
-  // used for the needsInvoice/needsShip computation further below in this
-  // file — so this test tracks the actual arithmetic/branching and fails if
-  // the double-discount regression is reintroduced.
-  describe('ConfirmModal grandTotal numeric proof (ETP-5132 double-discount fix)', () => {
+    it('keeps no local copy of the totals arithmetic or of the summary builder', () => {
+      assert.doesNotMatch(src, /function orderSummaryAmounts/);
+      assert.doesNotMatch(src, /const (discountPct|grossBase|netBase|round2|discountFactor)\b/);
+      assert.doesNotMatch(src, /const grandTotal\s*=/);
+    });
 
-    it('does not double-discount a Draft order whose grandTotalAmount is already GET-time-compensated (ETP-5132)', () => {
-      // grossBase simulates ETP-4029's GET-time compensation: the backend
-      // already applied the pending 10% total discount to grandTotalAmount
-      // (100 -> 90). netBase (summedLineAmount) simulates the raw,
-      // never-backend-compensated line total (100).
-      const { totalLines, grandTotal } = evaluateOrderSummaryAmounts({
-        documentStatus: 'DR',
-        etgoTotalDiscount: 10,
-        grandTotalAmount: 90,
-        summedLineAmount: 100,
-      });
-      assert.equal(totalLines, 90, 'Subtotal row still applies the client-side factor to the raw netBase');
-      assert.equal(grandTotal, 90, 'Total row must equal grossBase as-is — not double-discounted');
-      // Regression guard: the superseded ETP-4017 formula would have produced
-      // 81 (90 + round2((90 - 100) * 0.9) = 90 - 9 = 81), silently discounting
-      // the already-compensated grossBase a second time.
-      assert.notEqual(grandTotal, 81);
+    it('passes no grossFallbackKey: Sales reads only grandTotalAmount', () => {
+      assert.doesNotMatch(src, /grossFallbackKey/);
     });
   });
 
@@ -724,29 +671,19 @@ describe('OrderCreateInvoice', () => {
     });
   });
 
-  // ETP-4567 (QA finding 2): the confirmation modal's big grand-total amount showed a
-  // hardcoded '0,00' whenever the computed total was <= 0 (e.g. a fully-negative order),
-  // while the subtotal line a few lines below already called formatCurrency
-  // unconditionally and rendered the signed value correctly (e.g. -46,50 €). Both
-  // ConfirmModal and CreateDocsModal must render grandTotal through formatCurrency
-  // unconditionally, exactly like the working subtotal line already does.
+  // ETP-4567 (QA finding 2): the grand-total amount showed a hardcoded '0,00' whenever the total
+  // was <= 0 (e.g. a fully-negative order). ETP-6760: both popups render it through the shared
+  // orderSummary (formatCurrency, unconditional; a negative total is proven in its own test); here
+  // only guard that no local gated rendering comes back.
   describe('grand-total modal amount renders negative totals correctly (ETP-4567)', () => {
     it('does not gate grandTotal behind a >0 ternary that falls back to a hardcoded 0,00 string', () => {
-      const gatedOccurrences = (
-        src.match(/\{grandTotal > 0 \? formatCurrency\(currency, grandTotal\) : '0,00'\}/g) || []
-      ).length;
-      assert.equal(
-        gatedOccurrences,
-        0,
-        'grandTotal must render unconditionally via formatCurrency, not fall back to a literal 0,00 for zero/negative totals',
-      );
+      assert.doesNotMatch(src, /grandTotal > 0 \?/);
+      assert.doesNotMatch(src, /'0,00'/);
     });
 
-    // ETP-6575 — both popups now build their summary through the one `orderSummary`, so the
-    // unconditional render lives there once and both modals must use it.
-    it('renders grandTotal unconditionally via formatCurrency in the summary both modals share', () => {
-      assert.equal((src.match(/total: formatCurrency\(currency, grandTotal\)/g) || []).length, 1);
+    it('both popups take the amount from the one shared orderSummary call', () => {
       assert.equal((src.match(/= orderSummary\(ui, d, lineCount/g) || []).length, 2);
+      assert.doesNotMatch(src, /formatCurrency\(currency, grandTotal\)/);
     });
   });
 
