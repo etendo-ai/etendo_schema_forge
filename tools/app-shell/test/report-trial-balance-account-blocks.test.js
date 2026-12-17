@@ -319,25 +319,25 @@ describe('report-trial-balance — template-excel.hbs dimension column (ETP-5013
 
 describe('report-trial-balance — template-csv.hbs dimension column (ETP-5013)', () => {
   it('is byte-for-byte unchanged when ungrouped (exact golden output)', () => {
-    // A full golden string, not a regex: a stray comma, a shifted column or an
+    // A full golden string, not a regex: a stray separator, a shifted column or an
     // accidental blank field is the whole risk here, and a loose match would
     // sail past all three.
     assert.equal(renderCsv({ grouped: false }),
-      'Nº Cuenta,Nombre,Saldo inicial,Debe,Haber,Saldo final\n'
-      + '35000000,Productos terminados,17780.44,0.00,640.52,17139.92\n'
-      + '43000000,Clientes,-3275.78,10.00,0.00,-3265.78\n');
+      'Nº Cuenta;Nombre;Saldo inicial;Debe;Haber;Saldo final\n'
+      + '35000000;Productos terminados;17780,44;0,00;640,52;17139,92\n'
+      + '43000000;Clientes;-3275,78;10,00;0,00;-3265,78\n');
   });
 
   it('inserts exactly one dimension column, after the account name, when grouped', () => {
     assert.equal(renderCsv({ grouped: true }),
-      'Nº Cuenta,Nombre,Contacto,Saldo inicial,Debe,Haber,Saldo final\n'
-      + '35000000,Productos terminados,,159193.58,0.00,0.00,159193.58\n'
-      + '35000000,Productos terminados,"Juan, Perez",-141413.14,0.00,640.52,-142053.66\n');
+      'Nº Cuenta;Nombre;Contacto;Saldo inicial;Debe;Haber;Saldo final\n'
+      + '35000000;Productos terminados;;159193,58;0,00;0,00;159193,58\n'
+      + '35000000;Productos terminados;"Juan, Perez";-141413,14;0,00;640,52;-142053,66\n');
   });
 
-  it('every ungrouped line has the same field count as the header (no trailing comma)', () => {
+  it('every ungrouped line has the same field count as the header (no trailing separator)', () => {
     const lines = renderCsv({ grouped: false }).trimEnd().split('\n');
-    const counts = lines.map((l) => l.split(',').length);
+    const counts = lines.map((l) => l.split(';').length);
     assert.deepEqual(counts, [6, 6, 6]);
   });
 
@@ -350,7 +350,7 @@ describe('report-trial-balance — template-csv.hbs dimension column (ETP-5013)'
 
   it('renders the blank-dimension row as an empty field, keeping the column count', () => {
     const lines = renderCsv({ grouped: true }).trimEnd().split('\n');
-    assert.match(lines[1], /^35000000,Productos terminados,,/, 'blank dimension is an empty field, not a missing one');
+    assert.match(lines[1], /^35000000;Productos terminados;;/, 'blank dimension is an empty field, not a missing one');
     assert.doesNotMatch(lines[1], /undefined|null/);
   });
 });
@@ -477,9 +477,9 @@ describe('report-trial-balance — chart-tree Excel and CSV (ETP-6084)', () => {
     ].join('\n'));
   });
 
-  it('CSV: en_US keeps "," and "." and a negative amount stays a number', () => {
+  it('CSV: en_US uses the same ";" and "," decimal, and a negative amount stays a number', () => {
     const csv = renderChart('template-csv.hbs', { locale: 'en_US', tweak: ({ rows }) => { rows[1].cells[0].closing.amount = -5; } });
-    assert.match(csv, /^430,Clientes,S,0\.00,10\.00,5\.00,-5\.00$/m);
+    assert.match(csv, /^430;Clientes;S;0,00;10,00;5,00;-5,00$/m);
     assert.doesNotMatch(csv, /'-5/);
   });
 

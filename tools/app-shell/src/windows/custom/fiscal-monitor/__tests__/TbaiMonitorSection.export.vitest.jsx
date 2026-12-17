@@ -163,11 +163,11 @@ describe('TbaiMonitorSection — CSV export date format', () => {
 
   it('normalizes the identifier date (DD-MM-YYYY) to DD/MM/YYYY', async () => {
     const line = await exportedDataLine({ id: 't-1', 'invoice$_identifier': 'TB-0001 - 15-12-2026', estado: 'Recibido' });
-    expect(line.startsWith('"15/12/2026",')).toBe(true);
+    expect(line.startsWith('"15/12/2026";')).toBe(true);
   });
 
   it('formats an ISO invoiceDate as DD/MM/YYYY', async () => {
     const line = await exportedDataLine({ id: 't-2', invoiceDate: '2026-12-15', 'invoice$_identifier': 'TB-0002', estado: 'Recibido' });
-    expect(line.startsWith('"15/12/2026",')).toBe(true);
+    expect(line.startsWith('"15/12/2026";')).toBe(true);
   });
 });

@@ -149,6 +149,12 @@ describe('ledgerParams — closing entries (ETP-6512)', () => {
     expect(ledgerParams({ ...VIEW, includeClosingEntries: 'false' }, ROW, null, { atDate: true }).includeClosingEntries).toBe('true');
     expect(ledgerParams(VIEW, ROW, null, { atDate: true }).includeClosingEntries).toBe('true');
   });
+
+  it('a balance at a date also sets balanceAtDate; otherwise there is no such key', () => {
+    expect(ledgerParams(VIEW, ROW, null, { atDate: true }).balanceAtDate).toBe('true');
+    expect(ledgerParams(VIEW, ROW)).not.toHaveProperty('balanceAtDate');
+    expect(ledgerParams({ ...VIEW, includeClosingEntries: 'true' }, ROW)).not.toHaveProperty('balanceAtDate');
+  });
 });
 
 describe('ledgerReportUrl (ETP-6512)', () => {
@@ -193,5 +199,12 @@ describe('ledgerReportUrl (ETP-6512)', () => {
     expect(query(url('true')).get('openingEntryAmount')).toBe('true');
     expect(query(url('false')).has('openingEntryAmount')).toBe(false);
     expect(query(url(undefined)).has('openingEntryAmount')).toBe(false);
+  });
+
+  it('sets balanceAtDate only when it is "true"', () => {
+    const url = (v) => ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '7', toAccountId: '7', balanceAtDate: v } });
+    expect(query(url('true')).get('balanceAtDate')).toBe('true');
+    expect(query(url('false')).has('balanceAtDate')).toBe(false);
+    expect(query(url(undefined)).has('balanceAtDate')).toBe(false);
   });
 });

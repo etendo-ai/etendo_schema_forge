@@ -345,7 +345,7 @@ describe('ImportStatementModal', () => {
     expect(text).toContain('financeAccountStatementsManualColDate *');
     expect(text).toContain('financeAccountStatementsManualColIn');
     // Only the date column carries the required marker.
-    expect(text.split('\n')[0].split(',').filter((h) => h.trim().endsWith('*'))).toHaveLength(1);
+    expect(text.split('\n')[0].split(';').filter((h) => h.trim().endsWith('*'))).toHaveLength(1);
     // And the sample row travels with it, so the expected value shapes are visible. Its values
     // now come from i18n keys too, so under the key-returning translator they ARE the keys —
     // which is what pins that the sample row is translated rather than hardcoded Spanish.

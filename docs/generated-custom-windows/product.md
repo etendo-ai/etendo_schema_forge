@@ -730,9 +730,8 @@ why the headers come out of app-shell-core's `resolveTemplateHeaders` rather tha
 re-derived — is documented once in the [Contacts guide](contacts.md#etp-4997--csv-export-from-the-list).
 
 **Prices are numbers in the file (ETP-6719).** The three `isNumeric` import fields (sales price,
-purchase price, cost) are exported typed `decimal` (`buildExportColumns`), so a Spanish session
-gets `12,50` unquoted in a `;`-separated CSV and the xlsx gets number cells; any other language
-gets `,` and `12.50`. The file imports back unchanged: the import sniffs the separator and reads
+purchase price, cost) are exported typed `decimal` (`buildExportColumns`), so the CSV gets `12,50`
+unquoted in a `;`-separated file in every UI language and the xlsx gets number cells. The file imports back unchanged: the import sniffs the separator and reads
 either decimal.
 
 **Products is the clean case: all eight columns carry data.** Unlike Contacts, no import field is
