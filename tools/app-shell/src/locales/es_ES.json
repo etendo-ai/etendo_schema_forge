@@ -24624,6 +24624,7 @@
     "backendError.paymentTermDaysDuplicateInactive": "Ya existe la condición de pago «{name}» con esos días, pero está desactivada. Reactívala en Condiciones de pago",
     "backendError.paymentTermNameDuplicate": "Ya existe una condición de pago llamada «{name}» en esta organización",
     "backendError.paymentTermNameDuplicateInactive": "Ya existe una condición de pago llamada «{name}» en esta organización, pero está desactivada. Reactívala en Condiciones de pago",
+    "backendError.fiscalYearDuplicate": "El año {fiscalYear} ya existe.",
     "matchRuleConditionPlaceholder": "Seleccionar condición",
     "matchRuleAllAccounts": "Todas las cuentas",
     "matchRuleSearchPlaceholder": "Buscar reglas…",

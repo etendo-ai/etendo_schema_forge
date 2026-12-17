@@ -24386,6 +24386,7 @@
     "backendError.paymentTermDaysDuplicateInactive": "The payment term “{name}” already exists with that number of days, but it is deactivated. Reactivate it in Payment Terms",
     "backendError.paymentTermNameDuplicate": "A payment term named “{name}” already exists in this organization",
     "backendError.paymentTermNameDuplicateInactive": "A payment term named “{name}” already exists in this organization, but it is deactivated. Reactivate it in Payment Terms",
+    "backendError.fiscalYearDuplicate": "Fiscal year {fiscalYear} already exists.",
     "matchRuleConditionPlaceholder": "Select condition",
     "matchRuleAllAccounts": "All accounts",
     "matchRuleSearchPlaceholder": "Search rules…",

@@ -358,6 +358,10 @@ const DEFAULTS_TIMEOUT_MS = 4000;
 // the same time the form does.
 export const PROCESS_FAILURE_TOAST_DURATION_MS = 8000;
 
+// ETP-6112 - users missed save errors (e.g. a duplicate fiscal year) in the 4s sonner default.
+// Client-side pre-save validation toasts keep the default (fields are highlighted inline).
+export const SAVE_FAILURE_TOAST_DURATION_MS = 6000;
+
 // ETP-4156: the per-entity `name` / `username` / `searchKey` derivations that used to live
 // here (applyContactsRequiredFields, branching on the hardcoded entity names contact /
 // adUser / user / businessPartner / bpartner) now run server-side, where they are not tied
@@ -1228,7 +1232,7 @@ function applyStructuredFieldErrors(body, ui, setFieldErrors, setSaveError) {
     setFieldErrors(errors);
     const generic = ui('fieldInvalidValue');
     setSaveError(generic);
-    toast.error(generic);
+    toast.error(generic, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
     return true;
 }
 
@@ -1291,7 +1295,7 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
         setFieldErrors(backendFieldErrors);
         const msg = ui('requiredFieldsMissing');
         setSaveError(msg);
-        toast.error(msg);
+        toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
         return;
     }
     const msg = await extractErrorMessage(res, ui);
@@ -1300,8 +1304,8 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
     // calendar, opened on the fiscal year of the record's date.
     const recovery = periodNotAvailableToastOptions(messageKeys, ui,
         { date: documentPeriodDate(record) });
-    if (Object.keys(recovery).length > 0) toast.error(msg, recovery);
-    else toast.error(msg);
+    if (Object.keys(recovery).length > 0) toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS, ...recovery });
+    else toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
 }
 
 // A spec can word its own save confirmation without window code: a `recordCreated.<spec>` / `recordSaved.<spec>`
@@ -2724,7 +2728,7 @@ export function useEntity(entity, childEntity, {
         } catch (err) {
             const msg = err?.message || ui('networkErrorRetry');
             setSaveError(msg);
-            toast.error(msg);
+            toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
             return null;
         } finally {
             setIsSaving(false);
@@ -2866,7 +2870,7 @@ export function useEntity(entity, childEntity, {
             if (!res.ok) {
                 const msg = await extractErrorMessage(res, ui);
                 setSaveError(msg);
-                toast.error(msg);
+                toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
                 return null;
             }
             const data = await res.json().catch(() => null);
@@ -2926,7 +2930,7 @@ export function useEntity(entity, childEntity, {
         } catch (err) {
             const msg = err?.message || ui('networkErrorRetry');
             setSaveError(msg);
-            toast.error(msg);
+            toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
             return null;
         }
     }, [childEntity, apiBaseUrl, token, selected, fetchChildren, ui, invalidateChildrenCache, invalidateEntityCache, refreshHeaderTotals, applyExemptionCauseSignals, apiFetch]);
