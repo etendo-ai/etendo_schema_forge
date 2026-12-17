@@ -257,13 +257,13 @@ describe('inventory-stock-report — template-csv.hbs with a product that has no
   const lines = renderTemplate('template-csv.hbs', COST_ROWS).split('\n');
 
   it('a row with cost keeps both amounts', () => {
-    assert.ok(lines.find((l) => l.includes('With cost')).endsWith(',10,9.56,95.6'));
+    assert.ok(lines.find((l) => l.includes('With cost')).endsWith(';10;9,56;95,6'));
   });
 
   it('a null-cost row ends with an em dash in both amount columns (no empty trailing fields)', () => {
     const l = lines.find((x) => x.includes('No cost'));
-    assert.ok(l.endsWith(',5,\u2014,\u2014'), l);
-    assert.equal(l.split(',').length, 8);
+    assert.ok(l.endsWith(';5;\u2014;\u2014'), l);
+    assert.equal(l.split(';').length, 8);
   });
 
   it('stays one line per row (header + 3 rows)', () => {
@@ -272,7 +272,7 @@ describe('inventory-stock-report — template-csv.hbs with a product that has no
 
   it('a real zero cost renders 0, not blank', () => {
     const l = lines.find((x) => x.includes('Zero cost'));
-    assert.ok(l.endsWith(',3,0,0'), l);
+    assert.ok(l.endsWith(';3;0;0'), l);
   });
 });
 
@@ -776,11 +776,11 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (FLA
     assert.deepEqual(cellsOf(html, 2).slice(3), [{ text: '10', type: 'number' }, { text: 'Kg', type: null }, { text: '1', type: 'number' }, { text: '10', type: 'number' }]);
   });
 
-  it('en_US keeps "," and "." in the CSV, a negative variation and its % stay numbers with one decimal (ETP-6719)', () => {
+  it('en_US uses the same ";" and "," decimal in the CSV, a negative variation and its % stay numbers with one decimal (ETP-6719)', () => {
     const down = item({ warehouse_name: 'Almacén A', product_value: 'SK-1', product_name: 'X', uom: 'Ud', unit_cost: 1, ...figs(8, 8, { qty: 10, value: 10 }) });
     const meta = groupsMeta({ groupsCompare: true, groupsMeasure: 'value', locale: 'en_US', groupsTotals: withKinds({ ...figs(8, 8, { qty: 10, value: 10 }), itemCount: 1 }) }, [down]);
     const en = lines(renderGroups('template-groups-csv.hbs', meta, [down]));
-    assert.equal(en[1], 'Almacén A,SK-1,X,8.00,10.00,-2.00,-20.0');
+    assert.equal(en[1], 'Almacén A;SK-1;X;8,00;10,00;-2,00;-20,0');
     const es = lines(renderGroups('template-groups-csv.hbs', { ...meta, locale: 'es_ES' }, [down]));
     assert.equal(es[1], 'Almacén A;SK-1;X;8,00;10,00;-2,00;-20,0');
     assert.doesNotMatch(es.join('\n'), /'-/);
@@ -1021,7 +1021,7 @@ describe('inventory-stock-report — products with no stock history in the templ
 
   it('template-csv.hbs and template-excel.hbs print the label in the warehouse cell and never null or undefined', () => {
     const csvLine = renderTemplate('template-csv.hbs', [NH_ROW]).split('\n').find((l) => l.includes('NH-1'));
-    assert.match(csvLine, /^NH-1,Sofá,Sin historial de stock,/);
+    assert.match(csvLine, /^NH-1;Sofá;Sin historial de stock;/);
     assert.doesNotMatch(csvLine, /null|undefined/);
     const excelRow = rowOf(renderTemplate('template-excel.hbs', [NH_ROW]), 'NH-1');
     assert.match(excelRow, /<td>Sin historial de stock<\/td>/);

@@ -7,7 +7,7 @@
  * isDirtyHeader, handleDelete errors, handleSave network errors, normalizeRows via $ref.
  */
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { useEntity, RECORD_SAVE_TOAST_ID } from '../useEntity';
+import { useEntity, RECORD_SAVE_TOAST_ID, SAVE_FAILURE_TOAST_DURATION_MS } from '../useEntity';
 import enUS from '../../locales/en_US.json';
 import esES from '../../locales/es_ES.json';
 import esAR from '../../locales/es_AR.json';
@@ -131,7 +131,7 @@ describe('useEntity — coverage paths', () => {
       });
 
       expect(added).toBeNull();
-      expect(toast.error).toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith('Bad', { duration: SAVE_FAILURE_TOAST_DURATION_MS });
     });
 
     it('returns null on network error', async () => {
@@ -1146,7 +1146,7 @@ describe('useEntity — coverage paths', () => {
       await act(async () => { await result.current.handleSave(); });
 
       expect(result.current.saveError).toBe('networkErrorRetry');
-      expect(toast.error).toHaveBeenCalledWith('networkErrorRetry');
+      expect(toast.error).toHaveBeenCalledWith('networkErrorRetry', { duration: SAVE_FAILURE_TOAST_DURATION_MS });
     });
   });
 

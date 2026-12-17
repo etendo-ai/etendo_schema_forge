@@ -252,21 +252,21 @@ for (const reportId of REPORTS) {
       const doc001 = lines.find((l) => l.includes('DOC-001'));
       const doc002 = lines.find((l) => l.includes('DOC-002'));
       assert.ok(doc001 && doc002);
-      const fields001 = doc001.split(',');
-      const fields002 = doc002.split(',');
-      assert.equal(fields001[fields001.length - 2], '0.00');
-      assert.equal(Number(fields001[fields001.length - 1]), 100);
-      assert.equal(fields002[fields002.length - 2], '0.00');
-      assert.equal(Number(fields002[fields002.length - 1]), 50);
+      const fields001 = doc001.split(';');
+      const fields002 = doc002.split(';');
+      assert.equal(fields001[fields001.length - 2], '0,00');
+      assert.equal(Number(fields001[fields001.length - 1].replace(',', '.')), 100);
+      assert.equal(fields002[fields002.length - 2], '0,00');
+      assert.equal(Number(fields002[fields002.length - 1].replace(',', '.')), 50);
     });
 
-    it('es_ES: ";" separator and "," decimal, fixed2; en_US keeps "," and "." (ETP-6719)', () => {
+    it('";" separator and "," decimal, fixed2, in es_ES and en_US alike (ETP-6719)', () => {
       const es = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'es_ES' });
       const esLine = dataLines(es).find((l) => l.includes('DOC-101'));
       assert.ok(esLine.endsWith(';25,50;10,25;0,00;0,00;0,00;0,00;0,00;35,75'), esLine);
       assert.equal(es.split('\n')[0].split(';').length, esLine.split(';').length);
       const en = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'en_US' });
-      assert.ok(dataLines(en).find((l) => l.includes('DOC-101')).endsWith(',25.50,10.25,0.00,0.00,0.00,0.00,0.00,35.75'));
+      assert.ok(dataLines(en).find((l) => l.includes('DOC-101')).endsWith(';25,50;10,25;0,00;0,00;0,00;0,00;0,00;35,75'));
     });
 
     it('DOC-101 trailing fields reflect the decimal sum (Credit 0, Net 35.75)', () => {
@@ -274,9 +274,9 @@ for (const reportId of REPORTS) {
       const lines = dataLines(csv);
       const doc101 = lines.find((l) => l.includes('DOC-101'));
       assert.ok(doc101);
-      const fields = doc101.split(',');
-      assert.equal(fields[fields.length - 2], '0.00');
-      assert.equal(Number(fields[fields.length - 1]), 35.75);
+      const fields = doc101.split(';');
+      assert.equal(fields[fields.length - 2], '0,00');
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 35.75);
     });
 
     it('works correctly when only SOME buckets are visually active', () => {
@@ -291,9 +291,9 @@ for (const reportId of REPORTS) {
       assert.equal(lines.length, TOTAL_DOC_COUNT);
       const doc102 = lines.find((l) => l.includes('DOC-102'));
       assert.ok(doc102);
-      const fields = doc102.split(',');
-      assert.equal(fields[fields.length - 2], '0.00');
-      assert.equal(Number(fields[fields.length - 1]), 50);
+      const fields = doc102.split(';');
+      assert.equal(fields[fields.length - 2], '0,00');
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 50);
     });
   });
 
@@ -321,10 +321,10 @@ for (const reportId of REPORTS) {
       assert.equal(lines.length, SUMMARY_ROWS.length);
       const line = lines.find((l) => l.includes('Contacto Dos'));
       assert.ok(line);
-      const fields = line.split(',');
-      assert.equal(Number(fields[fields.length - 3]), 500); // total
-      assert.equal(Number(fields[fields.length - 2]), 20); // credits
-      assert.equal(Number(fields[fields.length - 1]), 480); // net
+      const fields = line.split(';');
+      assert.equal(Number(fields[fields.length - 3].replace(',', '.')), 500); // total
+      assert.equal(Number(fields[fields.length - 2].replace(',', '.')), 20); // credits
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 480); // net
     });
   });
   for (const overdueOnly of [false, true]) {
@@ -353,10 +353,10 @@ for (const reportId of REPORTS) {
         // OFF: the classic detail layout (ETP-4900), whatever the screen selection.
         : [LABELS.bPartner, LABELS.documentNo, LABELS.documentDate, LABELS.current, '1-30', '>30', LABELS.credits, LABELS.net];
       assert.deepEqual(excelHeaders, expectedHeaders);
-      assert.deepEqual(lines[0].split(','), expectedHeaders);
+      assert.deepEqual(lines[0].split(';'), expectedHeaders);
 
       const excelRows = [...excel.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].slice(1).map(([, row]) => cellsOf(row));
-      const csvRows = lines.slice(1).map((row) => row.split(','));
+      const csvRows = lines.slice(1).map((row) => row.split(';').map((c) => c.replace(',', '.')));
       for (const outputRows of [excelRows, csvRows]) {
         // No subtotal and no grand-total rows in either mode (they would double-count in a SUM()/pivot).
         assert.equal(outputRows.some(([name]) => name === 'Total'), false);
