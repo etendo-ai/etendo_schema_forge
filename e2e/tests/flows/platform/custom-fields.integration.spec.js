@@ -8,7 +8,7 @@ import { login } from '../../helpers/auth.js';
 import { loadCredentials } from '../../helpers/purchase-helpers.js';
 import { ensureFinancialAccountSetup } from '../../helpers/financial-account-helpers.js';
 import {
-  API_ONLY_TARGETS, CF_DATE, readCustomFieldGrid, withSalesOrderCompletionLock, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
+  API_ONLY_TARGETS, CF_DATE, readCustomFieldGrid, settingsWindowSpecs, withSalesOrderCompletionLock, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
   customFieldControl, ensureCustomField, ensureCustomFieldSet, ensureEditableRecord, fillCustomField, firstRows, isCustomFieldsOn, listDefinitions,
   openCustomFieldsTab, readRecordCustomFields, removeCustomField, removeCustomFieldsByPrefix, saveCustomFieldsTab,
   writeRecordCustomFields,
@@ -74,19 +74,20 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     }
   });
 
-  test('Settings offers the 25 opted-in windows, not the 3 without a record tab', async ({ page }) => {
+  test('Settings offers only the windows that show custom fields, not the 3 without a record tab', async ({ page }) => {
     await loginWithFlag(page);
-    // A field the backend still accepts on a hidden window must not surface it, nor break the page.
+    const expected = settingsWindowSpecs(await customFieldTargets(page));
+    for (const spec of API_ONLY_TARGETS) expect(expected, 'contracts of windows without a tab').not.toContain(spec);
+    // A field the backend still accepts on a hidden window must not surface that window, nor break the page.
     const hidden = await ensureCustomField(page, { spec: 'payment-term', code: 'e2e_hidden_payment_term', name: 'E2E Hidden', dataType: 'T' });
     try {
       await page.goto('/custom-fields');
       const windows = page.getByTestId('CustomFieldsSettingsPage__windows').locator('[data-testid^="CustomFieldsSettingsPage__window-"]');
       await expect(windows.first()).toBeVisible({ timeout: 30_000 });
-      await expect(windows).toHaveCount(25);
-      for (const spec of API_ONLY_TARGETS) {
-        await expect(page.getByTestId(`CustomFieldsSettingsPage__window-${spec}`)).toHaveCount(0);
-      }
-      await expect(page.getByText(hidden.name, { exact: true })).toHaveCount(0);
+      await expect(windows).toHaveCount(expected.length);
+      const shown = await windows.evaluateAll((els) => els.map((el) => el.dataset.testid.replace('CustomFieldsSettingsPage__window-', '')));
+      expect(shown.sort()).toEqual([...expected].sort());
+      await expect(page.getByTestId('CustomFieldsSettingsPage__error')).toHaveCount(0);
       await page.getByTestId('CustomFieldsSettingsPage__window-contacts').click();
       await expect(page.getByTestId('CustomFieldsSettingsPage__fields')
         .or(page.getByTestId('CustomFieldsSettingsPage__empty')).first()).toBeVisible({ timeout: 20_000 });

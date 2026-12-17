@@ -14,9 +14,9 @@
  * - A definition is never mandatory except when a spec passes `mandatory: true` explicitly (only the isolated
  *   mandatory spec does): an active mandatory field refuses every completion of its window.
  */
-import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import { apiAuthHeaders } from './auth.js';
 
@@ -29,6 +29,22 @@ const DEFINITIONS = `${NEO}/attribute-definition/attributeDefinition`;
 const OPTIONS = `${NEO}/attribute-definition/enumOption`;
 export const CUSTOM_FIELDS_TAB = 'tab-custom:customFields';
 const CUSTOM_FIELDS_MORE_ITEM = 'detail-tab-more-item-custom:customFields';
+
+const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
+
+/**
+ * The target specs Settings › Custom fields offers: those whose generated contract opts into `window.customFields`.
+ * Same rule as the app (`customFieldWindows.js` → `isCustomFieldsWindow`), read from the same contracts.
+ */
+export function settingsWindowSpecs(targets) {
+  return targets.map((target) => target.spec).filter((spec) => {
+    const file = join(ARTIFACTS_DIR, spec, 'contract.json');
+    if (!existsSync(file)) return false;
+    const contract = JSON.parse(readFileSync(file, 'utf8'));
+    const cfg = (contract?.frontendContract ?? contract)?.window?.customFields;
+    return cfg === true || (typeof cfg === 'object' && cfg !== null && cfg.enabled !== false);
+  });
+}
 
 /** The 3 target windows the backend accepts that have no record tab yet (values reachable through the API only). */
 export const API_ONLY_TARGETS = Object.freeze(['payment-term', 'return-from-customer', 'return-to-vendor']);
@@ -394,23 +410,41 @@ export async function confirmSalesOrder(page) {
 const COMPLETION_LOCK = join(tmpdir(), 'etendo-e2e-sales-order-completion.lock');
 const STALE_LOCK_MS = 10 * 60_000;
 
+/** A lock whose owner process is gone (a killed run), or older than STALE_LOCK_MS when the owner is unknown. */
+function completionLockIsStale() {
+  try {
+    const pid = Number(readFileSync(join(COMPLETION_LOCK, 'pid'), 'utf8'));
+    if (pid > 0) {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch (error) {
+        if (error.code === 'ESRCH') return true;
+      }
+    }
+    return Date.now() - statSync(COMPLETION_LOCK).mtimeMs > STALE_LOCK_MS;
+  } catch {
+    return false; // released meanwhile, or the owner has not written its pid yet
+  }
+}
+
 /**
  * Runs `fn` holding a machine-wide lock on sales-order completion. While the mandatory spec's definition is active,
  * EVERY sales-order completion is refused, so that spec holds this lock for its whole life and every other
  * custom-fields spec that completes a sales order takes it too: with any number of workers, the two never overlap.
- * An atomic `mkdir` is the lock; one left by a killed run is taken over after STALE_LOCK_MS.
+ * An atomic `mkdir` is the lock, holding its owner's pid: one left by a killed run is taken over at once (its pid is
+ * gone), or after STALE_LOCK_MS when no pid can be read.
  */
 export async function withSalesOrderCompletionLock(fn, { waitMs = 9 * 60_000 } = {}) {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       mkdirSync(COMPLETION_LOCK);
+      writeFileSync(join(COMPLETION_LOCK, 'pid'), String(process.pid));
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      try {
-        if (Date.now() - statSync(COMPLETION_LOCK).mtimeMs > STALE_LOCK_MS) rmSync(COMPLETION_LOCK, { recursive: true, force: true });
-      } catch { /* released meanwhile */ }
+      if (completionLockIsStale()) rmSync(COMPLETION_LOCK, { recursive: true, force: true });
       if (Date.now() > deadline) throw new Error(`sales-order completion lock still held after ${waitMs} ms: ${COMPLETION_LOCK}`);
       await new Promise((done) => setTimeout(done, 500));
     }
