@@ -55,6 +55,16 @@ function BalanceTag({ total: t, ui }) {
   );
 }
 
+/** The footer cell of the Cuenta column: "Total" and the balance badge (one currency). */
+function AccountingTotalLabel({ total, ui }) {
+  return (
+    <span className="flex items-center gap-3" data-testid="accounting-total-label">
+      <span className="font-semibold">{ui('total')}</span>
+      <BalanceTag total={total} ui={ui} data-testid="BalanceTag__d73b6d" />
+    </span>
+  );
+}
+
 export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
   const ui = useUI();
   const t = useLabel();
@@ -98,12 +108,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
       // Wide enough for "57200000 - Bancos e instituciones de crédito c/c vista euros".
       minWidth: 460,
       ...(singleCurrency ? {
-        footer: () => (
-          <span className="flex items-center gap-3" data-testid="accounting-total-label">
-            <span className="font-semibold">{ui('total')}</span>
-            <BalanceTag total={totals[0]} ui={ui} data-testid="BalanceTag__d73b6d" />
-          </span>
-        ),
+        footer: <AccountingTotalLabel total={totals[0]} ui={ui} data-testid="AccountingTotalLabel__d73b6d" />,
       } : {}),
       render: (row) => (
         <span data-testid={`accounting-account-${row.id}`}>
