@@ -381,7 +381,7 @@ function CandidateSimilarity({ candidate, position }) {
 }
 
 /**
- * ETP-6051: the "Chosen by OCR · 72 %" tag of a product the OCR picked among doubtful candidates. The
+ * ETP-6051: the "Chosen by Copilot · 72 %" tag of a product the OCR picked among doubtful candidates. The
  * similarity is the search's, read from the candidate that is linked; without a number it is only the label.
  */
 function SuggestedChip({ product, position }) {
@@ -406,7 +406,7 @@ function ChipBody({ line, state, position }) {
       <>
         <PackageIcon className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden="true" data-testid={`Package__review-line-${position}`} />
         {/* The chip is narrow (it shares its row with the tax picker). The name and key stay on one line
-            (the name truncates) and the "Chosen by OCR · 72 %" tag of ETP-6051 goes under them, so the tag
+            (the name truncates) and the "Chosen by Copilot · 72 %" tag of ETP-6051 goes under them, so the tag
             can never squeeze the name to nothing. */}
         <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           <span className="flex w-full min-w-0 items-center gap-2">
