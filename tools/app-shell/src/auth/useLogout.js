@@ -3,6 +3,7 @@ import { useAuthOptional, notifyAmbientUnauthorized } from '@etendo-ai/app-shell
 import { clearStoredDateRange } from '@/components/dashboard/DashboardDateRangeContext.jsx';
 import { reset } from '../lib/observability.js';
 import { pushLogout } from '../lib/marketing/dataLayer.js';
+import { forgetHubSpotVisitor } from '../lib/marketing/hubspot.js';
 import { forgetSupportSessionMarker } from '../lib/supportSession.js';
 import { setEnvironmentAccessDecision } from '@/lib/environmentAccessGate.js';
 
@@ -36,6 +37,7 @@ export function useLogout() {
     // so a slow/failed provider never blocks the actual logout.
     // ETP-6363 — marketing's `logout` (GTM's dataLayer), which clears the user GTM holds.
     pushLogout();
+    forgetHubSpotVisitor();
     void reset(); // NOSONAR -- intentional fire-and-forget, same pattern as health-events.js's void track()/group() calls.
     // ETP-5351 — a support session's marker must not outlive an explicit logout, or the next load
     // of this browser would start in support mode until /me said otherwise. Only the persisted
