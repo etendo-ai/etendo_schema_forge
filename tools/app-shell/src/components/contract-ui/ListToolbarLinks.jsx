@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom';
-import { TrayIcon } from '@phosphor-icons/react';
+import { FunnelIcon, TrayIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
 import { useUI } from '@/i18n';
 import { useCapabilitiesSafe, useWindowAccessSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { findMenuItem, isMenuItemReachable, menuItemRoute } from '@/lib/listToolbarLinks.js';
 
 // The icons a `toolbarLinks` entry may name. Add a Phosphor icon here to offer it to decisions.json.
-const LINK_ICONS = { tray: TrayIcon };
+const LINK_ICONS = { tray: TrayIcon, funnel: FunnelIcon };
 
 // Outlined primary button (Figma): primary border and text on a light primary tint, 40px high.
 const LINK_BUTTON_CLASS =

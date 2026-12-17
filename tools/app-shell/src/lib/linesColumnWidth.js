@@ -399,6 +399,13 @@ function absorberIndex(columns) {
  */
 export function withImplicitGrowColumn(columns) {
   if (columns.length === 0 || columns.some(c => c.grow)) return columns;
+  // Opt-in (`gridProportionalGrow: true` on any column): the table has NO absorber, so under
+  // `table-layout: fixed; width: 100%` the browser shares the slack across every column in
+  // proportion to its width (default `minWidth`, or the width the user dragged in a personal
+  // grid view) instead of the first descriptive column taking all of it. For a hand-assembled
+  // list whose columns were designed as weights (financial-account). No column sets it
+  // elsewhere, so every other window keeps the single-absorber behaviour above.
+  if (columns.some(c => c.gridProportionalGrow === true)) return columns;
   const idx = absorberIndex(columns);
   if (idx === -1) return columns;
   return columns.map((c, i) => (i === idx ? { ...c, grow: true } : c));

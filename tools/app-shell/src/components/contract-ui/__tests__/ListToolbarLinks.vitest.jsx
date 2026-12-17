@@ -59,6 +59,19 @@ describe('ListToolbarLinks', () => {
     expect(screen.getByTestId('purchase-invoice-go-to-inbox')).toContainElement(icon);
   });
 
+  it('draws the funnel icon (a different glyph from the tray) when the link names it', () => {
+    const { unmount } = render(<ListToolbarLinks links={[LINK]} />);
+    const trayMarkup = screen.getByTestId('purchase-invoice-go-to-inbox-icon').innerHTML;
+    unmount();
+
+    render(<ListToolbarLinks links={[{ ...LINK, icon: 'funnel' }]} />);
+    const icon = screen.getByTestId('purchase-invoice-go-to-inbox-icon');
+    expect(icon.tagName.toLowerCase()).toBe('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon.innerHTML).not.toBe('');
+    expect(icon.innerHTML).not.toBe(trayMarkup);
+  });
+
   it('uses the label as the title when no tooltip key is declared', () => {
     render(<ListToolbarLinks links={[{ ...LINK, tooltipKey: undefined }]} />);
     expect(screen.getByTestId('purchase-invoice-go-to-inbox')).toHaveAttribute('title', 'listToolbarInvoiceInbox');

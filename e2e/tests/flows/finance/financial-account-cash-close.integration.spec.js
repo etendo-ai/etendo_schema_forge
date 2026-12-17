@@ -1,3 +1,4 @@
+// @covers artifacts/financial-account/custom/AccountsHeaderTable.jsx
 // @covers tools/app-shell/src/windows/custom/financial-account/CashClose/CashCloseSidePanel.jsx
 // @covers artifacts/sales-invoice/custom/InvoiceBottomPanel.jsx
 import { test, expect } from '@playwright/test';
@@ -141,7 +142,7 @@ async function createCashAccount(page, name) {
   await navigateTo(page, 'financial-account');
   await expect(page.getByTestId('cuentas-card')).toBeVisible({ timeout: 30_000 });
 
-  await page.getByTestId('cuentas-new-account-button').click();
+  await page.getByTestId('action-new').click();
   await expect(page.getByTestId('new-account-wizard')).toBeVisible({ timeout: 10_000 });
 
   await page.getByTestId('new-account-type-C').click();
@@ -158,13 +159,25 @@ async function createCashAccount(page, name) {
   return name;
 }
 
-/** Opens an account from the list by name, using the toolbar search, and returns its record id. */
+/**
+ * Opens an account from the list by name and returns its record id. The list has no search box any
+ * more (ETP-6815): the Caja tab narrows by type and the "Filtros" funnel ("Nombre contiene")
+ * narrows by name, both server-side.
+ */
 async function openAccountByName(page, name) {
   await navigateTo(page, 'financial-account');
   await expect(page.getByTestId('cuentas-card')).toBeVisible({ timeout: 30_000 });
 
-  await page.getByTestId('cuentas-search-input').fill(name);
-  await page.waitForTimeout(1_000);
+  await page.getByTestId('list-toolbar-tabs').getByTestId('filter-cash').click();
+  await page.getByTestId('filter-advanced').click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toBeVisible({ timeout: 10_000 });
+  await panel.getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Nombre', exact: true }).click();
+  await panel.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: 'Contiene', exact: true }).click();
+  await panel.getByRole('textbox').first().fill(name);
+  await panel.getByRole('button', { name: 'Aplicar' }).click();
 
   const row = page.locator('tr[data-testid^="row-"]').filter({ hasText: name }).first();
   await expect(row, `the account "${name}" should be in the list`).toBeVisible({ timeout: 20_000 });

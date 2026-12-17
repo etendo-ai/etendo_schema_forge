@@ -34,7 +34,7 @@ else to `B`; the frontend `ACCOUNT_TYPE.CARD` is `'CA'`.
 
 - State is kept in a single `{ step, accountType, connection, selectedBank, selectedInstitution, query }` object inside `NewAccountWizard.jsx`. No external store.
 - The back `←` button reverts one step. For the form step the target depends on `selectedBank`: if the user skipped bank selection (`null`), back goes to BANK; if they chose one, it goes to INSTITUTION.
-- The `+` button in `AccountsToolbar.jsx` opens the wizard; on success the Cuentas list reloads via `useFinancialAccounts().reload`.
+- The wizard opens from `ListView`'s New button ("Nueva cuenta", `action-new`): the window wrapper passes `onNew` and the open state reaches `AccountsHeaderTable` (which renders the wizard) through `NewAccountWizardContext`; on success the Cuentas list reloads through the slot's `onDataMutated` (ETP-6815).
 
 ### Bank picker (BANK step)
 
