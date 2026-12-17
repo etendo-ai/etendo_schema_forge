@@ -91,21 +91,43 @@ Two consequences follow, and neither is hypothetical:
    **Monthly / Yearly** toggle (`upgrade-plan-interval`, shown only when the catalog sells both)
    filters the cards by `billingInterval`; each card shows the catalog name, the price (a yearly
    plan leads with its monthly equivalent and states the single yearly payment), the
-   `highlight` badge (*Most popular* / *Recommended*), and a feature list built from the plan's
-   `quotas` (an amount per subscription year, or a seat count), `includesApi`, and the two
-   features every plan shares (all functions, MCP). On the yearly view a banner states the months
-   saved, only when every yearly plan saves the same whole number of months against the monthly
-   plan of the same name. A single plan is preselected; with several, the user picks one, and nothing is
+   `highlight` badge (*Most popular* / *Recommended*), a lime *Choose <plan>* button, on a
+   monthly plan with a free trial the first-charge date (the one the Payment step promises), and a
+   feature list in the order of the GT-69 design: the seat count, the `quotas` per subscription
+   year (invoices read "sales and purchases"), all functions, MCP, and API access when
+   `includesApi`. What every plan shares and is not a feature (no commitment, Verifactu, support in
+   Spanish, your data is yours) is said once, as chips under the plans. On the yearly view a banner states
+   the single payment and the months it gives free, only when every yearly plan saves the same
+   whole number of months against the monthly plan of the same name; each yearly card also shows
+   that monthly price struck through and "Pay 10 months, get 12" (GT-69). The monthly view states
+   the free first month (`upgrade-plan-monthly-promotion`) while the catalog still offers the
+   account a trial (`freeTrialDays > 0`). Below the cards, **Enterprise** is a smaller block apart
+   whose *Talk to sales* opens the storefront booking page in a new tab, tagged
+   `utm_source=etendo_app&utm_campaign=prueba_producto` (`SALES_CONTACT_URL` in
+   `lib/upgrade/pricing.js`) until GT-71 decides where an in-app request lands in HubSpot. The
+   header carries the same storefront links as the trial-expired screen (features, pricing FAQ,
+   help, sales), all in a new tab. The cards are one shared component
+   (`components/upgrade/PlanCatalog.jsx`) used by this step and by the trial-expired screen. A single plan is preselected; with several, the user picks one, and nothing is
    preselected for them. While the catalog loads, fails (with a retry), is empty, or answers
    401, the step says so and offers no way forward — there is no plan key to send; on a 401 it
    offers **Sign in again** (`upgrade-plans-sign-in-again`), which signs out to the login view as
    the account page does for an expired session. Choosing a
-   card opens the Add-ons step, which remains in the flow for every origin. When the current authenticated environment is a demo, this step offers
+   card opens the Add-ons step, which remains in the flow for every origin. It shows only what can
+   actually be added — no placeholder cards (GT-69). When the current authenticated environment is a demo, this step offers
    product and contact transfer choices. When the current environment is already productive, it
    explains that the new environment starts without demo data and offers no transfer controls.
    Back from Add-ons returns to the plan step; Continue opens payment. Back from payment returns
    to Add-ons, preserving the current form and transfer selections.
-8. **The user enters the new environment name on the payment step.** The payment step shows the
+   **Arriving with a plan already chosen (GT-69).** `/upgrade?plan=<planKey>` — what the
+   trial-expired screen opens — selects that plan once the catalog lists it and opens on the
+   Add-ons step; the Plan step stays reachable from the stepper. A key the catalog no longer sells
+   is ignored and the checkout opens on the Plan step as usual.
+8. **The user enters the new environment name on the payment step.** Above the submit it states
+   what is paid today and the first charge (`upgrade-charge-summary`, `firstChargeSummary` in
+   `lib/upgrade/pricing.js`): a monthly plan with a free trial pays nothing today and its monthly
+   price on the day the trial ends (today + `freeTrialDays`, the `trial_period_days` the checkout
+   sends); any other plan pays its full price today. Amounts are the catalog's, without VAT. The
+   payment step shows the
    plan chosen on the Plan step as a read-only summary (`upgrade-plan-summary`: name and price) —
    it has no second chooser — and the checkout sends that plan's `planKey`, never a price. If a
    catalog re-read drops the chosen plan, the summary gives way to **Choose a plan**
@@ -562,11 +584,19 @@ Mixpanel like any other product flow:
 | `upgrade_first_tenant_free_continued` | User continues from the first-tenant-free panel to onboarding | — |
 | `upgrade_existing_tenant_name_blocked` | Reserved in the event registry; currently not emitted | — |
 | `upgrade_session_expired` | Reserved in the event registry; currently not emitted | — |
-| `upgrade_checkout_submitted` | Validated form submitted, before creating the billing purchase | `upgradeAction` |
+| `upgrade_plans_viewed` | The plan cards are on screen, once per visit (GT-69) | `source`: `trial_expired` \| `upgrade` |
+| `upgrade_plan_selected` | A plan card is chosen (GT-69) | `source`, `plan` (the `planKey`), `billingInterval` |
+| `upgrade_sales_contact_clicked` | *Talk to sales* is clicked (GT-69) | `source`, `trigger`: `enterprise` \| `header` |
+| `upgrade_checkout_submitted` | Validated form submitted, before creating the billing purchase (the "payment started" step) | `upgradeAction`, `plan`, `billingInterval` |
+| `upgrade_payment_completed` | The return from Stripe finds the payment confirmed by the backend, once per purchase, with marketing's `purchase` (GT-69) | `plan`, `billingInterval` |
 | `upgrade_payment_declined` | Defined for a future backend/webhook emitter; currently not emitted by the browser because Stripe owns card entry and decline handling | `reason` |
 | `upgrade_tenant_provisioning_succeeded` | NDJSON stream resolved with `success: true` | `durationMs`, `upgradeAction` |
 | `upgrade_tenant_provisioning_failed` | Checkout return, onboarding stream, or provisioning request failed | `durationMs`, `errorCode` |
 | `upgrade_enter_tenant_failed` | Post-success "enter the new tenant" step could not switch environments | — |
+
+The GT-69 plan funnel reads **plans viewed → plan selected → checkout submitted → payment
+completed**; `source` tells the trial-expired screen from the `/upgrade` Plan step. A visit that
+arrives with the plan chosen (`?plan=`) does not report a second view or selection.
 
 Two things this table makes possible that flag exposure alone cannot: a **checkout funnel**
 (`upgrade_checkout_submitted` → `upgrade_tenant_provisioning_succeeded`, conversion and drop-off)
@@ -603,7 +633,12 @@ the web app's API (NEO), an AI agent over MCP, the smaller tenant endpoints and 
 hands out a login token. The customer can still enter the environment, sees a screen that explains
 why and offers the way out — *Manage subscription* (the Stripe Customer Portal on `/account`) for
 an unpaid invoice, *Reactivar suscripción* (straight to Stripe Checkout, owner only) for a canceled
-subscription, or *Upgrade plan* (`/upgrade`) for a demo — and those paths keep working, because
+subscription, or — for a demo whose trial ran out — the plans themselves (GT-69:
+`TrialExpiredScreen`, the same cards as `/upgrade`, under a "1 · Plan  2 · Pago" indicator that is
+only visual — `/upgrade` keeps its own three steps; the header holds the storefront links and one
+account menu with the company switcher and the logout; choosing a plan opens `/upgrade?plan=<key>`
+past the Plan step, and the screen falls back to *Upgrade plan* when the catalog cannot be read; a
+support session sees only the explanation) — and those paths keep working, because
 blocking the pay path would lock the customer out for good. Paying clears the block with the next
 `invoice.paid`; a canceled subscription is re-subscribed on the same environment, with its data
 (ETP-5742; `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` §3).

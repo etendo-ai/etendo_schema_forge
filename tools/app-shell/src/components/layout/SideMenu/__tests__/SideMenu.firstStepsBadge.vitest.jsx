@@ -41,7 +41,6 @@ vi.mock('@/lib/flags', () => ({
   useFeatureFlag: () => false,
   PUBLIC_API_KEYS: 'public-api-keys',
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
-  TREASURY_AGING_REPORTS: 'treasury-aging-reports',
 }));
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   useEnvironmentSwitch: () => ({

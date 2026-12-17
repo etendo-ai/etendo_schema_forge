@@ -43,7 +43,7 @@ This folder is the entry point for documentation that describes how generated an
 | [purchase-invoice.md](purchase-invoice.md) | Custom purchase-invoice flow |
 | [return-to-vendor-shipment.md](return-to-vendor-shipment.md) | Generated return-to-vendor-shipment flow |
 | [matched-purchase-invoices.md](matched-purchase-invoices.md) | Read-only receipt-invoice link consultation window |
-| [invoice-inbox.md](invoice-inbox.md) | Custom Invoice Inbox ("Bandeja de facturas", ETP-6049, capability `invoiceInbox`) — upload supplier invoices (drop or pick, one request per file, progress tray) and follow them in a status-filtered list with counters; rows still being read refresh themselves. Review panel (ETP-6050), Confirm/Discard (ETP-6051) and payment terms / due date (ETP-6360) included |
+| [invoice-inbox.md](invoice-inbox.md) | Custom Invoice Inbox ("Bandeja de facturas", ETP-6049, capability `invoiceInbox`) — upload supplier invoices (drop or pick, one request per file, progress tray) and follow them in a status-filtered list with counters; rows still being read refresh themselves. Review panel (ETP-6050), Confirm/Discard (ETP-6051), payment terms / due date (ETP-6360) and listing filters / sort, reprocess, global discount and discarded-document purge (ETP-6361) included |
 
 ## Inventory
 
@@ -59,7 +59,7 @@ This folder is the entry point for documentation that describes how generated an
 
 ## Treasury
 
-Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in ETP-6247), Cuentas, Informes (aging reports only) and Condiciones de pago, in that order.
+Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in ETP-6247), Cuentas, Condiciones de pago and Informes (aging reports only), in that order.
 
 | File | Description |
 |------|-------------|
@@ -73,7 +73,7 @@ Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in
 | [match-rule.md](match-rule.md) | Bank Reconciliation matching-rules catalog ("Reglas de matcheo") — first `list-modal` window (grid + create/edit modal, no detail) on generic W CRUD + validation hook |
 | [transaction-type.md](transaction-type.md) | Backend-only user-definable lookup behind the match-rule "Tipo de transacción" field — no menu/route; created inline from the selector (W spec + `TransactionTypeHandler`) |
 | [aging-receivable.md](aging-receivable.md) | NEO-backed aging report of open receivables per contact (Tesorería › Informes), with a per-contact detail drill-down; interactive viewer behind `treasury-aging-reports` (ETP-6631) |
-| [aging-payable.md](aging-payable.md) | Payables counterpart of `aging-receivable.md` (Tesorería › Informes) |
+| [aging-payable.md](aging-payable.md) | Payables counterpart of `aging-receivable.md` (Tesorería › Informes); same interactive viewer behind `treasury-aging-reports` (ETP-6632) |
 | [payment-term.md](payment-term.md) | Generated `list-modal` payment-term catalog (grid + compact create/edit popup, no detail view; `/payment-term/<id>` opens the popup): name + days only, key and month offset derived server-side, rename syncs translations (ETP-5978). Moved from Settings in ETP-6389 |
 
 ## Finance
@@ -99,7 +99,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | File | Description |
 |------|-------------|
 | [tax.md](tax.md) | Generated tax-rate maintenance window |
-| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249) |
+| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249); read-only in UI, REST and MCP since ETP-6759 |
 | [tax-report.md](tax-report.md) | Tax and withholding summaries and invoice navigation from the report preview; interactive view (groupings, tax filters, KPIs, tree exports) behind the backend flag `dynamic-tax-report` (ETP-6618) |
 | [fiscal-monitor.md](fiscal-monitor.md) | Custom fiscal monitor window — real-time invoice submission status for SII, TBAI, and Verifactu |
 | [fiscal-config.md](fiscal-config.md) | Custom fiscal configuration window — onboarding wizard (SII/TBAI/Verifactu) and ongoing config maintenance; SIF activation through the backend `fiscalSystemCatalog` / `configureFiscalSystem` actions on `sii-config` (ETP-6053) |
@@ -126,7 +126,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [report-general-ledger.md](report-general-ledger.md) | Contract-driven General Ledger — per-account movements with opening balance, dimension filters (Product lists every active product) and optional grouping; closing entries follow the Trial Balance toggle; behind `dynamic-reports`, interactive account blocks (live filters, account list, running balance, search, date/amount sort, grouping within the account, entry drill, "Abrir mayor completo" from other drills, exports as shown) (ETP-6512) |
 | [profit-loss.md](profit-loss.md) | Contract-driven financial report — the period result as Classic's account-report tree, with contact/product filters and comparison; behind `dynamic-reports`, an interactive view with live filters, columns by month/quarter, a collapsible panel, splits and a ledger/entry/document drill-down; landscape PDF |
 | [report-trial-balance.md](report-trial-balance.md) | Contract-driven trial balance — opening/period/closing balances per account with General Ledger drill-down; dynamic view with level fold, dimensions, comparison and exports (ETP-6084) |
-| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
+| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view (own flag `dynamic-stock-report`) with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
 
 ## Settings
 

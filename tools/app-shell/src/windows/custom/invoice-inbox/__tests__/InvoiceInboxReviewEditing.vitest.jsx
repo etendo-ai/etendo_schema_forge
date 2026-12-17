@@ -284,11 +284,10 @@ describe('editing — autosave inputs', () => {
     expect(editOps()).toEqual([{ op: 'setLine', index: 0, discount: null }]);
   });
 
-  it('the VAT cell is a read-only display: a typed rate is never offered nor sent (the tax is chosen by id)', async () => {
+  it('the editable VAT cell is ONE compact picker: no typed rate input is offered, so no rate is ever sent typed', async () => {
     await mountLoaded();
-    const tax = tid('invoice-inbox-review-line-0-tax');
-    expect(tax).toHaveAttribute('readonly');
-    typeAndBlur('invoice-inbox-review-line-0-tax', '10,555');
+    expect(tid('invoice-inbox-review-line-0-tax-picker')).toBeInTheDocument();
+    expect(maybe('invoice-inbox-review-line-0-tax')).toBeNull();
     expect(posts).toHaveLength(0);
   });
 });
@@ -492,7 +491,8 @@ describe('editing — lines', () => {
     await waitFor(() => expect(editOps()).toEqual([{ op: 'addLine' }]));
     const description = await screen.findByTestId('invoice-inbox-review-line-2-description');
     expect(tid('invoice-inbox-review-lines-title')).toHaveTextContent('Líneas · 3');
-    expect(tid('invoice-inbox-review-line-2-tax')).toHaveValue('10%');
+    // The new row has the previous rate but no tax id yet: the picker shows the rate in its box.
+    expect(tid('invoice-inbox-review-line-2-tax-picker').querySelector('input')).toHaveValue('10%');
     await waitFor(() => expect(description).toHaveFocus());
   });
 
@@ -593,7 +593,7 @@ describe('editing — vendor resolution', () => {
     expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(L('invoiceInboxReviewVendorLinkedManual'));
   });
 
-  it('ambiguous: "Ninguno · crear proveedor nuevo" sends newVendor and shows the new-vendor block', async () => {
+  it('ambiguous: "Ninguno - crear nuevo proveedor o elegir existente" sends newVendor and shows the new-vendor block', async () => {
     await mountLoaded(ambiguousVendor());
     fireEvent.click(tid('invoice-inbox-review-vendor-none-option'));
     await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor' }]));
@@ -629,19 +629,17 @@ describe('editing — vendor resolution', () => {
     expect(tid('invoice-inbox-review-vendor-new-name')).toHaveValue('Nuevo SA');
   });
 
-  it('new: "Buscar existente" opens the search; the country is a picker that saves its name', async () => {
+  it('new: the country is a picker that saves its name', async () => {
     pickerItems([{ id: 'FR', name: 'Francia' }]);
     const review = makeReview({}, { header: { vendor: { state: 'new', candidates: [], extracted: { name: 'N', countryName: 'España' } } } });
     await mountLoaded(review);
-    fireEvent.click(tid('invoice-inbox-review-vendor-search-existing'));
-    expect(within(tid('invoice-inbox-review-vendor-new')).getByTestId('invoice-inbox-review-vendor-search')).toBeInTheDocument();
     // The committed country shows as a chip; opening it gives the search input.
     fireEvent.click(within(tid('invoice-inbox-review-vendor-new-country-field')).getByTestId('inline-add-field-inbox-vendor-country-chip'));
     const combo = await screen.findByTestId('inline-add-field-inbox-vendor-country');
     fireEvent.focus(combo);
     fireEvent.click(combo);
     fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-country-FR'));
-    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor', fields: { countryName: 'Francia' } }]));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor', fields: { countryName: 'FR' } }]));
   });
 
   it('none with extracted data offers "crear proveedor nuevo"; without data it does not', async () => {
@@ -668,6 +666,21 @@ describe('editing — vendor resolution', () => {
     expect(editOps()).toEqual([]);
     fireEvent.click(within(panel).getByTestId('invoice-inbox-review-vendor-candidate-V5'));
     await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 'V5' }]));
+  });
+
+  it('linked without candidates: Cambiar offers "+ Crear proveedor", which switches to the new-vendor form; with candidates it does not (the none option creates)', async () => {
+    const linked = (candidates) => makeReview({}, {
+      header: { vendor: { state: 'linked', id: 'V0', matchedBy: 'taxId', details: { name: 'ACME SL', taxId: 'B1', city: 'M' }, candidates, extracted: { name: 'Acme' } } },
+    });
+    const { unmount } = await mountLoaded(linked([{ id: 'V0', name: 'ACME SL', taxId: 'B1', city: 'M' }, { id: 'V5', name: 'ACME SA', taxId: 'B5', city: 'S' }]));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    expect(maybe('invoice-inbox-review-vendor-change-create')).toBeNull();
+    unmount();
+    posts = [];
+    await mountLoaded(linked([]));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    fireEvent.click(tid('invoice-inbox-review-vendor-change-create'));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor' }]));
   });
 });
 
@@ -700,15 +713,15 @@ describe('editing — product resolution', () => {
     })],
   });
 
-  it('ETP-6051: chosen by OCR: choosing the same candidate sends nothing and keeps "Elegido por OCR"', async () => {
+  it('ETP-6051: chosen by Copilot: choosing the same candidate sends nothing and keeps "Elegido por Copilot"', async () => {
     await mountLoaded(suggestedLine());
     fireEvent.click(tid('invoice-inbox-review-line-0-product'));
     fireEvent.click(tid('invoice-inbox-review-line-0-candidate-p0'));
     expect(editOps()).toEqual([]);
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot');
   });
 
-  it('ETP-6051: chosen by OCR: choosing another candidate sends selectProduct and the line becomes chosen by the user', async () => {
+  it('ETP-6051: chosen by Copilot: choosing another candidate sends selectProduct and the line becomes chosen by the user', async () => {
     await mountLoaded(suggestedLine());
     fireEvent.click(tid('invoice-inbox-review-line-0-product'));
     fireEvent.click(tid('invoice-inbox-review-line-0-candidate-p1'));
@@ -1009,12 +1022,13 @@ describe('editing — read-only documents', () => {
     expect(maybe('invoice-inbox-review-save-state')).toBeNull();
   });
 
-  it('a foreign receiver keeps only Discard in the footer', async () => {
+  it('a foreign receiver keeps only Discard in the header and renders no footer', async () => {
     await mountLoaded(ro({ status: 'ERROR', errorCode: 'FOREIGN_RECEIVER', editable: false }));
-    const footer = tid('invoice-inbox-review-footer');
-    expect(within(footer).getByTestId('invoice-inbox-review-discard')).toBeInTheDocument();
-    expect(within(footer).queryByTestId('invoice-inbox-review-confirm')).toBeNull();
-    expect(within(footer).queryByTestId('invoice-inbox-review-mark-reviewed')).toBeNull();
+    const actions = tid('invoice-inbox-review-header-actions');
+    expect(within(actions).getByTestId('invoice-inbox-review-discard')).toBeInTheDocument();
+    expect(within(actions).queryByTestId('invoice-inbox-review-confirm')).toBeNull();
+    expect(within(actions).queryByTestId('invoice-inbox-review-mark-reviewed')).toBeNull();
+    expect(maybe('invoice-inbox-review-footer')).toBeNull();
   });
 });
 
@@ -1144,6 +1158,9 @@ function taxAwareServer() {
   };
 }
 
+/** The chip of the compact tax picker: the rate of the line's tax (the editable cell, ETP-6361). */
+const taxChip = (position) => within(tid(`invoice-inbox-review-line-${position}-tax-picker`)).getByTestId(`inline-add-field-inbox-line-${position}-tax-chip`);
+
 async function pickTax(position, id) {
   const picker = within(tid(`invoice-inbox-review-line-${position}-tax-picker`));
   fireEvent.click(picker.getByTestId(`inline-add-field-inbox-line-${position}-tax-chip`));
@@ -1157,13 +1174,13 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     const release = holdWrites();
     await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
     await pickTax(0, 'T10');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('10%');
+    expect(taxChip(0)).toHaveTextContent('10%');
     expect(tid('invoice-inbox-review-total-tax-10')).toHaveTextContent(M(10));
     expect(maybe('invoice-inbox-review-total-tax-21')).toBeNull();
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(110));
     release();
     await waitFor(() => expect(saveState()).toHaveAttribute('data-state', 'saved'));
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('10%');
+    expect(taxChip(0)).toHaveTextContent('10%');
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(110));
     expect(editOps()).toEqual([{ op: 'setLine', index: 0, taxId: 'T10' }]);
   });
@@ -1174,12 +1191,12 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     const release = holdWrites();
     await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
     await pickTax(0, 'T10');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('…');
-    expect(tid('invoice-inbox-review-line-0-tax')).not.toHaveAttribute('aria-invalid');
+    expect(taxChip(0)).toHaveTextContent('…');
+    expect(tid('invoice-inbox-review-line-0-tax-picker')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryAllByTestId(/^invoice-inbox-review-total-tax-/).filter((n) => /total-tax-\d/.test(n.getAttribute('data-testid')))).toHaveLength(0);
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(100));
     release();
-    await waitFor(() => expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('10%'));
+    await waitFor(() => expect(taxChip(0)).toHaveTextContent('10%'));
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(110));
   });
 
@@ -1188,8 +1205,8 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     pickerItems([{ id: 'T0', label: 'Exento', rate: 0 }]);
     await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
     await pickTax(0, 'T0');
-    await waitFor(() => expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('0%'));
-    expect(tid('invoice-inbox-review-line-0-tax')).not.toHaveAttribute('aria-invalid');
+    await waitFor(() => expect(taxChip(0)).toHaveTextContent('0%'));
+    expect(tid('invoice-inbox-review-line-0-tax-picker')).not.toHaveAttribute('aria-invalid');
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(100));
   });
 
@@ -1209,7 +1226,8 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     await waitFor(() => expect(mockPickerFetch).toHaveBeenCalled());
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(posts).toHaveLength(0);
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('21%');
+    // The picker is still there, open on its search box.
+    expect(within(tid('invoice-inbox-review-line-0-tax-picker')).getByTestId('inline-add-field-inbox-line-0-tax')).toBeInTheDocument();
   });
 
   it('the selector query carries the supplier location when the vendor has one, and omits it when it does not', async () => {
@@ -1272,7 +1290,7 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     await waitFor(() => expect(saveState()).toHaveAttribute('data-state', 'error'));
     expect(tid('invoice-inbox-review-save-error')).toHaveTextContent(L('invoiceInboxSaveErrorUnknownTax'));
     expect(screen.queryByText(/not found in zone/)).toBeNull();
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('21%');
+    expect(taxChip(0)).toHaveTextContent('21%');
     expect(maybe('invoice-inbox-review-notice')).toBeNull();
   });
 
@@ -1281,8 +1299,9 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
       lines: [line({ taxRate: undefined, tax: undefined })],
       validation: { missing: ['line[0].tax'] },
     }));
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('—');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveAttribute('aria-invalid', 'true');
+    // No committed tax: the picker is the empty search box with the "—" placeholder, flagged invalid.
+    expect(within(tid('invoice-inbox-review-line-0-tax-picker')).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveAttribute('placeholder', '—');
+    expect(tid('invoice-inbox-review-line-0-tax-picker')).toHaveAttribute('aria-invalid', 'true');
     expect(tid('invoice-inbox-review-line-0-tax-picker')).toHaveAttribute('data-invalid', 'true');
     expect(tid('invoice-inbox-review-lines-error')).toHaveTextContent(L('invoiceInboxReviewTaxMissingError'));
   });
@@ -1299,8 +1318,9 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     await mountLoaded(makeReview(over, { lines: [taxedLine()] }));
     expect(maybe('invoice-inbox-review-line-0-tax-picker')).toBeNull();
     expect(mockPickerFetch).not.toHaveBeenCalled();
-    const name = maybe('invoice-inbox-review-line-0-tax-name');
-    if (name) expect(name).toHaveTextContent('IVA 21%');
+    // A locked document lists its lines as text: the rate sits in the detail line, there is no VAT cell.
+    expect(maybe('invoice-inbox-review-line-0-tax')).toBeNull();
+    expect(tid('invoice-inbox-review-line-0-detail')).toHaveTextContent('21');
     expect(posts).toHaveLength(0);
   });
 
@@ -1309,7 +1329,7 @@ describe('editing — tax selector variants (ETP-6050 S2)', () => {
     await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
     fireEvent.click(tid('invoice-inbox-review-add-line'));
     await waitFor(() => expect(editOps()).toEqual([{ op: 'addLine' }, { op: 'setLine', index: 1, taxId: 'T21' }]));
-    await waitFor(() => expect(tid('invoice-inbox-review-line-1-tax')).toHaveValue('21%'));
+    await waitFor(() => expect(taxChip(1)).toHaveTextContent('21%'));
   });
 
   it('addLine on a line with a rate but NO tax id sends only addLine (the server default applies)', async () => {
@@ -1509,7 +1529,7 @@ describe('editing — any sign, zero and missing values (ETP-6050 S2)', () => {
     typeAndBlur('invoice-inbox-review-line-0-quantity', '3');
     await waitFor(() => expect(editOps()).toEqual([{ op: 'setLine', index: 0, quantity: 3 }]));
     await waitFor(() => expect(tid('invoice-inbox-review-line-0-quantity')).not.toHaveAttribute('aria-invalid'));
-    expect(tid('invoice-inbox-review-pending')).not.toHaveTextContent(/pendiente/);
+    expect(maybe('invoice-inbox-review-pending')).toBeNull();
     expect(tid('invoice-inbox-review-mark-reviewed')).not.toBeDisabled();
   });
 
@@ -1961,6 +1981,75 @@ describe('editing — confirm flushes the autosave first (ETP-6051)', () => {
   });
 });
 
+describe('editing — the panel mismatch banner follows the document, not the list row; the confirm popup has no mismatch note (ETP-6361)', () => {
+  const printed = (totalAmount) => makeReview({}, { header: { totalAmount, totalSource: 'printed' } });
+  const openConfirm = async () => {
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+  };
+
+  it('no banner when lines and printed total are 121,00, even though the list row still carries totalMismatch Y', async () => {
+    await mountLoaded(printed(121), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
+    expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull();
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+
+  it('the banner shows when the document really diverges (list row says N), and the popup still has no mismatch note', async () => {
+    await mountLoaded(printed(150), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'N' }, onConfirmed: vi.fn() });
+    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+
+  it('an edit that makes the lines match the printed total clears the banner', async () => {
+    await mountLoaded(printed(60.5), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', totalMismatch: 'Y' }, onConfirmed: vi.fn() });
+    expect(tid('invoice-inbox-review-banner-mismatch')).toBeInTheDocument();
+    typeAndBlur('invoice-inbox-review-line-0-quantity', '1');
+    await waitFor(() => expect(maybe('invoice-inbox-review-banner-mismatch')).toBeNull());
+    await openConfirm();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+  });
+});
+
+describe('editing — the single confirm popup summary shows the panel total and vendor, not the list row (ETP-6361 live QA, BUG-A)', () => {
+  const stale = { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', grandTotalAmount: 121 };
+  const dialogTotal = () => tid('invoice-inbox-confirm-single-total-value');
+  const openConfirm = async () => {
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+  };
+
+  it('after editing a quantity the popup total equals the panel total, not the saved 121', async () => {
+    await mountLoaded(makeReview(), { row: stale, onConfirmed: vi.fn() });
+    typeAndBlur('invoice-inbox-review-line-0-quantity', '21');
+    await waitFor(() => expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(1270.5)));
+    await openConfirm();
+    expect(dialogTotal()).toHaveTextContent(M(1270.5));
+    expect(dialogTotal()).not.toHaveTextContent(M(121));
+  });
+
+  it('with a global discount the popup total is the discounted panel total', async () => {
+    await mountLoaded(makeReview(), { row: stale, onConfirmed: vi.fn() });
+    typeAndBlur('invoice-inbox-review-discount-input', '10');
+    await waitFor(() => expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(108.9)));
+    await openConfirm();
+    expect(dialogTotal()).toHaveTextContent(M(108.9));
+  });
+
+  it('an unedited document shows its own total even when the list row carries none', async () => {
+    await mountLoaded(makeReview(), { row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW' }, onConfirmed: vi.fn() });
+    await openConfirm();
+    expect(dialogTotal()).toHaveTextContent(M(121));
+  });
+
+  it('the vendor cell falls back to the list row identifier when the panel has no vendor yet', async () => {
+    await mountLoaded(makeReview(), { row: { ...stale, 'businessPartner$_identifier': 'ACME SL' }, onConfirmed: vi.fn() });
+    await openConfirm();
+    expect(tid('invoice-inbox-confirm-single-vendor-value')).toHaveTextContent('ACME SL');
+  });
+});
+
 describe('editing — new product pre-fill source hints (ETP-6051)', () => {
   const newLine = (fresh, extra = {}) => line({ ...extra, product: { state: 'new', id: null, candidates: [], new: fresh } });
   const hint = (kind) => maybe(`invoice-inbox-review-line-0-new-${kind}-source`);
@@ -2311,5 +2400,676 @@ describe('editing — currency field (ETP-6051)', () => {
       fireEvent.click(tid('invoice-inbox-review-currency-use-shown'));
       await waitFor(() => expect(editOps()).toEqual([{ op: 'setCurrency', currencyId: 'EUR1' }]));
     });
+  });
+});
+
+// ── ETP-6361 ─────────────────────────────────────────────────────────────────────────────
+
+describe('editing — "Buscar existente" vendor selector (ETP-6361)', () => {
+  const newVendorReview = () => makeReview({}, {
+    header: { vendor: { state: 'new', candidates: [], extracted: { name: 'Nuevo SL', taxId: 'X1', city: 'Paris' } } },
+    validation: { missing: [] },
+  });
+  const openSearch = async () => {
+    await mountLoaded(newVendorReview());
+    fireEvent.click(tid('invoice-inbox-review-vendor-search-existing'));
+  };
+
+  it('hides the OCR block and shows ONLY the vendor selector', async () => {
+    await openSearch();
+    expect(tid('invoice-inbox-review-vendor-existing')).toBeInTheDocument();
+    expect(maybe('invoice-inbox-review-vendor-new')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-new-name')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-new-hint')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-search-existing')).toBeNull();
+    expect(within(tid('invoice-inbox-review-vendor-existing')).getByTestId('VendorSelect__inbox-vendor-existing')).toBeInTheDocument();
+  });
+
+  it('the search box opens focused with the translated placeholder', async () => {
+    await openSearch();
+    const box = within(tid('invoice-inbox-review-vendor-existing')).getByRole('combobox');
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box).toHaveAttribute('placeholder', L('invoiceInboxReviewVendorSearchPlaceholder'));
+  });
+
+  it('"+ Crear proveedor" is the first entry and goes back to the new-vendor form with the OCR data, writing nothing', async () => {
+    pickerItems([{ id: 'V9', name: 'Existente SA', taxId: 'T9', city: 'Lyon' }]);
+    await openSearch();
+    const box = within(tid('invoice-inbox-review-vendor-existing')).getByRole('combobox');
+    fireEvent.focus(box);
+    const create = await screen.findByTestId('action-create-inbox-vendor-existing');
+    expect(create).toHaveTextContent(L('invoiceInboxReviewVendorCreateEntry'));
+    fireEvent.mouseDown(create);
+    expect(maybe('invoice-inbox-review-vendor-existing')).toBeNull();
+    expect(tid('invoice-inbox-review-vendor-new')).toBeInTheDocument();
+    expect(tid('invoice-inbox-review-vendor-new-name')).toHaveValue('Nuevo SL');
+    expect(posts).toHaveLength(0);
+  });
+
+  it('Cancelar returns to the new-vendor form and writes nothing', async () => {
+    await openSearch();
+    fireEvent.click(tid('invoice-inbox-review-vendor-search-cancel'));
+    expect(maybe('invoice-inbox-review-vendor-existing')).toBeNull();
+    expect(tid('invoice-inbox-review-vendor-new-name')).toHaveValue('Nuevo SL');
+    expect(posts).toHaveLength(0);
+  });
+
+  it('picking a vendor links it: selectVendor with the picked id', async () => {
+    pickerItems([{ id: 'V9', name: 'Existente SA', taxId: 'T9', city: 'Lyon' }]);
+    await openSearch();
+    const box = within(tid('invoice-inbox-review-vendor-existing')).getByRole('combobox');
+    fireEvent.focus(box);
+    fireEvent.mouseDown(await screen.findByTestId('option-inbox-vendor-existing-V9'));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 'V9' }]));
+  });
+
+  it('the vendor rows show the name and "tax id · city"', async () => {
+    pickerItems([{ id: 'V9', name: 'Existente SA', taxId: 'T9', city: 'Lyon' }]);
+    await openSearch();
+    fireEvent.focus(within(tid('invoice-inbox-review-vendor-existing')).getByRole('combobox'));
+    const option = await screen.findByTestId('option-inbox-vendor-existing-V9');
+    expect(option).toHaveTextContent('Existente SA');
+    expect(option).toHaveTextContent('T9');
+    expect(option).toHaveTextContent('Lyon');
+  });
+
+  it('searches the purchase-invoice vendor selector with isVendor=Y', async () => {
+    pickerItems([]);
+    await openSearch();
+    fireEvent.focus(within(tid('invoice-inbox-review-vendor-existing')).getByRole('combobox'));
+    await waitFor(() => expect(mockPickerFetch).toHaveBeenCalled());
+    const url = mockPickerFetch.mock.calls.at(-1)[0];
+    expect(url).toContain('/purchase-invoice/header/selectors/C_BPartner_ID');
+    expect(url).toContain('isVendor=Y');
+  });
+
+  it('a read-only document has no "Buscar existente" button that opens the selector', async () => {
+    await mountLoaded(makeReview({ editable: false }, { header: { vendor: { state: 'new', candidates: [], extracted: { name: 'N' } } } }));
+    const button = maybe('invoice-inbox-review-vendor-search-existing');
+    if (button) fireEvent.click(button);
+    expect(maybe('invoice-inbox-review-vendor-existing')).toBeNull();
+  });
+});
+
+describe('editing — compact tax picker and new-product tax (ETP-6361)', () => {
+  it('the editable cell is the compact picker: the old read-only input and the tax-name label are gone', async () => {
+    await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
+    expect(tid('invoice-inbox-review-line-0-tax-picker')).toBeInTheDocument();
+    expect(maybe('invoice-inbox-review-line-0-tax')).toBeNull();
+    expect(maybe('invoice-inbox-review-line-0-tax-name')).toBeNull();
+  });
+
+  it('the closed picker shows the RATE, the open menu the full tax names', async () => {
+    pickerItems([{ id: 'T21', label: 'IVA 21%', rate: 21 }, { id: 'T10', label: 'IVA 10%', rate: 10 }]);
+    await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
+    expect(taxChip(0)).toHaveTextContent('21%');
+    expect(taxChip(0)).not.toHaveTextContent('IVA');
+    fireEvent.click(taxChip(0));
+    expect(await screen.findByTestId('inline-add-option-inbox-line-0-tax-T10')).toHaveTextContent('IVA 10%');
+  });
+
+  it('the search box of the open picker carries the translated tax placeholder', async () => {
+    await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
+    fireEvent.click(taxChip(0));
+    expect(await screen.findByTestId('inline-add-field-inbox-line-0-tax')).toHaveAttribute('placeholder', L('invoiceInboxReviewTaxPlaceholder'));
+  });
+
+  it('a new product shows a DISABLED "Impuesto" field with the rate of its line', async () => {
+    await mountLoaded(makeReview({}, { lines: [line({ taxRate: 21, product: { state: 'new', id: null, candidates: [], new: { name: 'Tornillo' } } })] }));
+    fireEvent.click(tid('invoice-inbox-review-line-0-product'));
+    const field = tid('invoice-inbox-review-line-0-new-tax');
+    expect(field).toHaveTextContent(L('invoiceInboxReviewProductTax'));
+    const input = tid('invoice-inbox-review-line-0-new-tax-value');
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue(L('invoiceInboxReviewProductTaxLine', { rate: '21' }));
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a new product whose line has no tax asks to set it on the line', async () => {
+    await mountLoaded(makeReview({}, { lines: [line({ taxRate: undefined, tax: undefined, product: { state: 'new', id: null, candidates: [], new: { name: 'Tornillo' } } })] }));
+    fireEvent.click(tid('invoice-inbox-review-line-0-product'));
+    expect(tid('invoice-inbox-review-line-0-new-tax-value')).toHaveValue(L('invoiceInboxReviewProductTaxUnset'));
+    expect(tid('invoice-inbox-review-line-0-new-tax-value')).toBeDisabled();
+  });
+
+  it('typing in the disabled field writes nothing', async () => {
+    await mountLoaded(makeReview({}, { lines: [line({ product: { state: 'new', id: null, candidates: [], new: { name: 'T' } } })] }));
+    fireEvent.click(tid('invoice-inbox-review-line-0-product'));
+    fireEvent.change(tid('invoice-inbox-review-line-0-new-tax-value'), { target: { value: '99' } });
+    expect(posts).toHaveLength(0);
+  });
+});
+
+describe('editing — global discount row (ETP-6361)', () => {
+  const withDiscount = (discount, over = {}) => makeReview(over, { header: { discount }, lines: [line({ quantity: 2, unitPrice: 50, taxRate: 21 })] });
+
+  it('is an editable row even with no discount: percent input and a dash for the amount', async () => {
+    await mountLoaded();
+    expect(tid('invoice-inbox-review-discount-label')).toHaveTextContent(L('invoiceInboxReviewTotalGlobalDiscount'));
+    expect(tid('invoice-inbox-review-discount-input')).toHaveValue('');
+    expect(tid('invoice-inbox-review-discount-amount')).toHaveTextContent('—');
+    expect(maybe('invoice-inbox-review-discount-hint')).toBeNull();
+  });
+
+  it('shows the percent, the amount taken off and the base it applies to, and lowers base and total', async () => {
+    await mountLoaded(withDiscount(10));
+    expect(tid('invoice-inbox-review-discount-input')).toHaveValue('10');
+    expect(tid('invoice-inbox-review-discount-amount')).toHaveTextContent(`−${M(10)}`);
+    expect(tid('invoice-inbox-review-discount-hint')).toHaveTextContent(M(100));
+    expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(90));
+    expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(108.9));
+  });
+
+  it('typing a percent autosaves setHeader {discount} and the totals follow at once', async () => {
+    await mountLoaded();
+    typeAndBlur('invoice-inbox-review-discount-input', '10');
+    expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(90));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', discount: 10 }]));
+  });
+
+  it('a decimal comma is parsed', async () => {
+    await mountLoaded();
+    typeAndBlur('invoice-inbox-review-discount-input', '2,5');
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', discount: 2.5 }]));
+  });
+
+  it('emptying the field sends discount null', async () => {
+    await mountLoaded(withDiscount(10));
+    typeAndBlur('invoice-inbox-review-discount-input', '');
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', discount: null }]));
+  });
+
+  it('text that is not a number writes nothing', async () => {
+    await mountLoaded();
+    typeAndBlur('invoice-inbox-review-discount-input', 'abc');
+    await act(async () => { await Promise.resolve(); });
+    expect(posts).toHaveLength(0);
+  });
+
+  it('re-typing the same value writes nothing', async () => {
+    await mountLoaded(withDiscount(10));
+    typeAndBlur('invoice-inbox-review-discount-input', '10');
+    await act(async () => { await Promise.resolve(); });
+    expect(posts).toHaveLength(0);
+  });
+
+  /** Types a discount and waits for the 422, WITHOUT leaving the field (the refused text stays in the input). */
+  const typeRefused = async (text = '150') => {
+    respond = () => refusal(422, { code: 'invalid_discount', field: 'discount', min: 0, max: 100 });
+    await mountLoaded();
+    const input = tid('invoice-inbox-review-discount-input');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: text } });
+    await waitFor(() => expect(tid('invoice-inbox-review-discount-error')).toBeInTheDocument(), { timeout: 3000 });
+    return input;
+  };
+  const gone = () => expect(maybe('invoice-inbox-review-discount-error')).toBeNull();
+
+  it('a 422 invalid_discount shows the message with the range under the field for the refused text, and the value is not kept', async () => {
+    const input = await typeRefused();
+    expect(tid('invoice-inbox-review-discount-error')).toHaveTextContent(L('invoiceInboxReviewDiscountRange', { min: 0, max: 100 }));
+    expect(tid('invoice-inbox-review-discount-error')).toHaveAttribute('role', 'alert');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(tid('invoice-inbox-review-save-error')).toBeInTheDocument();
+    // The refused 150 is NOT the document's discount: the totals stay undiscounted.
+    expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(100));
+    expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(121));
+    expect(tid('invoice-inbox-review-discount-amount')).toHaveTextContent('—');
+  });
+
+  it('changing the text to another value removes BOTH the under-field and the header message', async () => {
+    const input = await typeRefused();
+    fireEvent.change(input, { target: { value: '15' } });
+    gone();
+    expect(maybe('invoice-inbox-review-save-error')).toBeNull();
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('leaving the field (blur) keeps the range message and sends ONE apply POST only (the refused text is not re-sent)', async () => {
+    const input = await typeRefused();
+    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => { await Promise.resolve(); });
+    expect(posts.filter((p) => p.url.endsWith('/action/apply'))).toHaveLength(1);
+    expect(tid('invoice-inbox-review-discount-error')).toHaveTextContent(L('invoiceInboxReviewDiscountRange', { min: 0, max: 100 }));
+    expect(input).toHaveValue('');
+    expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(100));
+  });
+
+  it('refocusing the field after the blur removes the message and the header copy', async () => {
+    const input = await typeRefused();
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    gone();
+    expect(maybe('invoice-inbox-review-save-error')).toBeNull();
+  });
+
+  it('a second refused attempt shows the message again', async () => {
+    const input = await typeRefused('150');
+    fireEvent.change(input, { target: { value: '200' } });
+    gone();
+    await waitFor(() => expect(tid('invoice-inbox-review-discount-error')).toBeInTheDocument(), { timeout: 3000 });
+    expect(tid('invoice-inbox-review-discount-error')).toHaveTextContent(L('invoiceInboxReviewDiscountRange', { min: 0, max: 100 }));
+    expect(posts.filter((p) => p.url.endsWith('/action/apply'))).toHaveLength(2);
+  });
+
+  it('an out-of-range OCR discount is flagged with the missing-discount message and is not applied', async () => {
+    await mountLoaded(makeReview({}, {
+      header: { discount: 150 }, lines: [line({ quantity: 2, unitPrice: 50, taxRate: 21 })], validation: { missing: ['discount'] },
+    }));
+    expect(tid('invoice-inbox-review-discount-error')).toHaveTextContent(L('invoiceInboxReviewMissingDiscount'));
+    expect(tid('invoice-inbox-review-total-base')).toHaveTextContent(M(100));
+  });
+
+  it('a settled document shows the percent as text, and no row when it has no discount', async () => {
+    const { unmount } = await mountLoaded(withDiscount(10, { status: 'CONFIRMED', editable: false, invoice: { documentNo: 'F-1' } }));
+    expect(tid('invoice-inbox-review-discount-percent')).toHaveTextContent('10 %');
+    expect(maybe('invoice-inbox-review-discount-input')).toBeNull();
+    unmount();
+    await mountLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { documentNo: 'F-1' } }));
+    expect(maybe('invoice-inbox-review-discount')).toBeNull();
+  });
+});
+
+describe('editing — "Reprocesar" in the panel header (ETP-6361)', () => {
+  const button = () => screen.queryByTestId('invoice-inbox-review-reprocess');
+
+  it('is not offered when the page gives no onReprocess', async () => {
+    await mountLoaded();
+    expect(button()).toBeNull();
+  });
+
+  it.each(['PENDING_REVIEW', 'READY', 'ERROR'])('is offered for a %s document and opens the page confirmation with it', async (status) => {
+    const onReprocess = vi.fn();
+    await mountLoaded(makeReview({ status }), { onReprocess });
+    expect(button()).toHaveTextContent(L('invoiceInboxBulkReprocess'));
+    fireEvent.click(button());
+    await waitFor(() => expect(onReprocess).toHaveBeenCalledTimes(1));
+    expect(onReprocess.mock.calls[0][0]).toMatchObject({ id: 'D1' });
+  });
+
+  it.each(['CONFIRMED', 'DISCARDED', 'PROCESSING'])('is not offered for a %s document', async (status) => {
+    await mountLoaded(makeReview({ status, editable: false }), { onReprocess: vi.fn() });
+    expect(button()).toBeNull();
+  });
+
+  it('flushes a pending autosave BEFORE asking to reprocess', async () => {
+    const onReprocess = vi.fn();
+    await mountLoaded(makeReview(), { onReprocess });
+    const price = tid('invoice-inbox-review-line-0-price');
+    fireEvent.focus(price);
+    fireEvent.change(price, { target: { value: '12' } });
+    expect(posts).toHaveLength(0);
+    fireEvent.click(button());
+    await waitFor(() => expect(onReprocess).toHaveBeenCalledTimes(1));
+    expect(editOps()).toEqual([{ op: 'setLine', index: 0, unitPrice: 12 }]);
+    expect(posts).toHaveLength(1);
+  });
+
+  it('does not ask to reprocess when the flush fails', async () => {
+    const onReprocess = vi.fn();
+    respond = () => refusal(422, { code: 'invalid_value', field: 'unitPrice', index: 0 });
+    await mountLoaded(makeReview(), { onReprocess });
+    const price = tid('invoice-inbox-review-line-0-price');
+    fireEvent.focus(price);
+    fireEvent.change(price, { target: { value: '12' } });
+    fireEvent.click(button());
+    await waitFor(() => expect(saveState()).toHaveAttribute('data-state', 'error'));
+    expect(onReprocess).not.toHaveBeenCalled();
+  });
+});
+
+describe('editing — vendor selector of a document without vendor (ETP-6361 D2)', () => {
+  const noVendor = (extracted = {}) => makeReview({}, { header: { vendor: { state: 'none', extracted } }, validation: { missing: ['vendor'] } });
+  const select = () => within(tid('invoice-inbox-review-vendor-search'));
+
+  it('renders the VendorSelect inside the search container (not the plain picker list)', async () => {
+    await mountLoaded(noVendor());
+    expect(select().getByTestId('VendorSelect__inbox-vendor')).toBeInTheDocument();
+    expect(select().getByRole('combobox')).toHaveAttribute('placeholder', L('invoiceInboxReviewVendorSearchPlaceholder'));
+  });
+
+  it('does not steal the focus or open the list when the panel opens', async () => {
+    pickerItems([{ id: 'V9', name: 'Existente SA', taxId: 'T9', city: 'Lyon' }]);
+    await mountLoaded(noVendor());
+    await act(async () => { await Promise.resolve(); });
+    expect(select().getByRole('combobox')).not.toHaveFocus();
+    expect(maybe('option-inbox-vendor-V9')).toBeNull();
+    expect(maybe('action-create-inbox-vendor')).toBeNull();
+  });
+
+  it('picking a vendor links it with selectVendor', async () => {
+    pickerItems([{ id: 'V9', name: 'Existente SA', taxId: 'T9', city: 'Lyon' }]);
+    await mountLoaded(noVendor());
+    fireEvent.focus(select().getByRole('combobox'));
+    fireEvent.mouseDown(await screen.findByTestId('option-inbox-vendor-V9'));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 'V9' }]));
+  });
+
+  it('"+ Crear proveedor" creates the vendor from the extracted data (newVendor)', async () => {
+    await mountLoaded(noVendor({ name: 'Algo SL' }));
+    fireEvent.focus(select().getByRole('combobox'));
+    const create = await screen.findByTestId('action-create-inbox-vendor');
+    expect(create).toHaveTextContent(L('invoiceInboxReviewVendorCreateEntry'));
+    fireEvent.mouseDown(create);
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor' }]));
+  });
+
+  it('a read-only document keeps the inert hint instead of the selector', async () => {
+    await mountLoaded(makeReview({ editable: false }, { header: { vendor: { state: 'none', extracted: {} } } }));
+    expect(maybe('invoice-inbox-review-vendor-search')).toBeNull();
+  });
+});
+
+describe('editing — "No results" row of the entity pickers (ETP-6361 D4)', () => {
+  it('a typed search with no match shows the translated "No results" row, non-selectable', async () => {
+    pickerItems([]);
+    await mountLoaded(makeReview({}, { lines: [taxedLine()] }));
+    fireEvent.click(taxChip(0));
+    const box = await screen.findByTestId('inline-add-field-inbox-line-0-tax');
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    const row = await screen.findByTestId('inline-add-options-inbox-line-0-tax-no-results');
+    expect(row).toHaveTextContent(L('noResults'));
+    expect(row.getAttribute('role')).not.toBe('option');
+    expect(posts).toHaveLength(0);
+  });
+});
+
+describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
+  const cand = (id, similarity, extra = {}) => ({
+    id, name: `Vendor ${id}`, taxId: `T${id}`, city: 'Madrid', ...(similarity === undefined ? {} : { similarity }), ...extra,
+  });
+  /** A vendor the server linked by similarity: the best candidate is the chosen one. */
+  const similarityReview = (candidates, over = {}, reviewOver = {}) => makeReview(reviewOver, {
+    header: {
+      vendor: {
+        state: 'linked', matchedBy: 'similarity', id: candidates[0].id, name: candidates[0].name,
+        similarity: candidates[0].similarity, candidates, extracted: { name: 'Vendr Document' }, ...over,
+      },
+    },
+  });
+  const pct = (value) => L('invoiceInboxReviewCandidateSimilarity', { similarity: value });
+  const checkedIds = () => [...tid('invoice-inbox-review-vendor-change-panel').querySelectorAll('[role="radio"][aria-checked="true"]')]
+    .map((el) => el.getAttribute('data-testid'));
+
+  describe('70-80 %: the list starts EXPANDED with the chosen one checked', () => {
+    const review = () => similarityReview([cand('s0', 75, { probable: true }), cand('s1', 72, { probable: false }), cand('s2', 70, { probable: false })]);
+
+    it('shows the panel, the chosen candidate checked and nothing else', async () => {
+      await mountLoaded(review());
+      expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
+      expect(tid('invoice-inbox-review-vendor-name')).toHaveTextContent('Vendor s0');
+      expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s0']);
+      expect(tid('invoice-inbox-review-vendor-candidate-s1')).toHaveAttribute('aria-checked', 'false');
+      expect(tid('invoice-inbox-review-vendor-candidate-s2')).toHaveAttribute('aria-checked', 'false');
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+      expect(posts).toHaveLength(0);
+    });
+
+    it('tags the card "Elegido por Copilot · 75 %" and shows the percentage of every candidate', async () => {
+      await mountLoaded(review());
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(L('invoiceInboxReviewVendorLinkedBySimilarityPct', { similarity: 75 }));
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 75 %');
+      expect(tid('invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveTextContent(pct(75));
+      expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(72));
+      expect(tid('invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveTextContent(pct(70));
+    });
+
+    it('lists the candidates before the search and keeps "Ninguno - crear nuevo proveedor o elegir existente" last', async () => {
+      await mountLoaded(review());
+      const panel = tid('invoice-inbox-review-vendor-change-panel');
+      const order = [...panel.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'))
+        .filter((id) => /^invoice-inbox-review-vendor-(candidate-[^-]+|none-option|search)$/.test(id));
+      expect(order).toEqual([
+        'invoice-inbox-review-vendor-candidate-s0', 'invoice-inbox-review-vendor-candidate-s1', 'invoice-inbox-review-vendor-candidate-s2',
+        'invoice-inbox-review-vendor-none-option', 'invoice-inbox-review-vendor-search',
+      ]);
+      expect(tid('invoice-inbox-review-vendor-none-option')).toHaveTextContent('Ninguno - crear nuevo proveedor o elegir existente');
+      expect(tid('invoice-inbox-review-vendor-none-option')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('"Cambiar" collapses the open list', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-others')).toHaveTextContent(L('invoiceInboxReviewVendorOthersProbable', { count: 2 }));
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s0']);
+    });
+  });
+
+  describe('above 80 %: the list starts COLLAPSED', () => {
+    const review = (candidates = [cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]) => similarityReview(candidates);
+
+    it('shows only the card, the "Elegido por Copilot · 86 %" tag and "2 otros proveedores probables"', async () => {
+      await mountLoaded(review());
+      expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-name')).toHaveTextContent('Vendor s0');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 86 %');
+      expect(tid('invoice-inbox-review-vendor-others')).toHaveTextContent('2 otros proveedores probables');
+      expect(maybe('invoice-inbox-review-vendor-candidate-s1')).toBeNull();
+      expect(posts).toHaveLength(0);
+    });
+
+    it('a single other candidate reads "1 otro proveedor probable"; none reads nothing', async () => {
+      const { unmount } = await mountLoaded(review([cand('s0', 90), cand('s1', 75)]));
+      expect(tid('invoice-inbox-review-vendor-others')).toHaveTextContent(L('invoiceInboxReviewVendorOthersProbableOne'));
+      expect(tid('invoice-inbox-review-vendor-others')).toHaveTextContent('1 otro proveedor probable');
+      unmount();
+      await mountLoaded(review([cand('s0', 90)]));
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+    });
+
+    it('"Cambiar" expands the list with the chosen one checked and hides the "others" line; again collapses it', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s0']);
+      expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(74));
+      expect(tid('invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveTextContent(pct(71));
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-none-option')).toHaveTextContent(L('invoiceInboxReviewVendorCreateNew'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-others')).toBeInTheDocument();
+    });
+
+    it('the best candidate decides, not the chosen one: a 70 % choice next to an 85 % candidate is collapsed', async () => {
+      await mountLoaded(similarityReview([cand('s0', 70), cand('s1', 85)]));
+      expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 70 %');
+    });
+  });
+
+  it.each([
+    [70, true], [80, true], [80.01, false], [100, false],
+  ])('a best similarity of %s starts %s (expanded)', async (similarity, expanded) => {
+    await mountLoaded(similarityReview([cand('s0', similarity), cand('s1', 70)]));
+    expect(maybe('invoice-inbox-review-vendor-change-panel') !== null).toBe(expanded);
+    expect(maybe('invoice-inbox-review-vendor-others') !== null).toBe(!expanded);
+  });
+
+  describe('the user picks another candidate', () => {
+    const review = () => similarityReview([cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]);
+
+    it('sends selectVendor, tags the card "Elegido por ti" and keeps the list with its percentages', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s1'));
+      await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 's1' }]));
+      expect(tid('invoice-inbox-review-vendor-name')).toHaveTextContent('Vendor s1');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por ti');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).not.toHaveTextContent('OCR');
+      expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s1']);
+      expect(tid('invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveTextContent(pct(86));
+      expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(74));
+    });
+
+    it('the list stays open after the pick even when the best similarity is above 80', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s2'));
+      await waitFor(() => expect(editOps()).toHaveLength(1));
+      expect(tid('invoice-inbox-review-vendor-change-panel')).toBeInTheDocument();
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+    });
+
+    it('can go back to the OCR candidate: a second selectVendor with the first id', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s1'));
+      await waitFor(() => expect(editOps()).toHaveLength(1));
+      fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s0'));
+      await waitFor(() => expect(editOps()).toEqual([{ op: 'selectVendor', id: 's1' }, { op: 'selectVendor', id: 's0' }]));
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por ti');
+    });
+
+    it('choosing the vendor that is already chosen sends nothing and keeps the OCR tag', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s0'));
+      await act(async () => { await Promise.resolve(); });
+      expect(editOps()).toEqual([]);
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 86 %');
+    });
+
+    it('"Ninguno - crear nuevo proveedor o elegir existente" sends newVendor and turns the section into the new-vendor form', async () => {
+      await mountLoaded(review());
+      fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+      fireEvent.click(tid('invoice-inbox-review-vendor-none-option'));
+      await waitFor(() => expect(editOps()).toEqual([{ op: 'newVendor' }]));
+      expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'new');
+      expect(tid('invoice-inbox-review-vendor-new-name')).toHaveValue('Vendr Document');
+    });
+  });
+
+  describe('without a usable number', () => {
+    it('the tag is "Elegido por Copilot" with no percentage, the list starts expanded and no candidate shows one', async () => {
+      await mountLoaded(similarityReview([cand('s0'), cand('s1', 'n/a')], { similarity: undefined }));
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(/^Elegido por Copilot$/);
+      expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s0']);
+      expect(maybe('invoice-inbox-review-vendor-candidate-s0-similarity')).toBeNull();
+      expect(maybe('invoice-inbox-review-vendor-candidate-s1-similarity')).toBeNull();
+    });
+
+    it('similarity given as "78", "78%" and "78,5" is shown rounded', async () => {
+      await mountLoaded(similarityReview([cand('s0', '78,5'), cand('s1', '78%'), cand('s2', '78')]));
+      expect(tid('invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveTextContent(pct(79));
+      expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(78));
+      expect(tid('invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveTextContent(pct(78));
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 79 %');
+    });
+  });
+
+  it('a locked (not editable) document shows the vendor as plain text, with no tag and no candidate list, even at 75 %', async () => {
+    await mountLoaded(similarityReview([cand('s0', 75), cand('s1', 72)], {}, { editable: false }));
+    expect(tid('invoice-inbox-review-vendor-plain')).toHaveTextContent('Vendor s0');
+    expect(maybe('invoice-inbox-review-vendor-matched-by')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+    expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+  });
+
+  describe('every other match keeps its own tag and list', () => {
+    it('linked by tax id: green tag, no "others" line, list collapsed even with candidates', async () => {
+      await mountLoaded(makeReview({}, {
+        header: { vendor: { state: 'linked', matchedBy: 'taxId', id: 's0', details: { name: 'ACME', taxId: 'B1', city: 'M' }, candidates: [cand('s0', 95), cand('s1', 90)], extracted: {} } },
+      }));
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(L('invoiceInboxReviewVendorLinkedByTaxId'));
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+      expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
+    });
+
+    it('ambiguous by tax id: the list is unchanged, without numbers, nothing preselected, "Ninguno" text present', async () => {
+      await mountLoaded(ambiguousVendor());
+      expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'ambiguous');
+      expect(tid('invoice-inbox-review-vendor-ambiguous').querySelectorAll('[data-testid$="-similarity"]')).toHaveLength(0);
+      expect(tid('invoice-inbox-review-vendor-ambiguous').querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(0);
+      expect(maybe('invoice-inbox-review-vendor-others')).toBeNull();
+      expect(tid('invoice-inbox-review-vendor-none-option')).toHaveTextContent('Ninguno - crear nuevo proveedor o elegir existente');
+      expect(tid('invoice-inbox-review-vendor-none-option')).toHaveTextContent(L('invoiceInboxReviewVendorCreateNew'));
+      expect(tid('invoice-inbox-review-vendor-ambiguous-title')).toHaveTextContent(L('invoiceInboxReviewVendorAmbiguousTitle', { count: 2 }));
+      expect(posts).toHaveLength(0);
+    });
+  });
+});
+
+describe('editing — product lines by match quality (ETP-6361)', () => {
+  const pcand = (id, similarity, extra = {}) => ({
+    id, name: `Tornillo ${id}`, searchKey: `T-${id}`, category: 'Cat', uom: 'Ud', ...(similarity === undefined ? {} : { similarity }), ...extra,
+  });
+  const reviewWith = (product, missing = []) => makeReview({}, {
+    lines: [line({ description: 'Tornillo', product })],
+    validation: { missing },
+  });
+  const suggested = (similarity = 72) => reviewWith({
+    state: 'linked', matchedBy: 'suggested', id: 'p0', details: { name: 'Tornillo p0', searchKey: 'T-p0' },
+    candidates: [pcand('p0', similarity), pcand('p1', 66)],
+  });
+  const ambiguous = (similarity = 63) => reviewWith({
+    state: 'ambiguous', id: null, similarity, candidates: [pcand('p0', similarity), pcand('p1', 55), pcand('p2', 52)],
+  }, ['line[0].product']);
+  const chip = () => tid('invoice-inbox-review-line-0-product');
+  const radios = () => [...tid('invoice-inbox-review-line-0').querySelectorAll('[role="radio"]')];
+
+  it('suggested (>= 70 %): the line is collapsed and the chip reads "Elegido por Copilot · 72 %"', async () => {
+    await mountLoaded(suggested());
+    expect(chip()).toHaveAttribute('aria-expanded', 'false');
+    expect(chip()).toHaveAttribute('data-state', 'ok');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
+    expect(radios()).toHaveLength(0);
+    expect(posts).toHaveLength(0);
+  });
+
+  it('suggested: opening the chip shows the chosen candidate checked with every percentage', async () => {
+    await mountLoaded(suggested());
+    fireEvent.click(chip());
+    expect(tid('invoice-inbox-review-line-0-candidate-p0')).toHaveAttribute('aria-checked', 'true');
+    expect(tid('invoice-inbox-review-line-0-candidate-p1')).toHaveAttribute('aria-checked', 'false');
+    expect(tid('invoice-inbox-review-line-0-candidate-p0-similarity')).toHaveTextContent('72 %');
+    expect(tid('invoice-inbox-review-line-0-candidate-p1-similarity')).toHaveTextContent('66 %');
+  });
+
+  it('ambiguous (< 70 %): the line starts expanded, nothing is preselected and the percentages show', async () => {
+    await mountLoaded(ambiguous());
+    expect(chip()).toHaveAttribute('aria-expanded', 'true');
+    expect(chip()).toHaveAttribute('data-state', 'pick');
+    expect(maybe('invoice-inbox-review-line-0-product-suggested')).toBeNull();
+    const rows = radios();
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(rows.filter((el) => el.getAttribute('aria-checked') === 'true')).toHaveLength(0);
+    expect(tid('invoice-inbox-review-line-0-candidate-p0-similarity')).toHaveTextContent('63 %');
+    expect(tid('invoice-inbox-review-line-0-candidate-p1-similarity')).toHaveTextContent('55 %');
+    expect(tid('invoice-inbox-review-line-0-candidate-p2-similarity')).toHaveTextContent('52 %');
+    expect(tid('invoice-inbox-review-line-0-none-option')).toHaveTextContent('Ninguno · crear producto nuevo');
+    expect(posts).toHaveLength(0);
+  });
+
+  it('ambiguous: Confirmar and Marcar como revisada stay disabled and the counter reads one pending until a pick', async () => {
+    await mountLoaded(ambiguous());
+    expect(tid('invoice-inbox-review-confirm')).toBeDisabled();
+    expect(tid('invoice-inbox-review-mark-reviewed')).toBeDisabled();
+    expect(tid('invoice-inbox-review-pending')).toHaveTextContent(L('invoiceInboxReviewPendingOne', { count: 1 }));
+    expect(posts).toHaveLength(0);
+  });
+
+  it('ambiguous: picking a candidate sends selectProduct and the chip becomes "Elegido por ti"', async () => {
+    await mountLoaded(ambiguous());
+    fireEvent.click(tid('invoice-inbox-review-line-0-candidate-p1'));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'selectProduct', index: 0, id: 'p1' }]));
+    expect(chip()).toHaveAttribute('data-state', 'ok');
+    expect(chip()).toHaveTextContent('Elegido por ti');
+  });
+
+  it('legacy matchedBy "similarity" still renders as a linked product with its "Por similitud" label and no OCR chip', async () => {
+    await mountLoaded(reviewWith({ state: 'linked', matchedBy: 'similarity', id: 'p0', details: { name: 'Tornillo p0', searchKey: 'T-p0' }, candidates: [pcand('p0', 95)] }));
+    expect(chip()).toHaveAttribute('data-state', 'ok');
+    expect(chip()).toHaveAttribute('aria-expanded', 'false');
+    expect(chip()).toHaveTextContent(L('invoiceInboxReviewProductMatchSimilarity'));
+    expect(maybe('invoice-inbox-review-line-0-product-suggested')).toBeNull();
+  });
+
+  it('a line with no candidates and no match is a "Producto nuevo" and carries no OCR chip', async () => {
+    await mountLoaded(reviewWith({ state: 'new', new: { name: 'Tornillo' }, candidates: [] }, ['line[0].product']));
+    expect(chip()).toHaveAttribute('data-state', 'new');
+    expect(maybe('invoice-inbox-review-line-0-product-suggested')).toBeNull();
   });
 });

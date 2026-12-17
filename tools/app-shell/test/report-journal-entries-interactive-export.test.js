@@ -79,7 +79,8 @@ describe('report-journal-entries template-excel.hbs — meta.journal branch (ETP
   it('gives one row per line for an open entry and one totals row for a closed one, raw numbers', () => {
     const out = html('template-excel.hbs', { journal: journal('') });
     assert.equal((out.match(/<tr>/g) || []).length, 1 + 2 + 1); // header + 2 lines + closed entry (header row uses <tr> too)
-    assert.match(out, /<td data-cell-type="number">50<\/td>\s*<td data-cell-type="number">40<\/td>/);
+    assert.match(out, /<table name="Journal Entries">/, 'the sheet is named after the report (ETP-6722)');
+    assert.match(out, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">50<\/td>\s*<td data-cell-type="number" data-cell-format-str="#,##0\.00">40<\/td>/);
     assert.doesNotMatch(out, /LEGACY-DOC/);
     assert.doesNotMatch(out, /GROUP-LBL/);
   });
@@ -101,13 +102,30 @@ describe('report-journal-entries template-csv.hbs — meta.journal branch (ETP-6
     assert.equal(out.length, 1 + 2 + 1);
     assert.match(out[1], /"Acme, Inc"/);
     assert.match(out[1], /Factura de Venta/);
-    assert.match(out[3], /,,,50,40$/); // closed entry: one row, no account, its totals
+    assert.match(out[3], /;;;50,00;40,00$/); // closed entry: one row, no account, its totals (es_ES: ";" and "," decimal)
+  });
+
+  it('en_US keeps "," and "." and quotes only what needs it', () => {
+    const out = csv({ locale: 'en_US', journal: journal('') }).trim().split('\n');
+    assert.match(out[3], /,,,50\.00,40\.00$/);
+    assert.match(out[1], /"Acme, Inc"/);
+    assert.doesNotMatch(out[1], /;/);
+  });
+
+  it('writes a negative amount as a number (no apostrophe) and quotes a text cell holding ";"', () => {
+    const NEG = entry({ bpName: 'A; B', lines: [line('43000', 'Clientes', -57.27, 0), line('70000', 'Ventas', 0, 57.27)] });
+    const j = { ...journal(''), groups: [{ key: 'k', label: '', entries: [NEG], debit: 0, credit: 0 }] };
+    const es = csv({ journal: j }).trim().split('\n');
+    assert.match(es[1], /;-57,27;/);
+    assert.match(es[1], /"A; B"/);
+    assert.doesNotMatch(es[1], /'-/);
+    assert.match(csv({ locale: 'en_US', journal: j }).trim().split('\n')[1], /,-57\.27,/);
   });
 
   it('prefixes the group label column when grouped', () => {
     const out = csv({ journal: journal('month') }).trim().split('\n');
-    assert.match(out[0], /^GROUP-LBL,/);
-    assert.match(out[1], /^GROUP-JAN,/);
+    assert.match(out[0], /^GROUP-LBL;/);
+    assert.match(out[1], /^GROUP-JAN;/);
   });
 
   it('without meta.journal prints the legacy rows', () => {

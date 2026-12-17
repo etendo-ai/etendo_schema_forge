@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatMoney } from './invoiceInboxMoney.js';
-import { confirmFailedDetail, errorCodeLabelKey } from './invoiceInboxMessages.js';
+import { confirmFailedDetail, errorCodeLabelKey, vendorAddressFieldsTail } from './invoiceInboxMessages.js';
 import {
-  computeTotals, currencyScale, isSettledStatus, reviewBanners, totalMismatch,
+  currencyScale, isSettledStatus, reviewBanners, reviewTotalMismatch,
 } from './invoiceInboxReviewModel.js';
 import { ambiguousCurrencyNotices, unavailableCurrencyCode } from './invoiceInboxCurrency.js';
 import { ReviewBanner } from './InvoiceInboxReviewParts.jsx';
@@ -14,6 +14,15 @@ const BLOCKER_LABEL_KEYS = Object.freeze({
   exchangeRate: ['invoiceInboxBlockerExchangeRateTitle', 'invoiceInboxBlockerExchangeRateBody'],
   vendorAddress: ['invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressBody'],
 });
+
+/** The same blocker for a vendor to CREATE: its address is incomplete (the linked vendor's, in `BLOCKER_LABEL_KEYS`, has none). */
+const NEW_VENDOR_ADDRESS_LABEL_KEYS = Object.freeze(['invoiceInboxBlockerVendorAddressIncompleteTitle', 'invoiceInboxBlockerVendorAddressIncompleteBody']);
+
+/** The title and body keys of a blocker banner. */
+function blockerLabelKeys(blocker, review) {
+  if (blocker === 'vendorAddress' && review.document?.header?.vendor?.state === 'new') return NEW_VENDOR_ADDRESS_LABEL_KEYS;
+  return BLOCKER_LABEL_KEYS[blocker];
+}
 
 /**
  * ETP-6050 F5 / F7 — the banners at the TOP of the form: confirmed (green; the title shows the invoice's document number),
@@ -92,7 +101,7 @@ export default function InvoiceInboxReviewBanners({ review }) {
             );
           case 'blocker': {
             const unavailable = banner.blocker === 'exchangeRate' && unavailableCode;
-            const [titleKey, bodyKey] = BLOCKER_LABEL_KEYS[banner.blocker];
+            const [titleKey, bodyKey] = blockerLabelKeys(banner.blocker, review);
             return (
               <ReviewBanner
                 key={`blocker-${banner.blocker}`}
@@ -150,7 +159,7 @@ export function InvoiceInboxReviewMismatchBanner({ review, currency }) {
   const ui = useUI();
   if (isSettledStatus(review.status)) return null;
   const scale = currencyScale(review.currency);
-  const mismatch = totalMismatch(review.document?.header, computeTotals(review.document?.lines, scale), scale);
+  const mismatch = reviewTotalMismatch(review);
   if (!mismatch) return null;
   return (
     <ReviewBanner
@@ -230,9 +239,10 @@ export function InvoiceInboxReviewNotice({ noticeKey, onDismiss }) {
  * top of the form with its complete, wrapping text and no retry. Dismissible; it also goes away on
  * the next edit or confirm.
  *
- * @param {{refusalKey: string, onDismiss: () => void}} props
+ * @param {{refusalKey: string, fields?: string[]|null, require?: string|null, onDismiss: () => void}} props
+ *   `fields` / `require` (ETP-6361): the vendor address fields a `vendor_address_incomplete` refusal names, shown as labels.
  */
-export function InvoiceInboxReviewRefusal({ refusalKey, onDismiss }) {
+export function InvoiceInboxReviewRefusal({ refusalKey, fields = null, require = null, onDismiss }) {
   const ui = useUI();
   const ref = useRef(null);
   // The form pane scrolls: bring the cause into view even when the user was down in the lines.
@@ -244,7 +254,7 @@ export function InvoiceInboxReviewRefusal({ refusalKey, onDismiss }) {
         testId="invoice-inbox-review-refusal"
         title={ui('invoiceInboxConfirmRefusedTitle')}
         data-testid="ReviewBanner__refusal">
-        <span className="pr-6">{ui(refusalKey)}</span>
+        <span className="pr-6">{ui(refusalKey, { fields: fields ? vendorAddressFieldsTail(ui, { fields, require }) : '' })}</span>
       </ReviewBanner>
       <button
         type="button"

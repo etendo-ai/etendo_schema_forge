@@ -1,6 +1,6 @@
 /**
  * The committed-value logic shared by the paged selectors (InlineSearchCombo, CreatableSearchSelect,
- * SelectorInput). Pure: no React, no DOM except `centerOptionInPanel`.
+ * SelectorInput). Pure: no React, no DOM except `centerOptionInPanel` and its `layoutBorderBoxHeight`.
  */
 
 // ETP-5903 — how many pages (of the component's own page size) a reopened selector may load to
@@ -124,6 +124,10 @@ export function shouldKeepLocating({
  * rather than with `scrollIntoView`, which would also scroll every scrollable ancestor — the
  * selectors' panels are portalled, so that would move the page behind them.
  *
+ * ETP-6640 — the rects include any CSS transform of an ancestor (the dialog's open animation scales
+ * it 0.97 → 1), while `scrollTop` is in layout pixels: the rect distances are divided by the panel's
+ * current render scale, or a value found during the animation lands 3% of its offset off-centre.
+ *
  * @returns {boolean} false when the panel could not scroll far enough (the option is among the
  *   last loaded rows), so the caller can centre again once the next page has landed.
  */
@@ -131,10 +135,28 @@ export function centerOptionInPanel(panel, option) {
   if (!panel || !option) return false;
   const panelRect = panel.getBoundingClientRect();
   const optionRect = option.getBoundingClientRect();
-  const offsetInPanel = optionRect.top - panelRect.top + panel.scrollTop;
-  const target = offsetInPanel - (panel.clientHeight - optionRect.height) / 2;
+  const height = layoutBorderBoxHeight(panel);
+  const scale = height > 0 && panelRect.height > 0 ? panelRect.height / height : 1;
+  const offsetInPanel = (optionRect.top - panelRect.top) / scale + panel.scrollTop;
+  const target = offsetInPanel - (panel.clientHeight - optionRect.height / scale) / 2;
   panel.scrollTop = Math.max(0, target);
   return target <= panel.scrollHeight - panel.clientHeight;
+}
+
+/**
+ * ETP-6640 — `el`'s untransformed border-box height. The computed style keeps the fractions that
+ * `offsetHeight` rounds away: on a 385.7 px panel that rounding alone would read as a scale and move
+ * a far option ~20 px. Falls back to `offsetHeight` without a real element (tests, detached nodes).
+ */
+function layoutBorderBoxHeight(el) {
+  if (typeof Element === 'undefined' || !(el instanceof Element)) return el.offsetHeight;
+  const cs = getComputedStyle(el);
+  let height = Number.parseFloat(cs.height);
+  if (cs.boxSizing !== 'border-box') {
+    height += ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+      .reduce((sum, key) => sum + (Number.parseFloat(cs[key]) || 0), 0);
+  }
+  return height > 0 ? height : el.offsetHeight;
 }
 
 /**
@@ -162,6 +184,26 @@ export function committedItemFromRow(field, row, value) {
     target[keys.at(-1)] = row[m.to];
   }
   return item;
+}
+
+/**
+ * ETP-5948 CP-2 — the mirror of `committedItemFromRow`: does picking `item` change a field its `from`
+ * mappings write? A lookup can return the same id with other mapped values (the stock drawer: same
+ * product, another bin), which an id-only "unchanged" check would drop. Literal `value` mappings are
+ * left out: they fire on every pick, so counting them would turn a re-pick into a write.
+ *
+ * @param {{ onSelectMappings?: Array<{from?: string, to?: string, value?: unknown}> }} field
+ * @param {object} row the saved row
+ * @param {object} [item] the picked item
+ * @returns {boolean}
+ */
+export function selectionChangesMappedFields(field, row, item) {
+  if (!item || typeof item !== 'object') return false;
+  return (field?.onSelectMappings ?? []).some((m) => {
+    if (!m?.from || !m.to || m.value !== undefined) return false;
+    const picked = m.from.split('.').reduce((obj, key) => obj?.[key], item);
+    return picked != null && String(picked) !== String(row?.[m.to] ?? '');
+  });
 }
 
 /** Most label segments a pin lookup tries after the full label (one request each, on a miss). */

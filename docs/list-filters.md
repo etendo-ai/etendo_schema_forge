@@ -350,6 +350,30 @@ against the window's declared defaults and *removes* the key instead of writing 
 snapshot. A window that was never filtered behaves exactly as it did before this existed, and
 clearing the filters cleans the key up rather than pinning a stale default.
 
+**One backend query for every page, and the first request already carries the restored state
+(ETP-6654).** Two rules keep a restored list correct:
+
+1. *Page 0 and every `loadMore` use the same query.* `useEntity` resolves the list query once
+   (`buildListQuery`: the `_sortBy` backend key plus every filter layer) when it loads page 0, stores
+   it, and each next page extends THAT query with its row window. The pages used to re-derive the
+   sort from the columns known at the moment, so a list whose page 0 went out before the table
+   reported its columns (UI key `salePrice`) continued with the backend key (`eTGOSalePrice`):
+   two orderings of one list, rows repeated and skipped (26 of 114 products). `ListView` reloads
+   page 0 when the resolved query (`listQueryKey`) changes, and the page-0 cache key is that same
+   resolved query, so a page fetched under a provisional key is never served for the final one.
+2. *Columns known on the first render send the restored sort and filter in the FIRST request.*
+   The generator emits `<Table>.listColumns = columns;` in every generated table and `ListView`
+   seeds its column state from `initialColumns ?? Table.listColumns`. The advanced filter and the
+   backend sort/filter keys are then resolved on the first render, with no second request and no
+   hidden probe table for gallery windows. Capability gating still runs on top of those columns,
+   and a restored filter on a gated column is dropped only once the role's access has loaded
+   (`useAccessLoadedSafe`), never while it is still unknown; while it loads, that filter is also kept
+   out of the request. A restored *sort* on a gated column is not held back (it does not narrow the
+   list): it goes out once under its UI key and the list reloads when access resolves the key. A table that declares no
+   `listColumns` keeps the `onColumnsReady` path: two requests on a restored filter or sort, but
+   correct paging (rule 1). `ProductCustomTable` declares its own.
+   follow-up: Declare listColumns on the custom list tables
+
 **Not persisted:** scroll position / page. The grid pages in through `loadMore` (infinite
 scroll), so restoring a deep scroll offset would mean replaying every page before the first
 paint, against a row set that may have changed meanwhile. Explicitly out of scope.

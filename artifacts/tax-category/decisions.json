@@ -9,6 +9,7 @@
     "detailEntity": null,
     "hidePrint": true,
     "hideMoreMenu": true,
+    "readOnly": true,
     "hideCreate": true,
     "hideDelete": true,
     "hideDeleteButton": true,

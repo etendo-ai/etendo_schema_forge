@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.8.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-12-04T18:23:55.058Z",
-  "checksum": "b04f3a2b6bde7397",
+  "updatedAt": "2026-12-14T15:27:27.308Z",
+  "checksum": "bba1b22f4d8d64c6",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -69,6 +69,7 @@
         }
       },
       "detailEntity": null,
+      "statusField": "none",
       "listSortBy": "fiscalYear desc",
       "labelOverrides": {
         "es_ES": {
@@ -121,7 +122,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "gridOrder": 2,
+            "gridOrder": 3,
             "validation": {
               "maxLength": 255
             }
@@ -141,9 +142,81 @@
               "type": "computed",
               "source": "false"
             },
+            "defaultValue": "N"
+          },
+          {
+            "name": "etgoPeriodStatus",
+            "apiKey": "etgoPeriodStatus",
+            "column": "EM_Etgo_Period_Status",
+            "label": "EM_Etgo_Period_Status",
+            "type": "enum",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "enumValues": [
+              {
+                "value": "C",
+                "name": "All Closed",
+                "labels": {
+                  "es_ES": "Todos cerrados"
+                }
+              },
+              {
+                "value": "N",
+                "name": "All Never Opened",
+                "labels": {
+                  "es_ES": "Ningún periodo abierto."
+                }
+              },
+              {
+                "value": "O",
+                "name": "All Opened",
+                "labels": {
+                  "es_ES": "Todos abiertos"
+                }
+              },
+              {
+                "value": "P",
+                "name": "All Permanently Closed",
+                "labels": {
+                  "es_ES": "Todos permanentemente cerrados"
+                }
+              },
+              {
+                "value": "M",
+                "name": "Mixed",
+                "labels": {
+                  "es_ES": "Mixto"
+                }
+              }
+            ],
+            "gridOrder": 2,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            }
+          },
+          {
+            "name": "etgoIsClosed",
+            "apiKey": "etgoIsClosed",
+            "column": "EM_Etgo_Is_Closed",
+            "label": "EM_Etgo_Is_Closed",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            },
             "defaultValue": "N",
-            "validation": {
-              "maxLength": 1
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
             }
           }
         ],
@@ -154,6 +227,13 @@
             "derivation": {
               "type": "computed",
               "source": "false"
+            }
+          },
+          {
+            "name": "etgoIsClosed",
+            "derivation": {
+              "type": "computed",
+              "source": "N"
             }
           }
         ]
@@ -226,6 +306,7 @@
         }
       },
       "detailEntity": null,
+      "statusField": "none",
       "listSortBy": "fiscalYear desc",
       "labelOverrides": {
         "es_ES": {
@@ -252,8 +333,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -287,8 +367,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -297,10 +376,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "createRegFactAcct",
@@ -308,10 +384,7 @@
             "column": "Create_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "dropRegFactAcct",
@@ -319,10 +392,7 @@
             "column": "Drop_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "organization",
@@ -332,8 +402,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -344,8 +413,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -356,8 +424,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -368,8 +435,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -380,8 +446,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -392,8 +457,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -404,9 +468,24 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
+          },
+          {
+            "name": "etgoPeriodStatus",
+            "apiKey": "etgoPeriodStatus",
+            "column": "EM_Etgo_Period_Status",
+            "type": "enum",
+            "visibility": "readOnly",
+            "required": false
+          },
+          {
+            "name": "etgoIsClosed",
+            "apiKey": "etgoIsClosed",
+            "column": "EM_Etgo_Is_Closed",
+            "type": "boolean",
+            "visibility": "readOnly",
+            "required": false
           }
         ]
       }
@@ -549,6 +628,14 @@
         "description": "CRUD flags for 'year' should all be booleans"
       },
       {
+        "id": "t-default-value-type-year-etgoIsClosed",
+        "category": "default-value-type",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Default value for 'etgoIsClosed' in year should be a string"
+      },
+      {
         "id": "t-default-value-type-year-processNow",
         "category": "default-value-type",
         "entity": "year",
@@ -563,6 +650,22 @@
         "field": "description",
         "runner": "node",
         "description": "Field 'description' should be present in year"
+      },
+      {
+        "id": "t-field-presence-year-etgoIsClosed",
+        "category": "field-presence",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Field 'etgoIsClosed' should be present in year"
+      },
+      {
+        "id": "t-field-presence-year-etgoPeriodStatus",
+        "category": "field-presence",
+        "entity": "year",
+        "field": "etgoPeriodStatus",
+        "runner": "node",
+        "description": "Field 'etgoPeriodStatus' should be present in year"
       },
       {
         "id": "t-field-presence-year-fiscalYear",
@@ -587,6 +690,22 @@
         "field": "description",
         "runner": "node",
         "description": "Field 'description' should have type 'string' in year"
+      },
+      {
+        "id": "t-field-type-year-etgoIsClosed",
+        "category": "field-type",
+        "entity": "year",
+        "field": "etgoIsClosed",
+        "runner": "node",
+        "description": "Field 'etgoIsClosed' should have type 'boolean' in year"
+      },
+      {
+        "id": "t-field-type-year-etgoPeriodStatus",
+        "category": "field-type",
+        "entity": "year",
+        "field": "etgoPeriodStatus",
+        "runner": "node",
+        "description": "Field 'etgoPeriodStatus' should have type 'string' in year"
       },
       {
         "id": "t-field-type-year-fiscalYear",
@@ -799,19 +918,19 @@
       }
     ],
     "summary": {
-      "total": 37,
+      "total": 42,
       "byCategory": {
         "action-endpoint": 3,
         "crud-flags": 1,
-        "default-value-type": 1,
-        "field-presence": 3,
-        "field-type": 3,
+        "default-value-type": 2,
+        "field-presence": 5,
+        "field-type": 5,
         "rule-declared": 14,
         "system-field": 11,
         "visibility": 1
       },
       "byRunner": {
-        "node": 37,
+        "node": 42,
         "junit": 0
       }
     }

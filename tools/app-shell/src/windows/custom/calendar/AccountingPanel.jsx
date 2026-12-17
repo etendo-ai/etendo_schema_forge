@@ -4,6 +4,52 @@ import { useEffect, useMemo, useState } from 'react';
 import { useUI, useLabel } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { DataTable } from '@/components/contract-ui';
+import { Tag } from '@/components/ui/tag';
+import { formatCurrency } from '@/lib/formatCurrency.js';
+
+// Same tolerance as the reports' balance check (`BALANCE_TOLERANCE`): below a cent is rounding.
+const BALANCE_TOLERANCE = 0.005;
+
+/**
+ * ETP-5592 CP-18 — debit and credit totals per currency (a client with two accounting schemas
+ * gets one line per schema currency), in the order the currencies first appear.
+ */
+export function accountingTotals(rows) {
+  const byCurrency = new Map();
+  for (const row of rows ?? []) {
+    const code = row['currency$_identifier'] ?? '';
+    const total = byCurrency.get(code) ?? { currency: code, debit: 0, credit: 0 };
+    total.debit += Number(row.debit) || 0;
+    total.credit += Number(row.credit) || 0;
+    byCurrency.set(code, total);
+  }
+  return [...byCurrency.values()].map((t) => ({ ...t, diff: t.debit - t.credit, balanced: Math.abs(t.debit - t.credit) < BALANCE_TOLERANCE }));
+}
+
+/** The Total line(s) under the table, with the balance badge (DataTable's footer takes one currency). */
+function AccountingTotals({ rows, ui }) {
+  const totals = useMemo(() => accountingTotals(rows), [rows]);
+  if (totals.length === 0) return null;
+  return (
+    <div className="border-t text-sm" data-testid="accounting-totals">
+      {totals.map((t) => (
+        <div key={t.currency} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2" data-testid={`accounting-total-${t.currency || 'none'}`}>
+          <span className="font-semibold">{ui('total')}</span>
+          <Tag
+            variant={t.balanced ? 'green' : 'red'}
+            label={t.balanced ? ui('accountingBalanced') : ui('accountingUnbalanced', { amount: formatCurrency(t.currency || null, Math.abs(t.diff)) })}
+            data-testid={`accounting-balance-${t.balanced ? 'ok' : 'error'}`} />
+          <span className="ml-auto tabular-nums" data-testid="accounting-total-debit">
+            {ui('dynamicReportDebit')} {formatCurrency(t.currency || null, t.debit)}
+          </span>
+          <span className="tabular-nums" data-testid="accounting-total-credit">
+            {ui('dynamicReportCredit')} {formatCurrency(t.currency || null, t.credit)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
   const ui = useUI();
@@ -16,6 +62,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
   const [rows, setRows] = useState(undefined);
 
   useEffect(() => {
+    // An unsaved year (`/new`) has nothing to load: show the "save first" state, not a skeleton (CP-15).
     if (!parentId) return;
     setRows(undefined);
     apiFetch(`/accounting?year=${parentId}`)
@@ -47,9 +94,10 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
         </span>
       ),
     },
-    { key: 'debit', label: ui('debit'), type: 'amount', sortable: false },
-    { key: 'credit', label: ui('credit'), type: 'amount', sortable: false },
+    // CP-16: text first, amounts last; accounting wording "Debe / Haber" like the reports.
     { key: 'description', label: ui('description'), type: 'string', sortable: false },
+    { key: 'debit', label: ui('dynamicReportDebit'), type: 'amount', sortable: false },
+    { key: 'credit', label: ui('dynamicReportCredit'), type: 'amount', sortable: false },
   ], [ui]);
 
   // Use the backing NEO entity, independently of the surrounding route or parent record.
@@ -61,12 +109,15 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
     apiBaseUrl,
   });
 
+  const unsaved = !parentId;
+  const loading = !unsaved && rows === undefined;
+
   if (rows === null) {
     return <div data-testid="accounting-panel-error" className="p-4 text-sm text-destructive">{ui('accountingLoadError')}</div>;
   }
 
   return (
-    <div data-testid={rows === undefined ? 'accounting-panel-loading' : 'accounting-panel-table'}>
+    <div data-testid={loading ? 'accounting-panel-loading' : 'accounting-panel-table'}>
       {gridView.enabled && <GridViewControls
         gridView={gridView}
         gridColumns={columns}
@@ -77,15 +128,20 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
         gridView={gridView}
         columns={columns}
         data={rows ?? []}
-        loading={rows === undefined}
+        loading={loading}
         selectable={false}
         showFooterTotals={false}
-        emptyState={{
+        emptyState={unsaved ? {
+          title: ui('calendarSaveYearFirstTitle'),
+          description: ui('calendarSaveYearFirstDescription'),
+          testId: 'accounting-panel-unsaved',
+        } : {
           title: ui('accountingNoEntries'),
           description: ui('accountingEmptyDescription'),
           testId: 'accounting-panel-empty',
         }}
         data-testid="accounting-table" />
+      {Array.isArray(rows) && <AccountingTotals rows={rows} ui={ui} data-testid="AccountingTotals__d73b6d" />}
     </div>
   );
 }

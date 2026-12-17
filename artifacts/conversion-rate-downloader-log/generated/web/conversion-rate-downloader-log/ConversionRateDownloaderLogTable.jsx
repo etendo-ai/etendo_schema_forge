@@ -3,7 +3,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 
 // @sf-generated-start columns:conversionRateDownloaderLog
 const columns = [
-  { key: 'syncDate', column: 'sync_date', type: 'string', label: 'Sync Date', maxLength: 19 },
+  { key: 'syncDate', column: 'sync_date', type: 'string', label: 'Sync Date' },
   { key: 'pairsUpdated', column: 'pairs_updated', type: 'number', label: 'Pairs Updated' },
   { key: 'pairsFailed', column: 'pairs_failed', type: 'number', label: 'Pairs Failed' },
   { key: 'durationms', column: 'duration_ms', type: 'number', label: 'Duration (ms)' },
@@ -34,6 +34,11 @@ const ConversionRateDownloaderLogTable = forwardRef(function ConversionRateDownl
   }
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
+
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+ConversionRateDownloaderLogTable.listColumns = columns;
 
 export default ConversionRateDownloaderLogTable;
 // @sf-generated-end component:ConversionRateDownloaderLogTable

@@ -331,12 +331,61 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
     expect(message).toContain('backendError.invoiceReactivateInRemittance.pending');
     expect(message).toContain('"remittances":"1000028"');
     expect(options.action.label).toBe('viewRemittance');
-    expect(options.duration).toBe(10000);
+    expect(options.duration).toBe(Infinity);
+    expect(options.closeButton).toBe(true);
     expect(hook.handleSave).not.toHaveBeenCalled();
     expect(neoExecute).not.toHaveBeenCalled();
     expect(docAction.execute).not.toHaveBeenCalled();
     options.action.onClick();
     await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-7'));
+  });
+
+  // ETP-6247 CP-61: voided/returned payments — own sentence, no «Ver remesa», nothing un-posted.
+  it('voidedPayments block: toasts the voided-payments sentence with no action and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'voidedPayments',
+        reactivationBlockedPayments: ['1000150'],
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateVoidedPayments');
+    expect(message).toContain('"payments":"1000150"');
+    expect(options).toBeUndefined();
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+  });
+
+  // ETP-6759: an invoice already sent to TicketBAI — its own sentence, nothing saved or run (the
+  // database's TBAI_REACTIVATE_INV would refuse it after un-posting).
+  it('tbaiSent block: toasts the TicketBAI sentence and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'tbaiSent',
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('backendError.invoiceReactivateTbaiSent');
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
   });
 
   it('several remittances: each with its own status, button opens the first one', async () => {

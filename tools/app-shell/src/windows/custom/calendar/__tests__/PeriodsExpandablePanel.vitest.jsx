@@ -2,7 +2,7 @@
 // @covers tools/app-shell/src/windows/custom/calendar/PeriodsBulkDialogs.jsx
 // @covers tools/app-shell/src/windows/custom/calendar/periodsBulkOpenClose.js
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render as rtlRender, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,7 @@ vi.mock('@/components/ui/button', () => ({
 }));
 import { toast } from 'sonner';
 import PeriodsExpandablePanel from '../PeriodsExpandablePanel.jsx';
+import { YEAR_PERIODS_CHANGED_EVENT } from '../yearPeriodStatus.jsx';
 import { installPointerCaptureStubs } from '@/test/gridViewTestDoubles.jsx';
 
 const PERIOD = { id: 'p1', name: 'Jan-27', startingDate: '2027-01-01', status: 'O', 'status$_identifier': 'All Opened', periodNo: 1 };
@@ -166,17 +167,17 @@ describe('PeriodsExpandablePanel', () => {
     await waitFor(() => screen.getByText('January 27'));
 
     const badge = screen.getByTestId(`period-status-${PERIOD.id}`).querySelector('[data-testid="tag"]');
-    expect(badge).toHaveAttribute('data-variant', 'green'); // status "O" -> green per enumVariants
+    expect(badge).toHaveAttribute('data-variant', 'blue'); // status "O" -> blue (ETP-5592 CP-8)
     expect(badge).toHaveTextContent('Open');
     expect(screen.queryByText('O')).not.toBeInTheDocument();
   });
 
-  // ETP-5592 renamed the labels and kept the colours (same as decisions.json enumVariants).
+  // ETP-5592 CP-8: not opened grey, open blue, mixed yellow, closed green, permanently closed red.
   it.each([
-    ['N', 'neutral', 'Never opened'],
-    ['O', 'green', 'Open'],
-    ['M', 'orange', 'Mixed'],
-    ['C', 'red', 'Closed'],
+    ['N', 'neutral', 'Not opened'],
+    ['O', 'blue', 'Open'],
+    ['M', 'yellow', 'Mixed'],
+    ['C', 'green', 'Closed'],
     ['P', 'red', 'Permanently closed'],
   ])('renders status %s as a %s tag labelled "%s"', async (status, variant, label) => {
     apiFetchMock = vi.fn(() => Promise.resolve({
@@ -251,6 +252,36 @@ describe('PeriodsExpandablePanel', () => {
     expect(empty).toHaveTextContent(enUS.genericLabels.periodsEmptyDescription);
   });
 
+  it('offers "Create Periods" in the empty state, asking the header to run processNow (ETP-5592 CP-20)', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
+    const received = [];
+    const onRun = (e) => received.push(e.detail);
+    window.addEventListener('neo:runProcess', onRun);
+    try {
+      render(<PeriodsExpandablePanel parentId="year1" apiBaseUrl="https://api.test" />);
+      fireEvent.click(await screen.findByTestId('periods-empty-create'));
+    } finally {
+      window.removeEventListener('neo:runProcess', onRun);
+    }
+    expect(received).toEqual([{ recordId: 'year1', name: 'processNow' }]);
+  });
+
+  it('offers no "Create Periods" in the empty state to a read-only role', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
+    render(<PeriodsExpandablePanel parentId="year1" apiBaseUrl="https://api.test" readOnly />);
+    await screen.findByTestId('periods-empty');
+    expect(screen.queryByTestId('periods-empty-create')).not.toBeInTheDocument();
+  });
+
+  it('on an unsaved year (no parentId) fetches nothing and shows the save-first state, no skeleton (CP-15)', async () => {
+    render(<PeriodsExpandablePanel apiBaseUrl="https://api.test" />);
+    const unsaved = await screen.findByTestId('periods-unsaved');
+    expect(unsaved).toHaveTextContent(enUS.genericLabels.calendarSaveYearFirstTitle);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('periods-expandable-panel-loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('periods-empty-create')).not.toBeInTheDocument();
+  });
+
   it('reports the number of periods as the tab count (ETP-5592)', async () => {
     const onCount = vi.fn();
     apiFetchMock = vi.fn(() => Promise.resolve({
@@ -300,19 +331,41 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     await waitFor(() => screen.getByText('January 27'));
   }
 
+  // The permanent close sits in the row's ⋮ menu: open it, then pick the item.
+  async function selectPermanentClose() {
+    await userEvent.setup().click(screen.getByTestId('period-row-menu-p1'));
+    await userEvent.setup().click(await screen.findByTestId('period-close-permanent-p1'));
+  }
+
   it.each([
-    ['N', ['open', 'close', 'close-permanent']],
-    ['O', ['close', 'close-permanent']],
-    ['M', ['open', 'close', 'close-permanent']],
-    ['C', ['open', 'close-permanent']],
+    ['N', ['open', 'close']],
+    ['O', ['close']],
+    ['M', ['open', 'close']],
+    ['C', ['open']],
     ['P', []],
-  ])('offers only the transitions that change a %s period', async (status, links) => {
+  ])('offers only the transitions that change a %s period as links', async (status, links) => {
     rows = [{ ...PERIOD, status }];
     await renderPanel();
 
-    const offered = ['open', 'close', 'close-permanent']
+    const offered = ['open', 'close']
       .filter((link) => screen.queryByTestId(`period-${link}-p1`));
     expect(offered).toEqual(links);
+    // The permanent close is never a link: it lives in the menu (CP-10), absent for a P period.
+    expect(screen.queryByTestId('period-close-permanent-p1')).not.toBeInTheDocument();
+    if (status === 'P') expect(screen.queryByTestId('period-row-menu-p1')).not.toBeInTheDocument();
+    else expect(screen.getByTestId('period-row-menu-p1')).toBeInTheDocument();
+  });
+
+  it('puts "Cerrar permanentemente" in the menu as a destructive item with a lock icon (CP-10)', async () => {
+    rows = [{ ...PERIOD, status: 'O' }];
+    await renderPanel();
+
+    await userEvent.setup().click(screen.getByTestId('period-row-menu-p1'));
+
+    const item = await screen.findByTestId('period-close-permanent-p1');
+    expect(item).toHaveTextContent(enUS.genericLabels.periodsClosePermanently);
+    expect(item.className).toContain('text-destructive');
+    expect(within(item).getByTestId('Lock__periodRow')).toBeInTheDocument();
   });
 
   it('asks for confirmation first, naming the period, and posts nothing on cancel', async () => {
@@ -334,11 +387,12 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     ['N', 'open', 'O', 'periodsBulkOpenedToastOne'],
     ['O', 'close', 'C', 'periodsBulkClosedToastOne'],
     ['O', 'close-permanent', 'P', 'periodsBulkPermanentlyClosedToastOne'],
-  ])('a %s period\'s "%s" link posts {"openClose": "%s"} once confirmed', async (status, link, action, toastKey) => {
+  ])('a %s period\'s "%s" action posts {"openClose": "%s"} once confirmed', async (status, link, action, toastKey) => {
     rows = [{ ...PERIOD, status }];
     await renderPanel();
 
-    fireEvent.click(screen.getByTestId(`period-${link}-p1`));
+    if (link === 'close-permanent') await selectPermanentClose();
+    else fireEvent.click(screen.getByTestId(`period-${link}-p1`));
     await act(async () => {
       fireEvent.click(screen.getByTestId('periods-bulk-confirm-ok'));
     });
@@ -354,12 +408,33 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
   it('warns that a permanent close cannot be undone, with a destructive confirm button', async () => {
     await renderPanel();
 
-    fireEvent.click(screen.getByTestId('period-close-permanent-p1'));
+    await selectPermanentClose();
 
     expect(screen.getByTestId('periods-bulk-confirm-body')).toHaveTextContent(
       enUS.genericLabels.periodsBulkConfirmPermanentBody,
     );
-    expect(screen.getByTestId('periods-bulk-confirm-ok')).toHaveAttribute('variant', 'destructive');
+    expect(screen.getByTestId('periods-bulk-confirm-ok').style.background).toBe('hsl(var(--destructive))');
+  });
+
+  it.each([
+    ['a successful close', false, [{ yearId: 'year1' }]],
+    ['a failed close (nothing changed)', true, []],
+  ])('%s: tells the header pill the year periods changed only when something changed', async (_l, fail, expected) => {
+    const events = [];
+    const listener = (e) => events.push(e.detail);
+    window.addEventListener(YEAR_PERIODS_CHANGED_EVENT, listener);
+    failPost = fail;
+    try {
+      await renderPanel();
+      fireEvent.click(screen.getByTestId('period-close-p1'));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('periods-bulk-confirm-ok'));
+      });
+      await waitFor(() => expect(listCalls).toBe(2));
+      expect(events).toEqual(expected);
+    } finally {
+      window.removeEventListener(YEAR_PERIODS_CHANGED_EVENT, listener);
+    }
   });
 
   it('re-fetches the periods list (not a full page reload) after a row action, updating the status tag', async () => {
@@ -376,7 +451,7 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     await waitFor(() => {
       const badge = screen.getByTestId('period-status-p1').querySelector('[data-testid="tag"]');
       expect(badge).toHaveTextContent('Closed');
-      expect(badge).toHaveAttribute('data-variant', 'red');
+      expect(badge).toHaveAttribute('data-variant', 'green');
     });
     // The panel stayed mounted: no top-level loading state again.
     expect(screen.queryByTestId('periods-expandable-panel-loading')).not.toBeInTheDocument();
@@ -405,7 +480,7 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     fireEvent.click(screen.getByTestId('period-close-p1'));
     fireEvent.click(screen.getByTestId('periods-bulk-confirm-ok'));
     await waitFor(() => expect(screen.getByTestId('period-close-p1')).toBeDisabled());
-    expect(screen.getByTestId('period-close-permanent-p1')).toBeDisabled();
+    expect(screen.getByTestId('period-row-menu-p1')).toBeDisabled();
 
     fireEvent.click(screen.getByTestId('period-close-p1'));
     expect(screen.queryByTestId('periods-bulk-confirm-names')).not.toBeInTheDocument();
@@ -592,6 +667,15 @@ describe('PeriodsExpandablePanel — Accept-Language header + real localization 
     const periodBadge = screen.getByTestId(`period-status-${PERIOD_ES.id}`).querySelector('[data-testid="tag"]');
     expect(periodBadge).toHaveTextContent('Mixto');
     expect(screen.queryByText('Mixed')).not.toBeInTheDocument();
+  });
+
+  it('labels a period that was never opened "Sin abrir" in Spanish (ETP-5592 CP-8)', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [{ ...PERIOD_ES, status: 'N' }] } }) }));
+    render(<PeriodsExpandablePanel parentId="year1" apiBaseUrl="https://api.test" />);
+    await waitFor(() => screen.getByText('Enero 27'));
+    expect(screen.getByTestId(`period-status-${PERIOD_ES.id}`).querySelector('[data-testid="tag"]').textContent)
+      .toBe(esES.genericLabels.calendarPeriodStatusAllNeverOpened);
+    expect(esES.genericLabels.calendarPeriodStatusAllNeverOpened).toBe('Sin abrir');
   });
 
   it('renders a July-to-June period from startingDate in Spanish rather than its persisted short name', async () => {

@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxApi.js
 import { describe, it, expect, vi } from 'vitest';
-import { fetchRowsByIdChunked, IDS_PER_REQUEST, fetchNextPage, fetchCount, fetchCounts, fetchRowsById, uploadInboxFile, fetchStreamPage, discardInboxDocument, DISCARD_ACTION, fetchReview, REVIEW_ACTION, applyOperations, markReviewed, confirmInboxDocument, CONFIRM_ACTION } from '../invoiceInboxApi.js';
+import { fetchRowsByIdChunked, IDS_PER_REQUEST, fetchNextPage, fetchCount, fetchCounts, fetchRowsById, uploadInboxFile, fetchStreamPage, discardInboxDocument, DISCARD_ACTION, fetchReview, REVIEW_ACTION, applyOperations, markReviewed, confirmInboxDocument, CONFIRM_ACTION, reprocessInboxDocuments, REPROCESS_MAX, reportReviewTime, REVIEW_TIME_PATH, REVIEW_TIME_MAX_ENTRIES, KEEPALIVE_MAX_BYTES } from '../invoiceInboxApi.js';
 import { INBOX_FILTERS } from '../invoiceInboxFilters.js';
 
 const json = (body, { ok = true, status = 200 } = {}) => ({ ok, status, json: async () => body });
@@ -8,27 +8,33 @@ const listBody = (data, totalRows = data.length) => ({ response: { data, totalRo
 const rowsOf = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}` }));
 const queryOf = (url) => new URLSearchParams(url.split('?')[1]);
 
-/** apiFetch fake over two disjoint streams keyed by the criteria's first value, honoring _startRow/_endRow (inclusive). */
-function streamBackend(streamRows) {
+/** apiFetch fake over ONE stream, honoring _startRow/_endRow (inclusive) and reporting an exact totalRows. */
+function singleStreamBackend(rows) {
   return vi.fn(async (url) => {
     const q = queryOf(url);
-    const criteria = JSON.parse(q.get('criteria'));
-    const key = criteria[0].value === 'ERROR' ? 'A' : 'B';
     const start = Number(q.get('_startRow'));
     const end = Number(q.get('_endRow'));
-    return json(listBody(streamRows[key].slice(start, end + 1)));
+    return json(listBody(rows.slice(start, end + 1), rows.length));
   });
 }
 
 const ALL_STREAMS = INBOX_FILTERS.find((f) => f.key === 'all').streams;
+const START = { index: 0, offset: 0 };
 
-describe('fetchNextPage over the two streams of Todas', () => {
-  it('walks stream A then B across pages with no overlap and no gap', async () => {
-    const A = rowsOf('a', 3);
-    const B = rowsOf('b', 4);
-    const apiFetch = streamBackend({ A, B });
+describe('fetchNextPage over the single stream of Todas', () => {
+  it('Todas is one stream and its request carries the status inSet criterion', async () => {
+    expect(ALL_STREAMS).toHaveLength(1);
+    const apiFetch = singleStreamBackend([]);
+    await fetchNextPage(apiFetch, ALL_STREAMS, START, 2);
+    const criteria = JSON.parse(queryOf(apiFetch.mock.calls[0][0]).get('criteria'));
+    expect(criteria).toEqual([{ fieldName: 'status', operator: 'inSet', value: expect.arrayContaining(['ERROR', 'READY']) }]);
+    expect(criteria[0].value).not.toContain('DISCARDED');
+  });
+
+  it('walks the stream across pages with no overlap and no gap', async () => {
+    const apiFetch = singleStreamBackend(rowsOf('a', 5));
     const seen = [];
-    let cursor = { index: 0, offset: 0 };
+    let cursor = START;
     let more = true;
     let guard = 0;
     while (more && guard++ < 10) {
@@ -37,22 +43,44 @@ describe('fetchNextPage over the two streams of Todas', () => {
       cursor = page.cursor;
       more = page.more;
     }
-    expect(seen).toEqual(['a0', 'a1', 'a2', 'b0', 'b1', 'b2', 'b3']);
+    expect(seen).toEqual(['a0', 'a1', 'a2', 'a3', 'a4']);
     expect(more).toBe(false);
   });
 
-  it('crosses from stream A into B inside one page when A runs out', async () => {
-    const apiFetch = streamBackend({ A: rowsOf('a', 1), B: rowsOf('b', 5) });
-    const page = await fetchNextPage(apiFetch, ALL_STREAMS, { index: 0, offset: 0 }, 3);
-    expect(page.rows.map((r) => r.id)).toEqual(['a0', 'b0', 'b1']);
-    expect(page.more).toBe(true);
-  });
-
   it('the extra row decides "has more": exactly size rows left means no more', async () => {
-    const apiFetch = streamBackend({ A: [], B: rowsOf('b', 2) });
-    const page = await fetchNextPage(apiFetch, ALL_STREAMS, { index: 0, offset: 0 }, 2);
+    const page = await fetchNextPage(singleStreamBackend(rowsOf('b', 2)), ALL_STREAMS, START, 2);
     expect(page.rows).toHaveLength(2);
     expect(page.more).toBe(false);
+  });
+
+  it('returns the exact totalRows of the query', async () => {
+    const apiFetch = vi.fn(async () => json(listBody(rowsOf('x', 2), 137)));
+    const page = await fetchNextPage(apiFetch, ALL_STREAMS, START, 2);
+    expect(page.totalRows).toBe(137);
+  });
+
+  it('totalRows is null when no stream was read', async () => {
+    const apiFetch = vi.fn();
+    const page = await fetchNextPage(apiFetch, [], START, 5);
+    expect(page.totalRows).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('sends the sort of the options as _sortBy (default: newest first)', async () => {
+    const apiFetch = singleStreamBackend([]);
+    await fetchNextPage(apiFetch, ALL_STREAMS, START, 2);
+    await fetchNextPage(apiFetch, ALL_STREAMS, START, 2, undefined, { sort: { key: 'fileName', dir: 'asc' } });
+    expect(queryOf(apiFetch.mock.calls[0][0]).get('_sortBy')).toBe('-created');
+    expect(queryOf(apiFetch.mock.calls[1][0]).get('_sortBy')).toBe('fileName');
+  });
+
+  it('composes the view with the tab: one flat criteria array (implicit AND)', async () => {
+    const apiFetch = singleStreamBackend([]);
+    await fetchNextPage(apiFetch, ALL_STREAMS, START, 2, undefined, { view: { vendorId: 'V1', origin: 'EMAIL', from: '', to: '' } });
+    const criteria = JSON.parse(queryOf(apiFetch.mock.calls[0][0]).get('criteria'));
+    expect(Array.isArray(criteria)).toBe(true);
+    expect(criteria).toContainEqual({ fieldName: 'businessPartner', operator: 'equals', value: 'V1' });
+    expect(criteria).toContainEqual({ fieldName: 'source', operator: 'equals', value: 'EMAIL' });
   });
 
   it('asks for one extra row (_endRow = startRow + size, inclusive)', async () => {
@@ -73,13 +101,63 @@ describe('fetchNextPage over the two streams of Todas', () => {
 
   it('rejects when the list answers non-2xx', async () => {
     const apiFetch = vi.fn(async () => json({}, { ok: false, status: 500 }));
-    await expect(fetchNextPage(apiFetch, ALL_STREAMS, { index: 0, offset: 0 }, 5)).rejects.toThrow('HTTP 500');
+    await expect(fetchNextPage(apiFetch, ALL_STREAMS, START, 5)).rejects.toThrow('HTTP 500');
   });
 
   it('treats a body without data as an empty stream', async () => {
     const apiFetch = vi.fn(async () => json({}));
-    const page = await fetchNextPage(apiFetch, [[]], { index: 0, offset: 0 }, 5);
-    expect(page).toEqual({ rows: [], cursor: { index: 1, offset: 0 }, more: false });
+    const page = await fetchNextPage(apiFetch, [[]], START, 5);
+    expect(page).toEqual({ rows: [], cursor: { index: 1, offset: 0 }, more: false, totalRows: 0 });
+  });
+});
+
+describe('reprocessInboxDocuments', () => {
+  it('POSTs /reprocess with {ids} and timeout 0', async () => {
+    const apiFetch = vi.fn(async () => json({ queued: 2, skipped: 0, results: [] }));
+    await reprocessInboxDocuments(apiFetch, ['a', 'b']);
+    const [path, opts] = apiFetch.mock.calls[0];
+    expect(path).toBe('/reprocess');
+    expect(opts.method).toBe('POST');
+    expect(opts.timeout).toBe(0);
+    expect(JSON.parse(opts.body)).toEqual({ ids: ['a', 'b'] });
+  });
+
+  it('caps the selection at 20 documents per request', () => {
+    expect(REPROCESS_MAX).toBe(20);
+  });
+
+  it('maps a 200 answer to done with the counters and the per-document results', async () => {
+    const results = [{ id: 'a', outcome: 'queued', status: 'PROCESSING' }, { id: 'b', outcome: 'skipped', status: 'CONFIRMED', reason: 'confirmed' }];
+    const apiFetch = vi.fn(async () => json({ queued: 1, skipped: 1, results }));
+    expect(await reprocessInboxDocuments(apiFetch, ['a', 'b'])).toEqual({ status: 'done', queued: 1, skipped: 1, results });
+  });
+
+  it('tolerates a 200 answer with no results array or counters', async () => {
+    const apiFetch = vi.fn(async () => json({}));
+    expect(await reprocessInboxDocuments(apiFetch, ['a'])).toEqual({ status: 'done', queued: 0, skipped: 0, results: [] });
+  });
+
+  it('maps a refusal to its error code and HTTP status', async () => {
+    const apiFetch = vi.fn(async () => json({ error: { code: 'too_many_documents' } }, { ok: false, status: 400 }));
+    expect(await reprocessInboxDocuments(apiFetch, ['a'])).toEqual({ status: 'failed', code: 'too_many_documents', httpStatus: 400 });
+  });
+
+  it('derives access_denied from a code-less 403', async () => {
+    const apiFetch = vi.fn(async () => json({ error: { message: 'Access denied' } }, { ok: false, status: 403 }));
+    expect(await reprocessInboxDocuments(apiFetch, ['a'])).toEqual({ status: 'failed', code: 'access_denied', httpStatus: 403 });
+  });
+
+  it('a refusal with an unreadable body has a null code', async () => {
+    const apiFetch = vi.fn(async () => ({ ok: false, status: 502, json: async () => { throw new Error('bad'); } }));
+    expect(await reprocessInboxDocuments(apiFetch, ['a'])).toEqual({ status: 'failed', code: null, httpStatus: 502 });
+  });
+});
+
+describe('invalid_discount outcome', () => {
+  it('carries the allowed range (min, max) and the field as params', async () => {
+    const apiFetch = vi.fn(async () => json({ error: { code: 'invalid_discount', field: 'globalDiscount', min: 0, max: 100 } }, { ok: false, status: 422 }));
+    const out = await applyOperations(apiFetch, 'D1', 'tok', [{ op: 'setHeader' }]);
+    expect(out).toMatchObject({ status: 'failed', code: 'invalid_discount', httpStatus: 422, field: 'globalDiscount', params: { min: 0, max: 100 } });
   });
 });
 
@@ -128,6 +206,48 @@ describe('uploadInboxFile', () => {
     expect(opts.timeout).toBe(0);
     expect(opts.body.getAll('files')).toHaveLength(1);
     expect(opts.body.get('files').name).toBe('a.pdf');
+  });
+
+  describe('upload progress (ETP-6361)', () => {
+    const ok = () => json({ results: [{ status: 'accepted', incomingDocumentId: 'D1' }] });
+
+    it('passes the core onUploadProgress option only when a progress callback is given', async () => {
+      const apiFetch = vi.fn(async () => ok());
+      await uploadInboxFile(apiFetch, file);
+      expect(apiFetch.mock.calls[0][1]).not.toHaveProperty('onUploadProgress');
+      await uploadInboxFile(apiFetch, file, { onProgress: () => {} });
+      expect(typeof apiFetch.mock.calls[1][1].onUploadProgress).toBe('function');
+    });
+
+    it('maps loaded/total to a 0..1 fraction, clamped', async () => {
+      const onProgress = vi.fn();
+      const apiFetch = vi.fn(async (_path, opts) => {
+        opts.onUploadProgress({ loaded: 25, total: 100, lengthComputable: true });
+        opts.onUploadProgress({ loaded: 150, total: 100, lengthComputable: true });
+        opts.onUploadProgress({ loaded: -5, total: 100, lengthComputable: true });
+        return ok();
+      });
+      await uploadInboxFile(apiFetch, file, { onProgress });
+      expect(onProgress.mock.calls.map(([f]) => f)).toEqual([0.25, 1, 0]);
+    });
+
+    it('ignores an event without a computable total (no fake percentage)', async () => {
+      const onProgress = vi.fn();
+      const apiFetch = vi.fn(async (_path, opts) => {
+        opts.onUploadProgress({ loaded: 50, total: 0, lengthComputable: false });
+        opts.onUploadProgress({ loaded: 50, total: 0, lengthComputable: true });
+        return ok();
+      });
+      await uploadInboxFile(apiFetch, file, { onProgress });
+      expect(onProgress).not.toHaveBeenCalled();
+    });
+  });
+
+  it('forwards the abort signal to apiFetch (ETP-6361)', async () => {
+    const apiFetch = vi.fn(async () => json({ results: [{ status: 'accepted', incomingDocumentId: 'D1' }] }));
+    const { signal } = new AbortController();
+    await uploadInboxFile(apiFetch, file, { signal });
+    expect(apiFetch.mock.calls[0][1].signal).toBe(signal);
   });
 
   it('maps a 200 accepted result to its document id', async () => {
@@ -309,7 +429,7 @@ describe('applyOperations / markReviewed (ETP-6050 S2)', () => {
     const body = { error: { code: 'invalid_value', field: 'quantity', index: 2, status: 422 } };
     const apiFetch = vi.fn(async () => json(body, { ok: false, status: 422 }));
     expect(await applyOperations(apiFetch, 'D1', 'u', ops)).toEqual({
-      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, params: null, missing: null, documentStatus: null, updated: null,
+      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, params: null, missing: null, documentStatus: null, updated: null, fields: null, require: null, missingDetail: null,
     });
   });
 
@@ -407,8 +527,15 @@ describe('confirmInboxDocument', () => {
     expect(await confirmInboxDocument(failed, 'D1')).toMatchObject({ code: 'confirm_failed', detail: 'No hay período abierto', detailInfo: null, updated: 'u2', invoice: null });
     const coded = vi.fn(async () => json({ error: { code: 'confirm_failed', detail: 'line 2: x', detailCode: 'step_failed', detailParams: { step: 'line', n: 2 } } }, { ok: false, status: 422 }));
     expect(await confirmInboxDocument(coded, 'D1')).toMatchObject({ code: 'confirm_failed', detailInfo: { code: 'step_failed', params: { step: 'line', n: 2 } } });
+    const address = vi.fn(async () => json({ error: { code: 'vendor_address_incomplete', fields: ['address', 'city'], require: 'all' } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(address, 'D1')).toMatchObject({ code: 'vendor_address_incomplete', fields: ['address', 'city'], require: 'all', missingDetail: null });
+    const stored = vi.fn(async () => json({ error: { code: 'confirm_failed', detailCode: 'vendor_address_incomplete', detailParams: { fields: ['address'], require: 'all' } } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(stored, 'D1')).toMatchObject({ detailInfo: { code: 'vendor_address_incomplete', params: { fields: ['address'], require: 'all' } }, fields: null });
     const invalid = vi.fn(async () => json({ error: { code: 'not_valid', missing: ['exchangeRate'] } }, { ok: false, status: 422 }));
     expect(await confirmInboxDocument(invalid, 'D1')).toMatchObject({ code: 'not_valid', missing: ['exchangeRate'] });
+    const detail = { vendorAddress: { require: 'all', fields: ['address', 'city'] } };
+    const withDetail = vi.fn(async () => json({ error: { code: 'not_valid', missing: ['vendorAddress'], missingDetail: detail } }, { ok: false, status: 422 }));
+    expect(await confirmInboxDocument(withDetail, 'D1')).toMatchObject({ code: 'not_valid', missing: ['vendorAddress'], missingDetail: detail });
   });
 
   it('a code-less 403 becomes access_denied; a code-less non-403 keeps a null code', async () => {
@@ -426,5 +553,92 @@ describe('confirmInboxDocument', () => {
   it('a request with no HTTP answer rejects with the network error', async () => {
     const err = Object.assign(new Error('offline'), { name: 'NetworkError' });
     await expect(confirmInboxDocument(vi.fn(async () => { throw err; }), 'D1')).rejects.toBe(err);
+  });
+});
+
+describe('confirmInboxDocument timing (D1b)', () => {
+  const answer = { id: 'D1', status: 'CONFIRMED' };
+
+  it('sends timing.shareMs only when shareMs is above 0', async () => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', null, { shareMs: 1830 });
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ timing: { shareMs: 1830 } });
+  });
+
+  it('sends the token and the timing together', async () => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', 'tok', { shareMs: 500.4 });
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ updated: 'tok', timing: { shareMs: 500 } });
+  });
+
+  it.each([0, -5, NaN, undefined])('sends no body for shareMs %s', async (shareMs) => {
+    const apiFetch = vi.fn(async () => json(answer));
+    await confirmInboxDocument(apiFetch, 'D1', null, { shareMs });
+    expect('body' in apiFetch.mock.calls[0][1]).toBe(false);
+  });
+});
+
+describe('reportReviewTime', () => {
+  const entry = (i, ms = 1000) => ({ id: `D${i}`, ms, source: 'panel' });
+  const entries = (n) => Array.from({ length: n }, (_, i) => entry(i));
+  const ok = () => json({ applied: 1, ignored: 0 });
+
+  it('POSTs {entries} to /review-time through apiFetch with timeout 0 and on401 ignore', async () => {
+    const apiFetch = vi.fn(async () => json({ applied: 1, ignored: 1 }));
+    const out = await reportReviewTime(apiFetch, [entry(1), entry(2)]);
+    expect(REVIEW_TIME_PATH).toBe('/review-time');
+    const [path, init] = apiFetch.mock.calls[0];
+    expect(path).toBe('/review-time');
+    expect(init).toMatchObject({ method: 'POST', timeout: 0, on401: 'ignore', keepalive: false });
+    expect(JSON.parse(init.body)).toEqual({ entries: [entry(1), entry(2)] });
+    expect(out).toEqual({ applied: 1, ignored: 1, unsent: [] });
+  });
+
+  it('splits into chunks of 50 and sums the answers', async () => {
+    const apiFetch = vi.fn(async () => ok());
+    const out = await reportReviewTime(apiFetch, entries(120));
+    expect(REVIEW_TIME_MAX_ENTRIES).toBe(50);
+    expect(apiFetch.mock.calls.map(([, init]) => JSON.parse(init.body).entries.length)).toEqual([50, 50, 20]);
+    expect(out.applied).toBe(3);
+  });
+
+  it('sends nothing for an empty list', async () => {
+    const apiFetch = vi.fn();
+    expect(await reportReviewTime(apiFetch, [])).toEqual({ applied: 0, ignored: 0, unsent: [] });
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('uses keepalive only when asked and the body is within 60 KB', async () => {
+    const apiFetch = vi.fn(async () => ok());
+    await reportReviewTime(apiFetch, [entry(1)], { keepalive: true });
+    expect(apiFetch.mock.calls[0][1].keepalive).toBe(true);
+    const big = [{ id: 'x'.repeat(KEEPALIVE_MAX_BYTES), ms: 1, source: 'panel' }];
+    await reportReviewTime(apiFetch, big, { keepalive: true });
+    expect(apiFetch.mock.calls[1][1].keepalive).toBe(false);
+  });
+
+  it.each([408, 429, 500, 503])('returns the chunk as unsent on %s so it can be retried', async (status) => {
+    const apiFetch = vi.fn(async () => json({}, { ok: false, status }));
+    const out = await reportReviewTime(apiFetch, [entry(1)]);
+    expect(out.unsent).toEqual([entry(1)]);
+  });
+
+  it.each([400, 403])('drops the entries on %s (the refusal would repeat)', async (status) => {
+    const apiFetch = vi.fn(async () => json({ error: { code: 'invalid_request' } }, { ok: false, status }));
+    expect((await reportReviewTime(apiFetch, [entry(1)])).unsent).toEqual([]);
+  });
+
+  it('returns the chunk as unsent and never throws when there is no HTTP answer', async () => {
+    const apiFetch = vi.fn(async () => { throw new Error('offline'); });
+    const out = await reportReviewTime(apiFetch, [entry(1)]);
+    expect(out).toEqual({ applied: 0, ignored: 0, unsent: [entry(1)] });
+  });
+
+  it('only the failing chunk is unsent', async () => {
+    let call = 0;
+    const apiFetch = vi.fn(async () => (call++ === 0 ? ok() : json({}, { ok: false, status: 503 })));
+    const out = await reportReviewTime(apiFetch, entries(60));
+    expect(out.applied).toBe(1);
+    expect(out.unsent).toHaveLength(10);
   });
 });

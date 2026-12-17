@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { formatCurrency } from '@/lib/formatCurrency.js';
 import { UPGRADE_ERROR_CODES } from '@/lib/upgrade/api.js';
 import MyCompaniesPage from '../MyCompaniesPage.jsx';
 import enUS from '@/locales/en_US.json';
@@ -151,6 +152,48 @@ describe('MyCompaniesPage', () => {
     expect(demo).toHaveTextContent('environmentDemo');
     expect(demo).toHaveTextContent('environmentTrialDaysRemaining');
     expect(screen.getByText(/myCompaniesOwnedSection · 2/)).toBeInTheDocument();
+  });
+
+  // ETP-6731 — the plan cell carries the catalog plan and price of the row's open subscription.
+  // toHaveTextContent collapses the element's whitespace (formatCurrency emits a non-breaking space).
+  const planText = (key, plan, value) =>
+    `${key} ${JSON.stringify({ plan, price: formatCurrency('EUR', value) })}`.replace(/\s+/g, ' ');
+
+  it('shows the plan name and its catalog price per billing interval', async () => {
+    fetchCompanyEnvironmentsMock.mockResolvedValue([
+      { ...OWNED_PRODUCTIVE, planName: 'Pro', planDisplayPrice: '45.00', planCurrency: 'EUR',
+        planBillingInterval: 'month' },
+      { ...OWNED_PRODUCTIVE, clientId: 'own-3', planName: 'Core', planDisplayPrice: '250',
+        planCurrency: 'EUR', planBillingInterval: 'year' },
+      { ...OWNED_PRODUCTIVE, clientId: 'own-4', planName: 'Scale', planDisplayPrice: '85',
+        planCurrency: 'EUR', planBillingInterval: 'week' },
+    ]);
+
+    render(<MyCompaniesPage />);
+
+    const monthly = await screen.findByTestId('my-companies-plan-own-1');
+    expect(monthly).toHaveTextContent(
+      planText('myCompaniesPlanPricePerMonth', 'Pro', 45),
+    );
+    expect(screen.getByTestId('my-companies-plan-own-3')).toHaveTextContent(
+      planText('myCompaniesPlanPricePerYear', 'Core', 250),
+    );
+    // An interval the page has no copy for shows the price without a period, never a raw key.
+    expect(screen.getByTestId('my-companies-plan-own-4')).toHaveTextContent(
+      planText('myCompaniesPlanPrice', 'Scale', 85),
+    );
+  });
+
+  it('keeps the productive label when the backend sends no catalog price', async () => {
+    fetchCompanyEnvironmentsMock.mockResolvedValue([
+      { ...OWNED_PRODUCTIVE, planName: 'Pro', planDisplayPrice: null, planCurrency: 'EUR',
+        planBillingInterval: 'month' },
+    ]);
+
+    render(<MyCompaniesPage />);
+
+    expect(await screen.findByTestId('my-companies-plan-own-1'))
+      .toHaveTextContent('environmentProductive');
   });
 
   it('dates the renewal from the environment, never from the stored grace anchor', async () => {
@@ -480,6 +523,17 @@ describe('MyCompaniesPage', () => {
       const value = dict.genericLabels?.[UPGRADE_ERROR_CODES.portalNoSubscription];
       expect(typeof value).toBe('string');
       expect(value.trim()).not.toBe('');
+    });
+
+    it.each([
+      ['en_US', enUS],
+      ['es_ES', esES],
+    ])('%s defines the plan price copy with both placeholders', (_name, dict) => {
+      for (const key of ['myCompaniesPlanPrice', 'myCompaniesPlanPricePerMonth',
+        'myCompaniesPlanPricePerYear']) {
+        expect(dict.genericLabels?.[key]).toContain('{plan}');
+        expect(dict.genericLabels?.[key]).toContain('{price}');
+      }
     });
 
     it.each([

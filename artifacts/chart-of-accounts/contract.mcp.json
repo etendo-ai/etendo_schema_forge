@@ -1,8 +1,8 @@
 {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "generatedAt": "2026-03-09T10:00:00.000Z",
   "updatedAt": "2026-09-02T19:12:04.395Z",
-  "contractChecksum": "8a32c8e3a20f78bb",
+  "contractChecksum": "66a696bc96def6ba",
   "apiPrediction": {
     "specName": "chart-of-accounts",
     "baseUrl": "/sws/neo/chart-of-accounts",

@@ -1,10 +1,11 @@
 import { forwardRef } from 'react';
-import { UploadSimpleIcon } from '@phosphor-icons/react';
+import { CloudArrowUpIcon, UploadSimpleIcon } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
 import { useUI } from '@/i18n';
 import { ACCEPT_ATTRIBUTE } from './invoiceInboxUploadPolicy.js';
 
-const CARD_CLASS = 'flex min-w-0 items-center gap-3.5 rounded-xl p-2';
-const ICON_BOX_CLASS = 'flex h-10 w-10 flex-none items-center justify-center rounded-[10px]';
+const CARD_CLASS = 'flex min-w-0 items-center gap-2 rounded-xl p-5';
+const ICON_BOX_CLASS = 'flex h-8 w-8 flex-none items-center justify-center rounded-lg border border-border bg-card text-muted-foreground';
 
 /**
  * ETP-6049 — the hidden multi-file input behind "Cargar facturas" and the drop card. Rendered
@@ -32,30 +33,35 @@ export const InvoiceInboxFileInput = forwardRef(function InvoiceInboxFileInput({
 /**
  * ETP-6049 — the upload cards above the list: the drop / pick card and the optional email settings.
  *
+ * ETP-6361 (design): the drop card carries its own primary "Cargar facturas" button on the right (the toolbar
+ * no longer has one), a dashed card with a bordered cloud icon, the title, "O selecciona los archivos desde tu
+ * equipo." and the format hint. Dragging files onto the page still works (the page owns the drop); the button is
+ * the keyboard-reachable way to open the picker.
+ *
  * @param {object} props
  * @param {() => void} props.onPick opens the file picker
  */
 export default function InvoiceInboxDropZone({ onPick, emailSettings }) {
   const ui = useUI();
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]">
-      <button
-        type="button"
-        onClick={onPick}
-        className={`${CARD_CLASS} cursor-pointer border-[1.5px] border-dashed border-border bg-card text-left transition-colors hover:bg-muted/30`}
+    <div className="grid gap-3 grid-cols-1 lg:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]">
+      <div
+        className={`${CARD_CLASS} border-[1.5px] border-dashed border-border bg-card`}
         data-testid="invoice-inbox-dropzone"
       >
-        <span className={`${ICON_BOX_CLASS} bg-primary/10 text-primary`}>
-          <UploadSimpleIcon className="h-5 w-5" aria-hidden="true" data-testid="Upload__6da916" />
+        <span className={ICON_BOX_CLASS}>
+          <CloudArrowUpIcon className="h-5 w-5" aria-hidden="true" data-testid="Upload__6da916" />
         </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold">
-            {ui('invoiceInboxDropTitle')}{' '}
-            <span className="text-primary">{ui('invoiceInboxDropSelect')}</span>
-          </span>
-          <span className="block text-xs text-muted-foreground">{ui('invoiceInboxDropHint')}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{ui('invoiceInboxDropTitle')}</span>
+          <span className="block text-xs text-foreground">{ui('invoiceInboxDropSubtitle')}</span>
+          <span className="mt-1 block text-xs text-muted-foreground">{ui('invoiceInboxDropHint')}</span>
         </span>
-      </button>
+        <Button type="button" onClick={onPick} className="h-10 flex-none rounded-lg" data-testid="invoice-inbox-upload-button">
+          <UploadSimpleIcon aria-hidden="true" data-testid="Upload__button" />
+          {ui('invoiceInboxUploadButton')}
+        </Button>
+      </div>
       {emailSettings}
     </div>
   );

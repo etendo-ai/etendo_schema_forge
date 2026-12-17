@@ -2377,7 +2377,7 @@ probes:
           reason: "Holded's MCP can upload to its inbox only with the file bytes as an argument (upload_inbox), which the harness setup does not send; the account would need a document in its inbox first, as Etendo does."
 
   # Q4 feature (ETP-6080, ETP-6239, roadmap #20): Profit and Loss over a range. Since ETP-5850,
-  # generate_profit_loss takes the dates without a year id. GOClient posts January-April 2026 only:
+  # etendo_report (profit-loss) takes the dates without a year id. GOClient posts January-April 2026 only:
   # the second quarter has sales AND a cost, so its result differs from its sales and a sales total
   # does not pass. The setup runs the report with every row (showOnlyAccountsWithValue false keeps
   # the row order fixed: row 27 is "D) RESULTADO DEL EJERCICIO" at heading level) and the answer
@@ -2389,8 +2389,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-04-01", dateTo: "2026-06-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-04-01", dateTo: "2026-06-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false } }
             saveAs: pl
         expectAnswer:
@@ -2400,7 +2400,7 @@ probes:
           kind: goal
           reason: "Holded's MCP has no Profit and Loss report: only ledger entries and account balances."
 
-  # Same feature, month by month as the app's Month view: generate_profit_loss breakdown (ETP-5850).
+  # Same feature, month by month as the app's Month view: etendo_report (profit-loss) breakdown (ETP-5850).
   # January to April: April's result is not its sales (see above). The prompt names the report: asked
   # only "how much did we earn", the agent reads the dashboard's sales/expense widget instead.
   - id: q-profit-by-month
@@ -2410,8 +2410,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-01-01", dateTo: "2026-04-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-01-01", dateTo: "2026-04-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false, breakdown: month } }
             saveAs: pl
         expectAnswer:
@@ -2529,8 +2529,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-01-01", dateTo: "2026-06-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-01-01", dateTo: "2026-06-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false, breakdown: month } }
             saveAs: pl
         expectAnswer:

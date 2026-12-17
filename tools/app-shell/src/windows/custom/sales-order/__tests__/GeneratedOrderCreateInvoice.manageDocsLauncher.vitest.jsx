@@ -250,8 +250,8 @@ describe('ManageDocsLauncher — Rules-of-Hooks regression (ETP-5295)', () => {
   });
 });
 
-async function renderLauncher({ orderLines, grandTotalAmount, header = null, ...record }) {
-  globalThis.fetch = mockFetch({ shipments: [], orderLines, invoices: [], header });
+async function renderLauncher({ orderLines, grandTotalAmount, header = null, invoices = [], ...record }) {
+  globalThis.fetch = mockFetch({ shipments: [], orderLines, invoices, header });
   await act(async () => {
     render(
       <ManageDocsLauncher
@@ -340,6 +340,7 @@ describe('Local pending fallback ignores the Total Discount line (ETP-5525)', ()
 // derivation, order total − completed invoices.
 describe('CreateDocsModal — the pending-to-invoice figure (ETP-5828)', () => {
   const INVOICE_ONLY = { orderLines: [{ orderedQuantity: 10, deliveredQuantity: 10 }], grandTotalAmount: 500 };
+  const PARTLY_INVOICED = [{ id: 'inv-1', documentStatus: 'CO', grandTotalAmount: 200 }];
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -354,10 +355,17 @@ describe('CreateDocsModal — the pending-to-invoice figure (ETP-5828)', () => {
       { header: { id: 'so-launcher-1', pendingInvoiceAmount: 38.12 } }, 'soAmountPendingInvoice:38.12 €'],
     ['a single-record GET without it: the fallback',
       { header: { id: 'so-launcher-1' } }, 'soAmountPendingInvoice:500.00 €'],
+    // ETP-6575 QA (CP-8): with part of the order already invoiced the card still shows only the
+    // pending figure, never an «X / total invoiced» prefix the pending figure may not complete.
+    ['only the pending figure when partly invoiced',
+      { invoices: PARTLY_INVOICED, pendingInvoiceAmount: 300 }, 'soAmountPendingInvoice:300.00 €'],
+    ['only the fallback figure when partly invoiced and unannotated',
+      { invoices: PARTLY_INVOICED }, 'soAmountPendingInvoice:300.00 €'],
   ])('shows %s', async (_label, record, expected) => {
     await renderLauncher({ ...INVOICE_ONLY, ...record });
 
     expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(/^soAmountInvoicedOf/)).not.toBeInTheDocument();
   });
 });
 

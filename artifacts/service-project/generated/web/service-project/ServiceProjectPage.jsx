@@ -5,6 +5,7 @@ import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import ServiceProjectTable from './ServiceProjectTable';
 import ServiceProjectForm from './ServiceProjectForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -166,7 +167,7 @@ export default function ServiceProjectPage({ windowName, recordId, ...props }) {
       api={api}
         hidePrint
         noHeaderBorder
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Project", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Project", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "service-project", tableName: "C_Project", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         labelOverrides={labelOverrides}
         {...props} window={effectiveWindow}

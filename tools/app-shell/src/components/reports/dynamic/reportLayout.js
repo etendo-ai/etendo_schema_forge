@@ -23,6 +23,7 @@ export const DEFAULT_REPORT_LAYOUT = Object.freeze({
   exports: Object.freeze(['pdf', 'xlsx', 'csv']),
   autoCollapseOn: Object.freeze(['columns']), // what folds the panel by itself (Mes/Trimestre today)
   drill: true, // the shared side drill-down (ledger and result sheets)
+  drillWidth: null, // px the side drill-down opens at (ETP-6711); null = the panel's own width. The user can still drag it
 });
 
 const listOf = (value, allowed, fallback) => (Array.isArray(value) ? allowed.filter((v) => value.includes(v)) : fallback);
@@ -43,5 +44,6 @@ export function resolveReportLayout(report) {
     exports: listOf(raw.exports, EXPORT_FORMATS, d.exports).filter((f) => !outputs || outputs.includes(f)),
     autoCollapseOn: listOf(raw.autoCollapseOn, AUTO_COLLAPSE_KEYS, d.autoCollapseOn),
     drill: boolOf(raw.drill, d.drill),
+    drillWidth: Number.isFinite(raw.drillWidth) && raw.drillWidth > 0 ? Math.round(raw.drillWidth) : d.drillWidth,
   };
 }

@@ -58,7 +58,8 @@ the registry. A run report states only what **changed**, in these three sentence
 ```
 
 Then it updates the registry's master table + changelog, and recomputes **MARI** (registry §2.1). A
-run that flips marks without moving MARI has not improved the product.
+run that flips marks without moving MARI has not improved the product. (The weekly CI comparison of
+ETP-6649 publishes only KR2.1 and ACE-v; MARI is still this skill's, by hand.)
 
 **Why MARI and not "% of IMPs resolved":** every count-based metric here shares one defect —
 discovering a new IMP makes it look worse, and discovery *is* the work. MARI weights outcome (60 %:

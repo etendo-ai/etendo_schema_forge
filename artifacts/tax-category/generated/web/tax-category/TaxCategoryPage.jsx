@@ -48,9 +48,9 @@ export const api = {
     "taxCategory": {
       "get": true,
       "getById": true,
-      "post": true,
-      "put": true,
-      "patch": true,
+      "post": false,
+      "put": false,
+      "patch": false,
       "delete": false,
       "listUrl": "/sws/neo/tax-category/taxCategory",
       "detailUrl": "/sws/neo/tax-category/taxCategory/{id}",
@@ -75,7 +75,8 @@ export const api = {
     "parentFilter": "parentId={id} for child entities"
   },
   "window": {
-    "category": "configuration"
+    "category": "configuration",
+    "readOnly": true
   }
 };
 

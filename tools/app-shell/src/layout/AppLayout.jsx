@@ -17,6 +17,7 @@ import {
   announceSessionAccount, deleteCookieSession, readCookieSession, useAuthOptional,
 } from '@etendo-ai/app-shell-core/auth';
 import { SessionConflictNotice } from '@/components/access/SessionConflictNotice.jsx';
+import { TrialExpiredScreen } from '@/components/upgrade/TrialExpiredScreen.jsx';
 import { useCapabilitiesSafe, useWindowAccessSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { SidebarProvider, useSidebar } from '@/components/layout/SidebarContext';
 import { FavoritesProvider } from '@/components/layout/FavoritesContext';
@@ -42,12 +43,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.jsx';
 import { useLogout } from '@/auth/useLogout.js';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { useEnvironmentAccessGate } from '@/hooks/useEnvironmentAccessGate.js';
-import { ACCOUNT_PATH, useSubscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
+import { MY_COMPANIES_PATH, subscriptionPath as subscriptionPathFor } from '@/lib/myCompanies/subscriptionPath.js';
 import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import { useAccessLoadError } from '@/hooks/useAccessLoadError.js';
 import { clearAccessLoadError, recordAccessLoadError } from '@/lib/accessLoadError.js';
@@ -265,8 +267,8 @@ const BLOCKED_ACCESS_CONTENT = {
     titleKey: 'blockedAccessSubscriptionRequiredTitle',
     messageKey: 'blockedAccessSubscriptionRequiredMessage',
     ctaKey: 'blockedAccessManageSubscriptionCta',
-    // ETP-6060 — resolved by useSubscriptionPath: "Mis empresas" with the my-companies-page flag on.
-    ctaPath: ACCOUNT_PATH,
+    // ETP-6060 — resolved by subscriptionPath: "Mis empresas" with the company's row unfolded.
+    ctaPath: MY_COMPANIES_PATH,
   },
 };
 
@@ -302,6 +304,64 @@ function isEnvironmentGateExemptPath(pathname) {
   );
 }
 
+/** The initials of a company name for the account pill ("Studio Forte S.L." -> "SF"). */
+function companyInitials(name) {
+  const words = String(name || '').split(/\s+/).filter(word => /^\p{L}/u.test(word));
+  return words.slice(0, 2).map(word => word[0].toUpperCase()).join('') || '·';
+}
+
+// GT-69 design — the trial-expired header's account control: a pill with the company, opening the
+// other companies (when there are any) and the logout. One control instead of the blocked screen's
+// separate switcher and logout button.
+function TrialAccountMenu({ ui, companyName, companies, currentClientId, canSwitch, switching, onSwitch, onLogout }) {
+  return (
+    <DropdownMenu data-testid="DropdownMenu__trialAccount">
+      <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__trialAccount">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 gap-2 rounded-full pl-1 pr-3"
+          disabled={switching !== null}
+          data-testid="blocked-access-company-trigger"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background"
+            aria-hidden="true">
+            {switching !== null
+              ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__trialAccount" />
+              : companyInitials(companyName)}
+          </span>
+          <span className="max-w-[12rem] truncate text-sm font-medium">{companyName}</span>
+          <CaretDownIcon className="h-3 w-3 shrink-0 text-muted-foreground" data-testid="ChevronDown__trialAccount" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56" data-testid="DropdownMenuContent__trialAccount">
+        {canSwitch && companies.map((env) => {
+          const isCurrent = env.clientId === currentClientId;
+          return (
+            <DropdownMenuItem
+              key={env.clientId}
+              disabled={isCurrent || switching !== null}
+              onSelect={() => { if (!isCurrent) onSwitch(env); }}
+              data-testid={`blocked-access-company-${env.clientId}`}
+            >
+              <BuildingsIcon className="h-4 w-4 mr-2 shrink-0" data-testid="Building2__trialAccount" />
+              <span className="flex-1 truncate">{env.clientName || env.orgName || ui('yourCompany')}</span>
+              {switching === env.clientId && (
+                <CircleNotchIcon className="h-3.5 w-3.5 ml-2 shrink-0 animate-spin" data-testid="Loader2__trialAccountItem" />
+              )}
+            </DropdownMenuItem>
+          );
+        })}
+        {canSwitch && <DropdownMenuSeparator data-testid="DropdownMenuSeparator__488148" />}
+        <DropdownMenuItem onSelect={onLogout} data-testid="BlockedAccessScreenLogout__488148">
+          <SignOutIcon className="h-4 w-4 mr-2" data-testid="LogOut__trialAccount" />
+          {ui('logout')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 // ETP-5443 follow-up — replaces NoAccessScreen for a commercial cut-off (demo trial
 // expired / subscription grace elapsed). Reuses NoAccessScreen's outer layout/style
 // (centered column, environment switcher, logout) but with its own copy and a primary CTA,
@@ -322,7 +382,7 @@ function BlockedAccessScreen({ decision }) {
   const companyName = companies.find((env) => env.clientId === currentClientId)?.clientName
     || ui('yourCompany');
   const canSwitch = companies.some((env) => env.clientId !== currentClientId);
-  const subscriptionPath = useSubscriptionPath(currentClientId, MY_COMPANIES_SOURCES.BLOCKED_SCREEN);
+  const subscriptionPath = subscriptionPathFor(currentClientId, MY_COMPANIES_SOURCES.BLOCKED_SCREEN);
   // ETP-5742 — a re-subscription paid in this visit (a second click after paying) or the one the
   // provider sent the browser back with: either way the screen waits for it to apply.
   const [searchParams] = useSearchParams();
@@ -343,6 +403,91 @@ function BlockedAccessScreen({ decision }) {
   // learned yet.
   const content = BLOCKED_ACCESS_CONTENT[decision];
   if (!content) return null;
+
+  // Same rationale as NoAccessScreen's own switcher: a blocked TENANT session does not mean a
+  // blocked ACCOUNT — the account may own other, unaffected environments.
+  const companySwitch = canSwitch && (
+    <div className="mt-6 w-full max-w-xs text-left" data-testid="blocked-access-company-switch">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {ui('switchCompany')}
+      </p>
+      <DropdownMenu data-testid="DropdownMenu__488148">
+        <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__488148">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={switching !== null}
+            data-testid="blocked-access-company-trigger"
+          >
+            {switching !== null
+              ? <CircleNotchIcon className="h-4 w-4 mr-2 shrink-0 animate-spin" data-testid="Loader2__488148" />
+              : <BuildingsIcon className="h-4 w-4 mr-2 shrink-0" data-testid="Building2__488148" />}
+            <span className="flex-1 truncate text-left">{companyName}</span>
+            <CaretDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" data-testid="ChevronDown__488148" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56" data-testid="DropdownMenuContent__488148">
+          {companies.map((env) => {
+            const isCurrent = env.clientId === currentClientId;
+            return (
+              <DropdownMenuItem
+                key={env.clientId}
+                disabled={isCurrent || switching !== null}
+                onSelect={() => { if (!isCurrent) switchTo(env); }}
+                data-testid={`blocked-access-company-${env.clientId}`}
+              >
+                <BuildingsIcon className="h-4 w-4 mr-2 shrink-0" data-testid="Building2__488148" />
+                <span className="flex-1 truncate">
+                  {env.clientName || env.orgName || ui('yourCompany')}
+                </span>
+                {switching === env.clientId && (
+                  <CircleNotchIcon className="h-3.5 w-3.5 ml-2 shrink-0 animate-spin" data-testid="Loader2__488148" />
+                )}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+  const logoutButton = (
+    <Button
+      type="button"
+      variant="outline"
+      className="mt-4"
+      onClick={logout}
+      data-testid="BlockedAccessScreenLogout__488148"
+    >
+      <SignOutIcon className="h-4 w-4 mr-2" data-testid="LogOut__488148" />
+      {ui('logout')}
+    </Button>
+  );
+
+  // GT-69 — an expired demo trial goes straight to the plans: the decision happens on this screen,
+  // not one click later on /upgrade. A support session keeps the plain explanation below: buying
+  // is the customer's own decision.
+  if (decision === 'DEMO_TRIAL_EXPIRED' && !isSupportMode) {
+    return (
+      <>
+        <SupportSessionBanner className="fixed inset-x-0 top-0 z-50" data-testid="SupportSessionBanner__488148" />
+        <TrialExpiredScreen
+          accountActions={(
+            <TrialAccountMenu
+              ui={ui}
+              companyName={companyName}
+              companies={companies}
+              currentClientId={currentClientId}
+              canSwitch={canSwitch}
+              switching={switching}
+              onSwitch={switchTo}
+              onLogout={logout}
+              data-testid="TrialAccountMenu__488148" />
+          )}
+          data-testid="TrialExpiredScreen__488148" />
+      </>
+    );
+  }
   const owner = canReactivateSubscription(currentEnvironment);
   const titleKey = canceled ? CANCELED_SUBSCRIPTION_CONTENT.titleKey : content.titleKey;
   let messageKey = content.messageKey;
@@ -387,7 +532,7 @@ function BlockedAccessScreen({ decision }) {
               type="button"
               className="mt-4"
               onClick={() => navigate(
-                content.ctaPath === ACCOUNT_PATH ? subscriptionPath : content.ctaPath,
+                content.ctaPath === MY_COMPANIES_PATH ? subscriptionPath : content.ctaPath,
               )}
               data-testid="blocked-access-cta"
             >
@@ -397,64 +542,8 @@ function BlockedAccessScreen({ decision }) {
         </>
       )}
 
-      {/* Same rationale as NoAccessScreen's own switcher: a blocked TENANT session does not
-          mean a blocked ACCOUNT — the account may own other, unaffected environments. */}
-      {canSwitch && (
-        <div className="mt-6 w-full max-w-xs text-left" data-testid="blocked-access-company-switch">
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {ui('switchCompany')}
-          </p>
-          <DropdownMenu data-testid="DropdownMenu__488148">
-            <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__488148">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full justify-start"
-                disabled={switching !== null}
-                data-testid="blocked-access-company-trigger"
-              >
-                {switching !== null
-                  ? <CircleNotchIcon className="h-4 w-4 mr-2 shrink-0 animate-spin" data-testid="Loader2__488148" />
-                  : <BuildingsIcon className="h-4 w-4 mr-2 shrink-0" data-testid="Building2__488148" />}
-                <span className="flex-1 truncate text-left">{companyName}</span>
-                <CaretDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" data-testid="ChevronDown__488148" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56" data-testid="DropdownMenuContent__488148">
-              {companies.map((env) => {
-                const isCurrent = env.clientId === currentClientId;
-                return (
-                  <DropdownMenuItem
-                    key={env.clientId}
-                    disabled={isCurrent || switching !== null}
-                    onSelect={() => { if (!isCurrent) switchTo(env); }}
-                    data-testid={`blocked-access-company-${env.clientId}`}
-                  >
-                    <BuildingsIcon className="h-4 w-4 mr-2 shrink-0" data-testid="Building2__488148" />
-                    <span className="flex-1 truncate">
-                      {env.clientName || env.orgName || ui('yourCompany')}
-                    </span>
-                    {switching === env.clientId && (
-                      <CircleNotchIcon className="h-3.5 w-3.5 ml-2 shrink-0 animate-spin" data-testid="Loader2__488148" />
-                    )}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
-
-      <Button
-        type="button"
-        variant="outline"
-        className="mt-4"
-        onClick={logout}
-        data-testid="BlockedAccessScreenLogout__488148"
-      >
-        <SignOutIcon className="h-4 w-4 mr-2" data-testid="LogOut__488148" />
-        {ui('logout')}
-      </Button>
+      {companySwitch}
+      {logoutButton}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { XIcon } from '@phosphor-icons/react';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
@@ -86,26 +88,6 @@ export const cardStyle = {
   maxHeight: '85vh', display: 'flex', flexDirection: 'column',
   overflow: 'hidden', borderRadius: 12, backgroundColor: 'hsl(var(--card))',
   boxShadow: '0 8px 30px hsl(var(--foreground) / 0.12)', border: '0.5px solid hsl(var(--border-subtle))',
-};
-
-// Fix (ETP-5410 follow-up, same pattern as ETP-4781/ETP-5260): was
-// `var(--status-info-fg)` — a badge-text token, not a button-background token —
-// which rendered a saturated blue instead of the dark gray/primary fill used by
-// the real "Crear Factura"/"Confirmar" buttons (e.g. GoodsShipmentActions.jsx).
-export const btnPrimaryStyle = {
-  padding: '5px 14px', borderRadius: 6, border: 'none',
-  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))', fontWeight: 500, fontSize: 13,
-  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
-};
-
-export const btnSecondaryStyle = {
-  fontSize: 12, padding: '7px 14px', borderRadius: 6,
-  border: '1px solid hsl(var(--text-disabled))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer',
-};
-
-export const closeBtnStyle = {
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-  background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))',
 };
 
 // ── ConfirmDocumentModal ───────────────────────────────────────────────────────
@@ -197,7 +179,11 @@ export default function ConfirmDocumentModal({
           <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
             {ui(titleKey)}
           </div>
-          <button type="button" onClick={onClose} style={closeBtnStyle}>&times;</button>
+          <PopupButton
+            variant="close"
+            onClick={onClose}
+            aria-label={ui('close')}
+            data-testid="PopupButton__cdf8d1"><XIcon size={20} aria-hidden="true" data-testid="XIcon__cdf8d1" /></PopupButton>
         </div>
 
         {docInfo && (docInfo.bpName || docInfo.documentNo) && (
@@ -240,20 +226,25 @@ export default function ConfirmDocumentModal({
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
-          <button type="button" onClick={onClose} disabled={loading} style={{ ...btnSecondaryStyle, opacity: loading ? 0.5 : 1 }}>
-            {ui('cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
+        <PopupFooter
+          style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}
+          data-testid="PopupFooter__cdf8d1">
+          <PopupButton
+            variant="secondary"
+            onClick={onClose}
             disabled={loading}
-            style={{ ...btnPrimaryStyle, opacity: loading ? 0.6 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
-          >
+            data-testid="PopupButton__cdf8d1">
+            {ui('cancel')}
+          </PopupButton>
+          <PopupButton
+            labelOnly={!loading}
+            onClick={handleConfirm}
+            loading={loading}
+            data-testid="PopupButton__cdf8d1">
             {loading && <Spinner data-testid="Spinner__cdf8d1" />}
             {ui(confirmBtnKey)}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>,
     document.body,

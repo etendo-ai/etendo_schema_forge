@@ -1,11 +1,24 @@
 /**
- * Statuses Core sets on a payment that has been confirmed. PWNC ("Withdrawn not Cleared") and
- * RPAE ("Awaiting Execution") are the confirmed states for payments-out / deferred accounts —
- * without them a confirmed purchase payment was mislabeled as a draft.
+ * Statuses Core sets on a payment whose money has moved. PWNC ("Withdrawn not Cleared") is the
+ * confirmed state for payments-out — without it a confirmed purchase payment was mislabeled as a
+ * draft.
+ *
+ * RPAE ("Awaiting Execution") is NOT here (ETP-6247 CP-54): the payment is confirmed but the
+ * execution that moves the money has not happened, so reading it as deposited — and summing it as
+ * collected — was a lie. It has its own display state, see {@link STATUS_AWAITING_EXECUTION}.
+ * Nothing in the Salt Edge / PIS flow relied on it: a PIS transfer sits in PPM, never RPAE.
  */
-export const DEPOSITED_STATUSES = new Set(['RPR', 'RPPC', 'RDNC', 'PPM', 'PWNC', 'RPAE']);
+export const DEPOSITED_STATUSES = new Set(['RPR', 'RPPC', 'RDNC', 'PPM', 'PWNC']);
 
-export const DEPOSITED_STATUSES_LIST = ['RPR', 'RPPC', 'RDNC', 'PPM', 'PWNC', 'RPAE'];
+export const DEPOSITED_STATUSES_LIST = ['RPR', 'RPPC', 'RDNC', 'PPM', 'PWNC'];
+
+/**
+ * "Awaiting Execution" — Core's status for a payment that is confirmed but whose execution (the
+ * movement of the money) is still to happen. It is processed, so it is never an editable draft nor
+ * reserved against an invoice's outstanding, and it stays non-editable and non-deletable: only
+ * "Reactivar" hands it back. It is not deposited, so nothing counts it as collected or paid.
+ */
+export const STATUS_AWAITING_EXECUTION = 'RPAE';
 
 /**
  * "Payment Made" — Core sets it on a payment that is confirmed but has NOT been withdrawn from its
@@ -70,7 +83,7 @@ export const STATUS_VOIDED = 'RPVOID';
 export function isPaymentProcessed(payment) {
   const status = payment?.status || '';
   return payment?.processed === true || DEPOSITED_STATUSES.has(status)
-    || status === STATUS_REMITTED || status === STATUS_VOIDED;
+    || status === STATUS_REMITTED || status === STATUS_VOIDED || status === STATUS_AWAITING_EXECUTION;
 }
 
 /** True for a voided payment: shown in the list, but no longer counted as a registered payment. */
@@ -108,7 +121,7 @@ export function paymentAmountOnInvoice(payment) {
  * progreso" in the modal and "Pago depositado" in the payment window at the same time (ETP-4895).
  *
  * @param payment a payment row; `pisPending` is optional (see below)
- * @returns one of `'error' | 'voided' | 'remitted' | 'inProgress' | 'deposited' | 'draft'`
+ * @returns one of `'error' | 'voided' | 'remitted' | 'awaitingExecution' | 'inProgress' | 'deposited' | 'draft'`
  */
 export function paymentDisplayState(payment) {
   const status = payment?.status || '';
@@ -120,6 +133,9 @@ export function paymentDisplayState(payment) {
   // Ahead of the processed check on purpose: a remitted payment is processed, and without this it
   // read "Cobro depositado" in green while the bank had not collected anything (ETP-6247).
   if (status === STATUS_REMITTED) return 'remitted';
+  // Same reason (ETP-6247 CP-54): RPAE is processed, but nothing moved yet. A manual receipt with a
+  // remittance method used to sit here reading "Cobro depositado" and counting as collected.
+  if (status === STATUS_AWAITING_EXECUTION) return 'awaitingExecution';
   // `pisPending` is the backend's exact answer — processed, initiated over PIS, and with no bank
   // transaction. Only the invoice payment-list action carries it; where it is absent, PPM answers
   // the same question from the status alone (see STATUS_PAYMENT_MADE).

@@ -3,28 +3,29 @@
  * ETP-6084: Trial Balance joined, with its own contract-declared columns, filters and totals (`tree: 'chart'`).
  * ETP-6083: Balance Sheet joined: a balance at a date on the period tree, all from its contract (`dateFrom.role`, `dateTo.shortcuts`,
  * `compareTo.compareModes`, `accountLevel` options with `maxIndent`, `balanceCheck`).
- * ETP-6417: the Inventory Stock report joined on `dynamic-reports` (no flag of its own): a grouped listing (`tree: 'groups'`).
+ * ETP-6417: the Inventory Stock report joined on its own frontend-only flag `dynamic-stock-report`: a grouped listing (`tree: 'groups'`).
  * ETP-6513: Journal Entries joined on `dynamic-reports`: the first non-tree body (`body: 'entries'`, DynamicJournalView).
  * ETP-6618: the Tax Report joined on its own backend-only flag `dynamic-tax-report`, read as the capability
  * `dynamicTaxReport` (no web flag key): the handler answers the view only when that flag is on, so the screen must ask
  * the very same evaluator. The `flags` map therefore mixes web flag keys and capability keys; their names never collide.
  * ETP-6631: Antigüedad de Cobros joined on its own frontend-only flag `treasury-aging-reports` (`body: 'aging'`,
- * DynamicAgingView). ETP-6632 adds Antigüedad de Pagos by declaring `aging-payable` in the two tables below.
+ * DynamicAgingView). ETP-6632: Antigüedad de Pagos joined by declaring `aging-payable` in the two tables below (same flag, same view).
  */
-import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS } from '@/lib/flags/flag-keys.js';
+import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS, DYNAMIC_STOCK_REPORT } from '@/lib/flags/flag-keys.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY } from '@/lib/capabilityVisibility.js';
 import { TAX_EXPAND_DEFAULT } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 
-/** Each interactive report and the flag that opens it: the P&L on `dynamic-reports`, the two balances on their own. */
+/** Each interactive report and the flag that opens it: the P&L (and the Journal / General Ledger) on `dynamic-reports`, the two balances and the Stock report on their own. */
 const REPORT_FLAG = Object.freeze({
   'profit-loss': DYNAMIC_REPORTS,
   'report-trial-balance': DYNAMIC_BALANCE_REPORTS,
   'balance-sheet': DYNAMIC_BALANCE_REPORTS,
-  'inventory-stock-report': DYNAMIC_REPORTS,
+  'inventory-stock-report': DYNAMIC_STOCK_REPORT,
   'report-journal-entries': DYNAMIC_REPORTS,
   'report-general-ledger': DYNAMIC_REPORTS,
   'tax-report': DYNAMIC_TAX_REPORT_CAPABILITY,
   'aging-receivable': TREASURY_AGING_REPORTS,
+  'aging-payable': TREASURY_AGING_REPORTS,
 });
 
 export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)));
@@ -41,6 +42,7 @@ const NEEDS_DESCRIPTOR = Object.freeze({
   'report-general-ledger': ['body', 'ledger'],
   'tax-report': ['body', 'taxes'],
   'aging-receivable': ['body', 'aging'],
+  'aging-payable': ['body', 'aging'],
 });
 
 /** True when `reportId` has an interactive view and its flag is on. `flags`: flag (or capability) key → on; `report` is its descriptor. */

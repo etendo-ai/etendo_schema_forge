@@ -8,6 +8,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -158,7 +159,11 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton
+          onClick={() => onOpenChange(false)}
+          disabled={submitting}
+          data-testid="PopupCloseButton__4aea7f" />
         <form onSubmit={handleSubmit}>
           <DialogHeader data-testid="DialogHeader__4aea7f">
             <DialogTitle data-testid="DialogTitle__4aea7f">{isEdit ? 'Edit Client' : 'Create OAuth2 Client'}</DialogTitle>
@@ -252,17 +257,16 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
           </div>
 
           <DialogFooter data-testid="DialogFooter__4aea7f">
-            <Button
-              type="button"
-              variant="outline"
+            <PopupButton
+              variant="secondary"
               onClick={() => onOpenChange(false)}
               data-testid="Button__4aea7f">
               Cancel
-            </Button>
-            <Button type="submit" disabled={submitting} data-testid="Button__4aea7f">
-              {submitting && <CircleNotchIcon className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
+            </PopupButton>
+            <PopupButton type="submit" labelOnly={!submitting} disabled={submitting} data-testid="Button__4aea7f">
+              {submitting && <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__4aea7f" />}
               {isEdit ? 'Save Changes' : 'Create Client'}
-            </Button>
+            </PopupButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -294,7 +298,8 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
       open={open}
       onOpenChange={(v) => !v && onClose()}
       data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-lg" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-lg" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton onClick={onClose} data-testid="PopupCloseButton__4aea7f" />
         <DialogHeader data-testid="DialogHeader__4aea7f">
           <DialogTitle data-testid="DialogTitle__4aea7f">{ui('secretRevealTitle')}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">
@@ -364,9 +369,9 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
         </div>
 
         <DialogFooter data-testid="DialogFooter__4aea7f">
-          <Button onClick={onClose} data-testid="Button__4aea7f">
+          <PopupButton labelOnly onClick={onClose} data-testid="Button__4aea7f">
             {ui('secretRevealDone')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -392,30 +397,33 @@ export function ConfirmDialog({
   const ui = useUI();
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__4aea7f">
-      <DialogContent className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+      <DialogContent hideClose className="sm:max-w-md" data-testid="DialogContent__4aea7f">
+        <PopupCloseButton
+          onClick={() => onOpenChange(false)}
+          disabled={loading}
+          data-testid="PopupCloseButton__4aea7f" />
         <DialogHeader data-testid="DialogHeader__4aea7f">
           <DialogTitle data-testid="DialogTitle__4aea7f">{title}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">{description}</DialogDescription>
         </DialogHeader>
         {children}
         <DialogFooter data-testid="DialogFooter__4aea7f">
-          <Button
-            type="button"
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={() => onOpenChange(false)}
             disabled={loading}
             data-testid="Button__4aea7f">
             {cancelLabel ?? ui('cancel')}
-          </Button>
-          <Button
-            type="button"
-            variant={variant === 'destructive' ? 'destructive' : 'default'}
+          </PopupButton>
+          <PopupButton
+            variant={variant === 'destructive' ? 'danger' : 'primary'}
+            labelOnly={!loading}
             onClick={onConfirm}
             disabled={loading}
             data-testid="Button__4aea7f">
-            {loading && <CircleNotchIcon className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
+            {loading && <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__4aea7f" />}
             {confirmLabel ?? ui('confirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

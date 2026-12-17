@@ -10,6 +10,7 @@ import {
   PencilSimpleIcon,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
+import { PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -236,10 +237,11 @@ export function NewAccountWizard({ open, onClose, onCreated, onConnectWithCreati
       open={open}
       onOpenChange={(value) => { if (!value) onClose?.(); }}
       data-testid="Dialog__24760b">
-      <DialogContent
+      <DialogContent hideClose
         className={cn('bg-card', contentWidth)}
         data-testid="new-account-wizard"
       >
+        <PopupCloseButton onClick={() => onClose?.()} data-testid="PopupCloseButton__24760b" />
         <DialogHeader data-testid="DialogHeader__24760b">
           <div className="flex items-center gap-2">
             {step !== STEP.TYPE ? (

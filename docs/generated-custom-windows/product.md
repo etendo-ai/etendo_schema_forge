@@ -25,6 +25,8 @@ identity of separate data series and is not a UI status or theme role.
 - Be warned when a product has no cost defined at all: a full-width warning banner appears above the form until a cost line exists (ETP-5245). Advisory — the save-block it originally carried was removed by product decision.
 - Maintain the product's GL accounting accounts (Fixed Asset, Product Expense, Product Revenue, Product COGS, Invoice Price Variance) per accounting schema from the generated **Accounting** tab, the first tab in the unified secondary tab strip (Accounting, Price, Attachments).
 - Use the contract-backed product children and actions when the generated page exposes them, while treating the exact visible tab set beyond the custom surfaces as partially evidenced.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields. The popup that creates a product from a line's product selector (ETP-5254) does not offer this tab: fill the values afterwards from this window.
+- **Custom-field list columns (ETP-6591):** the list has one hidden-by-default column per active custom field, shown from the column chooser, filterable and sortable. `ProductCustomTable` forces its own `columns`, so it only has to forward ListView's `gridView` (which carries them as `extraColumns`) to `DataTable`. See `docs/decisions-reference.md` → Custom fields → Grid columns.
 
 ## Interaction model
 - **Route:** `/product` and `/product/:recordId`.
@@ -33,6 +35,8 @@ identity of separate data series and is not a UI status or theme role.
 - **Window shape:** master-child workspace. The selected product is the master entity, and product-related child datasets are attached to that record.
 
 The list surface is gallery-based rather than a plain grid. Product cards show the image when one exists and fall back to a package icon when no image is available. The cards are laid out by the shared width-driven `GalleryGrid` (ETP-5516): each card is at least `GALLERY_CARD_MIN_WIDTH_PX` (220 px) wide and the number of cards per row follows the width of the list area, not the viewport — at 1280 px wide that is 5 per row with the Navigation Rail collapsed and 4 with it expanded; cards that do not fit wrap to the next row, and long names are truncated with an ellipsis only when they exceed the card width. Opening a record takes the user into a single unified detail sheet (ETP-5696): there are no `General` / `Additional Info` primary tabs.
+
+Restored list state (ETP-6654): `ProductCustomTable` declares `ProductCustomTable.listColumns`, so a sort or filter restored when coming back from a product is sent in the first list request already resolved to the backend keys (for example the Sale price sort goes out as `eTGOSalePrice`), and the catalog does not mount the hidden columns probe. Every page of the catalog extends the query of its first page, so scrolling a 114-product catalog sorted by Sale price shows 114 distinct cards (it used to repeat 26 and skip 26 after a reload).
 
 The detail screen also changes the standard generated behavior in six visible ways:
 - the product's standard-cost history is surfaced through a **Cost** tab (classic grid+form, `CostingTable`/`CostingForm`), declared via `secondaryTabs` in `decisions.json` (ETP-5245)
@@ -724,6 +728,12 @@ generic `export=csv` flag (`NeoCsvExportService`, com.etendoerp.go) via the `use
 The full mechanism — why the query is re-run instead of exporting the rows already in memory, and
 why the headers come out of app-shell-core's `resolveTemplateHeaders` rather than being
 re-derived — is documented once in the [Contacts guide](contacts.md#etp-4997--csv-export-from-the-list).
+
+**Prices are numbers in the file (ETP-6719).** The three `isNumeric` import fields (sales price,
+purchase price, cost) are exported typed `decimal` (`buildExportColumns`), so a Spanish session
+gets `12,50` unquoted in a `;`-separated CSV and the xlsx gets number cells; any other language
+gets `,` and `12.50`. The file imports back unchanged: the import sniffs the separator and reads
+either decimal.
 
 **Products is the clean case: all eight columns carry data.** Unlike Contacts, no import field is
 `headerScope`-scoped, so every column of the template exports with a value. Three need a
@@ -1872,3 +1882,7 @@ document type. Before it, an agent asked "what moved for this product" read the 
 document type and failed (`goodsReceiptLine` and others cannot be listed across parents). MCP test
 `q-product-movements` (suite `okr`). The text lives in this window's `decisions.json` and in
 `com.etendoerp.go`'s `ETGO_SF_ENTITY` sourcedata; keep both equal.
+
+## ETP-4557 — Product import enforces the contract's text limits
+
+The product import now validates each text cell against the length the contract declares, through the shared core validator (`docs/shared-field-validation.md`): `searchKey` is limited to 40 characters and `name` to 60. A longer value is flagged in the review queue with the same `MAX_LENGTH` error the form and the inline grid return. Only text constraints reach the import; numeric, date, enum and foreign-key columns are unchanged.

@@ -148,14 +148,41 @@ function isLineBased(line) {
 }
 
 /**
+ * The global discount percent of the document, scale 4 (`header.discount`). null, "" or anything not numeric
+ * is no discount; so is a value outside 0..100 (the server keeps an out-of-range OCR reading as read and
+ * flags the document, it never applies it).
+ */
+function globalDiscountScaled(raw) {
+  const scaled = toScaled(raw, SCALE_DISCOUNT);
+  return scaled == null || scaled < 0n || scaled > 100n * POW(SCALE_DISCOUNT) ? 0n : scaled;
+}
+
+/**
+ * The discount of ONE (rate, mode) group, in units of 10^-scale: round_scale(sumNet x pct / 100) (HALF_UP);
+ * `pct` is scaled by 10^4, so the divisor is 10^(4 + 2).
+ */
+function groupDiscountUnits(sumNet, pctScaled) {
+  return divRoundHalfAway(sumNet * pctScaled, POW(SCALE_DISCOUNT + 2));
+}
+
+/**
  * Totals recomputed from the lines, at the document currency's `scale` (default 2): the base, one VAT row
  * per (rate, mode) (ascending by rate, document-based before line-based; lines without a rate add to the
  * base only; a line missing its quantity or unit price counts for nothing) and the lines total.
  *
+ * With a `globalDiscount` (ETP-6361, a percent; pass it even when it is 0 to get the extra figures) every
+ * (rate, mode) group is discounted on its own, as `TotalDiscountService` does: `D = round(sumNet x pct / 100)`,
+ * `base' = sumNet - D`; a document-based tax is `round(base' x rate / 100)`, a line-based one the sum of the
+ * lines' taxes minus `round(D x rate / 100)`. A line without a rate is NOT discounted. `base` and
+ * `taxes[].base` are then AFTER the discount, and the result adds `discount` (the sum of the Ds) and
+ * `linesBase` (the base before it). Shared with the Java side through the `globalDiscount` fixture cases.
+ *
  * @returns {{base: number, taxes: {rate: number, base: number, amount: number, docTaxAmount?: 'L'}[],
- *   linesTotal: number}}
+ *   linesTotal: number, discount?: number, linesBase?: number}}
  */
-export function computeTotals(lines, scale = DEFAULT_SCALE) {
+export function computeTotals(lines, scale = DEFAULT_SCALE, globalDiscount = undefined) {
+  const withDiscount = globalDiscount !== undefined;
+  const pctScaled = withDiscount ? globalDiscountScaled(globalDiscount) : 0n;
   const rows = new Map();
   let baseUnits = 0n;
   for (const line of lines ?? []) {
@@ -171,13 +198,21 @@ export function computeTotals(lines, scale = DEFAULT_SCALE) {
     if (lineBased) row.lineTax += taxOf(net, rateScaled);
     rows.set(key, row);
   }
+  let discountUnits = 0n;
   const ordered = [...rows.values()].sort((a, b) => {
     if (a.rateScaled !== b.rateScaled) return a.rateScaled < b.rateScaled ? -1 : 1;
     return Number(a.lineBased) - Number(b.lineBased);
-  }).map((row) => ({ ...row, amount: row.lineBased ? row.lineTax : taxOf(row.base, row.rateScaled) }));
-  const totalUnits = baseUnits + ordered.reduce((sum, row) => sum + row.amount, 0n);
+  }).map((row) => {
+    const groupDiscount = groupDiscountUnits(row.base, pctScaled);
+    discountUnits += groupDiscount;
+    const base = row.base - groupDiscount;
+    const amount = row.lineBased ? row.lineTax - taxOf(groupDiscount, row.rateScaled) : taxOf(base, row.rateScaled);
+    return { ...row, base, amount };
+  });
+  const netBaseUnits = baseUnits - discountUnits;
+  const totalUnits = netBaseUnits + ordered.reduce((sum, row) => sum + row.amount, 0n);
   return {
-    base: unitsToNumber(baseUnits, scale),
+    base: unitsToNumber(netBaseUnits, scale),
     taxes: ordered.map((row) => ({
       rate: Number(row.rateScaled) / 10 ** SCALE_RATE,
       base: unitsToNumber(row.base, scale),
@@ -185,6 +220,7 @@ export function computeTotals(lines, scale = DEFAULT_SCALE) {
       ...(row.lineBased ? { docTaxAmount: 'L' } : {}),
     })),
     linesTotal: unitsToNumber(totalUnits, scale),
+    ...(withDiscount ? { discount: unitsToNumber(discountUnits, scale), linesBase: unitsToNumber(baseUnits, scale) } : {}),
   };
 }
 
@@ -231,6 +267,37 @@ export function totalMismatch(header, totals, scale = DEFAULT_SCALE) {
   const diff = printed > lines ? printed - lines : lines - printed;
   if (diff <= BigInt(MISMATCH_TOLERANCE_UNITS)) return null;
   return { lines: totals.linesTotal, document: Number(printed) / 10 ** scale };
+}
+
+/**
+ * The "total does not match" verdict of a review answer, computed from the document the panel holds
+ * NOW (its lines, discount and printed total, at the currency scale): the single source of truth of
+ * the panel's banner AND of the confirm dialog's warning. Never read the list row's `totalMismatch`
+ * flag for this: it is persisted when the document is read or saved and goes stale as soon as the
+ * user edits a line or the total (the false positive of ETP-6361 live QA).
+ *
+ * @param {object|null} review the review answer (or the editor's copy of it)
+ * @returns {{lines: number, document: number}|null} the divergence, null when there is none
+ */
+export function reviewTotalMismatch(review) {
+  const scale = currencyScale(review?.currency);
+  const header = review?.document?.header;
+  return totalMismatch(header, computeTotals(review?.document?.lines, scale, header?.discount ?? 0), scale);
+}
+
+/**
+ * The total of a review answer as the panel shows it NOW (its Total band): the lines total with the global
+ * discount, from the document the panel holds (so a pending edit counts), or the grand total of the invoice
+ * for a confirmed row. It is what the confirm dialog shows for a single confirm, and what the invoice is created
+ * with. Never the list row's `grandTotalAmount` (as last fetched) nor the server's `totals` of the read.
+ *
+ * @param {object|null} review the review answer (or the editor's copy of it)
+ * @returns {number}
+ */
+export function reviewDocumentTotal(review) {
+  const scale = currencyScale(review?.currency);
+  const header = review?.document?.header;
+  return documentTotal(computeTotals(review?.document?.lines, scale, header?.discount ?? 0), review?.invoice?.grandTotal ?? null, scale);
 }
 
 /** True when line `lineIndex` lacks its `field` (`quantity`, `unitPrice`, `tax`, `product`): a `line[i].field` code. */
@@ -325,7 +392,7 @@ export function productView(line) {
 /**
  * The similarity (0-100) the search gave the linked product of a line, read from its candidate (the
  * backend sends it as text: "72", "96.7" or "96.7%"), or `null` when it is missing or not a number.
- * ETP-6051: shown next to "Chosen by OCR" so the user can judge how safe the pick is.
+ * ETP-6051: shown next to "Chosen by Copilot" so the user can judge how safe the pick is.
  */
 export function linkedProductSimilarity(product) {
   const candidates = Array.isArray(product?.candidates) ? product.candidates : [];
@@ -363,6 +430,44 @@ export function vendorView(document) {
     name: vendor.details?.name ?? vendor.name ?? '',
     taxId: vendor.details?.taxId ?? '',
     city: vendor.details?.city ?? '',
+    // The server's detail of the `vendorAddress` blocker (ETP-6361): which fields it needs and how (`all` / `any`).
+    addressDetail: document?.validation?.missingDetail?.vendorAddress ?? null,
+  };
+}
+
+/** A best candidate similarity up to this value (inclusive) shows the vendor choice EXPANDED; above it, collapsed (ETP-6361). */
+export const VENDOR_EXPANDED_MAX_SIMILARITY = 80;
+
+/** The similarities (0-100) the candidates of a vendor carry, skipping the ones without a number. */
+function candidateSimilarities(candidates) {
+  return candidates.map(candidateSimilarity).filter((value) => value != null);
+}
+
+/**
+ * ETP-6361 — the vendor the server chose by NAME SIMILARITY (`matchedBy: 'similarity'`, >= 70 %), as a choice
+ * among up to 3 candidates (`candidates[0]` is the chosen one). Also true once the user picked another candidate
+ * of that list (`matchedBy: 'manual'`, the list kept and carrying similarities), so the choice stays visible.
+ * `expanded` is the initial state of the candidate list: expanded when the best similarity is 70-80 (inclusive) or
+ * unknown, collapsed above 80. `similarity` is the chosen vendor's own (null when it carries none), `others` the
+ * number of other candidates. Null for every other linked vendor (tax id, exact name, a manual search).
+ *
+ * @param {ReturnType<typeof vendorView>} view
+ * @returns {{similarity: number|null, best: number|null, expanded: boolean, others: number}|null}
+ */
+export function vendorSimilarityPick(view) {
+  const { state, vendor, candidates } = view;
+  if (state !== 'linked' || candidates.length === 0) return null;
+  const similarities = candidateSimilarities(candidates);
+  const chosen = candidates.find((candidate) => candidate?.id === vendor.id);
+  const bySimilarity = vendor.matchedBy === 'similarity';
+  const byUser = vendor.matchedBy === 'manual' && Boolean(chosen) && similarities.length > 0;
+  if (!bySimilarity && !byUser) return null;
+  const best = similarities.length > 0 ? Math.max(...similarities) : candidateSimilarity(vendor);
+  return {
+    similarity: candidateSimilarity(chosen) ?? candidateSimilarity(vendor),
+    best,
+    expanded: best == null || best <= VENDOR_EXPANDED_MAX_SIMILARITY,
+    others: candidates.filter((candidate) => candidate?.id !== vendor.id).length,
   };
 }
 
@@ -455,6 +560,31 @@ export function normalizeNumber(field, parsed) {
   if (scaled == null) return { ok: false };
   const value = Number(scaled) / 10 ** spec.scale;
   return value < spec.min || value > spec.max ? { ok: false } : { ok: true, value };
+}
+
+/** The decimals the header's global discount keeps (HALF_UP), as the line discount. */
+export const GLOBAL_DISCOUNT_MAX = 100;
+
+/**
+ * Validates a typed GLOBAL discount percent (ETP-6361): `{ok: true, value}` (rounded HALF_UP to 4 decimals;
+ * null for an empty input, which removes it) or `{ok: false}` for text that is not a number. A number outside
+ * 0..100 is NOT refused here: it is sent and the server answers 422 `invalid_discount` (the single source of the
+ * range), whose message the totals card shows under the field; nothing is persisted.
+ *
+ * @param {{value: number|null, isValid: boolean}} parsed the answer of `parseLocaleNumber`
+ */
+export function normalizeGlobalDiscount(parsed) {
+  if (!parsed?.isValid) return { ok: false };
+  if (parsed.value == null) return { ok: true, value: null };
+  const scaled = toScaled(parsed.value, SCALE_DISCOUNT);
+  return scaled == null ? { ok: false } : { ok: true, value: Number(scaled) / 10 ** SCALE_DISCOUNT };
+}
+
+/** True when a discount read from the document lies outside 0..100 (an OCR reading the server kept as read). */
+export function discountOutOfRange(value) {
+  if (value == null || value === '') return false;
+  const n = Number(value);
+  return Number.isFinite(n) && (n < 0 || n > GLOBAL_DISCOUNT_MAX);
 }
 
 /** A line number as a comparable value: null for empty (0 when `absentIsZero`), else its numeric value. */
@@ -572,27 +702,43 @@ export function applyOperationLocally(document, op, hint = {}) {
 
 const linesOf = (doc) => (Array.isArray(doc.lines) ? doc.lines : []);
 
-function localSetHeader(doc, op, hint) {
-  const next = { ...doc.header };
-  if ('documentNo' in op) next.documentNo = op.documentNo;
-  if ('invoiceDate' in op) {
-    if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
-    else delete next.invoiceDate;
-  }
-  if ('dueDate' in op) next.dueDate = op.dueDate;
-  if ('paymentTermId' in op) {
-    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
-    next.proposedPaymentTerms = null;
-  }
+/** The invoice date: an empty value removes the key. */
+function applyLocalInvoiceDate(next, op) {
+  if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
+  else delete next.invoiceDate;
+}
+
+/** The global discount (ETP-6361): null or 0 removes it (the key is absent when there is none). */
+function applyLocalDiscount(next, op) {
+  if (op.discount == null || Number(op.discount) === 0) delete next.discount;
+  else next.discount = op.discount;
+}
+
+/** What an edit of the due date, the payment terms or the invoice date invalidates in the header. */
+function resetLocalPaymentNotices(next, op) {
+  const paymentEdit = 'dueDate' in op || 'paymentTermId' in op;
   // An explicit payment edit ends the "the printed date could not be used" notice of initialization.
-  if ('dueDate' in op || 'paymentTermId' in op) next.printedDueUnreachable = false;
+  if (paymentEdit) next.printedDueUnreachable = false;
   // The server decides why a date moved; until it answers, the explanation of the previous value
   // must not stay on a value the user just changed.
-  if ('dueDate' in op || 'paymentTermId' in op || 'invoiceDate' in op) {
+  if (paymentEdit || 'invoiceDate' in op) {
     next.requestedDueDate = 'dueDate' in op ? (op.dueDate || null) : null;
     next.dueDateShifted = false;
     next.paymentError = null;
   }
+}
+
+function localSetHeader(doc, op, hint) {
+  const next = { ...doc.header };
+  if ('documentNo' in op) next.documentNo = op.documentNo;
+  if ('invoiceDate' in op) applyLocalInvoiceDate(next, op);
+  if ('dueDate' in op) next.dueDate = op.dueDate;
+  if ('discount' in op) applyLocalDiscount(next, op);
+  if ('paymentTermId' in op) {
+    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
+    next.proposedPaymentTerms = null;
+  }
+  resetLocalPaymentNotices(next, op);
   return { ...doc, header: next };
 }
 
@@ -708,12 +854,14 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   duplicate_invoice: 'invoiceInboxConfirmErrorDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmErrorExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmErrorVendorAddress',
+  vendor_address_incomplete: 'invoiceInboxConfirmErrorVendorAddressIncomplete',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmErrorQuota',
   price_list_tax_included: 'invoiceInboxConfirmErrorPriceListTax',
   confirm_failed: 'invoiceInboxConfirmErrorFailed',
   not_valid: 'invoiceInboxSaveErrorNotValid',
   unknown_tax: 'invoiceInboxSaveErrorUnknownTax',
   invalid_value: 'invoiceInboxSaveErrorInvalidValue',
+  invalid_discount: 'invoiceInboxReviewDiscountRange',
   due_date_unreachable: 'invoiceInboxSaveErrorDueDateUnreachable',
   payment_term_installments: 'invoiceInboxSaveErrorPaymentTermInstallments',
   payment_term_out_of_org: 'invoiceInboxSaveErrorPaymentTermOutOfOrg',
@@ -722,6 +870,8 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   line_not_found: 'invoiceInboxSaveErrorLineNotFound',
   unknown_vendor: 'invoiceInboxSaveErrorUnknownVendor',
   unknown_product: 'invoiceInboxSaveErrorUnknownProduct',
+  unknown_region: 'invoiceInboxSaveErrorUnknownRegion',
+  region_country_mismatch: 'invoiceInboxSaveErrorRegionCountryMismatch',
   unknown_category: 'invoiceInboxSaveErrorUnknownCategory',
   unknown_uom: 'invoiceInboxSaveErrorUnknownUom',
   invalid_currency: 'invoiceInboxSaveErrorInvalidCurrency',
@@ -782,6 +932,113 @@ const BLOCKER_CODES = Object.freeze({ exchangeRate: 'exchangeRate', vendorAddres
 export function confirmBlockers(document) {
   const codes = missingSet(document);
   return Object.entries(BLOCKER_CODES).filter(([, code]) => codes.has(code)).map(([kind]) => kind);
+}
+
+/** Keys of the new vendor's address a person fills: once any is filled (the country counts), street and city are required. */
+const ADDRESS_INPUT_KEYS = Object.freeze(['address', 'buildingNumber', 'buildingName', 'postalCode', 'city', 'region']);
+
+const isBlank = (value) => String(value ?? '').trim() === '';
+
+/** The part of the address a `vendorAddress…` code names (`vendorAddress.streetName` → `street`); `any` when it names none. */
+function addressPartOfCode(code) {
+  const rest = String(code).slice('vendorAddress'.length).replace(/[^A-Za-z]+/g, ' ').trim().toLowerCase();
+  if (!rest) return 'any';
+  if (rest.includes('city')) return 'city';
+  if (rest.includes('country')) return 'country';
+  if (rest.includes('street') || rest.includes('address') || rest.includes('line')) return 'street';
+  return null;
+}
+
+/**
+ * The `vendor.extracted` key the server's `missingDetail.vendorAddress.fields` names → the part of the form it paints.
+ * The backend only lists `address`, `city` and `countryName` (with `require: 'all'`); `postalCode` here and the `'any'` branch below
+ * are DEFENSIVE (another shape of the contract), never produced today.
+ */
+const ADDRESS_DETAIL_PARTS = Object.freeze({ address: 'street', city: 'city', countryName: 'country', postalCode: 'postal' });
+
+/**
+ * ETP-6361 — which required parts of the new vendor's address are still empty, to paint them and to block the confirm.
+ *
+ * The server's verdict wins when it gives one: `detail` is `validation.missingDetail.vendorAddress`
+ * (`{structured, require: 'all'|'any', fields: ['address', 'city', ...]}`, keys of `vendor.extracted`): with
+ * `require: 'all'` each listed field that is empty is painted (a listed country is painted whatever it holds: it is
+ * the printed one that matches no country); with `'any'` (flat layout, nothing printed) no field is singled out.
+ * Without the detail a bare `vendorAddress` code paints the empty street and city, and a code that names a part
+ * (`vendorAddress.street`, `.city`, `.country`) paints that part when it is empty (an older server, or another shape).
+ *
+ * With the `structured-address-for-sepa` capability (`structured`) the street and the city are required together with
+ * the country once ANY address field is filled (the server refuses the vendor otherwise, after the click); the empty
+ * ones are reported from the local state, so the answer does not depend on the server. Without the capability the
+ * layout is flat and only the server's verdict applies (postal code and city alone are a usable address).
+ *
+ * @param {object} [extracted] the `vendor.extracted` block (with the user's edits)
+ * @param {Iterable<string>} [missing] the `validation.missing` codes
+ * @param {boolean} [structured] the capability
+ * @param {{require?: string, fields?: string[]}|null} [detail] `validation.missingDetail.vendorAddress`
+ * @returns {{street: boolean, city: boolean, country: boolean, postal: boolean}}
+ */
+export function vendorAddressMissingParts(extracted, missing = [], structured = false, detail = null) {
+  const data = extracted ?? {};
+  const empty = {
+    street: isBlank(data.address), city: isBlank(data.city), country: isBlank(extractedCountry(data)), postal: isBlank(data.postalCode),
+  };
+  const parts = Array.isArray(detail?.fields) ? partsFromDetail(detail, empty) : partsFromCodes(missing, empty);
+  const filled = ADDRESS_INPUT_KEYS.some((key) => !isBlank(data[key])) || !empty.country;
+  if (structured && filled) {
+    parts.street = parts.street || empty.street;
+    parts.city = parts.city || empty.city;
+  }
+  return parts;
+}
+
+/** The parts the server's `missingDetail.vendorAddress` lists (`require: 'any'` singles none out). */
+function partsFromDetail(detail, empty) {
+  const parts = { street: false, city: false, country: false, postal: false };
+  if (detail.require === 'any') return parts;
+  for (const field of detail.fields) {
+    const part = ADDRESS_DETAIL_PARTS[field];
+    if (!part) continue;
+    // A listed country is painted whatever it holds: it is the printed one that matches no country.
+    parts[part] = part === 'country' || empty[part];
+  }
+  return parts;
+}
+
+/** The parts the bare `vendorAddress…` codes of `validation.missing` name (an older server), while they are empty. */
+function partsFromCodes(missing, empty) {
+  const reported = new Set([...missing].filter((code) => String(code).startsWith('vendorAddress')).map(addressPartOfCode));
+  const any = reported.has('any');
+  return {
+    street: empty.street && (any || reported.has('street')),
+    city: empty.city && (any || reported.has('city')),
+    country: empty.country && reported.has('country'),
+    postal: false,
+  };
+}
+
+/**
+ * ETP-6361 — the review with the address blocker of the new vendor added to `validation.missing` as `vendorAddress`
+ * when, with the `structured-address-for-sepa` capability, the vendor to create has an incomplete address (see
+ * `vendorAddressMissingParts`). The footer counter, the banner and every confirm gate (`canConfirm`) then read it like
+ * a blocker the server reported, with no round trip. The review is returned as it is when nothing is missing, the
+ * capability is off, the vendor is not a new one or the document is settled.
+ *
+ * @param {object} review the review answer (with the user's pending edits applied)
+ * @param {boolean} structured the capability
+ * @returns {object}
+ */
+export function withLocalAddressBlocker(review, structured) {
+  if (!structured || !review?.document || isSettledStatus(review.status)) return review;
+  const vendor = review.document.header?.vendor;
+  if (vendor?.state !== 'new') return review;
+  const parts = vendorAddressMissingParts(vendor.extracted, [], true);
+  if (!parts.street && !parts.city) return review;
+  const missing = Array.isArray(review.document.validation?.missing) ? review.document.validation.missing : [];
+  if (missing.includes('vendorAddress')) return review;
+  return {
+    ...review,
+    document: { ...review.document, validation: { ...review.document.validation, missing: [...missing, 'vendorAddress'] } },
+  };
 }
 
 /** Whether a line was added by the user (`manual: true`, written by the server's `addLine`); OCR and legacy lines are not. */

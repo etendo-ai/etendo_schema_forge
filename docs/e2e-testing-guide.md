@@ -530,6 +530,51 @@ the write moved the `updated` token on, and the restoring PATCH needs the curren
 
 ---
 
+## Custom Fields Tab — Manual Role (`E2E_MANUAL_ROLE_USER`, ETP-6747)
+
+`e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js` checks that the record's Custom fields
+tab works for a **manual role**: a role that reaches the record's window but not Settings › Custom fields. The
+tab reads and writes through the record's own window (`/<spec>/<entity>/<id>?attrValues=true`), so it must never
+call the `attribute-definition` spec; both tests record every request and assert none went there. Behaviour:
+`docs/generated-custom-windows/custom-fields.md` → *Manual roles and who can edit*.
+
+| Test | Covers |
+|---|---|
+| a contact value is saved through the window and survives a reload | opens the first contact, reaches the tab (directly or through the strip's **More** menu, `detail-tab-more` → `detail-tab-more-item-custom:customFields`, since Contacts has many tabs), types a unique value, saves, asserts the `PATCH ...?attrValues=true` on `/sws/neo/contacts/...` answers `200`, reloads and finds the value |
+| a completed sales order shows the values read-only with the locked hint | finds a `CO` sales order through the API, opens it and asserts `custom-fields-locked-hint` is visible, the input is not editable and there is no Save; skipped when the role sees no completed order |
+
+**It is gated and not run by any CI job.** The manual role is environment data the spec cannot provision. Before
+running, the tenant must have:
+
+- an active **text** custom field on Contacts and another on Sales Order;
+- a user whose role has read-write access to both windows and **no** access to the Settings window;
+- at least one completed sales order visible to that role.
+
+```bash
+cd e2e
+E2E_USE_MOCK=0 BASE_URL=http://localhost:3102 \
+E2E_MANUAL_ROLE_USER=<user> E2E_MANUAL_ROLE_PASSWORD=<password> \
+  npx playwright test tests/flows/sales/custom-fields-manual-role.integration.spec.js --project=integration
+```
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `E2E_USE_MOCK` | yes, `0` | live backend; any other value skips the spec |
+| `E2E_MANUAL_ROLE_USER` | yes | login of the manual-role user (not the shared `E2E_USER`) |
+| `E2E_MANUAL_ROLE_PASSWORD` | yes | that user's password |
+| `BASE_URL` | no | the SPA of the environment under test (default `http://localhost:3100`) |
+
+The contact test writes a timestamp value (`manual-<ms>`) into the first contact's text field and does not restore
+it; use a test tenant.
+
+> **Failure output holds the password — delete it.** When a test fails, Playwright's output in
+> `e2e/test-results/` (page snapshots, traces, videos of the login step) and the HTML report in
+> `artifacts/e2e-report/` can contain `E2E_MANUAL_ROLE_PASSWORD` as typed into the login form. Both folders are
+> git-ignored, but never attach, upload or share them from such a run: delete them afterwards
+> (from the repo root: `rm -rf e2e/test-results artifacts/e2e-report`).
+
+---
+
 ## Per-Record Write Serialisation — the `openOnArrival` pattern (ETP-5255)
 
 Four panels wrote one record from two independent UI triggers and let the two writes overlap.
@@ -1232,7 +1277,8 @@ Shared UI components (`EntityForm`, `DetailView`, `ListView`, `DataTable`) emit 
 | `topbar-quick-actions-overflow` | — | Right-side `⋯` trigger (compact breakpoint only) |
 | `topbar-quick-actions-overflow-menu` | — | Right-side `⋯` popover |
 | `user-menu-logout` | — | User menu logout button |
-| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option |
+| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option (`role=menuitemradio`, `aria-checked`; round flag inside, `<testid>-flag`) |
+| `user-menu-header` / `user-menu-email` / `user-menu-role` / `user-menu-org` | — | User menu header (ETP-6365, Figma): name, email (only if the session exposes one), role and organization pills. Menu groups: language, environments and companies (`menu-my-companies`, `menu-tenant-upgrade`), account (`menu-account`, `menu-cookie-settings`), logout (`user-menu-logout`); a divider is drawn only between non-empty groups |
 | `location-field-{name}` | `location-field-city`, `location-field-postalCode` | Location modal input fields |
 | `location-country-picker` | — | Location modal country select |
 | `location-save` | — | Location modal save button |

@@ -12,6 +12,8 @@
  * `discard` action).
  */
 
+import { translateBackendError } from '../../../lib/backendErrors.js';
+
 export const STATUS_LABEL_KEYS = Object.freeze({
   PROCESSING: 'invoiceInboxStatusProcessing',
   PENDING_REVIEW: 'invoiceInboxStatusPendingReview',
@@ -21,14 +23,18 @@ export const STATUS_LABEL_KEYS = Object.freeze({
   DISCARDED: 'invoiceInboxStatusDiscarded',
 });
 
-/** `StatusTag` tone per status. */
+/**
+ * `StatusTag` tone per status (ETP-6361, the design's tag colours): Pendiente de revisión yellow, Con error red (the TAG text; the list's TAB is "Con errores"),
+ * Procesando grey (the list also draws a small spinner in it), Lista para confirmar blue, Confirmada green,
+ * Descartada grey. `blue` and `gray` are the Figma Badge tones of the shared tag.
+ */
 export const STATUS_TONES = Object.freeze({
-  PROCESSING: 'info',
+  PROCESSING: 'gray',
   PENDING_REVIEW: 'warning',
   ERROR: 'destructive',
-  READY: 'success',
+  READY: 'blue',
   CONFIRMED: 'success',
-  DISCARDED: 'neutral',
+  DISCARDED: 'gray',
 });
 
 export const ERROR_CODE_LABEL_KEYS = Object.freeze({
@@ -104,6 +110,76 @@ export function discardReasonKey(code) {
 }
 
 /**
+ * ETP-6361 — why ONE document of a reprocess was left alone (`results[].reason`, outcome `skipped`), as a
+ * fragment shown after a colon in the toast. The status of the row is the reason in the other words, so
+ * an unknown reason falls back to a generic text.
+ */
+export const REPROCESS_SKIP_LABEL_KEYS = Object.freeze({
+  processing: 'invoiceInboxReprocessSkipProcessing',
+  confirmed: 'invoiceInboxReprocessSkipConfirmed',
+  discarded: 'invoiceInboxReprocessSkipDiscarded',
+  not_found: 'invoiceInboxReprocessSkipNotFound',
+  org_not_allowed: 'invoiceInboxReprocessSkipOrg',
+});
+export const REPROCESS_SKIP_FALLBACK_KEY = 'invoiceInboxReprocessSkipOther';
+
+export function reprocessSkipKey(reason) {
+  return REPROCESS_SKIP_LABEL_KEYS[reason] ?? REPROCESS_SKIP_FALLBACK_KEY;
+}
+
+/** Whole-request refusal of a reprocess (`error.code`; nothing was queued). */
+export const REPROCESS_ERROR_LABEL_KEYS = Object.freeze({
+  too_many_documents: 'invoiceInboxReprocessErrorTooMany',
+  invalid_request: 'invoiceInboxReprocessErrorGeneric',
+  feature_disabled: 'invoiceInboxDiscardReasonFeatureDisabled',
+  access_denied: 'invoiceInboxDiscardReasonAccess',
+});
+export const REPROCESS_ERROR_FALLBACK_KEY = 'invoiceInboxReprocessErrorGeneric';
+
+export function reprocessErrorKey(code) {
+  return REPROCESS_ERROR_LABEL_KEYS[code] ?? REPROCESS_ERROR_FALLBACK_KEY;
+}
+
+/**
+ * The toast of a finished reprocess (pure). `result` is `{total, queued: string[], skipped: [{id, reason}],
+ * failed: {code}|{reasonText}|null}` (`useInvoiceInboxReprocess`). `reasons` are `genericLabels` keys (the
+ * distinct reasons of the documents left alone, in order), or `{reasonText}` / `{reasonKey}` for a refused
+ * request; the caller translates them and fills `params.reasons` / `params.reason`.
+ *
+ * @returns {{tone: 'success'|'warning'|'error', key: string, params: object, reasonKeys: string[],
+ *   reason: {reasonKey?: string, reasonText?: string}|null}}
+ */
+export function reprocessToast(result) {
+  if (result.failed) {
+    const { code, reasonText } = result.failed;
+    return {
+      tone: 'error',
+      key: 'invoiceInboxReprocessFailed',
+      params: {},
+      reasonKeys: [],
+      reason: reasonText ? { reasonText } : { reasonKey: reprocessErrorKey(code) },
+    };
+  }
+  const queued = result.queued.length;
+  const reasonKeys = [...new Set(result.skipped.map((entry) => reprocessSkipKey(entry.reason)))];
+  if (queued === result.total) {
+    return queued === 1
+      ? { tone: 'success', key: 'invoiceInboxReprocessQueuedOne', params: {}, reasonKeys, reason: null }
+      : { tone: 'success', key: 'invoiceInboxReprocessQueuedMany', params: { count: queued }, reasonKeys, reason: null };
+  }
+  if (queued === 0) return { tone: 'warning', key: 'invoiceInboxReprocessNone', params: {}, reasonKeys, reason: null };
+  const skipped = result.total - queued;
+  return {
+    tone: 'warning',
+    // One key per grammatical number of the documents left alone (ETP-6361, QA D7).
+    key: skipped === 1 ? 'invoiceInboxReprocessPartialOne' : 'invoiceInboxReprocessPartialMany',
+    params: { queued, total: result.total, skipped },
+    reasonKeys,
+    reason: null,
+  };
+}
+
+/**
  * Refusal of one confirm (`error.code` of the action's answer), as a reason fragment shown after a
  * colon in the toast (ETP-6051). `access_denied` and `not_found` are derived from a code-less 403 /
  * 404 (`discardFailureCode`, shared).
@@ -119,6 +195,7 @@ export const CONFIRM_ERROR_LABEL_KEYS = Object.freeze({
   duplicate_invoice: 'invoiceInboxConfirmReasonDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmReasonExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmReasonVendorAddress',
+  vendor_address_incomplete: 'invoiceInboxConfirmReasonVendorAddressIncomplete',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmReasonQuota',
   price_list_tax_included: 'invoiceInboxConfirmReasonPriceListTax',
   confirm_failed: 'invoiceInboxConfirmReasonFailed',
@@ -158,6 +235,8 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
+  vendor_address_incomplete: 'invoiceInboxConfirmDetailVendorAddressIncomplete',
+  vendor_address_missing: 'invoiceInboxConfirmDetailVendorAddressMissing',
 });
 
 /** The failed step of a `step_failed` / `search_key_exists` detail, by `params.step`. */
@@ -171,12 +250,110 @@ export const CONFIRM_STEP_KEYS = Object.freeze({
   creation: 'invoiceInboxConfirmStepCreation',
 });
 
+/**
+ * The names the backend gives the fields it refuses as missing (`Missing required field(s): streetName, cityName`) →
+ * the label key the person sees on the form. A name not listed is an internal one and is never shown.
+ */
+export const MISSING_FIELD_LABEL_KEYS = Object.freeze({
+  streetName: 'streetNameLabel',
+  address: 'streetNameLabel',
+  addressLine1: 'streetNameLabel',
+  cityName: 'invoiceInboxReviewFieldCity',
+  city: 'invoiceInboxReviewFieldCity',
+  buildingNumber: 'buildingNumberLabel',
+  buildingName: 'buildingNameLabel',
+  postalCode: 'invoiceInboxReviewFieldPostalCode',
+  postal: 'invoiceInboxReviewFieldPostalCode',
+  country: 'invoiceInboxReviewFieldCountry',
+  countryName: 'invoiceInboxReviewFieldCountry',
+});
+
+const MISSING_FIELDS_PREFIX = 'missing required field(s):';
+const LINE_TERMINATORS = ['\n', '\r', '\u2028', '\u2029'];
+
+/**
+ * The field list after the case-insensitive "Missing required field(s):" prefix, or null when `text` is not that sentence
+ * (also null when nothing follows the prefix or the list spans several lines). Plain string ops on purpose: a regex such as
+ * `\s*(.+)$` backtracks super-linearly (Sonar javascript:S5852).
+ */
+function missingFieldsList(text) {
+  if (typeof text !== 'string' || !text.toLowerCase().startsWith(MISSING_FIELDS_PREFIX)) return null;
+  const rest = text.slice(MISSING_FIELDS_PREFIX.length);
+  // A whitespace-only list keeps its last character, so it still reads as "the sentence with no known field".
+  const body = rest.trimStart() || rest.slice(-1);
+  return body === '' || LINE_TERMINATORS.some((ch) => body.includes(ch)) ? null : body;
+}
+
+/** The labels of the known field names of a list (`['streetName', 'x']` → `['Calle']`), without repeats. */
+function missingFieldLabels(ui, names) {
+  const labels = names.map((name) => MISSING_FIELD_LABEL_KEYS[String(name).trim()]).filter(Boolean).map((key) => ui(key));
+  return [...new Set(labels)];
+}
+
+/**
+ * ": Calle, Ciudad" (every field is needed) or " (al menos uno de: …)" (any one is enough) after a vendor address
+ * refusal; nothing when the refusal names no known field. `names` are `vendor.extracted` keys (`address`, `city`…).
+ *
+ * @param {Function} ui the `useUI()` translator
+ * @param {{fields?: string[], missing?: string[], require?: string}} [params]
+ */
+export function vendorAddressFieldsTail(ui, params = {}) {
+  const names = [...(Array.isArray(params?.fields) ? params.fields : []), ...(Array.isArray(params?.missing) ? params.missing : [])];
+  const labels = missingFieldLabels(ui, names);
+  if (labels.length === 0) return '';
+  const fields = labels.join(', ');
+  // DEFENSIVE: the backend only sends `require: 'all'`; `'any'` (and its locale key `invoiceInboxConfirmFieldsAnyOf`) is never produced today.
+  return params.require === 'any' ? ` (${ui('invoiceInboxConfirmFieldsAnyOf', { fields })})` : `: ${fields}`;
+}
+
+/** "Missing required field(s): streetName, cityName" in the user's language, never with the internal names; null when `text` is not that sentence. */
+function localizeMissingFieldsText(ui, text) {
+  const list = missingFieldsList(text);
+  if (list === null) return null;
+  const labels = missingFieldLabels(ui, list.split(','));
+  return labels.length > 0
+    ? ui('invoiceInboxConfirmDetailMissingFields', { fields: labels.join(', ') })
+    : ui('invoiceInboxConfirmDetailMissingFieldsGeneric');
+}
+
+/** The " (a, b)" tail of a failed step: the field names it lists, as labels on the vendor address step, as they came elsewhere. */
+function missingTail(ui, params) {
+  if (!Array.isArray(params.missing) || params.missing.length === 0) return '';
+  const names = params.step === 'vendorAddress' ? missingFieldLabels(ui, params.missing) : params.missing;
+  return names.length > 0 ? ` (${names.join(', ')})` : '';
+}
+
 function stepText(ui, params) {
   return ui(CONFIRM_STEP_KEYS[params.step] ?? CONFIRM_STEP_KEYS.creation, { n: params.n ?? '', name: params.name ?? '' });
 }
 
 function nonEmpty(value) {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/**
+ * A raw backend reason in the user's language (ETP-6361, live QA: "The tax ID check digit does not
+ * match..." and "The Period does not exist or it is not opened" reached the UI in English).
+ *
+ * The reason text comes from other layers (the contacts handlers, the completion process), so it is
+ * translated with the app's shared backend-error table, the same one every other window uses: FIRST
+ * by `messageKeys` (the AD message keys the backend named, a stable identity, e.g. `PeriodNotAvailable`),
+ * then by the exact known text (e.g. the tax id check digit). An unknown text, or none, is returned
+ * as it came (the English reason) rather than hidden.
+ *
+ * @param {Function} ui the `useUI()` translator
+ * @param {string|null|undefined} raw the backend's reason text
+ * @param {string[]} [messageKeys] the AD message keys the backend named for it
+ * @returns {string|null} `null` when there is no text and no key to translate
+ */
+export function localizeBackendReason(ui, raw, messageKeys = undefined) {
+  const text = nonEmpty(raw) ?? '';
+  const missingFields = localizeMissingFieldsText(ui, text);
+  if (missingFields) return missingFields;
+  const keys = Array.isArray(messageKeys) ? messageKeys.filter((key) => typeof key === 'string' && key !== '') : [];
+  if (!text && keys.length === 0) return null;
+  const translated = translateBackendError(text, ui, keys.length > 0 ? { messageKeys: keys } : {});
+  return nonEmpty(translated);
 }
 
 /**
@@ -191,16 +368,36 @@ function nonEmpty(value) {
  */
 export function confirmFailedDetail(ui, info, legacy = null) {
   const code = info?.code;
-  if (!code) return nonEmpty(legacy);
+  if (!code) return localizeBackendReason(ui, legacy);
   const params = info.params ?? {};
   const key = CONFIRM_FAILED_DETAIL_KEYS[code];
-  if (!key) return nonEmpty(params.reason) ?? nonEmpty(params.message) ?? nonEmpty(info.text) ?? nonEmpty(legacy);
+  if (!key) {
+    return localizeBackendReason(ui, nonEmpty(params.reason) ?? nonEmpty(params.message) ?? nonEmpty(info.text), params.messageKeys)
+      ?? nonEmpty(legacy);
+  }
   if (code === 'step_failed' || code === 'search_key_exists') {
-    const missing = Array.isArray(params.missing) && params.missing.length > 0 ? ` (${params.missing.join(', ')})` : '';
-    return ui(key, { step: stepText(ui, params), reason: params.reason ?? '', missing });
+    const missing = missingTail(ui, params);
+    const reason = localizeBackendReason(ui, params.reason, params.messageKeys) ?? '';
+    return ui(key, { step: stepText(ui, params), reason, missing });
+  }
+  if (code === 'vendor_address_incomplete') {
+    return ui(key, { fields: vendorAddressFieldsTail(ui, params) });
   }
   if (code === 'step_refused_status') return ui(key, { step: stepText(ui, params), status: params.status ?? '' });
+  if (code === 'refused') return ui(key, { ...params, message: localizeBackendReason(ui, params.message, params.messageKeys) ?? '' });
   return ui(key, { ...params });
+}
+
+/** ETP-6615: the sub-label of a PROCESSING row, by the server's `processingStage`. Unknown stage -> no label. */
+export const PROCESSING_STAGE_LABEL_KEYS = Object.freeze({
+  queued: 'invoiceInboxStageQueued',
+  reading: 'invoiceInboxStageReading',
+});
+
+export function processingStageLabelKey(stage) {
+  return typeof stage === 'string' && Object.hasOwn(PROCESSING_STAGE_LABEL_KEYS, stage)
+    ? PROCESSING_STAGE_LABEL_KEYS[stage]
+    : null;
 }
 
 export function statusLabelKey(status) {

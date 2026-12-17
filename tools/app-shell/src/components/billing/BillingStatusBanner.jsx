@@ -10,18 +10,17 @@ import {
   paymentGraceWarning,
   paymentGraceWarningDismissKey,
 } from '@/lib/environmentPresentation.js';
-import { useSubscriptionPagePath, useSubscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
+import { MY_COMPANIES_PATH, subscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
 import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 
 const BANNER_DATE = { day: 'numeric', month: 'long', year: 'numeric' };
 
-// The subscription page is where "Update payment" leads (`/account`, or "Mis empresas" with the
-// `my-companies-page` flag on — ETP-6060): its Subscription section already shows the grace
-// countdown next to the portal button, so the banner would only repeat it and link to itself.
+// The subscription page is where "Update payment" leads ("Mis empresas" — ETP-6060): its
+// Subscription section already shows the grace countdown next to the portal button, so the banner would only repeat it and link to itself.
 // `/upgrade` is a full-screen overlay (`fixed inset-0 z-50`) drawn over the layout: the banner
 // would be invisible under it yet still in the accessibility tree, an unseen `role="alert"`.
-function isHiddenOnPath(pathname, subscriptionPage) {
-  return [subscriptionPage, '/upgrade']
+function isHiddenOnPath(pathname) {
+  return [MY_COMPANIES_PATH, '/upgrade']
     .some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
@@ -67,10 +66,9 @@ export function BillingStatusBanner() {
   const warning = paymentGraceWarning(environment);
   const dismissKey = paymentGraceWarningDismissKey(currentClientId, environment?.graceEndsAt);
   const [dismissedKey, setDismissedKey] = useState(null);
-  const subscriptionPage = useSubscriptionPagePath();
-  const ctaPath = useSubscriptionPath(currentClientId, MY_COMPANIES_SOURCES.BILLING_BANNER);
+  const ctaPath = subscriptionPath(currentClientId, MY_COMPANIES_SOURCES.BILLING_BANNER);
 
-  if (!warning || isHiddenOnPath(pathname, subscriptionPage)) return null;
+  if (!warning || isHiddenOnPath(pathname)) return null;
   const dismissible = !warning.escalated;
   if (dismissible && (dismissedKey === dismissKey || readDismissed(dismissKey))) return null;
 

@@ -200,8 +200,10 @@ export function useAccountMutations() {
     const currencies = parseSelectorItems(selectorJson).map((row) => ({
       id: row.id,
       // C_Currency's AD identifier is its ISO code, so the selector display
-      // value IS the ISO (e.g. "EUR"); fall back across row shapes.
-      iso: row.name ?? row._identifier ?? row.label ?? '',
+      // value IS the ISO (e.g. "EUR"). The account's own selector (ETP-6665) sends
+      // `{id, label, isoCode, name}` where `name` is the description ("Peso
+      // argentino"), so the ISO fields come first; fall back across row shapes.
+      iso: row.isoCode ?? row.label ?? row._identifier ?? row.name ?? '',
       symbol: row.symbol ?? '',
     }));
 

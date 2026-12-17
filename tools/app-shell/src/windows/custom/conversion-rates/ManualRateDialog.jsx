@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { InfoIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, GlobeIcon, InfoIcon, WarningCircleIcon, WarningIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog.jsx';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
+import PrefixedInput from '@/components/contract-ui/PrefixedInput.jsx';
+import { MODAL_STYLES } from '@/components/contract-ui/modal-styles.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { extractErrorMessage } from '@/hooks/useEntity.js';
-import { OriginBadge } from './ConversionRateBadges.jsx';
+import { CurrencyIsoAvatar, OriginBadge, RateStatusBadge } from './ConversionRateBadges.jsx';
 import { formatRate } from './conversionRatesFormat.js';
 import {
   fetchManualCurrencyOptions, fetchServerClock, previewManualRate,
@@ -19,8 +21,8 @@ import {
 import {
   NO_ZONE, nowWallClock,
   isOpenEnded, validToWallClock, addMillisToWallClock, isAfterWallClock,
-  formatWallClock, formatInZone, withZone,
-  OVERLAP_KEY, overlapMessage,
+  formatWallClock, formatInZone, withZone, dateDotTime,
+  OVERLAP_KEY, overlapMessage, RATE_STATUS,
 } from './conversionRatesModel.js';
 
 /** Debounce of the preview request while the user types. */
@@ -107,8 +109,7 @@ function shownTime(raw, zone) {
 /**
  * `text (hora estándar de Argentina)`: the zone of the datetimes in `text`, named lowercase as
  * every sentence of the window names it (`zone.label`); `text` alone without a zone. The
- * capitalised `zone.fieldHint` is only for the standalone helper text under the date fields
- * (QA pass 4).
+ * capitalised `zone.fieldHint` is only the value of the read-only Zona horaria field (QA pass 4).
  */
 function withSentenceZone(text, zone, ui) {
   return withZone(text, zone.label, ui);
@@ -136,15 +137,16 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
   const closes = preview.closes ?? [];
   const forwardClose = closes.find((c) => c.fromIso === orgIso) ?? closes[0];
   return (
-    <div className="flex flex-col gap-1.5 rounded-[10px] bg-muted/60 px-3.5 py-3 text-[13px]" data-testid="convrate-dialog-summary">
-      <div className="font-semibold">
-        {mode === DIALOG_MODES.NEW_CURRENCY
-          ? ui('convRatePreviewNewCurrencyTitle', { currency: destIso })
-          : ui('convRatePreviewNewRateTitle')}
-      </div>
+    <InfoBanner
+      tone="blue"
+      dismissible={false}
+      data-testid="convrate-dialog-summary"
+      title={mode === DIALOG_MODES.NEW_CURRENCY
+        ? ui('convRatePreviewNewCurrencyTitle', { currency: destIso })
+        : ui('convRatePreviewNewRateTitle')}>
       <PreviewLine item={forwardCreate} zone={zone} ui={ui} data-testid="PreviewLine__51f9a2" />
       {forwardClose && (
-        <div className="text-muted-foreground" data-testid="convrate-dialog-summary-close">
+        <div data-testid="convrate-dialog-summary-close">
           {ui('convRatePreviewCloses', {
             currency: destIso,
             from: formatInZone(forwardClose.validFrom, zone, ui),
@@ -152,7 +154,7 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
           })}
         </div>
       )}
-    </div>
+    </InfoBanner>
   );
 }
 
@@ -173,12 +175,11 @@ export function editLines(row, rate, proposal) {
 /** Edit summary: the rate being modified, old value → new value. */
 function EditSummary({ lines, destIso, orgIso, ui }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-[10px] bg-muted/60 px-3.5 py-3 text-[13px]" data-testid="convrate-dialog-summary">
-      <div className="font-semibold">{ui('convRateEditSummaryTitle')}</div>
+    <InfoBanner tone="blue" dismissible={false} title={ui('convRateEditSummaryTitle')} data-testid="convrate-dialog-summary">
       <div data-testid="convrate-dialog-summary-forward">
         {`${orgIso} → ${destIso} · ${lines.forwardOld} → ${lines.forwardNew}`}
       </div>
-    </div>
+    </InfoBanner>
   );
 }
 
@@ -195,7 +196,8 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onBack(); }} data-testid="Dialog__convrate-confirm">
       <DialogContent
         role="alertdialog"
-        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0 [&>button]:hidden"
+        className="flex w-[460px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0"
+        hideClose
         aria-busy={saving || undefined}
         data-testid="convrate-confirm-dialog">
         <div className="flex items-start gap-3.5 px-[22px] pb-2 pt-[22px]">
@@ -221,14 +223,17 @@ function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, on
             </DialogDescription>
           </div>
         </div>
-        <div className="flex justify-end gap-2.5 px-[22px] py-[18px]">
-          <Button type="button" variant="outline" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
+        <PopupFooter
+          className="px-[22px] py-[18px]"
+          style={{ flexWrap: 'nowrap' }}
+          data-testid="PopupFooter__51f9a2">
+          <PopupButton variant="secondary" onClick={onBack} disabled={saving} data-testid="convrate-confirm-back">
             {ui('convRateConfirmBack')}
-          </Button>
-          <Button type="button" onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
+          </PopupButton>
+          <PopupButton labelOnly onClick={onConfirm} disabled={saving} data-testid="convrate-confirm-submit">
             {saving ? ui('saving') : ui('convRateConfirmSubmit')}
-          </Button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );
@@ -280,6 +285,17 @@ export function dialogTexts(mode, destIso, ui) {
   const titleKey = TITLE_KEYS[mode] ?? TITLE_KEYS[DIALOG_MODES.NEW_CURRENCY];
   const title = titleKey === TITLE_KEYS[DIALOG_MODES.NEW_CURRENCY] ? ui(titleKey) : ui(titleKey, { currency: destIso });
   return { title, submitLabel: ui(SUBMIT_KEYS[mode] ?? SUBMIT_KEYS[DIALOG_MODES.NEW_CURRENCY]) };
+}
+
+const SUBTITLE_KEYS = {
+  [DIALOG_MODES.NEW_CURRENCY]: 'convRateDialogSubtitleNewCurrency',
+  [DIALOG_MODES.NEW_RATE]: 'convRateDialogSubtitleNewRate',
+  [DIALOG_MODES.EDIT]: 'convRateDialogSubtitleEdit',
+};
+
+/** The line under the dialog title (an unknown mode reads as Nueva divisa). */
+export function subtitleText(mode, destIso, ui) {
+  return ui(SUBTITLE_KEYS[mode] ?? SUBTITLE_KEYS[DIALOG_MODES.NEW_CURRENCY], { currency: destIso });
 }
 
 /** The error under Válido desde: required when touched and empty, future when after `now`. */
@@ -588,46 +604,61 @@ function closeHandler(blocked, onClose) {
   };
 }
 
-function originText(orgIso, orgName) {
-  return orgName ? `${orgIso} · ${orgName}` : (orgIso ?? '');
-}
+/**
+ * The shared modal footer (`MODAL_STYLES.footer`) with this dialog's 28px side padding and 64px
+ * height (Figma), and the shared Cancel pill (`MODAL_STYLES.btnCancel`).
+ */
+const FOOTER_STYLE = { ...MODAL_STYLES.footer, padding: '12px 28px', height: '64px' };
 
-function DialogFooterButtons({ submitting, canSubmit, submitLabel, onClose, ui }) {
+function DialogFooterButtons({ submitting, canSubmit, submitLabel, submitWidth = 'min-w-[110px]', onClose, ui }) {
   return (
-    <div className="flex justify-end gap-2.5 border-t border-border px-[22px] py-3.5">
-      <Button type="button" variant="outline" onClick={onClose} disabled={submitting} data-testid="convrate-dialog-cancel">
+    <PopupFooter style={FOOTER_STYLE} data-testid="convrate-dialog-footer">
+      <PopupButton variant="secondary" onClick={onClose} disabled={submitting} data-testid="convrate-dialog-cancel">
         {ui('cancel')}
-      </Button>
-      <Button type="submit" disabled={!canSubmit} data-testid="convrate-dialog-submit">
+      </PopupButton>
+      <PopupButton type="submit" labelOnly disabled={!canSubmit} className={submitWidth} data-testid="convrate-dialog-submit">
         {submitting ? ui('saving') : submitLabel}
-      </Button>
-    </div>
+      </PopupButton>
+    </PopupFooter>
   );
 }
 
+const FIELD_LABEL_GAP = '!space-y-2';
+const HELPER_TEXT = 'block text-xs font-normal leading-4 tracking-[-0.005em] text-muted-foreground';
+
 function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, ui }) {
   return (
-    <Field label={ui('convRateRate')} required className="min-w-0" data-testid="Field__convrate-rate">
-      <div
-        className={`flex ${FIELD_HEIGHT} min-w-0 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm shadow-[0px_1px_2px_rgba(18,18,23,0.05)] focus-within:ring-2 focus-within:ring-focus-ring ${inError ? 'border-destructive' : 'border-[hsl(var(--border-control))]'}`}>
-        <span className="shrink-0 whitespace-nowrap text-muted-foreground">{ui('convRateOneOrg', { currency: orgIso })}</span>
+    <Field label={ui('convRateExchangeRate')} required className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-rate">
+      <PrefixedInput
+        prefix={ui('convRateOneOrg', { currency: orgIso })}
+        suffix={destIso || null}
+        suffixTestId="convrate-dialog-rate-suffix"
+        addonVariant="neutral"
+        className={`${FIELD_HEIGHT} min-w-0 items-center rounded-lg text-sm leading-6 shadow-sm ${inError ? 'border-destructive' : 'border-[hsl(var(--border-control))]'}`}
+        testId="convrate-dialog-rate-box"
+        data-testid="PrefixedInput__51f9a2">
         <MaskedAmountInput
           bare
           grouping={false}
           value={value}
           onChange={onChange}
           onBlur={onBlur}
+          placeholder={formatRate(0)}
           isRawAllowed={(raw) => !String(raw).includes('-')}
-          aria-label={ui('convRateRate')}
+          aria-label={ui('convRateExchangeRate')}
           aria-invalid={inError ? true : undefined}
           aria-describedby={error ? 'convrate-rate-error' : undefined}
-          className="w-full min-w-0 border-0 bg-transparent p-0 outline-none hover:bg-transparent focus:bg-transparent focus-visible:ring-0 tabular-nums"
+          className="w-full min-w-0 border-0 bg-transparent px-3 outline-none placeholder:text-muted-foreground hover:bg-transparent focus:bg-transparent focus-visible:ring-0 tabular-nums"
           data-testid="convrate-dialog-rate" />
-        {destIso && <span className="shrink-0 whitespace-nowrap text-muted-foreground" data-testid="convrate-dialog-rate-suffix">{destIso}</span>}
-      </div>
+      </PrefixedInput>
       {error && (
         <span id="convrate-rate-error" className="block text-xs font-normal text-destructive" data-testid="convrate-dialog-rate-error">
           {error}
+        </span>
+      )}
+      {destIso && (
+        <span className={HELPER_TEXT} data-testid="convrate-dialog-rate-help">
+          {ui('convRateRateHelp', { currency: destIso, org: orgIso })}
         </span>
       )}
     </Field>
@@ -637,13 +668,13 @@ function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, u
 /**
  * Válido desde: in error (red border, aria-invalid) on a field error or on a server refusal of the
  * start (overlap, future); the hint stays under it, as in the error design. Typed in the viewer's
- * zone: the field holds date and time only, and the zone is named right below it in the form's
- * helper text (*Hora estándar de Argentina*, {@link ZoneHint}) — never as a `GMT±n` offset inside it.
+ * zone: the field holds date and time only; the zone is the read-only {@link ZoneField} next to it —
+ * never a `GMT±n` offset inside the field.
  */
-function ValidFromField({ value, onChange, onBlur, max, inError, error, zone, ui }) {
-  const label = ui('convRateValidFromDateTime');
+function ValidFromField({ value, onChange, onBlur, max, inError, error, ui }) {
+  const label = ui('convRateValidFrom');
   return (
-    <Field label={label} required className="min-w-0" data-testid="Field__convrate-from">
+    <Field label={label} required className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-from">
       <DateTimeField
         value={value}
         onChange={onChange}
@@ -653,42 +684,65 @@ function ValidFromField({ value, onChange, onBlur, max, inError, error, zone, ui
         required
         aria-label={label}
         data-testid="convrate-dialog-valid-from-input" />
-      <ZoneHint text={zone.fieldHint} testId="convrate-dialog-valid-from-zone" data-testid="ZoneHint__convrate-from" />
       {error && (
         <span className="block text-xs font-normal text-destructive" data-testid="convrate-dialog-date-error">{error}</span>
       )}
-      <span className="block text-xs font-normal text-muted-foreground">{ui('convRateValidFromHint')}</span>
+      <span className={HELPER_TEXT}>{ui('convRateValidFromHint')}</span>
+    </Field>
+  );
+}
+
+const ZONE_FIELD_ID = 'convrate-dialog-zone-field';
+
+/**
+ * "Zona horaria" of the dialogs: ONE standalone, informational field that looks like a disabled
+ * select (globe icon left, the browser zone name, caret right; box 40px, bg #F3F5F9, border #C7CBD3),
+ * labelled by its `Field`. Not editable and not focusable: `aria-disabled` / `aria-readonly`, no
+ * input behind it. Dates are typed (or shown) in that zone and sent as the server's wall clock. Not
+ * rendered when the zone view is inactive (the server zone is unknown, so nothing is converted and
+ * no zone is in use to name).
+ */
+function ZoneField({ zone, ui }) {
+  if (!zone.active || !zone.fieldHint) return null;
+  const label = ui('convRateTimeZone');
+  return (
+    <Field label={label} htmlFor={ZONE_FIELD_ID} className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-zone">
+      <div
+        id={ZONE_FIELD_ID}
+        role="textbox"
+        aria-readonly="true"
+        aria-disabled="true"
+        aria-label={label}
+        className="flex h-10 min-w-0 cursor-not-allowed items-center gap-2 rounded-lg border border-[#C7CBD3] bg-[#F3F5F9] p-2"
+        data-testid="convrate-dialog-zone">
+        <GlobeIcon className="size-5 shrink-0 text-[#C7CBD3]" aria-hidden="true" data-testid="GlobeIcon__convrate" />
+        <span className="min-w-0 flex-1 truncate text-sm font-normal leading-6 text-[#40465C]" data-testid="convrate-dialog-valid-from-zone">
+          {zone.fieldHint}
+        </span>
+        <CaretDownIcon className="size-5 shrink-0 text-[#C7CBD3]" aria-hidden="true" data-testid="CaretDownIcon__convrate" />
+      </div>
+      <span className={HELPER_TEXT}>{ui('convRateTimeZoneHelp')}</span>
     </Field>
   );
 }
 
 /**
- * The viewer's zone under a dialog date field, in the field helper style (*Hora estándar de
- * Argentina*); nothing when the view names no zone (inactive: the server zone is unknown).
- */
-function ZoneHint({ text, testId }) {
-  if (!text) return null;
-  return <span className="block text-xs font-normal text-muted-foreground" data-testid={testId}>{text}</span>;
-}
-
-/**
- * Modificar: the range of the row, read-only (in the viewer's zone, named below each field), and the
+ * Modificar: the range of the row, read-only (in the viewer's zone, named by the read-only {@link ZoneField}), and the
  * hint that only the rate can change.
  */
 function EditRangeFields({ rateField, row, zone, ui }) {
-  const fromLabel = ui('convRateValidFromDateTime');
-  const toLabel = ui('convRateValidToDateTime');
+  const fromLabel = ui('convRateValidFrom');
+  const toLabel = ui('convRateValidTo');
   return (
     <>
       <div className="max-w-[240px]">{rateField}</div>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
         <Field label={fromLabel} className="min-w-0" data-testid="Field__convrate-from">
           <DateTimeField
             value={row?.validFromDate ? zone.show(row.validFromDate) : row?.validFromDate}
             readOnly
             aria-label={fromLabel}
             data-testid="convrate-dialog-valid-from" />
-          <ZoneHint text={zone.fieldHint} testId="convrate-dialog-valid-from-zone" data-testid="ZoneHint__convrate-edit-from" />
         </Field>
         <Field label={toLabel} className="min-w-0" data-testid="Field__convrate-to">
           <DateTimeField
@@ -697,11 +751,8 @@ function EditRangeFields({ rateField, row, zone, ui }) {
             placeholder={ui('convRateOpenEnd')}
             aria-label={toLabel}
             data-testid="convrate-dialog-valid-to" />
-          <ZoneHint
-            text={isOpenEnded(row?.validToDate) ? null : zone.fieldHint}
-            testId="convrate-dialog-valid-to-zone"
-            data-testid="ZoneHint__convrate-edit-to" />
         </Field>
+        <ZoneField zone={zone} ui={ui} data-testid="ZoneField__edit" />
       </div>
       <div className="-mt-1.5 text-xs text-muted-foreground" data-testid="convrate-dialog-edit-hint">
         {ui('convRateEditOnlyRate')}
@@ -710,16 +761,48 @@ function EditRangeFields({ rateField, row, zone, ui }) {
   );
 }
 
-/** Moneda destino: picked among the options (Nueva divisa), else the fixed currency, read-only. */
+/** Label of a column of the "Monedas" table. */
+const COLUMN_LABEL = 'text-xs leading-4 text-muted-foreground';
+/**
+ * A column of the "Monedas" table: at least 100px, padding 16x24, gap 4. A minimum, not a fixed
+ * height: when a line wraps (the Tasa column's "Vigente desde …"), the row grows and every column
+ * keeps its 16px bottom padding (the grid stretches the others to the same height).
+ */
+const CURRENCY_COLUMN = 'flex min-h-[100px] min-w-0 flex-col gap-1 px-6 py-4';
+
+/** A currency of the "Monedas" table: the 24px mark and the ISO code, the name below. */
+function CurrencyCell({ iso, name, testId }) {
+  return (
+    <div className="flex min-w-0 flex-col" data-testid={testId}>
+      <div className="flex items-center gap-1">
+        <CurrencyIsoAvatar iso={iso} size="xs" data-testid={`${testId}-avatar`} />
+        <span className="text-xl font-semibold leading-7 text-foreground">{iso}</span>
+      </div>
+      {name && <span className="truncate text-sm leading-5 text-foreground">{name}</span>}
+    </div>
+  );
+}
+
+/** The 24px currency avatar (flag, or ISO fallback) before each destination option and the chip. */
+function destinationOptionLeading(option) {
+  return <CurrencyIsoAvatar iso={option.isoCode} size="xs" data-testid={`convrate-dest-avatar-${option.isoCode}`} />;
+}
+
+/** Destino: picked among the options (Nueva divisa), else the fixed currency, read-only. */
 function DestinationField({ isNewCurrency, dest, destId, setDestId, options, optionsLoaded, ui }) {
   const destText = dest ? [dest.isoCode, dest.name].filter(Boolean).join(' · ') : '';
   const destinationOptions = useMemo(
-    () => options.map((o) => ({ id: o.id, name: [o.isoCode, o.name].filter(Boolean).join(' · ') })),
+    () => options.map((o) => ({ id: o.id, isoCode: o.isoCode, name: [o.isoCode, o.name].filter(Boolean).join(' · ') })),
     [options],
   );
-  return (
-    <Field label={ui('convRateDestinationCurrency')} required={isNewCurrency} className="min-w-0" data-testid="Field__convrate-destination">
-      {isNewCurrency ? (
+  if (isNewCurrency) {
+    // Nueva divisa: the destination is a form field (label + select), vertically centered.
+    return (
+      <Field
+        label={ui('convRateDestinationCurrency')}
+        required
+        className="flex min-w-0 flex-col justify-center !space-y-0 gap-2 border-l border-border px-6 pb-2"
+        data-testid="Field__convrate-destination">
         <div data-testid="convrate-dialog-destination">
           <CreatableSearchSelect
             // Seeds its options from staticOptions on mount only: remount once they load.
@@ -731,40 +814,101 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
             resolvedLabel={ui('convRateDestinationCurrency')}
             placeholderOverride={ui('convRateSelectCurrency')}
             staticOptions={destinationOptions}
+            optionLeading={destinationOptionLeading}
             disabled={optionsLoaded && options.length === 0}
             data-testid="CreatableSearchSelect__convrate-dest" />
         </div>
-      ) : (
-        <Input
-          value={destText}
-          readOnly
-          disabled
-          aria-label={ui('convRateDestinationCurrency')}
-          data-testid="convrate-dialog-destination" />
-      )}
-    </Field>
+      </Field>
+    );
+  }
+  return (
+    <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-destination">
+      <span className={COLUMN_LABEL}>{ui('convRateDestination')}</span>
+      <CurrencyCell
+        iso={dest?.isoCode ?? ''}
+        name={dest?.name}
+        testId="convrate-dialog-destination"
+        data-testid="CurrencyCell__51f9a2" />
+    </div>
   );
 }
 
-/** The line under the currencies: the Nueva divisa hint, or the rate in force of Nueva tasa. */
-function ModeHint({ mode, noneAvailable, currency, orgIso, destIso, zone, ui }) {
-  if (mode === DIALOG_MODES.NEW_CURRENCY) {
-    return (
-      <div className="-mt-1.5 text-xs text-muted-foreground" data-testid="convrate-dialog-hint">
-        {noneAvailable ? ui('convRateNoCurrencyAvailable') : ui('convRateNewCurrencyHint')}
-      </div>
-    );
-  }
-  if (mode !== DIALOG_MODES.NEW_RATE || currency?.rate == null) return null;
+/**
+ * Third column of the "Monedas" table in Nueva tasa: the rate in force (Tasa + Vigente badge,
+ * `1 EUR = X ARS`, since when — `dd/MM/yyyy · HH:mm (hora de Argentina)`, the readable zone name).
+ * Nothing when the currency carries no rate.
+ */
+function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
+  if (currency?.rate == null) return null;
+  const shown = currency.validFrom ? zone.show(currency.validFrom) : null;
+  // The zone name is one unbreakable unit (no-break spaces): a wrap may fall before its "(", never inside it.
+  const zoneLabel = zone.labelAt(shown)?.replaceAll(' ', '\u00A0');
+  const since = shown ? withZone(dateDotTime(formatWallClock(shown)), zoneLabel, ui) : null;
   return (
-    <div className="-mt-1.5 text-xs text-muted-foreground" data-testid="convrate-dialog-current">
-      {ui('convRateCurrentRateLine', {
-        org: orgIso,
-        rate: formatRate(currency.rate),
-        currency: destIso,
-        from: formatInZone(currency.validFrom, zone, ui),
-      })}
+    <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-current">
+      <div className="flex items-center gap-1">
+        <span className={COLUMN_LABEL}>{ui('convRateRate')}</span>
+        <RateStatusBadge status={RATE_STATUS.CURRENT} ui={ui} data-testid="convrate-dialog-current-badge" />
+      </div>
+      <div className="flex flex-col gap-1" data-testid="convrate-dialog-current">
+        <span className="text-sm !font-semibold leading-5 text-foreground" data-testid="convrate-dialog-current-rate">
+          {`1 ${orgIso} = ${formatRate(currency.rate)} ${destIso}`}
+        </span>
+        {since && (
+          // Hanging indent: the text is its own box next to the icon, so a wrapped "(hora de …)"
+          // line starts under the text, not under the icon.
+          <span className="flex items-start gap-1 text-xs leading-4 text-muted-foreground" data-testid="convrate-dialog-current-since">
+            <CalendarBlankIcon className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-current" />
+            <span className="min-w-0">{ui('convRateInForceSince', { date: since })}</span>
+          </span>
+        )}
+      </div>
     </div>
+  );
+}
+
+/**
+ * "Monedas": a muted block holding a white bordered table — Origen, Destino (and, in Nueva tasa,
+ * the rate in force) side by side, the round arrow button centered on the first divider — and, in
+ * Nueva divisa, the note about which currencies can be added.
+ */
+function CurrenciesSection({ mode, noneAvailable, destinationField, orgIso, orgName, currency, destIso, zone, ui }) {
+  const withRate = mode === DIALOG_MODES.NEW_RATE && currency?.rate != null;
+  const isNewCurrency = mode === DIALOG_MODES.NEW_CURRENCY;
+  let columns = 'grid-cols-[252px_minmax(0,1fr)]';
+  if (withRate) columns = 'grid-cols-[252px_252px_minmax(0,1fr)]';
+  else if (isNewCurrency) columns = 'grid-cols-2';
+  return (
+    <section className="flex flex-col gap-2" data-testid="convrate-dialog-currencies">
+      <div className="rounded-lg bg-muted p-1">
+        <h3 className="m-0 px-2 pb-1.5 pt-1 text-sm font-medium leading-5 text-foreground">{ui('convRateCurrenciesSection')}</h3>
+        <div className={`relative grid ${columns} rounded-lg border border-border bg-card shadow-sm`}>
+          <div className={CURRENCY_COLUMN} data-testid="Field__convrate-origin">
+            <span className={COLUMN_LABEL}>{ui('convRateOrigin')}</span>
+            <CurrencyCell
+              iso={orgIso}
+              name={orgName}
+              testId="convrate-dialog-origin"
+              data-testid="CurrencyCell__51f9a2" />
+          </div>
+          {destinationField}
+          {withRate && (
+            <CurrentRateColumn currency={currency} orgIso={orgIso} destIso={destIso} zone={zone} ui={ui} data-testid="CurrentRateColumn__51f9a2" />
+          )}
+          <span
+            className={`pointer-events-none absolute ${isNewCurrency ? 'left-1/2' : 'left-[252px]'} top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card text-muted-foreground shadow-sm`}
+            data-testid="convrate-dialog-arrow">
+            <ArrowRightIcon className="h-5 w-5" aria-hidden="true" data-testid="ArrowRightIcon__convrate" />
+          </span>
+        </div>
+        {isNewCurrency && (
+          <div className="flex items-start gap-1 px-1 py-2" data-testid="convrate-dialog-hint">
+            <InfoIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="InfoIcon__convrate-hint" />
+            <span className={HELPER_TEXT}>{noneAvailable ? ui('convRateNoCurrencyAvailable') : ui('convRateNewCurrencyHint')}</span>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -880,6 +1024,7 @@ export function ManualRateDialog({
   }
 
   const { title, submitLabel } = dialogTexts(mode, destIso, ui);
+  const subtitle = subtitleText(mode, destIso, ui);
   const rateField = (
     <RateField
       value={form.rateText}
@@ -897,87 +1042,77 @@ export function ManualRateDialog({
   return (
     <Dialog open={open} onOpenChange={closeHandler(blocked, onClose)} data-testid="Dialog__convrate">
       <DialogContent
-        className="flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-[14px] border-0 bg-card p-0 [&>button]:hidden"
+        className="flex w-[920px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-lg border-0 bg-card px-0 py-2 shadow-none"
+        hideClose
+        style={{ boxShadow: MODAL_STYLES.dialog.boxShadow }}
         aria-busy={writes.submitting || undefined}
         data-testid="convrate-dialog"
         data-mode={mode}>
         <form ref={formRef} onSubmit={submit} onKeyDown={enterSubmitHandler(formRef)} noValidate className="flex flex-col">
+          <PopupCloseButton onClick={onClose} disabled={writes.submitting} data-testid="convrate-dialog-close" />
           <DialogHeader
-            className="flex flex-row items-center justify-between space-y-0 border-b border-border px-[22px] py-3.5 text-left"
+            className="flex flex-col gap-0.5 space-y-0 px-7 py-3 text-left"
             data-testid="DialogHeader__51f9a2">
-            <div className="flex items-center gap-2.5">
-              <DialogTitle className="m-0 text-[17px] font-semibold" data-testid="convrate-dialog-title">{title}</DialogTitle>
-              <OriginBadge automatic={false} ui={ui} data-testid="convrate-dialog-badge" />
+            <div className="flex items-center gap-2">
+              <DialogTitle className="m-0 text-xl font-semibold leading-7 tracking-[-0.005em] text-foreground" data-testid="convrate-dialog-title">{title}</DialogTitle>
+              <OriginBadge automatic={false} ui={ui} radius={8} data-testid="convrate-dialog-badge" />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              disabled={writes.submitting}
-              aria-label={ui('close')}
-              title={ui('close')}
-              className="h-11 w-11 rounded-full text-muted-foreground"
-              data-testid="convrate-dialog-close">
-              <XIcon className="h-[18px] w-[18px]" aria-hidden="true" data-testid="XIcon__convrate" />
-            </Button>
+            <DialogDescription className="m-0 text-xs leading-4 text-foreground" data-testid="convrate-dialog-subtitle">
+              {subtitle}
+            </DialogDescription>
           </DialogHeader>
-          <DialogDescription className="sr-only" data-testid="DialogDescription__51f9a2">{ui('convRateDialogDescription')}</DialogDescription>
 
-          <div className="flex flex-col gap-4 px-[22px] py-5">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-              <Field label={ui('convRateOriginCurrency')} className="min-w-0" data-testid="Field__convrate-origin">
-                <Input
-                  value={originText(orgIso, orgName)}
-                  readOnly
-                  disabled
-                  aria-label={ui('convRateOriginCurrency')}
-                  data-testid="convrate-dialog-origin" />
-              </Field>
-              <DestinationField
-                isNewCurrency={isNewCurrency}
-                dest={dest}
-                destId={destId}
-                setDestId={setDestId}
-                options={options}
-                optionsLoaded={optionsLoaded}
-                ui={ui}
-                data-testid="DestinationField__51f9a2" />
-            </div>
-
-            <ModeHint
+          <div className="flex max-h-[calc(100vh-240px)] flex-col gap-3 overflow-y-auto px-7 pb-3">
+            <CurrenciesSection
               mode={mode}
               noneAvailable={optionsLoaded && options.length === 0}
-              currency={currency}
+              destinationField={(
+                <DestinationField
+                  isNewCurrency={isNewCurrency}
+                  dest={dest}
+                  destId={destId}
+                  setDestId={setDestId}
+                  options={options}
+                  optionsLoaded={optionsLoaded}
+                  ui={ui}
+                  data-testid="DestinationField__51f9a2" />
+              )}
               orgIso={orgIso}
+              orgName={orgName}
+              currency={currency}
               destIso={destIso}
               zone={zone}
               ui={ui}
-              data-testid="ModeHint__51f9a2" />
+              data-testid="CurrenciesSection__51f9a2" />
 
-            {isEdit ? <EditRangeFields
-              rateField={rateField}
-              row={row}
-              zone={zone}
-              ui={ui}
-              data-testid="EditRangeFields__51f9a2" /> : (
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-                {rateField}
-                <ValidFromField
-                  value={form.validFrom}
-                  onChange={(next) => {
-                    setForm((f) => ({ ...f, validFrom: next }));
-                    setTouched((t) => ({ ...t, date: true }));
-                  }}
-                  onBlur={() => setTouched((t) => ({ ...t, date: true }))}
-                  max={nowBound}
-                  inError={startInError}
-                  error={dateError}
-                  zone={zone}
-                  ui={ui}
-                  data-testid="ValidFromField__51f9a2" />
-              </div>
-            )}
+            <section className="flex flex-col gap-3 pb-2 pt-1" data-testid="convrate-dialog-conversion">
+              <h3 className="m-0 text-sm font-semibold leading-5 text-foreground">
+                {ui(mode === DIALOG_MODES.NEW_RATE ? 'convRateNewRateSection' : 'convRateConversionSection')}
+              </h3>
+              {isEdit ? <EditRangeFields
+                rateField={rateField}
+                row={row}
+                zone={zone}
+                ui={ui}
+                data-testid="EditRangeFields__51f9a2" /> : (
+                <div className="flex items-start gap-5">
+                  {rateField}
+                  <ValidFromField
+                    value={form.validFrom}
+                    onChange={(next) => {
+                      setForm((f) => ({ ...f, validFrom: next }));
+                      setTouched((t) => ({ ...t, date: true }));
+                    }}
+                    onBlur={() => setTouched((t) => ({ ...t, date: true }))}
+                    max={nowBound}
+                    inError={startInError}
+                    error={dateError}
+                    ui={ui}
+                    data-testid="ValidFromField__51f9a2" />
+                  <ZoneField zone={zone} ui={ui} data-testid="ZoneField__51f9a2" />
+                </div>
+              )}
+            </section>
 
             <DialogSummary
               isEdit={isEdit}
@@ -998,6 +1133,7 @@ export function ManualRateDialog({
             submitting={writes.submitting}
             canSubmit={canSubmit}
             submitLabel={submitLabel}
+            submitWidth={isNewCurrency ? 'min-w-[120px]' : undefined}
             onClose={onClose}
             ui={ui}
             data-testid="DialogFooterButtons__51f9a2" />

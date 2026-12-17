@@ -11,8 +11,7 @@
     "endpoint": "/sws/neo/aging-receivable",
     "method": "POST",
     "body": { "recOrPay": "RECEIVABLES" },
-    "dataPath": "response.data",
-    "handler": "agingReportHandler"
+    "dataPath": "response.data"
   },
   "columns": [
     { "field": "bPartner", "label": { "en_US": "Contact", "es_ES": "Contacto" }, "type": "string", "width": "20%", "sortable": true },
@@ -40,6 +39,7 @@
     { "name": "currentDate", "label": { "en_US": "As of Date", "es_ES": "Fecha hasta" }, "dynamicLabel": { "en_US": "Until", "es_ES": "Hasta" }, "type": "date", "shortcuts": ["today", "lastMonthEnd", "lastQuarterEnd", "lastFiscalYearEnd"], "required": true, "section": "periodo" },
     { "name": "bPartnerId", "label": { "en_US": "Contact", "es_ES": "Contacto" }, "type": "search", "selector": "bpartner-customer", "inputStyle": "popup", "section": "alcance" },
     { "name": "showDetails", "label": { "en_US": "Show Details", "es_ES": "Mostrar Detalles" }, "type": "toggle", "section": "alcance" },
+    { "name": "overdueOnly", "label": { "en_US": "Only overdue", "es_ES": "Solo vencido" }, "type": "toggle", "section": "alcance", "dynamicOnly": true, "default": false },
     { "name": "docWindow", "label": { "en_US": "Invoice window", "es_ES": "Ventana de facturas" }, "type": "string", "hidden": true, "dynamicOnly": true, "default": "sales-invoice" },
     { "name": "column1", "label": { "en_US": "Number Of Days Overdue: Group One", "es_ES": "Días Tramo 1" }, "type": "number", "section": "tramos", "default": 30 },
     { "name": "column2", "label": { "en_US": "Number Of Days Overdue: Group Two", "es_ES": "Días Tramo 2" }, "type": "number", "section": "tramos", "default": 60 },
@@ -52,6 +52,8 @@
   "labels": {
     "documentNo": { "en_US": "Document No.", "es_ES": "Nº Documento" },
     "documentDate": { "en_US": "Document Date", "es_ES": "Fecha Documento" },
+    "overdueTotal": { "en_US": "Overdue total", "es_ES": "Total vencido" },
+    "overdueNet": { "en_US": "Overdue net", "es_ES": "Neto vencido" },
     "noData": { "en_US": "No data found for the selected filters.", "es_ES": "No se encontraron datos para los filtros seleccionados." }
   },
   "mockDataFile": "mock-data.json"

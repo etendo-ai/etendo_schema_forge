@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  validateInboxSelection, selectionWarnings, rejectionReason, fileExtension, isImageFileName,
+  validateInboxSelection, selectionWarnings, rejectionReason, fileExtension, isImageFileName, formatFileSize,
   MAX_FILE_BYTES, MAX_FILES_PER_UPLOAD, ACCEPT_ATTRIBUTE, REJECT_FORMAT, REJECT_EMPTY, REJECT_TOO_LARGE,
 } from '../invoiceInboxUploadPolicy.js';
 
@@ -103,5 +103,20 @@ describe('helpers', () => {
 
   it('exposes the accept attribute for the file input', () => {
     assert.equal(ACCEPT_ATTRIBUTE, '.pdf,.jpg,.jpeg,.png');
+  });
+});
+
+describe('formatFileSize (ETP-6361)', () => {
+  it('shows megabytes with one decimal from 1 MB, kilobytes below, and a dash when unknown', () => {
+    assert.equal(formatFileSize(6.4 * 1024 * 1024, 'en_US'), '6.4 MB');
+    assert.equal(formatFileSize(1024 * 1024, 'en_US'), '1.0 MB');
+    assert.equal(formatFileSize(320 * 1024, 'en_US'), '320 KB');
+    assert.equal(formatFileSize(10, 'en_US'), '1 KB');
+    assert.equal(formatFileSize(0), '—');
+    assert.equal(formatFileSize(undefined), '—');
+  });
+
+  it('uses the locale decimal separator', () => {
+    assert.equal(formatFileSize(6.4 * 1024 * 1024, 'es_ES'), '6,4 MB');
   });
 });

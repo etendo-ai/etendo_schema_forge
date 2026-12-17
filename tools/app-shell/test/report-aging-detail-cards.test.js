@@ -1,5 +1,7 @@
 // @covers artifacts/aging-payable/template.hbs
 // @covers artifacts/aging-receivable/template.hbs
+// @covers artifacts/aging-payable/report-contract.json
+// @covers artifacts/aging-receivable/report-contract.json
 /**
  * ETP-4900 — the detail view (`meta.showDetails: true`) of aging-payable and
  * aging-receivable was restructured from one shared `<table>` with a bold
@@ -41,6 +43,10 @@ function renderReport(reportId, data) {
   return template(data);
 }
 
+function formattedAmounts(row) {
+  return [...row.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)].map(([, amount]) => amount.trim());
+}
+
 /** Formats a number the same way the template's `formatCurrency` helper does
  * (es-ES locale, 2 decimals) — used to compute expected totals in fixtures. */
 function fmt(value) {
@@ -66,7 +72,7 @@ for (const { id: reportId, docWindow } of REPORTS) {
       labels: {
         documentNo: 'Document No', documentDate: 'Date', current: 'Current',
         credits: 'Credits', net: 'Net', bPartner: 'Business Partner',
-        total: 'Total', noData: 'No data',
+        total: 'Total', noData: 'No data', overdueTotal: 'Overdue total', overdueNet: 'Overdue net',
       },
       ui: { total: 'Total' },
       column1: '30', column2: '60', column3: '90', column4: '120',
@@ -279,6 +285,39 @@ for (const { id: reportId, docWindow } of REPORTS) {
       assert.equal(colCount, 7, 'expected 7 <col> with no buckets shown');
     });
 
+    it('keeps the classic card layout when the export carries a contact selection but Solo vencido is off', () => {
+      const [acme, beta] = twoPartnerRows;
+      const selected = [{ ...beta, docs: [] }, { ...acme, docs: [acme.docs[0]] }];
+      // OFF: the selection only changes which contacts/documents come, never the markup around them.
+      const html = renderDetail(selected, { hasContactSelection: true });
+      assert.equal(html, renderDetail(selected));
+      assert.ok(html.indexOf('>Beta Ltd</div>') < html.indexOf('>ACME Corp</div>'));
+      assert.equal(html.includes('Overdue total'), false);
+      assert.equal(html.includes('>Current</th>'), true);
+    });
+
+    it('Solo vencido on: no Current column, Overdue total/net, contact summary first for the selected contacts', () => {
+      const [acme, beta] = twoPartnerRows;
+      const rows = [
+        { ...beta, current: 0, total: 131, credits: 140, net: -9, docs: [] },
+        { ...acme, current: 0, total: 92, credits: 1, net: 91, docs: [{ ...acme.docs[0], current: 0 }] },
+      ];
+      const html = renderDetail(rows, { overdueOnly: true, hasContactSelection: true });
+      assert.equal(html.includes('>Current</th>'), false);
+      assert.equal(html.includes('>Overdue total</th>'), true);
+      assert.equal(html.includes('>Overdue net</th>'), true);
+      assert.ok(html.indexOf('>Beta Ltd</div>') < html.indexOf('>ACME Corp</div>'));
+      const documentRows = [...html.matchAll(/<tr class="doc-row">([\s\S]*?)<\/tr>/g)];
+      assert.equal(documentRows.length, 1);
+      assert.deepEqual(formattedAmounts(documentRows[0][1]).slice(-3), [55, 0, 55].map(fmt));
+      const [firstSubtotal, secondSubtotal] = [...html.matchAll(/<tr class="bp-subtotal-row">([\s\S]*?)<\/tr>/g)];
+      assert.deepEqual(formattedAmounts(firstSubtotal[1]).slice(-3), [131, 140, -9].map(fmt));
+      assert.deepEqual(formattedAmounts(secondSubtotal[1]).slice(-3), [92, 1, 91].map(fmt));
+      assert.ok(secondSubtotal.index < documentRows[0].index);
+      const [, footer] = html.match(/<tfoot><tr>([\s\S]*?)<\/tr><\/tfoot>/);
+      assert.deepEqual(formattedAmounts(footer), [125, 55, 25, 13, 5, 223, 141, 82].map(fmt));
+    });
+
     // A quote in a partner name stays inside the attribute value (CSP-safe, no JS literal to break out of)
     it("renders a partner name with a single quote as an intact data-bp-name attribute", () => {
       const html = renderReport(reportId, {
@@ -317,3 +356,51 @@ for (const { id: reportId, docWindow } of REPORTS) {
     });
   });
 }
+
+/**
+ * ETP-6632 — contract parity guard: the two aging contracts are twins and drive the same generic view
+ * (DynamicAgingView). Only identity (reportId, title, NEO endpoint/body/handler), the contact selector
+ * (customer vs vendor) and the docWindow default may differ; any other drift means duplicated logic.
+ */
+describe('aging report-contract parity (payable vs receivable)', () => {
+  const load = (id) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../../artifacts/${id}/report-contract.json`), 'utf8'));
+  const rec = load('aging-receivable');
+  const pay = load('aging-payable');
+  const byName = (c) => Object.fromEntries(c.parameters.map((p) => [p.name, p]));
+
+  it('declares the same interactive body and sections', () => {
+    assert.equal(pay.body, 'aging');
+    assert.equal(pay.body, rec.body);
+    assert.deepEqual(pay.sections, rec.sections);
+  });
+
+  it('declares the same parameter names, types, shortcuts and dynamicOnly flags', () => {
+    assert.deepEqual(pay.parameters.map((p) => p.name), rec.parameters.map((p) => p.name));
+    for (const name of Object.keys(byName(rec))) {
+      const [a, b] = [byName(pay)[name], byName(rec)[name]];
+      assert.equal(a.type, b.type, `${name}.type`);
+      assert.deepEqual(a.shortcuts, b.shortcuts, `${name}.shortcuts`);
+      assert.equal(a.dynamicOnly, b.dynamicOnly, `${name}.dynamicOnly`);
+    }
+  });
+
+  // The deepEqual below also compares labels on purpose: translating one contract's label alone must fail, so the twins stay in sync.
+  it('differs only in identity, the contact selector and the docWindow default', () => {
+    const strip = (c) => {
+      const copy = structuredClone(c);
+      for (const k of ['reportId', 'title']) delete copy[k];
+      for (const k of ['endpoint', 'body', 'handler']) delete copy.neo[k];
+      for (const p of copy.parameters) {
+        if (p.name === 'bPartnerId') delete p.selector;
+        if (p.name === 'docWindow') delete p.default;
+      }
+      return copy;
+    };
+    assert.deepEqual(strip(pay), strip(rec));
+    assert.equal(byName(pay).bPartnerId.selector, 'bpartner-vendor');
+    assert.equal(byName(rec).bPartnerId.selector, 'bpartner-customer');
+    assert.equal(byName(pay).docWindow.default, 'purchase-invoice');
+    assert.equal(byName(rec).docWindow.default, 'sales-invoice');
+    assert.equal(byName(pay).docWindow.hidden, true);
+  });
+});

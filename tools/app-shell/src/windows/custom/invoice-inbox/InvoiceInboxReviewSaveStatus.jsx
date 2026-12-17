@@ -34,8 +34,8 @@ export default function InvoiceInboxReviewSaveStatus({ save, onRetry }) {
         <span className="max-w-[320px] truncate" title={save.errorText ?? ui(save.errorKey, save.params ?? undefined)} data-testid="invoice-inbox-review-save-error">
           {save.errorText ?? ui(save.errorKey, save.params ?? undefined)}
         </span>
-        {/* A refused permission is not transient: retrying would only be refused again. */}
-        {save.code !== 'access_denied' && (
+        {/* A refused permission, or a value out of range, is not transient: retrying would only be refused again. */}
+        {save.code !== 'access_denied' && save.code !== 'invalid_discount' && (
         <button
           type="button"
           onClick={onRetry}

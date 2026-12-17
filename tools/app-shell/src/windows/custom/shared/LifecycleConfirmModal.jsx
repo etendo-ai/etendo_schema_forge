@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /* eslint-disable react/prop-types */
 
 // `destructive` is the default because every original caller undoes something. `warning` is for a
 // blocking prompt whose confirm BUILDS something (configure and continue): the heading still
 // signals "stop and read", but a red confirm button would tell the user the save is dangerous.
+// The confirm button itself is the shared PopupButton (ETP-6721): `danger` for destructive, the
+// default `primary` for warning; colours, disabled look and shape come from PopupButton.
 //
 // The heading stays plain text in the `warning` tone. Colouring it amber put a third warning signal
 // on a dialog that already has the amber strip and the amber consequence icons, and the heading is
@@ -14,12 +17,12 @@ import { createPortal } from 'react-dom';
 const TONE_STYLES = {
   destructive: {
     accent: 'var(--status-destructive-fg)',
-    confirmBg: 'var(--status-destructive-fg)',
+    confirmVariant: 'danger',
     titleColor: 'var(--status-destructive-fg)',
   },
   warning: {
     accent: 'var(--status-warning-fg)',
-    confirmBg: 'hsl(var(--text-primary))',
+    confirmVariant: 'primary',
     titleColor: 'hsl(var(--text-primary))',
   },
 };
@@ -103,12 +106,8 @@ export default function LifecycleConfirmModal({
 }) {
   // An unrecognised tone falls back to `destructive`, which is what the previous per-property
   // ternaries did by treating everything that was not `warning` as destructive.
-  const { accent, confirmBg, titleColor } = TONE_STYLES[tone] ?? TONE_STYLES.destructive;
+  const { accent, confirmVariant, titleColor } = TONE_STYLES[tone] ?? TONE_STYLES.destructive;
   const [loading, setLoading] = useState(false);
-
-  // Read four times in the confirm button's markup; collapsing it here keeps the disabled visual
-  // state and the guard from drifting apart.
-  const confirmBlocked = loading || confirmDisabled;
 
   const handleConfirm = async () => {
     if (loading) return;
@@ -150,15 +149,8 @@ export default function LifecycleConfirmModal({
             <h3 style={{ margin: 0, font: '700 18px/24px Inter', color: titleColor }}>{title}</h3>
             <div style={{ font: '400 13px/19px Inter', color: 'hsl(var(--text-disabled))', marginTop: 6 }}>{sub}</div>
           </div>
-          <button
-            onClick={onClose}
-            data-testid={`${testIdPrefix}-close`}
-            style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid hsl(var(--border-control))', background: 'hsl(var(--card))', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
-          >
-            <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="hsl(var(--text-secondary))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+          {/* Shared pop-up close (ETP-6721); kept in the header flow instead of absolute. */}
+          <PopupCloseButton onClick={onClose} style={{ position: 'static' }} data-testid={`${testIdPrefix}-close`} />
         </div>
 
         {/* Body. ETP-5111 — the whole block is conditional: a confirmation for a record with
@@ -212,22 +204,20 @@ export default function LifecycleConfirmModal({
             used for the lighter half of the same flows. The top border already separates the
             action bar from the body. */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '14px 24px', borderTop: '1px solid hsl(var(--border-subtle))', background: 'hsl(var(--card))' }}>
-          <button
-            onClick={onClose}
-            data-testid={`${testIdPrefix}-cancel`}
-            style={{ height: 40, padding: '0 20px', borderRadius: 9999, border: '1px solid hsl(var(--border-control))', background: 'hsl(var(--card))', font: '500 14px/1 Inter', color: 'hsl(var(--text-primary))', cursor: 'pointer' }}
-          >
+          <PopupButton variant="secondary" onClick={onClose} data-testid={`${testIdPrefix}-cancel`}>
             {cancelLabel}
-          </button>
-          <button
-            disabled={confirmBlocked}
+          </PopupButton>
+          <PopupButton
+            variant={confirmVariant}
+            loading={loading}
+            disabled={confirmDisabled}
+            labelOnly={!confirmIcon}
+            icon={confirmIcon}
             onClick={handleConfirm}
             data-testid={`${testIdPrefix}-accept`}
-            style={{ height: 40, padding: '0 20px', borderRadius: 9999, border: 0, background: confirmBlocked ? 'hsl(var(--muted))' : confirmBg, font: '500 14px/1 Inter', color: confirmBlocked ? 'hsl(var(--muted-foreground))' : 'hsl(var(--primary-foreground))', cursor: confirmBlocked ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}
           >
-            {confirmIcon}
             {loading ? '…' : confirmLabel}
-          </button>
+          </PopupButton>
         </div>
       </div>
     </div>

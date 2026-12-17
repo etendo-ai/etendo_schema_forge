@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "purchases",
     "name": "Purchase Invoice",
     "agentPrompt": "#REF#agent-prompts/purchase-invoice/spec.md",
@@ -14,6 +15,18 @@
     },
     "hideDeleteWhenComplete": true,
     "hidePrintWhen": true,
+    "listViewOptions": {
+      "toolbarLinks": [
+        {
+          "key": "go-to-inbox",
+          "menuItem": "invoice-inbox",
+          "icon": "tray",
+          "labelKey": "listToolbarInvoiceInbox",
+          "tooltipKey": "listToolbarInvoiceInboxTooltip",
+          "testId": "purchase-invoice-go-to-inbox"
+        }
+      ]
+    },
     "relatedDocuments": true,
     "notesField": "description",
     "noHeaderBorder": true,
@@ -565,6 +578,14 @@
           "visibility": "readOnly",
           "form": false
         },
+        "aeatsiiModified": {
+          "visibility": "readOnly",
+          "form": false
+        },
+        "eTGOSiiPendingRecords": {
+          "visibility": "readOnly",
+          "form": false
+        },
         "aeatsiiEstado": {
           "visibility": "readOnly",
           "form": false,
@@ -656,6 +677,9 @@
     },
     "lines": {
       "javaQualifier": "invoiceLineHandler",
+      "ocrMemory": {
+        "sourceTextColumn": "EM_Etgo_OcrMemory"
+      },
       "fields": {
         "lineNo": {
           "visibility": "system"

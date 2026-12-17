@@ -351,6 +351,8 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
 
   const IF_COND_OPTIONS = { fn: () => 'TRUTHY', inverse: () => 'FALSY' };
 
+  const ES = { data: { root: { meta: { locale: 'es_ES' } } } };
+  const EN = { data: { root: { meta: { locale: 'en_US' } } } };
   const CASES = {
     formatDate: [
       [null], [undefined], [''], [0],
@@ -463,7 +465,18 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
       ['＝1+1'], ['＋SUM(A1:A2)'], ['－CMD'], ['＠SUM(A1:A2)'],
       ["'=1+1"], ['-500.00'], ['Normal Value'], ['  Normal Value'],
       ['Total = 1+1'], ['texto, con coma'], ['con "comillas"'], ['line\nbreak'],
-      ['=1+1,extra'], [''], [null], [undefined], [0], [42],
+      ['=1+1,extra'], [''], [null], [undefined], [0], [42], ['a;b'], ['=a;b'],
+    ],
+    // ETP-6719: the CSV separator and number cell follow meta.locale (es* -> ';' and ',' decimal).
+    csvSep: [
+      [{ data: { root: { meta: { locale: 'es_ES' } } } }], [{ data: { root: { meta: { locale: 'es_AR' } } } }],
+      [{ data: { root: { meta: { locale: 'en_US' } } } }], [{ data: { root: { meta: {} } } }],
+      [{ data: { root: {} } }], [{ data: {} }], [{}], [undefined],
+    ],
+    csvNum: [
+      [-57.27, ES], ['2504.85', ES], [3, ES], ['0', ES], [-57.27, EN], ['2504.85', EN], [3, EN],
+      ['=1+1', ES], ['-1+1', ES], ['-1+1', EN], ['a;b', ES], ['1.2.3', ES], ['1e5', EN], ['', ES], [null, ES], [undefined, EN],
+      [-57.27, undefined], ['-1+1', {}],
     ],
     // ETP-6239: period columns — label per grain and locale, the "*" of a partial bucket, the
     // range total (idx 0), a missing period; the total-last orderings; the comparison mode.
@@ -484,7 +497,12 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
     // ETP-6084: the export-cell helpers (null / NaN / Infinity -> empty, half away from zero, never -0).
     round2: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [-Infinity], [0], [-0], [1.005], [-1.005], [2.5], [-2.5], [1.81898940354586e-12], [-1e-12], [-21.0469783271705], ['12.345'], [1e21]],
     numCellType: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [9.56], ['3']],
+    // ETP-6722: the Excel percent ratio ("0.00%" format) and the worksheet name (31 chars, none of []:*?/\).
+    pctRatio: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [12.35], [-21.0469783271705], [91.5492957746479], ['8.95'], [100], [0.00004]],
+    sheetName: [[null], [undefined], [''], [0], ['Profit & Loss'], ['a[b]c:d*e?f/g\\h'], ['x'.repeat(40)], ['Balance de Sumas y Saldos de la compañía'], [12345]],
     fixed2: [[null], [undefined], [''], ['abc'], [NaN], [0], [-0], [1.5], [-1e-12], [10], [-21.0469783271705], [1.005]],
+    // ETP-6417: the one-decimal "Var. % valor" text of the flat Stock exports.
+    fixed1: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [-0], [5.05], [-12.34], [0.04], [-0.04], [-0.05], ['7.25'], [1e21]],
     periodMode: [['sly'], ['prev'], ['none'], [''], [null], [undefined], ['bogus']],
     periodSpan: [[2, 'sly'], [2, 'prev'], [7, 'none'], [1, undefined], [0, 'sly']],
     // ETP-6239: what Comparado is compared against (month / quarter label, or the dates for the
@@ -728,4 +746,41 @@ describe('buildJsreportHelpersString — source guard against the minification-u
     // loses the explanation of WHY. Kept as a canary, not as a hard rule.
     assert.match(fnSrc, /toString/);
   });
+});
+
+// ETP-6722 — pinned output of the two Excel helpers, live and emitted (the parity table above only proves they agree).
+describe('pctRatio / sheetName — pinned output, live and emitted (ETP-6722)', () => {
+  const live = createReportHelpers();
+  const emitted = evalBuiltHelpers(buildJsreportHelpersString(), ['pctRatio', 'sheetName']);
+  for (const [who, h] of [['live', live], ['emitted', emitted]]) {
+    it(`pctRatio [${who}]: percent to ratio, empty when there is no usable value`, () => {
+      assert.equal(h.pctRatio(12.35), 0.1235);
+      assert.equal(h.pctRatio(-21.0469783271705), -0.21047);
+      assert.equal(h.pctRatio('8.95'), 0.0895);
+      assert.equal(h.pctRatio(0), 0);
+      for (const v of [null, undefined, '', 'abc', NaN, Infinity]) assert.equal(h.pctRatio(v), '', String(v));
+    });
+
+    it(`sheetName [${who}]: strips []:*?/\\ to spaces, cuts at 31 characters, falls back to Report`, () => {
+      assert.equal(h.sheetName('a[b]c:d*e?f/g\\h'), 'a b c d e f g h');
+      assert.equal(h.sheetName('x'.repeat(40)), 'x'.repeat(31));
+      assert.equal(h.sheetName('Profit & Loss'), 'Profit & Loss');
+      for (const v of [null, undefined, '']) assert.equal(h.sheetName(v), 'Report');
+    });
+  }
+});
+
+// ETP-6417 — the Var. % valor text of the flat Stock CSV / Excel: one decimal, no "%" sign, never "-0.0", empty without a value.
+describe('fixed1 — pinned output, live and emitted (ETP-6417)', () => {
+  const live = createReportHelpers();
+  const emitted = evalBuiltHelpers(buildJsreportHelpersString(), ['fixed1']);
+  const TABLE = [
+    [null, ''], [undefined, ''], ['', ''], [NaN, ''], [Infinity, ''],
+    [0, '0.0'], [-0, '0.0'], [5.05, '5.1'], [-12.34, '-12.3'], [0.04, '0.0'], [-0.04, '0.0'], [-0.05, '-0.1'], ['7.25', '7.3'],
+  ];
+  for (const [who, h] of [['live', live], ['emitted', emitted]]) {
+    it(`fixed1 [${who}]: one decimal half away from zero, "0.0" for no change, empty when there is no number`, () => {
+      for (const [input, expected] of TABLE) assert.equal(h.fixed1(input), expected, String(input));
+    });
+  }
 });

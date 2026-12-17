@@ -5,6 +5,8 @@ import { login } from '../../helpers/auth.js';
 // @covers artifacts/chart-of-accounts/custom/ChartOfAccountsToolbarSlot.jsx
 // @covers artifacts/chart-of-accounts/custom/NewSubAccountCreateModal.jsx
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
+// @covers tools/app-shell/src/components/contract-ui/selectorSelection.js
+// @covers tools/app-shell/src/components/contract-ui/SearchPopup.jsx
 
 /**
  * Chart of Accounts — the tree inside ListView's single toolbar row.
@@ -39,7 +41,7 @@ const ROWS = [
   leaf('acc-60000001', '60000001', 'Compras de mercaderías', 'E', [GASTOS, anc('600', 'Compras', 'C')]),
 ];
 
-async function installMocks(page) {
+async function installMocks(page, rows = ROWS) {
   const handler = async (route) => {
     const req = route.request();
     if (req.method() !== 'GET' || /\/elementValue\/[^/?]+/.test(new URL(req.url()).pathname)) {
@@ -48,7 +50,7 @@ async function installMocks(page) {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ response: { data: ROWS, totalRows: ROWS.length } }),
+      body: JSON.stringify({ response: { data: rows, totalRows: rows.length } }),
     });
   };
   await page.route('**/sws/neo/chart-of-accounts/elementValue/**', handler);
@@ -151,4 +153,54 @@ test.describe('Chart of Accounts — tree toolbar', () => {
     await page.getByTestId('account-tree-open-acc-20000001').click();
     await expect(page).toHaveURL(/acc-20000001/);
   });
+});
+
+// ETP-6640 — a far committed parent must reopen centred even when the whole locate walk resolves
+// (static, in-memory loader) while the dialog's open animation (scale 0.97 -> 1) still runs.
+const PARENT_COUNT = 650;
+const longName = (i) => `Cuenta agrupadora ${i} con una descripcion larga que ocupa dos lineas en el selector de cuenta padre del plan contable`;
+const MANY_PARENTS = Array.from({ length: PARENT_COUNT }, (_, i) => ({
+  ...leaf(`acc-many-${i}`, `${1000 + i}0001`, `Hoja ${i}`, 'E', [GASTOS]),
+  parentCode4: String(1000 + i),
+  parentCode4Name: i % 3 === 0 ? longName(i) : `Grupo ${i}`,
+}));
+
+test.describe('Chart of Accounts — parent picker reopens centred (large catalogue)', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await installMocks(page, MANY_PARENTS);
+    await page.goto('/chart-of-accounts');
+    await expect(page.getByTestId('account-tree-table')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('action-new').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+
+  for (const index of [200, 600]) {
+    test(`reopening on parent #${index} centres the selected option`, async ({ page }) => {
+      const popup = page.getByTestId('new-account-modal-parent-popup');
+      const code = String(1000 + index);
+
+      await page.getByTestId('field-new-account-modal-parent').click();
+      await popup.getByTestId('new-account-modal-parent-popup-input').fill(code);
+      await popup.getByRole('option').filter({ hasText: code }).first().click();
+      await expect(popup).toHaveCount(0);
+      await expect(page.getByTestId('field-new-account-modal-parent')).toContainText(code);
+
+      await page.getByTestId('field-new-account-modal-parent').click();
+      const listbox = popup.getByRole('listbox');
+      await expect(popup.getByTestId('new-account-modal-parent-popup-locating')).toHaveCount(0);
+      const selected = listbox.locator('[role="option"][aria-selected="true"]');
+      await expect(selected).toHaveCount(1);
+      await expect(selected).toBeVisible();
+      await expect(selected).toContainText(code);
+
+      const box = await selected.boundingBox();
+      const lb = await listbox.boundingBox();
+      const offset = (box.y + box.height / 2) - (lb.y + lb.height / 2);
+      expect(Math.abs(offset)).toBeLessThanOrEqual(8);
+      // Neighbours are on screen too (not just the selected row).
+      await expect(selected.locator('xpath=preceding-sibling::*[@role="option"][1]')).toBeInViewport();
+      await expect(selected.locator('xpath=following-sibling::*[@role="option"][1]')).toBeInViewport();
+    });
+  }
 });

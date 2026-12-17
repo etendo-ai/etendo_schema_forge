@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { WarningIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import {
   Dialog,
   DialogContent,
@@ -121,7 +121,8 @@ export default function ChangeSifDialog({
 
   return (
     <Dialog open={open} onOpenChange={close} data-testid="ChangeSifDialog__root">
-      <DialogContent data-testid="ChangeSifDialog__content">
+      <DialogContent hideClose data-testid="ChangeSifDialog__content">
+        <PopupCloseButton onClick={close} disabled={saving} data-testid="PopupCloseButton__f3eb3e" />
         <DialogHeader data-testid="ChangeSifDialog__header">
           <DialogTitle data-testid="ChangeSifDialog__title">
             {ui('fiscal.changeSif.title')}
@@ -152,21 +153,22 @@ export default function ChangeSifDialog({
         )}
 
         <DialogFooter data-testid="ChangeSifDialog__footer">
-          <Button
-            variant="outline"
+          <PopupButton
+            variant="secondary"
             onClick={close}
             disabled={saving}
             data-testid="ChangeSifDialog__cancel">
             {ui('fiscal.changeSif.cancel')}
-          </Button>
-          <Button
-            variant="destructive"
+          </PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly={!saving}
             onClick={handleConfirm}
             disabled={saving}
             data-testid="ChangeSifDialog__confirm">
-            {saving && <CircleNotchIcon size={14} className="mr-1.5 animate-spin" data-testid="ChangeSifDialog__spinner" />}
+            {saving && <CircleNotchIcon size={14} className="animate-spin" data-testid="ChangeSifDialog__spinner" />}
             {saving ? ui('fiscal.changeSif.deactivating') : ui('fiscal.changeSif.confirm')}
-          </Button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

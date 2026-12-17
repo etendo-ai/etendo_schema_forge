@@ -4,6 +4,7 @@ import { TruckIcon, FileTextIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /**
  * Confirmation modal for Sales Order.
@@ -262,24 +263,24 @@ export default function OrderConfirmModal({
             display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8,
             padding: '12px 16px', borderTop: '0.5px solid hsl(var(--card))',
           }}>
-            <button type="button" onClick={handleCloseAfterCreate} style={btnSecondary}>
+            <PopupButton variant="secondary" onClick={handleCloseAfterCreate}>
               {ui('soClose')}
-            </button>
+            </PopupButton>
             {/* When both: show shipment as secondary, invoice as primary */}
             {both && shipment?.id && (
-              <button type="button" onClick={handleGoToShipment} style={btnSecondary}>
+              <PopupButton variant="secondary" onClick={handleGoToShipment}>
                 {ui('soViewShipment')} →
-              </button>
+              </PopupButton>
             )}
             {invoice?.id && (
-              <button type="button" onClick={handleGoToInvoice} style={btnPrimary}>
+              <PopupButton labelOnly onClick={handleGoToInvoice}>
                 {ui('soViewInvoice')} →
-              </button>
+              </PopupButton>
             )}
             {!invoice?.id && shipment?.id && (
-              <button type="button" onClick={handleGoToShipment} style={btnPrimary}>
+              <PopupButton labelOnly onClick={handleGoToShipment}>
                 {ui('soViewShipment')} →
-              </button>
+              </PopupButton>
             )}
           </div>
         </div>
@@ -294,17 +295,7 @@ export default function OrderConfirmModal({
 
         {/* Header — blue card */}
         <div style={{ padding: '14px 16px 0', position: 'relative' }}>
-          <button
-            type="button"
-            onClick={handleClose}
-            style={{
-              position: 'absolute', top: 10, right: 12,
-              fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-              background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))',
-            }}
-          >
-            &times;
-          </button>
+          <PopupCloseButton onClick={handleClose} style={{ top: 6, right: 6 }} data-testid="order-confirm-close" />
           <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', letterSpacing: '0.04em', marginBottom: 8 }}>
             {ui('salesOrderRef')}{documentNo}
           </div>
@@ -359,32 +350,22 @@ export default function OrderConfirmModal({
 
         {/* Footer */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '12px 16px' }}>
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={loading}
-            style={{ ...btnSecondary, opacity: loading ? 0.5 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
-          >
+          <PopupButton variant="secondary" onClick={handleClose} disabled={loading}>
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
             onClick={handleConfirm}
-            disabled={loading}
-            style={{
-              ...btnPrimary,
-              opacity: loading ? 0.6 : 1, cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-            }}
-          >
-            {loading && (
-              <svg style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }}
+            loading={loading}
+            labelOnly={!loading}
+            icon={loading ? (
+              <svg style={{ width: 20, height: 20, animation: 'spin 1s linear infinite' }}
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
               </svg>
-            )}
+            ) : null}
+          >
             {loading ? ui('soProcessing') : primaryLabel}
-          </button>
+          </PopupButton>
           <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
         </div>
       </div>
@@ -485,12 +466,3 @@ const cardStyle = {
   boxShadow: '0 8px 30px hsl(var(--foreground) / 0.12)', border: '0.5px solid hsl(var(--border-subtle))',
 };
 
-const btnSecondary = {
-  fontSize: 12, padding: '7px 14px', borderRadius: 6,
-  border: '1px solid hsl(var(--border-subtle))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer',
-};
-
-const btnPrimary = {
-  fontSize: 12, fontWeight: 500, padding: '7px 16px', borderRadius: 6,
-  border: 'none', background: 'var(--status-info-fg)', color: 'hsl(var(--card))', cursor: 'pointer',
-};

@@ -149,6 +149,26 @@
           "derivation": "fromConfig",
           "reason": "Server-side processing bookkeeping; never shown or written by the UI."
         },
+        "extractionSeconds": {
+          "visibility": "system",
+          "derivation": "fromConfig",
+          "reason": "Processing-time KPI bookkeeping (ETP-6615): sum of every PROCESSING pass of the document, written by the server only; never shown or written by the UI."
+        },
+        "reviewSeconds": {
+          "visibility": "system",
+          "derivation": "fromConfig",
+          "reason": "Processing-time KPI bookkeeping (ETP-6615): review time accumulated by the server from the review-time reports and the confirm timing; never shown or written through the spec."
+        },
+        "processingSeconds": {
+          "visibility": "system",
+          "derivation": "fromConfig",
+          "reason": "Processing-time KPI bookkeeping (ETP-6615): extraction plus review, written once by the server when the document is confirmed; never shown or written by the UI."
+        },
+        "extractionStarted": {
+          "visibility": "system",
+          "derivation": "fromConfig",
+          "reason": "Processing-time KPI bookkeeping (ETP-6615): internal clock of the current PROCESSING pass, NULL outside it; never shown or written by the UI."
+        },
         "processingLease": {
           "visibility": "system",
           "derivation": "fromConfig",

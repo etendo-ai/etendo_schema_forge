@@ -3,8 +3,8 @@
 // @covers artifacts/sales-quotation/custom/RejectQuotationModal.jsx
 //
 // ETP-5398 — the three Sales Quotation action modals follow the Figma frame "PopUps":
-// a summary table (Presupuesto · Contacto · Líneas · Subtotal · Total), a dark pill primary
-// button and an outline Cancelar. Confirmar is mounted through the generic ActionChoiceModal;
+// a summary table (Presupuesto · Contacto · Líneas · Subtotal · Total), a pill primary
+// button and an outline Cancelar (the shared PopupButton since ETP-6721). Confirmar is mounted through the generic ActionChoiceModal;
 // Enviar a evaluación and Rechazar keep their own components. Their request flows must stay
 // exactly as before, so every test below also pins the API call each primary button makes.
 //
@@ -91,7 +91,7 @@ async function clickPrimary() {
   await act(async () => { fireEvent.click(screen.getByTestId(PRIMARY_TEST_ID)); });
 }
 
-function expectDarkPrimary() {
+function expectPillPrimary() {
   const style = screen.getByTestId(PRIMARY_TEST_ID).getAttribute('style');
   expect(style).toContain('border-radius: 360px');
   expect(style).not.toContain('--status-info');
@@ -146,7 +146,7 @@ describe('QuotationConfirmModal — mounted on ActionChoiceModal (ETP-5398)', ()
     expect(screen.getByTestId('confirm-option-invoice')).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText('sqCreateOrderDesc')).toBeInTheDocument();
     expect(screen.getByText('sqInvoiceDirectlyDesc')).toBeInTheDocument();
-    expectDarkPrimary();
+    expectPillPrimary();
     expect(screen.getByTestId(PRIMARY_TEST_ID)).toHaveTextContent('continue');
   });
 
@@ -239,7 +239,8 @@ describe('SendToEvaluationModal — Figma layout (ETP-5398)', () => {
     expectFigmaSummary();
     expect(screen.getByText('sqSendToEvalDesc')).toBeInTheDocument();
     expect(screen.getByTestId(PRIMARY_TEST_ID)).toHaveTextContent('sqSendToEvalConfirm');
-    expectDarkPrimary();
+    expectPillPrimary();
+    expect(screen.getByTestId(PRIMARY_TEST_ID).getAttribute('style')).toContain('hsl(var(--primary))');
   });
 
   it('keeps the subtotal discount rule: only the net amount gets the total discount factor', async () => {
@@ -273,12 +274,12 @@ describe('SendToEvaluationModal — Figma layout (ETP-5398)', () => {
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it('disables the primary button with the disabled fill when the quotation has no lines', async () => {
+  it('disables the primary button with the PopupButton disabled fill when the quotation has no lines', async () => {
     stubFetch([linesRoute(0)]);
     await renderAndSettle(<SendToEvaluationModal {...modalProps()} />);
     const primary = screen.getByTestId(PRIMARY_TEST_ID);
     expect(primary).toBeDisabled();
-    expect(primary.getAttribute('style')).toContain('hsl(var(--border-control))');
+    expect(primary.getAttribute('style')).toContain('hsl(var(--primary-disabled))');
   });
 
   it('maps the backend no-lines error to the translated message', async () => {
@@ -304,9 +305,8 @@ describe('RejectQuotationModal — Figma differences (ETP-5398)', () => {
   it('renders the close icon with the secondary icon token', async () => {
     stubFetch();
     await renderAndSettle(<RejectQuotationModal {...modalProps()} />);
-    // The close icon reuses the `cancel` label; it is the first such button in the DOM.
-    const [close] = screen.getAllByRole('button', { name: 'cancel' });
-    expect(close.getAttribute('style')).toContain('hsl(var(--icon-secondary))');
+    const close = screen.getByRole('button', { name: 'close' });
+    expect(close.getAttribute('style')).toContain('hsl(var(--sf-icon-outline-secondary))');
     expect(close.querySelector('svg')).not.toBeNull();
   });
 

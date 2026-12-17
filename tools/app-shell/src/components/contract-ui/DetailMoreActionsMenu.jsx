@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DotsThreeVerticalIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { translateBackendError, joinWithConjunction, formatReactivateInRemittance } from '@/lib/backendErrors.js';
+import { translateBackendError, joinWithConjunction, formatReactivateInRemittance, formatReactivateVoidedPayments } from '@/lib/backendErrors.js';
 import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
 import { documentPeriodDate, periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { resolveHideMoreMenu } from './DetailView.jsx';
@@ -11,8 +11,11 @@ import { filterPostingActions } from '@/lib/capabilityVisibility.js';
 import { useRecordToolbar, useRecordToolbarOverflow } from './record-toolbar/RecordToolbarContext.js';
 import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
 
-/** How long the remittance-block toast stays up, so the user can press "View remittance". */
-const REMITTANCE_BLOCK_TOAST_MS = 10000;
+/**
+ * How long the remittance-block toast stays up: until the user closes it (ETP-6247 QA), so there is
+ * time to read it and press "View remittance". It carries a close button for that reason.
+ */
+const REMITTANCE_BLOCK_TOAST_MS = Infinity;
 
 // ETP-6247 CP-43: blocked because the invoice sits in a remittance (not fiscal). Same rule:
 // nothing is un-posted or saved; the toast names the remittance and offers to open it.
@@ -21,7 +24,7 @@ function notifyRemittanceReactivationBlocked(data, ui, navigate) {
   const message = formatReactivateInRemittance(remittances, remittances[0]?.status, ui);
   const firstId = remittances[0]?.id;
   toast.error(message ?? ui('actionFailed'), firstId && navigate
-    ? { duration: REMITTANCE_BLOCK_TOAST_MS, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
+    ? { duration: REMITTANCE_BLOCK_TOAST_MS, closeButton: true, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
     : undefined);
 }
 
@@ -42,6 +45,16 @@ function notifyFiscalReactivationBlocked(data, ui) {
 function notifyReactivationBlocked(data, ui, navigate) {
   if (data.reactivationBlockedReason === 'remittance') {
     notifyRemittanceReactivationBlocked(data, ui, navigate);
+    return;
+  }
+  // ETP-6247 CP-61: voided/returned payments — a plain toast, no remittance action.
+  if (data.reactivationBlockedReason === 'voidedPayments') {
+    toast.error(formatReactivateVoidedPayments(data.reactivationBlockedPayments, ui) ?? ui('actionFailed'));
+    return;
+  }
+  // ETP-6759: already sent to TicketBAI — the reason alone, no parameters.
+  if (data.reactivationBlockedReason === 'tbaiSent') {
+    toast.error(ui('backendError.invoiceReactivateTbaiSent'));
     return;
   }
   notifyFiscalReactivationBlocked(data, ui);

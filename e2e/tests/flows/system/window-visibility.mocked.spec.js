@@ -153,9 +153,9 @@ test.describe('Conversion Rate Downloader Log retired from the menu', () => {
 //
 // Cobro (payment-in), Pago (payment-out), Remesas (remittance, moved from Finanzas in ETP-6247;
 // the mocked login grants every capability and window, sepaRemittances included), Cuentas
-// (financial-account), an Informes link
-// (report-viewer?category=treasury, the two aging reports) and Condiciones de pago (payment-term,
-// last) form their own group, placed right before Finanzas. Neither Finanzas nor Configuración
+// (financial-account), Condiciones de pago (payment-term) and an Informes link
+// (report-viewer?category=treasury, the two aging reports, last, whatever the treasury-aging-reports
+// flag says) form their own group, placed right before Finanzas. Neither Finanzas nor Configuración
 // holds them any more. The mocked login() is an admin with every report
 // grant, so the Informes link (`requiresGroupReport`) is visible.
 //
@@ -164,7 +164,7 @@ test.describe('Conversion Rate Downloader Log retired from the menu', () => {
 // absence check pins a sibling that must be present.
 // ---------------------------------------------------------------------------
 test.describe('Tesorería menu group', () => {
-  const TREASURY_ITEMS = ['payment-in', 'payment-out', 'remittance', 'financial-account', 'report-viewer-treasury', 'payment-term'];
+  const TREASURY_ITEMS = ['payment-in', 'payment-out', 'remittance', 'financial-account', 'payment-term', 'report-viewer-treasury'];
 
   test.beforeEach(async ({ page }) => {
     await login(page);
@@ -182,7 +182,7 @@ test.describe('Tesorería menu group', () => {
     expect(groups.indexOf('menu-group-finance')).toBe(treasury + 1);
   });
 
-  test('Tesorería lists Cobro, Pago, Remesas, Cuentas, Informes and Condiciones de pago, in that order', async ({ page }) => {
+  test('Tesorería lists Cobro, Pago, Remesas, Cuentas, Condiciones de pago and Informes, in that order', async ({ page }) => {
     // /payment-in makes Tesorería the active group, which opens it.
     await expect(page.getByTestId('menu-group-treasury')).toHaveAttribute('aria-expanded', 'true');
     expect(await itemsOfGroup(page, 'treasury')).toEqual(TREASURY_ITEMS);

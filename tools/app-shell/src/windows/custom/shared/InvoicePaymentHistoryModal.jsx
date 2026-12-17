@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { XIcon, ArrowsLeftRightIcon } from '@phosphor-icons/react';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { extractBackendMessageKeys, extractBackendMessageParams, translateBackendError } from '@/lib/backendErrors.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -11,7 +13,6 @@ import { openCenteredPopup } from '@/lib/popupWindow.js';
 import { isPaymentProcessed, isPaymentVoided, paymentAmountOnInvoice, paymentDisplayState } from './paymentStatuses';
 import NewPaymentEntryModal from './NewPaymentEntryModal.jsx';
 import RemittanceInfoBanner, { remittancesOf } from './RemittanceInfoBanner.jsx';
-import { ArrowsLeftRightIcon } from '@phosphor-icons/react';
 import {
   REMITTANCE_EPSILON, isBlockedByRemittance, resolvePaymentTarget, resolveRemittanceSummary,
 } from './invoiceRemittance.js';
@@ -103,6 +104,20 @@ function PaymentStateTag({ status, processed, isSales, ui, payment }) {
         dot="var(--status-warning-fg)"
         data-testid="StatePill__b82d4f">
         {ui('statusRemSent')}
+      </StatePill>
+    );
+  }
+  // Confirmed but not executed yet (ETP-6247 CP-54): processed, but nothing moved, so it must not
+  // read "depositado". Same amber as the other waiting states.
+  if (state === 'awaitingExecution') {
+    return (
+      <StatePill
+        testid="PaymentStateTag__awaitingExecution"
+        bg="var(--status-warning-bg)"
+        fg="var(--status-warning-fg)"
+        dot="var(--status-warning-fg)"
+        data-testid="StatePill__b82d4f">
+        {ui('statusAwaitingExecution')}
       </StatePill>
     );
   }
@@ -371,7 +386,7 @@ function getRowAmountMeta({ isCreditInstrument, payment, isSales }) {
   }
   // ETP-6247 — a remitted payment has not moved any money yet (the bank collects or pays the
   // remittance later), so it reads neutral: no green "+", no red "−".
-  if (state === 'remitted') {
+  if (state === 'remitted' || state === 'awaitingExecution') {
     return {
       rowValue,
       amountSign: '',
@@ -830,15 +845,15 @@ export default function InvoicePaymentHistoryModal({
       >
         {/* Header */}
         <div style={{ padding: '16px 20px 12px', display: 'flex', alignItems: 'center', gap: 10, position: 'relative', flexShrink: 0 }}>
-          <button
-            type="button"
+          <PopupButton
+            variant="close"
             onClick={handleClose}
             aria-label={ui('close')}
             data-testid="InvoicePaymentHistoryModal__close"
-            style={{ position: 'absolute', top: 12, right: 12, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 360, border: 'none', outline: 'none', background: 'none', cursor: 'pointer', color: 'hsl(var(--text-disabled))', fontSize: 20, lineHeight: 1 }}
+            style={{ position: 'absolute', top: 12, right: 12 }}
           >
-            &times;
-          </button>
+            <XIcon size={20} aria-hidden="true" data-testid="XIcon__b82d4f" />
+          </PopupButton>
           <div style={{ fontSize: 20, lineHeight: '28px', fontWeight: 600, color: 'hsl(var(--foreground))' }}>{title}</div>
           {docNo && (
             <span style={{ fontSize: 12, lineHeight: '16px', color: 'hsl(var(--muted-foreground))', background: 'hsl(var(--muted))', borderRadius: 8, padding: '4px 8px', flexShrink: 0 }}>

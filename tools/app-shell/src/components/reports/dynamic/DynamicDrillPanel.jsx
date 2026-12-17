@@ -82,12 +82,13 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   const rows = useMemo(() => (capped ? loaded.slice(0, LEDGER_LINE_CAP) : loaded), [capped, loaded]);
   const summary = useMemo(() => ledgerSummary(rows, data?.openingRows, sign), [rows, data, sign]);
   const shown = useMemo(() => filterLedgerRows(rows, search), [rows, search]);
-  // A balance AT A DATE (ETP-6083) shows opening and closing with the row's sign: the closing is the amount clicked.
+  // Opening, closing and movement carry the report row's sign (ETP-6722 CP-16), so they read like the report;
+  // debit and credit stay raw. For a balance AT A DATE (ETP-6083) the closing is the amount clicked.
   const totals = [
-    ['opening', 'dynamicReportOpening', atDate ? summary.openingSigned : summary.opening],
+    ['opening', 'dynamicReportOpening', summary.openingSigned],
     ['debit', 'dynamicReportDebit', summary.debit],
     ['credit', 'dynamicReportCredit', summary.credit],
-    ['closing', 'dynamicReportClosing', atDate ? summary.closingSigned : summary.closing],
+    ['closing', 'dynamicReportClosing', summary.closingSigned],
     ['movement', 'dynamicReportMovement', summary.movement],
   ].filter(([key]) => !capped || key === 'opening'); // the sums of a capped ledger would be wrong
   return (
@@ -102,6 +103,9 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
             </div>
           ))}
         </dl>
+      )}
+      {data && sign === 'C' && (
+        <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__signNote">{ui('dynamicReportSignNote')}</p>
       )}
       {atDate && data && !capped && clicked != null && (
         <p
@@ -200,8 +204,19 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
         data-testid="Status__7ed12e" />
       {rows.length > 0 && (
         <>
-          {/* As the Journal list and the General Ledger print it (`docTypeLabel`), not the dictionary name. */}
-          <p className="text-xs text-muted-foreground">{docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale)}</p>
+          {/* ETP-6722 obs 3: which entry this is. The type as the Journal list prints it (`docTypeLabel`). */}
+          <dl className="grid grid-cols-3 gap-2 text-xs" data-testid="DynamicDrillPanel__entryHeader">
+            {[
+              ['entryNo', 'dynamicReportEntry', rows[0].entry_no],
+              ['date', 'dynamicReportDate', formatCalendarDate(sqlDateDay(rows[0].dateacct), locale.replace('_', '-'))],
+              ['document', 'journalDocument', [docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale), rows[0].documentno].filter(Boolean).join(' ')],
+            ].map(([key, labelKey, value]) => (
+              <div key={key} className="min-w-0">
+                <dt className="text-muted-foreground">{ui(labelKey)}</dt>
+                <dd className="font-semibold break-words" data-testid={`DynamicDrillPanel__entry-${key}`}>{value ?? '—'}</dd>
+              </div>
+            ))}
+          </dl>
           <Table className="text-sm" data-testid="Table__7ed12e">
             <TableHeader data-testid="TableHeader__7ed12e">
               <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
@@ -235,6 +250,11 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
                   <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
                 </TableRow>
               ))}
+              <TableRow className="font-semibold hover:bg-transparent" data-testid="DynamicDrillPanel__entryTotal">
+                <TableCell className={cell} data-testid="TableCell__7ed12e">{ui('dynamicReportTotalRow')}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalDebit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctdr) || 0), 0))}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalCredit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctcr) || 0), 0))}</TableCell>
+              </TableRow>
             </TableBody>
           </Table>
           {manual && <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__manualEntry">{ui('dynamicReportManualEntry')}</p>}
@@ -298,7 +318,7 @@ export function DrillCrumbs({ crumbs, label, prefix = 'DynamicDrillPanel' }) {
  * ETP-6512: `startEntry.accountValue` highlights that account's lines (the General Ledger's line opens its entry), and
  * `canOpenFullLedger` adds "Abrir mayor completo" to the ledger step (the General Ledger report itself, in a new tab).
  */
-export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, drillWidth = null, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [openedEntry, setEntry] = useState(null);
@@ -323,7 +343,14 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
       open={Boolean(startAccount || startEntry)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__7ed12e">
-      <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="report-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto"
+        data-testid="DynamicDrillPanel">
         <SheetTitle className="text-base" data-testid="SheetTitle__7ed12e">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__7ed12e">
           <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} data-testid="DrillCrumbs__7ed12e" />

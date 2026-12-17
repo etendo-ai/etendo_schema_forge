@@ -5,6 +5,7 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { extractBackendMessageKeys, translateBackendError } from '@/lib/backendErrors.js';
 import { documentPeriodDate, periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { PeriodRecoveryLink } from '@/components/contract-ui/PeriodRecoveryLink.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 export default function AmortizationConfirmModal({ recordId, token, apiBaseUrl, onClose }) {
   // ETP-4576 - the credential belongs to apiFetch, not to the component.
@@ -101,12 +102,7 @@ export default function AmortizationConfirmModal({ recordId, token, apiBaseUrl, 
 
         {/* Header */}
         <div style={{ padding: '14px 16px 0', position: 'relative' }}>
-          <button
-            type="button"
-            onClick={() => !loading && onClose(false)}
-            style={closeBtnStyle}
-            disabled={loading}
-          >&times;</button>
+          <PopupCloseButton onClick={() => !loading && onClose(false)} disabled={loading} style={{ top: 6, right: 6 }} data-testid="amortization-confirm-close" />
 
           <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', letterSpacing: '0.04em', marginBottom: 8, textTransform: 'uppercase' }}>
             {ui('amortizationRef')}
@@ -142,12 +138,12 @@ export default function AmortizationConfirmModal({ recordId, token, apiBaseUrl, 
 
         {/* Footer */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '12px 16px' }}>
-          <button type="button" onClick={() => onClose(false)} disabled={loading} style={{ ...btnSecondary, opacity: loading ? 0.5 : 1 }}>
+          <PopupButton variant="secondary" onClick={() => onClose(false)} disabled={loading}>
             {ui('cancel')}
-          </button>
-          <button type="button" onClick={handleConfirm} disabled={loading} style={{ ...btnPrimary, opacity: loading ? 0.7 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}>
+          </PopupButton>
+          <PopupButton labelOnly onClick={handleConfirm} loading={loading}>
             {loading ? '...' : ui('amortizationConfirmAction')}
-          </button>
+          </PopupButton>
         </div>
       </div>
     </div>
@@ -172,17 +168,4 @@ const warningStyle = {
   display: 'flex', alignItems: 'flex-start', gap: 8,
   background: 'var(--status-warning-bg)', border: '0.5px solid var(--status-warning-border)', borderRadius: 8,
   padding: '10px 12px', marginTop: 10,
-};
-const closeBtnStyle = {
-  position: 'absolute', top: 10, right: 12,
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-  background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))',
-};
-const btnSecondary = {
-  padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'hsl(var(--card))', border: '1px solid hsl(var(--border-subtle))', color: 'hsl(var(--foreground))', cursor: 'pointer',
-};
-const btnPrimary = {
-  padding: '8px 20px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-  background: 'var(--status-info-fg)', border: 'none', color: 'hsl(var(--card))', cursor: 'pointer',
 };

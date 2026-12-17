@@ -100,6 +100,7 @@ Every transition is the same loop; the checklists say what must be true before i
 
 ```bash
 make flags ARGS="show <key>"                 # current stage, rings, sync
+make flags ARGS="create <key> --yes"         # only once: a registered flag Datadog does not have yet
 make flags ARGS="stage <key> <stage>"        # or: ring <key> <alpha|beta> add|rm <email|@group>
 make flags ARGS="plan <key>"                 # show the human who gains / loses
 make flags ARGS="apply <key> --yes"          # pushes to Datadog and runs check
@@ -113,6 +114,9 @@ make flags ARGS="notify <key> --yes"
 ### Off → Alpha (internal team)
 
 - [ ] Flag registered in `flags-registry.json` with owner, Jira and TTL (`feature-debt`).
+- [ ] Flag exists in Datadog: `show <key>` knows it and lists its `datadog <env>` lines. Otherwise
+      `create <key>` (dry run), then `create <key> --yes` after the human's OK (`feature-debt`
+      Step 5b). Do this before the code reaches `main`, even if alpha waits.
 - [ ] Owner and team set in the panel; type confirmed (`type <key> <type>`): it sets the TTL target.
 - [ ] Usage measurement decided (table below) and, for a front-end feature, the event name saved
       in the panel's "Evento de uso" field.
@@ -339,6 +343,11 @@ Equipo Etendo
   2026-11-26). Until it is fixed, a beta flag cannot be edited from the panel. The workaround
   (beta → alpha, apply, back to beta, apply) briefly removes access from every beta tester: ask
   the human first.
+- The panel reads `flags-registry.json` from its own schema_forge checkout (`server.cjs`
+  `registry()`), not from `origin/main`. When that checkout is behind, a registered flag that is
+  not in Datadog yet shows as `Unknown flag` and `create` cannot see it (seen 2026-12-11 with
+  `mcp-batch-steps` and `custom-fields`). Ask the panel owner to update the checkout, or create the
+  flag by hand in Datadog Feature Flags (boolean, the code default, no rules).
 - The panel's AI writer (`comms <key> draft`, `docs <key> draft`) fails with
   `Command failed: claude -p …` (seen 2026-12-01). Write the text yourself from the templates and
   save it (`comms <key> save`, or `docs <key> propose --file`).

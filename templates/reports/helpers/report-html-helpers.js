@@ -42,7 +42,30 @@ export function neutralizeSpreadsheetCell(value) {
  */
 export function csvField(value) {
   var s = neutralizeSpreadsheetCell(value);
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/**
+ * ETP-6719 — the CSV column separator of the render's language: ';' for Spanish (es_ES, es_AR), ',' otherwise,
+ * because a Spanish Excel splits a double-clicked CSV on ';' and reads ',' as the decimal. Reads `meta.locale`
+ * from the render data, so a template writes a bare `{{csvSep}}`. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvSep(options) {
+  const root = options && options.data && options.data.root;
+  return /^es/.test(String((root && root.meta && root.meta.locale) || '')) ? ';' : ',';
+}
+
+/**
+ * ETP-6719 — a CSV number cell in the render's language: a plain number (`-57.27`, `2504.85`, `3`) is written
+ * with the language's decimal (`-57,27` in Spanish) and NOT neutralized, since a leading '-' prefixed with an
+ * apostrophe would turn the amount into text. Anything that is not a plain number goes through csvField. Round
+ * first with round2/fixed2 (`{{{csvNum (fixed2 x)}}}`): this helper never rounds. No thousands separator, so
+ * Excel reads the cell as a number. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvNum(value, options) {
+  const s = value == null ? '' : String(value);
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return csvField(value);
+  return csvSep(options) === ';' ? s.replace('.', ',') : s;
 }
 
 /**
@@ -340,10 +363,37 @@ export function createReportHelpers({ numberFormat } = {}) {
     return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
   }
 
+  // ETP-6722 CP-13 — Excel's "0.00%" format multiplies by 100, so a percentage is written as its ratio ('' when none).
+  // Mirrored in JSREPORT_HELPER_SOURCES.
+  function pctRatio(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    return Number((num / 100).toFixed(6));
+  }
+
+  // ETP-6722 CP-13 — a worksheet named after the report: <table name="{{sheetName meta.title}}">. Excel allows 31
+  // characters and none of []:*?/\. Mirrored in JSREPORT_HELPER_SOURCES.
+  function sheetName(title) {
+    return String(title || 'Report').replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31);
+  }
+
   // CSV text of round2: always 2 decimals, dot separator, '' when there is no value.
   function fixed2(value) {
     var r = round2(value);
     return r === '' ? '' : r.toFixed(2);
+  }
+
+  // ETP-6417 CP-34 — CSV / Excel text of a percentage with ONE decimal ("5.1", "0.0", "-12.3"), half away from zero, never
+  // "-0.0", '' when there is no value. No "%" sign: the column header says it. Mirrored in JSREPORT_HELPER_SOURCES.
+  function fixed1(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    const abs = Math.abs(num);
+    const shifted = Number(abs + 'e1');
+    const out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+    return (num < 0 && out !== 0 ? -out : out).toFixed(1);
   }
 
   return {
@@ -363,6 +413,8 @@ export function createReportHelpers({ numberFormat } = {}) {
     sumRowsByCategory,
     translateDocType,
     csvField,
+    csvSep,
+    csvNum,
     periodLabel,
     periodOrder,
     periodPages,
@@ -374,6 +426,9 @@ export function createReportHelpers({ numberFormat } = {}) {
     round2,
     numCellType,
     fixed2,
+    fixed1,
+    pctRatio,
+    sheetName,
   };
 }
 
@@ -642,7 +697,16 @@ const JSREPORT_HELPER_SOURCES = {
   var i = 0;
   while (i < s.length && triggers.indexOf(s.charAt(i)) < 0 && /[\\s\\uFEFF]/.test(s.charAt(i))) i++;
   if (i < s.length && triggers.indexOf(s.charAt(i)) >= 0) s = "'" + s;
-  return /[",\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}`,
+  csvSep: `function csvSep(options) {
+  var root = options && options.data && options.data.root;
+  return /^es/.test(String((root && root.meta && root.meta.locale) || '')) ? ';' : ',';
+}`,
+  csvNum: `function csvNum(value, options) {
+  var s = value == null ? '' : String(value);
+  if (!/^-?\\d+(\\.\\d+)?$/.test(s)) return csvField(value);
+  return csvSep(options) === ';' ? s.replace('.', ',') : s;
 }`,
   round2: `function round2(value) {
   if (value == null || value === '') return '';
@@ -656,9 +720,27 @@ const JSREPORT_HELPER_SOURCES = {
   numCellType: `function numCellType(value) {
   return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
 }`,
+  pctRatio: `function pctRatio(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  return Number((num / 100).toFixed(6));
+}`,
+  sheetName: `function sheetName(title) {
+  return String(title || 'Report').replace(/[\\[\\]:*?\\/\\\\]/g, ' ').slice(0, 31);
+}`,
   fixed2: `function fixed2(value) {
   var r = round2(value);
   return r === '' ? '' : r.toFixed(2);
+}`,
+  fixed1: `function fixed1(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  var abs = Math.abs(num);
+  var shifted = Number(abs + 'e1');
+  var out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+  return (num < 0 && out !== 0 ? -out : out).toFixed(1);
 }`,
   periodLabel: `function periodLabel(period, columns, locale, totalLabel) {
   if (!period) return '';

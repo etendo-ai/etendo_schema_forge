@@ -8,6 +8,7 @@ import AssetAcctTable from './AssetAcctTable';
 import AssetAcctForm from './AssetAcctForm';
 import AssetsDetailPanel from '@/windows/custom/assets/AssetsDetailPanel';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import AssetsAmortizationPanel from '@/windows/custom/assets/AssetsAmortizationPanel';
 import catalogs from './mockCatalogs';
 
@@ -291,7 +292,7 @@ export default function AssetsPage({ windowName, recordId, ...props }) {
         toolbarButtonSize="default"
         contentBg="bg-card"
         formScrollPaddingX="px-2"
-        customTabs={[{ key: 'amortizationPlan', labelKey: 'assetsAmortizationPlanTab', Component: AssetsAmortizationPanel, placement: 'tab' }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "A_Asset", config: {} } }]}
+        customTabs={[{ key: 'amortizationPlan', labelKey: 'assetsAmortizationPlanTab', Component: AssetsAmortizationPanel, placement: 'tab' }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "A_Asset", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "assets", tableName: "A_Asset", config: {} } }]}
         detailSortBy="sEQNoAsset asc"
         titleField="name"
         lockWhenProcessed={false}
