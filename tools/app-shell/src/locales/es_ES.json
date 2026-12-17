@@ -17211,6 +17211,7 @@
     "moveGridColumn": "Mover la columna {column}",
     "moveGridColumnHint": "Usa Alt+Mayús+Flecha izquierda o derecha para mover esta columna.",
     "resizeGridColumn": "Cambiar el ancho de la columna {column}",
+    "fitGridColumnHint": "Doble clic o Intro para ajustar la columna a su contenido.",
     "acctProcessPageTitle": "Proceso contable",
     "acctProcessPageSubtitle": "Estado e historial de ejecuciones del proceso contable programado.",
     "acctProcessNoAccessTitle": "No tienes acceso a esta vista",

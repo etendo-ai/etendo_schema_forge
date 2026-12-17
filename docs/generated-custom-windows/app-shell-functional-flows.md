@@ -1355,7 +1355,9 @@ optional data columns, reorder them and adjust their widths, then explicitly sav
 for their own user/spec/entity. Selection checkboxes and action columns remain
 available outside the saved data-column list. Required/locked columns keep the
 existing useGridView restrictions. Filters, sort order, selection and business
-records are unaffected by saving a view.
+records are unaffected by saving a view. Double-clicking a column's resize separator (or
+pressing Enter on it) fits the column to its widest visible value on the loaded page; the
+new width is unsaved until the user clicks Save view.
 
 Generated/custom entry points use explicit source classification plus loaded
 contract checks; unknown/custom layouts and unaudited custom header tables do not acquire

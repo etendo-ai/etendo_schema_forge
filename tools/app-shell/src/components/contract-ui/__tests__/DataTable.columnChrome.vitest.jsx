@@ -207,6 +207,7 @@ describe('DataTable — headless grid-view interaction and presentation order', 
       widthBounds: vi.fn(() => ({ min: 100, max: 1200 })),
       resizeHandler: vi.fn(() => vi.fn()),
       resizeBy: vi.fn(),
+      setWidth: vi.fn(),
       ...overrides,
     };
   }
@@ -302,6 +303,34 @@ describe('DataTable — headless grid-view interaction and presentation order', 
     expect(resizeHandle.querySelector('[aria-hidden="true"]')).toHaveClass('bg-border', 'group-hover:bg-muted-foreground', 'group-focus-visible:bg-primary');
     fireEvent.keyDown(resizeHandle, { key: 'ArrowLeft' });
     expect(gridView.resizeBy).toHaveBeenCalledWith(viewId('Name'), -10);
+  });
+
+  it('fits a column to its content on double-click or Enter without sorting or reordering', () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 150 });
+    const gridView = createGridView();
+    const onSort = vi.fn();
+    render(<DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} gridView={gridView} onSort={onSort} />);
+
+    const handle = screen.getAllByRole('separator', { name: 'resizeGridColumn' })[0];
+    expect(handle).toHaveAttribute('title', 'fitGridColumnHint');
+    fireEvent.doubleClick(handle);
+    expect(gridView.setWidth).toHaveBeenLastCalledWith(viewId('Total'), expect.any(Number));
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    expect(gridView.setWidth).toHaveBeenCalledTimes(2);
+    expect(onSort).not.toHaveBeenCalled();
+    expect(gridView.moveColumn).not.toHaveBeenCalled();
+    rect.mockRestore();
+  });
+
+  it('marks body and total cells for measuring only while a personal view is active', () => {
+    const { container, unmount } = render(
+      <DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} gridView={createGridView()} showFooterTotals />,
+    );
+    expect(container.querySelectorAll('tbody [data-grid-column]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('tfoot [data-grid-column]').length).toBeGreaterThan(0);
+    unmount();
+    const off = render(<DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} showFooterTotals />);
+    expect(off.container.querySelector('[data-grid-column]')).toBeNull();
   });
 
   it('cancels native header dragging while forwarding the resize mouse gesture', () => {

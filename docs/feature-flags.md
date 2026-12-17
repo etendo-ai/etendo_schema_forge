@@ -370,6 +370,15 @@ column would show nothing and would disagree with its body cells. A stored width
 is raised to 48; a negative or non-numeric one is ignored and the default width applies.
 A narrow window keeps horizontal scroll instead of squeezing columns below that floor.
 
+**Fit a column to its content (ETP-6796).** Double-clicking a column's resize separator, or
+pressing Enter on it, sets that column to the width of its widest visible value, header
+included, clamped to 48-1200 px. It is measured from the cells as rendered (formatted amounts and
+dates, pills, links) and covers the loaded page and the totals row only, so a longer value on
+another page can still be truncated. The change marks the view unsaved and persists only on
+Save view; the saved format is unchanged. Default widths are still never measured from content.
+It is available on the standard ListView list and on the grids built with
+`renderGridViewCells`; the lines grid and the other surfaces do not have it yet.
+
 ListView entry points qualify only when the registry identifies a generated page
 or an audited forwarding wrapper, and the loaded contract declares the standard
 (default or absent) layout (or the explicitly audited product gallery/list layout) with either no custom
