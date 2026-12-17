@@ -414,6 +414,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     <DynamicDrillPanel
       reportTitle={title}
       startEntry={drillEntry}
+      drillWidth={layout.drillWidth}
       queryParams={queryParams}
       session={telemetry.session}
       canOpenLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}

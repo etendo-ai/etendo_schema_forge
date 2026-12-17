@@ -9,6 +9,7 @@ import {
   applyRingChange,
   expectedAudience,
   pickVersion,
+  baseVersion,
   notifyTargets,
   searchDocs,
   linkablePage,
@@ -152,6 +153,24 @@ describe('pickVersion', () => {
   it('is undefined for an unknown version or a flag with no message yet', () => {
     assert.equal(pickVersion(comms, '7'), undefined);
     assert.equal(pickVersion({ versions: [] }), undefined);
+  });
+});
+
+describe('baseVersion', () => {
+  const comms = { versions: [
+    { version: 3, channel: 'email', communication: 'email' },
+    { version: 4, channel: 'email', communication: 'email' },
+    { version: 5, channel: 'release-notes', communication: 'release-notes' },
+  ] };
+
+  it('bases a new version on the latest of its own channel, never on another channel', () => {
+    assert.equal(baseVersion(comms, 'email'), 4);
+    assert.equal(baseVersion(comms, 'release-notes'), 5);
+  });
+
+  it('is null for the first version of a channel (the release note after the beta emails)', () => {
+    assert.equal(baseVersion({ versions: comms.versions.slice(0, 2) }, 'release-notes'), null);
+    assert.equal(baseVersion({ versions: [] }, 'email'), null);
   });
 });
 

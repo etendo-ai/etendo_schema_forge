@@ -80,6 +80,16 @@ CORE_FILES=(
   "tools/report-server/Dockerfile"
 )
 
+# server.js imports sibling modules with './' (e.g. xlsx-sheet-options.js). An explicit
+# list went stale once already (ETP-6711), so every top-level *.js of report-server is
+# copied too. Tests live under __tests__/ and are not picked up. The Dockerfile in
+# schema_forge_core still needs a COPY line per module; the import check below fails
+# loudly if one is missing here.
+while IFS= read -r f; do
+  rel="tools/report-server/$(basename "$f")"
+  case " ${CORE_FILES[*]} " in *" $rel "*) ;; *) CORE_FILES+=("$rel") ;; esac
+done < <(find "$CORE_DIR/tools/report-server" -maxdepth 1 -type f -name '*.js' | sort)
+
 # cli/src goes in WHOLE, not as a per-file list — the same call the Dockerfile
 # already makes (`COPY cli/src/ ./cli/src/`) and for the same reason its own
 # comment gives: server.js imports six modules from there at load time and the
@@ -170,7 +180,7 @@ while IFS= read -r rel; do
     echo "       schema_forge_core/tools/report-server/Dockerfile." >&2
     missing=1
   fi
-done < <(grep -oE "from '(\.\./)+[^']+'" "$OUT_DIR/tools/report-server/server.js" | sed "s/^from '//; s/'$//")
+done < <(grep -oE "from '\.{1,2}/[^']+'" "$OUT_DIR/tools/report-server/server.js" | sed "s/^from '//; s/'$//")
 
 [ "$missing" = "0" ] || exit 1
 
