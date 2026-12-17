@@ -17,6 +17,7 @@
 
 import { generateText } from 'ai';
 import { isCapabilityQuestion } from './roadmapNudge.js';
+import { featuresNote } from './myFeaturesTool.js';
 
 export const PLAN_TIMEOUT_MS = 8_000;
 export const LOOKUPS_TIMEOUT_MS = 15_000;
@@ -27,9 +28,13 @@ export function preLookupEnabled(env = process.env) {
   return String(env.AI_BFF_PRELOOKUP || '').trim().toLowerCase() !== 'off';
 }
 
-/** Whether this turn wants the roadmap lookup (check_roadmap): a capability question, with the flag. */
-export function classifyTurn({ text, roadmapTool = false }) {
-  return { roadmap: roadmapTool && isCapabilityQuestion(text) };
+/**
+ * What this turn wants looked up: the roadmap (check_roadmap) for a capability question, with its flag; the account's
+ * features (my_features) on every turn of an account with `support-user-features`, because a how-to question about a
+ * feature the account does not have is as wrong to answer as a capability one.
+ */
+export function classifyTurn({ text, roadmapTool = false, userFeatures = false }) {
+  return { roadmap: roadmapTool && isCapabilityQuestion(text), features: userFeatures === true };
 }
 
 const PLAN_SYSTEM = [
@@ -93,35 +98,46 @@ export function sdkGenerate({ model, timeoutMs = PLAN_TIMEOUT_MS, generateImpl =
   };
 }
 
-async function execTool(tools, name, input, id, tick) {
+async function execTool(tools, name, input, id, tick, present = output => output) {
   const tool = tools?.[name];
   if (!tool || typeof tool.execute !== 'function') return null;
   try {
     const output = await tool.execute(input, { toolCallId: id, messages: [] });
     tick?.({ tool: name, status: output?.status });
-    return { name, id, input, output };
+    return { name, id, input, output: present(output), status: output?.status };
   } catch {
     tick?.({ tool: name, status: 'error' });
     return null;
   }
 }
 
+/** Never rejects and never outlives the deadline: a slow or failing lookup is just absent (`null`). */
+const withDeadline = (work, deadline) => Promise.race([work.catch(() => null), deadline.then(() => null)]);
+
 /**
- * Run the roadmap lookup of `wants` with the plan's topic and return the assistant and tool messages to put after the
- * conversation, and `ran`: the tools that produced a result (their nudge is skipped). No plan, no tool or a failure:
- * the lookup is simply absent.
+ * Run the lookups of `wants` and return the assistant and tool messages to put after the conversation, and `ran`: the
+ * tools that produced a result (their nudge is skipped). Roadmap (needs the plan's topic) and the account's features run
+ * in parallel (Promise.all), each with its own deadline, so neither adds latency to the other. No plan, no tool, a
+ * failure or a timeout: that lookup is simply absent. The features result reaches the model as a compact note
+ * ({@link featuresNote}); when the list could not be read there is no note, but the attempt is still in `calls`
+ * (status `unavailable`) for the turn log.
  */
 export async function runPreLookups({ plan, wants, tools, onLookup }) {
-  const calls = [];
-  const deadline = new Promise(resolve => setTimeout(() => resolve('timeout'), LOOKUPS_TIMEOUT_MS).unref?.());
-  const work = (async () => {
-    if (!(plan && wants.roadmap && plan.topic)) return [];
-    const roadmap = await execTool(tools, 'check_roadmap', { topic: plan.topic }, 'pre_roadmap', onLookup);
-    return roadmap ? [roadmap] : [];
+  const deadline = new Promise(resolve => setTimeout(resolve, LOOKUPS_TIMEOUT_MS).unref?.());
+  const roadmap = (async () => {
+    if (!(plan && wants.roadmap && plan.topic)) return null;
+    return execTool(tools, 'check_roadmap', { topic: plan.topic }, 'pre_roadmap', onLookup);
   })();
-  const done = await Promise.race([work, deadline]);
-  if (Array.isArray(done)) calls.push(...done);
-  return { messages: toMessages(calls), ran: new Set(calls.map(c => c.name)), calls: calls.map(c => ({ name: c.name, status: c.output?.status })) };
+  const features = (async () => {
+    if (!wants.features) return null;
+    const run = await execTool(tools, 'my_features', {}, 'pre_features', onLookup, featuresNote);
+    return run && { ...run, note: run.output !== null };
+  })();
+  const [roadmapRun, featuresRun] = await Promise.all([withDeadline(roadmap, deadline), withDeadline(features, deadline)]);
+  const calls = [roadmapRun, featuresRun && featuresRun.note ? featuresRun : null].filter(Boolean);
+  const logged = [roadmapRun, featuresRun].filter(Boolean).map(c => ({ name: c.name, status: c.output?.status ?? c.status }));
+  // The log carries the tool's own status (`unavailable` for a features list that could not be read).
+  return { messages: toMessages(calls), ran: new Set(calls.map(c => c.name)), calls: logged };
 }
 
 /** The lookups as a model-visible tool exchange: one assistant message with the calls, one tool message with the results. */

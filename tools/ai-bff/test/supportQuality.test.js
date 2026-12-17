@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ANSWER_QUALITY_RULES, CODE_SEARCH_RULES, NATIVE_SUPPORT_PROMPT, buildSystemPrompt } from '../src/systemPrompt.js';
-import { createTurnLog, summarizeToolOutput } from '../src/turnLog.js';
+import { createTurnLog, errorReason, summarizeToolOutput } from '../src/turnLog.js';
 import { agentModelId, supportMode } from '../src/server.js';
 import { escalateTools, readSupportCapabilities } from '../src/supportTool.js';
 import { normalizeRoadmap } from '../src/roadmapTool.js';
@@ -166,14 +166,14 @@ test('the turn line carries chat id, model, duration, finish reason and each too
     { chat: CHAT, model: 'm-1', dur: 410, reason: 'stop', steps: 2, req: 'req-1' });
   assert.deepEqual(line.tool_calls, [
     { name: 'etendo_list', durationMs: 120, ok: true },
-    { name: 'etendo_get', durationMs: 30, ok: false },
+    { name: 'etendo_get', durationMs: 30, ok: false, error_name: 'Error' },
     { name: 'check_roadmap', durationMs: 200, ok: true, status: 'found', matches: 3 },
     { name: 'search_code', durationMs: 10, ok: false, status: 'unavailable', matches: 0 },
-    { name: 'escalate_to_person', durationMs: 0, ok: false },
+    { name: 'escalate_to_person', durationMs: 0, ok: false, error_code: 'ticket_unavailable' },
     { name: 'navigate_to', durationMs: null, ok: null, side: 'browser' },
   ]);
-  // Neither arguments, results nor error messages reach the line.
-  assert.ok(!JSON.stringify(line).match(/secret|boom|customer|ticket_unavailable/));
+  // Neither arguments, results nor error messages reach the line (only a code and a class name do).
+  assert.ok(!JSON.stringify(line).match(/secret|boom|customer/));
 });
 
 test('a tool that throws still throws for the model (the log never swallows an error), and a lookup with an odd status reads unavailable', async () => {
@@ -184,4 +184,24 @@ test('a tool that throws still throws for the model (the log never swallows an e
   assert.deepEqual(summarizeToolOutput('etendo_list', { isError: true }), { ok: false });
   assert.deepEqual(summarizeToolOutput('etendo_list', 'text'), { ok: true });
   assert.deepEqual(summarizeToolOutput('etendo_list', null), { ok: true });
+});
+
+test('a failed tool logs a short reason (error code, HTTP status): never a message, an argument or data', async () => {
+  const text = body => ({ content: [{ type: 'text', text: JSON.stringify(body) }] });
+  // The core's MCP error: an error_code in the text content of an isError result.
+  assert.deepEqual(summarizeToolOutput('etendo_list', { isError: true, ...text({ error_code: 'forbidden', message: 'Cliente Acme S.L. sin acceso' }) }), { ok: false, error_code: 'forbidden' });
+  assert.deepEqual(summarizeToolOutput('etendo_list', { ok: false, error: { code: 'not_found', status: 404, message: 'Acme' } }), { ok: false, error_code: 'not_found', http_status: 404 });
+  assert.deepEqual(summarizeToolOutput('etendo_list', { isError: true, structuredContent: { errorCode: 'parent_required', statusCode: 400 } }), { ok: false, error_code: 'parent_required', http_status: 400 });
+  // A free-text message is not a code; an out-of-range status is dropped; unparseable content gives nothing.
+  assert.deepEqual(summarizeToolOutput('etendo_list', { ok: false, error: 'No tienes acceso a la ventana de Acme S.L.' }), { ok: false });
+  assert.deepEqual(summarizeToolOutput('etendo_list', { isError: true, status: 99, content: [{ type: 'text', text: 'not json' }] }), { ok: false });
+  assert.deepEqual(errorReason(null), {});
+  // A tool that throws: class name and code only.
+  const turn = createTurnLog({ chatId: CHAT, model: 'm', write: (level, msg, fields) => lines.push(fields) });
+  const lines = [];
+  const tools = turn.wrapTools({ etendo_list: { execute: async () => { throw Object.assign(new TypeError('secret customer'), { code: -32602 }); } } });
+  await assert.rejects(() => tools.etendo_list.execute({}, { toolCallId: 'x' }));
+  turn.finish({ finishReason: 'stop' });
+  assert.deepEqual(lines[0].tool_calls, [{ name: 'etendo_list', durationMs: lines[0].tool_calls[0].durationMs, ok: false, error_code: '-32602', error_name: 'TypeError' }]);
+  assert.ok(!JSON.stringify(lines).includes('secret'));
 });

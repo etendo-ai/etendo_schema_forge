@@ -466,11 +466,11 @@ export async function handleChat(req, res) {
   if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
   const userText = lastUserText(body.messages);
-  // Server-side roadmap lookup (preLookup.js): wanted for a capability question. The cheap model call that writes its topic
+  // Server-side lookups (preLookup.js): the roadmap for a capability question, the account's features on every turn with `support-user-features`. The cheap model call that writes its topic
   // starts now, so it runs while the MCP client connects.
   const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
-    ? classifyTurn({ text: userText, roadmapTool })
-    : { roadmap: false };
+    ? classifyTurn({ text: userText, roadmapTool, userFeatures })
+    : { roadmap: false, features: false };
   const planPending = wants.roadmap
     ? planLookups({
       uiMessages: body.messages,
@@ -630,10 +630,10 @@ export async function handleChat(req, res) {
       : null;
     // Server-side lookups: check_roadmap / search_code / read_code run now and their results join the conversation as
     // tool results before the model's first step (preLookup.js). Fail-soft: what did not run keeps its nudge below.
-    const pre = planPending
-      ? await runPreLookups({ plan: await planPending, wants, tools, onLookup: event => trace('pre-lookup', event) })
+    const pre = planPending || wants.features
+      ? await runPreLookups({ plan: planPending ? await planPending : null, wants, tools, onLookup: event => trace('pre-lookup', event) })
       : { messages: [], ran: new Set(), calls: [] };
-    if (planPending) trace('pre-lookups', { wants, ran: pre.calls });
+    if (planPending || wants.features) trace('pre-lookups', { wants, ran: pre.calls });
     turnLog?.preLookups(pre.calls);
     const stepClock = { last: Date.now() };
     const systemParts = buildSystemPromptParts({
