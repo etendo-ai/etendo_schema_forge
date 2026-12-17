@@ -516,7 +516,7 @@ test.describe('Invoice Inbox — review panel', () => {
     expect(state.writes).toEqual([]);
   });
 
-  test('walking to the next document reports the one left; a full page load (pagehide) sends the time of the open one', async ({ page }) => {
+  test('walking to the next document reports the one left; `pagehide` sends the time of the open one', async ({ page }) => {
     await openInbox(page, state);
     await rowOf(page, 'rev1').getByTestId('invoice-inbox-document-rev1').click();
     await expect(drawer(page)).toBeVisible();
@@ -526,12 +526,16 @@ test.describe('Invoice Inbox — review panel', () => {
     await expect.poll(() => state.reviewTimes.map((e) => e.id)).toContain('rev1');
     await expect(page.getByTestId('invoice-inbox-review-form')).toBeVisible();
     await page.getByTestId('invoice-inbox-review-form').click();
-    await dwell(page, 400);
-    // page.goto is a full page load: the window sends what is known on `pagehide` (keepalive). rev2 was never reported before.
+    await dwell(page, 600);
+    // On `pagehide` the window sends what is known (keepalive). rev2 was never reported before.
+    // The event is dispatched on the live page instead of navigating: a real unload races Playwright's routing
+    // of the keepalive request issued by the dying document (it may never reach the mock on a slow runner).
     expect(state.reviewTimes.map((e) => e.id)).not.toContain('rev2');
-    await page.goto('/');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
     await expect.poll(() => state.reviewTimes.map((e) => e.id)).toContain('rev2');
     expect(state.reviewTimes.every((e) => e.source === 'panel' && e.ms > 0)).toBe(true);
+    // The pagehide report decided the open gap (the dwell), not just the open→click gap: same margin as the rev1 test.
+    expect(state.reviewTimes.filter((e) => e.id === 'rev2').reduce((sum, e) => sum + e.ms, 0)).toBeGreaterThanOrEqual(400);
   });
 
   test('opening, walking and closing fire no write request', async ({ page }) => {
