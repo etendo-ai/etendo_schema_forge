@@ -3113,6 +3113,8 @@ function renderTableRows({
  * a warning for currencies that had no rate; otherwise the client-side sum of the loaded rows.
  */
 function renderFooterCell({ col, totals, serverTotals, filteredData, sessionCurrency, ui }) {
+  // A caller-supplied footer for a non-summed column (e.g. a "Total" label), ETP-5592.
+  if (typeof col.footer === 'function') return col.footer();
   if (col.type !== 'amount') return '';
   const server = serverTotals?.[col.key];
   if (server) {
@@ -3191,6 +3193,8 @@ function renderFooterRow({
  *
  * Props:
  *  - columns: Array<{ key, label, type }>  (type can be 'string' | 'amount' | 'status')
+ *      A column may carry `footer: () => node` to fill its cell of the footer-totals row (e.g. a "Total" label on
+ *      the first text column); amount columns keep their computed total.
  *  - filters: string[] of column keys that are searchable
  *  - data: array of row objects
  *  - onRowSelect: (row) => void

@@ -141,12 +141,15 @@ keep every spec single-window, and let the custom frontend do the aggregation.
     "Bulk open/close periods" under Reactive behavior.
    - **Accounting** (the second detail tab) — a read-only, year-scoped grid of the year-end closing
     entries: Cuenta ("code - name") · Descripción · Debe · Haber, amounts formatted with the
-    accounting schema's currency (ETP-5592, column order and wording CP-16). Under the table, a
-    **Total** line per currency with Debe and Haber totals and a balance badge: green "Asiento
-    cuadrado", or red "Asiento descuadrado: <difference>" when the totals differ by a cent or more
-    (CP-18; `accountingTotals` in `AccountingPanel.jsx`; DataTable's own footer cannot do this, it
-    takes one currency for the whole column). Closing entries are balanced by construction, so the
-    badge is green in practice.
+    accounting schema's currency (ETP-5592, column order and wording CP-16). Descripción takes the
+    leftover width (`grow`) and Cuenta has a 460px floor, so the text columns sit together and the
+    amounts at the right (CP-18b). The totals: with ONE currency (the usual case) they are the
+    table's own footer row, bold under Debe and Haber, with "Total" and a balance badge in the
+    Cuenta cell (`footer` column option of `DataTable`): green "Asiento cuadrado", or red "Asiento
+    descuadrado: <difference>" when the totals differ by a cent or more (CP-18; `accountingTotals`
+    in `AccountingPanel.jsx`). With two or more schema currencies the footer is off (it takes one
+    currency per column) and a **Total** line per currency is drawn under the table instead.
+    Closing entries are balanced by construction, so the badge is green in practice.
    - **On an unsaved year** (`/new`) both tabs show "Guarda el año fiscal primero" instead of a
     skeleton and make no request (CP-15). The window passes `recordId` `'new'` to its hooks as no id.
    - Both tabs show their row count in the tab label ("Períodos 12"), like every other secondary tab.
@@ -445,8 +448,8 @@ fetched data — never just "empty vs loaded":
   never silently relabeled as "no rows" — conflating the two would hide real outages behind an
   innocuous-looking empty state.
 - **Loaded** — an array, rendered as the table even when empty. An empty array shows
-  `DataTable`'s `emptyState`: "Todavía no hay períodos creados" + a **Crear períodos** button
-  (`periods-empty`, `periods-empty-create`, not for read-only roles; ETP-5592 CP-20). The process lives
+  `DataTable`'s `emptyState`: "Todavía no hay períodos creados" + a primary **Crear períodos** button
+  with a calendar icon (`periods-empty`, `periods-empty-create`, not for read-only roles; ETP-5592 CP-20). The process lives
   on the header (generated `YearPage`), so the button dispatches `neo:runProcess`
   `{ recordId, name: 'processNow' }`, which `DetailProcessButtons` runs exactly as its toolbar
   button would, only while that button is shown and enabled. Or "Aún no hay asientos de cierre" + "Aparecerán aquí al cerrar el año."
@@ -617,8 +620,8 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
    toast says it already was. A permanently closed period's checkbox is disabled. Make one period
    fail (e.g. a closed year) and confirm the result dialog lists every period with its outcome.
 10. Switch to the **Accounting** tab and confirm the year's closing rows render as Cuenta ("code -
-   name") · Descripción · Debe · Haber, amounts with the currency symbol, and a **Total** line with
-   the "Asiento cuadrado" badge. On a year with no periods, the Periods tab shows "Todavía no hay
+   name") · Descripción · Debe · Haber, amounts with the currency symbol, and a **Total** footer row
+   with the amounts under Debe and Haber and the "Asiento cuadrado" badge. On a year with no periods, the Periods tab shows "Todavía no hay
    períodos creados" with a **Crear períodos** button that opens the same dialog as the header button.
 10b. (ETP-5592) Click **Nuevo año fiscal** and, without saving, open both tabs: each shows "Guarda el
    año fiscal primero", no skeleton, and the network tab shows no `periodControl`/`accounting` call.

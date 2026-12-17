@@ -26,19 +26,14 @@ export function accountingTotals(rows) {
   return [...byCurrency.values()].map((t) => ({ ...t, diff: t.debit - t.credit, balanced: Math.abs(t.debit - t.credit) < BALANCE_TOLERANCE }));
 }
 
-/** The Total line(s) under the table, with the balance badge (DataTable's footer takes one currency). */
-function AccountingTotals({ rows, ui }) {
-  const totals = useMemo(() => accountingTotals(rows), [rows]);
-  if (totals.length === 0) return null;
+/** The Total lines under the table, one per currency, with the balance badge: only for two or more currencies (DataTable's footer takes one). */
+function AccountingTotals({ totals, ui }) {
   return (
     <div className="border-t text-sm" data-testid="accounting-totals">
       {totals.map((t) => (
         <div key={t.currency} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2" data-testid={`accounting-total-${t.currency || 'none'}`}>
           <span className="font-semibold">{ui('total')}</span>
-          <Tag
-            variant={t.balanced ? 'green' : 'red'}
-            label={t.balanced ? ui('accountingBalanced') : ui('accountingUnbalanced', { amount: formatCurrency(t.currency || null, Math.abs(t.diff)) })}
-            data-testid={`accounting-balance-${t.balanced ? 'ok' : 'error'}`} />
+          <BalanceTag total={t} ui={ui} />
           <span className="ml-auto tabular-nums" data-testid="accounting-total-debit">
             {ui('dynamicReportDebit')} {formatCurrency(t.currency || null, t.debit)}
           </span>
@@ -48,6 +43,15 @@ function AccountingTotals({ rows, ui }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function BalanceTag({ total: t, ui }) {
+  return (
+    <Tag
+      variant={t.balanced ? 'green' : 'red'}
+      label={t.balanced ? ui('accountingBalanced') : ui('accountingUnbalanced', { amount: formatCurrency(t.currency || null, Math.abs(t.diff)) })}
+      data-testid={`accounting-balance-${t.balanced ? 'ok' : 'error'}`} />
   );
 }
 
@@ -82,12 +86,25 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
 
   // `amount` cells format through the canonical currency utilities, with the accounting
   // schema's currency the backend sends as `currency$_identifier` (ETP-5592).
+  const totals = useMemo(() => accountingTotals(rows), [rows]);
+  // CP-18b: one currency (the usual case) totals in the table's own footer, under Debe and Haber.
+  const singleCurrency = totals.length === 1;
   const columns = useMemo(() => [
     {
       key: 'account',
       label: ui('account'),
       type: 'string',
       sortable: false,
+      // Wide enough for "57200000 - Bancos e instituciones de crédito c/c vista euros".
+      minWidth: 460,
+      ...(singleCurrency ? {
+        footer: () => (
+          <span className="flex items-center gap-3" data-testid="accounting-total-label">
+            <span className="font-semibold">{ui('total')}</span>
+            <BalanceTag total={totals[0]} ui={ui} />
+          </span>
+        ),
+      } : {}),
       render: (row) => (
         <span data-testid={`accounting-account-${row.id}`}>
           {row.accountName ? `${row.account} - ${row.accountName}` : row.account}
@@ -95,10 +112,11 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
       ),
     },
     // CP-16: text first, amounts last; accounting wording "Debe / Haber" like the reports.
-    { key: 'description', label: ui('description'), type: 'string', sortable: false },
+    // CP-18b: the description takes the leftover width, so it sits right after the account.
+    { key: 'description', label: ui('description'), type: 'string', sortable: false, grow: true },
     { key: 'debit', label: ui('dynamicReportDebit'), type: 'amount', sortable: false },
     { key: 'credit', label: ui('dynamicReportCredit'), type: 'amount', sortable: false },
-  ], [ui]);
+  ], [ui, singleCurrency, totals]);
 
   // Use the backing NEO entity, independently of the surrounding route or parent record.
   const { gridView } = useFlaggedGridView({
@@ -130,7 +148,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
         data={rows ?? []}
         loading={loading}
         selectable={false}
-        showFooterTotals={false}
+        showFooterTotals={singleCurrency}
         emptyState={unsaved ? {
           title: ui('calendarSaveYearFirstTitle'),
           description: ui('calendarSaveYearFirstDescription'),
@@ -141,7 +159,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
           testId: 'accounting-panel-empty',
         }}
         data-testid="accounting-table" />
-      {Array.isArray(rows) && <AccountingTotals rows={rows} ui={ui} data-testid="AccountingTotals__d73b6d" />}
+      {totals.length > 1 && <AccountingTotals totals={totals} ui={ui} data-testid="AccountingTotals__d73b6d" />}
     </div>
   );
 }
