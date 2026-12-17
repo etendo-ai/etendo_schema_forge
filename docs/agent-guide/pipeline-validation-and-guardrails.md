@@ -20,6 +20,24 @@ fixing what it reports IS the task; if the hook itself is broken, say so and sto
 `git push --no-verify` is blocked outright for agents — see **Agent Guardrails**
 below. A human can always run either bypass in their own terminal.
 
+## NEO validation drift (contract vs exported MCP_CONFIG)
+
+NEO enforces a field's declarative `validation` (ETP-4558) only from the exported
+`ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, not from `contract.json`. A contract constraint
+that was never pushed and exported is silently unenforced (ETP-6817: discount 150 accepted on order
+lines). `make check-neo-validation-drift` (`scripts/check-neo-validation-drift.js`, no DB) compares,
+per window, each contract field's `validation` with the `validation` section exported for the same
+column (spec by name, entity by tab, field by column via the AD cache; columns with no
+`ETGO_SF_FIELD` row are skipped, as `sf-push-neo` skips them).
+
+- Windows in `ENFORCED_SPECS` fail it (exit 1); every other window is a `WARN` line with a count
+  (`VERBOSE=1` lists the fields). ETP-6839 grows the list to all windows.
+- Runs in the **Offline Regen Check** workflow of both repos (shared section, mirrored with
+  `make sync-regen-check-workflow`). Locally it finds `../modules/com.etendoerp.go` or takes
+  `XML_DIR=<sourcedata>`.
+- Fix a failure with `npx sf-push-neo <spec>` + `./gradlew export.database`, then commit the
+  `ETGO_SF_FIELD.xml` diff in com.etendoerp.go.
+
 ## Agent Guardrails (committed Claude hooks)
 
 `.claude/settings.json` is versioned and ships repo-wide Claude Code hooks. Every
