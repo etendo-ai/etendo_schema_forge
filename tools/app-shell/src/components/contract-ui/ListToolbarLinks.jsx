@@ -51,6 +51,10 @@ function ListToolbarLink({ link }) {
 export default function ListToolbarLinks({ links }) {
   if (!Array.isArray(links) || links.length === 0) return null;
   return links.map(link => (
-    <ListToolbarLink key={link.key || link.menuItem} link={link} />
+    <ListToolbarLink
+      key={link.key || link.menuItem}
+      link={link}
+      data-testid="list-toolbar-link-item"
+    />
   ));
 }

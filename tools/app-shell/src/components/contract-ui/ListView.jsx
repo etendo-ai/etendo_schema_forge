@@ -1834,7 +1834,7 @@ export function ListView({
                     </Button>
                   )}
                   {/* Declarative navigation buttons (`listViewOptions.toolbarLinks`), left of New */}
-                  <ListToolbarLinks links={listViewOptions?.toolbarLinks} />
+                  <ListToolbarLinks links={listViewOptions?.toolbarLinks} data-testid="list-toolbar-links" />
                   {/* Split "New" button */}
                   {canCreate && (
                     <div className={newButtonGroupClass(isSplitNew)} data-testid="action-new-group">
