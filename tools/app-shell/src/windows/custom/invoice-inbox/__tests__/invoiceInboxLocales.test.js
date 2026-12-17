@@ -68,27 +68,6 @@ describe('Invoice Inbox locale keys', () => {
     }
   });
 
-  // The link-row keys are built from a template string (`${base}NoNumber`), which the literal scan above
-  // cannot see: check them explicitly.
-  it('the link-row keys, with and without a document number, exist in every locale with the right placeholders', () => {
-    const withNumber = ['invoiceInboxMatchLinkReceipt', 'invoiceInboxMatchLinkOrder'];
-    const noNumber = withNumber.map((k) => `${k}NoNumber`);
-    for (const [locale, json] of Object.entries(locales)) {
-      for (const key of withNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{documentNo}', '{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-      }
-      for (const key of noNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-        assert.ok(!text.includes('{documentNo}'), `${locale} ${key} must not carry {documentNo}`);
-        assert.doesNotMatch(text, / {2}/, `${locale} ${key} has a double space`);
-      }
-    }
-  });
-
   it('the upload tray keeps its stay notice in every locale', () => {
     assert.ok(inboxKeys.includes('invoiceInboxUploadStayNotice'));
     for (const json of Object.values(locales)) assert.ok(json.genericLabels.invoiceInboxUploadStayNotice);
@@ -549,13 +528,13 @@ describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured ad
     for (const json of Object.values(locales)) assert.doesNotMatch(json.genericLabels.invoiceInboxReviewVendorCreateNew, /·/);
   });
 
-  it('the chip says "Elegido por OCR" in Spanish and "Chosen by OCR" in English, with the percentage', () => {
-    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by OCR · \{+\s*similarity\s*\}+%$/);
+  it('the chip says "Elegido por Copilot" in Spanish and "Chosen by Copilot" in English, with the percentage', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by Copilot · \{+\s*similarity\s*\}+%$/);
   });
 
-  it('the vendor chip matches the product chip wording per locale (the same "Elegido por OCR · N %" style)', () => {
+  it('the vendor chip matches the product chip wording per locale (the same "Elegido por Copilot · N %" style)', () => {
     for (const [locale, json] of Object.entries(locales)) {
       assert.equal(
         json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct.replace('{similarity}', 'N'),

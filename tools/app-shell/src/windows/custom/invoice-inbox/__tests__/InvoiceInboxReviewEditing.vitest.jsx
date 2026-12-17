@@ -713,15 +713,15 @@ describe('editing — product resolution', () => {
     })],
   });
 
-  it('ETP-6051: chosen by OCR: choosing the same candidate sends nothing and keeps "Elegido por OCR"', async () => {
+  it('ETP-6051: chosen by Copilot: choosing the same candidate sends nothing and keeps "Elegido por Copilot"', async () => {
     await mountLoaded(suggestedLine());
     fireEvent.click(tid('invoice-inbox-review-line-0-product'));
     fireEvent.click(tid('invoice-inbox-review-line-0-candidate-p0'));
     expect(editOps()).toEqual([]);
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot');
   });
 
-  it('ETP-6051: chosen by OCR: choosing another candidate sends selectProduct and the line becomes chosen by the user', async () => {
+  it('ETP-6051: chosen by Copilot: choosing another candidate sends selectProduct and the line becomes chosen by the user', async () => {
     await mountLoaded(suggestedLine());
     fireEvent.click(tid('invoice-inbox-review-line-0-product'));
     fireEvent.click(tid('invoice-inbox-review-line-0-candidate-p1'));
@@ -2806,10 +2806,10 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
       expect(posts).toHaveLength(0);
     });
 
-    it('tags the card "Elegido por OCR · 75 %" and shows the percentage of every candidate', async () => {
+    it('tags the card "Elegido por Copilot · 75 %" and shows the percentage of every candidate', async () => {
       await mountLoaded(review());
       expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(L('invoiceInboxReviewVendorLinkedBySimilarityPct', { similarity: 75 }));
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por OCR · 75 %');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 75 %');
       expect(tid('invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveTextContent(pct(75));
       expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(72));
       expect(tid('invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveTextContent(pct(70));
@@ -2841,11 +2841,11 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
   describe('above 80 %: the list starts COLLAPSED', () => {
     const review = (candidates = [cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]) => similarityReview(candidates);
 
-    it('shows only the card, the "Elegido por OCR · 86 %" tag and "2 otros proveedores probables"', async () => {
+    it('shows only the card, the "Elegido por Copilot · 86 %" tag and "2 otros proveedores probables"', async () => {
       await mountLoaded(review());
       expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
       expect(tid('invoice-inbox-review-vendor-name')).toHaveTextContent('Vendor s0');
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por OCR · 86 %');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 86 %');
       expect(tid('invoice-inbox-review-vendor-others')).toHaveTextContent('2 otros proveedores probables');
       expect(maybe('invoice-inbox-review-vendor-candidate-s1')).toBeNull();
       expect(posts).toHaveLength(0);
@@ -2876,7 +2876,7 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
     it('the best candidate decides, not the chosen one: a 70 % choice next to an 85 % candidate is collapsed', async () => {
       await mountLoaded(similarityReview([cand('s0', 70), cand('s1', 85)]));
       expect(maybe('invoice-inbox-review-vendor-change-panel')).toBeNull();
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por OCR · 70 %');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 70 %');
     });
   });
 
@@ -2929,7 +2929,7 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
       fireEvent.click(tid('invoice-inbox-review-vendor-candidate-s0'));
       await act(async () => { await Promise.resolve(); });
       expect(editOps()).toEqual([]);
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por OCR · 86 %');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 86 %');
     });
 
     it('"Ninguno - crear nuevo proveedor o elegir existente" sends newVendor and turns the section into the new-vendor form', async () => {
@@ -2943,9 +2943,9 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
   });
 
   describe('without a usable number', () => {
-    it('the tag is "Elegido por OCR" with no percentage, the list starts expanded and no candidate shows one', async () => {
+    it('the tag is "Elegido por Copilot" with no percentage, the list starts expanded and no candidate shows one', async () => {
       await mountLoaded(similarityReview([cand('s0'), cand('s1', 'n/a')], { similarity: undefined }));
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(/^Elegido por OCR$/);
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent(/^Elegido por Copilot$/);
       expect(checkedIds()).toEqual(['invoice-inbox-review-vendor-candidate-s0']);
       expect(maybe('invoice-inbox-review-vendor-candidate-s0-similarity')).toBeNull();
       expect(maybe('invoice-inbox-review-vendor-candidate-s1-similarity')).toBeNull();
@@ -2956,7 +2956,7 @@ describe('editing — vendor chosen by name similarity (ETP-6361)', () => {
       expect(tid('invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveTextContent(pct(79));
       expect(tid('invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveTextContent(pct(78));
       expect(tid('invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveTextContent(pct(78));
-      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por OCR · 79 %');
+      expect(tid('invoice-inbox-review-vendor-matched-by')).toHaveTextContent('Elegido por Copilot · 79 %');
     });
   });
 
@@ -3010,11 +3010,11 @@ describe('editing — product lines by match quality (ETP-6361)', () => {
   const chip = () => tid('invoice-inbox-review-line-0-product');
   const radios = () => [...tid('invoice-inbox-review-line-0').querySelectorAll('[role="radio"]')];
 
-  it('suggested (>= 70 %): the line is collapsed and the chip reads "Elegido por OCR · 72 %"', async () => {
+  it('suggested (>= 70 %): the line is collapsed and the chip reads "Elegido por Copilot · 72 %"', async () => {
     await mountLoaded(suggested());
     expect(chip()).toHaveAttribute('aria-expanded', 'false');
     expect(chip()).toHaveAttribute('data-state', 'ok');
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 72 %');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
     expect(radios()).toHaveLength(0);
     expect(posts).toHaveLength(0);
   });

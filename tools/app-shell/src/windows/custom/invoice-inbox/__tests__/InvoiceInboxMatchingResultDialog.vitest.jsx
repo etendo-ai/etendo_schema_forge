@@ -51,13 +51,18 @@ describe('InvoiceInboxMatchingResultDialog', () => {
     expect(tid('invoice-inbox-matching-lines').children).toHaveLength(3);
   });
 
-  it('shows the product, the invoiced quantity and the linked receipt/order rows', () => {
+  it('shows the product and the linked receipt/order rows as native related-document pills, with no invoiced quantity', () => {
     setup([raw(10, [rcpt('R1', 20, 4), ord('O1', 30, 6)], 0)]);
     expect(tid('invoice-inbox-match-product-10')).toHaveTextContent('Product 10');
-    expect(tid('invoice-inbox-match-invoiced-10')).toHaveTextContent('Facturado: 10');
-    // Receipt + order on one line: two rows, each with its own wording.
-    expect(tid('invoice-inbox-match-link-10-0')).toHaveTextContent('Albarán R1 · línea 20 · 4');
-    expect(tid('invoice-inbox-match-link-10-1')).toHaveTextContent('Pedido O1 · línea 30 · 6');
+    expect(maybe('invoice-inbox-match-invoiced-10')).toBeNull();
+    expect(tid('invoice-inbox-match-line-10')).not.toHaveTextContent('Facturado');
+    // Receipt + order on one line: two rows, "<Type> #<number>" + a completed badge, no line, no quantity.
+    for (const [id, text] of [['invoice-inbox-match-link-10-0', 'Recibo #R1'], ['invoice-inbox-match-link-10-1', 'Pedido #O1']]) {
+      const row = tid(id);
+      expect(row.textContent).toBe(`${text}${labels.statusCompleted}`);
+      expect(row.textContent).not.toMatch(/línea|·/);
+      expect(within(row).getByText(labels.statusCompleted)).toBeInTheDocument();
+    }
     expect(maybe('invoice-inbox-match-unlinked-10')).toBeNull();
     expect(maybe('invoice-inbox-match-none-10')).toBeNull();
   });
@@ -71,10 +76,10 @@ describe('InvoiceInboxMatchingResultDialog', () => {
     expect(maybe('invoice-inbox-match-link-20-0')).toBeNull();
   });
 
-  it('formats quantities with the instance separators and never rounds fractions to an integer', () => {
+  it('formats the unlinked quantity with the instance separators and never rounds fractions to an integer; the pill carries no quantity', () => {
     setup([raw(10, [rcpt('R1', 20, 1234.25)], 0.5, { invoicedQty: 1234.75 })]);
-    expect(tid('invoice-inbox-match-invoiced-10')).toHaveTextContent('Facturado: 1.234,75');
-    expect(tid('invoice-inbox-match-link-10-0')).toHaveTextContent('1.234,25');
+    expect(tid('invoice-inbox-match-line-10')).not.toHaveTextContent('1.234');
+    expect(tid('invoice-inbox-match-link-10-0')).not.toHaveTextContent('1.234,25');
     expect(tid('invoice-inbox-match-unlinked-10')).toHaveTextContent('Sin vincular: 0,5');
   });
 
@@ -86,31 +91,27 @@ describe('InvoiceInboxMatchingResultDialog', () => {
 
   it('a line with many links renders one row per link', () => {
     setup([raw(10, Array.from({ length: 6 }, (_, i) => rcpt(`R${i}`, i, 1)), 4)]);
-    for (let i = 0; i < 6; i += 1) expect(tid(`invoice-inbox-match-link-10-${i}`)).toHaveTextContent(`Albarán R${i}`);
+    for (let i = 0; i < 6; i += 1) expect(tid(`invoice-inbox-match-link-10-${i}`)).toHaveTextContent(`Recibo #R${i}`);
     expect(maybe('invoice-inbox-match-link-10-6')).toBeNull();
     expect(within(tid('invoice-inbox-match-line-10')).getAllByRole('listitem')).toHaveLength(6);
   });
 
-  it.each([['empty string', ''], ['null', null], ['whitespace', '   '], ['undefined', undefined]])(
-    'a link with a %s document number uses the no-number wording: no token, no double space, no invented number',
+  it.each([['empty string', ''], ['null', null], ['undefined', undefined]])(
+    'a link with a %s document number renders the native chip with an empty number: no invented text, no line or quantity',
     (_name, documentNo) => {
       setup([raw(10, [rcpt(documentNo, 10, 60), ord(documentNo, 11, 40)], 0)]);
       const receipt = tid('invoice-inbox-match-link-10-0');
       const order = tid('invoice-inbox-match-link-10-1');
-      expect(receipt.textContent).toBe('Albarán · línea 10 · 60');
-      expect(order.textContent).toBe('Pedido · línea 11 · 40');
-      for (const el of [receipt, order]) {
-        expect(el.textContent).not.toMatch(/ {2}/);
-        expect(el.textContent).not.toMatch(/undefined|null|\{/);
-      }
+      expect(receipt.textContent).toBe(`Recibo #${labels.statusCompleted}`);
+      expect(order.textContent).toBe(`Pedido #${labels.statusCompleted}`);
+      for (const el of [receipt, order]) expect(el.textContent).not.toMatch(/undefined|null|\{|línea/);
     },
   );
 
-  it('a link with a number keeps the wording with the number, for both kinds, next to a numberless one', () => {
-    setup([raw(10, [rcpt('R1', 10, 60), ord('O9', 11, 40), rcpt('', 12, 5)], 0)]);
-    expect(tid('invoice-inbox-match-link-10-0').textContent).toBe('Albarán R1 · línea 10 · 60');
-    expect(tid('invoice-inbox-match-link-10-1').textContent).toBe('Pedido O9 · línea 11 · 40');
-    expect(tid('invoice-inbox-match-link-10-2').textContent).toBe('Albarán · línea 12 · 5');
+  it('pills never show the line or the quantity, whatever the link carries', () => {
+    setup([raw(10, [rcpt('R1', 10, 60), ord('O9', 11, 40)], 0)]);
+    expect(tid('invoice-inbox-match-link-10-0').textContent).toBe(`Recibo #R1${labels.statusCompleted}`);
+    expect(tid('invoice-inbox-match-link-10-1').textContent).toBe(`Pedido #O9${labels.statusCompleted}`);
   });
 
   it('Close calls onClose', () => {
@@ -168,9 +169,16 @@ describe('InvoiceInboxMatchingResultDialog', () => {
     });
   });
 
+  it('the removed per-line keys are gone from every locale', () => {
+    for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+      const keys = Object.keys(labelsOf(locale));
+      expect(keys.filter((k) => /^invoiceInboxMatch(Invoiced|Link)/.test(k))).toEqual([]);
+    }
+  });
+
   it('es_AR uses the voseo wording the key parity guarantees (different from es_ES)', () => {
     const ar = labelsOf('es_AR');
-    for (const key of ['invoiceInboxMatchNotLinked', 'invoiceInboxMatchLinkReceipt']) {
+    for (const key of ['invoiceInboxMatchNotLinked']) {
       expect(ar[key]).toBeTruthy();
       expect(ar[key]).not.toEqual(labels[key]);
     }

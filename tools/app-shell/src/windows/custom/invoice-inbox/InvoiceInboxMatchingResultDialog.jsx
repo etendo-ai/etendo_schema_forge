@@ -7,6 +7,7 @@ import { useUI } from '@/i18n';
 import { formatGroupedNumber } from '@/lib/formatCurrency.js';
 import DocChip from '@/components/related-documents/DocChip.jsx';
 import { DOCUMENT_CHIP_TYPES, docChipProps } from '@/components/related-documents/docChipTypes.jsx';
+import { DOC_STATUS } from '@/lib/docStatus.js';
 import { getRouterBase } from '@/lib/deploymentBasePath.js';
 import { matchingLineState, matchingSummaryText } from './invoiceInboxConfirmModel.js';
 import { purchaseInvoicePath } from './InvoiceInboxInvoiceLink.jsx';
@@ -23,13 +24,15 @@ const CHIP_TYPE = { receipt: 'receipt', order: 'order' };
 const wantsNewTab = (event) => Boolean(event && (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1));
 
 function LinkRow({ link, index, lineKey, ui, go }) {
-  // A document without a number (some receipts have an empty documentno) uses the variant with no number token.
-  const base = link.kind === 'receipt' ? 'invoiceInboxMatchLinkReceipt' : 'invoiceInboxMatchLinkOrder';
-  const key = String(link.documentNo ?? '').trim() ? base : `${base}NoNumber`;
-  const title = ui(key, { documentNo: link.documentNo, line: link.lineNo ?? '', qty: formatQty(link.qty) });
   const type = CHIP_TYPE[link.kind];
-  // The existing pill (icon, colour, shape) is reused as is; without a documentId it stays a plain, non-clickable pill.
-  const chip = docChipProps({ type, doc: { id: link.documentId, documentNo: link.documentNo }, ui, navigate: NOOP, title });
+  // Same pill as the native related documents ("<Type> #<number>" + status badge), with no amount and no line/qty.
+  // Every candidate the backend matches is a completed document, hence the fixed completed status.
+  const chip = docChipProps({
+    type,
+    doc: { id: link.documentId, documentNo: link.documentNo ?? '', documentStatus: DOC_STATUS.COMPLETED },
+    ui,
+    navigate: NOOP,
+  });
   const path = link.documentId ? `${DOCUMENT_CHIP_TYPES[type].routePrefix}/${encodeURIComponent(link.documentId)}` : null;
   return (
     <li data-testid={`invoice-inbox-match-link-${lineKey}-${index}`}>
@@ -52,12 +55,9 @@ function MatchingLine({ line, index, ui, go }) {
       className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2 text-sm"
       data-testid={`invoice-inbox-match-line-${lineKey}`}
       data-state={state}>
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex items-baseline gap-3">
         <span className="font-medium" data-testid={`invoice-inbox-match-product-${lineKey}`}>
           {line.lineNo != null ? `${line.lineNo} · ` : ''}{line.productName}
-        </span>
-        <span className="tabular-nums text-muted-foreground" data-testid={`invoice-inbox-match-invoiced-${lineKey}`}>
-          {ui('invoiceInboxMatchInvoiced', { qty: formatQty(line.invoicedQty) })}
         </span>
       </div>
       {line.links.length > 0 && (
@@ -88,7 +88,7 @@ function MatchingLine({ line, index, ui, go }) {
 
 /**
  * ETP-6520 — the per-line matching result shown after confirming ONE document from the Invoice
- * Inbox: per invoice line the product, the invoiced quantity, each receipt/order link and the
+ * Inbox: per invoice line the product, each receipt/order link and the
  * quantity left unlinked (highlighted). A line without any link shows a neutral "not linked"
  * state. Renders nothing without lines. The page opens it only when some line has a link.
  *

@@ -32,6 +32,7 @@ import SendDocumentModal from './SendDocumentModal.jsx';
 import { ListFilterBar } from './ListFilterBar.jsx';
 import { buildDatePresetFilter } from './datePresetFilter.js';
 import { ListSortPopover } from './ListSortPopover.jsx';
+import ListToolbarLinks from './ListToolbarLinks.jsx';
 import { ListProgressBar } from './ListProgressBar.jsx';
 import { GridViewControls } from './GridViewControls.jsx';
 import SelectionToolbar from './SelectionToolbar.jsx';
@@ -1832,6 +1833,8 @@ export function ListView({
                       <PrinterIcon className="h-5 w-5" data-testid="Printer__620cbc" />
                     </Button>
                   )}
+                  {/* Declarative navigation buttons (`listViewOptions.toolbarLinks`), left of New */}
+                  <ListToolbarLinks links={listViewOptions?.toolbarLinks} data-testid="list-toolbar-links" />
                   {/* Split "New" button */}
                   {canCreate && (
                     <div className={newButtonGroupClass(isSplitNew)} data-testid="action-new-group">

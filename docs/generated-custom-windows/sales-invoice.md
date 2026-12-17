@@ -33,9 +33,17 @@ A user should be able to:
 
 The guard also changes what "Reactivar" does mechanically when it already knows the row will be refused: a read-only `reactivationBlocked` signal (plus `reactivationBlockedFiscalSystem` / `reactivationBlockedRectificativas`), enriched on GET by `InvoiceReactivationGuard#enrichReactivationBlock` in `com.etendoerp.go`, lets both the detail kebab (`DetailMoreActionsMenu.jsx`) and the list bulk bar (`makeInvoiceReactivateRowFilter` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`, shared with purchase-invoice) short-circuit before the pre-unpost step and show the error with no side effect. Previously (ETP-5302's two-step flow: un-post, then reactivate) a doomed reactivation still left the invoice un-posted — this ETP-5745 refusal reason no longer does. **This fix is scoped to the ETP-5745 refusal reason only**: a reactivation that fails for any OTHER reason still un-posts the invoice first and then fails, leaving it un-posted — that pre-existing side effect is a separate, already-flagged, out-of-scope issue left for a future ticket.
 
-**Reactivate refusal when the invoice is in a remittance (ETP-6247 CP-43):** a second, independent reason, evaluated after the fiscal one. An invoice with an active remittance line (draft or processed, any remittance not voided `AN`) cannot be reactivated: before this, the screen un-posted it, `RE` then failed on the remittance FK and the invoice stayed Completed and un-posted. GET adds `reactivationBlockedReason` (`fiscal` | `remittance`) and, for the remittance reason, `reactivationBlockedRemittances` (`[{id, documentNo, status}]`); `reactivationBlocked` stays `true` for both. The live 422 carries `ETGO_InvoiceReactivateInRemittance` with `messageParams` `remittances`, `remittanceStatus` and `remittanceId`. The sentence depends on the remittance status (`formatReactivateInRemittance` in `backendErrors.js`, keys `backendError.invoiceReactivateInRemittance.{pending,sent,collected,paid,multiple}`): Pending «Quítala de la remesa para poder editarla»; Pendiente de envío / Enviada «Reactiva la remesa y quítala…»; Cobrada / Pagada (total or partial) «La factura está cobrada/pagada en la remesa…». With 2+ remittances the `multiple` sentence lists EACH with its own status label (from the GET objects) — «La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.»; the live 422 only has numbers, so it lists them without status labels. The detail kebab (`DetailMoreActionsMenu.jsx`) toasts it BEFORE un-posting (nothing is saved or un-posted) with a «Ver remesa» action (`viewRemittance`) that navigates to the first remittance (`/remittance/<id>`) and stays up 10 s (`REMITTANCE_BLOCK_TOAST_MS`); the bulk bar (`makeInvoiceReactivateRowFilter`) shows the same sentence per row, without a link. Shared with purchase-invoice.
+**Reactivate refusal when the invoice is in a remittance (ETP-6247 CP-43):** a second, independent reason, evaluated after the fiscal one. An invoice with an active remittance line (draft or processed, any remittance not voided `AN`) cannot be reactivated: before this, the screen un-posted it, `RE` then failed on the remittance FK and the invoice stayed Completed and un-posted. GET adds `reactivationBlockedReason` (`fiscal` | `tbaiSent` | `remittance` | `voidedPayments`, in the order the guard checks them) and, for the remittance reason, `reactivationBlockedRemittances` (`[{id, documentNo, status}]`); `reactivationBlocked` is `true` for all of them. The live 422 carries `ETGO_InvoiceReactivateInRemittance` with `messageParams` `remittances`, `remittanceStatus` and `remittanceId`. The sentence depends on the remittance status (`formatReactivateInRemittance` in `backendErrors.js`, keys `backendError.invoiceReactivateInRemittance.{pending,sent,collected,paid,multiple}`): Pending «Quítala de la remesa para poder editarla»; Pendiente de envío / Enviada «Reactiva la remesa y quítala…»; Cobrada / Pagada (total or partial) «La factura está cobrada/pagada en la remesa…». With 2+ remittances the `multiple` sentence lists EACH with its own status label (from the GET objects) — «La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.»; the live 422 only has numbers, so it lists them without status labels. The detail kebab (`DetailMoreActionsMenu.jsx`) toasts it BEFORE un-posting (nothing is saved or un-posted) with a «Ver remesa» action (`viewRemittance`) that navigates to the first remittance (`/remittance/<id>`) and stays up 10 s (`REMITTANCE_BLOCK_TOAST_MS`); the bulk bar (`makeInvoiceReactivateRowFilter`) skips the row and its result toast lists the same sentence next to the document number (see "Skip reasons in the bulk result toast" below), without a link. Shared with purchase-invoice.
 
-**Reactivate refusal when the invoice has voided or returned payments (ETP-6247 CP-61):** a third reason, evaluated after the remittance one. Returning («Devolver») a remittance receipt voids it but Classic keeps the invoice's payment schedule linked to it, so Classic refuses to reactivate the invoice («La factura tiene pagos relacionados»). GO now stops it earlier with the real reason. GET gives `reactivationBlockedReason: 'voidedPayments'` plus `reactivationBlockedPayments` (the payment document numbers); the live 422 carries `ETGO_InvoiceReactivateVoidedPayments` with `messageParams.payments`. The sentence (`formatReactivateVoidedPayments` in `backendErrors.js`, key `backendError.invoiceReactivateVoidedPayments`, numbers joined with the locale conjunction) is «La factura tiene cobros o pagos anulados o devueltos (1000150) y no se puede reactivar.»; the kebab (`DetailMoreActionsMenu.jsx`) toasts it before un-posting, with NO «Ver remesa» action, and the bulk bar (`makeInvoiceReactivateRowFilter`) shows it per row. A returned line no longer holds the invoice for the remittance reason. Shared with the other invoice window.
+**Reactivate refusal when the invoice has voided or returned payments (ETP-6247 CP-61):** a third reason, evaluated after the remittance one. Returning («Devolver») a remittance receipt voids it but Classic keeps the invoice's payment schedule linked to it, so Classic refuses to reactivate the invoice («La factura tiene pagos relacionados»). GO now stops it earlier with the real reason. GET gives `reactivationBlockedReason: 'voidedPayments'` plus `reactivationBlockedPayments` (the payment document numbers); the live 422 carries `ETGO_InvoiceReactivateVoidedPayments` with `messageParams.payments`. The sentence (`formatReactivateVoidedPayments` in `backendErrors.js`, key `backendError.invoiceReactivateVoidedPayments`, numbers joined with the locale conjunction) is «La factura tiene cobros o pagos anulados o devueltos (1000150) y no se puede reactivar.»; the kebab (`DetailMoreActionsMenu.jsx`) toasts it before un-posting, with NO «Ver remesa» action, and the bulk bar (`makeInvoiceReactivateRowFilter`) skips the row and lists the sentence in its result toast. A returned line no longer holds the invoice for the remittance reason. Shared with the other invoice window.
+
+**Reactivate refusal when the invoice was sent to TicketBAI (ETP-6759):** a fourth reason, evaluated right after the fiscal one. An invoice with `tbaiIssent` (`EM_TBAI_ISSENT = 'Y'`) cannot be reactivated: the TicketBAI module's own `TBAI_REACTIVATE_INV` refuses it inside `C_Invoice_Post`, so "Reactivar" used to be offered, un-post the invoice and then fail. GET gives `reactivationBlockedReason: 'tbaiSent'` (no other field); the live 422 carries `ETGO_InvoiceReactivateTbaiSent`. The sentence is `backendError.invoiceReactivateTbaiSent` («No se puede reactivar esta factura: ya se ha enviado a TicketBAI. Para corregirla, emite una factura rectificativa.»); the kebab (`DetailMoreActionsMenu.jsx`) toasts it before anything is saved or un-posted, and the bulk bar (`makeInvoiceReactivateRowFilter`) skips the row and lists the sentence in its result toast. A TicketBAI Rechazado/Error invoice keeps `tbaiIssent` off and stays reactivatable. Shared with purchase-invoice.
+
+**Skip reasons in the bulk result toast (ETP-6759):** a row a bulk action's `rowFilter` refuses is never sent; the string the filter returns is its reason. Before, the result toast only counted those rows («0 procesados, 1 omitidos (no elegibles)…») and the reason was lost. `showBulkActionToast` (`tools/app-shell/src/hooks/useBulkActionToast.js`) now adds a description that groups the skipped rows by distinct reason, one line each («FV1000055 — No se puede reactivar esta factura: ya se ha enviado a TicketBAI…»), at most 3 lines plus a `bulkOmittedMore` count line. It is generic: every bulk action that passes a `rowFilter` (reactivate, post/unpost, …) gets it; a filter that returns only `false` keeps the plain count.
+
+**Header and fiscal badges after Reactivar / Confirmar (ETP-6759):** two shared fixes, no window-specific code.
+- `useEntity.fetchById(id, { force: true })` — the re-read every document action runs (the kebab's `runDocumentAction`, `handleProcessSuccess`, the draft-mode Confirm) — used to be DROPPED when another cache invalidation landed while it was in flight (the ETP-4563 anti-clobber guard), and nothing read the record again: the toast said «Documento reactivado» while the header stayed Completado until a reload, and with the stale Completado/Borrador record the detail kebab could not offer «Enviar a TicketBAI» for a re-completed Rechazado/Error invoice (the list quick view, which reads its own fresh record, did). A superseded FORCED read is now issued again against the newer state; a plain read keeps the drop. That second read keeps what the user changed in the form since the first one started and has not saved; every other field takes the server's value.
+- `useFiscalConfig` remembers the last configuration loaded per organization. `InvoiceFiscalBadges` (and `SifSendMenuItem`, each time the kebab opens) used to mount with `profile: null` and render nothing until their own read came back, so the VERI*FACTU badge vanished for a moment after «Confirmar». A remount now starts from the last known configuration and still re-reads it.
 
 **Over-rectification is refused on completion (ETP-5745 CP-9):** completing ("Confirmar") a rectificativa is now refused with a 422 (`backendError.invoiceRectificationExceedsOriginal`) when the sum of `ABS(GrandTotal)` of every COMPLETED rectificativa against the same origin invoice — including the one about to complete — would exceed the origin's own `ABS(GrandTotal)`. New guard, `com.etendoerp.go`'s `RectificationTotalGuard`, wired right before the real completion process runs. Applies identically to sales and purchase invoices.
 
@@ -396,8 +404,8 @@ via `getSifButtonLabelKey(specName, pendingTargets)` (`shared/sifSending.js`, ne
 | Surface | Where | Notes |
 |---|---|---|
 | Detail preview (list side panel) | `InvoicePreview.jsx` (`useInvoicePreview`) | Unchanged except the caption. |
-| Form view kebab (⋮) | `SifSendMenuItem.jsx`, declared as `decisions.json → window.customComponents.moreMenuContent` | NEW. A `menuActions` entry cannot express it: its caption is a fixed `labelKey` and its visibility can only test the status or a record field, while this action depends on the org's fiscal configuration. The kebab unmounts its content when the menu closes, so the item hands the request (with the targets it computed through `useInvoiceSifSending`) to `SifSendModalHost`, which the window wrapper (`index.jsx`) mounts next to the form unconditionally (window event `sif:open-send-modal`). This is the form view's ONLY send entry point: by user decision the form-topbar `SendToSifButton` was removed, because the action showed twice (topbar + kebab). Hidden under the Solo Lectura tier. |
-| Grid row hover kebab | `useSifRowSendAction.jsx`, appended through `buildInvoiceRowQuickActions(..., { extraMenuActions })` | NEW. Gated per row with the same rules. Uses the fiscal config of the top-nav selected org, the same one the list's fiscal status columns use (per-row org resolution is ETP-5248). Hidden under the Solo Lectura tier. A successful send refreshes the list when the modal closes. |
+| Form view kebab (⋮) | `SifSendMenuItem.jsx`, declared as `decisions.json → window.customComponents.moreMenuContent` | NEW. A `menuActions` entry cannot express it: its caption is a fixed `labelKey` and its visibility can only test the status or a record field, while this action depends on the org's fiscal configuration. The kebab unmounts its content when the menu closes, so the item hands the request (with the targets it computed through `useInvoiceSifSending`) to `SifSendModalHost`, which the window wrapper (`index.jsx`) mounts next to the form unconditionally (window event `sif:open-send-modal`). This is the form view's ONLY send entry point: by user decision the form-topbar `SendToSifButton` was removed, because the action showed twice (topbar + kebab). Hidden under the Solo Lectura tier. **Record refresh (ETP-6759):** once a send finishes — success or failure — the host fires `${specName}:invoice-updated` (the topbar's force-refetch of the record, so the header fiscal badges follow the new status) and fires it again when the result modal closes. It used to fire only on close and only after a successful target, so a refused TicketBAI send left the header on «Pendiente» while the status was already Error. |
+| Grid row hover kebab | `useSifRowSendAction.jsx`, appended through `buildInvoiceRowQuickActions(..., { extraMenuActions })` | NEW. Gated per row with the same rules. Uses the fiscal config of the top-nav selected org, the same one the list's fiscal status columns use (per-row org resolution is ETP-5248). Hidden under the Solo Lectura tier. The list is refreshed as soon as a send finishes — success or failure, since a refused send also moves the fiscal status columns (e.g. Pendiente → Error) — and again when the modal closes (ETP-6759; it used to refresh only on close and only after a successful target, leaving the row stale after a failure). |
 
 VERI*FACTU has no manual send path (Classic sends it automatically on completion), so no entry point
 offers it.
@@ -2148,7 +2156,7 @@ this window:
 | System | Keys |
 |---|---|
 | VERI\*FACTU | `ETVFAC_invoice_type_rectifying`, `ETVFAC_reversed_invoice` (Tipo de Factura in the SIF tab vs the Rectificaciones tab), `ETVFAC_Missing_DocType_Config`, `ETVFAC_error_code_idtype` (Clave NIF País Residencia of the contact) |
-| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección) |
+| TicketBAI | `TBAI_ConfigNotFound`, `TBAI_CertificateNotValid`, `TBAI_NullCertificate`, `TBAI_SetKey`; on Confirmar or Anular (`ProcessInvoiceTbaiHook`, sales only), the recipient checks `TBAI_EmptyNifCode`, `TBAI_EmptyPostalCode`, `TBAI_EmptyDir` (a contact not marked as Factura Simplificada needs a NIF, and its invoice Dirección needs a postal code and a Primera línea — fixed in Contactos, pestaña Dirección); on Confirmar only, `TBAI_EmptyExemptionCause` (an exempt tax of the invoice has no TicketBAI exemption cause; ETP-6759) and `TBAI_WithholdingWithoutBase` (the tax of a line is only a withholding; ETP-6759), `TBAI_IncompatibleRegimeKeys` (the IVA regime keys of its taxes cannot go in one invoice; ETP-6759) |
 | SII | `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`, `AEATSII_SII_ACCRUAL_DATE_EMPTY` (Fecha incorporación al SII), and the literal `siiMissingInvoiceType` (below) |
 | AEAT 349 | `AEAT349_CINVREV_CHECK` (the Rectificaciones tab mixes Year/Period) |
 
@@ -2936,6 +2944,123 @@ TicketBAI invoices, so that part only matters in Classic.
 The Contacts address modal warns about a missing postal code while the address is typed. Full
 rules, the warning's conditions and the manual check:
 [`contacts.md`](contacts.md) → *ETP-5824 — Missing postal code and TicketBAI*.
+
+## TicketBAI exempt tax without exemption cause — ETP-6759
+
+An exempt tax with no TicketBAI exemption cause used to reach the Hacienda Foral as an empty
+`<CausaExencion>`, which the XSD rejects (facet E1..E6). `com.smf.ticketbai` now refuses it at two
+points, with one shared rule (`XMLUtils.findExemptionCauseError(Invoice)`):
+
+- **Confirmar** (`ProcessInvoiceTbaiHook.preProcess`): same scope as the ETP-5824
+  recipient check at completion (sales invoice, organization with a TicketBAI configuration, invoice date not
+  earlier than the TicketBAI system date, auto-send or not). The invoice stays in draft. Not on a
+  void (`RC`): TicketBAI invoices are not voided, so none of the tax checks of this section runs there.
+- **While building the XML** (`XMLUtils`, `Exenta` block): the manual send ("Enviar a TicketBAI")
+  and the background process do not go through the completion hook, so the XML builder keeps the
+  same check as last line of defense and throws instead of writing an empty `CausaExencion`.
+
+At Confirmar the taxes are read from the tax rows of the invoice **lines** (`C_InvoiceLineTax`,
+`InvoiceTaxesToSend`), which the database fills every time a draft line is saved with the taxes
+really applied: the child taxes of a summary tax, or the component taxes of an "as per BOM"
+category. They are not read from the invoice tax rows (`C_InvoiceTax`): those are not final until
+`C_Invoice_Post` cleans them up, and loading them in the hook broke completion when the
+procedure deleted a stale row ("No row with the given identifier exists: [InvoiceTax#...]",
+QA BUG-1). The XML builder, which runs after posting, checks the final invoice tax rows.
+
+A tax counts as exempt when it is subject (not *No sujeto*), flagged *Exento* and not a
+withholding. An IRPF withholding flagged *Exento* (the negative child of "Arrendamientos 0% -19%R")
+needs no cause: only its 0% sibling does. The XML leaves such a withholding out of the breakdown,
+so its base is not added to the exempt one, and reports its amount in `RetencionSoportada`. The
+cause is
+resolved as the XML does: the tax value, or the organization SIF override when the tax has none
+(`TicketbaiTaxSif.exemptionCause`). Blank or spaces-only counts as missing. The message
+(`TBAI_EmptyExemptionCause`) names the first exempt tax without a cause. GO rewords it through
+`ClassicMessageRemap` (es and en: set the cause in the SIF data of the tax, in Impuestos or from the
+invoice line); Classic shows the Spanish module text.
+
+**IVA regime keys (`Claves`).** Withholdings, exempt or not, contribute no regime key
+(`TaxRateValidator.taxesWithRegimeKey`), in sales invoices and in the Bizkaia purchase XML: they are
+not VAT, and one without a key used to add the default `01` next to the key of the VAT (a business
+premises rental with key `11` was sent with `11` and `01`). Equivalence surcharges were already left
+out. The limit of 3 keys, the 0% rate rule (keys 03, 05 and 09) and the regime `06` check that adds
+`BaseImponibleACoste` ignore withholdings too. If an invoice has no other tax, the withholding key
+is kept so `Claves` is not empty.
+
+**Incompatible regime keys (sales invoices).** The first key decides which ones may follow it, so the
+order matters. `RegimeKeyOrder` applies the table of the territory of the TicketBAI configuration:
+
+- Same in the three territories: `07` → 01, 03, 05, 09, 11, 12, 13, 14, 15; `05` → 01, 06, 08, 11,
+  12, 13; `06` → 11, 12, 13, 14, 15; `11`, `12` or `13` → 08, 15; `03` → 01; `08` → 01; `01` → 02.
+  `02`, `04`, `09`, `10`, `14`, `15`, `17`, `53` and `54` admit no other key after them.
+- Araba: first key `19`, `51` or `52` → 19, 51, 52, 01.
+- Gipuzkoa: `19`, `51`, `52` and `01` go together in any order. The registration document (v2.0)
+  only allows `51` and `52` with `01`; the modification one (v1.6) also allows them with each other
+  and with `19`. They disagree, so the wider one applies.
+- Bizkaia: `01` → 02, 19; `08` → 01, 02; `51` and `52` only with each other. "19 is only
+  compatible with 01" could also forbid `01`, `02` and `19` together; that reading is not applied,
+  so an ambiguous text never blocks Confirmar. `19`, `01` is sent as `01`, `19`.
+
+A single key, or keys already in a valid order, are sent as before. Keys valid only in another order
+are sent in that one (`01`, `07` → `07`, `01`). Whenever any key sent is `06`, wherever it is, the
+XML carries `BaseImponibleACoste` (Gipuzkoa 1272/1281, Araba 010-129/010-130); before, only the key
+of the first tax was read. If no order is valid (`11` and `01`), Confirmar and the XML builder refuse the
+invoice with `TBAI_IncompatibleRegimeKeys`, which names the keys: the operations must be invoiced
+separately. If the configuration has no territory, a combination is accepted when any of the three
+accepts it. More than 3 different keys are refused with `TBAI_maxIvaKeysExceeded`, now at Confirmar
+and not only when sending; they were never cut. Received invoices keep sending their keys in the
+order of the taxes, with no compatibility check.
+
+**Line with only a withholding.** Some summary taxes have the withholding as their only child,
+exempt ("Arrendamientos 0% -20%R (cobros)") or not ("Arrendamientos 21% -20%R (cobros)", "Servicios
+prestados nacional 18% -15%R"), so no tax declares the base of the line (a line with a zero net amount has no base and is not
+refused): the breakdown would be empty or, next to lines with VAT, would miss that base. Confirmar
+and the XML builder refuse the invoice with `TBAI_WithholdingWithoutBase`, which names the tax
+of the line (`XMLUtils.findWithholdingWithoutBaseError`, checked line by line). The user picks a tax
+that has both the VAT, even if exempt, and the withholding. Purchase invoices are not affected:
+their XML takes the base from the lines.
+
+**Official rules behind these checks:**
+
+| Rule | Gipuzkoa | Araba | Bizkaia |
+|---|---|---|---|
+| The breakdown needs `Sujeta`, `NoSujeta` or both, although the XSD accepts it empty | 1141 | 010-63 (`DesgloseFactura`), 010-64 (`PrestacionServicios`), 010-65 (`Entrega`) | B4_2000029; B4_2000030 (`Sujeta` needs `Exenta`, `NoExenta` or both) |
+| The breakdown must match the detail lines and the invoice total | 5017 (`NoSujeta` and `Exenta` amounts) | 010-78, 010-79 (except regimes 03, 05, 06, 09 and 17) | not checked |
+| With first key `11`, `12` or `13` the other keys can only be `08` or `15`; with first key `01`, only `02` (Bizkaia also allows `19`, guarantor software) | 1249, 6026 | 010-131 | B4_2000026 |
+
+Sources: Gipuzkoa,
+[validations and errors of the TicketBAI registration file, v2.0](https://egoitza.gipuzkoa.eus/documents/2456431/27508852/cast+04+01+TICKETBAI+ALTA+2.0.pdf/160167ef-6b84-3c0e-725a-9871e6aa553a);
+Araba,
+[error correction guide, updated 2025-12-15](https://tae.araba.eus/documents/d/araba/guia-correcion-de-errores-pdf).
+Gipuzkoa also publishes the Zuzendu modification file errors, v1.6 (same codes). Bizkaia,
+[LROE validations and errors, v1.0.13, 2026-06-26](https://www.batuz.eus/fitxategiak/batuz/lroe/batuz_lroe_validaciones_errores_v1_0_13.pdf).
+
+The severity differs. In Bizkaia these are `B4_2` errors ("Incorrecto"), which section 5.2 of that
+document lists as a rejection: the invoice is not recorded. In Gipuzkoa and Araba the invoice is
+received with an error notice.
+
+The key combinations above are those of issued invoices. For received invoices (Bizkaia only,
+`PurchaseInvoiceProcessor`) B4_2000026 has its own list: first key `12` allows only `08`, and `01` is
+not listed as a first key combined with others.
+
+**Background send.** The scheduled TicketBAI process (`BackgroundRegister`) sends each pending
+invoice on its own: a refused one is written to the process log with its document number and the
+reason, and the run goes on with the next invoice. Before, the first refusal ended every run, so the
+invoices after it were never sent. The refused invoice stays unsent and is tried again next run.
+
+**Manual send from GO.** The failure reaches the send modal: `XMLConvertionFromInvoice` returns it
+as an error in `responseActions`, NEO answers HTTP 400 with that text in `message`,
+`TbaiXmlgeneratorHandler` records the failed attempt (TicketBAI chip "Error") and `SifSendingModal`
+shows the text in the TicketBAI result line, prefixed by the territory sync sentence ("Se ha
+producido un error durante la sincronización <territorio>: ..."; Bizkaia: "Se ha producido un
+error: ..."). Nothing is sent to the Hacienda Foral. The wrapper closes with a single period:
+`TBAI_syncError` ends in its own period, which `TbaiErrorMessages.wrap` drops when the inner text
+already ends in terminal punctuation (it used to read "..", for every TicketBAI send error). The
+same helper builds `TBAI_syncVoidError`, `TBAI_errorOccurred` and `TBAI_errorLROE`; the
+`AD_MESSAGE` texts are unchanged.
+
+Manual check: with TicketBAI active, give a sales invoice a line whose tax is exempt and has no
+TicketBAI exemption cause, and click Confirmar: the invoice stays in draft with the message naming
+the tax. Set the cause and Confirmar again: it completes.
 
 ## Bespoke grid personal views
 

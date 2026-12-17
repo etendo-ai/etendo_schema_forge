@@ -1487,6 +1487,21 @@ function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
     }
 }
 
+/**
+ * ETP-6759 — the re-read `row`, keeping in the form what the user changed after `since` and has not
+ * saved. A field edited before `since`, or edited and saved meanwhile (it equals `baseline`, the
+ * record on screen until now), takes the server's value, so a server-side rewrite always arrives.
+ */
+function keepUnsavedEditsSince(prev, baseline, row, editedAt, since) {
+    const merged = { ...row };
+    // Edits typed on another record never travel to this one.
+    if (!prev || prev.id !== row.id) return merged;
+    for (const [key, at] of editedAt) {
+        if (at > since && key !== 'id' && prev[key] !== baseline?.[key]) merged[key] = prev[key];
+    }
+    return merged;
+}
+
 export function useEntity(entity, childEntity, {
     token,
     apiBaseUrl,
@@ -1570,6 +1585,14 @@ export function useEntity(entity, childEntity, {
     // ETP-5034: monotonically increasing id for fetchById calls, so a response that arrives after
     // a newer fetchById was issued is discarded instead of overwriting the newer one's outcome.
     const fetchByIdSeqRef = useRef(0);
+    // ETP-6759: the latest fetchById, so a superseded FORCED read can re-issue itself (see below).
+    const fetchByIdRef = useRef(null);
+    // ETP-6759: when each header field was last changed in the form, as a running count. Unlike
+    // userChangedKeysRef (never cleared by a save) it tells the fields typed AFTER a given moment.
+    const editCountRef = useRef(0);
+    const editedAtRef = useRef(new Map());
+    const selectedRef = useRef(null);
+    selectedRef.current = selected;
     // ETP-4741: true while handleNew's defaults request is in flight, so the
     // creation form can gate itself instead of letting the user race the merge.
     const [defaultsLoading, setDefaultsLoading] = useState(false);
@@ -2014,7 +2037,9 @@ export function useEntity(entity, childEntity, {
         controller.abort();
     }, []);
 
-    const fetchById = useCallback((id, { force = false } = {}) => {
+    // `editsSince` is internal: the retry of a superseded forced read passes the edit count at which
+    // the original read started, so what the user typed since then survives the commit.
+    const fetchById = useCallback((id, { force = false, editsSince = null } = {}) => {
         if (!id) return;
         neutralizePendingDefaults();
         // ETP-5034 — request sequencing. Navigating A → B faster than A resolves used to be
@@ -2032,6 +2057,7 @@ export function useEntity(entity, childEntity, {
         setRecordError(null);
         setLoading(true);
         const seqAtStart = opSeqRef.current;
+        const editsAtStart = editsSince ?? editCountRef.current;
         const key = cacheScope
             ? createQueryKey({ ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity, recordId: id })
             : null;
@@ -2093,6 +2119,14 @@ export function useEntity(entity, childEntity, {
                 if (opSeqRef.current !== seqAtStart) {
                     if (key) dataCache?.cache?.remove(key);
                     dropLinesEntry();
+                    // ETP-6759: a FORCED read is the refresh that follows a server-side change (a
+                    // document action, a process) — the only one that brings that change on screen.
+                    // Dropping it left the header on the pre-action state ("Documento reactivado"
+                    // with the header still Completado) whenever any other invalidation landed while
+                    // it was in flight. It is read again, against the state after that mutation; a
+                    // plain read keeps the ETP-4563 drop. Each retry needs a NEW invalidation during
+                    // its own flight, so it cannot loop on its own.
+                    if (force && fetchByIdRef.current) return fetchByIdRef.current(id, { force: true, editsSince: editsAtStart });
                     setLoading(false);
                     return;
                 }
@@ -2109,8 +2143,11 @@ export function useEntity(entity, childEntity, {
                     setLoading(false);
                     return;
                 }
+                const baseline = selectedRef.current;
                 setSelected(row);
-                setEditing({ ...row });
+                setEditing(prev => (editsSince == null
+                    ? { ...row }
+                    : keepUnsavedEditsSince(prev, baseline, row, editedAtRef.current, editsSince)));
                 // ETP-5602: a forced re-read follows a server-side change (a document action,
                 // a process), which may have rewritten the lines too — reactivating an invoice
                 // bumps UPDATED on every line. Serving the cached lines kept their old version,
@@ -2131,6 +2168,7 @@ export function useEntity(entity, childEntity, {
                 setLoading(false);
             });
     }, [apiBaseUrl, entity, apiFetch, fetchChildren, queryChildren, childrenKey, childEntity, cacheScope, specName, runQuery, dataCache, neutralizePendingDefaults]);
+    fetchByIdRef.current = fetchById;
 
     // Lightweight header refresh used after line add/update/delete operations.
     // Unlike fetchById, this preserves fields the user has explicitly edited (tracked in
@@ -2244,6 +2282,7 @@ export function useEntity(entity, childEntity, {
     // tab's PATCH response is), never to paper over an unrelated staleness bug.
     const clearUserChangedKey = useCallback((key) => {
         userChangedKeysRef.current.delete(key);
+        editedAtRef.current.delete(key);
         calloutAppliedKeysRef.current.delete(key);
         calloutTouchedKeysRef.current.delete(key);
     }, []);
@@ -2389,6 +2428,8 @@ export function useEntity(entity, childEntity, {
             calloutTouchedKeysRef.current.add(field);
         } else calloutAppliedKeysRef.current.delete(field);
         userChangedKeysRef.current.add(field);
+        editCountRef.current += 1;
+        editedAtRef.current.set(field, editCountRef.current);
         setEditing(prev => ({ ...prev, [field]: value }));
         // ETP-3894: clear the field-level error as soon as the user touches the field.
         // Note: email format errors are toast-only (no inline fieldError is ever set
