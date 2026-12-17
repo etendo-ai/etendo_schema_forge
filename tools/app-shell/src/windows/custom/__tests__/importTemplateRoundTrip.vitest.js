@@ -1,3 +1,8 @@
+// @covers tools/app-shell/src/windows/custom/financial-account/bankStatementImportFields.js
+// @covers tools/app-shell/src/windows/custom/financial-account/bankStatementImportPipeline.js
+// @covers tools/app-shell/src/windows/custom/financial-account/statementAmount.js
+// @covers tools/app-shell/src/windows/custom/contacts/contactsImportDescriptor.js
+// @covers tools/app-shell/src/windows/custom/product/productImportDescriptor.js
 import { describe, it, vi, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

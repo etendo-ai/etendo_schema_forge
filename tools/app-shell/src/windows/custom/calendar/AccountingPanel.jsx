@@ -33,7 +33,7 @@ function AccountingTotals({ totals, ui }) {
       {totals.map((t) => (
         <div key={t.currency} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2" data-testid={`accounting-total-${t.currency || 'none'}`}>
           <span className="font-semibold">{ui('total')}</span>
-          <BalanceTag total={t} ui={ui} />
+          <BalanceTag total={t} ui={ui} data-testid="BalanceTag__d73b6d" />
           <span className="ml-auto tabular-nums" data-testid="accounting-total-debit">
             {ui('dynamicReportDebit')} {formatCurrency(t.currency || null, t.debit)}
           </span>
@@ -101,7 +101,7 @@ export default function AccountingPanel({ parentId, apiBaseUrl, onCount }) {
         footer: () => (
           <span className="flex items-center gap-3" data-testid="accounting-total-label">
             <span className="font-semibold">{ui('total')}</span>
-            <BalanceTag total={totals[0]} ui={ui} />
+            <BalanceTag total={totals[0]} ui={ui} data-testid="BalanceTag__d73b6d" />
           </span>
         ),
       } : {}),
