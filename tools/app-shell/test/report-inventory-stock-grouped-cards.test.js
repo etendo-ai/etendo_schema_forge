@@ -589,11 +589,11 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
     const plain = headers(renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS));
     assert.ok(!plain.includes('Uds. comp.'));
     const html = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true, groupsTotals: withKinds({ ...figs(12, 120, { qty: 20, value: 200 }), itemCount: 1 }) }), COMPARED_ROWS);
-    // Two header rows like the screen: the dates under the measures, no average cost, the units % only when units is alone.
-    assert.deepEqual(headers(html), ['Concepto', 'Cantidad', 'Unidad', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var.', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
+    // Two header rows like the screen: the dates under the measures (units, cost, value), the units % only when units is alone.
+    assert.deepEqual(headers(html), ['Concepto', 'Cantidad', 'Unidad', 'Coste', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var.', '01/12/2026', '31/10/2026', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
     assert.match(html, /Agotado/); // the sold-out item
     assert.match(html, /-100,00 %/);
-    assert.doesNotMatch(html, /Coste/); // no cost column while comparing
+    assert.ok(!plain.includes('Var. €')); // the variation columns only while comparing
   });
 
   it('the header filters are printed as given (core adds the compared date to them), and the units % only shows when units is the only measure', () => {
@@ -864,8 +864,8 @@ describe('inventory-stock-report — the unit of measure in the groups templates
     const html = renderGroups('template-groups-excel.hbs', metaOf({ groupsMeasure: 'both' }), MIXED);
     const trs = html.split('<tr>');
     assert.equal(trs.length - 1, 3);
-    assert.match(trs[2], /<td data-cell-type="number" data-cell-format-str="#,##0.00">3723<\/td><td>Ud<\/td>/);
-    assert.match(trs[3], /<td data-cell-type="number" data-cell-format-str="#,##0.00">2\.5<\/td><td>Kg<\/td>/);
+    assert.match(trs[2], /<td data-cell-type="number" data-cell-format-str="#,##0.00">3723<\/td>\s*<td>Ud<\/td>/);
+    assert.match(trs[3], /<td data-cell-type="number" data-cell-format-str="#,##0.00">2\.5<\/td>\s*<td>Kg<\/td>/);
     // Never a bare sum of units of measure, nor a dash, in a numeric column.
     assert.doesNotMatch(csv.join('\n') + html, /—|3725|3740|3748|3768|NaN/);
   });
@@ -907,8 +907,8 @@ describe('inventory-stock-report — the cost of a product with no stock in the 
     const html = renderGroups('template-groups-excel.hbs', meta, ROWS_Z);
     const trs = html.split('<tr>');
     assert.equal(trs.length - 1, 4);
-    assert.match(trs[3], /<td>Ud<\/td><td data-cell-type="number" data-cell-format-str="#,##0.00">12\.5<\/td><td data-cell-type="number" data-cell-format-str="#,##0.00">0<\/td>/);
-    assert.match(trs[4], /<td>Ud<\/td><td data-cell-type="string"(?: data-cell-format-str="[^"]*")?><\/td><td data-cell-type="string"(?: data-cell-format-str="[^"]*")?><\/td>/);
+    assert.match(trs[3], /<td>Ud<\/td>\s*<td data-cell-type="number" data-cell-format-str="#,##0.00">12\.5<\/td>\s*<td data-cell-type="number" data-cell-format-str="#,##0.00">0<\/td>/);
+    assert.match(trs[4], /<td>Ud<\/td>\s*<td data-cell-type="string"(?: data-cell-format-str="[^"]*")?><\/td>\s*<td data-cell-type="string"(?: data-cell-format-str="[^"]*")?><\/td>/);
     assert.ok(headers(html).includes('Coste'));
   });
 });
@@ -932,7 +932,7 @@ describe('inventory-stock-report — headline decimals and the % of a zero chang
     for (const measure of ['units', 'value']) {
       const same = renderGroups('template-groups.hbs', metaFor(SAME, { groupsMeasure: measure }), SAME);
       assert.doesNotMatch(same, /<td class="cell-amount">0,00 %<\/td>/, measure);
-      assert.match(same.split('Same</td>')[1].split('</tr>')[0], /<td class="cell-amount var-zero">—<\/td><td class="cell-amount">—<\/td>/, measure);
+      assert.match(same.split('Same</span></td>')[1].split('</tr>')[0], /<td class="cell-amount var-zero">—<\/td><td class="cell-amount">—<\/td>/, measure);
       const up = renderGroups('template-groups.hbs', metaFor(UP, { groupsMeasure: measure }), UP);
       assert.match(up, /<td class="cell-amount">100,00 %<\/td>/, measure);
     }
@@ -1007,15 +1007,17 @@ describe('inventory-stock-report — products with no stock history in the templ
   const TAG = 'Sin historial de stock';
   const rowOf = (html, key) => html.split(/<tr[ >]/).find((r) => r.includes(key));
 
-  it.each([
+  for (const [name, meta, expected] of [
     ['ungrouped table', { dimensionField: '' }, /<td>Sin historial de stock<\/td>/],
     ['grouped by product (warehouse column)', { dimensionField: 'product' }, /<td>Sin historial de stock<\/td>/],
     ['grouped by warehouse (card head)', { dimensionField: 'warehouse' }, /<span class="value">Sin historial de stock<\/span>/],
-  ])('template.hbs, %s: the missing warehouse prints the no-history label, never null or undefined', (_name, meta, expected) => {
-    const html = render(meta, [NH_ROW]);
-    assert.match(html, expected);
-    assert.doesNotMatch(rowOf(html, 'NH-1'), /null|undefined/);
-  });
+  ]) {
+    it(`template.hbs, ${name}: the missing warehouse prints the no-history label, never null or undefined`, () => {
+      const html = render(meta, [NH_ROW]);
+      assert.match(html, expected);
+      assert.doesNotMatch(rowOf(html, 'NH-1'), /null|undefined/);
+    });
+  }
 
   it('template-csv.hbs and template-excel.hbs print the label in the warehouse cell and never null or undefined', () => {
     const csvLine = renderTemplate('template-csv.hbs', [NH_ROW]).split('\n').find((l) => l.includes('NH-1'));
@@ -1062,7 +1064,7 @@ const CORE_NO_HISTORY_SKIP = typeof groupsCore.buildGroupedTree !== 'function'
   && 'core without the no_history mapping (ETP-6711; run with LOCAL_CORE=1 or bump the core)';
 
 describe('inventory-stock-report — contract SQL no_history reaches the groups templates through the core builder (ETP-6711)', { skip: CORE_NO_HISTORY_SKIP }, () => {
-  const items = groupsCore.buildGroupedTree([sqlShaped], { groupBy: 'none' }).rows.filter((r) => r.type === 'item').map((r) => withKinds(groupsCore.renderVariation ? groupsCore.renderVariation(r) : r));
+  const items = groupsCore.buildGroupedTree([sqlShaped], { groupBy: 'none' }).rows.filter((r) => r.type === 'item').map((r) => withKinds({ ...r, ...groupsCore.renderVariation?.(r) }));
   const meta = (over) => groupsMeta({ groupsCompare: false, groupsMeasure: 'both', groupsTotals: withKinds({ ...figs(0, 0), itemCount: 1, uom: 'Ud' }), ...over }, items);
 
   it('the contract SQL emits the column the builder reads', () => {
