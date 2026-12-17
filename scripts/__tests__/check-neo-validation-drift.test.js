@@ -1,17 +1,21 @@
 // @covers scripts/check-neo-validation-drift.js
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   canonical,
+  compareEntity,
   compareSpec,
   loadColumnNames,
   parseRows,
   run,
 } from '../check-neo-validation-drift.js';
 
+const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'check-neo-validation-drift.js');
 const COLUMN_SQL = 'SELECT DISTINCT c.ad_table_id, c.ad_column_id, c.columnname FROM ad_column c';
 
 function xmlOf(table, rows) {
@@ -243,4 +247,155 @@ describe('run', () => {
     assert.equal(code, 2);
     assert.match(lines[0], /ETGO_SF_\*\.xml not found/);
   });
+});
+
+describe('compareEntity', () => {
+  const entity = (fields) => ({ tabId: 'T9', fields });
+
+  it('reports "entity not exported" when there is no SF entity and some field has validation', () => {
+    const findings = compareEntity('lines', entity([{ column: 'discount', validation: DISCOUNT_RULE }]), undefined, baseXml(), COLUMNS);
+    assert.deepEqual(findings, [{ entity: 'lines', field: '-', reason: 'entity not exported (tab T9)' }]);
+  });
+
+  it('returns nothing when there is no SF entity and no field has validation', () => {
+    assert.deepEqual(compareEntity('lines', entity([{ column: 'discount' }, { column: 'qty', validation: {} }]), undefined, baseXml(), COLUMNS), []);
+  });
+});
+
+describe('compareSpec — entity not exported', () => {
+  it('reports the contract entity whose tab has no ETGO_SF_ENTITY row under the spec', () => {
+    const findings = compareSpec('sales-order', contractOf([{ column: 'discount', validation: DISCOUNT_RULE }], 'T404'), baseXml(), COLUMNS);
+    assert.deepEqual(findings, [{ entity: 'lines', field: '-', reason: 'entity not exported (tab T404)' }]);
+  });
+});
+
+describe('compareSpec — AD cache missing column', () => {
+  // A row whose AD_COLUMN_ID (CX) is not in the AD cache makes the entity unverifiable.
+  const withUnknownRow = () => {
+    const xml = baseXml();
+    xml.fields.push({ ETGO_SF_ENTITY_ID: 'E1', AD_COLUMN_ID: 'CX', MCP_CONFIG: '' });
+    return xml;
+  };
+  const priceField = (validation) => contractOf([{ column: 'PriceActual', ...(validation && { validation }) }]);
+
+  it('reports a field with validation and no resolved row when the entity has unresolved rows', () => {
+    const findings = compareSpec('sales-order', priceField({ min: 0 }), withUnknownRow(), COLUMNS);
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].field, 'PriceActual');
+    assert.match(findings[0].reason, /AD cache missing column \(1 unresolved row/);
+  });
+
+  it('does not report the same field without validation', () => {
+    assert.deepEqual(compareSpec('sales-order', priceField(), withUnknownRow(), COLUMNS), []);
+  });
+
+  it('skips silently when the entity has no unresolved rows', () => {
+    assert.deepEqual(compareSpec('sales-order', priceField({ min: 0 }), baseXml(), COLUMNS), []);
+  });
+
+  it('does not count rows with an empty AD_COLUMN_ID as unresolved', () => {
+    const xml = baseXml();
+    xml.fields.push({ ETGO_SF_ENTITY_ID: 'E1', AD_COLUMN_ID: '', MCP_CONFIG: '' });
+    assert.deepEqual(compareSpec('sales-order', priceField({ min: 0 }), xml, COLUMNS), []);
+  });
+});
+
+describe('compareSpec — several rows on one column', () => {
+  const twoRows = (first, second) => {
+    const xml = baseXml({ mcpDiscount: JSON.stringify({ validation: first }) });
+    xml.fields.push({ ETGO_SF_ENTITY_ID: 'E1', AD_COLUMN_ID: 'C1', MCP_CONFIG: JSON.stringify({ validation: second }) });
+    return xml;
+  };
+  const contract = contractOf([{ column: 'discount', validation: DISCOUNT_RULE }]);
+
+  it('reports nothing when both rows match', () => {
+    assert.deepEqual(compareSpec('sales-order', contract, twoRows(DISCOUNT_RULE, DISCOUNT_RULE), COLUMNS), []);
+  });
+
+  it('reports one finding when one row differs', () => {
+    assert.equal(compareSpec('sales-order', contract, twoRows(DISCOUNT_RULE, { max: 50 }), COLUMNS).length, 1);
+  });
+
+  it('reports two findings when both rows differ', () => {
+    assert.equal(compareSpec('sales-order', contract, twoRows({ max: 1 }, { max: 50 }), COLUMNS).length, 2);
+  });
+});
+
+describe('run — hardened cases', () => {
+  let root;
+  let xmlDir;
+
+  before(() => {
+    root = mkdtempSync(join(tmpdir(), 'neo-drift-hard-'));
+    xmlDir = join(root, 'sourcedata');
+    mkdirSync(xmlDir);
+    mkdirSync(join(root, 'cli/cache/ad-snapshot'), { recursive: true });
+    writeFileSync(join(root, 'cli/cache/ad-snapshot/cols.json'), JSON.stringify({
+      sql: COLUMN_SQL,
+      versions: { v1: { rows: [{ ad_column_id: 'C1', columnname: 'Discount' }] } },
+    }));
+    writeFileSync(join(xmlDir, 'ETGO_SF_SPEC.xml'), xmlOf('ETGO_SF_SPEC', [
+      { ETGO_SF_SPEC_ID: 'S1', NAME: 'sales-order' },
+      { ETGO_SF_SPEC_ID: 'S2', NAME: 'product' },
+    ]));
+    writeFileSync(join(xmlDir, 'ETGO_SF_ENTITY.xml'), xmlOf('ETGO_SF_ENTITY', [
+      { ETGO_SF_ENTITY_ID: 'E1', ETGO_SF_SPEC_ID: 'S1', AD_TAB_ID: 'T1' },
+      { ETGO_SF_ENTITY_ID: 'E2', ETGO_SF_SPEC_ID: 'S2', AD_TAB_ID: 'T1' },
+    ]));
+    // CX is not in the AD cache: one unresolved row in each entity.
+    writeFileSync(join(xmlDir, 'ETGO_SF_FIELD.xml'), xmlOf('ETGO_SF_FIELD', [
+      { ETGO_SF_ENTITY_ID: 'E1', AD_COLUMN_ID: 'CX', MCP_CONFIG: '' },
+      { ETGO_SF_ENTITY_ID: 'E2', AD_COLUMN_ID: 'CX', MCP_CONFIG: '' },
+    ]));
+    for (const spec of ['sales-order', 'product']) {
+      mkdirSync(join(root, 'artifacts', spec), { recursive: true });
+      writeFileSync(join(root, 'artifacts', spec, 'contract.json'),
+        JSON.stringify(contractOf([{ column: 'PriceActual', validation: { min: 0 } }])));
+    }
+  });
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  it('fails an enforced spec on an AD cache missing column', () => {
+    const { code, lines } = run({ root, xmlDir, enforced: ['sales-order'] });
+    assert.equal(code, 1);
+    assert.ok(lines.some((l) => l.startsWith('FAIL') && l.includes('sales-order: 1 field(s) drift')), lines.join('\n'));
+    assert.ok(lines.some((l) => l.includes('lines.PriceActual: AD cache missing column')), lines.join('\n'));
+  });
+
+  it('only warns for a non-enforced spec on an AD cache missing column', () => {
+    const { code, lines } = run({ root, xmlDir, enforced: [] });
+    assert.equal(code, 0);
+    assert.ok(lines.some((l) => l.startsWith('WARN') && l.includes('product: 1 field(s) drift')), lines.join('\n'));
+    assert.ok(lines.some((l) => l.startsWith('WARN') && l.includes('sales-order: 1 field(s) drift')), lines.join('\n'));
+  });
+
+  describe('contract without backendContract.entities', () => {
+    before(() => {
+      mkdirSync(join(root, 'artifacts', 'empty-window'), { recursive: true });
+      writeFileSync(join(root, 'artifacts', 'empty-window', 'contract.json'), JSON.stringify({ frontend: {} }));
+    });
+    after(() => rmSync(join(root, 'artifacts', 'empty-window'), { recursive: true, force: true }));
+
+    it('fails when the spec is enforced', () => {
+      const { code, lines } = run({ root, xmlDir, enforced: ['empty-window'] });
+      assert.equal(code, 1);
+      assert.ok(lines.includes('FAIL  empty-window: enforced but contract.json has no backendContract.entities'), lines.join('\n'));
+    });
+
+    it('prints nothing for it and exits 0 when not enforced', () => {
+      const { code, lines } = run({ root, xmlDir, enforced: [], verbose: true });
+      assert.equal(code, 0);
+      assert.ok(!lines.some((l) => l.includes('empty-window')), lines.join('\n'));
+    });
+  });
+});
+
+describe('CLI', () => {
+  for (const args of [['--xml-dir'], ['--xml-dir', '--verbose']]) {
+    it(`exits 2 with the usage line for: ${args.join(' ')}`, () => {
+      const res = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+      assert.equal(res.status, 2);
+      assert.match(res.stderr, /^Usage: node scripts\/check-neo-validation-drift\.js/);
+    });
+  }
 });
