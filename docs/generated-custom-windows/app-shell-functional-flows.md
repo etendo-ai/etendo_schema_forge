@@ -733,6 +733,15 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   per environment: an owner who dismissed First Steps (e.g. on the demo, before upgrading) never
   sees this row. Their refusal toast offers **Ir al calendario** instead, so they can still open
   periods, but they cannot regenerate the calendar from the UI.
+- **Mandatory group (ETP-6378).** A step with `mandatory: true` (only the calendar review row)
+  renders in its own card at the top, under a red **Obligatorio** tag and the hint "Completa este
+  requisito para poder operar con normalidad en Etendo."; every other step goes in a second card
+  under a grey **Configuración inicial** tag. The split is render-only (`FirstStepsPage.jsx`):
+  `steps` keeps its order, so the `N/total` counter, the sidebar badge and the row opened by
+  default (still the first incomplete step in catalogue order, normally Datos de tu empresa) are
+  unchanged. The row stays in the mandatory group once reviewed, shown as done. Without a
+  mandatory step (no review required, or a trial plan) the page shows a single card with no tags,
+  as before. The orange highlight ETP-5577 put on the pending row was removed.
 - **Gated row (`gateQuestionKey`).** The row asks a yes/no question that REPLACES its description
   and its action until it is answered. The only one today is **Configuración Fiscal** (a
   `productiveOnly` row, so a trial tenant never sees it): *"¿Debe informar las facturas a algún
@@ -763,6 +772,8 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
     state), `FirstStepsPage.vitest.jsx` (panel actions, refusals, Ver guía) and
     `first-steps-onboarding.mocked.spec.js` (row shown, Confirmar → `/calendar`, hidden without
     the marker).
+  - ETP-6378: `FirstStepsPage.vitest.jsx` (mandatory / setup groups, tags, no tags without a
+    mandatory step) and `first-steps-onboarding.mocked.spec.js` (row inside the mandatory group).
 - **Manual verification path:**
   1. On a productive tenant, open Primeros pasos → "Configuración Fiscal" and confirm it opens
      with the SIF question instead of the Configurar button.
