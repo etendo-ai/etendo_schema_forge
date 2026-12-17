@@ -58,6 +58,9 @@ function pastedImages(clipboardData, accept) {
   return images.map((file, index) => nameClipboardImage(file, index, images.length));
 }
 
+// Does this drag carry files (and not, say, a text selection)?
+const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+
 /**
  * ChatView — scrollable message area + file upload bar + input form.
  *
@@ -192,8 +195,61 @@ export function ChatView({
     [onFileChange, accept, isSending],
   );
 
+  // Drag & drop of files anywhere over the panel. A counter copes with nested dragenter/dragleave.
+  const [dragging, setDragging] = React.useState(false);
+  const dragDepth = React.useRef(0);
+  const dropEnabled = Boolean(onFileChange) && !isSending;
+
+  React.useEffect(() => {
+    if (!dropEnabled) {
+      dragDepth.current = 0;
+      setDragging(false);
+    }
+  }, [dropEnabled]);
+
+  const handleDragEnter = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  };
+  const handleDragOver = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    e.preventDefault(); // required so the browser lets us drop
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  };
+  const handleDragLeave = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  };
+  const handleDrop = (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault(); // never let the browser open the file
+    dragDepth.current = 0;
+    setDragging(false);
+    if (!dropEnabled) return;
+    const dropped = Array.from(e.dataTransfer?.files || []).filter((file) => isAccepted(file, accept));
+    if (dropped.length === 0) return;
+    // The same entry point as the paperclip's file input.
+    onFileChange({ target: { files: dropped, value: '' } });
+  };
+
   return (
-    <>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      data-testid="DropZone__61b427">
+      {dragging && (
+        <div
+          className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary"
+          data-testid="DropOverlay__61b427">
+          {ui('copilotDropFilesHere')}
+        </div>
+      )}
       {/* Message area */}
       <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-4">
         {error && (
@@ -412,6 +468,6 @@ export function ChatView({
           </div>
         </div>
       </form>
-    </>
+    </div>
   );
 }

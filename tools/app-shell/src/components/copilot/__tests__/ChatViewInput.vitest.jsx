@@ -172,6 +172,61 @@ describe('ChatView paste', () => {
   });
 });
 
+describe('ChatView drag and drop', () => {
+  const png = () => new File(['x'], 'image.png', { type: 'image/png' });
+  const zone = () => screen.getByTestId('DropZone__61b427');
+  const overlay = () => screen.queryByTestId('DropOverlay__61b427');
+  const filesDrag = (files = []) => ({ dataTransfer: { types: ['Files'], files } });
+
+  it('attaches a dropped accepted file through onFileChange', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} accept="image/*" onFileChange={onFileChange} />);
+    const notPrevented = fireEvent.drop(zone(), filesDrag([png()]));
+    expect(notPrevented).toBe(false); // the browser must not open the file
+    expect(onFileChange).toHaveBeenCalledTimes(1);
+    expect(onFileChange.mock.calls[0][0].target.files).toHaveLength(1);
+  });
+
+  it('ignores a dropped type the chat does not accept', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} accept=".pdf,application/pdf" onFileChange={onFileChange} />);
+    fireEvent.drop(zone(), filesDrag([png()]));
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the overlay while dragging files and hides it on leave and on drop', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} onFileChange={onFileChange} />);
+    expect(overlay()).toBeNull();
+    fireEvent.dragEnter(zone(), filesDrag());
+    expect(overlay()).toHaveTextContent('copilotDropFilesHere');
+    // nested enter/leave (moving over a child) keeps it visible
+    fireEvent.dragEnter(box(), filesDrag());
+    fireEvent.dragLeave(zone(), filesDrag());
+    expect(overlay()).not.toBeNull();
+    fireEvent.dragLeave(box(), filesDrag());
+    expect(overlay()).toBeNull();
+    fireEvent.dragEnter(zone(), filesDrag());
+    fireEvent.drop(zone(), filesDrag([png()]));
+    expect(overlay()).toBeNull();
+  });
+
+  it('shows no overlay for a text-only drag', () => {
+    render(<ChatView messages={[]} onFileChange={vi.fn()} />);
+    fireEvent.dragEnter(zone(), { dataTransfer: { types: ['text/plain'], files: [] } });
+    expect(overlay()).toBeNull();
+  });
+
+  it('is off while a reply is being sent', () => {
+    const onFileChange = vi.fn();
+    render(<ChatView messages={[]} isSending onFileChange={onFileChange} />);
+    fireEvent.dragEnter(zone(), filesDrag());
+    expect(overlay()).toBeNull();
+    fireEvent.drop(zone(), filesDrag([png()]));
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('ChatView emoji picker', () => {
   it('inserts the chosen emoji at the cursor', async () => {
     const user = userEvent.setup();
