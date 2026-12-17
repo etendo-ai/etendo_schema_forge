@@ -28,7 +28,12 @@ that was never pushed and exported is silently unenforced (ETP-6817: discount 15
 lines). `make check-neo-validation-drift` (`scripts/check-neo-validation-drift.js`, no DB) compares,
 per window, each contract field's `validation` with the `validation` section exported for the same
 column (spec by name, entity by tab, field by column via the AD cache; columns with no
-`ETGO_SF_FIELD` row are skipped, as `sf-push-neo` skips them).
+`ETGO_SF_FIELD` row are skipped, as `sf-push-neo` skips them). If two SF rows share a column, every
+one is compared. A validated contract field with no resolved row in an entity that has rows whose
+`AD_COLUMN_ID` the AD cache does not know is reported as `AD cache missing column` (unverifiable,
+not OK): refresh `cli/cache/ad-snapshot`.
+- An enforced window whose `contract.json` has no `backendContract.entities` fails. `--xml-dir`
+  without a value exits 2 with the usage line.
 
 - Windows in `ENFORCED_SPECS` fail it (exit 1); every other window is a `WARN` line with a count
   (`VERBOSE=1` lists the fields). ETP-6839 grows the list to all windows.

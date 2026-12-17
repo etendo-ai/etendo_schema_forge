@@ -70,38 +70,46 @@ export function loadColumnNames(cacheDir) {
   return names;
 }
 
-/**
- * Returns the drift findings of one window: each is { entity, field, expected, actual, reason }.
- * `xml` = { specs, entities, fields } parsed rows; `columnNames` = ad_column_id → lower-case name.
- */
-export function compareSpec(specName, contract, xml, columnNames) {
-  const findings = [];
-  const spec = xml.specs.find((s) => s.NAME === specName);
-  if (!spec) return [{ entity: '-', field: '-', reason: 'spec not exported (no ETGO_SF_SPEC row)' }];
-
-  for (const [entityKey, entity] of Object.entries(contract.backendContract?.entities ?? {})) {
-    const columnFields = (entity.fields ?? []).filter((f) => f.column);
-    const sfEntity = xml.entities.find(
-      (e) => e.ETGO_SF_SPEC_ID === spec.ETGO_SF_SPEC_ID && e.AD_TAB_ID === String(entity.tabId),
-    );
-    if (!sfEntity) {
-      if (columnFields.some((f) => canonical(f.validation))) {
-        findings.push({ entity: entityKey, field: '-', reason: `entity not exported (tab ${entity.tabId})` });
-      }
+/** ETGO_SF_FIELD rows of one entity grouped by lower-case column name, plus the rows whose column is unknown. */
+function rowsOfEntity(sfEntity, xml, columnNames) {
+  const byColumn = new Map();
+  let unresolved = 0;
+  for (const row of xml.fields) {
+    if (row.ETGO_SF_ENTITY_ID !== sfEntity.ETGO_SF_ENTITY_ID) continue;
+    const name = columnNames.get(row.AD_COLUMN_ID);
+    if (!name) {
+      if (row.AD_COLUMN_ID) unresolved++;
       continue;
     }
-    const rowsByColumn = new Map();
-    for (const row of xml.fields) {
-      if (row.ETGO_SF_ENTITY_ID !== sfEntity.ETGO_SF_ENTITY_ID) continue;
-      const name = columnNames.get(row.AD_COLUMN_ID);
-      if (name) rowsByColumn.set(name, row);
+    // Two SF rows on one column (sf-push-neo writes the first): every one is checked.
+    byColumn.set(name, [...(byColumn.get(name) ?? []), row]);
+  }
+  return { byColumn, unresolved };
+}
+
+/** Drift findings of one contract entity against its exported ETGO_SF_ENTITY rows. */
+export function compareEntity(entityKey, entity, sfEntity, xml, columnNames) {
+  const columnFields = (entity.fields ?? []).filter((f) => f.column);
+  if (!sfEntity) {
+    return columnFields.some((f) => canonical(f.validation))
+      ? [{ entity: entityKey, field: '-', reason: `entity not exported (tab ${entity.tabId})` }]
+      : [];
+  }
+  const { byColumn, unresolved } = rowsOfEntity(sfEntity, xml, columnNames);
+  const findings = [];
+  for (const field of columnFields) {
+    const expected = canonical(field.validation);
+    const rows = byColumn.get(field.column.toLowerCase());
+    if (!rows) {
+      // The row may be one whose AD_COLUMN_ID the AD cache does not know: unverifiable, not OK.
+      if (unresolved > 0 && expected) {
+        findings.push({ entity: entityKey, field: field.column, reason: `AD cache missing column (${unresolved} unresolved row(s) in entity; refresh cli/cache/ad-snapshot)` });
+      }
+      // Otherwise, as in sf-push-neo: a column without an ETGO_SF_FIELD row (AD_Client_ID,
+      // Created...) is never written, so there is nothing a push could fix.
+      continue;
     }
-    for (const field of columnFields) {
-      const expected = canonical(field.validation);
-      const row = rowsByColumn.get(field.column.toLowerCase());
-      // Same as sf-push-neo: a column without an ETGO_SF_FIELD row (system columns such as
-      // AD_Client_ID, Created) is never written, so there is nothing a push could fix.
-      if (!row) continue;
+    for (const row of rows) {
       const actual = canonical(mcpValidation(row.MCP_CONFIG));
       if (expected !== actual) {
         findings.push({ entity: entityKey, field: field.column, expected, actual, reason: 'validation differs' });
@@ -111,9 +119,43 @@ export function compareSpec(specName, contract, xml, columnNames) {
   return findings;
 }
 
+/**
+ * Returns the drift findings of one window: each is { entity, field, expected, actual, reason }.
+ * `xml` = { specs, entities, fields } parsed rows; `columnNames` = ad_column_id → lower-case name.
+ */
+export function compareSpec(specName, contract, xml, columnNames) {
+  const spec = xml.specs.find((s) => s.NAME === specName);
+  if (!spec) return [{ entity: '-', field: '-', reason: 'spec not exported (no ETGO_SF_SPEC row)' }];
+  return Object.entries(contract.backendContract?.entities ?? {}).flatMap(([entityKey, entity]) => {
+    const sfEntity = xml.entities.find(
+      (e) => e.ETGO_SF_SPEC_ID === spec.ETGO_SF_SPEC_ID && e.AD_TAB_ID === String(entity.tabId),
+    );
+    return compareEntity(entityKey, entity, sfEntity, xml, columnNames);
+  });
+}
+
 function formatFinding(f) {
   const values = f.expected !== undefined ? ` contract=${f.expected ?? 'none'} exported=${f.actual ?? 'none'}` : '';
   return `    ${f.entity}.${f.field}: ${f.reason}${values}`;
+}
+
+/** Report lines of one window; `failed` is true when it breaks the check. */
+function specReport(spec, contract, ctx) {
+  const isEnforced = ctx.enforced.includes(spec);
+  if (!contract.backendContract?.entities) {
+    return isEnforced
+      ? { failed: true, lines: [`FAIL  ${spec}: enforced but contract.json has no backendContract.entities`] }
+      : { failed: false, lines: [] };
+  }
+  const findings = compareSpec(spec, contract, ctx.xml, ctx.columnNames);
+  if (findings.length === 0) {
+    return { failed: false, lines: isEnforced || ctx.verbose ? [`OK    ${spec}`] : [] };
+  }
+  const head = isEnforced
+    ? `FAIL  ${spec}: ${findings.length} field(s) drift`
+    : `WARN  ${spec}: ${findings.length} field(s) drift (not enforced yet, ETP-6839)`;
+  const details = isEnforced || ctx.verbose ? findings.map(formatFinding) : [];
+  return { failed: isEnforced, lines: [head, ...details] };
 }
 
 export function run({ root = process.cwd(), xmlDir, verbose = false, enforced = ENFORCED_SPECS } = {}) {
@@ -129,18 +171,12 @@ export function run({ root = process.cwd(), xmlDir, verbose = false, enforced = 
   const specs = readdirSync(artifactsDir).filter((d) => existsSync(join(artifactsDir, d, 'contract.json'))).sort();
   const lines = [];
   let failed = 0;
+  const ctx = { xml, columnNames, enforced, verbose };
   for (const spec of specs) {
     const contract = JSON.parse(readFileSync(join(artifactsDir, spec, 'contract.json'), 'utf8'));
-    if (!contract.backendContract?.entities) continue;
-    const isEnforced = enforced.includes(spec);
-    const findings = compareSpec(spec, contract, xml, columnNames);
-    if (findings.length === 0) {
-      if (isEnforced || verbose) lines.push(`OK    ${spec}`);
-      continue;
-    }
-    if (isEnforced) failed++;
-    lines.push(`${isEnforced ? 'FAIL ' : 'WARN '} ${spec}: ${findings.length} field(s) drift${isEnforced ? '' : ' (not enforced yet, ETP-6839)'}`);
-    if (isEnforced || verbose) lines.push(...findings.map(formatFinding));
+    const report = specReport(spec, contract, ctx);
+    if (report.failed) failed++;
+    lines.push(...report.lines);
   }
   for (const spec of enforced.filter((s) => !specs.includes(s))) {
     failed++;
@@ -155,10 +191,10 @@ export function run({ root = process.cwd(), xmlDir, verbose = false, enforced = 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const xmlIdx = args.indexOf('--xml-dir');
-  const { code, lines } = run({
-    xmlDir: xmlIdx >= 0 ? resolve(args[xmlIdx + 1]) : undefined,
-    verbose: args.includes('--verbose'),
-  });
+  const xmlArg = xmlIdx >= 0 ? args[xmlIdx + 1] : undefined;
+  const { code, lines } = xmlIdx >= 0 && (!xmlArg || xmlArg.startsWith('--'))
+    ? { code: 2, lines: ['Usage: node scripts/check-neo-validation-drift.js [--xml-dir <sourcedata>] [--verbose]'] }
+    : run({ xmlDir: xmlArg ? resolve(xmlArg) : undefined, verbose: args.includes('--verbose') });
   (code ? console.error : console.log)(lines.join('\n'));
   process.exit(code);
 }
