@@ -6,6 +6,7 @@ import { loadCredentials } from '../../helpers/purchase-helpers.js';
 import {
   CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, ensureCustomField, fillCustomField,
   isCustomFieldsOn, listDefinitions, openCustomFieldsTab, readRecordCustomFields, removeCustomField, saveCustomFieldsTab,
+  withSalesOrderCompletionLock,
 } from '../../helpers/custom-fields-helpers.js';
 
 /**
@@ -35,7 +36,9 @@ test.describe('Custom fields — mandatory field on completion', { tag: CUSTOM_F
     try {
       await adminLogin(page);
       if (await isCustomFieldsOn(page)) {
-        for (const row of await listDefinitions(page)) if (row.searchKey === CODE) await removeCustomField(page, row);
+        await withSalesOrderCompletionLock(async () => {
+          for (const row of await listDefinitions(page)) if (row.searchKey === CODE) await removeCustomField(page, row);
+        });
       }
     } finally {
       await page.close();
@@ -47,7 +50,8 @@ test.describe('Custom fields — mandatory field on completion', { tag: CUSTOM_F
     test.skip(!(await isCustomFieldsOn(page)), 'the custom-fields flag is off for this account');
     const target = (await customFieldTargets(page)).find((row) => row.spec === 'sales-order');
     let definition = null;
-    try {
+    // Held until the definition is gone: no other spec completes a sales order while it binds.
+    await withSalesOrderCompletionLock(async () => { try {
       const draft = await createDraftSalesOrderWithLine(page);
       test.skip(Boolean(draft.skipReason), draft.skipReason);
       definition = await ensureCustomField(page, {
@@ -69,6 +73,20 @@ test.describe('Custom fields — mandatory field on completion', { tag: CUSTOM_F
       const panel = await openCustomFieldsTab(page);
       await fillCustomField(page, panel, definition, 'mandatory-filled');
       expect((await saveCustomFieldsTab(page, panel)).status()).toBe(200);
+
+      // Emptying it again on the draft is refused by the server too, and the tab names the field.
+      await fillCustomField(page, panel, definition, '');
+      const cleared = await saveCustomFieldsTab(page, panel);
+      expect(cleared.status()).toBe(422);
+      const clearedBody = await cleared.json();
+      expect(clearedBody.error).toEqual(expect.objectContaining({ messageKeys: ['ETGO_CustomFieldMandatory'], field: definition.id }));
+      // The field's label is on screen anyway: what must show is the server's own sentence, which names the field.
+      const message = clearedBody.error?.message ?? '';
+      expect(message).toContain(definition.name);
+      await expect(page.getByText(message, { exact: false }).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 });
+      expect((await readRecordCustomFields(page, target, draft.id)).values[definition.id]).toBe('mandatory-filled');
+
+      await page.goto(`/sales-order/${draft.id}`);
       await confirmSalesOrder(page);
       await expect(page.getByTestId('document-status-pill').first()).toHaveAttribute('data-status', 'CO', { timeout: 60_000 });
       expect((await readRecordCustomFields(page, target, draft.id)).values[definition.id]).toBe('mandatory-filled');
@@ -78,6 +96,6 @@ test.describe('Custom fields — mandatory field on completion', { tag: CUSTOM_F
       for (const row of await listDefinitions(page)) {
         if (row.searchKey === CODE || row.id === definition?.id) await removeCustomField(page, row);
       }
-    }
+    } });
   });
 });

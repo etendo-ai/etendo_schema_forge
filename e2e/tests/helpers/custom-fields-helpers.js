@@ -14,6 +14,9 @@
  * - A definition is never mandatory except when a spec passes `mandatory: true` explicitly (only the isolated
  *   mandatory spec does): an active mandatory field refuses every completion of its window.
  */
+import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { apiAuthHeaders } from './auth.js';
 
@@ -34,6 +37,7 @@ async function neo(page, method, path, data) {
   const headers = await apiAuthHeaders(page);
   const res = await page.request.fetch(path, {
     method,
+    timeout: 60_000, // a cold backend answers the first attribute-definition read slowly
     headers: data === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
     data: data === undefined ? undefined : JSON.stringify(data),
   });
@@ -46,6 +50,19 @@ async function neo(page, method, path, data) {
 const rowsOf = (body) => body?.response?.data ?? [];
 
 /**
+ * One page of a target window's list as the grid asks for it: `attrGrid=true` plus the custom-field filters
+ * (`[{definitionId, operator, value}]`, AND-ed) and sort. Answers the row ids in the order the backend gave them.
+ */
+export async function readCustomFieldGrid(page, target, { filters = [], sortDef, sortDir = 'asc' } = {}) {
+  const params = new URLSearchParams({ _startRow: '0', _endRow: '99', attrGrid: 'true' });
+  if (filters.length) params.set('attrFilters', JSON.stringify(filters));
+  if (sortDef) { params.set('attrSortDef', sortDef); params.set('attrSortDir', sortDir); }
+  const { status, body } = await neo(page, 'GET', `${target.url}?${params}`);
+  if (status !== 200) throw new Error(`grid read of ${target.spec} answered ${status}: ${JSON.stringify(body).slice(0, 300)}`);
+  return rowsOf(body).map((row) => row.id);
+}
+
+/**
  * The custom-fields flag for the logged-in account: `'on'`, `'off'` (403 `feature_disabled`) or `'forbidden'`
  * (another 403: the role may not use Settings › Custom fields). `E2E_CUSTOM_FIELDS_FLAG=on|off` (set by CI)
  * answers without asking.
@@ -53,7 +70,17 @@ const rowsOf = (body) => body?.response?.data ?? [];
 export async function customFieldsFlagState(page) {
   const forced = process.env.E2E_CUSTOM_FIELDS_FLAG;
   if (forced === 'on' || forced === 'off') return forced;
-  const { status, body } = await neo(page, 'GET', `${DEFINITIONS}?attributeTargets=true`);
+  let status;
+  let body;
+  // Bounded retry: a timeout or a 5xx on a cold start must neither fail the spec nor skip it as "off".
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      ({ status, body } = await neo(page, 'GET', `${DEFINITIONS}?attributeTargets=true`));
+      if (status < 500 || attempt === 3) break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   if (status === 200) return 'on';
   if (status === 403) return body?.error?.code === 'feature_disabled' ? 'off' : 'forbidden';
   throw new Error(`custom-fields flag probe answered ${status}`);
@@ -217,8 +244,9 @@ const CLONE_FROM = Object.freeze({
   'return-to-vendor-shipment': 'goods-receipt',
 });
 const DOCUMENT_TYPE_FIELDS = ['documentType', 'transactionDocument'];
-// Windows whose records only another flow creates (a return order comes from a return wizard): a header POSTed to
-// them gets an ordinary order type, which the window then refuses as outside it. Only an existing record is used.
+// Return windows: a header POSTed (or PATCHed) to them with the client's return document type ("RFC Order",
+// "RTV Order") is saved with the ordinary order type instead, so the window refuses its custom fields as outside
+// it (ETP-6592, checked on a live backend). Only an existing return order is used.
 const NOT_CREATABLE = Object.freeze(['return-from-customer', 'return-to-vendor']);
 
 function copyable(source) {
@@ -258,7 +286,7 @@ export async function ensureEditableRecord(page, target, targets, scope = 'e2e')
     if ((await readRecordCustomFields(page, target, row.id)).editable) return { id: row.id, created: false };
   }
   if (NOT_CREATABLE.includes(target.spec)) {
-    return { skipReason: `${target.spec}: no editable record, and the window cannot create one on its own (its records come from a return flow)` };
+    return { skipReason: `${target.spec}: no editable record, and the window cannot create one on its own (the backend saves a POSTed return order with the ordinary order type, outside this window)` };
   }
   const sourceTarget = targets.find((row) => row.spec === CLONE_FROM[target.spec]) ?? target;
   const [source] = await firstRows(page, sourceTarget.url, 1);
@@ -363,10 +391,43 @@ export async function confirmSalesOrder(page) {
   await page.getByTestId('sales-order-confirm-submit').click();
 }
 
+const COMPLETION_LOCK = join(tmpdir(), 'etendo-e2e-sales-order-completion.lock');
+const STALE_LOCK_MS = 10 * 60_000;
+
+/**
+ * Runs `fn` holding a machine-wide lock on sales-order completion. While the mandatory spec's definition is active,
+ * EVERY sales-order completion is refused, so that spec holds this lock for its whole life and every other
+ * custom-fields spec that completes a sales order takes it too: with any number of workers, the two never overlap.
+ * An atomic `mkdir` is the lock; one left by a killed run is taken over after STALE_LOCK_MS.
+ */
+export async function withSalesOrderCompletionLock(fn, { waitMs = 9 * 60_000 } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      mkdirSync(COMPLETION_LOCK);
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - statSync(COMPLETION_LOCK).mtimeMs > STALE_LOCK_MS) rmSync(COMPLETION_LOCK, { recursive: true, force: true });
+      } catch { /* released meanwhile */ }
+      if (Date.now() > deadline) throw new Error(`sales-order completion lock still held after ${waitMs} ms: ${COMPLETION_LOCK}`);
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(COMPLETION_LOCK, { recursive: true, force: true });
+  }
+}
+
 /** Opens the sales order `id`, confirms it and waits for the CO status pill. */
 export async function completeSalesOrder(page, id) {
-  await page.goto(`/sales-order/${id}`);
-  await expect(page.getByTestId('action-save')).toBeEnabled({ timeout: 45_000 });
-  await confirmSalesOrder(page);
-  await expect(page.getByTestId('document-status-pill').first()).toHaveAttribute('data-status', 'CO', { timeout: 60_000 });
+  await withSalesOrderCompletionLock(async () => {
+    await page.goto(`/sales-order/${id}`);
+    await expect(page.getByTestId('action-save')).toBeEnabled({ timeout: 45_000 });
+    await confirmSalesOrder(page);
+    await expect(page.getByTestId('document-status-pill').first()).toHaveAttribute('data-status', 'CO', { timeout: 60_000 });
+  });
 }

@@ -8,7 +8,7 @@ import { login } from '../../helpers/auth.js';
 import { loadCredentials } from '../../helpers/purchase-helpers.js';
 import { ensureFinancialAccountSetup } from '../../helpers/financial-account-helpers.js';
 import {
-  API_ONLY_TARGETS, CF_DATE, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
+  API_ONLY_TARGETS, CF_DATE, readCustomFieldGrid, withSalesOrderCompletionLock, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
   customFieldControl, ensureCustomField, ensureCustomFieldSet, ensureEditableRecord, fillCustomField, firstRows, isCustomFieldsOn, listDefinitions,
   openCustomFieldsTab, readRecordCustomFields, removeCustomField, removeCustomFieldsByPrefix, saveCustomFieldsTab,
   writeRecordCustomFields,
@@ -71,6 +71,27 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
       }
     } finally {
       await page.close();
+    }
+  });
+
+  test('Settings offers the 25 opted-in windows, not the 3 without a record tab', async ({ page }) => {
+    await loginWithFlag(page);
+    // A field the backend still accepts on a hidden window must not surface it, nor break the page.
+    const hidden = await ensureCustomField(page, { spec: 'payment-term', code: 'e2e_hidden_payment_term', name: 'E2E Hidden', dataType: 'T' });
+    try {
+      await page.goto('/custom-fields');
+      const windows = page.getByTestId('CustomFieldsSettingsPage__windows').locator('[data-testid^="CustomFieldsSettingsPage__window-"]');
+      await expect(windows.first()).toBeVisible({ timeout: 30_000 });
+      await expect(windows).toHaveCount(25);
+      for (const spec of API_ONLY_TARGETS) {
+        await expect(page.getByTestId(`CustomFieldsSettingsPage__window-${spec}`)).toHaveCount(0);
+      }
+      await expect(page.getByText(hidden.name, { exact: true })).toHaveCount(0);
+      await page.getByTestId('CustomFieldsSettingsPage__window-contacts').click();
+      await expect(page.getByTestId('CustomFieldsSettingsPage__fields')
+        .or(page.getByTestId('CustomFieldsSettingsPage__empty')).first()).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await removeCustomField(page, hidden);
     }
   });
 
@@ -155,8 +176,10 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     await expect(panel.getByTestId('custom-fields-save')).toHaveCount(0);
     expectStoredValues((await readRecordCustomFields(page, target, draft.id)).values, set, { text, number: 7, listKey: 'GAMMA' });
 
-    await confirmSalesOrder(page);
-    await expect(page.getByTestId('document-status-pill').first()).toHaveAttribute('data-status', 'CO', { timeout: 60_000 });
+    await withSalesOrderCompletionLock(async () => {
+      await confirmSalesOrder(page);
+      await expect(page.getByTestId('document-status-pill').first()).toHaveAttribute('data-status', 'CO', { timeout: 60_000 });
+    });
 
     await openRecord(page, 'sales-order', draft.id);
     const locked = await openCustomFieldsTab(page);
@@ -196,6 +219,63 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     } finally {
       await removeCustomField(page, definition);
     }
+  });
+
+  // Beyond sales-order: a window locked by PROCESSED (payment-in) and a purchase document locked by its status.
+  for (const spec of ['payment-in', 'purchase-order']) {
+    test(`a processed ${spec} shows its custom fields read-only and refuses a write`, async ({ page }) => {
+      await loginWithFlag(page);
+      const target = (await customFieldTargets(page)).find((row) => row.spec === spec);
+      const processed = (await firstRows(page, target.url, 50)).find((row) => row.processed === true);
+      test.skip(!processed, `no processed ${spec} in this tenant`);
+      const code = `e2e_lock_${spec.replaceAll('-', '_')}`;
+      const definition = await ensureCustomField(page, { spec, code, name: 'E2E Lock', dataType: 'T' });
+      try {
+        expect((await readRecordCustomFields(page, target, processed.id)).editable).toBe(false);
+        const refused = await writeRecordCustomFields(page, target, processed.id, { [definition.id]: 'after-processing' });
+        expect(refused.status, JSON.stringify(refused.body).slice(0, 200)).toBe(422);
+        expect((await readRecordCustomFields(page, target, processed.id)).values[definition.id] ?? null).toBeNull();
+
+        await openRecord(page, spec, processed.id);
+        const panel = await openCustomFieldsTab(page);
+        await expect(panel.getByTestId('custom-fields-locked-hint')).toBeVisible();
+        await expect(panel.getByTestId(`field-${definition.id}`)).not.toBeEditable();
+        await expect(panel.getByTestId('custom-fields-save')).toHaveCount(0);
+      } finally {
+        await removeCustomField(page, definition);
+      }
+    });
+  }
+
+  test('the grid filters by a date and a list column and sorts by the date', async ({ page }) => {
+    await loginWithFlag(page);
+    const contacts = (await customFieldTargets(page)).find((row) => row.spec === 'contacts');
+    const set = await ensureCustomFieldSet(page, 'contacts', 'contacts');
+    const rows = (await firstRows(page, contacts.url, 3)).slice(0, 3);
+    test.skip(rows.length < 3, 'needs three contacts');
+    const marker = `e2e-dl-${Date.now().toString(36)}`;
+    const seeded = rows.map((row, index) => ({
+      id: row.id, date: ['2026-01-10', '2026-02-10', '2026-03-10'][index], list: ['ALPHA', 'BETA', 'BETA'][index],
+    }));
+    for (const row of seeded) {
+      const res = await writeRecordCustomFields(page, contacts, row.id, {
+        [set.T.id]: `${marker}-${row.id}`, [set.D.id]: row.date, [set.L.id]: row.list,
+      });
+      expect(res.status, JSON.stringify(res.body).slice(0, 200)).toBe(200);
+    }
+    // The marker keeps other contacts' values out; date and list then narrow the three seeded rows.
+    const mine = { definitionId: set.T.id, operator: 'iContains', value: marker };
+    const [a, b, c] = seeded.map((row) => row.id);
+    const read = (filters, sort = {}) => readCustomFieldGrid(page, contacts, { filters: [mine, ...filters], ...sort });
+
+    expect((await read([{ definitionId: set.D.id, operator: 'greaterThan', value: '2026-01-31' }])).sort()).toEqual([b, c].sort());
+    expect(await read([{ definitionId: set.L.id, operator: 'equals', value: 'ALPHA' }])).toEqual([a]);
+    expect((await read([
+      { definitionId: set.D.id, operator: 'lessThan', value: '2026-03-01' },
+      { definitionId: set.L.id, operator: 'equals', value: 'BETA' },
+    ]))).toEqual([b]);
+    expect(await read([], { sortDef: set.D.id, sortDir: 'asc' })).toEqual([a, b, c]);
+    expect(await read([], { sortDef: set.D.id, sortDir: 'desc' })).toEqual([c, b, a]);
   });
 
   test('the list shows custom columns that filter with AND and sort both ways', async ({ page }) => {
