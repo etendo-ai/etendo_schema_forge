@@ -538,7 +538,7 @@ need** through `e2e/tests/helpers/custom-fields-helpers.js`, so they run in any 
 
 | Spec | Covers | Runs when |
 |---|---|---|
-| `platform/custom-fields.integration.spec.js` | Settings lists the 25 opted-in windows and none of `payment-term`, `return-from-customer`, `return-to-vendor` (a field created on `payment-term` through the API neither shows nor breaks the page); Settings creates the four types (text, number, date, list with options); a contact keeps one value of each type after a reload; a draft sales order keeps them and, once confirmed, shows them read-only with `custom-fields-locked-hint` and the server refuses a write (422); the list shows `cf:` columns from the column chooser, filters with two AND conditions (number `greaterThan`, text `iContains`) and sorts asc/desc on the number and the text column; the grid's backend filters by a date and a list column (AND) and sorts by the date both ways; a processed payment-in and a completed purchase order show their fields read-only and refuse a write (422); a cash and a bank financial account show the tab (last in the account's own tab strip) and keep a value after a reload; a smoke per target window (28: the tab appears on an editable record and a text value saves and reloads; `payment-term`, `return-from-customer` and `return-to-vendor` have no tab, so they save and re-read through the record API) | flag on (skips otherwise) |
+| `platform/custom-fields.integration.spec.js` | Settings lists exactly the windows whose generated contract opts into `window.customFields` (`settingsWindowSpecs` reads `artifacts/<spec>/contract.json`; 25 today) and none of `payment-term`, `return-from-customer`, `return-to-vendor` (a field created on `payment-term` through the API neither shows nor breaks the page); Settings creates the four types (text, number, date, list with options); a contact keeps one value of each type after a reload; a draft sales order keeps them and, once confirmed, shows them read-only with `custom-fields-locked-hint` and the server refuses a write (422); the list shows `cf:` columns from the column chooser, filters with two AND conditions (number `greaterThan`, text `iContains`) and sorts asc/desc on the number and the text column; the grid's backend filters by a date and a list column (AND) and sorts by the date both ways; a processed payment-in and a completed purchase order show their fields read-only and refuse a write (422); a cash and a bank financial account show the tab (last in the account's own tab strip) and keep a value after a reload; a smoke per target window (28: the tab appears on an editable record and a text value saves and reloads; `payment-term`, `return-from-customer` and `return-to-vendor` have no tab, so they save and re-read through the record API) | flag on (skips otherwise) |
 | `platform/custom-fields-mandatory.integration.spec.js` | a mandatory text field refuses confirming a sales order (`422`, `ETGO_CustomFieldMandatoryMissing`, the field name shown in the UI); emptied again on the draft, the tab's save is refused too (`ETGO_CustomFieldMandatory`, the server's sentence naming the field shown); filled from the tab, the order completes | flag on; serial and isolated |
 | `platform/custom-fields-negative.integration.spec.js` | flag on: `dataType` `X`/`R` refused (`ETGO_CustomFieldUnsupportedType`) and nothing stored; a non-admin (invited user, Sales template role) has no menu entry, `/custom-fields` shows `CustomFieldsSettingsPage__noAccess` with no `attribute-definition` request, and the backend answers 403; a second client sees none of the fields, `GET` of the definition id or of the record answers no row (NEO answers an unreadable id like a missing one: 200, empty `data`) and `PATCH` of the value id answers 404. Flag off: no menu entry, no tab (a contact, and a financial account's own detail), no `cf:` column, and `attribute-definition` and `attrGrid` answer `403 feature_disabled` | each block skips in the other flag state |
 | `sales/custom-fields-manual-role.integration.spec.js` | the record tab for a **manual role** (reaches Contacts and Sales Order, not Settings): a contact value saves through `/sws/neo/contacts/...?attrValues=true` and survives a reload, a completed sales order is read-only with the locked hint, and neither sends a request to `attribute-definition` | flag on |
@@ -546,7 +546,9 @@ need** through `e2e/tests/helpers/custom-fields-helpers.js`, so they run in any 
 **Sales-order completion lock.** While the mandatory definition is active the backend refuses every sales-order
 completion, so the mandatory spec holds a machine-wide lock (`withSalesOrderCompletionLock`, an atomic `mkdir` in
 the OS temp dir) for its whole test and its cleanup, and every other custom-fields completion (`completeSalesOrder`,
-the main spec's sales-order case) takes the same lock: the two never overlap, with any number of workers. A spec
+the main spec's sales-order case) takes the same lock: the two never overlap, with any number of workers. The lock
+directory holds its owner's pid, so a lock left by a killed run is taken over at once (the pid is gone), or after
+10 minutes when no pid can be read; a waiter gives up after 9 minutes with the lock path in the error. A spec
 outside `@custom-fields` that completes sales orders does not take it, so a local run of the whole integration
 project with the flag on should keep `workers: 1` (the project's default).
 
@@ -569,9 +571,12 @@ sink** (`E2E_EMAIL_SINK=1`, backend pointed at it); without it those cases skip 
 
 ```bash
 cd e2e
-E2E_USE_MOCK=0 E2E_EMAIL_SINK=1 BASE_URL=http://localhost:3104 E2E_USER=<admin> E2E_PASSWORD=<password> \
+CI=1 E2E_USE_MOCK=0 E2E_EMAIL_SINK=1 BASE_URL=http://localhost:3104 E2E_USER=<admin> E2E_PASSWORD=<password> \
   npx playwright test --project=integration --grep @custom-fields
 ```
+
+`CI=1` runs headless (`playwright.config.js` is headed outside CI) and also turns on `forbidOnly` and one retry
+(`E2E_RETRIES=0` to disable it); drop it to watch the run. `make test-e2e-headless` sets it already.
 
 > **Failure output holds the password — delete it.** When a test fails, Playwright's output in
 > `e2e/test-results/` (page snapshots, traces, videos of the login step) and the HTML report in

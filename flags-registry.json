@@ -3479,9 +3479,11 @@
         "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
         "tools/app-shell/src/pages/custom-fields/customFieldsApi.js",
         "tools/app-shell/src/pages/custom-fields/customFieldTargets.js",
-        "gateway/src/public-api/custom-fields.ts"
+        "gateway/src/public-api/custom-fields.ts",
+        "tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx",
+        "tools/app-shell/src/pages/custom-fields/customFieldWindows.js"
       ],
-      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol.",
+      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol. ETP-6592 adds the generic CustomFieldsTab (also mounted by the hand-written financial-account detail) and customFieldWindows.js (Settings offers only the windows whose contract opts into window.customFields). The financial-account index.jsx and DetailTabs.jsx are deliberately NOT listed: they are shared window files that only hold toggle points (CUSTOM_FIELDS_CAPABILITY in index.jsx, the customFields tab definition in DetailTabs.jsx), found by the symbols and counted as removal cost.",
       "testSpecs": {
         "unit": [
           {
@@ -3498,6 +3500,41 @@
           },
           {
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.entityForm.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldWindows.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/index.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/DetailTabs.vitest.jsx"
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/platform/custom-fields.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-mandatory.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-negative.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js"
+          },
+          {
+            "path": "gateway/e2e/custom-fields.e2e.ts"
+          },
+          {
+            "path": "gateway/e2e/custom-fields-mandatory.serial.ts"
           }
         ]
       },
