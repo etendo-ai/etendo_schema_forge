@@ -238,6 +238,31 @@ describe('ChatView emoji picker', () => {
     expect(box().selectionStart).toBe('hola👍'.length);
   });
 
+  it('keeps the caret right after the emoji once the popover has closed', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="hola mundo" />);
+    box().focus();
+    box().setSelectionRange(4, 4);
+    await user.click(screen.getByLabelText('copilotInsertEmoji'));
+    await user.click(await screen.findByRole('button', { name: '😀' }));
+    // simulate a focus return that resets the caret to the start
+    box().setSelectionRange(0, 0);
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    expect(box()).toHaveValue('hola😀 mundo');
+    expect(box().selectionStart).toBe('hola😀'.length);
+    expect(box().selectionEnd).toBe('hola😀'.length);
+  });
+
+  it('appends at the end and puts the caret there when the box was never focused', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="hola" />);
+    await user.click(screen.getByLabelText('copilotInsertEmoji'));
+    await user.click(await screen.findByRole('button', { name: '😀' }));
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    expect(box()).toHaveValue('hola😀');
+    expect(box().selectionStart).toBe('hola😀'.length);
+  });
+
   it('replaces the selected text with the emoji', async () => {
     const user = userEvent.setup();
     render(<Host initial="hola mundo" />);

@@ -146,24 +146,54 @@ export function ChatView({
     el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
   }, [input]);
 
-  // Put the caret where an insertion ended, once the controlled value has re-rendered.
-  const pendingCaret = React.useRef(null);
+  // Caret bookkeeping. `lastCaret` is where the caret must be after an insertion (null = none pending).
+  // `userCaret` is the last position/selection the user actually set (typing, click, arrows); null = never
+  // (the auto-focus on mount does not count: its caret is the browser's default, often 0).
+  const lastCaret = React.useRef(null);
+  const userCaret = React.useRef(null);
+  const rememberSelection = React.useCallback((e) => {
+    const el = e.currentTarget;
+    userCaret.current = { start: el.selectionStart, end: el.selectionEnd };
+  }, []);
+
+  const applyCaret = React.useCallback(() => {
+    const el = inputRef.current;
+    if (!el || lastCaret.current == null) return;
+    el.setSelectionRange(lastCaret.current, lastCaret.current);
+  }, []);
+
+  // Once the controlled value has re-rendered, put the caret after the inserted text.
   React.useLayoutEffect(() => {
-    if (pendingCaret.current == null || !inputRef.current) return;
-    inputRef.current.setSelectionRange(pendingCaret.current, pendingCaret.current);
-    pendingCaret.current = null;
-  }, [input]);
+    applyCaret();
+  }, [input, applyCaret]);
 
   const insertAtCursor = React.useCallback(
     (text) => {
+      // Last selection the user made; else the live one, unless it is the untouched default (0,0):
+      // then append at the end rather than trusting the browser's default caret.
       const el = inputRef.current;
-      const start = el?.selectionStart ?? input.length;
-      const end = el?.selectionEnd ?? input.length;
-      pendingCaret.current = start + text.length;
+      const live = el ? { start: el.selectionStart, end: el.selectionEnd } : null;
+      const sel = userCaret.current || (live && (live.start || live.end) ? live : null);
+      const start = sel ? Math.min(sel.start, input.length) : input.length;
+      const end = sel ? Math.min(sel.end, input.length) : input.length;
+      lastCaret.current = start + text.length;
+      userCaret.current = { start: lastCaret.current, end: lastCaret.current };
       onInputChange?.(input.slice(0, start) + text + input.slice(end));
     },
     [input, onInputChange],
   );
+
+  // The popover returns focus after closing; set the caret again once that has settled.
+  const handleEmojiClosed = React.useCallback(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    applyCaret();
+    requestAnimationFrame(() => {
+      applyCaret();
+      lastCaret.current = null;
+    });
+  }, [applyCaret]);
 
   const handleKeyDown = React.useCallback(
     (e) => {
@@ -425,9 +455,15 @@ export function ChatView({
             ref={inputRef}
             rows={3}
             value={input}
-            onChange={(e) => onInputChange?.(e.target.value)}
+            onChange={(e) => {
+              rememberSelection(e);
+              onInputChange?.(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
+            onKeyUp={rememberSelection}
+            onMouseUp={rememberSelection}
+            onBlur={(e) => userCaret.current && rememberSelection(e)}
             placeholder={inputPlaceholder || ui('askSomething')}
             title={ui('copilotInputHint')}
             className={TEXTAREA_CLASS}
@@ -451,7 +487,7 @@ export function ChatView({
 
               <EmojiPicker
                 onSelect={insertAtCursor}
-                onClosed={() => inputRef.current?.focus()}
+                onClosed={handleEmojiClosed}
                 disabled={isSending}
                 data-testid="EmojiPicker__61b427" />
             </div>
