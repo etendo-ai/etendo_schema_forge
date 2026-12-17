@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { createQueryKey, useOptionalDataCache } from '@etendo-ai/app-shell-core/data';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
@@ -8,7 +9,8 @@ import { EntityForm } from '@/components/contract-ui/EntityForm.jsx';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
 import { readRecordFields, writeRecordFields } from '@/pages/custom-fields/customFieldsApi.js';
 import {
-  buildWritePayload, changedKeys, formData, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, changedKeys, formData, keepUnchangedDrafts, sortedDefinitions, storedValues, textFieldsAtLimit,
+  toFormFields,
 } from './customFieldsRecord.js';
 
 /**
@@ -20,8 +22,10 @@ import {
  * Props (DetailView passes the record props to every tab-placement custom component; see AttachmentsTab):
  *   recordId, data, isNew   - the record. A new record has no id to read against: the tab is hidden until the
  *                             record is saved (static `hiddenWhileNew`, read by DetailView) and renders nothing.
- *   spec                    - the window's spec, the `attrSpec` of both calls.
- *   tableName, config       - accepted for the generator's item shape; the record calls need only the spec.
+ *   spec, entity            - the window's spec and its header entity (DetailView's `entity`): both calls go
+ *                             through the record's own window (`/<spec>/<entity>/<id>?attrValues=true`), so access
+ *                             follows that window and never needs the Settings window (ETP-6747).
+ *   tableName, config       - accepted for the generator's item shape; the record calls need only spec + entity.
  *   accessReadOnly          - the role only reads the window: the values are shown, never editable.
  *   isDocumentReadOnly      - NOT used as a lock. Whether the values can change is the server's `editable`, which
  *                             applies the window's own rule (DOCUMENT / PROCESSED / NONE); a status check here
@@ -29,16 +33,29 @@ import {
  *                             takes part in the re-read key, so a completed/reactivated document is read again.
  *   onVisibilityChange      - called with `false` when the window has no active custom fields, so the tab hides.
  *
- * Save / discard: the values are a separate write from the header (`POST .../attributeValue`), so they cannot ride
+ * Save / discard: the values are a separate write from the header (a `PATCH` of the record carrying only its custom
+ * fields, `updated` and their version), so they cannot ride
  * the header's Save. The tab keeps a local draft and shows Save / Discard while it holds edits — the shape of the
  * secondary-tab line editor in DetailView. Only the changed keys are sent (merge semantics). The draft is
  * registered with the unsaved-changes guard, so leaving the record asks first and can save it.
+ *
+ * Shared data cache (ETP-6747): DetailView mounts every tab-placement component when the record opens, opened or
+ * not, and mounts it again on every reopen. The read goes through the record's window (`?attrValues=true`), so
+ * without a cache each mount was one more GET of the record, and reopening a record no longer reused the cache
+ * (contacts-cache-request-count spec). The read is a query of the app's DataProvider cache, keyed by spec and
+ * record and fresh for `recordStaleTime` like the record itself: a remount reuses it and concurrent mounts share one
+ * request. A re-read because the record changed (version below), Retry and the re-read after a refused save are
+ * forced; a save drops the entry. Without a DataProvider every read goes to the network, as before.
  */
+/** Entity of the tab's read in the shared data cache: the record's custom fields, apart from the record itself. */
+const CACHE_ENTITY = 'custom-fields-record';
+
 export default function CustomFieldsTab({
   recordId,
   data,
   isNew,
   spec,
+  entity,
   accessReadOnly = false,
   isDocumentReadOnly,
   onVisibilityChange,
@@ -46,6 +63,8 @@ export default function CustomFieldsTab({
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(NEO_BASE);
+  const dataCache = useOptionalDataCache();
+  const cacheScope = dataCache?.scope;
   const persisted = !isNew && Boolean(recordId) && recordId !== 'new';
 
   const [record, setRecord] = useState(null);
@@ -59,28 +78,50 @@ export default function CustomFieldsTab({
 
   const definitions = useMemo(() => sortedDefinitions(record), [record]);
   const stored = useMemo(() => storedValues(record, definitions), [record, definitions]);
+  // The values of the last read, for `load` to tell which drafted fields the server changed meanwhile.
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
   const fields = useMemo(() => toFormFields(definitions, locale), [definitions, locale]);
   const dirtyKeys = useMemo(() => changedKeys(stored, draft, definitions), [stored, draft, definitions]);
+  const values = useMemo(() => formData(stored, draft, definitions), [stored, draft, definitions]);
   const editable = record?.editable === true && !accessReadOnly;
+  // ETP-6747: a text input stops at the value column's length; a field that reached it says so.
+  const atLimit = useMemo(() => (editable ? textFieldsAtLimit(fields, values) : []), [editable, fields, values]);
   const dirty = editable && dirtyKeys.length > 0;
 
-  const load = useCallback(async () => {
-    if (!persisted || !spec) return;
+  const cacheKey = useMemo(() => (
+    dataCache?.cache && cacheScope
+      ? createQueryKey({ ...cacheScope, apiBase: NEO_BASE, entity: CACHE_ENTITY, spec, filters: { entity }, recordId })
+      : null
+  ), [dataCache, cacheScope, spec, entity, recordId]);
+
+  const load = useCallback(async ({ force = false } = {}) => {
+    if (!persisted || !spec || !entity) return;
     const seq = ++requestSeq.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const answer = await readRecordFields(apiFetch, ui, spec, recordId);
+      const read = () => readRecordFields(apiFetch, ui, spec, entity, recordId);
+      const answer = cacheKey
+        ? await dataCache.cache.fetchQuery({ key: cacheKey, fetcher: read, force, staleTime: dataCache.recordStaleTime })
+        : await read();
       if (seq !== requestSeq.current) return;
       setRecord(answer);
-      // A record the server no longer lets change keeps no draft: the user could not save it anyway.
+      // A record the server no longer lets change keeps no draft: the user could not save it anyway. Otherwise a
+      // field another writer changed meanwhile (e.g. the save was refused as stale) shows their value, not the draft.
       if (answer?.editable !== true) setDraft({});
+      else {
+        const before = storedRef.current;
+        const after = storedValues(answer, sortedDefinitions(answer));
+        setDraft(prev => keepUnchangedDrafts(prev, before, after));
+      }
     } catch (error) {
       if (seq === requestSeq.current) setLoadError(error.message);
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [apiFetch, ui, spec, recordId, persisted]);
+  }, [apiFetch, ui, spec, entity, recordId, persisted, cacheKey, dataCache]);
+  const reload = useCallback(() => load({ force: true }), [load]);
 
   // Another record: start clean.
   useEffect(() => {
@@ -108,8 +149,8 @@ export default function CustomFieldsTab({
     }
     if (readVersion.current === version) return;
     readVersion.current = version;
-    load();
-  }, [version, load]);
+    reload();
+  }, [version, reload]);
 
   const onVisibilityChangeRef = useRef(onVisibilityChange);
   useEffect(() => { onVisibilityChangeRef.current = onVisibilityChange; });
@@ -141,7 +182,9 @@ export default function CustomFieldsTab({
     // read) must not overwrite what is on screen now.
     const seq = ++requestSeq.current;
     try {
-      const answer = await writeRecordFields(apiFetch, ui, spec, recordId, values);
+      const answer = await writeRecordFields(apiFetch, ui, spec, entity, record, values);
+      // The cached read is the record before this save: the next mount reads it again.
+      if (cacheKey) dataCache.cache.remove(cacheKey);
       toast.success(ui('customFieldsTabSaved'));
       if (seq !== requestSeq.current) return true;
       if (answer) setRecord(answer);
@@ -157,13 +200,13 @@ export default function CustomFieldsTab({
       } else {
         toast.error(error.message);
         // The refusal may be the lock rule closing the record meanwhile: read `editable` again.
-        load();
+        reload();
       }
       return false;
     } finally {
       setSaving(false);
     }
-  }, [apiFetch, ui, spec, recordId, stored, draft, definitions, load]);
+  }, [apiFetch, ui, spec, entity, record, stored, draft, definitions, reload, cacheKey, dataCache]);
 
   useUnsavedChangesGuard(dirty, save);
 
@@ -173,7 +216,7 @@ export default function CustomFieldsTab({
     return (
       <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-6 text-center" data-testid="custom-fields-load-error">
         <p className="text-sm text-destructive" role="alert">{loadError}</p>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading} data-testid="custom-fields-retry">
+        <Button variant="outline" size="sm" onClick={reload} disabled={loading} data-testid="custom-fields-retry">
           {ui('retry')}
         </Button>
       </div>
@@ -198,12 +241,22 @@ export default function CustomFieldsTab({
       <EntityForm
         entity="customFields"
         fields={fields}
-        data={formData(stored, draft, definitions)}
+        data={values}
         onChange={handleChange}
         readOnly={!editable || saving}
         layout="horizontal"
         fieldErrors={fieldErrors}
         data-testid="EntityForm__custom-fields" />
+      {atLimit.map(field => (
+        <p
+          key={field.key}
+          className="text-xs text-muted-foreground"
+          role="status"
+          aria-live="polite"
+          data-testid={`custom-fields-at-limit-${field.key}`}>
+          {ui('fieldMaxLengthReached', { field: field.label, max: field.maxLength })}
+        </p>
+      ))}
       {dirty && (
         <div className="flex gap-2" data-testid="custom-fields-actions">
           <Button size="sm" onClick={save} disabled={saving} data-testid="custom-fields-save">

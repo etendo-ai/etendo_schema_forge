@@ -7,6 +7,7 @@ import { useUI } from '@/i18n';
 import DynamicReportPanel, { EndShortcuts, FoldButtons, SHORT_END_SHORTCUT_KEYS, Section, orgOptions } from './DynamicReportPanel.jsx';
 import ReportSelect from './ReportSelect.jsx';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
+import { stockSelectorFor } from './stockReport.js';
 
 const fieldId = (name) => `DynamicStockPanel__field-${name}`;
 
@@ -19,9 +20,12 @@ export function productPickerQuery(state) {
   return `${add('categoryIds', state.M_Product_Category_ID)}${add('warehouseIds', state.M_Warehouse_ID)}${add('selectedOrgId', state.orgId)}`;
 }
 
-/** The selector a picker opens: with "Incluir productos sin stock" the product list is every product, not only the ones with stock. */
-function selectorFor(picker, state) {
-  return picker.selector === 'product' && state.includeZeroStock ? 'product-all' : picker.selector;
+/**
+ * The selector a picker opens. The Stock report's product picker always lists the stockable products (plus any product that already has
+ * stock rows in scope), whether "Incluir productos sin stock" is on or off, so a product that never moved can be picked (ETP-6711).
+ */
+function selectorFor(picker) {
+  return stockSelectorFor(picker.selector);
 }
 
 function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZeroLabel }) {
@@ -35,8 +39,8 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZe
             <span className="text-sm font-medium text-foreground">{label(name)}</span>
             <PopupMultiSelector
               // Remounts when the restored names land (the selector seeds its chips from props only once).
-              key={`${state[name] ? 'set' : 'empty'}${named}-${selectorFor(picker, state)}`}
-              selector={selectorFor(picker, state)}
+              key={`${state[name] ? 'set' : 'empty'}${named}-${selectorFor(picker)}`}
+              selector={selectorFor(picker)}
               label={label(name)}
               value={state[name]}
               displayValue={state[`_display_${name}`]}

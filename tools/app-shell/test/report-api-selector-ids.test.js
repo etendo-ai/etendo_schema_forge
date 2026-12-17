@@ -68,3 +68,11 @@ test('render forwards the body dynamicLabels flag to the filter grid, as the rep
   assert.match(src, /locale = 'en_US', dynamicLabels = false \} = JSON\.parse\(body/);
   assert.match(src, /filterAndTransformParams\(params, contract, locale, \{ dynamicLabels: dynamicLabels === true \}\)/);
 });
+
+// ETP-6711: the Stock picker's product-stockable selector (stockable OR stock rows in scope) is mirrored by the dev twin.
+test('product-stockable shares the product query, resolves by ids and ORs the stockable branch with the stock history', () => {
+  assert.match(src, /'product-stockable': productQuery,/);
+  assert.match(src, /'product-stockable': 'm_product_id'/);
+  assert.match(src, /m_product\.isstocked = 'Y' AND m_product\.producttype = 'I'/);
+  assert.match(src, /if \(type === 'product-stockable'\) \{/);
+});
