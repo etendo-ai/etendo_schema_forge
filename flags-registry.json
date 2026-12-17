@@ -2273,6 +2273,14 @@
           "userDocs": "not-user-visible: internal alpha only, never announced to testers and never documented on help.etendo.ai",
           "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
         },
+        "production": {
+          "removalCommits": [
+            { "repo": "com.etendoerp.go", "sha": "15e51669fe2d03b225f658772b397e72298a393a" },
+            { "repo": "schema_forge", "sha": "54ee69be6" }
+          ],
+          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/210/",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152627"
+        },
         "ticketItems": [
           {
             "id": "remeasure-etp-6600",
@@ -2282,7 +2290,7 @@
               "date": "2026-12-14",
               "ref": "https://etendoproject.atlassian.net/browse/ETP-6694?focusedCommentId=152303"
             },
-            "rehomedTo": "ETP-6694"
+            "rehomedTo": "ETP-6794"
           }
         ],
         "signOff": {
