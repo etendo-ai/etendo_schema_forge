@@ -475,6 +475,11 @@ the same for `modules_core/*`), `com.etendoerp.go` (`src`, `src-test` demoted by
 build output, `web`, `referencedata`, jars, files over 400 KB (3 MB for the allowed dictionary tables), secret-looking
 paths, nor the BFF's own prompts. About 130 MB with the three repositories.
 
+In Jenkins, `bff-release.sh` (com.etendoerp.jenkins.pipelines) passes the `CODE_INDEX_*` build args with the
+`etendo_core` and `com.etendoerp.go` commits of the branch being released (develop on experimental, main on
+production). The image tag is the `tools/ai-bff` tree hash and an existing tag is reused, so the index is
+refreshed only when something under `tools/ai-bff` changes.
+
 Build it locally from the clones next to each other, then start the BFF with the variable:
 
 ```sh
