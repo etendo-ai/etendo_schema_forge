@@ -131,3 +131,43 @@ describe('TbaiMonitorSection — filter state', () => {
     expect(sentPill.className).toContain('active');
   });
 });
+
+// QA pass 1 (CP-12): the TicketBAI export used the DD-MM-YYYY date taken from the invoice
+// identifier while SII exported YYYY-MM-DD; both now export the grid's DD/MM/YYYY.
+describe('TbaiMonitorSection — CSV export date format', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mockApiFetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: [] } }) });
+  });
+
+  async function exportedDataLine(row) {
+    mockApiFetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: [row] } }) });
+    let csv = null;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blob.text().then((t) => { csv = t; });
+      return 'blob:mock';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+      const el = origCreate(tag);
+      if (tag === 'a') vi.spyOn(el, 'click').mockImplementation(() => {});
+      return el;
+    });
+
+    render(<TbaiMonitorSection {...DEFAULT_PROPS} />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(csv).not.toBeNull());
+    return csv.replace(/^\uFEFF/, '').split('\n')[1];
+  }
+
+  it('normalizes the identifier date (DD-MM-YYYY) to DD/MM/YYYY', async () => {
+    const line = await exportedDataLine({ id: 't-1', 'invoice$_identifier': 'TB-0001 - 15-12-2026', estado: 'Recibido' });
+    expect(line.startsWith('"15/12/2026",')).toBe(true);
+  });
+
+  it('formats an ISO invoiceDate as DD/MM/YYYY', async () => {
+    const line = await exportedDataLine({ id: 't-2', invoiceDate: '2026-12-15', 'invoice$_identifier': 'TB-0002', estado: 'Recibido' });
+    expect(line.startsWith('"15/12/2026",')).toBe(true);
+  });
+});
