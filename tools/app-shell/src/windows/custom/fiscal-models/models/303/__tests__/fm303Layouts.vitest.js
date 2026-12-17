@@ -341,6 +341,23 @@ describe('getLayout303 — 2024 T1 (complementaria)', () => {
   });
 });
 
+// ── 2024 monthly periods use the declaration's period codes ('01'..'12') ────────
+
+describe('getLayout303 — 2024 monthly periods', () => {
+  it.each(['01', '05', '09'])('month %s uses the complementaria layout', (month) => {
+    const layout = getLayout303(2024, month);
+    expect(layout.sections.find(s => s.id === 'rectificativa').titleKey).toBe('fm.section.complementaria');
+    expect(rowIds(layout, 'iva_devengado')).not.toContain('165');
+  });
+
+  it.each(['10', '12'])('month %s uses the Oct+ layout (rows 165/168, no complementaria)', (month) => {
+    const layout = getLayout303(2024, month);
+    expect(layout.sections.find(s => s.id === 'rectificativa').titleKey).not.toBe('fm.section.complementaria');
+    expect(rowIds(layout, 'iva_devengado')).toContain('165');
+    expect(rowIds(layout, 'iva_devengado')).toContain('168');
+  });
+});
+
 // ── Unknown year / period falls back to BASE ──────────────────────────────────
 
 describe('getLayout303 — unknown year uses BASE', () => {

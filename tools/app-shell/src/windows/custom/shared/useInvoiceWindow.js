@@ -230,6 +230,10 @@ export const makeInvoiceReactivateRowFilter = ({ apiBaseUrl, token }) => async (
     if (record.reactivationBlockedReason === 'voidedPayments') {
       return formatReactivateVoidedPayments(record.reactivationBlockedPayments, ui) ?? ui('actionFailed');
     }
+    // ETP-6759: already sent to TicketBAI — same sentence as the form view and the live 422.
+    if (record.reactivationBlockedReason === 'tbaiSent') {
+      return ui('backendError.invoiceReactivateTbaiSent');
+    }
     // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
     // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
     // preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).

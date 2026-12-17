@@ -35,6 +35,7 @@ import TbaiSection from './TbaiSection.jsx';
 import VerifactuSection from './VerifactuSection.jsx';
 import FiscalConfigDebugPanel from './FiscalConfigDebugPanel.jsx';
 import ChangeSifDialog from './ChangeSifDialog.jsx';
+import AddSiiDialog from './AddSiiDialog.jsx';
 import TabBar from './TabBar.jsx';
 import FiscalStatusSummary, {
   EnvironmentBadge, buildConfiguredStatusRows, deriveConfiguredStatus,
@@ -70,10 +71,6 @@ function addSiiFailureReason(err, ui) {
   return err instanceof Error ? err.message : String(err);
 }
 
-function resolveRenderProfile(addingComplementary, effectiveProfile) {
-  return addingComplementary ? 'sii+tbai' : effectiveProfile;
-}
-
 /**
  * Saves the given sections one after the other — never at once (ETP-5112).
  *
@@ -100,16 +97,6 @@ async function saveSections(sections) {
     }
   }
   return firstFailure;
-}
-
-/**
- * The ref and record a tab section of the SII + TicketBAI layout is bound to: the complementary
- * record while `system` is the one being added, otherwise the section's own stored record.
- */
-function tabSectionBinding(system, { addingComplementary, complementaryRef, complementaryRecord, ownRef, ownRecord }) {
-  return addingComplementary === system
-    ? { ref: complementaryRef, record: complementaryRecord }
-    : { ref: ownRef, record: ownRecord };
 }
 
 // ── FiscalConfigPage ───────────────────────────────────────────────────────────
@@ -155,7 +142,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
   const [certVersion, setCertVersion] = useState(0);
   const handleCertUploaded = () => setCertVersion(v => v + 1);
   // ETP-5831 — unsaved changes per section (useFormDirty). "Guardar" is enabled only while some
-  // section is dirty (or a complementary SIF is being added); after a successful save the sections
+  // section is dirty; after a successful save the sections
   // remount (resetKey) and report themselves clean, which disables it again.
   const [dirtySections, setDirtySections] = useState({});
   const reportDirty = useMemo(() => {
@@ -164,12 +151,8 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
   }, []);
   const isDirty = Object.values(dirtySections).some(Boolean);
 
-  // "Add complementary SIF" — null while idle, 'sii' or 'tbai' while adding
-  const [addingComplementary, setAddingComplementary] = useState(null);
-  const [complementaryRecord, setComplementaryRecord] = useState(null);
-  const [addingComplementaryError, setAddingComplementaryError] = useState(null);
-  const [creatingComplementary, setCreatingComplementary] = useState(false);
-  const complementaryRef = useRef(null);
+  // "Añadir SII" confirmation dialog (ETP-6759): the activation only runs from its Confirm.
+  const [addSiiOpen, setAddSiiOpen] = useState(false);
 
   const {
     loading, error, profile,
@@ -180,10 +163,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
   // When mock is active, bypass API result entirely
   const effectiveProfile = resolveEffectiveProfile(mockOverride, profile);
 
-  // When adding a complementary SIF, switch the rendered layout to the combined profile
-  // so the page immediately looks like the sii+tbai view (two tabs).
-  // effectiveProfile is still used for canAddComplementary, canChangeSif, handleSave logic.
-  const renderProfile = resolveRenderProfile(addingComplementary, effectiveProfile);
+  const renderProfile = effectiveProfile;
 
   // ETP-6380 — the title is the plain window name, as in the menu; the active system is shown in
   // the page body (status panel, tabs), never in the title or the breadcrumb.
@@ -213,19 +193,17 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
   const canAddComplementary = !mockOverride && !!orgId && !forceTestMode &&
     effectiveProfile === 'tbai';
 
+  // ETP-6759 — runs from the AddSiiDialog's Confirm, never straight from the kebab item. The
+  // server stores the SII record ACTIVE (in TicketBAI's environment, production included), so there
+  // is no "adding" edit mode left to finish with "Guardar": createComplementary puts the record and
+  // the SII + TicketBAI profile in the hook state at once, and a silent re-read then reconciles the
+  // page with what the server stored (no loading skeleton). The SII tab is brought to the front.
+  // A rejection propagates to the dialog, which shows it and stays open.
   async function handleAddComplementary() {
     if (!orgId) return;
-    setCreatingComplementary(true);
-    setAddingComplementaryError(null);
-    try {
-      const created = await createComplementary(orgId);
-      setComplementaryRecord(created);
-      setAddingComplementary('sii');
-    } catch (err) {
-      setAddingComplementaryError(ui('fiscal.addComplementary.err.createFailed', { error: addSiiFailureReason(err, ui) }));
-    } finally {
-      setCreatingComplementary(false);
-    }
+    await createComplementary(orgId);
+    setActiveTab(0);
+    refetch({ silent: true });
   }
 
   async function handleSave() {
@@ -234,13 +212,12 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
     setSavedOk(false);
     try {
       if (renderProfile === 'sii+tbai') {
-        // Both tabs stay mounted (ETP-5831): save every section with unsaved changes, plus the
-        // complementary record being added (its save is what finishes "adding"). A clean section is
-        // not re-saved — its validation could fail behind a hidden tab where nobody sees it.
+        // Both tabs stay mounted (ETP-5831): save every section with unsaved changes. A clean
+        // section is not re-saved — its validation could fail behind a hidden tab where nobody sees it.
         const sections = [
-          { key: 'sii', tab: 0, ref: addingComplementary === 'sii' ? complementaryRef : siiRef },
-          { key: 'tbai', tab: 1, ref: addingComplementary === 'tbai' ? complementaryRef : tbaiRef },
-        ].filter(s => dirtySections[s.key] || addingComplementary === s.key)
+          { key: 'sii', tab: 0, ref: siiRef },
+          { key: 'tbai', tab: 1, ref: tbaiRef },
+        ].filter(s => dirtySections[s.key])
           .map(s => ({ ref: s.ref.current, tab: s.tab }));
         const failure = await saveSections(sections);
         if (failure) {
@@ -252,8 +229,6 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
         const refMap = { sii: siiRef, 'sii-navarra': siiRef, tbai: tbaiRef, verifactu: verifactuRef };
         await refMap[effectiveProfile]?.current?.save();
       }
-      setAddingComplementary(null);
-      setComplementaryRecord(null);
       refetch();
       setResetKey(k => k + 1);
       setSavedOk(true);
@@ -323,11 +298,6 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
     profile: effectiveProfile, siiRecord: effectiveSii, tbaiRecord: effectiveTbai, verifactuRecord: effectiveVerifactu,
     catalog: fiscalCatalog,
   });
-  // What each tab of the SII + TicketBAI layout edits: the stored record, or the complementary one
-  // while it is being added.
-  const complementary = { addingComplementary, complementaryRef, complementaryRecord };
-  const siiTab = tabSectionBinding('sii', { ...complementary, ownRef: siiRef, ownRecord: effectiveSii });
-  const tbaiTab = tabSectionBinding('tbai', { ...complementary, ownRef: tbaiRef, ownRecord: effectiveTbai });
 
   // Below `xl` the panel stacks under the form at full width (no horizontal scroll); from `xl` it
   // is a 360px column beside it, its top level with the form's first row (or the tab switch).
@@ -376,7 +346,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
             data-testid="OrgDropdown__310303" />
         </div>
         <div className="flex items-center gap-2">
-          {(canAddComplementary || canChangeSif) && !addingComplementary && (
+          {(canAddComplementary || canChangeSif) && (
             /* Non-modal on purpose (ETP-5831): "Cambiar SIF" opens a Radix Dialog from this menu.
                 A modal menu also locks <body> with `pointer-events: none`; in the Vite dev server the
                 menu and the dialog load separate copies of Radix's DismissableLayer, so the dialog
@@ -396,15 +366,12 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
               <DropdownMenuContent align="end" className="w-52" data-testid="DropdownMenuContent__310303">
                 {canAddComplementary && (
                   <DropdownMenuItem
-                    disabled={creatingComplementary}
-                    onSelect={handleAddComplementary}
+                    onSelect={() => setAddSiiOpen(true)}
                     data-testid="FiscalConfigPage__addComplementary">
                     <PlusIcon
                       className="h-4 w-4 mr-2 text-muted-foreground"
                       data-testid="PlusCircle__310303" />
-                    {creatingComplementary
-                      ? ui('fiscal.addComplementary.creating')
-                      : ui('fiscal.addComplementary.addSii')}
+                    {ui('fiscal.addComplementary.addSii')}
                   </DropdownMenuItem>
                 )}
                 {canChangeSif && (
@@ -422,7 +389,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
           )}
           <Button
             onClick={handleSave}
-            disabled={saving || !orgId || forceTestMode || !(isDirty || addingComplementary)}
+            disabled={saving || !orgId || forceTestMode || !isDirty}
             data-dirty={String(isDirty)}
             className={resolveSaveClass(savedOk)}
             data-testid="Button__310303">
@@ -435,12 +402,6 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
         <div className="flex items-center justify-between px-6 py-2 bg-destructive/10 border-t border-destructive/20 text-sm text-destructive">
           <span>{saveError}</span>
           <button type="button" onClick={() => setSaveError(null)} className="ml-4 hover:opacity-70">✕</button>
-        </div>
-      )}
-      {addingComplementaryError && (
-        <div className="flex items-center justify-between px-6 py-2 bg-destructive/10 border-t border-destructive/20 text-sm text-destructive">
-          <span>{addingComplementaryError}</span>
-          <button type="button" onClick={() => setAddingComplementaryError(null)} className="ml-4 hover:opacity-70">✕</button>
         </div>
       )}
     </div>
@@ -458,6 +419,15 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
           apiBaseUrl={apiBaseUrl}
           onChanged={refetch}
           data-testid="ChangeSifDialog__310303" />
+      )}
+      {canAddComplementary && (
+        <AddSiiDialog
+          open={addSiiOpen}
+          onOpenChange={setAddSiiOpen}
+          isProduction={!!configuredStatus?.isProduction}
+          onConfirm={handleAddComplementary}
+          describeError={err => ui('fiscal.addComplementary.err.createFailed', { error: addSiiFailureReason(err, ui) })}
+          data-testid="AddSiiDialog__310303" />
       )}
       <div className="relative h-full flex flex-col overflow-hidden">
         {orgBar}
@@ -540,7 +510,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
           </div>
         )}
 
-        {/* SII + TBAI — with tabs (also used when adding a complementary SIF) */}
+        {/* SII + TBAI — with tabs */}
         {showContent && renderProfile === 'sii+tbai' && (
           <>
             {/* The SII | TicketBAI switch sits in the form column, so the status panel's top is
@@ -561,8 +531,8 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
                 <div hidden={activeTab !== 0} data-testid="FiscalConfigPage__siiPane">
                   <SiiSection
                     key={`sii-${resetKey}`}
-                    ref={siiTab.ref}
-                    record={siiTab.record}
+                    ref={siiRef}
+                    record={effectiveSii}
                     apiBaseUrl={apiBaseUrl}
                     orgId={orgId}
                     onSave={() => {}}
@@ -577,8 +547,8 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
                 <div hidden={activeTab !== 1} data-testid="FiscalConfigPage__tbaiPane">
                   <TbaiSection
                     key={`tbai-${resetKey}`}
-                    ref={tbaiTab.ref}
-                    record={tbaiTab.record}
+                    ref={tbaiRef}
+                    record={effectiveTbai}
                     apiBaseUrl={apiBaseUrl}
                     orgId={orgId}
                     onSave={() => {}}
