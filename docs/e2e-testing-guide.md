@@ -508,50 +508,106 @@ cd e2e && npx playwright test tests/flows/system/organization-save.mocked.spec.j
 
 ---
 
-## Custom Fields Tab — Manual Role (`E2E_MANUAL_ROLE_USER`, ETP-6747)
+## Custom Fields — the `@custom-fields` integration specs (ETP-6592)
 
-`e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js` checks that the record's Custom fields
-tab works for a **manual role**: a role that reaches the record's window but not Settings › Custom fields. The
-tab reads and writes through the record's own window (`/<spec>/<entity>/<id>?attrValues=true`), so it must never
-call the `attribute-definition` spec; both tests record every request and assert none went there. Behaviour:
-`docs/generated-custom-windows/custom-fields.md` → *Manual roles and who can edit*.
+Four live-backend specs close KR3.2 (custom fields without development). All carry `{ tag: '@custom-fields' }`,
+log in as the tenant admin (`E2E_USER`/`E2E_PASSWORD`, else `.auth-credentials.json`) and **seed everything they
+need** through `e2e/tests/helpers/custom-fields-helpers.js`, so they run in any order on a fresh tenant:
 
-| Test | Covers |
-|---|---|
-| a contact value is saved through the window and survives a reload | opens the first contact, reaches the tab (directly or through the strip's **More** menu, `detail-tab-more` → `detail-tab-more-item-custom:customFields`, since Contacts has many tabs), types a unique value, saves, asserts the `PATCH ...?attrValues=true` on `/sws/neo/contacts/...` answers `200`, reloads and finds the value |
-| a completed sales order shows the values read-only with the locked hint | finds a `CO` sales order through the API, opens it and asserts `custom-fields-locked-hint` is visible, the input is not editable and there is no Save; skipped when the role sees no completed order |
+| Spec | Covers | Runs when |
+|---|---|---|
+| `platform/custom-fields.integration.spec.js` | Settings lists exactly the windows whose generated contract opts into `window.customFields` (`settingsWindowSpecs` reads `artifacts/<spec>/contract.json`; 25 today) and none of `payment-term`, `return-from-customer`, `return-to-vendor` (a field created on `payment-term` through the API neither shows nor breaks the page); Settings creates the four types (text, number, date, list with options); a contact keeps one value of each type after a reload; a draft sales order keeps them and, once confirmed, shows them read-only with `custom-fields-locked-hint` and the server refuses a write (422); the list shows `cf:` columns from the column chooser, filters with two AND conditions (number `greaterThan`, text `iContains`) and sorts asc/desc on the number and the text column; the grid's backend filters by a date and a list column (AND) and sorts by the date both ways; a processed payment-in and a completed purchase order show their fields read-only and refuse a write (422); a cash and a bank financial account show the tab (last in the account's own tab strip) and keep a value after a reload; a smoke per target window (28: the tab appears on an editable record and a text value saves and reloads; `payment-term`, `return-from-customer` and `return-to-vendor` have no tab, so they save and re-read through the record API) | flag on (skips otherwise) |
+| `platform/custom-fields-mandatory.integration.spec.js` | a mandatory text field refuses confirming a sales order (`422`, `ETGO_CustomFieldMandatoryMissing`, the field name shown in the UI); emptied again on the draft, the tab's save is refused too (`ETGO_CustomFieldMandatory`, the server's sentence naming the field shown); filled from the tab, the order completes | flag on; serial and isolated |
+| `platform/custom-fields-negative.integration.spec.js` | flag on: `dataType` `X`/`R` refused (`ETGO_CustomFieldUnsupportedType`) and nothing stored; a non-admin (invited user, Sales template role) has no menu entry, `/custom-fields` shows `CustomFieldsSettingsPage__noAccess` with no `attribute-definition` request, and the backend answers 403; a second client sees none of the fields, `GET` of the definition id or of the record answers no row (NEO answers an unreadable id like a missing one: 200, empty `data`) and `PATCH` of the value id answers 404. Flag off: no menu entry, no tab (a contact, and a financial account's own detail), no `cf:` column, and `attribute-definition` and `attrGrid` answer `403 feature_disabled` | each block skips in the other flag state |
+| `sales/custom-fields-manual-role.integration.spec.js` | the record tab for a **manual role** (reaches Contacts and Sales Order, not Settings): a contact value saves through `/sws/neo/contacts/...?attrValues=true` and survives a reload, a completed sales order is read-only with the locked hint, and neither sends a request to `attribute-definition` | flag on |
 
-**It is gated and not run by any CI job.** The manual role is environment data the spec cannot provision. Before
-running, the tenant must have:
+**Sales-order completion lock.** While the mandatory definition is active the backend refuses every sales-order
+completion, so the mandatory spec holds a machine-wide lock (`withSalesOrderCompletionLock`, an atomic `mkdir` in
+the OS temp dir) for its whole test and its cleanup, and every other custom-fields completion (`completeSalesOrder`,
+the main spec's sales-order case) takes the same lock: the two never overlap, with any number of workers. The lock
+directory holds its owner's pid, so a lock left by a killed run is taken over at once (the pid is gone), or after
+10 minutes when no pid can be read; a waiter gives up after 9 minutes with the lock path in the error. A spec
+outside `@custom-fields` that completes sales orders does not take it, so a local run of the whole integration
+project with the flag on should keep `workers: 1` (the project's default).
 
-- an active **text** custom field on Contacts and another on Sales Order;
-- a user whose role has read-write access to both windows and **no** access to the Settings window;
-- at least one completed sales order visible to that role.
+**What the helper seeds and cleans.** Definitions are keyed by an `e2e_` code: `ensureCustomField` finds one by code
+and brings it back to the requested shape (active, list options present, **never mandatory** unless the caller
+passes `mandatory: true`, which only the mandatory spec does); `removeCustomField` clears `mandatory`, then deletes
+the definition when `valueCount` is 0 and deactivates it otherwise (the backend refuses deleting one in use). An
+editable record comes from `ensureEditableRecord`: an existing one whose `_customFieldsEditable` is true, else a new
+draft cloned from a record of the window (or of the window sharing its table: quotations from orders, returns from
+orders and shipments), else a minimal master record; a field the backend refuses on that `POST` (a reference the
+window does not offer, a read-only column) is dropped and the `POST` retried. A completable sales order is cloned
+the same way from an existing order and line (`createDraftSalesOrderWithLine`); a tenant with none skips that case.
+
+**Users and clients.** The non-admin and the manual role are a real invited user (`invited-user-helpers.js`): the
+admin creates the AD_User, composes the Sales template role onto it and the invitee accepts the mailed invitation;
+teardown deactivates the AD_User. Client B is `.auth-credentials-2.json` (the second account the onboarding setup
+registers) when it still logs in, else a tenant registered through `registerTenantThroughOnboarding`
+(`onboarding-helpers.js`, the same flow `onboarding-register.integration.spec.js` drives). Both need the **email
+sink** (`E2E_EMAIL_SINK=1`, backend pointed at it); without it those cases skip with the reason.
 
 ```bash
 cd e2e
-E2E_USE_MOCK=0 BASE_URL=http://localhost:3102 \
-E2E_MANUAL_ROLE_USER=<user> E2E_MANUAL_ROLE_PASSWORD=<password> \
-  npx playwright test tests/flows/sales/custom-fields-manual-role.integration.spec.js --project=integration
+CI=1 E2E_USE_MOCK=0 E2E_EMAIL_SINK=1 BASE_URL=http://localhost:3104 E2E_USER=<admin> E2E_PASSWORD=<password> \
+  npx playwright test --project=integration --grep @custom-fields
 ```
 
-| Variable | Required | Meaning |
-|---|---|---|
-| `E2E_USE_MOCK` | yes, `0` | live backend; any other value skips the spec |
-| `E2E_MANUAL_ROLE_USER` | yes | login of the manual-role user (not the shared `E2E_USER`) |
-| `E2E_MANUAL_ROLE_PASSWORD` | yes | that user's password |
-| `BASE_URL` | no | the SPA of the environment under test (default `http://localhost:3100`) |
-
-The contact test writes a timestamp value (`manual-<ms>`) into the first contact's text field and does not restore
-it; use a test tenant.
+`CI=1` runs headless (`playwright.config.js` is headed outside CI) and also turns on `forbidOnly` and one retry
+(`E2E_RETRIES=0` to disable it); drop it to watch the run. `make test-e2e-headless` sets it already.
 
 > **Failure output holds the password — delete it.** When a test fails, Playwright's output in
 > `e2e/test-results/` (page snapshots, traces, videos of the login step) and the HTML report in
-> `artifacts/e2e-report/` can contain `E2E_MANUAL_ROLE_PASSWORD` as typed into the login form. Both folders are
+> `artifacts/e2e-report/` can contain the password as typed into the login form. Both folders are
 > git-ignored, but never attach, upload or share them from such a run: delete them afterwards
 > (from the repo root: `rm -rf e2e/test-results artifacts/e2e-report`).
 
 ---
+
+## Custom Fields With the Flags On — the `@custom-fields` CI pass (ETP-6592)
+
+CI's environment has every flag off, so the integration suite only proves custom fields are inert.
+The full pipeline (`.github/workflows/full-pipeline.yml` here, `full-pipeline-pilot.yml` in
+com.etendoerp.go) adds a second pass to its `integration` job, gated like the `public-api` job:
+
+- **When:** on a PR into main whose diff touches custom fields, and always on a push to main or a
+  dispatch. It runs after the flag-off pass, even when that one failed. A PR matches on any path
+  naming custom fields (`custom-?fields?`, case-insensitive) or on the explicit `CF_PATHS` list next to
+  the regex in each workflow, for files that change custom fields without naming them:
+  - SF (outside `docs/`): contract-ui `DetailView.jsx`, `detailViewHelpers.jsx` and
+    `DetailTabStrip.jsx` (they mount the tab), contract-ui `ListView.jsx`, `hooks/useEntity.js` and
+    `windows/WindowLoader.jsx` (the list columns), `windows/custom/financial-account/` `index.jsx` and
+    `DetailTabs.jsx` (its own `DetailTabs`), and the e2e helpers `invited-user-helpers.js` and `onboarding-helpers.js`.
+  - GO (outside `docs/` and `src-test/`): `attributes/`, the `ETGO_ATTR_*` tables, and the `attrValues`
+    read/write chain in `schemaforge/` (`NeoCrudHandler`, `NeoWritePreflight`, `NeoServletSupport`,
+    the list and write contributor classes, `NeoContributorDiscovery`, and the
+    `AttributeDefinitionReadHandler` and `AttributeValueHandler` handlers).
+  A new file in that chain that does not name custom fields must be added to the list.
+- **How:** Tomcat restarts with `ETGO_FLAG_CUSTOM_FIELDS=true` (the backend flag, read at start), the
+  bundle is rebuilt with `VITE_FEATURE_FLAGS='{"grid-column-views":true}'` (a frontend flag, baked at
+  build time; the custom-field grid columns need it) and `make test-e2e-headless` runs with
+  `E2E_GREP=@custom-fields`, which `scripts/run-e2e-full.sh` passes to Playwright as `--grep`.
+  `onboarding-setup` is a dependency project, so it still runs and registers the pass's own tenant.
+- **What the specs see:** `E2E_CUSTOM_FIELDS_FLAG=on` and `E2E_GRID_COLUMN_VIEWS_FLAG=on`. A spec that
+  must run only with the feature on reads them; a spec without the `@custom-fields` tag never runs in
+  this pass.
+- **Report:** the artifact `playwright-report-integration-custom-fields`; the first pass's Tomcat
+  output is kept as `tomcat-custom-fields-off.log` in `local-env-logs`.
+
+The public API suite gets custom fields on in its existing flag-on restart (together with
+`structured-address-for-sepa`), so the flag-on cases of `gateway/e2e/custom-fields.e2e.ts` and
+`custom-fields-mandatory.serial.ts` run in its second run and skip in the first.
+
+Tag a spec with `{ tag: '@custom-fields' }` (or `@custom-fields` in its title) to put it in the pass.
+Locally:
+
+```bash
+ETGO_FLAG_CUSTOM_FIELDS=true local-env start --tomcat   # or etendo.go.flags.custom-fields=true
+VITE_FEATURE_FLAGS='{"grid-column-views":true}' E2E_SUITE=integration E2E_GREP=@custom-fields \
+  E2E_CUSTOM_FIELDS_FLAG=on E2E_GRID_COLUMN_VIEWS_FLAG=on make test-e2e-headless
+```
+
+Feature PRs into develop do not run it: the mini pipeline has no backend, as for the public API suite.
 
 ## Per-Record Write Serialisation — the `openOnArrival` pattern (ETP-5255)
 

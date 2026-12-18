@@ -9,6 +9,8 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
+import { track } from '@/lib/observability.js';
+import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { CUSTOM_FIELDS_CAPABILITY } from '@/lib/capabilityVisibility.js';
 import menuConfig from '@/menu.json';
 import StatusCard from '@/components/StatusCard.jsx';
@@ -26,6 +28,7 @@ import {
   swapOrder, updateField,
 } from './custom-fields/customFieldsApi.js';
 import { buildMenuEntryBySpec, groupTargets } from './custom-fields/customFieldTargets.js';
+import { keepTargetsWithTab } from './custom-fields/customFieldWindows.js';
 
 const MENU_ENTRY_BY_SPEC = buildMenuEntryBySpec(menuConfig?.menu);
 const NO_OPTIONS = Object.freeze([]);
@@ -116,7 +119,10 @@ export default function CustomFieldsSettingsPage() {
     setLoading(true);
     setLoadError('');
     try {
-      const [nextTargets, nextFields] = await Promise.all([listTargets(apiFetch, ui), listFields(apiFetch, ui)]);
+      // A field defined on a window without the tab (only through the API) is not listed: no user could see it.
+      const [nextTargets, nextFields] = await Promise.all([
+        listTargets(apiFetch, ui).then(keepTargetsWithTab), listFields(apiFetch, ui),
+      ]);
       setTargets(nextTargets);
       setFields(nextFields);
       setSelectedSpec(current => (nextTargets.some(target => target.spec === current) ? current : nextTargets[0]?.spec ?? null));
@@ -251,6 +257,13 @@ export default function CustomFieldsSettingsPage() {
     let saveError = '';
     try {
       await saveDialogValues(field, values);
+      // Tracking never turns a saved definition into an error.
+      try {
+        const event = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_DEFINITION_SAVED, {
+          operation: field ? 'update' : 'create', specName: selectedWindow.spec, type: values.dataType,
+        });
+        Promise.resolve(track(event.name, event.properties)).catch(() => {});
+      } catch { /* ignored: telemetry only */ }
       closeDialog();
     } catch (error) {
       saveError = error.message || ui('customFieldsSaveFailed');
