@@ -162,12 +162,12 @@ A new document's header can reach the server before its first line in two ways, 
 
 Rules:
 
-- **Declare the path explicitly** in every spec that creates a document. Most use `emptyState`; a minority keep `save` (today `purchase-order-full-flow`, `sales-quotation-full-flow`, `sales-order-return-rectificativa`, `goods-receipt-stock-defaults`, `printable-download-purchase`) so both paths stay covered.
+- **Declare the path explicitly** in every spec that creates a document. Most use `emptyState`; a minority keep `save` (today `purchase-order-full-flow`, `sales-quotation-full-flow`, `sales-order-return-rectificativa`, `printable-download-purchase`) so both paths stay covered.
 - `addProductLine({ isFirst: true })` now **throws**. Add the first line with `createDraftWithFirstLine`; `addProductLine` is only for further lines through "+ Añadir línea".
 
 Why: every spec used to save first, so nothing noticed that "+ Añadir líneas" never rendered on an unsaved sales order, sales invoice, purchase order or quotation — the header totals sat in `requiredHeaderFields` and `/defaults` returned them null.
 
-`e2e/tests/flows/platform/new-movement-document-first-lines.integration.spec.js` covers the documents that had no from-scratch creation spec: goods shipment ("+ Añadir líneas" → the first product line persists), customer return ("Importar desde albarán" opens the shipment import) and return to vendor ("Añadir desde Albarán" opens the receipt import), all without Guardar. Gated by `E2E_SALES_INTEGRATION=1`.
+`e2e/tests/flows/platform/new-movement-document-first-lines.integration.spec.js` covers the documents that had no from-scratch creation spec: goods shipment ("+ Añadir líneas" → the first product line persists), customer return ("Importar desde albarán" opens the shipment import) return to vendor ("Añadir desde Albarán" opens the receipt import) and goods receipt ("+ Añadir líneas" on a product with no stock confirms, and the next receipt does not prefill the on-hand stock as the quantity, ETP-4671), all without Guardar. Gated by `E2E_SALES_INTEGRATION=1`.
 
 ---
 
