@@ -171,31 +171,24 @@ Why: every spec used to save first, so nothing noticed that "+ Añadir líneas" 
 
 ---
 
-## NEO Backend Contract Smokes (ETP-4793)
+## NEO Batch Atomicity Contract (ETP-4793)
 
-Three API-level specs validate NEO Headless backend contracts directly against the `request`
-fixture (no browser UI) — `neo-batch-atomicity.integration.spec.js` (IMP-23: a persist-time
-failure inside `/sws/neo/batch` must leave every earlier op durably rolled back, checked by
-re-fetching the DB, not just reading the response), `neo-readonly-field-rejection.integration.spec.js`
-(IMP-28 clause 2: creating with a value for a field that is read-only, has no AD default, and
-whose entity has no `Java_Qualifier` must answer a structured 422, not a silent 200), and
-`neo-defaults-canonical-format.integration.spec.js` (IMP-16: every date default is ISO
-`yyyy-MM-dd`, never `dd-MM-yyyy`, and every boolean default is a real JSON boolean, never
-`"Y"`/`"N"`). All three write real records (tagged `E2E-ETP4793` in a free-text field) and
-delete them in an `afterAll`/at the end of the test.
+`e2e/tests/flows/platform/neo-batch-atomicity.integration.spec.js` validates a NEO Headless
+backend contract directly against the `request` fixture (no browser UI): a persist-time failure
+inside `/sws/neo/batch` must leave every earlier op durably rolled back (IMP-23). It checks the
+database by re-fetching, not just the response, which no Java test does end to end. The header it
+tries to write is tagged `E2E-ETP4793` and must not survive.
 
-They are skipped by default because they need a live Etendo GO backend with a loaded F&B
-dataset. Run them explicitly:
+It needs the F&B dataset and runs in the full pipeline's integration job, gated by
+`E2E_SALES_INTEGRATION=1`. Run it locally:
 
 ```bash
 cd e2e
-E2E_NEO_ETP4793_CONTRACTS=1 ETENDO_URL=http://localhost:8080/etendo npx playwright test \
-  tests/flows/neo-batch-atomicity.integration.spec.js \
-  tests/flows/neo-readonly-field-rejection.integration.spec.js \
-  tests/flows/neo-defaults-canonical-format.integration.spec.js
+E2E_SALES_INTEGRATION=1 E2E_USE_MOCK=0 ETENDO_URL=http://localhost:8080/etendo npx playwright test \
+  tests/flows/platform/neo-batch-atomicity.integration.spec.js --project=integration --no-deps
 ```
 
-Like the contextual-selector smoke above, they get a bearer JWT through
+Like the contextual-selector smoke above, it gets a bearer JWT through
 `scripts/neo-token-groupadmin.sh` unless `E2E_ETENDOGO_JWT` is already set.
 
 ---
