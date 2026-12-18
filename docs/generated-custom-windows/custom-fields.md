@@ -14,9 +14,10 @@ etendo-ai/etendo-ai#12) on top of the backend of ETP-6587; it replaces the ETP-5
 (`/dev/configurable-attributes` and its alias `/dev/product-attributes`, deleted together with its record grid, filters and sort, which move to the
 tab and the grid).
 
-The user-facing name is **Campos personalizables** / *Custom fields*. Naming is under review by marketing:
-every string lives in an i18n key (`customFields*` in `genericLabels`, `Custom Fields` in `menus`), so a
-rename is a copy change only.
+The user-facing name is **Campos personalizados** / *Custom fields* everywhere: the Settings menu entry,
+this page and the record tab (product decision with marketing, ETP-6592; it replaced the earlier
+*Campos personalizables*). Every string lives in an i18n key (`customFields*` in `genericLabels`,
+`Custom Fields` in `menus`), so a rename is a copy change only.
 
 ---
 
@@ -117,7 +118,7 @@ Explicitly **not** on this page (V1 scope):
 ## Filling the values on a record (ETP-6590)
 
 The values are not filled on this page. Each window opted in with `window.customFields` gets a **Campos
-personalizables** / *Custom fields* tab in its record detail, next to Attachments
+personalizados** / *Custom fields* tab in its record detail, next to Attachments
 (`tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`). What a user sees:
 
 1. Define the fields here, for example *Nº de contrato* (Texto) and *Preferencia de entrega* (Lista) on
@@ -163,7 +164,7 @@ What the user sees, by case:
 | Case | Values | Hint |
 |---|---|---|
 | Draft document, or any record of a window without lock (`NONE`), role with read-write window access | editable; **Guardar** / **Descartar** while there are changes | none |
-| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizables."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
+| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizados."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
 | Role with **read-only** access to the window | read-only, no Save | none: the record is not locked, the role just cannot write |
 
 The read-only-access row is decided by the app, not by the backend: `_customFieldsEditable` reflects only the
@@ -294,7 +295,7 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
 
 ## Verification
 
-1. With the flag off (or a non-admin role): no *Campos personalizables* entry in Settings; `/custom-fields`
+1. With the flag off (or a non-admin role): no *Campos personalizados* entry in Settings; `/custom-fields`
    shows the "not available" card and sends no request to `attribute-definition`.
 2. With the flag on and an admin: the windows are grouped like the sidebar, with readable names.
 3. Create one field of each type; a list with three options. The window's badge counts them.
