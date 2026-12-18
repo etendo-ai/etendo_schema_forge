@@ -557,9 +557,36 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.ok(warnings.some((w) => w.includes('ECONNREFUSED')), `warnings: ${warnings.join(' | ')}`);
     });
 
-    it('a SQL listing report, which needs the DB for its data, still fails the render', async () => {
+    // A DB that accepts the connection but never answers. The fake mirrors pg: without
+    // connectionTimeoutMillis + query_timeout the query never settles, with them it rejects
+    // (immediately here, standing in for the elapsed timeout, so the test does not wait 3 s).
+    it('a NEO listing report renders without a logo when the DB never answers', { timeout: 5000 }, async () => {
+      const poolOptions = [];
+      pgModule.default.Pool = class SilentPool {
+        constructor(options) { this.options = options; poolOptions.push(options); }
+
+        query() {
+          if (this.options.connectionTimeoutMillis > 0 && this.options.query_timeout > 0) {
+            return Promise.reject(new Error('Query read timeout'));
+          }
+          return new Promise(() => {});
+        }
+
+        async end() {}
+      };
+      const res = await render(NEO_REPORT_ID);
+      assert.equal(res.statusCode, 200, `render failed: ${String(res.body).slice(0, 300)}`);
+      assert.equal(poolOptions.length, 1);
+      assert.ok(poolOptions[0].connectionTimeoutMillis <= 5000, 'connect timeout must be short');
+      assert.ok(poolOptions[0].query_timeout <= 5000, 'query timeout must be short');
+      assert.equal(fetchCalls.filter((c) => c.url.includes('/sws/neo/image/')).length, 0);
+      assert.ok(warnings.some((w) => w.includes('Query read timeout')), `warnings: ${warnings.join(' | ')}`);
+    });
+
+    it('a SQL listing report, which needs the DB for its data, still fails the render with the DB error', async () => {
       const res = await render('report-order-not-shipped');
-      assert.notEqual(res.statusCode, 200);
+      assert.equal(res.statusCode, 500);
+      assert.match(String(res.body), /ECONNREFUSED/);
     });
   });
 
