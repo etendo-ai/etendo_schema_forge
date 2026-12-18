@@ -236,6 +236,8 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
   // A drill-down's link ("Abrir mayor completo") may carry the Trial Balance's `openingEntryAmount`, a hidden param the
   // view has no control for: kept as the link set it, so the opening matches the row clicked (and stays on reload).
   const [openingEntryAmount] = useState(() => (new URLSearchParams(search ?? window.location.search).get('openingEntryAmount') === 'true' ? 'true' : ''));
+  // ETP-6065: same for a Balance Sheet drill's `balanceAtDate` (the R/C of the end date stay out).
+  const [balanceAtDate] = useState(() => (new URLSearchParams(search ?? window.location.search).get('balanceAtDate') === 'true' ? 'true' : ''));
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
   const hasRange = Boolean(state.dateFrom && state.dateTo && state.dateFrom <= state.dateTo);
   const queryToggles = toggles.filter((t) => !SCREEN_TOGGLES.has(t.name)).map((t) => t.name);
@@ -249,8 +251,9 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     ...Object.fromEntries(pickers.map(({ name }) => [name, state[name]])),
     ...Object.fromEntries(queryToggles.map((name) => [name, String(Boolean(state[name]))])),
     ...(openingEntryAmount ? { openingEntryAmount } : {}),
+    ...(balanceAtDate ? { balanceAtDate } : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the filter values are listed as `filterValues`
-  }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, openingEntryAmount]);
+  }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, openingEntryAmount, balanceAtDate]);
 
   const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale });
   const reversed = Boolean(state.dateFrom && state.dateTo && state.dateFrom > state.dateTo);
@@ -414,6 +417,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     <DynamicDrillPanel
       reportTitle={title}
       startEntry={drillEntry}
+      drillWidth={layout.drillWidth}
       queryParams={queryParams}
       session={telemetry.session}
       canOpenLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}

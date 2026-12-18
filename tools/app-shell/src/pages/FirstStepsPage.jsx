@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils.js';
 import { useGuardedNavigate } from '@/hooks/useGuardedNavigate.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
+import { StatusTag } from '@/components/ui/status-tag.jsx';
 import {
   areAllStepsDone,
   findExpandedStepId,
@@ -181,17 +182,10 @@ function StepRow({
   const gated = isStepGated(step, done, gateAnswered);
   // Server-owned rows have no checkbox: their completion is a server fact, not a user assertion.
   const serverOwned = step.action === 'dataTransfer' || step.action === 'calendarReview';
-  // ETP-5577: the pending calendar review is highlighted; posting fails until it is settled.
-  // An inset bar, not a border: a border would push this row's icon and title out of line.
-  const highlighted = step.action === 'calendarReview' && !done;
   return (
-    <div
-      className={cn('bg-card', highlighted && 'shadow-[inset_3px_0_0_var(--status-warning-border)]')}
-      data-testid={`first-steps-step-${step.id}`}>
+    <div className="bg-card" data-testid={`first-steps-step-${step.id}`}>
       <div className="flex items-start gap-4 px-5 py-4">
-        <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
-          highlighted ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]'
-            : 'bg-muted text-muted-foreground')}>
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
           {Icon && <Icon className="h-5 w-5" data-testid={`first-steps-step-icon-${step.id}`} />}
         </div>
 
@@ -402,6 +396,30 @@ export default function FirstStepsPage() {
     });
   }, [completed, plan, demoDataTransfer, calendarReviewStep]);
 
+  // ETP-6378: mandatory steps render in their own group above the rest. Grouping is render-only:
+  // `steps` keeps its order, so the counter and the default open row are unaffected.
+  const mandatorySteps = steps.filter((step) => step.mandatory);
+  const setupSteps = steps.filter((step) => !step.mandatory);
+  const renderStep = (step) => (
+    <StepRow
+      key={step.id}
+      step={step}
+      done={isStepDone(step, completed, demoDataTransfer, calendarReviewStep)}
+      expanded={step.id === expandedStepId}
+      loading={loading}
+      gateAnswered={Boolean(gateAnswered[step.id])}
+      onToggle={handleToggle}
+      onOpen={handleOpen}
+      onConfigure={(target) => navigate(target.to)}
+      onGateAnswer={handleGateAnswer}
+      dataTransfer={dataTransfer}
+      onRetryError={() => toast.error(ui('genericError'))}
+      calendarReview={calendarReview}
+      onNavigate={navigate}
+      ui={ui}
+      data-testid="StepRow__45a28a" />
+  );
+
   // Gate acted on here, after every hook above has already been called unconditionally on
   // every render (see the ETP-5395 comment at the top of this component).
   if (capabilities.isOwner !== true) {
@@ -478,26 +496,36 @@ export default function FirstStepsPage() {
             </div>
           )}
 
-          <div className="rounded-xl border bg-card shadow-sm overflow-hidden divide-y">
-            {steps.map((step) => (
-              <StepRow
-                key={step.id}
-                step={step}
-                done={isStepDone(step, completed, demoDataTransfer, calendarReviewStep)}
-                expanded={step.id === expandedStepId}
-                loading={loading}
-                gateAnswered={Boolean(gateAnswered[step.id])}
-                onToggle={handleToggle}
-                onOpen={handleOpen}
-                onConfigure={(target) => navigate(target.to)}
-                onGateAnswer={handleGateAnswer}
-                dataTransfer={dataTransfer}
-                onRetryError={() => toast.error(ui('genericError'))}
-                calendarReview={calendarReview}
-                onNavigate={navigate}
-                ui={ui}
-                data-testid="StepRow__45a28a" />
-            ))}
+          {mandatorySteps.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <StatusTag
+                  tone="destructive"
+                  label={ui('firstStepsMandatory')}
+                  data-testid="first-steps-group-mandatory-badge" />
+                <span className="text-xs text-muted-foreground">{ui('firstStepsMandatoryHint')}</span>
+              </div>
+              <div
+                className="rounded-xl border bg-card shadow-sm overflow-hidden divide-y"
+                data-testid="first-steps-group-mandatory">
+                {mandatorySteps.map(renderStep)}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {/* A lone group gets no label: without a mandatory step the page reads as it always did. */}
+            {mandatorySteps.length > 0 && (
+              <StatusTag
+                tone="gray"
+                label={ui('firstStepsInitialSetup')}
+                data-testid="first-steps-group-setup-badge" />
+            )}
+            <div
+              className="rounded-xl border bg-card shadow-sm overflow-hidden divide-y"
+              data-testid="first-steps-group-setup">
+              {setupSteps.map(renderStep)}
+            </div>
           </div>
 
         </div>

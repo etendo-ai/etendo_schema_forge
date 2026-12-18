@@ -28,6 +28,10 @@ See `docs/window-templates.md` for layout types (kanban, calendar, custom), conf
 - Filter payloads (`value: 'CO'`) and action codes (`docAction: 'CO'`) are not comparisons and are unaffected.
 
 
+## Toast Durations
+
+Save errors (`handleSaveErrorResponse`, the save network catch, add-line refusal/network error) use `SAVE_FAILURE_TOAST_DURATION_MS` (6s, `useEntity.js`); process failures use `PROCESS_FAILURE_TOAST_DURATION_MS` (8s). Exceptions: `stale_record` stays sticky (`Infinity`), and client-side pre-save validation toasts keep the 4s default because their fields are highlighted inline.
+
 ## Pickers Open on the Committed Value
 
 **Every selector, drawer or popup that offers options MUST open on the value the field already holds**: marked with a check and `aria-selected`, centred, and with the arrow keys starting from it (ETP-5846/5903/5948). The behaviour lives in shared pieces that each picker has to wire in: `contract-ui/selectorSelection.js` and `useLocateCommittedValue`. Each caller also has to pass `value` / `valueLabel` (and `committedItem` for the stock drawer). Leaving either out fails silently: the picker just opens at the top. Both gaps found live during ETP-5948 were exactly that.

@@ -318,7 +318,7 @@ export function DrillCrumbs({ crumbs, label, prefix = 'DynamicDrillPanel' }) {
  * ETP-6512: `startEntry.accountValue` highlights that account's lines (the General Ledger's line opens its entry), and
  * `canOpenFullLedger` adds "Abrir mayor completo" to the ledger step (the General Ledger report itself, in a new tab).
  */
-export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, drillWidth = null, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [openedEntry, setEntry] = useState(null);
@@ -343,7 +343,14 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
       open={Boolean(startAccount || startEntry)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__7ed12e">
-      <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="report-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto"
+        data-testid="DynamicDrillPanel">
         <SheetTitle className="text-base" data-testid="SheetTitle__7ed12e">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__7ed12e">
           <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} data-testid="DrillCrumbs__7ed12e" />

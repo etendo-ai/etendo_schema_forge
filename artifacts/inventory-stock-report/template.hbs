@@ -73,7 +73,7 @@
       {{#if (isGroupBreak @root.meta.dimensionField (lookup this @root.meta.dimensionField))}}
         {{#unless @first}}</tbody></table></div>{{/unless}}
     <div class="stock-card">
-      <div class="stock-card-head"><span class="chip">{{@root.meta.dimensionLabel}}</span><span class="value">{{lookup this @root.meta.dimensionField}}</span></div>
+      <div class="stock-card-head"><span class="chip">{{@root.meta.dimensionLabel}}</span><span class="value">{{#if (lookup this @root.meta.dimensionField)}}{{lookup this @root.meta.dimensionField}}{{else if (lookup this 'noStockHistory')}}{{@root.meta.labels.groupsNoHistory}}{{/if}}</span></div>
       <table class="report-table" style="table-layout: fixed;">
         <thead><tr>
           <th style="width: 12%">{{@root.meta.labels.productSearchKey}}</th>
@@ -90,7 +90,7 @@
           <tr>
             <td class="cell-key">{{lookup this 'productSearchKey'}}</td>
             {{#unless (eq @root.meta.dimensionField 'product')}}<td>{{lookup this 'product'}}</td>{{/unless}}
-            {{#unless (eq @root.meta.dimensionField 'warehouse')}}<td>{{lookup this 'warehouse'}}</td>{{/unless}}
+            {{#unless (eq @root.meta.dimensionField 'warehouse')}}<td>{{#if (lookup this 'warehouse')}}{{lookup this 'warehouse'}}{{else if (lookup this 'noStockHistory')}}{{@root.meta.labels.groupsNoHistory}}{{/if}}</td>{{/unless}}
             {{#unless (eq @root.meta.dimensionField 'category')}}<td>{{lookup this 'category'}}</td>{{/unless}}
             <td>{{lookup this 'uom'}}</td>
             <td class="cell-amount">{{formatCurrency (lookup this 'qtyOnHand')}}</td>
@@ -119,7 +119,7 @@
       <tr>
         <td class="cell-key">{{lookup this 'productSearchKey'}}</td>
         <td>{{lookup this 'product'}}</td>
-        <td>{{lookup this 'warehouse'}}</td>
+        <td>{{#if (lookup this 'warehouse')}}{{lookup this 'warehouse'}}{{else if (lookup this 'noStockHistory')}}{{@root.meta.labels.groupsNoHistory}}{{/if}}</td>
         <td>{{lookup this 'category'}}</td>
         <td>{{lookup this 'uom'}}</td>
         <td class="cell-amount">{{formatCurrency (lookup this 'qtyOnHand')}}</td>

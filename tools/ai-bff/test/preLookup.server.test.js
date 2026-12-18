@@ -21,7 +21,7 @@ import { buildIndex } from '../scripts/build-code-index.mjs';
 const HAS_RG = (() => { try { execFileSync('rg', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 const SESSION = '3f8fad5b-d9cb-469f-a165-70867728950e';
-const core = { requests: [] };
+const core = { requests: [], features: undefined };
 const coreServer = http.createServer((req, res) => {
   let raw = '';
   req.on('data', chunk => { raw += chunk; });
@@ -30,7 +30,12 @@ const coreServer = http.createServer((req, res) => {
     core.requests.push({ method: req.method, url: req.url, body });
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/etendo/sws/support/capabilities') {
-      return res.end(JSON.stringify({ unifiedSupportCopilot: true, copilotNativeSupport: true, supportRoadmapTool: true, supportCodeSearch: true }));
+      return res.end(JSON.stringify({ unifiedSupportCopilot: true, copilotNativeSupport: true, supportRoadmapTool: true, supportCodeSearch: true, ...(core.features ? { supportUserFeatures: true } : {}) }));
+    }
+    // Flag `support-user-features`: only for the tests that set `core.features` (`'down'` answers a 500).
+    if (req.url === '/etendo/sws/support/features') {
+      if (core.features === 'down') { res.writeHead(500); return res.end('{}'); }
+      return res.end(JSON.stringify(core.features || { features: [] }));
     }
     if (req.url === '/etendo/sws/support/conversations') return res.end(JSON.stringify({ conversations: [] }));
     if (req.url === '/etendo/sws/support/diagnostics') return res.end(JSON.stringify({ roadmap: [], issues: [], knownErrors: [] }));
@@ -304,6 +309,49 @@ test('the roadmap lookup: a capability question gets check_roadmap before the fi
   assert.match(steps[0].messages.filter(m => m.role === 'tool').map(m => m.content).join('\n'), /ROADMAP-ITEM-TITLE/);
   assert.equal(requests.find(r => r.url.endsWith('/roadmap')).body.topic, 'modificar documentos completados');
   assert.ok(!/ROADMAP-ITEM-TITLE|ROADMAP-SECRET-DESC/.test(streamed));
+});
+
+const REMESAS = { features: [
+  { key: 'sepa-remittances', enabled: false, jira: 'ETP-6148', title: 'Remesas de cobros y pagos' },
+  { key: 'recurring-invoices', enabled: true, jira: 'ETP-1', title: 'Facturas recurrentes' },
+] };
+
+test('the features lookup: a capability question on an account with support-user-features gets the not-enabled note before the first step; none of it reaches the browser', async () => {
+  core.features = REMESAS;
+  try {
+    const r = await turn({ question: '¿Puedo generar remesas de cobros para mandar al banco?', plan: PLAN, user: 'pre-feat' });
+    const calls = r.steps[0].messages.findLast(m => m.tool_calls).tool_calls.map(c => c.function.name).sort();
+    assert.deepEqual(calls, ['check_roadmap', 'my_features'], 'roadmap and features, in one exchange before the first step');
+    const results = r.steps[0].messages.filter(m => m.role === 'tool').map(m => m.content).join('\n');
+    assert.match(results, /not_available_in_this_account":\["Remesas de cobros y pagos"\]/);
+    assert.match(results, /available_in_this_account":\["Facturas recurrentes"\]/);
+    assert.doesNotMatch(results, /sepa-remittances|ETP-6148|recurring-invoices/);
+    assert.match(systemOf(r.steps[0]), /not_available_in_this_account/, 'the prompt rule is there');
+    assert.equal(r.requests.filter(q => q.url.endsWith('/features')).length, 1, 'the core is asked once');
+    assert.ok(!/Remesas de cobros|Facturas recurrentes|not_available_in_this_account/.test(r.streamed), 'model-only: not in the stream');
+  } finally { core.features = undefined; }
+});
+
+test('the features lookup: a how-to question with no roadmap lookup still gets it; the core failing or AI_BFF_PRELOOKUP=off means no note and the turn goes on', async () => {
+  core.features = REMESAS;
+  try {
+    const howTo = await turn({ question: 'Hola, ¿cómo genero una remesa?', plan: PLAN, user: 'pre-feat-how' });
+    assert.equal(howTo.plans.length, 0, 'no roadmap plan call');
+    assert.deepEqual(howTo.steps[0].messages.findLast(m => m.tool_calls).tool_calls.map(c => c.function.name), ['my_features']);
+    core.features = 'down';
+    const down = await turn({ question: '¿Puedo generar remesas?', plan: PLAN, user: 'pre-feat-down' });
+    assert.ok(!down.steps[0].messages.some(m => m.tool_calls && m.tool_calls.some(c => c.function.name === 'my_features')), 'nothing is claimed about the account');
+    assert.match(down.streamed, /Respuesta final/);
+    core.features = REMESAS;
+    const off = await turn({ question: '¿Puedo generar remesas?', plan: PLAN, user: 'pre-feat-off', env: { AI_BFF_PRELOOKUP: 'off' } });
+    assert.equal(off.requests.filter(q => q.url.endsWith('/features')).length, 0);
+  } finally { core.features = undefined; }
+});
+
+test('without support-user-features: no features lookup and the roadmap one is unchanged', async () => {
+  const r = await turn({ question: '¿Puedo importar todos los pedidos de golpe?', plan: PLAN, user: 'pre-feat-nope' });
+  assert.deepEqual(r.steps[0].messages.findLast(m => m.tool_calls).tool_calls.map(c => c.function.name), ['check_roadmap']);
+  assert.equal(r.requests.filter(q => q.url.endsWith('/features')).length, 0);
 });
 
 test('a plain question: no plan call; the plan call fails: no pre-lookup and the turn goes on; AI_BFF_PRELOOKUP=off: none', async () => {

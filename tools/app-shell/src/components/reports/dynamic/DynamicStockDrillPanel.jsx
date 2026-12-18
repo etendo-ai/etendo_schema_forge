@@ -409,7 +409,7 @@ function MovementDocument({ movement, target, dateText, session, orgId, locale, 
  * a button to open it in Etendo. `clickedUnits` is the report's figure: the closing stock must equal it. Emits
  * `report_drilldown` `movements` (timed) and `document` (when the document step opens).
  */
-export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, session, onClose }) {
+export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, drillWidth = null, session, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [movement, setMovement] = useState(null);
@@ -432,7 +432,14 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
       open={Boolean(target)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__stockDrill">
-      <SheetContent side="right" className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto" data-testid="DynamicStockDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="stock-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto"
+        data-testid="DynamicStockDrillPanel">
         {/* The crumbs below are the visible header (as in the prototype): the title only names the dialog for assistive tech. */}
         <SheetTitle className="sr-only" data-testid="SheetTitle__stockDrill">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__stockDrill">

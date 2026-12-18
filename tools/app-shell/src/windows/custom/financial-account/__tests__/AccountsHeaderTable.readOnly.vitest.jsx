@@ -1,3 +1,5 @@
+// @covers artifacts/financial-account/custom/AccountsHeaderTable.jsx
+// @covers artifacts/financial-account/generated/web/financial-account/AccountPage.jsx
 /**
  * AccountsHeaderTable — read-only access tier, defense in depth (ETP-5457).
  *
@@ -8,7 +10,7 @@
  * write dialog is kept shut under the tier whatever its own state says.
  *
  * To reach the handlers without their (hidden) triggers, every child that receives one is
- * stubbed to CAPTURE its props: the toolbar (`onNewAccount`), AccountRowActions (the row
+ * stubbed to CAPTURE its props: AccountRowActions (the row
  * handlers), the edit modal (`onConnect`) and the disconnect ConfirmDialog (`onConfirm`). The
  * tier is configurable per test, keyed by AD_Window_ID, and can be flipped between renders to
  * prove a dialog opened under full access is forced closed once the tier turns read-only.
@@ -25,7 +27,6 @@ vi.mock('@/i18n', () => ({
 }));
 
 const FINANCIAL_ACCOUNT_WINDOW_ID = '94EAA455D2644E04AB25D93BE5157B6D';
-const MATCH_RULE_WINDOW_ID = '24963D64E83B4543A7F6BD248CF944EE';
 // Keyed by AD_Window_ID. A window id the test never configured resolves to 'full' (so a test
 // only states the tiers it cares about). A CONFIGURED value mirrors the real hook
 // (app-shell-core `useWindowAccess`), which fails closed: anything that is not one of
@@ -72,16 +73,11 @@ vi.mock('@/hooks/useBankConnectionFlow.js', () => ({
   useBankConnectionFlow: () => ({ startConnect: mockStartConnect, startCreate: mockStartCreate }),
 }));
 
-let toolbarProps = null;
 vi.mock('@/components/financial-accounts', async () => {
   const actual = await vi.importActual('@/components/financial-accounts');
   return {
-    AccountTypeFilter: actual.AccountTypeFilter,
+    ...actual,
     AccountsSidebar: () => <div data-testid="sidebar" />,
-    AccountsToolbar: (props) => {
-      toolbarProps = props;
-      return <div data-testid="toolbar-stub" />;
-    },
   };
 });
 
@@ -142,6 +138,17 @@ vi.mock('@/components/contract-ui', () => ({
   },
 }));
 
+// The generated page's ListView, stubbed to capture the `window` it is given: ListView hides its
+// New button ("Nueva cuenta") and bulk delete when `window.readOnly` is set.
+let listViewProps = null;
+vi.mock('@/components/contract-ui/ListView.jsx', () => ({
+  ListView: (props) => {
+    listViewProps = props;
+    return <div data-testid="list-view-stub" />;
+  },
+}));
+vi.mock('@/components/contract-ui/DetailView.jsx', () => ({ DetailView: () => <div /> }));
+
 const mockNavigate = vi.fn();
 vi.mock('@/hooks/useNow.js', () => ({ refreshNow: vi.fn(), useNow: () => Date.now() }));
 
@@ -150,7 +157,9 @@ vi.mock('react-router-dom', () => ({
 }));
 
 import { refreshNow } from '@/hooks/useNow.js';
+import AccountPage from '@generated/financial-account/generated/web/financial-account/AccountPage.jsx';
 import AccountsHeaderTable from '@generated/financial-account/custom/AccountsHeaderTable.jsx';
+import { NewAccountWizardContext } from '@/windows/custom/financial-account/NewAccountWizardContext.jsx';
 
 const CONNECTED = {
   id: 'acc-1', name: 'BBVA', type: 'B', currentBalance: 0, countryIso: 'ES',
@@ -160,8 +169,8 @@ const DATA = [CONNECTED];
 
 const onDataMutated = vi.fn();
 
-function setTier(fa, mr = 'full') {
-  mockWindowAccess.tiers = { [FINANCIAL_ACCOUNT_WINDOW_ID]: fa, [MATCH_RULE_WINDOW_ID]: mr };
+function setTier(fa) {
+  mockWindowAccess.tiers = { [FINANCIAL_ACCOUNT_WINDOW_ID]: fa };
 }
 
 function renderTable() {
@@ -183,7 +192,6 @@ async function call(fn, ...args) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockWindowAccess.tiers = {};
-  toolbarProps = null;
   rowActionsProps = {};
   editModalProps = null;
   confirmDialogProps = null;
@@ -191,83 +199,22 @@ beforeEach(() => {
 });
 
 describe('AccountsHeaderTable — tier forwarded to the children (ETP-5457)', () => {
-  it('tells the toolbar and the row actions the window is read-only (ETP-5457)', () => {
+  it('tells the row actions the window is read-only (ETP-5457)', () => {
     setTier('read-only');
     renderTable();
 
-    expect(toolbarProps.windowReadOnly).toBe(true);
     expect(row().windowReadOnly).toBe(true);
   });
 
-  it('tells the toolbar and the row actions the window is writable under full access (ETP-5457 twin)', () => {
+  it('tells the row actions the window is writable under full access (ETP-5457 twin)', () => {
     setTier('full');
     renderTable();
 
-    expect(toolbarProps.windowReadOnly).toBe(false);
     expect(row().windowReadOnly).toBe(false);
-  });
-
-  it('feeds showMatchingRules from the match-rule tier, not from this window\'s (ETP-5457)', () => {
-    setTier('read-only', 'none');
-    const { unmount } = renderTable();
-    expect(toolbarProps.showMatchingRules).toBe(false);
-    unmount();
-
-    setTier('read-only', 'read-only');
-    renderTable();
-    expect(toolbarProps.showMatchingRules).toBe(true);
-  });
-
-  it('feeds showMatchingRules the same way under full access (ETP-5457 twin)', () => {
-    setTier('full', 'none');
-    const { unmount } = renderTable();
-    expect(toolbarProps.showMatchingRules).toBe(false);
-    unmount();
-
-    setTier('full', 'full');
-    renderTable();
-    expect(toolbarProps.showMatchingRules).toBe(true);
-  });
-
-  // useWindowAccess fails CLOSED: an unloaded access map (`undefined`) or an unrecognised value
-  // resolves 'none', so the slot must NOT offer a link into a window whose access is unknown.
-  it.each([
-    ['undefined (access map not loaded)', undefined],
-    ['an unrecognised value', 'admin'],
-  ])('hides "Reglas de matcheo" when the match-rule tier is %s (ETP-5457)', (_label, mr) => {
-    mockWindowAccess.tiers = { [FINANCIAL_ACCOUNT_WINDOW_ID]: 'read-only', [MATCH_RULE_WINDOW_ID]: mr };
-    renderTable();
-
-    expect(toolbarProps.showMatchingRules).toBe(false);
-  });
-
-  it('offers "Reglas de matcheo" when the match-rule tier is a known non-none value (ETP-5457 twin)', () => {
-    mockWindowAccess.tiers = { [FINANCIAL_ACCOUNT_WINDOW_ID]: 'read-only', [MATCH_RULE_WINDOW_ID]: 'read-only' };
-    renderTable();
-
-    expect(toolbarProps.showMatchingRules).toBe(true);
   });
 });
 
 describe('AccountsHeaderTable — guarded write handlers (ETP-5457)', () => {
-  it('ignores the toolbar onNewAccount under the read-only tier (ETP-5457)', async () => {
-    setTier('read-only');
-    renderTable();
-
-    await call(toolbarProps.onNewAccount);
-
-    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'false');
-  });
-
-  it('opens the wizard from the toolbar onNewAccount under full access (ETP-5457 twin)', async () => {
-    setTier('full');
-    renderTable();
-
-    await call(toolbarProps.onNewAccount);
-
-    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'true');
-  });
-
   it('ignores onEdit under the read-only tier (ETP-5457)', async () => {
     setTier('read-only');
     renderTable();
@@ -514,11 +461,6 @@ describe('AccountsHeaderTable — guarded bank-connection actions (ETP-5457)', (
 describe('AccountsHeaderTable — write dialogs forced closed (ETP-5457)', () => {
   const DIALOGS = [
     {
-      name: 'NewAccountWizard',
-      open: () => call(toolbarProps.onNewAccount),
-      isOpen: () => screen.getByTestId('wizard').getAttribute('data-open') === 'true',
-    },
-    {
       name: 'EditAccountModal',
       open: () => call(row().onEdit, CONNECTED),
       isOpen: () => screen.getByTestId('edit-modal').getAttribute('data-open') === 'true',
@@ -606,15 +548,70 @@ describe('AccountsHeaderTable — runDisconnect guard (ETP-5457)', () => {
   });
 });
 
-describe('AccountsHeaderTable — toolbar refresh (ETP-5582)', () => {
-  it('Actualizar reloads the list and recomputes the relative sync labels immediately', () => {
-    onDataMutated.mockClear();
+// "Nueva cuenta" is ListView's New button; the wizard's open state reaches the slot through
+// NewAccountWizardContext, and the tier shuts it whatever the shared state says.
+describe('AccountsHeaderTable — new account wizard tier gate (ETP-5457)', () => {
+  const renderWithWizardState = (open) => render(
+    <NewAccountWizardContext.Provider value={{ open, setOpen: vi.fn() }}>
+      <AccountsHeaderTable data={DATA} meta={{ summary: null }} onDataMutated={onDataMutated} />
+    </NewAccountWizardContext.Provider>,
+  );
+
+  it('keeps the wizard shut under the read-only tier even if the shared state is open', () => {
+    setTier('read-only');
+    renderWithWizardState(true);
+
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'false');
+  });
+
+  it('opens the wizard under full access when the shared state is open (twin)', () => {
+    setTier('full');
+    renderWithWizardState(true);
+
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'true');
+  });
+});
+
+// ListView's refresh button reloads the list itself and bumps `userRefreshTrigger`; the slot only
+// recomputes the relative sync labels right away (ETP-5582), and not on its first render.
+describe('AccountsHeaderTable — refresh trigger (ETP-5582)', () => {
+  it('recomputes the relative sync labels when ListView bumps userRefreshTrigger, not on mount', () => {
     refreshNow.mockClear();
-    renderTable();
+    const { rerender } = render(
+      <AccountsHeaderTable data={DATA} meta={{ summary: null }} userRefreshTrigger={0} />,
+    );
+    expect(refreshNow).not.toHaveBeenCalled();
 
-    act(() => { toolbarProps.onRefresh(); });
+    rerender(<AccountsHeaderTable data={DATA} meta={{ summary: null }} userRefreshTrigger={1} />);
 
-    expect(onDataMutated).toHaveBeenCalledTimes(1);
     expect(refreshNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+// "Nueva cuenta" is ListView's own New button, hidden by ListView when the window is read-only.
+// The generated page is what turns the access tier into that flag.
+describe('AccountPage — "Nueva cuenta" under the access tier (ETP-5457)', () => {
+  beforeEach(() => { listViewProps = null; });
+
+  it('marks the ListView window read-only under the read-only tier, so New is hidden', () => {
+    setTier('read-only');
+    render(<AccountPage windowName="financial-account" window={{ hideLink: true }} onNew={vi.fn()} />);
+
+    expect(listViewProps.window).toMatchObject({ readOnly: true, hideLink: true });
+  });
+
+  it('hides the copy-link button: the generated page hands ListView hideLink (decisions.json window.hideLink)', () => {
+    setTier('full');
+    render(<AccountPage windowName="financial-account" onNew={vi.fn()} />);
+
+    expect(listViewProps.hideLink).toBe(true);
+  });
+
+  it('leaves the window writable under full access, so New is offered (twin)', () => {
+    setTier('full');
+    render(<AccountPage windowName="financial-account" window={{ hideLink: true }} onNew={vi.fn()} />);
+
+    expect(listViewProps.window.readOnly).toBeUndefined();
+    expect(listViewProps.onNew).toBeTypeOf('function');
   });
 });

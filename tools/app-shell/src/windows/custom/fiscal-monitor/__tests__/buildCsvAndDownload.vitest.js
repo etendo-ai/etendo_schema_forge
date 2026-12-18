@@ -79,18 +79,18 @@ describe('buildCsvAndDownload — CSV format', () => {
     expect(csv).toContain('"Amount"');
   });
 
-  it('header columns are joined by commas', () => {
+  it('header columns are joined by semicolons', () => {
     buildCsvAndDownload('test', COLS, []);
     const csv = blobContents[0];
     const lines = csv.replace(/^﻿/, '').split('\n');
-    expect(lines[0]).toBe('"Name","Amount"');
+    expect(lines[0]).toBe('"Name";"Amount"');
   });
 
   it('data rows are serialized using get functions', () => {
     buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: '100' }]);
     const csv = blobContents[0];
     const lines = csv.replace(/^﻿/, '').split('\n');
-    expect(lines[1]).toBe('"Alice","100"');
+    expect(lines[1]).toBe('"Alice";"100"');
   });
 
   it('multiple rows each appear on their own line', () => {
@@ -242,7 +242,7 @@ describe('buildCsvAndDownload — edge cases', () => {
   });
 });
 
-// ETP-6719 — the separator follows the stored UI locale, a JS number is a number cell, text is still always quoted.
+// ETP-6719 — the CSV never depends on the UI locale: always ";" and a decimal comma; a JS number is a number cell, text is still always quoted.
 describe('buildCsvAndDownload — locale, BOM and number cells (ETP-6719)', () => {
   beforeEach(installDomMocks);
   afterEach(() => vi.restoreAllMocks());
@@ -256,26 +256,26 @@ describe('buildCsvAndDownload — locale, BOM and number cells (ETP-6719)', () =
     expect(lines()).toEqual(['"Name";"Amount"', '"Alice";"100"']);
   });
 
-  it('es_AR behaves as Spanish too; en_US keeps ","', () => {
+  it('es_AR and en_US write the same ";" separator as es_ES', () => {
     stored.locale = 'es_AR';
     buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 'b' }]);
     expect(lines()[1]).toBe('"A";"b"');
     stored.locale = 'en_US';
     buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 'b' }]);
-    expect(lines()[1]).toBe('"A","b"');
+    expect(lines()[1]).toBe('"A";"b"');
   });
 
-  it('a JS number cell is written unquoted with the locale decimal: "," for es_ES, "." for en_US', () => {
+  it('a JS number cell is written unquoted with a decimal comma, in es_ES and en_US alike', () => {
     stored.locale = 'es_ES';
     buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: 1234.5 }]);
     expect(lines()[1]).toBe('"Alice";1234,5');
     stored.locale = 'en_US';
     buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: 1234.5 }]);
-    expect(lines()[1]).toBe('"Alice",1234.5');
+    expect(lines()[1]).toBe('"Alice";1234,5');
   });
 
-  it('a negative JS number is not neutralized, in either locale', () => {
-    for (const [locale, cell] of [['es_ES', '-57,27'], ['en_US', '-57.27']]) {
+  it('a negative JS number is not neutralized and uses a decimal comma, in either locale', () => {
+    for (const [locale, cell] of [['es_ES', '-57,27'], ['en_US', '-57,27']]) {
       stored.locale = locale;
       buildCsvAndDownload('test', COLS, [{ name: 'Alice', amount: -57.27 }]);
       expect(lines()[1].endsWith(cell)).toBe(true);
@@ -298,6 +298,6 @@ describe('buildCsvAndDownload — locale, BOM and number cells (ETP-6719)', () =
   it('a JS number printed in exponent notation is not a plain number: it is written as the text String() gives', () => {
     stored.locale = 'en_US';
     buildCsvAndDownload('test', COLS, [{ name: 'A', amount: 1e21 }]);
-    expect(lines()[1]).toBe('"A",1e+21');
+    expect(lines()[1]).toBe('"A";1e+21');
   });
 });

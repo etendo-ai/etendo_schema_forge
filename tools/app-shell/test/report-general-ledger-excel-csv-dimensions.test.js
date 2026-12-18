@@ -135,7 +135,7 @@ describe('report-general-ledger — template-csv.hbs dimension columns (ETP-5013
     assert.doesNotMatch(csv, /DIM COST CENTER VALUE/);
     // Same field count as the header on every data line (no trailing comma drift).
     const [headerLine, dataLine] = csv.trim().split('\n');
-    assert.equal(headerLine.split(',').length, dataLine.split(',').length);
+    assert.equal(headerLine.split(';').length, dataLine.split(';').length);
   });
 
   it('includes all 4 dimension columns (header + value) when showDimensions=true', () => {
@@ -149,7 +149,7 @@ describe('report-general-ledger — template-csv.hbs dimension columns (ETP-5013
     assert.match(csv, /DIM PROJECT VALUE/);
     assert.match(csv, /DIM COST CENTER VALUE/);
     const [headerLine, dataLine] = csv.trim().split('\n');
-    assert.equal(headerLine.split(',').length, dataLine.split(',').length);
+    assert.equal(headerLine.split(';').length, dataLine.split(';').length);
   });
 });
 

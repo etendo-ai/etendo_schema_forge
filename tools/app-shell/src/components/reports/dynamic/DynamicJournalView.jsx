@@ -411,6 +411,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
     <DynamicDrillPanel
       reportTitle={title}
       startEntry={drillEntry}
+      drillWidth={layout.drillWidth}
       queryParams={queryParams}
       session={telemetry.session}
       canOpenLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}

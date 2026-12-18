@@ -2,7 +2,7 @@ import { useFlaggedGridView } from '@/hooks/useFlaggedGridView.js';
 import { GridViewControls } from '@/components/contract-ui/GridViewControls.jsx';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
-import { DoorOpenIcon, DotsThreeVerticalIcon, LockIcon } from '@phosphor-icons/react';
+import { CalendarPlusIcon, DoorOpenIcon, DotsThreeVerticalIcon, LockIcon } from '@phosphor-icons/react';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -323,11 +323,12 @@ export default function PeriodsExpandablePanel({ parentId, apiBaseUrl, readOnly 
   // CP-20: the empty state offers "Crear períodos" itself. The process lives on the header
   // (generated YearPage), so the button asks the header toolbar to run it (`neo:runProcess`).
   const createPeriodsAction = readOnly ? undefined : (
+    // CP-20: the empty state's call to action is the primary button, with an icon.
     <Button
       type="button"
-      variant="outline"
       onClick={() => window.dispatchEvent(new CustomEvent('neo:runProcess', { detail: { recordId: parentId, name: 'processNow' } }))}
       data-testid="periods-empty-create">
+      <CalendarPlusIcon aria-hidden="true" data-testid="periods-empty-create-icon" />
       {ui('calendarCreatePeriods')}
     </Button>
   );

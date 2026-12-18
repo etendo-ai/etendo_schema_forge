@@ -821,3 +821,38 @@ a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDim
 active dimensions behave as before. Document base type `POO`. A missing field in `etendo_schema`
 means the dimension is deactivated in *Accounting schema > Dimensions*. The processed-order lock of the
 sales order is not part of it. Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29.
+
+## Confirm and "Gestionar" popups on the shared `ActionChoiceModal` — ETP-6760
+
+`ConfirmModal` («Confirmar pedido #…») and `CreateDocsModal` («Gestionar recepción y factura» /
+«Gestionar recepción» / «Gestionar factura») in `PurchaseOrderActions.jsx` use the same design as the
+Sales Order popups ([sales-order.md → Confirm and "Gestionar" popups on the shared `ActionChoiceModal`](sales-order.md#confirm-and-gestionar-popups-on-the-shared-actionchoicemodal-etp-6575)):
+the shared `ActionChoiceModal` in multiple-selection mode, with no purchases-specific modal markup
+left (`PoCheckboxCard` and the inline overlay/card styles were removed).
+
+- **Summary**: 5 columns (Pedido, Contacto, Líneas, Subtotal, Total) from the shared
+  `windows/custom/shared/orderSummary.js` (`orderSummary` / `orderSummaryAmounts`), the same module
+  Sales uses — the discount and rounding rules (ETP-4006 / ETP-5132) are unchanged. The Total keeps
+  `data-testid="purchase-order-confirm-grand-total"`. Purchase additionally reads `grandTotal` when
+  `grandTotalAmount` is absent (`grossFallbackKey`). «Líneas» comes from the `/lines` fetch the
+  window already did (`derived.lineCount`; «…» while it is pending or if it failed).
+- **Confirm popup**: cards «Crear albarán» (package icon) and «Crear factura» (receipt icon), the
+  yellow warning banner `poConfirmWarning`, both optional (no documents / receipt only / invoice only
+  / both). A document already created on a partially failed confirm is a `locked` card («Ya creado»).
+  The primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» /
+  «Confirmar + albarán + factura» (no trailing arrow now; `poConfirmOrderActionReceipt` /
+  `poConfirmOrderActionBoth`, plus the shared `soConfirmOrderActionInvoice` / `…Only`).
+- **«Gestionar» popup**: one card per pending action, descriptions keep the pending receipt units /
+  pending invoice amount. A single pending action is the single-option mode (no checkbox, primary
+  «Crear» live on open, question `soGenerateDocsImplied`); both pending → checkboxes, primary
+  disabled until one is ticked (ETP-5381).
+- **«Datos fiscales» step (ETP-6179)** is now a dialog of its own (`InvoiceSifStepModal`) in both
+  popups, as in Sales: Cancelar / Atrás / the same primary label as the choice popup. «Atrás» returns
+  to the choice popup with the ticks kept.
+- **Unchanged**: which documents are generated and how (endpoints, order, error accumulation, retry,
+  the `purchase-order:document-created` events, close routing through `onConfirmed`, result modal, the
+  period-recovery link under a refused invoice, ETP-5255 / 5063 / 5315 / 4779 behaviours).
+- Stable test ids kept: `purchase-order-confirm-receipt-card`, `purchase-order-confirm-invoice-card`,
+  `purchase-order-docs-receipt-card`, `purchase-order-docs-invoice-card`, `action-confirm-modal`
+  (primary). Gone: `purchase-order-confirm-sif-back`, `purchase-order-docs-sif-back` (the Back button is
+  now `invoice-sif-step-modal-back`).

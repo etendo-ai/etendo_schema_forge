@@ -76,6 +76,13 @@ keep every spec single-window, and let the custom frontend do the aggregation.
    e.g. `Description` is never rejected for a field it didn't send. The calendar FK injection
    remains create-only by design (the calendar is set once, from the organization, never
    re-derived on update).
+   **ETP-6112 — duplicate year refused server-side:** `YearCloseHandler` also checks the
+   `C_YEAR_NAME` unique constraint (calendar + Fiscal Year) before writing, on create and on an
+   update that carries `fiscalYear` (the update excludes its own record and takes the calendar
+   from the stored year). A duplicate answers `409 duplicate_key`, `messageKeys:
+   ["ETGO_FiscalYearDuplicate"]`, `messageParams.fiscalYear`, rendered as «El año 2026 ya existe.»
+   (`backendError.fiscalYearDuplicate`). The INSERT never runs, so Hibernate no longer logs the
+   `23505` as `SqlExceptionHelper` ERROR. The trimmed `fiscalYear` is persisted on create and update.
    **Known residual risk, NOT fixed by this cycle:** a manual live retest after the original
    fix still reproduced the wrong-calendar symptom. Investigation traced the NEO JWT's
    `organization` claim (read by `NeoAuthenticator.authenticateJwt`, the sole input to every
@@ -141,12 +148,15 @@ keep every spec single-window, and let the custom frontend do the aggregation.
     "Bulk open/close periods" under Reactive behavior.
    - **Accounting** (the second detail tab) — a read-only, year-scoped grid of the year-end closing
     entries: Cuenta ("code - name") · Descripción · Debe · Haber, amounts formatted with the
-    accounting schema's currency (ETP-5592, column order and wording CP-16). Under the table, a
-    **Total** line per currency with Debe and Haber totals and a balance badge: green "Asiento
-    cuadrado", or red "Asiento descuadrado: <difference>" when the totals differ by a cent or more
-    (CP-18; `accountingTotals` in `AccountingPanel.jsx`; DataTable's own footer cannot do this, it
-    takes one currency for the whole column). Closing entries are balanced by construction, so the
-    badge is green in practice.
+    accounting schema's currency (ETP-5592, column order and wording CP-16). Descripción takes the
+    leftover width (`grow`) and Cuenta has a 460px floor, so the text columns sit together and the
+    amounts at the right (CP-18b). The totals: with ONE currency (the usual case) they are the
+    table's own footer row, bold under Debe and Haber, with "Total" and a balance badge in the
+    Cuenta cell (`footer` column option of `DataTable`): green "Asiento cuadrado", or red "Asiento
+    descuadrado: <difference>" when the totals differ by a cent or more (CP-18; `accountingTotals`
+    in `AccountingPanel.jsx`). With two or more schema currencies the footer is off (it takes one
+    currency per column) and a **Total** line per currency is drawn under the table instead.
+    Closing entries are balanced by construction, so the badge is green in practice.
    - **On an unsaved year** (`/new`) both tabs show "Guarda el año fiscal primero" instead of a
     skeleton and make no request (CP-15). The window passes `recordId` `'new'` to its hooks as no id.
    - Both tabs show their row count in the tab label ("Períodos 12"), like every other secondary tab.
@@ -175,7 +185,8 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   never-opened) and then runs the year-end accounting; Permanently Closed periods are left alone.
   **Deshacer Cierre de Año** (Undo Close Year) reverses it as Classic does, with no guard.
 - **New productive tenants start with every period never-opened (ETP-5577).** Which periods to
-  open is the owner's decision: the "Revisar calendario contable" First Steps row (confirm the
+  open is the owner's decision: the "Revisar calendario contable" First Steps row, shown at the
+  top under an **Obligatorio** tag (ETP-6378) (confirm the
   calendar, or regenerate it with another fiscal-year start while nothing depends on it — see
   `com.etendoerp.go/docs/onboarding-flow.md`, "Accounting calendar review") ends here, on
   `/calendar`. Opening any period also completes that row. The MCP cannot regenerate the calendar: the `fiscal-calendar` `year` agent prompt tells
@@ -445,8 +456,8 @@ fetched data — never just "empty vs loaded":
   never silently relabeled as "no rows" — conflating the two would hide real outages behind an
   innocuous-looking empty state.
 - **Loaded** — an array, rendered as the table even when empty. An empty array shows
-  `DataTable`'s `emptyState`: "Todavía no hay períodos creados" + a **Crear períodos** button
-  (`periods-empty`, `periods-empty-create`, not for read-only roles; ETP-5592 CP-20). The process lives
+  `DataTable`'s `emptyState`: "Todavía no hay períodos creados" + a primary **Crear períodos** button
+  with a calendar icon (`periods-empty`, `periods-empty-create`, not for read-only roles; ETP-5592 CP-20). The process lives
   on the header (generated `YearPage`), so the button dispatches `neo:runProcess`
   `{ recordId, name: 'processNow' }`, which `DetailProcessButtons` runs exactly as its toolbar
   button would, only while that button is shown and enabled. Or "Aún no hay asientos de cierre" + "Aparecerán aquí al cerrar el año."
@@ -472,7 +483,7 @@ both bulk buttons are disabled. A failure opens the result dialog with the trans
 
 | Field | Type | Visibility | Grid | Form | Notes |
 |-------|------|------------|------|------|-------|
-| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5) |
+| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5); unique per calendar (`C_YEAR_NAME`), checked server-side on create and update (ETP-6112) |
 | etgoIsClosed | boolean | readOnly | no | no | Stored computed `EM_Etgo_Is_Closed`: Close Year ran (core `AD_Org_Closing`). Drives the "Año cerrado" tag and the kebab (ETP-5592) |
 | etgoPeriodStatus | status | readOnly | yes | no | Stored computed `EM_Etgo_Period_Status` (N/O/C/P/M, NULL without periods), kept by the engine on every period open/close (ETP-5592 CP-1) |
 | description | string | editable | yes | yes | Optional |
@@ -617,8 +628,8 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
    toast says it already was. A permanently closed period's checkbox is disabled. Make one period
    fail (e.g. a closed year) and confirm the result dialog lists every period with its outcome.
 10. Switch to the **Accounting** tab and confirm the year's closing rows render as Cuenta ("code -
-   name") · Descripción · Debe · Haber, amounts with the currency symbol, and a **Total** line with
-   the "Asiento cuadrado" badge. On a year with no periods, the Periods tab shows "Todavía no hay
+   name") · Descripción · Debe · Haber, amounts with the currency symbol, and a **Total** footer row
+   with the amounts under Debe and Haber and the "Asiento cuadrado" badge. On a year with no periods, the Periods tab shows "Todavía no hay
    períodos creados" with a **Crear períodos** button that opens the same dialog as the header button.
 10b. (ETP-5592) Click **Nuevo año fiscal** and, without saving, open both tabs: each shows "Guarda el
    año fiscal primero", no skeleton, and the network tab shows no `periodControl`/`accounting` call.
@@ -643,6 +654,9 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 17. Open an existing year and edit its Fiscal Year to a non-numeric value (e.g. `asd`) or an
     out-of-range one (e.g. `1800`); confirm the save is rejected with a 400 error, not silently
     accepted (ETP-4948 Issue 5).
+    Then create a year that already exists in the calendar (e.g. 2026): the toast reads «El año
+    2026 ya existe.», the form stays open and the server log has no `SqlExceptionHelper` ERROR.
+    Editing 2027 to 2026 shows the same message (ETP-6112).
 18. Open a July-June year with an adjustment period (Create Periods with **Fiscal Year Range =
     July - June** and **Create adjustment period? = Yes**), switch to the **Periods** tab, and
     confirm the 13th period's row shows an **Adjustment Period** badge next to its name while the
