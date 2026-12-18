@@ -235,6 +235,20 @@ field). A partial run is still official if its targets were, still sent to etend
 applies what it decided as a patch and flags the KR `EVALUACIÓN PARCIAL` — and gets a `::warning::`
 in the workflow; its headline reads `… · PARTIAL`. A partial Holded side never becomes the reference.
 
+**A fresh Etendo demo without a human (ETP-6861, not wired into the workflow yet).**
+`python -m runner.fresh_env --config config.ci.toml --target ci-prod --account-id <id>` (with
+`ETGO_SIGNUP_API_KEY` set) replaces the account's demo through the signup API
+(`POST /accounts/{id}/demo/replace`, com.etendoerp.go `docs/signup-api.md`), waits until the new one
+is ready, spends a one-time login link, and authorizes the MCP from that session — `POST
+/oauth2/authorize` takes JSON and answers the redirect URL as JSON, so no browser is involved. The
+tokens land in `.auth/<target>.json` as after `make mcp-login`, and it prints the instant the demo
+became ready. The account must be one the signup API created, internal and verified, and the key's
+channel must be allowed to replace demos. It is not in `mcp-kpis.yml` yet because `okr` runs on
+**prepared** data (its header: the service "Hora de instalación", a document in the invoice inbox,
+the subaccount 55500001, the open and closed periods), and a new demo only brings the sample data:
+until that preparation is scripted, a fresh demo would lose those probes for a missing setup, not
+for the MCP.
+
 ### Files handed to the agent (ETP-5850)
 
 A v2 probe may list `files: [<name>, …]`: files under `fixtures/files/` that the user "hands
