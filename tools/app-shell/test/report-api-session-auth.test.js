@@ -497,6 +497,72 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
   });
 
+  // The company logo is optional decoration. A NEO listing report fetches its data from NEO
+  // and opens a DB pool ONLY for the logo, so an unreachable DB (a gradle.properties pointing
+  // at a stopped local env) must not turn the render into a 500. The SQL branches need the
+  // DB for their data and keep failing loudly. The pool is faked to fail like a refused
+  // connection, so this does not depend on which gradle.properties the machine has.
+  describe('POST /api/reports/:id/render — company logo lookup fails', () => {
+    let pgModule;
+    let originalPool;
+    let savedGradleProps;
+    let tmpDir;
+    let originalWarn;
+    let warnings;
+
+    beforeEach(async () => {
+      pgModule = await import('pg');
+      originalPool = pgModule.default.Pool;
+      pgModule.default.Pool = class RefusingPool {
+        async query() {
+          throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5460'), { code: 'ECONNREFUSED' });
+        }
+
+        async end() {}
+      };
+      tmpDir = mkdtempSync(join(tmpdir(), 'report-api-logo-down-'));
+      const gradlePath = join(tmpDir, 'gradle.properties');
+      writeFileSync(gradlePath, 'bbdd.host=127.0.0.1\nbbdd.port=5460\nbbdd.user=u\nbbdd.password=p\nbbdd.sid=down\n');
+      savedGradleProps = process.env.ETENDO_GRADLE_PROPERTIES;
+      process.env.ETENDO_GRADLE_PROPERTIES = gradlePath;
+      originalWarn = console.warn;
+      warnings = [];
+      console.warn = (...args) => { warnings.push(args.join(' ')); };
+    });
+
+    afterEach(() => {
+      console.warn = originalWarn;
+      pgModule.default.Pool = originalPool;
+      if (savedGradleProps === undefined) delete process.env.ETENDO_GRADLE_PROPERTIES;
+      else process.env.ETENDO_GRADLE_PROPERTIES = savedGradleProps;
+      rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    async function render(reportId) {
+      const res = makeRes();
+      await loadMiddleware()(
+        makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html' }),
+          validSessionHeaders('POST')),
+        res,
+        () => { throw new Error('render route did not match'); },
+      );
+      return res;
+    }
+
+    it('a NEO listing report still renders, without a logo, and logs a warning', async () => {
+      const res = await render(NEO_REPORT_ID);
+      assert.equal(res.statusCode, 200, `render failed: ${String(res.body).slice(0, 300)}`);
+      assert.ok(neoCall(), 'expected the NEO data call');
+      assert.equal(fetchCalls.filter((c) => c.url.includes('/sws/neo/image/')).length, 0);
+      assert.ok(warnings.some((w) => w.includes('ECONNREFUSED')), `warnings: ${warnings.join(' | ')}`);
+    });
+
+    it('a SQL listing report, which needs the DB for its data, still fails the render', async () => {
+      const res = await render('report-order-not-shipped');
+      assert.notEqual(res.statusCode, 200);
+    });
+  });
+
   // ETP-6080: /render runs the same org check as /query, before any report SQL.
   describe('POST /api/reports/:id/render — org check', () => {
     let pgModule;
