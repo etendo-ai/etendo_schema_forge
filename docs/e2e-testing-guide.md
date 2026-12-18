@@ -473,18 +473,16 @@ what proves the live recalculation without pinning a number to a locale.
 
 ---
 
-## Organization Save — Two-Entity Write (`E2E_ORGANIZATION_INTEGRATION`)
+## Organization Save — Two-Entity Write
 
 The "Organización" screen (`/organization`) is the only screen that writes **two entities in
 one save** — `AD_Org` (spec entity `organization`) and `AD_OrgInfo` (spec entity
 `information`), which in Etendo **share the same primary key value**. That combination made it
-the first screen to reproduce the two chained defects fixed under ETP-5112, and both are now
-guarded by a pair of specs:
-
-| Spec | Mode | Covers |
-|---|---|---|
-| `organization-save.mocked.spec.js` | mocked, runs in CI | the client contract: each PATCH carries the `updated` token **its own** GET returned, and the two PATCHes are serialized |
-| `organization-save.integration.spec.js` | live backend, gated | the server half: both PATCHes actually answer `200` |
+the first screen to reproduce the two chained defects fixed under ETP-5112. The client half is
+guarded by `organization-save.mocked.spec.js`, which runs in CI: each PATCH carries the `updated`
+token **its own** GET returned, and the two PATCHes are serialized. The server half (the token is
+required, a stale record is refused) is covered by the Java tests of `NeoCrudHandler` in
+com.etendoerp.go.
 
 What they protect:
 
@@ -498,10 +496,11 @@ What they protect:
   deliberately different tokens under the same id and asserts they are never crossed.
 - **Bug 2 — 500 false concurrency conflict.** With the token fixed, the two PATCHes (then fired
   with `Promise.all`) landed on two Tomcat threads in the same millisecond, and core's
-  `JsonToDataConverter` parses `updated` through a `private final static SimpleDateFormat`,
+  `JsonToDataConverter` parsed `updated` through a `private final static SimpleDateFormat`,
   which is not thread-safe. One write came back 500 with "The record you are saving has already
   been changed by another user" against a record nobody else had touched. Fixed in
-  `useOrganizationData.js` by awaiting the two PATCHes in sequence.
+  `useOrganizationData.js` by awaiting the two PATCHes in sequence. Core itself no longer shares
+  the formatter across threads since ETP-6713.
 
 **The non-overlap test asserts non-overlap, not arrival order.** `Promise.all` also dispatches
 in order, so an order-only assertion would pass against the exact bug. The mocked spec holds the
@@ -511,22 +510,8 @@ the first one *finished*. Copy that shape for any other screen that writes more 
 Run the mocked spec (no backend needed):
 
 ```bash
-cd e2e && npx playwright test tests/flows/organization-save.mocked.spec.js --project=mocked
+cd e2e && npx playwright test tests/flows/system/organization-save.mocked.spec.js --project=mocked
 ```
-
-Run the live one — it **writes to the tenant's own organization record**, so it is skipped
-unless explicitly enabled and is not run by any CI job:
-
-```bash
-cd e2e
-E2E_ORGANIZATION_INTEGRATION=1 E2E_USE_MOCK=0 E2E_PASSWORD=<pass> \
-  npx playwright test tests/flows/organization-save.integration.spec.js --project=integration
-```
-
-It writes only the phone field (optional, free-text, no callout, no uniqueness constraint) with
-a unique timestamp-derived value, and restores the original in a `finally` — so a run leaves the
-tenant as it found it and repeated runs never collide. The restore re-reads the record first:
-the write moved the `updated` token on, and the restoring PATCH needs the current one.
 
 ---
 
