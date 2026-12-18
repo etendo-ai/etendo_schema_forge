@@ -41,8 +41,9 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   that grant, a write (`POST`/`PUT`/`PATCH`/`DELETE`) to a definition (`attributeDefinition`) or a list option
   (`enumOption`) needs the same role rule as the page: System Administrator or a client admin role
   (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
-  (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858). Reads and the values of a record
-  (`attributeValue`, `?attrValues=true` on the record's window) are not affected.
+  (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858); in `/sws/neo/batch` the whole batch rolls
+  back. Reads and the values of a record (`attributeValue`, `?attrValues=true` on the record's window) are not
+  affected. Classic UI and `/ws/dal` writes are not gated yet (follow-up ETP-6865).
 
 ---
 
