@@ -34,12 +34,15 @@ import { resolve } from 'node:path';
  * that never carried `atomic`/`persisted`/`hint` at all). A red run here is either a stale
  * deploy or a real regression; the assertion does not try to tell those apart, and must not.
  *
- * Gated by E2E_NEO_ETP4793_CONTRACTS=1 (see docs/e2e-testing-guide.md).
+ * Gated by E2E_SALES_INTEGRATION=1, like the other sales specs: the full pipeline sets it, and its
+ * database carries the F&B dataset (see docs/e2e-testing-guide.md).
  */
 
-const RUN = process.env.E2E_NEO_ETP4793_CONTRACTS === '1';
+const RUN = process.env.E2E_SALES_INTEGRATION === '1';
 const ETENDO_BASE_URL = trimTrailingSlash(process.env.ETENDO_URL || 'http://localhost:8080/etendo');
-const TOKEN = process.env.E2E_ETENDOGO_JWT || resolveJwt();
+// Resolved in beforeAll, not at load: a failed login is then a failed test, not a file that
+// cannot be collected.
+let TOKEN = '';
 
 // Fixture ids from the stock F&B demo dataset (F&B International Group / F&B US, Inc.).
 const BUSINESS_PARTNER_ID = '2C4C71BC828B47A0AF2A79855FD3BA7A'; // Sleep Well Hotels, Co.
@@ -58,9 +61,13 @@ const MARKER = 'E2E-ETP4793';
 const ISO_TODAY = new Date().toISOString().slice(0, 10);
 
 test.describe('NEO batch atomicity — sales-order (integration)', () => {
-  test.skip(!RUN, 'Set E2E_NEO_ETP4793_CONTRACTS=1 to run this live NEO batch atomicity contract test.');
+  test.skip(!RUN, 'Set E2E_SALES_INTEGRATION=1 to run this live NEO batch atomicity contract test.');
 
   test.describe.configure({ timeout: 60_000 });
+
+  test.beforeAll(() => {
+    TOKEN = process.env.E2E_ETENDOGO_JWT || resolveJwt();
+  });
 
   test('a persist-time failure on op1 leaves op0 durably rolled back, not just reported as such', async ({ request }) => {
     const headerBody = {
@@ -149,7 +156,6 @@ test.describe('NEO batch atomicity — sales-order (integration)', () => {
 });
 
 function resolveJwt() {
-  if (!RUN) return '';
   try {
     return execFileSync(
       resolve(import.meta.dirname, '..', '..', '..', '..', 'scripts', 'neo-token-groupadmin.sh'),

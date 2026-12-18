@@ -577,6 +577,25 @@ describe('applyOperationLocally', () => {
     assert.equal('new' in next.lines[0].product, false);
     assert.deepEqual(next.lines[0].product.details, { name: 'Widget', searchKey: 'W-1' });
   });
+  it('selectProduct on a history / history-similar line becomes manual and drops historyMatch (no leaked key)', () => {
+    for (const historyMatch of ['similar', 'exact', undefined]) {
+      const d = doc();
+      d.lines[0].product = { state: 'linked', matchedBy: 'history', id: 'H1', ...(historyMatch ? { historyMatch } : {}), details: { name: 'Old' } };
+      const next = applyOperationLocally(d, buildOp.selectProduct(0, 'P2'), { name: 'Other', searchKey: 'O-1' });
+      const product = next.lines[0].product;
+      assert.equal(product.matchedBy, 'manual');
+      assert.equal(product.id, 'P2');
+      assert.equal('historyMatch' in product, false);
+      assert.deepEqual(product.details, { name: 'Other', searchKey: 'O-1' });
+    }
+  });
+  it('newProduct on a history line moves it to state new (the origin label only renders for linked)', () => {
+    const d = doc();
+    d.lines[0].product = { state: 'linked', matchedBy: 'history', historyMatch: 'similar', id: 'H1', details: { name: 'Old' } };
+    const next = applyOperationLocally(d, buildOp.newProduct(0));
+    assert.equal(next.lines[0].product.state, 'new');
+    assert.equal(next.lines[0].product.id, null);
+  });
   it('newProduct starts from the line description and takes category / unit with their hints', () => {
     let next = applyOperationLocally(doc(), buildOp.newProduct(0));
     assert.equal(next.lines[0].product.state, 'new');

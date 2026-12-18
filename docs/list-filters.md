@@ -48,7 +48,7 @@ Its children, in this order:
 - **No separator** — ETP-5509 first drew a `border-b` on the toolbar container (`list-toolbar`);
   ETP-5601 removed it so the bar is exactly 56px per Figma (8px padding around 40px controls — see
   "Visual parity" below). A window that drops the bar with `hideListBar` draws its own
-  toolbar and its own line (financial-account).
+  toolbar and its own line (none today: financial-account left that mode in ETP-6815).
 
 **How the fit is decided** (`useListToolbarTabsFit.js`, next to `ListView.jsx`). It is a
 measurement, never a breakpoint: the subset tabs stay on the first line when
@@ -96,8 +96,7 @@ Playwright guard for the layout is described in `docs/e2e-testing-guide.md` → 
 list toolbar at 1280×720 (ETP-5509)".
 
 Out of scope of the shared layout: only what `ListView` itself renders is moved. A window that
-replaces the bar through `hideListBar` (financial-account's `AccountsToolbar`, which has no tab
-group — its account-type filter is a dropdown) and pages that are not a `ListView` at all (the
+replaces the bar through `hideListBar` and pages that are not a `ListView` at all (the
 report catalog, which reuses `ViewToggle` in its own header; fiscal monitor; fiscal models) keep
 their own layout.
 
@@ -167,7 +166,7 @@ The status popover is a `DistinctValuesList` (`contract-ui/DistinctValuesList.js
 The funnel button on the far right opens a **conditional-filter builder**. Each row is `<Donde|Y|O> <field> <operator> <value>` with a trash icon to remove it. `+ Añadir condición` adds more rows. The `Y/O` connector is a single global choice (either every row joins with AND, or every row joins with OR — no per-row nesting). `Aplicar` commits the draft; `Limpiar` wipes both the draft and the applied filter. `Guardar filtro` is visible but disabled (planned for a later phase).
 
 - Component: `AdvancedFilterBuilder.jsx` (popover body). Criteria translation: `buildAdvancedFilterCriteria(filter, columns)` in `lib/gridQuery.js`.
-- **Two hosts.** Generated windows get the funnel from `ListFilterBar` automatically. A window that draws its OWN toolbar mounts the shared `contract-ui/AdvancedFilterButton` instead (funnel + popover + active-condition badge) and evaluates the condition tree **client-side** through `applyConditions` (`windows/custom/financial-account/advancedFilterApply.js`) — the builder emits the tree but has no evaluator. Current consumers: the **Cuentas** list (ETP-5113) plus the financial-account detail's **Movimientos**, **Extractos importados** and **Conciliaciones** tabs. Each declares its filterable columns as a label-free `COLUMN_SPEC` in a `*AdvancedFilter.js` sibling, and MUST pass that spec's `key → { type }` map to `applyConditions` as `columnsByKey`, or every column silently degrades to the string operator table. `AdvancedFilterButton` takes an optional `className` for toolbars whose controls are not `h-9`.
+- **Two hosts.** Generated windows get the funnel from `ListFilterBar` automatically. A window that draws its OWN toolbar (the financial-account detail tabs; no list does since ETP-6815) mounts the shared `contract-ui/AdvancedFilterButton` instead (funnel + popover + active-condition badge) and evaluates the condition tree **client-side** through `applyConditions` (`windows/custom/financial-account/advancedFilterApply.js`) — the builder emits the tree but has no evaluator. Current consumers: the **Cuentas** list (ETP-5113) plus the financial-account detail's **Movimientos**, **Extractos importados** and **Conciliaciones** tabs. Each declares its filterable columns as a label-free `COLUMN_SPEC` in a `*AdvancedFilter.js` sibling, and MUST pass that spec's `key → { type }` map to `applyConditions` as `columnsByKey`, or every column silently degrades to the string operator table. `AdvancedFilterButton` takes an optional `className` for toolbars whose controls are not `h-9`.
 - State: **ephemeral** — lives in `ListView` `useState`. Refreshing the page clears it.
 - Precedence: subset → quick → document-type filters → advanced. All four always combine with AND, *except* the rows inside the advanced block which honor the `Y/O` connector (wrapped in a single `AdvancedCriteria` object when OR is selected).
 - Operators per column type:
@@ -231,7 +230,7 @@ Mind `required` while you are there: it is what drops "Is empty" / "Is not empty
 when the field really is mandatory — a nullable column's empty bucket is often the most useful
 filter on the list.
 
-The Cuentas list walked this whole path publicly (ETP-5113): País shipped as `string` (a bare
+The Cuentas list walked this whole path publicly (ETP-5113; its funnel has been the standard server-side one since ETP-6815): País shipped as `string` (a bare
 text box, no hint of which countries exist), then both columns went to `selector`
 (over-applied consistency — meaningless text ops on a 3-char ISO), and both finally settled on
 `enum`, with `required` on Moneda only, because 248 of 448 accounts genuinely have no
@@ -328,6 +327,16 @@ because every one of them remounts `ListView`.
 
 **What is restored:** column filters, the advanced (conditional) filter, the active subset
 filter, the active quick filters, and the sort column + direction.
+
+**A window gets this for free by using ListView's own controls.** Cuentas (financial-account) is the
+reference since ETP-6815: it had a toolbar of its own with in-memory filters that were lost on every
+list → account → list, and it was fixed by standardizing, not by adding a special key. Its type
+filter is a `subsetFilters` tab group (`Todas · Banco · Caja · Tarjeta`) and its Estado
+(Activa / Archivada) is the status dropdown on a filter-only `active` column (`type: 'status'`,
+`filterOnly: true`, hidden from the grid) whose default **Activa** comes from the wrapper's
+`initialColumnFilters` — a default, so a saved snapshot (including an explicit "Todos los
+estados") wins. The tabs and the status filter AND together. See
+`docs/generated-custom-windows/financial-account.md` → "The Cuentas list bar".
 
 **Where it lives:** `sessionStorage`, one key per window — `listState:<windowName || entity>` —
 written and read by `tools/app-shell/src/lib/listViewSession.js`.

@@ -39,11 +39,14 @@ test('code questions are behaviour questions or rule ones', () => {
 
 test('classifyTurn: the roadmap lookup for capability questions only, with its flag; the code is never looked up up front', () => {
   const rule = '¿Puedo modificar una factura de venta que ya está completada?';
-  assert.deepEqual(classifyTurn({ text: rule, roadmapTool: true }), { roadmap: true });
-  assert.deepEqual(classifyTurn({ text: rule, roadmapTool: false }), { roadmap: false });
-  assert.deepEqual(classifyTurn({ text: '¿Puedo importar los pedidos de golpe?', roadmapTool: true }), { roadmap: true });
-  assert.deepEqual(classifyTurn({ text: '¿Por qué me sale este error al guardar?', roadmapTool: true }), { roadmap: false });
-  assert.deepEqual(classifyTurn({ text: 'Hola, buenas', roadmapTool: true }), { roadmap: false });
+  assert.deepEqual(classifyTurn({ text: rule, roadmapTool: true }), { roadmap: true, features: false });
+  assert.deepEqual(classifyTurn({ text: rule, roadmapTool: false }), { roadmap: false, features: false });
+  assert.deepEqual(classifyTurn({ text: '¿Puedo importar los pedidos de golpe?', roadmapTool: true }), { roadmap: true, features: false });
+  assert.deepEqual(classifyTurn({ text: '¿Por qué me sale este error al guardar?', roadmapTool: true }), { roadmap: false, features: false });
+  assert.deepEqual(classifyTurn({ text: 'Hola, buenas', roadmapTool: true }), { roadmap: false, features: false });
+  // The account's features: every turn, with `support-user-features`, whatever the question or the roadmap flag.
+  assert.deepEqual(classifyTurn({ text: '¿Cómo genero una remesa?', roadmapTool: false, userFeatures: true }), { roadmap: false, features: true });
+  assert.deepEqual(classifyTurn({ text: rule, roadmapTool: true, userFeatures: true }), { roadmap: true, features: true });
 });
 
 test('preLookupEnabled: on unless AI_BFF_PRELOOKUP=off', () => {
@@ -126,6 +129,52 @@ test('runPreLookups: nothing without the want, the plan or a topic; a failing or
   assert.deepEqual(failed.messages, []);
   delete tools.check_roadmap;
   assert.equal((await runPreLookups({ plan: { topic: 'tt' }, wants: { roadmap: true }, tools })).ran.size, 0);
+});
+
+const CORE_FEATURES = { status: 'found', features: [{ title: 'Remesas de cobros y pagos', enabled: false }, { title: 'Facturas recurrentes', enabled: true }], guidance: 'x' };
+const featuresTool = (result = CORE_FEATURES, log = []) => ({ my_features: { execute: async input => { log.push(input); return result; } } });
+
+test('runPreLookups, features: only with the want; the model gets a compact note of what the account has and has not; the log carries the status', async () => {
+  const log = [];
+  const none = await runPreLookups({ plan: null, wants: { roadmap: false, features: false }, tools: featuresTool(CORE_FEATURES, log) });
+  assert.deepEqual(log, [], 'no want, no call (a flag-less account has no my_features tool at all)');
+  assert.deepEqual(none.messages, []);
+  const pre = await runPreLookups({ plan: null, wants: { roadmap: false, features: true }, tools: featuresTool(CORE_FEATURES, log) });
+  assert.deepEqual(log, [{}]);
+  assert.deepEqual(pre.calls, [{ name: 'my_features', status: 'found' }]);
+  assert.deepEqual(pre.messages[0].content.map(c => c.toolName), ['my_features']);
+  const note = pre.messages[1].content[0].output.value;
+  assert.deepEqual(note.not_available_in_this_account, ['Remesas de cobros y pagos']);
+  assert.deepEqual(note.available_in_this_account, ['Facturas recurrentes']);
+  assert.match(note.guidance, /NOT enabled/);
+  assert.match(note.guidance, /Never mention flags/);
+  assert.deepEqual(Object.keys(note).sort(), ['available_in_this_account', 'guidance', 'not_available_in_this_account', 'status'], 'no keys, no raw core fields');
+});
+
+test('runPreLookups, features: roadmap and features run in parallel (Promise.all), and both reach the model in one exchange', async () => {
+  const order = [];
+  const gate = Promise.withResolvers();
+  const tools = {
+    check_roadmap: { execute: async () => { order.push('roadmap:start'); await gate.promise; order.push('roadmap:end'); return { status: 'not_found', items: [], issues: [] }; } },
+    my_features: { execute: async () => { order.push('features:start'); gate.resolve(); order.push('features:end'); return CORE_FEATURES; } },
+  };
+  const pre = await runPreLookups({ plan: { topic: 'remesas de cobros' }, wants: { roadmap: true, features: true }, tools });
+  assert.deepEqual(order.slice(0, 2), ['roadmap:start', 'features:start'], 'features starts while the roadmap call is still waiting');
+  assert.deepEqual(pre.messages[0].content.map(c => c.toolName), ['check_roadmap', 'my_features']);
+  assert.deepEqual(pre.calls, [{ name: 'check_roadmap', status: 'not_found' }, { name: 'my_features', status: 'found' }]);
+});
+
+test('runPreLookups, features: an error, an unreadable list or a missing tool skips the note without failing the roadmap lookup', async () => {
+  const roadmap = { check_roadmap: { execute: async () => ({ status: 'found', items: [{}], issues: [] }) } };
+  const thrown = await runPreLookups({ plan: { topic: 'tema' }, wants: { roadmap: true, features: true }, tools: { ...roadmap, my_features: { execute: async () => { throw new Error('core down'); } } } });
+  assert.deepEqual(thrown.messages[0].content.map(c => c.toolName), ['check_roadmap']);
+  assert.deepEqual(thrown.calls, [{ name: 'check_roadmap', status: 'found' }]);
+  const unreadable = await runPreLookups({ plan: null, wants: { features: true }, tools: featuresTool({ status: 'unavailable', features: [], guidance: 'g' }) });
+  assert.deepEqual(unreadable.messages, [], 'nothing is claimed about the account');
+  assert.deepEqual(unreadable.calls, [{ name: 'my_features', status: 'unavailable' }], 'but the attempt is logged');
+  const missing = await runPreLookups({ plan: null, wants: { features: true }, tools: {} });
+  assert.deepEqual(missing.messages, []);
+  assert.deepEqual(missing.calls, []);
 });
 
 test('toMessages: nothing for no calls', () => {

@@ -43,8 +43,7 @@ function chunkIban(iban) {
 // A drag grip used to sit here too, in a 44px slot ahead of the avatar. It was purely
 // decorative — aria-hidden, no draggable attribute, no handlers, and the repo has no
 // drag-and-drop library at all — so it advertised a row reordering that does not exist.
-// Removed with its slot; COLUMN_CHROME.name's left padding in AccountsHeaderTable
-// mirrors this cell's leading offset and was reduced to match.
+// Removed with its slot.
 // ETP-6154 — while a bank sync of this row's account runs (shared BankSyncContext), the row shows a
 // "Trayendo extractos…" pill next to the name (same shape as the "Sin conexión" pill, in the info
 // tokens). SyncStatusInline never shows its own in-progress line here (the pill replaces it), and

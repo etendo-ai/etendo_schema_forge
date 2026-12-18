@@ -518,6 +518,38 @@ describe('linesColumnWidth', () => {
       const cols = [];
       assert.equal(withImplicitGrowColumn(cols), cols);
     });
+
+    describe('gridProportionalGrow opt-in', () => {
+      it('returns the columns unchanged (no absorber) when any column opts in', () => {
+        const cols = [{ key: 'a' }, { key: 'b', gridProportionalGrow: true }, { key: 'c' }];
+        const out = withImplicitGrowColumn(cols);
+        assert.equal(out, cols);
+        assert.deepEqual(out.map(c => !!c.grow), [false, false, false]);
+      });
+
+      it('honours the opt-in on a single column', () => {
+        const cols = [{ key: 'only', gridProportionalGrow: true }];
+        assert.equal(withImplicitGrowColumn(cols), cols);
+        assert.equal(cols[0].grow, undefined);
+      });
+
+      it('lets an explicit grow win and leaves the columns as they are', () => {
+        const cols = [{ key: 'a', gridProportionalGrow: true }, { key: 'b', grow: true }];
+        assert.equal(withImplicitGrowColumn(cols), cols);
+      });
+
+      it('only a literal true opts in; any other value keeps the single absorber', () => {
+        const cols = [{ key: 'a', gridProportionalGrow: false }, { key: 'b', gridProportionalGrow: 'yes' }];
+        assert.deepEqual(withImplicitGrowColumn(cols).map(c => !!c.grow), [true, false]);
+      });
+
+      it('without the opt-in the single-absorber behaviour is unchanged', () => {
+        const cols = [{ key: 'a' }, { key: 'b' }];
+        const out = withImplicitGrowColumn(cols);
+        assert.deepEqual(out.map(c => !!c.grow), [true, false]);
+        assert.notEqual(out, cols);
+      });
+    });
   });
 
   describe('listTableMinWidthPx', () => {

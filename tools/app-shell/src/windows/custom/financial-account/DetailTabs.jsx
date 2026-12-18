@@ -3,6 +3,7 @@ import {
   ScalesIcon,
   FileTextIcon,
   ClockCounterClockwiseIcon,
+  TextboxIcon,
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -58,16 +59,28 @@ const TAB_DEFS = [
     testId: 'detail-tab-reconciliation-list',
     visible: (isCash) => isCash === true,
   },
+  {
+    // ETP-6592 — the generic Custom fields tab (CustomFieldsTab). This detail is hand-written, so the
+    // generated page's capability-gated `customTabs` entry never reaches it; the parent decides
+    // `customFields` (capability on AND the window has active definitions). Same test id and label as
+    // the generic DetailView tab, so the custom-fields E2E helpers work here too.
+    key: 'customFields',
+    icon: TextboxIcon,
+    labelKey: 'customFields',
+    testId: 'tab-custom:customFields',
+    visible: (_isCash, { customFields = false } = {}) => customFields,
+  },
 ];
 
 /**
  * The tabs to render for an account.
  *
  * @param {boolean|undefined} isCash `true` cash, `false` bank/card, `undefined` still loading
+ * @param {{ customFields?: boolean }} [options] `customFields`: show the Custom fields tab
  * @returns {Array<{key: string, icon: Function, labelKey: string, testId: string}>}
  */
-export function getVisibleTabs(isCash) {
-  return TAB_DEFS.filter((tab) => tab.visible(isCash));
+export function getVisibleTabs(isCash, options = {}) {
+  return TAB_DEFS.filter((tab) => tab.visible(isCash, options));
 }
 
 /**
@@ -79,11 +92,12 @@ export function getVisibleTabs(isCash) {
  *   onValueChange: (v: string) => void;
  *   isCash?: boolean;
  *   badges?: Record<string, number>;
+ *   showCustomFields?: boolean;
  * }} props
  */
-export function DetailTabs({ value, onValueChange, isCash, badges = {} }) {
+export function DetailTabs({ value, onValueChange, isCash, badges = {}, showCustomFields = false }) {
   const ui = useUI();
-  const tabs = getVisibleTabs(isCash);
+  const tabs = getVisibleTabs(isCash, { customFields: showCustomFields });
 
   return (
     <Tabs
