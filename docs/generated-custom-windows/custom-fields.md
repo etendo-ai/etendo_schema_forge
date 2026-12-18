@@ -43,7 +43,8 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
   (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858); in `/sws/neo/batch` the whole batch rolls
   back. Reads and the values of a record (`attributeValue`, `?attrValues=true` on the record's window) are not
-  affected. Classic UI and `/ws/dal` writes are not gated yet (follow-up ETP-6865).
+  affected. Classic UI and `/ws/dal` writes get the same rule from the DAL observers of the definitions and options
+  (ETP-6865): the save is refused with the same `ETGO_CustomFieldsAdminOnly` text.
 
 ---
 
