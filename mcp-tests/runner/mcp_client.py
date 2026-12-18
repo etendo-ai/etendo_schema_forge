@@ -565,6 +565,35 @@ def _refresh(target_name: str, cache: dict[str, Any]) -> str | None:
     return _store_tokens(target_name, cache["client"], {"token_endpoint": cache["token_endpoint"]}, tokens)
 
 
+#: Access tokens obtained by `refresh_after_rejection` during this process. A
+#: token in here that the server rejects again means refreshing does not help.
+_REFRESHED_AFTER_REJECTION: set[str] = set()
+
+
+def refresh_after_rejection(target: dict[str, Any], rejected_token: str | None) -> bool:
+    """The server rejected an OAuth token mid-run (ETP-6861): get a new one.
+
+    True when the next session will carry a token the server has not rejected
+    yet: a sibling attempt already refreshed it, or a refresh worked now. False
+    for bearer auth, when no refresh is possible, and when the rejected token
+    was itself the product of such a refresh — the server keeps refusing, so
+    the caller stops instead of looping.
+    """
+    if target.get("auth", "bearer") != "oauth":
+        return False
+    if rejected_token and rejected_token in _REFRESHED_AFTER_REJECTION:
+        return False
+    cache = _load_cache(target["name"])
+    current = cache.get("access_token")
+    if rejected_token and current and current != rejected_token and cache.get("expires_at", 0) > time.time():
+        return True
+    access = _refresh(target["name"], cache)
+    if access is None:
+        return False
+    _REFRESHED_AFTER_REJECTION.add(access)
+    return True
+
+
 def cached_token(target_name: str) -> str | None:
     """A still-valid access token for a target, refreshing silently if needed."""
     cache = _load_cache(target_name)

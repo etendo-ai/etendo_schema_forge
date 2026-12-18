@@ -693,6 +693,62 @@ class CompareTest(unittest.TestCase):
             self.assertIn(attempt["workerSlot"], (0, 1))
         self.assertEqual({a["workerSlot"] for a in h.attempts_of("h")}, {0})
 
+    def _mcp_401_on_h(self, *, refreshes: bool, repeat: str = "2"):
+        """`h`'s MCP server answers 401 to the first agent session that reaches it (ETP-6861)."""
+        import httpx
+
+        request = httpx.Request("POST", "http://h/mcp", headers={"Authorization": "Bearer old"})
+        unauthorized = httpx.HTTPStatusError(
+            "Client error '401 Unauthorized'", request=request, response=httpx.Response(401, request=request))
+        h = CompareHarness(self.tmp, "probes:\n  - id: p\n    prompt: hola\n")
+        rejected = []
+        plain = h.run_probe
+
+        async def run_probe(*, session=None, **kw):
+            if session == "h" and not rejected:
+                rejected.append(True)
+                raise ExceptionGroup("unhandled errors in a TaskGroup", [unauthorized])
+            return await plain(session=session, **kw)
+
+        h.run_probe = run_probe
+        tokens = []
+        with mock.patch.object(cli, "refresh_after_rejection",
+                               lambda target, token: tokens.append((target["name"], token)) or refreshes):
+            compare = h.compare("--repeat", repeat)
+        return h, compare, tokens
+
+    def test_an_mcp_401_that_a_refresh_fixes_is_replaced_and_the_run_completes(self):
+        h, compare, tokens = self._mcp_401_on_h(refreshes=True)
+        self.assertEqual(tokens, [("h", "old")], "the rejected token is the one refreshed")
+        kinds = [(a["attempt"], (a["harnessError"] or {}).get("kind")) for a in h.attempts_of("h")]
+        self.assertEqual(sorted(kinds), [(1, "auth"), (2, None), (3, None)])
+        self.assertEqual(len(h.attempts_of("t")), 2, "the other target is not stopped")
+        self.assertTrue(compare["execution"]["complete"])
+        self.assertIsNone(compare["execution"]["stopReason"])
+        self.assertEqual(compare["execution"]["attempts"]["h"], {"planned": 2, "started": 2, "replacements": 1})
+
+    def test_an_mcp_401_that_a_refresh_cannot_fix_stops_as_a_partial_evaluation(self):
+        h, compare, _ = self._mcp_401_on_h(refreshes=False, repeat="3")
+        execution = compare["execution"]
+        self.assertFalse(execution["complete"])
+        self.assertEqual((execution["stopReason"]["kind"], execution["stopReason"]["target"]), ("mcpAuth", "h"))
+        self.assertLess(execution["attempts"]["h"]["started"], execution["attempts"]["h"]["planned"])
+        # Named for what it is, not blamed on the model.
+        self.assertIn("h's MCP server rejected the token (401)", h.stderr.getvalue())
+        self.assertNotIn("rejected model", h.stderr.getvalue())
+
+    def test_a_401_from_the_model_gateway_still_stops_as_a_model_rejection(self):
+        import httpx
+
+        request = httpx.Request("POST", "http://gateway/v1/chat/completions")
+        from_gateway = httpx.HTTPStatusError("401", request=request, response=httpx.Response(401, request=request))
+        ctx = cli.AttemptContext(
+            target={"name": "h", "url": "http://h/mcp"}, provider={"model": "m"}, run_id="r",
+            run_dir=self.tmp, events=_Events(), max_steps=1, max_result_chars=100, repeat=1,
+            marker_prefix="r", token_run_id="r")
+        self.assertFalse(cli._mcp_auth_rejection(from_gateway, ctx.target))
+        self.assertEqual(cli._stop_reason(from_gateway, ctx)["kind"], "model")
+
     def test_a_preflight_failure_on_one_target_aborts_everything(self):
         h = CompareHarness(self.tmp, SUITE, preflight_error=cli.AuthError("no token"))
         self.assertIsNone(h.compare())
@@ -878,7 +934,7 @@ class SchedulerTest(unittest.TestCase):
             error = fail(probe.id, attempt)
             record = {"probeId": probe.id, "attempt": attempt, "replaces": replaces,
                       "harnessError": error, "verdict": None if error else {"outcome": "OKAY"}}
-            return record, stop_on == key
+            return record, ({"kind": "model", "detail": "rejected"} if stop_on == key else None)
 
         async def no_wait(_seconds):
             return None
