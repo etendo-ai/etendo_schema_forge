@@ -751,7 +751,7 @@ price list is in a third currency, the line takes the document's currency but ke
 list's prices unconverted (a foreign-currency document without a rate is normally refused, see
 above). **Changing the product of a line.** A `PATCH` that changes the `product` of a draft line re-prices it, as picking another product does in the application: the line points at the new product, `list_price` becomes the new product's catalog price on the price list, `line_gross_amount` is recalculated, and `uom` and a tax are set from the new product. The order's `grand_total_amount` follows the line (it is never below the new `line_gross_amount`).
 
-**Discount.** `discount` is a percentage: the unit price of a line is `list_price x (1 - discount / 100)` (`NeoCommercialLinePolicy`), so `discount: 10` on a line of `10 x 100` is worth 90 % of the same line with `discount: 0`.
+**Discount.** `discount` is a percentage: the unit price of a line is `list_price x (1 - discount / 100)` (`NeoCommercialLinePolicy`), so `discount: 10` on a line of `10 x 100` is worth 90 % of the same line with `discount: 0`. It must be between 0 and 100 on order and quotation lines: Etendo checks the window's declared field validation on every write (ETP-6817), and a value outside it answers `400` with `code` `validation_failed` (`detail` `Validation failed`) and changes nothing. The answer does not name the field.
 
 Changing the
 header's `currency` or `currency_rate` later does not re-price existing lines (neither does the
