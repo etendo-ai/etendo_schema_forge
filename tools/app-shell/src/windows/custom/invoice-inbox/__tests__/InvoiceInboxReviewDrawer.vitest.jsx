@@ -389,6 +389,64 @@ describe('review drawer — lines and products', () => {
     expect(chip).not.toHaveTextContent('Elegido por Copilot');
   });
 
+  describe('product origin tag for history links', () => {
+    const histProduct = (extra = {}) => ({ state: 'linked', id: 'h1', details: { name: 'Remembered', searchKey: 'H-1' }, ...extra });
+
+    it('a history link reads "· Según compras anteriores"', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('· Según compras anteriores');
+      expect(chip).not.toHaveTextContent('Similar a compras anteriores');
+    });
+
+    it('a history link with historyMatch "similar" reads "· Similar a compras anteriores"', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('· Similar a compras anteriores');
+      expect(chip).not.toHaveTextContent('Según compras anteriores');
+    });
+
+    it('a history link with a non-"similar" historyMatch falls back to the plain history label', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history', historyMatch: 'exact' })));
+      expect(tid('invoice-inbox-review-line-0-product')).toHaveTextContent('· Según compras anteriores');
+    });
+
+    it('a manual product carrying a stray historyMatch shows no history label', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'manual', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).not.toHaveTextContent('compras anteriores');
+      expect(chip).toHaveTextContent('· Elegido por ti');
+    });
+
+    it('an exact product with a stray historyMatch keeps "Coincidencia exacta" only', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'exact', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('Coincidencia exacta');
+      expect(chip).not.toHaveTextContent('compras anteriores');
+    });
+
+    it('a suggested product keeps the Copilot chip and shows no history text', async () => {
+      await renderLoaded(withProduct({
+        state: 'linked', id: 'p0', matchedBy: 'suggested', historyMatch: 'similar', details: { name: 'Prod 0' },
+        candidates: [{ id: 'p0', name: 'Prod 0', similarity: '72' }],
+      }));
+      expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
+      expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('compras anteriores');
+    });
+
+    it('an unknown matchedBy shows no origin text', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'mystery', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('Remembered');
+      expect(chip).not.toHaveTextContent('·');
+    });
+
+    it('a history product that became "new" (user chose Create new) shows no history label', async () => {
+      await renderLoaded(withProduct({ state: 'new', matchedBy: 'history', historyMatch: 'similar', new: { name: 'X' } }));
+      expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('compras anteriores');
+    });
+  });
+
   const suggestedProduct = (similarity) => ({
     state: 'linked', id: 'p0', matchedBy: 'suggested', details: { name: 'Prod 0', searchKey: 'K0' },
     candidates: [

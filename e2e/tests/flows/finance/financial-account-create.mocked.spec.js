@@ -1,3 +1,5 @@
+// @covers artifacts/financial-account/custom/AccountsHeaderTable.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/NewAccountWizardContext.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -149,7 +151,7 @@ test.describe('Financial Account Create (T2) — mocked', () => {
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
     // Open the wizard from the Cuentas toolbar.
-    await page.getByTestId('cuentas-new-account-button').click();
+    await page.getByTestId('action-new').click();
     await expect(page.getByTestId('new-account-wizard')).toBeVisible();
 
     // Step 1: pick the Bank type.
@@ -195,7 +197,7 @@ test.describe('Financial Account Create (T2) — mocked', () => {
     await page.goto('/financial-account');
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
-    await page.getByTestId('cuentas-new-account-button').click();
+    await page.getByTestId('action-new').click();
     await page.getByTestId('new-account-type-C').click();
 
     await expect(page.getByTestId('account-form')).toBeVisible();
@@ -280,7 +282,7 @@ test.describe('Financial Account Create (T2) — mocked', () => {
     await expect(page.getByTestId('row-acc-new')).toHaveCount(0);
 
     // ── Step 1: open wizard and pick Bank ──────────────────────────────────
-    await page.getByTestId('cuentas-new-account-button').click();
+    await page.getByTestId('action-new').click();
     await expect(page.getByTestId('new-account-wizard')).toBeVisible();
     await page.getByTestId('new-account-type-B').click();
 

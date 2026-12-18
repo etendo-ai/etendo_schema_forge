@@ -1194,7 +1194,10 @@ export function ListView({
   const t = useLabel(labelOverrides);
   const ui = useUI();
   const gridHeaderFont = listHeaderFont();
-  const gridColumns = useMemo(() => tableColumns.map((column) => {
+  // A `filterOnly` column is never drawn as a grid cell, so it has nothing to reorder, hide or resize and
+  // must not appear in the personal grid view (or its "Columns" menu); it still reaches the filter bar
+  // through `onColumnsReady`.
+  const gridColumns = useMemo(() => tableColumns.filter((column) => column.filterOnly !== true).map((column) => {
     const explicitWidth = Number(column.minWidth);
     const headerMinWidthPx = listHeaderMinWidthPx(
       column,
