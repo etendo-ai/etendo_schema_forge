@@ -258,8 +258,11 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     // Stock Report) — the logo silently never resolved for any of them. Opens
     // a short-lived pool just for this lookup, same per-request-Pool pattern
     // every other branch already uses.
+    // The logo is optional and the DB is used for nothing else here: a failed
+    // lookup (e.g. a gradle.properties pointing at a stopped DB) renders without
+    // a logo instead of failing the whole report.
     let companyLogoDataUrl;
-    {
+    try {
       const gradlePath = findGradleProps();
       if (gradlePath) {
         const gradle = parseGradleProps(gradlePath);
@@ -280,6 +283,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
           await logoPool.end();
         }
       }
+    } catch (err) {
+      console.warn(`[report-api] company logo lookup failed, rendering without a logo: ${err.message}`);
     }
 
     return { rows, contract, neoMeta, companyLogoDataUrl };
