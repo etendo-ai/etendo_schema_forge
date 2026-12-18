@@ -37,7 +37,12 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   (`canManageCustomFields`): a skeleton while the capabilities load, then a "not available" card when either
   key is off. No request is sent in that state.
 - **Backend:** the real boundary. Every entity of the `attribute-definition` spec answers
-  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call.
+  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call. On top of
+  that grant, a write (`POST`/`PUT`/`PATCH`/`DELETE`) to a definition (`attributeDefinition`) or a list option
+  (`enumOption`) needs the same role rule as the page: System Administrator or a client admin role
+  (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
+  (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858). Reads and the values of a record
+  (`attributeValue`, `?attrValues=true` on the record's window) are not affected.
 
 ---
 
