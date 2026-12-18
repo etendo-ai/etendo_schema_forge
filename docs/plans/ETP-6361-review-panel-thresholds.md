@@ -1,21 +1,23 @@
 # Plan: Invoice Inbox Review Panel — Vendor and Product Match Thresholds (ETP-6361)
 
-**Status:** current behavior verified live on 2026-12-13; target behavior decided by the owner on 2026-12-13 after comments from reviewer Valeria. **Implementation not started.**
-**Branch:** `feature/ETP-6361` (both repos)
+**Status:** implemented and merged to `develop` (verified against the code on 2026-12-17). The target decided by the owner on 2026-12-13, after comments from reviewer Valeria, is in the code, with the deviations listed in section 4. The baseline behavior observed live on 2026-12-13 (section 2.3) is kept as history.
+**Branch:** `feature/ETP-6361` (both repos). Merged PRs: `com.etendoerp.go` #212, #229, #272, #282; `schema_forge` / `etendo_schema_forge` #266, #295, #343, #373.
 
 ## 1. Purpose and sources
 
-This page records how the Invoice Inbox review side panel decides vendor and product matches today, the target behavior the owner decided, and what is still open. It supersedes the decision criteria in the ETP-6051 Jira comment (see section 4).
+This page records how the Invoice Inbox review side panel decides vendor and product matches, the decisions behind it, where the code differs from those decisions, and what is still open. It supersedes the decision criteria in the ETP-6051 Jira comment (see section 4).
 
 | Source | Used for |
 |--------|----------|
 | Jira ETP-6051 comment | Original decision criteria (vendor tiers, product 90 % rule) |
 | Jira ETP-6361 | Inbox review improvements (this work) |
-| Live QA matrix, 2026-12-13 | Verification of the current behavior (section 2) |
+| Live QA matrix, 2026-12-13 | Baseline behavior before the change (section 2.3) |
 | `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/InboxVendorMatcher.java` | Vendor matching order, strong/weak tiers, `probable` flag |
-| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/InboxLineMatcher.java` | Line-level product matching |
-| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/OcrProductMatch.java` | Exact / similarity classification (`AUTO_MATCH_MIN_SIMILARITY = 90`) |
-| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/PurchaseInvoiceOcrLookups.java` | Product candidates via simsearch: 3 candidates, floor 50 % (`PRODUCT_CANDIDATES`, `PRODUCT_MIN_SIMILARITY`) |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/InboxLineMatcher.java` | Line-level product matching (vendor history, then `InboxProductRanking`) |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/InboxProductRanking.java` | Invoice Inbox product rule: whole-string similarity, floor 50 %, link from 70 %, 3 candidates, deterministic ties |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/InboxProductDecision.java` and `InboxProductTypo.java` | The shared product decision (history, ranking, typo fallback, ETP-6364): rendered by `InboxLineMatcher` for the inbox and by `OcrLineReview` for the MCP once the vendor is chosen on an entity with OCR memory |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/OcrProductMatch.java` | Catalog policy of the MCP / single-document OCR review when no supplier memory applies (a unique same name, else one candidate scoring 90 or more, else only a suggestion); NOT used for the inbox product decision |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/PurchaseInvoiceOcrLookups.java` and `PurchaseInvoiceOcrProductSearch.java` | Product candidates via simsearch: floor 50 % (`PRODUCT_MIN_SIMILARITY`) for the usual 3-candidate search; the inbox and the MCP with memory ask for 10 and re-rank, with search scores over 39 (`TYPO_FEED_MIN_SIMILARITY = 39`, a strict gate, so 40.0 passes; it feeds the typo rule, the listing floor stays 50), candidate similarity read from `text_similarity_percent` |
 | `modules/com.etendoerp.copilot.toolpack/src/com/etendoerp/copilot/toolpack/webhooks/SimSearch.java` | `similarity_percent` and `text_similarity_percent` |
 | `tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendor.jsx` | Vendor candidate list, "Más probable" tag, Ninguno ordering |
 | `tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx` | Product chips, candidate similarity, open/closed lines |
@@ -24,43 +26,60 @@ This page records how the Invoice Inbox review side panel decides vendor and pro
 
 Note: `PurchaseInvoiceOcrLookups.java` lives in `schemaforge/`, not in `schemaforge/ocr/`.
 
-## 2. CURRENT behavior
+## 2. Behavior in the code
 
-### 2.1 Vendor (no percentages are used)
+### 2.1 Vendor (`InboxVendorMatcher`)
 
-Order of evaluation:
+Order of evaluation. The tax id is a binary rule; everything else is scored on WHOLE-name similarity (names normalized without accents, punctuation or legal suffix such as SL / SA, so "contained = 100 %" never applies).
 
 | Step | Condition | Result |
 |------|-----------|--------|
-| 1 | Tax id (cleaned, min 5 chars, tried with and without country prefix) matches one partner | Linked "by tax id" |
-| 2 | Tax id matches several partners | Ambiguous list: "Ninguno" first, nothing preselected, confirm disabled |
-| 3 | Single exact normalized name, no tax-id conflict | Linked "by name" |
-| 4 | Partial name matches, **strong tier** (no tax-id conflict) | List; best one tagged "Más probable" only if strictly better than the 2nd; "Ninguno" last when a probable exists, first otherwise |
-| 5 | Partial name matches, **weak tier** (both tax ids present and different) | Listed after the strong tier, never probable |
-| 6 | Weak-only matches | Becomes "Proveedor nuevo"; the weak candidate is NOT offered |
-| 7 | No match | Search only + "Indica el proveedor" |
+| 1 | Tax id (cleaned, min 5 chars, with or without country prefix) matches one partner | Linked, `matchedBy: taxId` ("Vinculado por NIF") |
+| 2 | Tax id matches several partners | Ambiguous list: nothing preselected, confirm disabled |
+| 3 | Exactly one partner with the same normalized name, no tax-id conflict | Linked, `matchedBy: name` |
+| 3b | Same, but both tax ids are present and different | NOT linked: `ambiguous` with that ONE candidate (nothing preselected, confirm blocked) |
+| 4 | Otherwise: whole-name similarity, floor 50 %, partners whose tax id is present on both sides and different are never candidates | Best >= 70 % (inclusive): linked, `matchedBy: similarity`, up to 3 candidates, best first and flagged `probable`; ties broken by name, then id |
+| 5 | Best below 70 % (or no candidate left) | `new` when the document names a vendor (create-new form; "Buscar existente" stays available), `none` otherwise ("Indica el proveedor") |
+
+SPA presentation (`vendorSimilarityPick`, `VENDOR_EXPANDED_MAX_SIMILARITY = 80` in `invoiceInboxReviewModel.js`; the backend encodes no collapse):
+
+| Best similarity | UI |
+|-----------------|----|
+| 70 to 80 % (80 included) | Candidate list EXPANDED, best preselected |
+| > 80 % | List COLLAPSED, best preselected, with "N otros proveedores probables" under it |
+
+The chosen vendor shows the chip "Elegido por Copilot · N %" (`invoiceInboxReviewVendorLinkedBySimilarityPct`; "Elegido por Copilot" when no similarity is known). After the user picks another candidate the card reads "Elegido por ti". The "create new" option reads "Ninguno - crear nuevo proveedor o elegir existente" (`invoiceInboxReviewVendorCreateNew`). The user's toggle wins over the default expand/collapse.
 
 Other facts:
 
-- Candidate list is capped at 10. The list chip uses `invoiceInboxVendorMatchesCapped`: "{count}+ Coincidencias" (es_ES, es_AR) / "{count}+ matches" (en_US), verified in the locale files.
-- New-vendor form (flat address, structured flag off in the test env): name, tax id, address, postal code, city, country, email, phone.
-- **Finding:** step 6 may duplicate a partner when the OCR mistypes the tax id (the real partner is dropped as "weak").
+- The candidate list of the tax-id / exact-name paths is capped at 10. The list chip uses `invoiceInboxVendorMatchesCapped`: "{count}+ Coincidencias" (es_ES, es_AR) / "{count}+ matches" (en_US).
+- The old strong/weak tiers, and the "Más probable"-only-if-strictly-better rule, no longer exist in the matcher. The `probable` flag now marks the single best similarity candidate; the SPA keeps the legacy behavior (tag on the first candidate) only for lists stored before the flag existed.
+- Duplicate-risk finding (open): a partial name match whose tax id differs is never offered, so an OCR-mistyped tax id can end as a new vendor next to the real partner (open point 3).
 
-### 2.2 Product
+### 2.2 Product (`InboxLineMatcher` + `InboxProductRanking`)
 
-| Condition | Result |
-|-----------|--------|
-| Exact normalized name, unique | Linked, "Coincidencia exacta" |
-| Single top candidate with similarity >= 90 | Linked, "Por similitud" |
-| Otherwise, candidates exist (up to 3, floor 50 %) | Best one preselected, "Elegido por OCR · N %" |
-| Tie at the top | First one preselected (order is non-deterministic) |
-| Nothing >= 50 % | "Producto nuevo" |
+The similarity is the whole-string `text_similarity_percent` (never `similarity_percent`, which scores a contained text as 100). The search is asked for 10 candidates, which are re-ranked: similarity descending, then name, then id (deterministic ties); those under 50 % are dropped and 3 are kept. The search itself is asked for scores over 39 (`TYPO_FEED_MIN_SIMILARITY = 39`, its gate is strict, so 40.0 passes) so the typo step of row 5 can see a transposition that scores 40; that lower gate only feeds the typo rule, the ranking keeps its 50 % floor (inclusive) and nothing under 50 % is ever listed as a candidate. Because the search is no longer gated at 50, a candidate at exactly 50.0 now reaches the ranking and shows as `ambiguous` (row 4); the one-argument catalog search without memory keeps its gate of 50.
 
-All lines start collapsed.
+| Order | Condition | Result |
+|-------|-----------|--------|
+| 1 | The vendor history holds exactly one booked product for the description | Linked, `matchedBy: history`, label "· Según compras anteriores" ("Based on previous purchases"); row 2b reads "· Similar a compras anteriores" ("Similar to previous purchases") |
+| 2 | Exactly one candidate with the same normalized name (or, with the vendor memory on, exactly one the search marks equal) | Linked, "Coincidencia exacta" |
+| 2b | Only when row 1 found NO history text: the vendor's history holds exactly one product for a NEAR text (period noise "13 días" / "30 días" masked, >= 90 % similar, same codes and numbers; ETP-6364, `InboxHistoryProximity`) | Linked, `matchedBy: history` plus the additive product key `historyMatch: "similar"` (only this kind); several products for near texts make it `ambiguous` listing them |
+| 3 | Best candidate >= 70 % (inclusive) AND its name carries the same numbers/codes as the line (number guard, below) | Linked, `matchedBy: suggested`, chip "Elegido por Copilot · N %", line COLLAPSED; the candidates stay to pick another one |
+| 3b | Best candidate >= 70 % whose numbers or codes DIFFER from the line's (ETP-6364, QA CP-9/CP-10: "Archivadores A7" vs "A4", "Portaminas 0,5 mm" vs "0,7 mm", "74 x 76" vs "76 x 76") | Treated as row 4: `ambiguous`, candidates listed (the differing one included), nothing chosen, line EXPANDED |
+| 4 | Best candidate 50 % to < 70 % (50.0 included) | `ambiguous` ("Elige uno"): candidates listed, nothing chosen, line EXPANDED (SPA `productView` = `pick`) with "Ninguno · crear producto nuevo" |
+| 5 | Nothing >= 50 % (and no several-product history), and exactly ONE candidate within 1 edit of the description (typo, ETP-6364) | Linked, `matchedBy: suggested`, chip "Elegido por Copilot" WITHOUT a percentage, line COLLAPSED; the typo candidate is the only one listed |
+| 6 | Nothing >= 50 % and no typo | "Producto nuevo" |
 
-**Known flaw.** `similarity_percent = GREATEST(similarity, word_similarity)` (`SimSearch.java`). A short description contained in a longer product name scores 100 %, e.g. "Mesa de Oficina" vs "Mesa de Oficina Grande Roble" auto-links. SimSearch also returns `text_similarity_percent` (whole-string similarity only); the inbox does not use it.
+**Number guard (`InboxNumberGuard`, ETP-6364).** Applied only to the >= 70 % preselection (row 3); the exact name, the history (identical or proximity) and the typo rule are untouched. After normalizing both texts (case, accents), the candidate is demoted to `ambiguous` when (a) their code tokens (letters and digits mixed: `a4`, `500ml`, `j629`) differ as a multiset, a code on ONE side only included; or (b) BOTH have digit-only tokens (`0,5` is `0` and `5`) and those differ as a multiset; or (c) BOTH have single-letter tokens (sizes `m`, `l`) and those differ. A plain number or letter on one side only ("Cerveza pack 12" vs "Cerveza") does not block: the other name just does not state it. Known false positives, accepted as the conservative direction: "0,5" vs "0,50" and "500ml" vs "500 ml" fall to `ambiguous`. The same helper guards the standalone MCP 90 % auto-match (`OcrProductMatch.classify`): a near name with other numbers stays a `suggested` product the user confirms.
 
-### 2.3 Live results, 2026-12-13
+Decision order in the code (`InboxProductDecision`): identical history, exact name, history by proximity (only when the identical history is empty), >= 70 %, 50 to < 70 %, several-product identical history, typo, new. The full table with the MCP states is in `ETP-6364-ocr-memory.md`. The typo rule (`InboxProductTypo`, ETP-6364) runs only at row 5, over the search's unfiltered candidates: optimal-string-alignment distance exactly 1 for every length (a transposition counts 1; two edits such as "Zumo de Pera 0,5L" vs "Zumo de Piña 0,5L" are NOT a typo), on the accent- and case-normalized names, for a description of at least 5 characters (4 when the one edit is a swap of two adjacent letters: "Agau" for "Agua" qualifies, "Agus" or "Agu" does not; a transposition rarely yields another real word, 0.01-0.3 % false suggestions on a dictionary simulation against 0.4-7.9 % for 5-letter any-edit), with the same numbers, the same single-letter tokens and the same count of n-tildes; exactly one candidate may qualify. It never links on its own account: the user sees the preselected product like any other suggestion, and the rule is never run when history (identical or by proximity), an exact name, >= 70 % or 50 to < 70 % decided, nor when the identical history holds several products.
+
+There is no link by similarity alone: the old 90 % auto-link ("Por similitud") is not produced for new data (the SPA still renders the `similarity` label for documents stored earlier). Several booked products in the vendor history with no candidate give an `ambiguous` line that lists the history products. Collapse and expand are decided by the SPA from the state (`linked` collapsed, `ambiguous` expanded); the backend sends no flag.
+
+### 2.3 Baseline: live results before the change, 2026-12-13
+
+This is the behavior BEFORE ETP-6361, kept as the reference the change was measured against. Steps 4, 5, 5b, 6 (vendor tiers) and product cases b, b2, c, d, e, e2 no longer hold: see 2.1 and 2.2. The product chip was then "Elegido por OCR" and is now "Elegido por Copilot".
 
 Real PDFs sent through `POST /sws/neo/invoice-inbox/upload`, environment ETP-6361. The structured-address flag was OFF (flat address).
 
@@ -88,15 +107,15 @@ Real PDFs sent through `POST /sws/neo/invoice-inbox/upload`, environment ETP-636
 | a | Exact name | "Coincidencia exacta", linked, 1 candidate | Yes |
 | b | "Aceite de Oliva Virgen Extra 1L" vs "...1 L" (93.75 %) | "Por similitud", linked | Yes (>= 90) |
 | b2 | "Mesa de Oficina" vs "Mesa de Oficina Grande Roble" (100 %) | "Por similitud", auto-linked | Yes, and exposes the containment flaw |
-| c | 73 % | Blue chip "Elegido por OCR · 73 %", preselected; list: 1 candidate + "Ninguno · crear producto nuevo" + "Cambiar por otro producto" | Yes |
+| c | 73 % | Blue chip "Elegido por OCR · 73 %" (now "Elegido por Copilot"), preselected; list: 1 candidate + "Ninguno · crear producto nuevo" + "Cambiar por otro producto" | Yes |
 | d | 54 % | Same as c | Yes (floor 50) |
-| e | Tie of 4 products at 100 % | "Elegido por OCR · 100 %" on the first; 3 listed (A, D, B; C dropped; order not deterministic); only the first "Más probable" | Yes (ties, 3 candidates) |
+| e | Tie of 4 products at 100 % | "Elegido por OCR · 100 %" (now "Elegido por Copilot") on the first; 3 listed (A, D, B; C dropped; order not deterministic); only the first "Más probable" | Yes (ties, 3 candidates) |
 | e2 | Tie of 2 | Same as e | Yes |
 | f | Nothing >= 50 % | "Producto nuevo" + "Genérico · Unidad · se creará al confirmar"; form Nombre*, Categoría*, Unidad*, Impuesto; link "Vincular a un producto existente" | Yes |
 
-Product similarity is `pg_trgm`, not embeddings.
+Product and vendor similarity is `pg_trgm`, not embeddings.
 
-## 3. DECIDED target behavior
+## 3. Decisions (all implemented unless section 4 says otherwise)
 
 ### 3.1 Vendor
 
@@ -119,7 +138,7 @@ Similarity is computed on whole, normalized names without legal suffixes (SL, SA
 | 70 <= s <= 80 % (80 itself is expanded) | List EXPANDED, up to 3 candidates, best PRE-SELECTED (on a tie, still pre-select one) |
 | s > 80 % | Same, but list COLLAPSED (best pre-selected, the other probables collapsed) |
 
-The collapse is decided by the SPA only; the backend encodes no collapse, it just returns the candidates with the best one flagged.
+The collapse is decided by the SPA only; the backend encodes no collapse, it just returns the candidates with the best one flagged. Implemented as written; the one difference is that on a tie at the top the backend preselects the first by name then id (no separate "tie" handling). Below 70 % the candidates are not returned at all (no list to expand).
 
 The "create new" option is always present, with the text "Ninguno - crear nuevo proveedor o elegir existente".
 
@@ -131,11 +150,13 @@ Similarity is whole-string (`text_similarity_percent` semantics). Contained text
 |-----------|--------|
 | Exact normalized name | Linked, "Coincidencia exacta" (kept) |
 | >= 90 % single-candidate auto-link | **REMOVED** |
-| >= 70 % | Best pre-selected ("Elegido por OCR · N %"), line COLLAPSED |
+| >= 70 % with the same numbers/codes | Best pre-selected ("Elegido por Copilot · N %"), line COLLAPSED |
+| >= 70 % with different numbers/codes (ETP-6364 number guard) | Line EXPANDED, no pre-selection, candidates listed |
 | < 70 % with candidates | Line EXPANDED, no pre-selection, "Ninguno · crear producto nuevo" plus candidates |
-| < 50 %, no candidates | "Producto nuevo" (kept) |
+| < 50 % and exactly one product within 1 edit (typo, ETP-6364) | Pre-selected, collapsed, "Elegido por Copilot" without a percentage |
+| < 50 %, no candidates and no typo | "Producto nuevo" (kept) |
 
-Up to 3 candidates.
+Up to 3 candidates. Implemented as `InboxProductRanking` (section 2.2); the 70 % boundary is inclusive.
 
 ### 3.3 New-vendor address (flag `structured-address-for-sepa`, capability `structuredAddressForSepa`)
 
@@ -151,41 +172,40 @@ Decided after live QA (flag ON, NEW vendor): street + city + country are require
 the empty ones invalid, blocks "Confirmar factura" client-side and localizes the confirm refusal. The country is stored as its ISO code
 (`countryName: "ES"`), see known limitations L5 and L6. Flag OFF is unchanged (postal code and city alone are allowed).
 
-## 4. Impact / implementation notes (not started)
+## 4. Implementation status
 
-**Backend**
+**Backend (`com.etendoerp.go`) - done**
 
-- `InboxVendorMatcher`: replace strong/weak tiers with whole-name similarity bands; cap at 70 % when both tax ids are present and differ; strip legal suffixes before scoring.
-- `PurchaseInvoiceOcrLookups.similarProducts`: read `text_similarity_percent` instead of `similarity_percent` as the candidate similarity.
-- `OcrProductMatch`: drop the 90 % auto-link (`AUTO_MATCH_MIN_SIMILARITY`); keep exact match.
-- `InvoiceInboxApply`: accept `buildingNumber`, `buildingName` and `region` patch keys. Verified today: the vendor patch whitelist (`VENDOR_FIELDS`) is exactly `name`, `taxId`, `address`, `postalCode`, `city`, `countryName`, `email`, `phone`.
-- `InvoiceInboxConfirmSeeds`: use those keys instead of splitting the address line (today the region is never seeded).
+- `InboxVendorMatcher`: whole-name similarity bands, tax-id conflicts excluded, legal suffixes stripped (`VendorNameNormalizer`).
+- Product candidates carry `text_similarity_percent` (`PurchaseInvoiceOcrProductSearch`); the inbox ranks them in the new `InboxProductRanking` (50 % floor, 70 % link, 3 kept, deterministic ties).
+- `OcrProductMatch` keeps its catalog policy (a unique same name, else one candidate with search score >= 90 whose numbers and codes match the line's (number guard, ETP-6364), else only a suggestion) and is used by `OcrLineReview` / `OcrReviewAssembler`, which `McpOcrTools` calls, when no supplier memory applies. The inbox no longer goes through it for products. Its dormant three-argument variant (history, 85 % + 10-point gap, edit distance 1 or 2) was removed in ETP-6364; the edit-distance rule lives on, with a budget of exactly 1, in `InboxProductTypo`.
+- `InvoiceInboxApply`: `VENDOR_FIELDS` now also accepts `address2`, `buildingNumber`, `buildingName` and `region` (the plan said it was exactly `name`, `taxId`, `address`, `postalCode`, `city`, `countryName`, `email`, `phone`). `InvoiceInboxConfirmSeeds` seeds from those keys.
 
-**SPA**
+**SPA - done**
 
-- `InvoiceInboxReviewVendor.jsx`: expand/collapse and pre-selection by band; new "Ninguno" text.
-- `InvoiceInboxReviewLines.jsx` / `invoiceInboxReviewModel.js`: open/closed rule (product: s >= 70 % collapsed, < 70 % expanded; vendor list: 70 <= s <= 80 expanded, s > 80 collapsed, decided in the SPA only).
-- New-vendor form: structured address fields behind `structuredAddressForSepa`.
-- Locale keys in `en_US`, `es_ES`, `es_AR`.
+- `InvoiceInboxReviewVendor.jsx` / `invoiceInboxReviewModel.js`: band-based expand / collapse and preselection (`vendorSimilarityPick`), new "Ninguno" text.
+- `InvoiceInboxReviewLines.jsx`: lines start collapsed when `linked`, expanded when `ambiguous`.
+- `InvoiceInboxReviewVendorAddress.jsx`: structured address fields behind `structuredAddressForSepa`.
+- Locale keys in `en_US`, `es_ES`, `es_AR`. The chip label is "Elegido por Copilot" / "Chosen by Copilot" (the keys `invoiceInboxReviewProductMatchSuggested*` and `invoiceInboxReviewVendorLinkedBySimilarity*`); "Elegido por OCR" no longer exists. es_AR uses "Elegido por vos" for the manual choice.
 
-**Docs and tests to update:** `docs/generated-custom-windows/invoice-inbox.md` (window guide, same change per the freshness policy) and the matcher tests (Java and Vitest).
+**Docs and tests:** `docs/generated-custom-windows/invoice-inbox.md` carries the new behavior; matcher tests live next to the code (JUnit in `com.etendoerp.go`, Vitest in the app shell).
 
 **What this supersedes in the ETP-6051 comment criteria**
 
 | Statement in ETP-6051 | Change |
 |-----------------------|--------|
 | Vendor strong/weak tiers with a single "most probable" | Replaced by similarity bands (70 / 80 %) with pre-selection |
-| Product auto-link at >= 90 % | Removed; >= 70 % pre-selects and collapses |
+| Product auto-link at >= 90 % | Removed from the inbox; >= 70 % pre-selects and collapses |
 | Product candidate similarity (GREATEST semantics) | Whole-string similarity |
 
 ## 5. Open points
 
 | # | Question | Note |
 |---|----------|------|
-| 1 | Ties must be deterministic | Proposed order: similarity desc, then name |
-| 2 | ETP-6364 proposes another product rule (85 % + 10-point gap) | Separate ticket, not merged here |
-| 3 | Weak-only partial with a different tax id | Stays "new vendor / search existing" (the duplicate-risk finding in 2.1 remains) |
-| 4 | Delivery vehicle | PRs #212 / #266 or a follow-up: undecided |
+| 1 | Ties must be deterministic | Resolved: similarity descending, then name (case-insensitive), then id, in both `InboxVendorMatcher` and `InboxProductRanking` |
+| 2 | ETP-6364 proposed another product rule (85 % + 10-point gap, edit distance) | Resolved by ETP-6364: the inbox and the MCP (once the vendor is chosen, on an entity with OCR memory) share `InboxProductDecision` (history, `InboxProductRanking`, then the typo fallback of `InboxProductTypo`: exactly one product within 1 edit when nothing reaches 50 %). The 85 % + gap rule and the 2-edit budget were dropped. `OcrProductMatch` remains only the catalog policy of the MCP / single-document path without memory |
+| 3 | Weak-only partial with a different tax id | Unchanged: never offered, ends as "new vendor / search existing" (the duplicate-risk finding in 2.1 remains) |
+| 4 | Delivery vehicle | Resolved: merged through the PRs listed in the status header |
 
 ### Known limitations / follow-up
 
@@ -199,3 +219,5 @@ the empty ones invalid, blocks "Confirmar factura" client-side and localizes the
 | L5b | ISO-style labels of the DB ("Korea, Republic of", "Viet Nam") are not names `Intl.DisplayNames` produces, so those countries do not resolve through the browser | They stay label-based: the selector label is matched exactly and the label is stored as `countryName` (the server matches DB names too). Only a country the browser can name is normalized to its ISO code. `UK`/`EL` aliases are honoured |
 | L5c | About 25 of 239 Etendo es_ES labels ('Estados Unidos de América', 'Holanda', CZ, RU, CN, KR, CI, HK...) have no `Intl.DisplayNames` match, so no ISO code can be derived (live QA NEW-1: the stored label did not resolve in another locale and hid the saved region) | The review stores `id:<c_country_id>` of the picked option (`countryValueToStore(label, id)`: ISO, else the `id:` marker for any option id, else label). Core ids are legacy numeric ('100' US, '105' NL, '106' ES; only a few are 32-hex), so the marker is explicit: a bare number/hex stays unresolved on purpose and OCR text is not expected to produce it. The SPA resolves the label from the id in any locale (`useCountryByName`: whole selector list once per `apiBaseUrl|locale`, cached, failures not kept). Depends on the backend resolving the `id:` form (`InvoiceInboxConfirmSeeds.countryId`, `PurchaseInvoiceOcrVendorSimilarity.countryIdByPrinted`, `InvoiceInboxApplyVendorAddress`). Documents holding a label keep resolving by it. This also supersedes the label-based note of L5b for countries picked from now on: ISO-style DB labels ('Korea, Republic of', 'Viet Nam') are stored by id too |
 | L6 | Address parts (structured flag ON): street + city (+ country) are required once any address field is filled | Checked in the SPA from local state and from the server's `validation.missingDetail.vendorAddress`; the confirm refusal `vendor_address_incomplete` and the stored `confirm_failed` detail of the same name are localized with the field labels |
+| L7 | The accent-folded product search (ETP-6364, opt-in, OCR product search only) bypasses the `upper(col)` trigram indexes | A large product table needs an expression index on `upper(translate(col, ...))`: follow-up ticket |
+| L8 | A bare product code printed alone (for example `SK-001`) is not searched | Open point tracked in `ETP-6364-ocr-memory.md` (not verified in code by the docs pass) |

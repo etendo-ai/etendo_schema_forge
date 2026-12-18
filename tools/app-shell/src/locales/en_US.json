@@ -16973,6 +16973,8 @@
     "invoiceInboxReviewProductMatchManual": "Chosen by you",
     "invoiceInboxReviewProductMatchSuggested": "Chosen by Copilot",
     "invoiceInboxReviewProductMatchSuggestedSimilarity": "Chosen by Copilot · {similarity}%",
+    "invoiceInboxReviewProductMatchHistory": "Based on previous purchases",
+    "invoiceInboxReviewProductMatchHistorySimilar": "Similar to previous purchases",
     "invoiceInboxReviewVendorLinkedBySimilarity": "Chosen by Copilot",
     "invoiceInboxReviewVendorLinkedBySimilarityPct": "Chosen by Copilot · {similarity}%",
     "invoiceInboxReviewVendorOthersProbableOne": "1 other probable vendor",
