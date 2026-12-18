@@ -243,11 +243,14 @@ is ready, spends a one-time login link, and authorizes the MCP from that session
 /oauth2/authorize` takes JSON and answers the redirect URL as JSON, so no browser is involved. The
 tokens land in `.auth/<target>.json` as after `make mcp-login`, and it prints the instant the demo
 became ready. The account must be one the signup API created, internal and verified, and the key's
-channel must be allowed to replace demos. It is not in `mcp-kpis.yml` yet because `okr` runs on
-**prepared** data (its header: the service "Hora de instalación", a document in the invoice inbox,
-the subaccount 55500001, the open and closed periods), and a new demo only brings the sample data:
-until that preparation is scripted, a fresh demo would lose those probes for a missing setup, not
-for the MCP.
+channel must be allowed to replace demos. From the same session it uploads the supplier document
+`q-invoice-inbox` reads (the account needs the `invoice-inbox` flag; the MCP cannot upload one).
+What else `okr` needs beyond the sample data — the service "Hora de instalación" at 50 € and the
+subaccount 55500001 — is `python -m runner.prepare --target <t>`, through the MCP and only when
+missing. `e-closed-period` no longer needs a month closed by hand: it closes March of `{{lastYear}}`
+and reopens it. Still to do before `mcp-kpis.yml` runs it: the account's per-account flags
+(`invoice-inbox`, `sepa-remittances`, `contact-category-type`, `product-movements-tab`,
+`bp-portal-link`) set once, then `fresh_env` → `prepare` → `seed --snapshot` → compare.
 
 ### Files handed to the agent (ETP-5850)
 

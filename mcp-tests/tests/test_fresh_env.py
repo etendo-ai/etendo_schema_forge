@@ -28,15 +28,21 @@ AS_META = {
 class FakeApp:
     """The signup API, the session endpoints and the authorize endpoint, as the server answers them."""
 
-    def __init__(self, statuses=("provisioning", "ready"), replace_status=202, authorize_status=200):
+    def __init__(self, statuses=("provisioning", "ready"), replace_status=202, authorize_status=200,
+                 inbox_status=200):
         self.statuses = list(statuses)
         self.replace_status = replace_status
         self.authorize_status = authorize_status
+        self.inbox_status = inbox_status
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         path = request.url.path
+        if path == "/sws/neo/invoice-inbox/upload":
+            if self.inbox_status != 200:
+                return httpx.Response(self.inbox_status, json={"error": "feature_disabled"})
+            return httpx.Response(200, json={"accepted": 1, "rejected": 0, "results": []})
         body = json.loads(request.content or b"{}")
         if path.endswith("/demo/replace"):
             return httpx.Response(self.replace_status, json={"status": "provisioning"}
@@ -105,6 +111,18 @@ class FreshDemoTest(unittest.TestCase):
         exchange = self.mocks["token"].call_args.args[1]
         self.assertEqual(("code-1", "authorization_code"), (exchange["code"], exchange["grant_type"]))
         self.assertEqual("ci-prod", self.mocks["store"].call_args.args[0])
+
+    def test_the_inbox_document_is_uploaded_from_the_entered_session(self):
+        app = FakeApp()
+        self.run_flow(app)
+        upload = app.find("/invoice-inbox/upload")
+        self.assertEqual("csrf-2", upload.headers["X-Go-CSRF"])
+        self.assertIn("go_session=s2", upload.headers["Cookie"])
+        self.assertIn(b'name="files"; filename="supplier-invoice-photo.jpeg"', upload.content)
+
+    def test_an_inbox_without_its_flag_fails_the_fresh_demo(self):
+        with self.assertRaisesRegex(fresh_env.FreshEnvError, "invoice inbox document failed: 403"):
+            self.run_flow(FakeApp(inbox_status=403))
 
     def test_the_session_calls_carry_the_apps_origin(self):
         app = FakeApp()

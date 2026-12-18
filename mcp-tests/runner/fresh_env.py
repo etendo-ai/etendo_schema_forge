@@ -12,10 +12,10 @@ manual reset; on Etendo GO the signup API can do it:
    the redirect URL, so the authorization code is read off it and exchanged as usual. No browser.
 
 The tokens land in the target's ``.auth`` cache, exactly where ``make mcp-login`` puts them, and the
-instant the demo became ready is printed for the seed manifest. What the suite needs on top of the
-demo's sample data is the caller's job (see the README, "A fresh Etendo demo without a human"). The
-account must be one the signup API created, internal and verified; see ``docs/signup-api.md`` in
-com.etendoerp.go.
+instant the demo became ready is printed for the seed manifest. From the same session it uploads the
+supplier document ``okr`` reads from the invoice inbox (the MCP cannot); the rest of the suite's
+preparation is ``runner.prepare``. The account must be one the signup API created, internal and
+verified, with the ``invoice-inbox`` flag; see ``docs/signup-api.md`` in com.etendoerp.go.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import sys
 import time
 import urllib.parse
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable
 
 import httpx
@@ -43,6 +44,9 @@ SIGNUP_PATH = "/sws/go/signup/v1"
 
 DEFAULT_READY_TIMEOUT = 600
 DEFAULT_POLL_SECONDS = 5
+
+#: The supplier document `q-invoice-inbox` needs in the inbox; the MCP cannot upload one.
+INBOX_DOCUMENT = Path(__file__).resolve().parent.parent / "fixtures" / "files" / "supplier-invoice-photo.jpeg"
 
 
 class FreshEnvError(RuntimeError):
@@ -128,6 +132,22 @@ def open_session(http: httpx.Client, base: str, token: str) -> str:
     return response.json().get("csrfToken") or csrf
 
 
+def upload_inbox_document(http: httpx.Client, base: str, csrf: str,
+                          document: Path = INBOX_DOCUMENT) -> None:
+    """Put one supplier document in the demo's invoice inbox, as the app's upload does.
+
+    Needs the account's ``invoice-inbox`` flag (``403 feature_disabled`` otherwise). The file is
+    read in the background afterwards; ``q-invoice-inbox`` accepts it pending, ready or in error.
+    """
+    with document.open("rb") as fh:
+        response = http.post(
+            f"{base}/sws/neo/invoice-inbox/upload",
+            headers={"Origin": base, "X-Go-CSRF": csrf, "Accept": "application/json"},
+            files=[("files", (document.name, fh, "image/jpeg"))])
+    if response.status_code != 200 or not response.json().get("accepted"):
+        raise _fail(response, "Uploading the invoice inbox document")
+
+
 def authorize(http: httpx.Client, target: dict[str, Any], base: str, csrf: str) -> str:
     """Authorize the target's MCP from the open session and cache its tokens; returns the access token."""
     name = target["name"]
@@ -182,6 +202,7 @@ def fresh_demo(target: dict[str, Any], account_id: str, key: str, *,
         ready_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         csrf = open_session(http, base, login_token(http, base, key, account_id))
         authorize(http, target, base, csrf)
+        upload_inbox_document(http, base, csrf)
         return ready_at
     finally:
         if owned:
