@@ -451,6 +451,26 @@ async function resolveDefaults(page, headers) {
 }
 
 /**
+ * The shared cash fixture account (`CASH_ACCOUNT_FIXTURE`, type 'C'): found, else created.
+ *
+ * Unlike `ensureFinancialAccountSetup`, which stops as soon as the tenant offers any payment
+ * method (a bank account is enough), this always answers a cash account, for a caller that
+ * needs one of that type.
+ *
+ * @returns {Promise<{id: string}>} the fixture account row
+ */
+export async function ensureCashAccountFixture(page) {
+  const headers = await getAuthHeaders(page);
+  const account = await findAccountFixture(page, headers)
+    ?? await createAccountFixture(page, headers)
+    ?? await findAccountFixture(page, headers);
+  if (!account?.id) {
+    throw new Error(`ensureCashAccountFixture: "${CASH_ACCOUNT_FIXTURE.name}" could not be found nor created`);
+  }
+  return account;
+}
+
+/**
  * POSTs the fixture account. Returns the created row, or `null` when the
  * backend answered `409` (the name already exists — a concurrent/previous
  * create won the race), leaving the caller to re-resolve it by lookup.
