@@ -220,6 +220,21 @@ the same `summary.json`) and opens a PR. MARI and ACE-p are not loaded from the 
 run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 
+**A run that stops is a partial evaluation (ETP-6861).** Two failures stop a run, because every
+probe after them would fail the same way: the model's provider answering 401/403/404 (a misconfigured
+model), and a target's MCP server rejecting its OAuth token. The second is told apart by the request's
+URL (the target's own `url`), never by the status code alone: on 2026-12-15 Holded's MCP answered 401
+mid-run, the runner read it as "the provider rejected the model" and the whole run stopped with a
+third of its attempts never started. Now an MCP 401/403 is an `auth` harness error: the token is
+refreshed (`mcp_client.refresh_after_rejection`) and the attempt is replaced; the run stops only when
+no refresh is possible or the refreshed token is rejected too. Attempts already running finish, queued
+ones never start. `compare.json` records it as `execution` (`complete`, `stopReason`, and per target
+the `planned` / `started` / `replacements` attempts), and the report carries it as
+`summary.execution.evaluation`: `complete`, `partial` or `unknown` (a comparison written before the
+field). A partial run is still official if its targets were, still sent to etendo-kpis — which
+applies what it decided as a patch and flags the KR `EVALUACIÓN PARCIAL` — and gets a `::warning::`
+in the workflow; its headline reads `… · PARTIAL`. A partial Holded side never becomes the reference.
+
 ### Files handed to the agent (ETP-5850)
 
 A v2 probe may list `files: [<name>, …]`: files under `fixtures/files/` that the user "hands
