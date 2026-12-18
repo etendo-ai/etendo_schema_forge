@@ -15,6 +15,6 @@
   "sha256": {
     "common.js": "864b649efa5bc2bbf030c1a689948456e8b36466ecdad76abca98739b7c764b6",
     "jsreport-helpers.js": "d795dec6cacfcf5f7c73f03e41ed5dca25c77fe3b1365c7fd58a40309bb5a1f6",
-    "report-html-helpers.js": "c3948d37ccc2aa3edeb93a8252f1bf878a01a847505bd891d379a406f957ba30"
+    "report-html-helpers.js": "82caea4292c5ba03f22de519d31da9e5351115fdd9a0bb4f68ac46698a7c61e7"
   }
 }
