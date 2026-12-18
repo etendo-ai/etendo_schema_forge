@@ -38,9 +38,13 @@ const COLUMNS = [
   { key: 'invoiceStatus', column: 'InvoiceStatus', type: 'percent' },
 ];
 
-function CustomGoodsShipmentTable(props) {
+export function CustomGoodsShipmentTable(props) {
   return <GoodsShipmentTable columns={COLUMNS} {...props} data-testid="GoodsShipmentTable__9851c7" />;
 }
+
+// ETP-6676 — exactly the array DataTable receives, so ListView reads it on its first render and a
+// restored sort/filter travels in the first list request.
+CustomGoodsShipmentTable.listColumns = COLUMNS;
 
 function GoodsShipmentBulkActions(props) {
   return (
