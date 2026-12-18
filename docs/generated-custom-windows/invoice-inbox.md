@@ -957,7 +957,11 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
     icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta"; no "saved equivalence",
     decision 2; collapsed by default). A product resolved from invoice history displays its name and key
-    in the linked chip. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
+    in the linked chip with the origin label next to it, like "· Coincidencia exacta" (ETP-6364): "· Según compras anteriores"
+    (`matchedBy: history`, identical booked text; en "Based on previous purchases") or "· Similar a compras anteriores" (`matchedBy: history`
+    plus `product.historyMatch: 'similar'`, a near booked text; en "Similar to previous purchases"). genericLabels keys
+    `invoiceInboxReviewProductMatchHistory` / `invoiceInboxReviewProductMatchHistorySimilar` (en_US, es_ES, es_AR). Picking another product
+    turns it `manual` ("Elegido por ti") and drops `historyMatch`, locally (`localSelectProduct`) and on the server. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
     (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por Copilot · {n} %"
     (the similarity of the linked candidate, read from the candidate list; only the label when it has
     none). Opening it lists the candidates with the chosen one checked, each with its own similarity under
@@ -1135,6 +1139,14 @@ can reuse the product from completed or closed purchase invoices in the current 
 History assigns the product only if the eligible lines agree on one active product.
 Catalog matching handles absent or conflicting history. A history match is displayed as a
 linked product in the review drawer, and the reviewer can still choose another product.
+
+When the identical text was never booked, the vendor's booked texts are compared by proximity:
+a number followed by a time unit (days, months, weeks, years) is masked, and a text at least 90 %
+similar with the same codes and numbers counts ("(13 días)" booked, "(30 días)" printed). One product
+links with `historyMatch: 'similar'` ("Similar a compras anteriores"); several are listed to choose from.
+The catalog suggestion from 70 % is preselected ("Elegido por Copilot") unless its numbers or codes differ
+from the line's (number guard), in which case the line asks the reviewer to choose. The full decision
+order is in `docs/plans/ETP-6364-ocr-memory.md`.
 
 To verify, confirm an OCR invoice after changing both a line description and its product.
 Upload a second invoice from the same supplier with a different document number and the

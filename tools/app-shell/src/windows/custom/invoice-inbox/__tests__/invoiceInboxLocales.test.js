@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxMessages.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxFilters.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
@@ -613,5 +614,30 @@ describe('Invoice Inbox phase-3 locale keys (ETP-6361)', () => {
     assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
     assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
     assert.equal(locales.en_US.genericLabels.invoiceInboxReviewFieldAddress, 'First line');
+  });
+});
+
+describe('product history origin keys', () => {
+  const HISTORY_KEYS = ['invoiceInboxReviewProductMatchHistory', 'invoiceInboxReviewProductMatchHistorySimilar'];
+  const sourceText = readFileSync(join(dir, 'InvoiceInboxReviewLines.jsx'), 'utf8');
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines both history origin keys, non-empty and distinct`, () => {
+      for (const key of HISTORY_KEYS) assert.ok(String(json.genericLabels[key] ?? '').trim(), `${locale}.${key}`);
+      assert.notEqual(json.genericLabels[HISTORY_KEYS[0]], json.genericLabels[HISTORY_KEYS[1]]);
+    });
+  }
+
+  it('the texts read as designed', () => {
+    for (const l of ['es_ES', 'es_AR']) {
+      assert.equal(locales[l].genericLabels[HISTORY_KEYS[0]], 'Según compras anteriores');
+      assert.equal(locales[l].genericLabels[HISTORY_KEYS[1]], 'Similar a compras anteriores');
+    }
+    assert.equal(locales.en_US.genericLabels[HISTORY_KEYS[0]], 'Based on previous purchases');
+    assert.equal(locales.en_US.genericLabels[HISTORY_KEYS[1]], 'Similar to previous purchases');
+  });
+
+  it('the review lines source uses both keys', () => {
+    for (const key of HISTORY_KEYS) assert.ok(sourceText.includes(key), key);
   });
 });

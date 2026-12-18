@@ -17167,6 +17167,8 @@
     "invoiceInboxReviewProductMatchManual": "Elegido por ti",
     "invoiceInboxReviewProductMatchSuggested": "Elegido por Copilot",
     "invoiceInboxReviewProductMatchSuggestedSimilarity": "Elegido por Copilot · {similarity} %",
+    "invoiceInboxReviewProductMatchHistory": "Según compras anteriores",
+    "invoiceInboxReviewProductMatchHistorySimilar": "Similar a compras anteriores",
     "invoiceInboxReviewVendorLinkedBySimilarity": "Elegido por Copilot",
     "invoiceInboxReviewVendorLinkedBySimilarityPct": "Elegido por Copilot · {similarity} %",
     "invoiceInboxReviewVendorOthersProbableOne": "1 otro proveedor probable",
