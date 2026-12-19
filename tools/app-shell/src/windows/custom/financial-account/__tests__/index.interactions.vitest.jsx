@@ -52,6 +52,8 @@ vi.mock('@etendo-ai/app-shell-core/data', async (importOriginal) => ({
 
 let currentWindowAccessTier = 'full';
 vi.mock('@/auth/AuthContext.jsx', () => ({
+  // ETP-6592 — the detail reads `capabilities` (Custom fields tab gate); none here.
+  useAuth: () => ({ capabilities: {} }),
   useWindowAccess: (...args) => {
     windowAccessCalls.push(args);
     return currentWindowAccessTier;

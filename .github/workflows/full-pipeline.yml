@@ -12,6 +12,9 @@ name: Full Pipeline
 #   integration  the environment Jenkins builds (com.etendoerp.go's .github/actions/etendo-env:
 #                etendo-localenv, its own PostgreSQL, the shared snapshot cache, the GOClient seeds,
 #                smartbuild), Tomcat, jsreport and E2E_SUITE=integration.
+#                ETP-6592: then a second pass of the @custom-fields specs only, Tomcat restarted with
+#                custom-fields on and the bundle built with grid-column-views on; only when a PR
+#                touches custom fields (always on a push), as public-api is gated.
 #   public-api   ETP-6370: the public API suite (gateway/e2e) on its own environment, signed in as
 #                GOAdmin of GOClient; only when a PR touches the public API (always on a push).
 #                ETP-6471: run twice, with structured-address-for-sepa off and then on, as in
@@ -32,6 +35,7 @@ name: Full Pipeline
 #   unit-coverage                  the unit tests' JUnit XML and merged LCOV
 #   playwright-report-mocked       the mocked suite's Playwright report
 #   playwright-report-integration  the integration suite's Playwright report, with the retries' traces
+#   playwright-report-integration-custom-fields  the same for the custom-fields-on pass (ETP-6592)
 #   local-env-logs                 the environment build and Tomcat logs, and the runner load
 #   pw-cell-results-*              the raw results cell-report reads
 #   public-api-e2e                 per structured-address-for-sepa state (sepa-off/, sepa-on/) the
@@ -367,6 +371,45 @@ jobs:
       - name: Start sampling the runner load
         run: nohup vmstat -n -t 10 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
 
+      # ETP-6592: the PR's diff against its target, for the custom-fields change detection below.
+      # etendo-env clones schema_forge with depth 1, so the diff needs its own checkout.
+      - name: Checkout schema_forge for the custom-fields change detection
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: cf-diff
+          fetch-depth: 0
+          persist-credentials: false
+
+      # As the public-api job: a PR runs the custom-fields-on pass only when its diff touches custom
+      # fields; a push or a dispatch always does. The flag-off run is the suite's first pass and
+      # always runs. Two lists: any path naming custom fields outside docs/ (the SPA tab, columns
+      # and Settings page, the gateway resource, their e2e specs and helpers), plus CF_PATHS, the
+      # paths that change custom fields without naming them:
+      #   - contract-ui DetailView.jsx, detailViewHelpers.jsx, DetailTabStrip.jsx: mount the tab
+      #   - contract-ui ListView.jsx, hooks/useEntity.js, windows/WindowLoader.jsx: the list columns
+      #   - windows/custom/financial-account/ index.jsx, DetailTabs.jsx: its own DetailTabs mounts the tab
+      #   - e2e helpers invited-user-helpers.js, onboarding-helpers.js: used by the custom-fields specs
+      - name: Does this change touch custom fields?
+        id: cf-changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "$BASE_REF" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "Not a PR: the custom-fields pass runs."; exit 0
+          fi
+          files="$(git -C cf-diff diff --name-only "origin/$BASE_REF...HEAD")" || { echo "run=true" >> "$GITHUB_OUTPUT"; echo "::warning::Could not diff against origin/$BASE_REF: the custom-fields pass runs."; exit 0; }
+          CF_PATHS='^tools/app-shell/src/components/contract-ui/(DetailView|detailViewHelpers|DetailTabStrip|ListView)\.jsx$|^tools/app-shell/src/hooks/useEntity\.js$|^tools/app-shell/src/windows/WindowLoader\.jsx$|^tools/app-shell/src/windows/custom/financial-account/(index|DetailTabs)\.jsx$|^e2e/tests/helpers/(invited-user|onboarding)-helpers\.js$'
+          hits="$(printf '%s\n' "$files" | grep -v '^docs/' | grep -iE "custom-?fields?|$CF_PATHS" || true)"
+          if [ -n "$hits" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Custom-fields files changed:"; printf '%s\n' "$hits" | head -20
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Custom-fields pass skipped: no custom-fields change in this PR." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Same order as cloneModules.groovy for a sibling repo: this branch when com.etendoerp.go has
       # it (a cut shares its name across both repos), otherwise main for a PR into main, a push to
       # main or a hotfix, develop for anything else.
@@ -479,6 +522,7 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - name: Install Chromium
+        id: chromium
         working-directory: etendo_core/schema_forge
         run: npx playwright install chromium
 
@@ -519,6 +563,49 @@ jobs:
           date -u '+%Y-%m-%d %H:%M:%S' >> "$RUNNER_TEMP/e2e-window"
           exit $rc
 
+      # ETP-6592: the @custom-fields specs again with the feature on, as the alpha runs it. The
+      # backend flag custom-fields is read when Tomcat starts (ETGO_FLAG_CUSTOM_FIELDS, the local arm
+      # of GoFeatureFlags), so Tomcat restarts with it on, as the public-api job does for
+      # structured-address-for-sepa. grid-column-views is a frontend flag baked into the bundle
+      # (VITE_FEATURE_FLAGS): the custom-field grid columns only show with it on. It runs when the
+      # first pass failed too. local-env truncates tomcat.log on every start: the first copy is kept.
+      - name: Restart Tomcat with custom-fields on
+        id: cf-restart
+        if: ${{ !cancelled() && steps.cf-changes.outputs.run == 'true' && steps.chromium.outcome == 'success' }}
+        working-directory: etendo_core
+        env:
+          LE: ${{ github.workspace }}/etendo-localenv/bin/local-env.sh
+          LOCALENV_CACHE: ${{ runner.temp }}/localenv-cache
+          LOCALENV_UPDATE_CHECK_SECS: '0'
+          ETGO_FLAG_CUSTOM_FIELDS: 'true'
+        run: |
+          cp build/local-env/tomcat.log build/local-env/tomcat-custom-fields-off.log
+          "$LE" stop --tomcat
+          "$LE" start --tomcat
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/etendo >/dev/null && exit 0
+            sleep 5
+          done
+          echo "::error::Etendo did not answer on http://localhost:8080/etendo after the restart"
+          tail -100 build/local-env/tomcat.log
+          exit 1
+
+      # E2E_GREP reaches Playwright's --grep through run-e2e-full.sh; onboarding-setup (a dependency
+      # project) still runs whole and registers this pass's own tenant. E2E_CUSTOM_FIELDS_FLAG and
+      # E2E_GRID_COLUMN_VIEWS_FLAG tell the specs both flags are on.
+      - name: Integration E2E (custom-fields on)
+        if: ${{ !cancelled() && steps.cf-restart.outcome == 'success' }}
+        working-directory: etendo_core/schema_forge
+        env:
+          E2E_SUITE: integration
+          E2E_GREP: '@custom-fields'
+          E2E_EMAIL_SINK: '1'
+          E2E_CUSTOM_FIELDS_FLAG: 'on'
+          E2E_GRID_COLUMN_VIEWS_FLAG: 'on'
+          VITE_FEATURE_FLAGS: '{"grid-column-views":true}'
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/etendo_core/schema_forge/e2e/playwright-report-integration-custom-fields
+        run: make test-e2e-headless
+
       - name: Runner load during the suite
         if: always()
         working-directory: etendo_core/modules/com.etendoerp.go
@@ -542,6 +629,15 @@ jobs:
         with:
           name: playwright-report-integration
           path: etendo_core/schema_forge/e2e/playwright-report-integration
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: ignore
+
+      - name: Upload the Playwright report (custom-fields on)
+        if: always() && steps.cf-restart.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-integration-custom-fields
+          path: etendo_core/schema_forge/e2e/playwright-report-integration-custom-fields
           retention-days: ${{ env.RETENTION_DAYS }}
           if-no-files-found: ignore
 
@@ -815,6 +911,10 @@ jobs:
           LOCALENV_CACHE: ${{ runner.temp }}/localenv-cache
           LOCALENV_UPDATE_CHECK_SECS: '0'
           ETGO_FLAG_STRUCTURED_ADDRESS_FOR_SEPA: 'true'
+          # ETP-6592: custom-fields on in the same restart, so the flag-on cases of
+          # gateway/e2e/custom-fields.e2e.ts and custom-fields-mandatory.serial.ts run here (they
+          # read the state themselves and skip in the off run).
+          ETGO_FLAG_CUSTOM_FIELDS: 'true'
         run: |
           cp build/local-env/tomcat.log build/local-env/tomcat-sepa-off.log
           "$LE" stop --tomcat

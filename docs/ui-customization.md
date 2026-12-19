@@ -777,7 +777,7 @@ The handler delegates to the standard Etendo `AttachImplementationManager` and s
 
 ### 7.c `window.customFields` — administrator-defined fields tab (ETP-6590)
 
-Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail view, next to Attachments. It shows the fields an administrator defined for the window in **Settings › Custom fields** (`docs/generated-custom-windows/custom-fields.md`) with the current record's values, and lets the user fill them. Unlike `attachments`, it is **off by default on every layout**: a window gets the tab only when its `decisions.json` says so.
+Adds a generic **Custom fields** tab (*Campos personalizados*) to the detail view, next to Attachments. It shows the fields an administrator defined for the window in **Settings › Custom fields** (`docs/generated-custom-windows/custom-fields.md`) with the current record's values, and lets the user fill them. Unlike `attachments`, it is **off by default on every layout**: a window gets the tab only when its `decisions.json` says so.
 
 ```jsonc
 { "window": { "customFields": true } }                // short form

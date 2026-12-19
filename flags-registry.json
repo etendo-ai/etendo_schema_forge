@@ -3483,9 +3483,11 @@
         "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
         "tools/app-shell/src/pages/custom-fields/customFieldsApi.js",
         "tools/app-shell/src/pages/custom-fields/customFieldTargets.js",
-        "gateway/src/public-api/custom-fields.ts"
+        "gateway/src/public-api/custom-fields.ts",
+        "tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx",
+        "tools/app-shell/src/pages/custom-fields/customFieldWindows.js"
       ],
-      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol.",
+      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol. ETP-6592 adds the generic CustomFieldsTab (also mounted by the hand-written financial-account detail) and customFieldWindows.js (Settings offers only the windows whose contract opts into window.customFields). The financial-account index.jsx and DetailTabs.jsx are deliberately NOT listed: they are shared window files that only hold toggle points (CUSTOM_FIELDS_CAPABILITY in index.jsx, the customFields tab definition in DetailTabs.jsx), found by the symbols and counted as removal cost.",
       "testSpecs": {
         "unit": [
           {
@@ -3502,6 +3504,41 @@
           },
           {
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.entityForm.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldWindows.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/index.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/DetailTabs.vitest.jsx"
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/platform/custom-fields.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-mandatory.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-negative.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js"
+          },
+          {
+            "path": "gateway/e2e/custom-fields.e2e.ts"
+          },
+          {
+            "path": "gateway/e2e/custom-fields-mandatory.serial.ts"
           }
         ]
       },
@@ -3509,7 +3546,7 @@
         {
           "id": "custom-fields-or-junction",
           "kind": "precondition",
-          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
           "refs": [
             "ListView — advancedFilterPart",
             "AdvancedFilterBuilder",
@@ -3519,11 +3556,22 @@
         {
           "id": "custom-fields-global-search",
           "kind": "precondition",
-          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
           "refs": [
             "useEntity — applyFilterParams",
             "custom-fields-or-junction",
             "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-return-windows-no-tab",
+          "kind": "open",
+          "note": "ETP-6592: the return windows (return-from-customer, return-to-vendor) and payment-term do not opt into window.customFields, so they have no Custom fields tab. Settings offers only the windows that opt in, so these three are hidden there, and no UI E2E covers them; their custom fields are exercised only through the record API. On top of that, a return order cannot be created through the NEO record API (ETP-6850), so the record-API path cannot set up a return to test against. Therefore a custom field cannot be defined or filled on these windows from the app, and a regression on them would not be caught by the UI suite. Closes when those windows opt into window.customFields (with UI E2E coverage) and ETP-6850 is fixed.",
+          "refs": [
+            "customFieldWindows.js — keepTargetsWithTab",
+            "decisions.json — window.customFields",
+            "ETP-6850",
+            "ETP-6592"
           ]
         },
         {

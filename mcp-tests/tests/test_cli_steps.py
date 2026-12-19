@@ -720,8 +720,11 @@ class CompareTest(unittest.TestCase):
     def test_an_mcp_401_that_a_refresh_fixes_is_replaced_and_the_run_completes(self):
         h, compare, tokens = self._mcp_401_on_h(refreshes=True)
         self.assertEqual(tokens, [("h", "old")], "the rejected token is the one refreshed")
-        kinds = [(a["attempt"], (a["harnessError"] or {}).get("kind")) for a in h.attempts_of("h")]
-        self.assertEqual(sorted(kinds), [(1, "auth"), (2, None), (3, None)])
+        # Which of the two concurrent attempts meets the 401 is up to the scheduler: one of them is
+        # an `auth` error, the other and the replacement (attempt 3) are measured.
+        kinds = sorted((a["harnessError"] or {}).get("kind") or "" for a in h.attempts_of("h"))
+        self.assertEqual(kinds, ["", "", "auth"])
+        self.assertEqual(sorted(a["attempt"] for a in h.attempts_of("h")), [1, 2, 3])
         self.assertEqual(len(h.attempts_of("t")), 2, "the other target is not stopped")
         self.assertTrue(compare["execution"]["complete"])
         self.assertIsNone(compare["execution"]["stopReason"])

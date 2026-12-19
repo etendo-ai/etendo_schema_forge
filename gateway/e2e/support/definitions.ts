@@ -12,7 +12,9 @@ const DEFINITION = '/sws/neo/attribute-definition/attributeDefinition';
 /** ETGO_SF_SPEC of each window (module data, the same in every environment). */
 const SPEC_IDS = {
   'sales-order': '5B0AC92CA0804E219BB2AEB6CE856C4C',
+  product: '666574323DCC40D980C937AE6B34935D',
 } as const;
+const OPTION = '/sws/neo/attribute-definition/enumOption';
 
 export interface SeededDefinition {
   id: string;
@@ -63,6 +65,14 @@ async function neutralize(id: string, label: string): Promise<void> {
 }
 
 /** Definitions of an earlier run (CF_E2E_*) that still bind: a crashed run must not break this one. */
+let leftovers: Promise<void> | undefined;
+
+/** Once per process: a later seed of the same run must not deactivate the definitions seeded before it. */
+function neutralizeLeftoversOnce(): Promise<void> {
+  leftovers ??= neutralizeLeftovers().catch(() => {});
+  return leftovers;
+}
+
 async function neutralizeLeftovers(): Promise<void> {
   const list = await neo('GET', `${DEFINITION}?_startRow=0&_endRow=500`);
   const rows: Array<{ id: string; searchKey?: string; active?: boolean; mandatory?: boolean }> = list.json?.response?.data ?? [];
@@ -73,10 +83,10 @@ async function neutralizeLeftovers(): Promise<void> {
 
 export async function seedDefinition(
   window: keyof typeof SPEC_IDS,
-  attributes: { code: string; name: string; dataType: 'T' | 'N' | 'D' | 'L'; sequenceNumber?: number },
+  attributes: { code: string; name: string; dataType: 'T' | 'N' | 'D' | 'L'; sequenceNumber?: number; options?: string[] },
 ): Promise<SeededDefinition | { skipReason: string }> {
   if (!NEO_URL) return { skipReason: 'PUBLIC_API_E2E_NEO_URL is not set: the suite cannot seed a custom field definition (scripts/public-api-e2e-ci.mjs sets it)' };
-  await neutralizeLeftovers().catch(() => {});
+  await neutralizeLeftoversOnce();
   const post = await neo('POST', DEFINITION, {
     spec: SPEC_IDS[window], searchKey: attributes.code, name: attributes.name, dataType: attributes.dataType,
     sequenceNumber: attributes.sequenceNumber ?? 99, active: true, mandatory: false,
@@ -91,6 +101,14 @@ export async function seedDefinition(
   }
   if (post.status !== 200 || !id) {
     return { skipReason: `the API key may not create a custom field definition through NEO (POST answered ${post.status}), so the mandatory case cannot be seeded` };
+  }
+  // A list needs its options: each one is a NEO enumOption keyed by its upper-cased label.
+  for (const [index, label] of (attributes.options ?? []).entries()) {
+    const option = await neo('POST', OPTION, { attributeDefinition: id, value: label.toUpperCase(), name: label, sequenceNumber: (index + 1) * 10 });
+    if (option.status !== 200) {
+      await neutralize(id, attributes.code).catch(() => {});
+      return { skipReason: `the option ${label} of ${attributes.code} could not be created (POST answered ${option.status}); the definition was deactivated` };
+    }
   }
   // NEO updates carry the `updated` of the record as it was read (optimistic concurrency).
   const update = async (changes: Record<string, unknown>) => {

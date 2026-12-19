@@ -235,6 +235,23 @@ field). A partial run is still official if its targets were, still sent to etend
 applies what it decided as a patch and flags the KR `EVALUACIÓN PARCIAL` — and gets a `::warning::`
 in the workflow; its headline reads `… · PARTIAL`. A partial Holded side never becomes the reference.
 
+**A fresh Etendo demo without a human (ETP-6861, not wired into the workflow yet).**
+`python -m runner.fresh_env --config config.ci.toml --target ci-prod --account-id <id>` (with
+`ETGO_SIGNUP_API_KEY` set) replaces the account's demo through the signup API
+(`POST /accounts/{id}/demo/replace`, com.etendoerp.go `docs/signup-api.md`), waits until the new one
+is ready, spends a one-time login link, and authorizes the MCP from that session — `POST
+/oauth2/authorize` takes JSON and answers the redirect URL as JSON, so no browser is involved. The
+tokens land in `.auth/<target>.json` as after `make mcp-login`, and it prints the instant the demo
+became ready. The account must be one the signup API created, internal and verified, and the key's
+channel must be allowed to replace demos. From the same session it uploads the supplier document
+`q-invoice-inbox` reads (the account needs the `invoice-inbox` flag; the MCP cannot upload one).
+What else `okr` needs beyond the sample data — the service "Hora de instalación" at 50 € and the
+subaccount 55500001 — is `python -m runner.prepare --target <t>`, through the MCP and only when
+missing. `e-closed-period` no longer needs a month closed by hand: it closes March of `{{lastYear}}`
+and reopens it. Still to do before `mcp-kpis.yml` runs it: the account's per-account flags
+(`invoice-inbox`, `sepa-remittances`, `contact-category-type`, `product-movements-tab`,
+`bp-portal-link`) set once, then `fresh_env` → `prepare` → `seed --snapshot` → compare.
+
 ### Files handed to the agent (ETP-5850)
 
 A v2 probe may list `files: [<name>, …]`: files under `fixtures/files/` that the user "hands

@@ -149,7 +149,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [agent-guide/formatting-policies.md](agent-guide/formatting-policies.md) | Currency, date-only and CSV neutralization policies (moved out of CLAUDE.md) |
 | [agent-guide/authenticated-requests.md](agent-guide/authenticated-requests.md) | Agent quick reference for the shared apiFetch helper (long form: request-policy.md) |
 | [agent-guide/testing-delegation.md](agent-guide/testing-delegation.md) | Test delegation rule, reuse-first protocol and tester dispatch format |
-| [agent-guide/pipeline-validation-and-guardrails.md](agent-guide/pipeline-validation-and-guardrails.md) | Pipeline validator integration points, bypass policy and committed Claude hooks |
+| [agent-guide/pipeline-validation-and-guardrails.md](agent-guide/pipeline-validation-and-guardrails.md) | Pipeline validator integration points, NEO validation drift check (`make check-neo-validation-drift`), bypass policy and committed Claude hooks |
 | [agent-guide/static-analysis-sonar.md](agent-guide/static-analysis-sonar.md) | SonarQube scripts: sonar-check.sh and per-file line coverage |
 | [agent-guide/neo-extension-patterns.md](agent-guide/neo-extension-patterns.md) | NeoHandler / @NeoExtension rule and the NEO pseudo-spec webhook bridge (com.etendoerp.go) |
 | [claude-md-best-practices.md](claude-md-best-practices.md) | Best practices for writing effective CLAUDE.md files (research compilation) |
