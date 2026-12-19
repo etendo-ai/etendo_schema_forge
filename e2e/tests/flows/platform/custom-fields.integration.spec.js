@@ -6,7 +6,7 @@
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { loadCredentials } from '../../helpers/purchase-helpers.js';
-import { ensureFinancialAccountSetup } from '../../helpers/financial-account-helpers.js';
+import { ensureCashAccountFixture } from '../../helpers/financial-account-helpers.js';
 import {
   API_ONLY_TARGETS, CF_DATE, readCustomFieldGrid, settingsWindowSpecs, withSalesOrderCompletionLock, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
   customFieldControl, ensureCustomField, ensureCustomFieldSet, ensureEditableRecord, fillCustomField, firstRows, isCustomFieldsOn, listDefinitions,
@@ -199,12 +199,10 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     const target = (await customFieldTargets(page)).find((row) => row.spec === 'financial-account');
     const definition = await ensureCustomField(page, { spec: 'financial-account', code: 'e2e_fa_t', name: 'E2E Account note', dataType: 'T' });
     try {
-      // A tenant with no account gets the shared cash fixture (type C); then one account of each kind is used.
-      await ensureFinancialAccountSetup(page);
+      // The shared cash fixture (type C) guarantees a cash account; a bank one is used when the tenant has it.
+      const cash = await ensureCashAccountFixture(page);
       const rows = await firstRows(page, target.url, 50);
-      const cash = rows.find((row) => row.type === 'C');
       const bank = rows.find((row) => row.type === 'B');
-      expect(cash, 'a cash account').toBeTruthy();
       const accounts = [{ kind: 'cash', id: cash.id }, ...(bank ? [{ kind: 'bank', id: bank.id }] : [])];
       if (!bank) test.info().annotations.push({ type: 'coverage', description: 'no bank account in the tenant: cash only' });
       for (const account of accounts) {
