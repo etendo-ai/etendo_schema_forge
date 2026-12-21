@@ -23088,6 +23088,7 @@
     "firstStepsCalendarReview": "Review your accounting calendar",
     "periodNotAvailableReviewCalendar": "Review accounting calendar",
     "periodNotAvailableOpenCalendar": "Go to calendar",
+    "duplicateDocumentNoOpenSequences": "Go to Document Sequence",
     "firstStepsCalendarReviewDesc": "Every accounting period starts closed, so no document can be completed or posted yet. Check that your fiscal year is right, then open the periods you will work in.",
     "firstStepsCalendarReviewSummary": "Fiscal year {year}: {start} to {end}, {count} periods.",
     "firstStepsCalendarReviewConfirm": "Confirm",

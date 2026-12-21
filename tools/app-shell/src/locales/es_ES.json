@@ -23324,6 +23324,7 @@
     "firstStepsCalendarReview": "Revisar calendario contable",
     "periodNotAvailableReviewCalendar": "Revisar calendario contable",
     "periodNotAvailableOpenCalendar": "Ir al calendario",
+    "duplicateDocumentNoOpenSequences": "Ir a Secuencias de documentos",
     "firstStepsCalendarReviewDesc": "Todos los periodos contables empiezan cerrados, así que todavía no se puede completar ni contabilizar ningún documento. Comprueba que tu ejercicio fiscal es correcto y abre los periodos en los que vayas a trabajar.",
     "firstStepsCalendarReviewSummary": "Ejercicio {year}: del {start} al {end}, {count} periodos.",
     "firstStepsCalendarReviewConfirm": "Confirmar",

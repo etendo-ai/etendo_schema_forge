@@ -27,6 +27,36 @@ const CALENDAR_PATH = '/calendar';
 let recovery = null;
 
 /**
+ * ETP-6876 — the way out of a "document number already used" refusal (`messageKeys`
+ * `DifferentDocumentNo`, raised by C_INVOICE_POST): the Document Sequence window, where the next
+ * number is fixed. Same registration shape as the period recovery; null (no action offered) when
+ * the user cannot open that window.
+ */
+export const DUPLICATE_DOCUMENT_NO_KEY = 'DifferentDocumentNo';
+const DOCUMENT_SEQUENCE_PATH = '/document-sequence';
+/** AD window "Document Sequence"; the id `menuAccess` / `useRoleMenu()` lists when the role reaches it. */
+export const DOCUMENT_SEQUENCE_WINDOW_ID = '112';
+
+let documentNoRecovery = null;
+
+/** @param {{ labelKey: string, go: () => void } | null} next an action, or null to clear it */
+export function setDocumentNoRecovery(next) {
+  documentNoRecovery = next;
+}
+
+/**
+ * Recovery for a duplicate document number. `allowedIds` is `useRoleMenu()`: a Set of the ids the
+ * role reaches, `null` when the menu could not be read (the sidebar is then unfiltered, so is this),
+ * `undefined` while it is loading (nothing offered yet).
+ */
+export function documentNoRecoveryFor(allowedIds, navigate) {
+  if (allowedIds !== null && !(allowedIds instanceof Set && allowedIds.has(DOCUMENT_SEQUENCE_WINDOW_ID))) {
+    return null;
+  }
+  return { labelKey: 'duplicateDocumentNoOpenSequences', go: () => navigate(DOCUMENT_SEQUENCE_PATH) };
+}
+
+/**
  * @param {{ labelKey: string, go: () => void } | null} next an action, or null to clear it
  */
 export function setPeriodRecovery(next) {
@@ -88,7 +118,8 @@ export function documentPeriodDate(record) {
 
 /**
  * Extra sonner options for a refusal toast: the recovery action when the refusal is
- * keyed `PeriodNotAvailable` (or `PeriodNotValid`), nothing otherwise.
+ * keyed `PeriodNotAvailable` (or `PeriodNotValid`), or `DifferentDocumentNo` (ETP-6876), nothing
+ * otherwise.
  *
  * @param {string[]|undefined} messageKeys the refusal's identity (`extractBackendMessageKeys`)
  * @param {(key: string) => string} ui the UI translator
@@ -96,6 +127,12 @@ export function documentPeriodDate(record) {
  *   so "Ir al calendario" opens the fiscal year it belongs to
  */
 export function periodNotAvailableToastOptions(messageKeys, ui, context = {}) {
+  // ETP-6876: the duplicate document number refusal has its own action, same toast shape.
+  if (documentNoRecovery && messageKeys?.includes(DUPLICATE_DOCUMENT_NO_KEY)) {
+    const { go: goToSequences } = documentNoRecovery;
+    // `className` stacks the button under the long text (index.css, .toast-stacked-action).
+    return { className: 'toast-stacked-action', action: { label: ui(documentNoRecovery.labelKey), onClick: () => goToSequences() } };
+  }
   if (!recovery || !PERIOD_REFUSAL_KEYS.some((key) => messageKeys?.includes(key))) return {};
   const { go } = recovery;
   return { action: { label: ui(recovery.labelKey), onClick: () => go(context.date) } };

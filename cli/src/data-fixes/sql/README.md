@@ -181,6 +181,18 @@ opt-in fix is active in the catalog today.
    how that still meets rule 1). R31/R32 predate this and stay safe only because the watermark keeps them from ever
    running after the backfill, and new tenants start past them (`ONBOARDING_PROVISIONED_THROUGH`).
 
+5. **A fix never lowers `currentnext`, and never changes the prefix of a series that already
+   issued documents.** The `@check` of a fix describes misconfigured data, not a state that normal
+   use changes: comparing `currentnext` with a literal (1000000) is true only at tenant birth, so on
+   a tenant that has issued documents it fires on every run and rewinds the series (the next
+   document then repeats a number). R31, R38 and R39 did that to a productive tenant in run #31
+   (2026-12-15) and are retired (ETP-6876). Users can edit a series' numbering on purpose, so a
+   repair must be limited to what a fix broke:
+   `20261221T150000Z__R65-sequence-currentnext-forward-realign.sql` is the pattern (ledger shows
+   the fix APPLIED, same-width issued numbers, `currentnext <= max issued`, never
+   `IS DISTINCT FROM`). Do not assume "no tenant is productive" or "a productive tenant is born
+   correct".
+
 ## Fixes that target the System pseudo-tenant (`--client 0`)
 
 The default tenant universe excludes `ad_client_id = '0'` (see `../run.js`), so a
