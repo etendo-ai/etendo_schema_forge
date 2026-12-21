@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { HttpException } from '@nestjs/common';
 import {
   CODE_PATTERN,
+  CUSTOM_FIELDS_DISABLED_DETAIL,
+  customFieldsDisabled,
   VERSION_PATTERN,
   customFieldOperators,
   customFieldRefusal,
@@ -361,6 +363,14 @@ test('the disabled refusal is 400 custom_fields_disabled on a write and ignored 
   assert.equal(onWrite.getStatus(), 400);
   assert.equal((onWrite.getResponse() as { errors: Array<Record<string, any>> }).errors[0].code, 'custom_fields_disabled');
   assert.equal(customFieldRefusal(422, neoRefusal('ETGO_CustomFieldsDisabled'), DEFS, false), undefined);
+});
+
+test('the disabled refusal carries the shared tenant wording as its detail', () => {
+  assert.equal(CUSTOM_FIELDS_DISABLED_DETAIL, 'Custom fields are not enabled for this tenant.');
+  const direct = customFieldsDisabled().getResponse() as { errors: Array<Record<string, any>> };
+  assert.equal(direct.errors[0].detail, CUSTOM_FIELDS_DISABLED_DETAIL);
+  const viaNeo = customFieldRefusal(422, neoRefusal('ETGO_CustomFieldsDisabled'), DEFS, true)!;
+  assert.equal((viaNeo.getResponse() as { errors: Array<Record<string, any>> }).errors[0].detail, CUSTOM_FIELDS_DISABLED_DETAIL);
 });
 
 test('a 5xx custom-field refusal is a 502 without Etendo internals', () => {
