@@ -316,6 +316,7 @@ import { defaultNavigation, expectedNavigation, navigationPermissions, expectNav
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { QUOTA_REFUSED_EVENT } from '@/lib/planQuotas.js';
 import AppLayout from '../AppLayout.jsx';
+import { periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
 
 describe('AppLayout — normal mode', () => {
@@ -1864,5 +1865,28 @@ describe('AppLayout — unified Copilot + support (11-26)', () => {
     mockCopilot.value = { unifiedSupport: false, isOpen: false, open: vi.fn(), close: vi.fn() };
     render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
     expect(screen.getByTestId('support-chat-widget')).toBeInTheDocument();
+  });
+});
+
+// ETP-6876 — the "go to Document Sequence" recovery follows the role menu and the layout's lifetime.
+describe('AppLayout — duplicate document number recovery (ETP-6876)', () => {
+  const offered = () => periodNotAvailableToastOptions(['DifferentDocumentNo'], (key) => key);
+
+  afterEach(() => {
+    vi.mocked(useRoleMenu).mockReturnValue(null);
+  });
+
+  it('registers the action when the role menu reaches Document Sequence (112), and clears it on unmount', () => {
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108', '112']));
+    const { unmount } = render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(offered().action.label).toBe('duplicateDocumentNoOpenSequences');
+    unmount();
+    expect(offered()).toEqual({});
+  });
+
+  it('registers nothing when the role menu does not reach window 112', () => {
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108']));
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(offered()).toEqual({});
   });
 });

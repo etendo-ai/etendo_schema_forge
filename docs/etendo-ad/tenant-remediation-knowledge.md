@@ -4005,3 +4005,30 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
   `c_invoice_id`) are read through `to_regclass` + `query_to_xml` dynamic SQL so a fix does not fail
   when a module is absent (do not write `:client_id` inside such a string: the runner inlines it
   textually). The before-values table `etgo_r63_line_gross_backup` lives outside the AD model.
+- **2026-12-21 — Sequence-rewinding fixes retired, scoped forward-only realign (ETP-6876, R64, gap N6).**
+  Symptom: production run #31 (2026-12-15) applied R38/R39 to a productive tenant that had issued
+  `FC1000000`-`FC1000002` and `FV1000000`-`FV1000002`; both series went back to 1000000 and the next
+  purchase invoice was proposed as `FC1000000` (a draft, no duplicate completed). Cause: the
+  `@check` of R31, R38 and R39 compares `CURRENTNEXT` with a literal (1000000; 10000000 for some R31
+  series), true only at tenant birth, so it fires on every tenant that has issued a document. R38 and
+  R39 are newer than `ONBOARDING_PROVISIONED_THROUGH` (2026-09-02T12:00:00Z), so a new tenant evaluates
+  them on its first pass; R31 is dated exactly at it and the runner skips `<=` watermark, so only
+  older tenants were exposed to R31. Apply: R31/R38/R39 are retired in `retired.json` (`.sql`
+  untouched, `supersededBy` empty). Rule for every future fix: never lower `CURRENTNEXT`, never change
+  the prefix of a series that already issued documents, write the `@check` for misconfigured data
+  (`sql/README.md` rule 5). Users edit prefix/start/next in Settings > Document Sequence on purpose,
+  so a repair is limited to what a fix broke.
+  `R64-sequence-currentnext-forward-realign` sets `currentnext = max issued + 1` only where
+  `currentnext <= max issued`, per `ad_sequence_id`, and only when BOTH hold: (1) the System-owned
+  ledger (`etgo_data_fix_history`, filter `remediated_client_id`) has `APPLIED` for a fix that wrote
+  THAT series (R31: AR Invoice, Standard Order, Purchase Order; R38: those plus both rectificativas;
+  R39: AP Invoice; Quotation is in none, so it is out of scope); (2) only issued numbers of the same
+  width as the counter count (`length(documentno) = length(prefix) + length(currentnext::text)`), so
+  a restart at 1 or a jump to `FV2026000001` is not read as a rewind. Issued = `c_invoice`/`c_order`
+  joined to `c_doctype` on `c_doctypetarget_id` (drafts keep `c_doctype_id = '0'`), drafts included;
+  prefix matched literally; a number above 9999999998 ignored (`currentnext` is `DECIMAL(10,0)`).
+  Limits: a deliberate same-width change on an affected tenant still matches, so the production
+  simulation is reviewed tenant by tenant; a series with a suffix is not repaired; R64 does not repair
+  what R31 also reset (AP Payment, AR Receipt, MM Shipment, `Secuencia TICKETBAI`, `DocumentNo_*`) nor
+  the prefixes R38 overwrote. Verified locally: no local tenant matches; rolled-back transaction cases
+  (incident, no ledger row, restart at 41, `FV2026000001`, SKIPPED-only ledger) behave as above.

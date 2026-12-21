@@ -23,6 +23,12 @@ const RETIRED_R14_ID = '20260716T120000Z__R14-payment-method-multicurrency';
 const RETIRED_R17_SII_ID = '20260803T120000Z__R17-sii-cause-exemption';
 const RETIRED_R40_SII_ID = '20260924T120000Z__R40-aeatsii-cause-exemption-catalog';
 const R61_SII_ID = '20261214T150000Z__R61-sii-cause-exemption-dedupe';
+const RETIRED_SEQUENCE_REWIND_IDS = [
+  '20260902T120000Z__R31-document-sequence-startno',
+  '20260919T120000Z__R38-document-sequence-series-prefixes',
+  '20260922T120000Z__R39-ap-invoice-fc-series',
+];
+const R64_SEQUENCE_REALIGN_ID = '20261221T150000Z__R64-sequence-currentnext-forward-realign';
 const RETIRED_R18_ID = '20260803T140000Z__R18-stuck-average-cost-anchor';
 
 async function sha256Of(fixId) {
@@ -225,5 +231,76 @@ describe('retired SII exemption seeds (ETP-6720) — the runner against the real
       [RETIRED_R40_SII_ID, { status: 'APPLIED', appliedUtc: '2026-12-15T00:00:00Z' }],
     ]);
     assert.equal(computeWatermark(await siiFixes(), ledger), Date.parse('2026-09-24T12:00:00Z'));
+  });
+});
+
+/**
+ * R31, R38 and R39 compared CURRENTNEXT with STARTNO / 1000000 and wrote it back, so on a tenant
+ * that had issued documents they rewound the series and the next number was a duplicate (run
+ * etendo-datafixes #31). They are retired by ETP-6876 and must never be evaluated again; R64 is
+ * the only forward-only fix left on those series.
+ */
+describe('retired sequence-rewinding fixes (ETP-6876) — never run again', () => {
+  const CLIENT = 'C'.repeat(32);
+
+  it('lists R31, R38 and R39 as retired by ETP-6876 with the sha256 of the live files', async () => {
+    const retired = await loadRetiredList();
+    for (const id of RETIRED_SEQUENCE_REWIND_IDS) {
+      const entry = retired.get(id);
+      assert.ok(entry, `retired.json must list ${id}`);
+      assert.equal(entry.retiredBy, 'ETP-6876');
+      assert.equal(entry.checksumAlgorithm, 'sha256');
+      assert.equal(entry.checksum, await sha256Of(id));
+      assert.deepEqual(entry.supersededBy, []);
+      assert.match(entry.reason, /R64-sequence-currentnext-forward-realign/);
+    }
+  });
+
+  it('does not retire R64 itself', async () => {
+    assert.equal((await loadRetiredList()).has(R64_SEQUENCE_REALIGN_ID), false);
+    const r64 = (await loadCatalogWithRetirement()).find(f => f.fixId === R64_SEQUENCE_REALIGN_ID);
+    assert.ok(r64, 'R64 must be in the catalog');
+    assert.equal(r64.retired, false);
+  });
+
+  it('the catalog flags the three as retired', async () => {
+    const catalog = await loadCatalogWithRetirement();
+    for (const id of RETIRED_SEQUENCE_REWIND_IDS) {
+      assert.equal(catalog.find(f => f.fixId === id)?.retired, true, id);
+    }
+  });
+
+  it('a full run runs none of their bodies and runs the R64 @check', async (t) => {
+    t.mock.method(console, 'log', () => {});
+    const catalog = (await loadCatalogWithRetirement())
+      .filter(f => [...RETIRED_SEQUENCE_REWIND_IDS, R64_SEQUENCE_REALIGN_ID].includes(f.fixId));
+    const bodies = [];
+    const pool = {
+      async query(sql) {
+        if (sql.includes('FROM etgo_data_fix_history')) {
+          return { rows: [{ fix_id: '__baseline__', status: 'BASELINE', applied_utc: '2026-09-02T12:00:00Z' }] };
+        }
+        if (sql.includes('INSERT INTO etgo_data_fix_history')) return { rowCount: 1 };
+        bodies.push(sql);
+        return { rowCount: 0, rows: [] };
+      },
+    };
+    await applyChain(pool, catalog, CLIENT, new Map(), { dryRun: false });
+    assert.equal(bodies.length, 1, 'only the R64 @check reaches the database');
+    assert.match(bodies[0], /sr\.currentnext <= i\.max_issued/);
+    // R64's own text names the retired fix ids (its ledger map), and R31's id contains "startno",
+    // so assert on the writes the retired bodies made, not on that word.
+    assert.doesNotMatch(bodies[0], /\b(UPDATE|INSERT|DELETE)\b|IS DISTINCT FROM|\bstartno\s*=|\.startno\b|= 1000000/i);
+    assert.match(bodies[0], /h\.status = 'APPLIED'/);
+  });
+
+  it('refuses --fix on each of them without touching the database', async () => {
+    const catalog = await loadCatalogWithRetirement();
+    const calls = [];
+    const pool = { async query(sql) { calls.push(sql); return { rows: [], rowCount: 0 }; } };
+    for (const id of RETIRED_SEQUENCE_REWIND_IDS) {
+      await assert.rejects(() => cmdTargetedFix(pool, catalog, { client: CLIENT, fix: id, dryRun: false }), /is retired/);
+    }
+    assert.deepEqual(calls, []);
   });
 });

@@ -214,13 +214,16 @@ flipped with no sequence to read falls back to the counter it was already using.
 with six series. Already-provisioned tenants are closed by
 `cli/src/data-fixes/sql/20260922T120000Z__R39-ap-invoice-fc-series.sql` (gap `N7`), which inserts
 the sequence with a **per-tenant** uuid — never the dataset's GOClient id — and then flips the
-doctype to point at it.
+doctype to point at it. **R39 is RETIRED by ETP-6876 (2026-12-21) and no longer runs:** it also
+rewound a series that already issued purchase invoices, on a productive tenant. The
+`R64-sequence-currentnext-forward-realign` fix raises rewound counters (forward only, only where the ledger shows R39 APPLIED).
 
 That corrective was declined when this section was first written, and **the objection has not gone
 away**: it starts a numbering series over purchase invoices numbered by the `DocumentNo_C_Invoice`
 fallback, so the series both splits and moves backwards. It was accepted on 2026-09-22 on two
 premises — no tenant is productive, and going productive creates a *new* tenant born from the
-corrected dataset, so a split demo series never becomes a legal one. **Unlike R38 there is no guard
+corrected dataset, so a split demo series never becomes a legal one. **Both premises proved false**
+(see the retirement note above). **Unlike R38 there is no guard
 to restore** the day the first premise stops holding: a tenant with issued purchase invoices needs a
 manual starting-number decision, not this file.
 
@@ -541,7 +544,9 @@ into all three locale files.
   `FVR` / `FCR`, and `AR Invoice` moved from `STARTNO`/`CURRENTNEXT` 10000000 down to 1000000. The
   two rectificativas' interim `REC-` prefix (ETP-4737) was replaced. A new tenant is born correct.
 - *Corrective*: `cli/src/data-fixes/sql/20260919T120000Z__R38-document-sequence-series-prefixes.sql`
-  (gap `N6`) applies the same five prefixes and numbers to already-provisioned tenants.
+  (gap `N6`) applied the same five prefixes and numbers to already-provisioned tenants. **RETIRED by
+  ETP-6876 (2026-12-21), no longer runs:** it rewound series that had already issued documents on a
+  productive tenant. `R64-sequence-currentnext-forward-realign` raises rewound counters (forward only, only where the ledger shows R38 APPLIED; it does not restore prefixes).
 
 `ONBOARDING_PROVISIONED_THROUGH` is deliberately **not** bumped — a newborn tenant is already
 correct, so R38's `@check` returns 0 rows for it and the runner records `SKIPPED_NOT_NEEDED`.
@@ -553,8 +558,9 @@ not edit R31's `VALUES` to "agree": tenants have already applied it as written.
 
 **Both R38 and R31 lower `CURRENTNEXT` in either direction, and R38 also sets a prefix on a series
 that may already have issued documents.** Both rest on the same premise a human accepted on
-2026-09-02: there are no production tenants yet. R38's header carries the restore instructions for
-the day that stops being true — read them before running it anywhere real.
+2026-09-02: there are no production tenants yet. That premise stopped holding and both fixes are
+retired (ETP-6876): the restore instructions in R38's header are moot, because a retired fix never
+runs and an applied file is immutable.
 
 ### The Description column carries no engineering notes (ETP-5364)
 

@@ -15,11 +15,12 @@
 // ("pulling DetailView.jsx in here would put it back into this file's
 // dependency closure").
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DetailMoreActionsMenu } from '../DetailMoreActionsMenu.jsx';
+import { setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { ACCOUNTING_HIDDEN, setMockCapabilities } from '@/test/capabilitiesSafeMock.js';
 
 vi.mock('../DetailView.jsx', () => ({
@@ -561,5 +562,44 @@ describe('DetailMoreActionsMenu — documentAction failure toast', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith(expected);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6876 — a neoAction refused for a duplicate document number offers Document Sequence.
+describe('DetailMoreActionsMenu — duplicate document number recovery (ETP-6876)', () => {
+  afterEach(() => setDocumentNoRecovery(null));
+
+  it('a refused neoAction with DifferentDocumentNo toasts with the Document Sequence action', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    toast.error.mockClear();
+    const neoAction = {
+      execute: vi.fn().mockResolvedValue({ success: false, message: 'x', messageKeys: ['DifferentDocumentNo'] }),
+      loading: false,
+    };
+    render(
+      <DetailMoreActionsMenu
+        apiBaseUrl="https://example.test/api"
+        customMenuContent={null}
+        data={{ id: 'rec-1' }}
+        docAction={makeDocAction()}
+        hideMoreMenu={false}
+        hook={makeHook()}
+        menuActions={[{ key: 'post', label: 'Post', labelKey: 'post', neoAction: 'post' }]}
+        neoAction={neoAction}
+        recordId="rec-1"
+        setDocsRefreshSignal={vi.fn()}
+        sqBtnSize="h-9 w-9"
+        statusField="documentStatus"
+        token="tok"
+        ui={(key) => key}
+      />,
+    );
+    await openMenuAndClickAction('post');
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+    options.action.onClick();
+    expect(navigate).toHaveBeenCalledWith('/document-sequence');
   });
 });
