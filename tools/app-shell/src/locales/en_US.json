@@ -27728,6 +27728,8 @@
     "dynamicReportAsOfChip": "Balance at",
     "dynamicReportSameDateLastYear": "Same date last year ({date})",
     "dynamicReportPreviousFiscalYearClose": "Previous fiscal year close ({date})",
+    "dynamicReportSameDateLastYearPeriods": "Same date last year",
+    "dynamicReportPreviousFiscalYearClosePeriods": "Previous fiscal year close",
     "dynamicReportSheetBalanced": "Balanced: assets equal equity and liabilities.",
     "dynamicReportSheetUnbalanced": "The balance sheet does not balance.",
     "dynamicReportSheetPartial": "Partial result: with a contact or product filter the balance sheet may not balance.",
