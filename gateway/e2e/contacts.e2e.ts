@@ -89,7 +89,7 @@ describe('contacts and their location address', () => {
     await expectMissingIfMatchRefused(contact);
   });
 
-  // docs/public-api.md 4.10 "Inactive records": active is read-only everywhere but product-category.
+  // docs/public-api.md 4.10 "Inactive records": active is read-only everywhere but product-category and product.
   it('contact: active is read-only, a PATCH that sends it is 400 and the contact is unchanged', async () => {
     const path = `contacts/${contact.id}`;
     const { res: before, etag } = await readWithEtag(path);
