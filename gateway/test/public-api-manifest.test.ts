@@ -80,11 +80,11 @@ test('publishes a contact as a person or a company: no field is required, the ru
   assert.equal(fields.tax_id_key.enumLabels['1'], 'NIF');
 });
 
-test('publishes active on every resource, read-only except the curated product-category switch', () => {
+test('publishes active on every resource, read-only except the curated product and product-category switches', () => {
   for (const [resource, entity] of Object.entries(manifest.entities) as Array<[string, any]>) {
     assert.deepEqual(entity.fields.active?.dataType, { type: 'boolean' }, `${resource}.active`);
     assert.equal(entity.fields.active.queryable, undefined, `${resource}.active is filterable`);
-    assert.equal(entity.fields.active.direction, resource === 'product-category' ? 'inout' : 'out', `${resource}.active`);
+    assert.equal(entity.fields.active.direction, ['product', 'product-category'].includes(resource) ? 'inout' : 'out', `${resource}.active`);
   }
 });
 

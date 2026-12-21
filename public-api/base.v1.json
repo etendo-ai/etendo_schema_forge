@@ -1026,6 +1026,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "sale_price": {
           "sourceVisibility": "readOnly",
           "direction": "out",
@@ -1043,15 +1052,6 @@
           "dataType": {
             "type": "number",
             "format": "double"
-          },
-          "reference": null
-        },
-        "active": {
-          "sourceVisibility": "system",
-          "direction": "out",
-          "internalPath": "active",
-          "dataType": {
-            "type": "boolean"
           },
           "reference": null
         },
@@ -1105,7 +1105,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.24.0",
+        "contractVersion": "0.25.0",
         "backendEntity": true
       }
     },
@@ -1238,7 +1238,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.24.0",
+        "contractVersion": "0.25.0",
         "backendEntity": true
       }
     },
