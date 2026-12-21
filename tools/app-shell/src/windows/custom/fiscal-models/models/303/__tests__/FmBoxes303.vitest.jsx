@@ -2575,3 +2575,35 @@ describe('FmBoxes303 — lockRectificativaChecked (ETP-5725)', () => {
     expect(rectificativaCheckbox()).toBeDisabled();
   });
 });
+
+// ── ETP-6871 — 2027 boxes (A)/(B) in the rectificativa block ─────────────────
+describe('FmBoxes303 — 2027 rectificativa amounts (A)/(B)', () => {
+  const RECT_MARKED = { rectificativa: true, baja_domiciliacion: true };
+  const amountInputs = () => [
+    screen.queryByTestId('fm-aeat-ident-amount-previous_period_result'),
+    screen.queryByTestId('fm-aeat-ident-amount-previous_direct_debits_amount'),
+  ];
+
+  it('shows both for 2027 when the rectificativa marks the direct-debit cancellation', () => {
+    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} />);
+    for (const el of amountInputs()) expect(el).not.toBeNull();
+    expect(screen.getByText('fm.ident.baja_domiciliacion_2027')).toBeTruthy();
+  });
+
+  it.each([
+    ['2027 without the mark', 2027, { rectificativa: true, baja_domiciliacion: false }],
+    ['2026 with the mark', 2026, RECT_MARKED],
+  ])('hides both (%s)', (_label, year, identification) => {
+    render(<FmBoxes303 year={year} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={identification} />);
+    for (const el of amountInputs()) expect(el).toBeNull();
+  });
+
+  it('reports a typed signed amount through onIdentChange as the clean value', () => {
+    const onIdentChange = vi.fn();
+    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} onIdentChange={onIdentChange} />);
+    const input = screen.getByTestId('fm-aeat-ident-amount-previous_period_result');
+    const el = input.tagName === 'INPUT' ? input : input.querySelector('input');
+    fireEvent.change(el, { target: { value: '-12' } });
+    expect(onIdentChange).toHaveBeenCalledWith('previous_period_result', '-12');
+  });
+});

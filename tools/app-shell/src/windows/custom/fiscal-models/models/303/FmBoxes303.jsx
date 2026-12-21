@@ -298,6 +298,31 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
     );
   };
 
+  // ETP-6871 — an `amount` identification field (boxes (A)/(B) of the 2027 rectificativa block):
+  // the same MaskedAmountInput and keystroke hard-stops as an amount cell (`renderCellInput`), but
+  // edited in place and stored in `identification` like the other ident fields. Both boxes are
+  // signed `N` (Lon 17) in DR303e27, so the field id stands in for the box number: it is never a
+  // `NEGATIVE_NOT_ALLOWED_BOXES` member, which gives the signed ceiling (15 integer digits, 14 once
+  // negative) and lets the minus sign through.
+  const renderIdentAmountField = (f) => (
+    <div key={f.id} className="fm-aeat-ident-inline-field">
+      <span className="fm-aeat-ident-inline-field__label">
+        {t(resolveFieldLabelKey(f, identification))}
+      </span>
+      <MaskedAmountInput
+        bare
+        grouping
+        className="fm-aeat-ident-inline-field__input"
+        value={identification?.[f.id] ?? ''}
+        isAllowed={clean => !(exceedsTypedIntegerDigits(f.id, clean) || exceedsTypedDecimalDigits(clean))}
+        onChange={clean => onIdentChange?.(f.id, clean)}
+        disabled={readOnly}
+        aria-label={t(resolveFieldLabelKey(f, identification))}
+        data-testid={`fm-aeat-ident-amount-${f.id}`}
+      />
+    </div>
+  );
+
   // Supports a single-field condition ({field, in:[...] | equals:...}) or an
   // OR-of-conditions shape ({ anyOf: [condition, ...] }) — kept minimal on
   // purpose, just enough to express "tipo X OR rectificativa checked" cleanly.
@@ -526,6 +551,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                     );
                   }
                   if (f.type === 'select') return renderIdentSelectField(f);
+                  if (f.type === 'amount') return renderIdentAmountField(f);
                   return (
                     <div key={f.id} className="fm-aeat-ident-inline-field">
                       <span className="fm-aeat-ident-inline-field__label">

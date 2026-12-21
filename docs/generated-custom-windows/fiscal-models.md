@@ -1671,6 +1671,50 @@ the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manu
   those periods, so it adds nothing to Σ [112]. `recomputeDerivedBoxes` and `applyBoxParams` also take the
   declaration's `year` and drop a stored [112] for an exercise before 2026
   (`isBox112Unavailable303(period, year)`), as the backend and the 390 preload do.
+- **2027 design: January opens (ETP-6871).** DR303e27 page 1 position 130 Nota 8 reads "0 = Para
+  los periodos 1T, 2T, 3T y 4T" (no "01"), so from exercise 2027 a monthly `01` carries [112]
+  like 02–12; quarters still cannot. `isBox112Unavailable303(period, year)` opens `01` only when
+  the year is known and ≥ 2027 (without a year January stays locked). `getLayout303` now passes
+  the year, so a 2027 January row is editable, and a 2027 quarter shows
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter` ("Solo en declaraciones mensuales.")
+  instead of the "a partir del periodo 02" reason. Backend: `isFuelAdvancePaymentPeriod(period,
+  year)` (`Fiscal303SubmissionSupport`, `FUEL_ADVANCE_PAYMENT_JANUARY_FIRST_YEAR = 2027`) drives
+  both `normalizeFuelAdvancePayment` and the 390 preload's `effectiveBoxes`. Box 130 itself is
+  written by classic (`AEAT303Report2027#generatePage1`); GO never computes or mirrors it.
+
+#### Rectificativa boxes (A) and (B) — 2027 design (ETP-6871)
+
+DR303e27 page 3 adds two signed amounts (`N`, Lon 17) to the rectificativa block, used only when
+the declaration marks *"Solicito dar de baja la/s domiciliación/es efectuada/s por el mismo
+periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
+
+| Box | Field id (`identification`) | AEAT param | Meaning |
+|-----|-----------------------------|------------|---------|
+| (A) | `previous_period_result` | `PreviousPeriodResult` | Resultado a ingresar de la autoliquidación anterior del mismo periodo ([69] − [112] de la anterior) |
+| (B) | `previous_direct_debits_amount` | `PreviousDirectDebitsAmount` | Importe de todas las domiciliaciones anteriores no anuladas previamente |
+
+- **Layout:** `PATCHES['2027']` in `fm303Layouts.js` replaces the rectificativa fields with
+  `_RECTIFICATIVA_FIELDS_2027`: the mark relabelled (`fm.ident.baja_domiciliacion_2027`) followed
+  by (A) and (B) as `type: 'amount'` fields, `visibleWhen` rectificativa AND mark. The same patch
+  relabels casillas 89–91 to the official names (`fm.box.terr.alava_2027` "Araba/Álava",
+  `guipuzcoa_2027` "Gipuzkoa", `vizcaya_2027` "Bizkaia"). 2026 and earlier keep their labels and
+  never show (A)/(B). [43] already read "Regularización bienes de inversión"; unchanged.
+- **Input:** `FmBoxes303` renders an `amount` field with `MaskedAmountInput` (grouping, instance
+  separators) and the same keystroke hard-stops as an amount cell; signed, so 15 integer digits,
+  14 once negative, 2 decimals. The clean value ("-12.5") is stored in `identification` and saved
+  with the rest of `manualData.identification`.
+- **Sending:** `applyIdentParams(params, identChecks, { year })` sends both (non-blank only) when
+  `isRectifyingDebitAmountsApplicable(year, identChecks)`: year ≥ 2027, `rectificativa` and the
+  mark. `generate303File` and `AeatSubmitFlow` pass `decl.year`.
+- **Cross-check:** with the mark, [70] (the `ComplementaryAmt` value, `manualOverrides[70]`, blank
+  = 0) must equal A − B. `getRectifyingDebitMismatch` compares in exact cents (string + BigInt) and
+  `FmModel303Page` blocks the "Generar fichero 303" and "Registrar/Presentar" buttons and actions
+  with `fm.validation.rectifying_result_mismatch` (both figures via `formatAmount`). Classic
+  `AEAT303Report2027` checks the same and throws `@AEAT303_RectifyingResult_Mismatch@`, which the
+  fiscal dispatch translates through `AD_MESSAGE` (`userMessage` → `safeParseTranslation`).
+- **Backend:** `Fiscal303SubmissionSupport#normalizeRectifyingDebitAmounts` drops both params
+  before 2027 or without `Cancel_Modify_Debit=Y`, drops a blank one, and otherwise normalises each
+  to cents or answers 400 `INVALID_BOX_INPUT` (not a number, or outside the signed Lon-17 range).
 
 
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
