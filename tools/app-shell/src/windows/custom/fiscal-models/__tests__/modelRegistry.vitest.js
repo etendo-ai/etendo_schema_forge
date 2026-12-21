@@ -88,7 +88,8 @@ describe('modelRegistry — entries', () => {
     expect(getModel('349').duplicatePeriodType).toBe('substitutive');
     expect(getModel('390').duplicatePeriodType).toBeNull();
     // ETP-5716: the 303 also offers 2025 (2025 303s to test the 390 2025 preload).
-    expect(getModel('303').selectableYears()).toEqual([2026, 2025]);
+    // ETP-6871: and 2027 (DR303e27).
+    expect(getModel('303').selectableYears()).toEqual([2027, 2026, 2025]);
   });
 
   // ETP-5716 — Modelo 390, the annual VAT summary.

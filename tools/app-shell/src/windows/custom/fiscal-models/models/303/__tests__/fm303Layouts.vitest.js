@@ -1289,8 +1289,8 @@ describe('getLayout303 — info_adicional_ultimo_periodo section content (T4)', 
 // existing declarations back to 2021.
 
 describe('SELECTABLE_YEARS', () => {
-  it('is an array containing only the current filing year (2026)', () => {
-    expect(SELECTABLE_YEARS).toEqual([2026]);
+  it('holds the current filing year (2026) and the next one opened by ETP-6871 (2027)', () => {
+    expect(SELECTABLE_YEARS).toEqual([2026, 2027]);
   });
 
   it('is a strict subset of SUPPORTED_YEARS', () => {

@@ -894,10 +894,15 @@ export const SUPPORTED_YEARS = [...new Set([
 // SUPPORTED_YEARS above spans every year a layout can be RESOLVED for
 // (historical declarations, 2021-2025, still need their original layout to
 // open/edit correctly — see getLayout303). SELECTABLE_YEARS is the narrower
-// list of years a user may pick when CREATING a new declaration — today just
-// the current filing year. Keep this in sync manually (it is intentionally
-// not derived from SUPPORTED_YEARS) whenever a new filing year opens up.
-export const SELECTABLE_YEARS = [BASE_YEAR];
+// list of years a user may pick when CREATING a new declaration — the current
+// filing year and, once its design is supported, the next one. Keep this in
+// sync manually (it is intentionally not derived from SUPPORTED_YEARS)
+// whenever a new filing year opens up. It is the default of every model without
+// its own `selectableYears` hook (modelRegistry.js) — today the 349, whose
+// report (`AEAT3492010_*`) is not chosen by year, so it takes 2027 as is.
+// ETP-6871: 2027 opened (DR303e27 layout `PATCHES['2027']`, `AEAT303_*_2027`
+// tax reports in the GO dataset).
+export const SELECTABLE_YEARS = [BASE_YEAR, 2027];
 
 // ── Patch engine ──────────────────────────────────────────────────
 

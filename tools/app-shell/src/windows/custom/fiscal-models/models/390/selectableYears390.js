@@ -1,7 +1,7 @@
 // Modelo 390 — the exercises "Nueva declaración" offers (ETP-5716), bound to the model through
 // `modelRegistry.js` (`selectableYears`). Plain `.js`, no imports (loaded by the leaf registry).
 //
-// Unlike the 303/349 (current filing year only, `SELECTABLE_YEARS` of fm303Layouts.js), the annual
+// Unlike the 303/349 (2026-2027, `SELECTABLE_YEARS` of fm303Layouts.js; ETP-6871), the annual
 // summary of the previous exercise is filed in January of the next one, so 2025 must still be
 // creatable in 2026. 2025 is the exact AEAT390_2025 design (no layout fallback); 2026 is computed
 // with the same classic tax report until a DR390e2026 is published.
