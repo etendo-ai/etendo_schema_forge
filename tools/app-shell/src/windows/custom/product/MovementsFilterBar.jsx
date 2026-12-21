@@ -28,12 +28,13 @@ function DirectionButton({ active, label, onSelect }) {
 /**
  * Direction toggle, period picker and (optionally) warehouse select above a list of stock movements.
  * Shared by the product's Movements tab and the Stock report's drill (ETP-6711), so both filter the same way.
- * The warehouse select shows only when `warehouses` is given: the drill has no use for it.
+ * The warehouse select shows only when `warehouses` is given: the drill has no use for it. `bordered` draws a box around the direction
+ * toggle (the drill's choice; the product tab keeps its borderless pill).
  */
-export function MovementsFilterBar({ ui, direction, onDirectionChange, dateRange, onDateRangeChange, warehouseId = null, onWarehouseChange, warehouses = null }) {
+export function MovementsFilterBar({ ui, direction, onDirectionChange, dateRange, onDateRangeChange, warehouseId = null, onWarehouseChange, warehouses = null, bordered = false }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label={ui('productMovementsDirection')} className="inline-flex h-10 items-center gap-1 rounded-xl p-1" style={SEGMENT_TRACK} data-testid="product-movements-direction">
+      <div role="group" aria-label={ui('productMovementsDirection')} className={`inline-flex h-10 items-center gap-1 rounded-xl p-1${bordered ? ' border border-border' : ''}`} style={SEGMENT_TRACK} data-testid="product-movements-direction">
         {DIRECTION_OPTIONS.map(([value, labelKey]) => (
           <DirectionButton
             key={value}

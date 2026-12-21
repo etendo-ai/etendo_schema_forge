@@ -185,6 +185,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
         onDirectionChange={setDirection}
         dateRange={dateRange}
         onDateRangeChange={setDateRange}
+        bordered
         data-testid="MovementsFilterBar__stockDrill" />
       <Status
         loading={loading}
