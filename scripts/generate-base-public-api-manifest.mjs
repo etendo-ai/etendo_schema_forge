@@ -481,6 +481,15 @@ function attachCustomFields({ fields, customFields, parent, specName, entityName
   fields[CUSTOM_FIELDS_FIELD] = customFieldsField(writable);
 }
 
+// System columns published read-only from the raw schema when the curation does not publish them.
+// `active` (ETP-6823): lists include inactive rows, as in the app, so clients read the flag and
+// send filter[active]=true; a curated writable `active` is kept as is.
+const SYSTEM_FIELDS = [
+  { key: 'id', matches: (rawField) => rawField.type === 'id', dataType: { type: 'string' } },
+  { key: 'updated', matches: (rawField) => rawField.name === 'updated', dataType: { type: 'string', format: 'date-time' } },
+  { key: 'active', matches: (rawField) => rawField.name === 'active' && rawField.type === 'boolean', dataType: { type: 'boolean' } },
+];
+
 export function buildEntity({
   specName, entityName, contract, functional, parent, rawEntity, inputFields = [], customFields = false,
   policy = { actions: [], readOnly: false, readOnlyFields: new Set(), requiredFields: new Set(), lookups: new Map(), descriptions: new Map() },
@@ -560,32 +569,13 @@ export function buildEntity({
   // in system fields, so they are absent from the frontend projection. They
   // are still required by a stable JSON:API resource representation.
   for (const rawField of rawEntity?.fields ?? []) {
-    if (rawField.type === 'id' && !fields.id) {
-      fields.id = {
+    for (const { key, matches, dataType } of SYSTEM_FIELDS) {
+      if (fields[key] || !matches(rawField)) continue;
+      fields[key] = {
         sourceVisibility: rawField.visibility,
         direction: 'out',
         internalPath: rawField.name,
-        dataType: { type: 'string' },
-        reference: null,
-      };
-    }
-    if (rawField.name === 'updated' && !fields.updated) {
-      fields.updated = {
-        sourceVisibility: rawField.visibility,
-        direction: 'out',
-        internalPath: rawField.name,
-        dataType: { type: 'string', format: 'date-time' },
-        reference: null,
-      };
-    }
-    // Lists include inactive rows, as in the app (ETP-6823): publish the flag read-only so
-    // clients can see it and filter[active]=true. A curated writable `active` is kept as is.
-    if (rawField.name === 'active' && rawField.type === 'boolean' && !fields.active) {
-      fields.active = {
-        sourceVisibility: rawField.visibility,
-        direction: 'out',
-        internalPath: rawField.name,
-        dataType: { type: 'boolean' },
+        dataType: { ...dataType },
         reference: null,
       };
     }
