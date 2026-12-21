@@ -664,7 +664,7 @@ describe('useEntity — custom-field list params', () => {
     expect((await loadedParams({})).has('attrGrid')).toBe(false);
   });
 
-  it('strips every attr param from buildDistinctQuery and keeps the rest', async () => {
+  it('keeps attrFilters in buildDistinctQuery, strips the other attr params and keeps the rest', async () => {
     const attrFilters = encodeURIComponent(JSON.stringify([{ definitionId: 'A', operator: 'equals', value: 1 }]));
     const { result } = renderList({
       baseFilter: `attrFilters=${attrFilters}&attrSortDef=A&attrSortDir=asc&active=true`,
@@ -675,7 +675,8 @@ describe('useEntity — custom-field list params', () => {
     expect(paramsOfCall().get('attrFilters')).not.toBeNull();
 
     const distinct = new URLSearchParams(result.current.buildDistinctQuery());
-    for (const key of ['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']) expect(distinct.has(key)).toBe(false);
+    for (const key of ['attrGrid', 'attrSortDef', 'attrSortDir']) expect(distinct.has(key)).toBe(false);
+    expect(JSON.parse(distinct.get('attrFilters'))).toEqual([{ definitionId: 'A', operator: 'equals', value: 1 }]);
     expect(distinct.get('active')).toBe('true');
   });
 
