@@ -233,10 +233,13 @@ const FIXES_WITH_REPORT = new Set([
   // R63 (ETP-6323) recomputes the stored line gross of lines on a summary tax; its @report lists
   // the lines it deliberately left alone (complex tax, stored 0, tax-included, posting, fiscal).
   '20261217T150000Z__R63-summary-tax-line-gross',
-  // R64 (ETP-6876) moves a document series' CURRENTNEXT forward to the highest issued number + 1;
+  // R64 (ETP-6405) sets the schema's retained-earnings account; its @report lists the schemas whose
+  // chart has no 12000000 / 12000 leaf, left without it.
+  '20261221T120000Z__R64-retained-earning-acct',
+  // R65 (ETP-6876) moves a document series' CURRENTNEXT forward to the highest issued number + 1;
   // its @report is the post-condition and lists any series still at or below an issued number
-  // (it should always be empty). See cli/test/data-fixes-r64-sequence-currentnext-forward-realign.test.js.
-  '20261221T150000Z__R64-sequence-currentnext-forward-realign',
+  // (it should always be empty). See cli/test/data-fixes-r65-sequence-currentnext-forward-realign.test.js.
+  '20261221T150000Z__R65-sequence-currentnext-forward-realign',
 ]);
 
 async function loadCatalogFiles() {

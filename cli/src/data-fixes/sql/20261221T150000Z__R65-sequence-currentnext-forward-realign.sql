@@ -1,4 +1,4 @@
--- @id: R64-sequence-currentnext-forward-realign
+-- @id: R65-sequence-currentnext-forward-realign
 -- @gap: N6
 -- @risk: low
 -- @type: sql
@@ -42,7 +42,7 @@
 -- NOT REPAIRED
 -- ---------------------------------------------------------------------------------------------
 --   - R31 also reset AP Payment, AR Receipt, MM Shipment, Secuencia TICKETBAI and the
---     DocumentNo_* counters, and R38 overwrote prefixes. R64 repairs none of that.
+--     DocumentNo_* counters, and R38 overwrote prefixes. R65 repairs none of that.
 --   - A series with a suffix: its documentno is not prefix + digits, so nothing is counted.
 --   - A duplicate that already exists (e.g. a draft that took the rewound number): documents are
 --     never touched; renumbering is a manual decision per document.

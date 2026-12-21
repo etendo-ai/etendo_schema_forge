@@ -28,7 +28,7 @@ const RETIRED_SEQUENCE_REWIND_IDS = [
   '20260919T120000Z__R38-document-sequence-series-prefixes',
   '20260922T120000Z__R39-ap-invoice-fc-series',
 ];
-const R64_SEQUENCE_REALIGN_ID = '20261221T150000Z__R64-sequence-currentnext-forward-realign';
+const R65_SEQUENCE_REALIGN_ID = '20261221T150000Z__R65-sequence-currentnext-forward-realign';
 const RETIRED_R18_ID = '20260803T140000Z__R18-stuck-average-cost-anchor';
 
 async function sha256Of(fixId) {
@@ -237,7 +237,7 @@ describe('retired SII exemption seeds (ETP-6720) — the runner against the real
 /**
  * R31, R38 and R39 compared CURRENTNEXT with STARTNO / 1000000 and wrote it back, so on a tenant
  * that had issued documents they rewound the series and the next number was a duplicate (run
- * etendo-datafixes #31). They are retired by ETP-6876 and must never be evaluated again; R64 is
+ * etendo-datafixes #31). They are retired by ETP-6876 and must never be evaluated again; R65 is
  * the only forward-only fix left on those series.
  */
 describe('retired sequence-rewinding fixes (ETP-6876) — never run again', () => {
@@ -252,15 +252,15 @@ describe('retired sequence-rewinding fixes (ETP-6876) — never run again', () =
       assert.equal(entry.checksumAlgorithm, 'sha256');
       assert.equal(entry.checksum, await sha256Of(id));
       assert.deepEqual(entry.supersededBy, []);
-      assert.match(entry.reason, /R64-sequence-currentnext-forward-realign/);
+      assert.match(entry.reason, /R65-sequence-currentnext-forward-realign/);
     }
   });
 
-  it('does not retire R64 itself', async () => {
-    assert.equal((await loadRetiredList()).has(R64_SEQUENCE_REALIGN_ID), false);
-    const r64 = (await loadCatalogWithRetirement()).find(f => f.fixId === R64_SEQUENCE_REALIGN_ID);
-    assert.ok(r64, 'R64 must be in the catalog');
-    assert.equal(r64.retired, false);
+  it('does not retire R65 itself', async () => {
+    assert.equal((await loadRetiredList()).has(R65_SEQUENCE_REALIGN_ID), false);
+    const r65 = (await loadCatalogWithRetirement()).find(f => f.fixId === R65_SEQUENCE_REALIGN_ID);
+    assert.ok(r65, 'R65 must be in the catalog');
+    assert.equal(r65.retired, false);
   });
 
   it('the catalog flags the three as retired', async () => {
@@ -270,10 +270,10 @@ describe('retired sequence-rewinding fixes (ETP-6876) — never run again', () =
     }
   });
 
-  it('a full run runs none of their bodies and runs the R64 @check', async (t) => {
+  it('a full run runs none of their bodies and runs the R65 @check', async (t) => {
     t.mock.method(console, 'log', () => {});
     const catalog = (await loadCatalogWithRetirement())
-      .filter(f => [...RETIRED_SEQUENCE_REWIND_IDS, R64_SEQUENCE_REALIGN_ID].includes(f.fixId));
+      .filter(f => [...RETIRED_SEQUENCE_REWIND_IDS, R65_SEQUENCE_REALIGN_ID].includes(f.fixId));
     const bodies = [];
     const pool = {
       async query(sql) {
@@ -286,9 +286,9 @@ describe('retired sequence-rewinding fixes (ETP-6876) — never run again', () =
       },
     };
     await applyChain(pool, catalog, CLIENT, new Map(), { dryRun: false });
-    assert.equal(bodies.length, 1, 'only the R64 @check reaches the database');
+    assert.equal(bodies.length, 1, 'only the R65 @check reaches the database');
     assert.match(bodies[0], /sr\.currentnext <= i\.max_issued/);
-    // R64's own text names the retired fix ids (its ledger map), and R31's id contains "startno",
+    // R65's own text names the retired fix ids (its ledger map), and R31's id contains "startno",
     // so assert on the writes the retired bodies made, not on that word.
     assert.doesNotMatch(bodies[0], /\b(UPDATE|INSERT|DELETE)\b|IS DISTINCT FROM|\bstartno\s*=|\.startno\b|= 1000000/i);
     assert.match(bodies[0], /h\.status = 'APPLIED'/);

@@ -216,7 +216,7 @@ with six series. Already-provisioned tenants are closed by
 the sequence with a **per-tenant** uuid — never the dataset's GOClient id — and then flips the
 doctype to point at it. **R39 is RETIRED by ETP-6876 (2026-12-21) and no longer runs:** it also
 rewound a series that already issued purchase invoices, on a productive tenant. The
-`R64-sequence-currentnext-forward-realign` fix raises rewound counters (forward only, only where the ledger shows R39 APPLIED).
+`R65-sequence-currentnext-forward-realign` fix raises rewound counters (forward only, only where the ledger shows R39 APPLIED).
 
 That corrective was declined when this section was first written, and **the objection has not gone
 away**: it starts a numbering series over purchase invoices numbered by the `DocumentNo_C_Invoice`
@@ -546,7 +546,7 @@ into all three locale files.
 - *Corrective*: `cli/src/data-fixes/sql/20260919T120000Z__R38-document-sequence-series-prefixes.sql`
   (gap `N6`) applied the same five prefixes and numbers to already-provisioned tenants. **RETIRED by
   ETP-6876 (2026-12-21), no longer runs:** it rewound series that had already issued documents on a
-  productive tenant. `R64-sequence-currentnext-forward-realign` raises rewound counters (forward only, only where the ledger shows R38 APPLIED; it does not restore prefixes).
+  productive tenant. `R65-sequence-currentnext-forward-realign` raises rewound counters (forward only, only where the ledger shows R38 APPLIED; it does not restore prefixes).
 
 `ONBOARDING_PROVISIONED_THROUGH` is deliberately **not** bumped — a newborn tenant is already
 correct, so R38's `@check` returns 0 rows for it and the runner records `SKIPPED_NOT_NEEDED`.

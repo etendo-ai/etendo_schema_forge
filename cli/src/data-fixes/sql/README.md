@@ -188,7 +188,7 @@ opt-in fix is active in the catalog today.
    document then repeats a number). R31, R38 and R39 did that to a productive tenant in run #31
    (2026-12-15) and are retired (ETP-6876). Users can edit a series' numbering on purpose, so a
    repair must be limited to what a fix broke:
-   `20261221T150000Z__R64-sequence-currentnext-forward-realign.sql` is the pattern (ledger shows
+   `20261221T150000Z__R65-sequence-currentnext-forward-realign.sql` is the pattern (ledger shows
    the fix APPLIED, same-width issued numbers, `currentnext <= max issued`, never
    `IS DISTINCT FROM`). Do not assume "no tenant is productive" or "a productive tenant is born
    correct".

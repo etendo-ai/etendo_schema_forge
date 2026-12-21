@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { parseFix, parseFixTimestamp } from '../src/data-fixes/parse-fix.js';
 
 /**
- * @covers cli/src/data-fixes/sql/20261221T150000Z__R64-sequence-currentnext-forward-realign.sql
+ * @covers cli/src/data-fixes/sql/20261221T150000Z__R65-sequence-currentnext-forward-realign.sql
  *
- * Static + parse validation for R64, the forward-only realignment of AD_Sequence.CURRENTNEXT
+ * Static + parse validation for R65, the forward-only realignment of AD_Sequence.CURRENTNEXT
  * (ETP-6876, gap N6): it moves a document series to highest issued number + 1 only when it is at
  * or below that number, never lowers it and never writes a document.
  *
@@ -17,13 +17,13 @@ import { parseFix, parseFixTimestamp } from '../src/data-fixes/parse-fix.js';
  * max over FC1000000-FC1000002, that FCR/FVR numbers do not leak into FC/FV, the second-run no-op
  * and another tenant's series being untouched. Here those are guarded through the predicate text.
  *
- * Scope (after REVIEW): R64 repairs a series only when the tenant's ledger shows a retired fix
+ * Scope (after REVIEW): R65 repairs a series only when the tenant's ledger shows a retired fix
  * that wrote THAT series' CURRENTNEXT as APPLIED, and only counts issued numbers as wide as the
  * current counter. Quotation is deliberately absent: no retired fix touched it.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FILE = '20261221T150000Z__R64-sequence-currentnext-forward-realign.sql';
+const FILE = '20261221T150000Z__R65-sequence-currentnext-forward-realign.sql';
 const FIX_ID = basename(FILE, '.sql');
 const SQL_DIR = join(__dirname, '..', 'src', 'data-fixes', 'sql');
 const fix = parseFix(readFileSync(join(SQL_DIR, FILE), 'utf8'), FIX_ID);
@@ -36,7 +36,7 @@ const R31 = '20260902T120000Z__R31-document-sequence-startno';
 const R38 = '20260919T120000Z__R38-document-sequence-series-prefixes';
 const R39 = '20260922T120000Z__R39-ap-invoice-fc-series';
 
-// The exact series -> retired fix map R64 may repair. The six names are a subset of
+// The exact series -> retired fix map R65 may repair. The six names are a subset of
 // DocumentSequenceHandler.VISIBLE_SEQUENCE_NAMES (com.etendoerp.go, another repo that CI here does
 // not check out, so it is not read from that path): Quotation is the seventh and is NOT here.
 const SERIES_FIX_MAP = [
@@ -52,9 +52,9 @@ const SERIES_FIX_MAP = [
 const ctes = (sql) => sql.slice(0, sql.search(/\) (SELECT 1 FROM series|UPDATE ad_sequence|SELECT sr\.name)/) + 1);
 const count = (s, re) => (s.match(re) || []).length;
 
-describe('R64-sequence-currentnext-forward-realign: metadata', () => {
+describe('R65-sequence-currentnext-forward-realign: metadata', () => {
   it('parses with id, gap, type, risk, not opt-in, and all three sections', () => {
-    assert.equal(fix.id, 'R64-sequence-currentnext-forward-realign');
+    assert.equal(fix.id, 'R65-sequence-currentnext-forward-realign');
     assert.equal(fix.gap, 'N6');
     assert.equal(fix.type, 'sql');
     assert.equal(fix.risk, 'low');
@@ -68,7 +68,7 @@ describe('R64-sequence-currentnext-forward-realign: metadata', () => {
   });
 });
 
-describe('R64-sequence-currentnext-forward-realign: tenant scoping', () => {
+describe('R65-sequence-currentnext-forward-realign: tenant scoping', () => {
   for (const [name, sql] of Object.entries(SECTIONS)) {
     it(`@${name} filters every table by ad_client_id = :client_id`, () => {
       assert.equal(count(sql, /\bs\.ad_client_id = :client_id/g) >= 1, true, 'ad_sequence');
@@ -80,7 +80,7 @@ describe('R64-sequence-currentnext-forward-realign: tenant scoping', () => {
   }
 });
 
-describe('R64-sequence-currentnext-forward-realign: which documents belong to a series', () => {
+describe('R65-sequence-currentnext-forward-realign: which documents belong to a series', () => {
   for (const [name, sql] of Object.entries(SECTIONS)) {
     it(`@${name} joins on c_doctypetarget_id, never the document's c_doctype_id`, () => {
       assert.match(sql, /JOIN c_doctype dt ON dt\.c_doctype_id = i\.c_doctypetarget_id/);
@@ -95,7 +95,7 @@ describe('R64-sequence-currentnext-forward-realign: which documents belong to a 
   }
 });
 
-describe('R64-sequence-currentnext-forward-realign: number parsing', () => {
+describe('R65-sequence-currentnext-forward-realign: number parsing', () => {
   for (const [name, sql] of Object.entries(SECTIONS)) {
     it(`@${name} matches the prefix literally and the rest as anchored digits`, () => {
       assert.match(sql, /COALESCE\(s\.prefix, ''\) AS prefix/);
@@ -115,7 +115,7 @@ describe('R64-sequence-currentnext-forward-realign: number parsing', () => {
   }
 });
 
-describe('R64-sequence-currentnext-forward-realign: forward-only guard', () => {
+describe('R65-sequence-currentnext-forward-realign: forward-only guard', () => {
   it('@check fires on currentnext <= max_issued', () => {
     assert.match(SECTIONS.check, /WHERE sr\.currentnext <= i\.max_issued LIMIT 1;$/);
   });
@@ -139,7 +139,7 @@ describe('R64-sequence-currentnext-forward-realign: forward-only guard', () => {
   }
 });
 
-describe('R64-sequence-currentnext-forward-realign: writes', () => {
+describe('R65-sequence-currentnext-forward-realign: writes', () => {
   it('@apply is a single UPDATE of ad_sequence touching only currentnext, updated, updatedby', () => {
     assert.equal(count(SECTIONS.apply, /\bUPDATE\b/gi), 1);
     assert.doesNotMatch(SECTIONS.apply, /\b(INSERT|DELETE|TRUNCATE|MERGE)\b/i);
@@ -157,7 +157,7 @@ describe('R64-sequence-currentnext-forward-realign: writes', () => {
   });
 });
 
-describe('R64-sequence-currentnext-forward-realign: scope, ledger and width', () => {
+describe('R65-sequence-currentnext-forward-realign: scope, ledger and width', () => {
   const pairs = (sql) => {
     const values = sql.match(/fix_series\(name, fix_id\) AS \( VALUES (.*?) \), series AS/)[1];
     return [...values.matchAll(/\('([^']*)', '([^']*)'\)/g)].map((m) => [m[1], m[2]]);
