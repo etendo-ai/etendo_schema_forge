@@ -425,11 +425,12 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(panel.getByTestId('DynamicStockDrill__closingCheck')).toHaveText(t('stockReportClosingMatches', { closing: '7', clicked: '7' }));
       // Footer.
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
-      // With the type filter on the footer counts what is shown, out of all: "2 de 3 movimientos".
-      await chooseReportOption(page, 'DynamicStockDrill__type', 'in');
+      // With the direction filter on the footer counts what is shown, out of all: "2 de 3 movimientos".
+      const direction = panel.getByTestId('product-movements-direction');
+      await direction.getByRole('button', { name: t('productMovementsIn') }).click();
       await expect(panel.getByTestId('DynamicStockDrill__row')).toHaveCount(2);
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountFiltered', { shown: '2', count: '3' }));
-      await chooseReportOption(page, 'DynamicStockDrill__type', '');
+      await direction.getByRole('button', { name: t('all') }).click();
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
 
       // A row opens the whole document: every line, the total, the status and what is related.

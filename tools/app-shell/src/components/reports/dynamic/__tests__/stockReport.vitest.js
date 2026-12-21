@@ -2,7 +2,7 @@
 import {
   addDays, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, documentParams, drillPeriod, drillTarget, filterMovements,
   levelToggleType, movementDocument, movementKind, movementKindLabelKey, movementTone, movementsSummary, nextSort, previousMonthEnd, sameDateLastYear, sortForMeasure,
-  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, movementTypes, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR,
+  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR,
 } from '../stockReport.js';
 
 describe('stock report dates', () => {
@@ -180,34 +180,23 @@ describe('stock movements', () => {
     expect(movementsSummary([], undefined)).toEqual({ opening: 0, ins: 0, outs: 0, closing: 0 });
   });
 
-  it('filterMovements: by search (document, warehouse, the type as named), by type, by direction and by date range; the partner and the date text are not searched', () => {
+  it('filterMovements: by direction and by date range; no text is searched', () => {
     const dated = [{ ...rows[0], movement_date: '2026-03-01' }, { ...rows[1], movement_date: '2026-03-02' }];
-    expect(filterMovements(rows, { search: 'gs-9' })).toHaveLength(1);
-    expect(filterMovements(rows, { search: 'urgent' })).toHaveLength(0);
-    expect(filterMovements(rows, { search: 'acme' })).toHaveLength(0);
-    expect(filterMovements(rows, { search: 'venta', typeLabel: (r) => (r.qty < 0 ? 'Albarán de venta' : 'Albarán de compra') })).toHaveLength(1);
     const day = (y, m, d) => new Date(y, m - 1, d);
     expect(filterMovements(dated, { range: { from: day(2026, 3, 2), to: day(2026, 3, 2) } })).toHaveLength(1);
     expect(filterMovements(dated, { range: { from: day(2026, 3, 1), to: null } })).toHaveLength(2);
     expect(filterMovements(dated, { range: { from: null, to: day(2026, 3, 1) } })).toHaveLength(1);
     expect(filterMovements(dated, { range: { from: day(2026, 4, 1), to: null } })).toHaveLength(0);
     expect(filterMovements(dated, { range: { from: null, to: null } })).toHaveLength(2);
-    expect(filterMovements(dated, { search: '2026-03-02' })).toHaveLength(0);
     // The range follows the process instant the row shows, not the movement date: processed on the 3rd, dated the 1st.
     const processed = [{ ...rows[0], movement_date: '2026-03-01', process_date: '2026-03-03T10:00:00-03:00' }];
     expect(filterMovements(processed, { range: { from: new Date(2026, 2, 3), to: new Date(2026, 2, 3, 23, 59, 59) } })).toHaveLength(1);
     expect(filterMovements(processed, { range: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 1, 23, 59, 59) } })).toHaveLength(0);
     expect([filterMovements(rows, { direction: 'in' }).length, filterMovements(rows, { direction: 'out' }).length, filterMovements(rows, { direction: 'all' }).length]).toEqual([1, 1, 2]);
-    expect(filterMovements(rows, { type: 'in' })).toHaveLength(1);
-    expect(filterMovements(rows, { search: 'gr-1', type: 'out' })).toHaveLength(0);
     expect(filterMovements(rows, {})).toHaveLength(2);
   });
 
-  it('the type filter offers the same kinds as the row badges, in a fixed order, and a transfer is named by kind not by its AD name', () => {
-    const all = [...rows, { qty: 3, source_table: 'M_Movement', doc_type_name: 'Mover desde' }, { qty: 1, source_table: 'M_Inventory', doc_type_name: 'Inventario' }];
-    expect(movementTypes(all)).toEqual(['transfer', 'inventory-in', 'in', 'out']);
-    expect(movementTypes(rows)).toEqual(['in', 'out']);
-    expect(filterMovements(all, { type: 'transfer' })).toHaveLength(1);
+  it('a transfer is named by kind, not by its AD name', () => {
     expect(movementDocNameKey({ source_table: 'M_Movement', doc_type_name: 'Mover desde' })).toBe('stockReportDocKindMovement');
     expect(movementDocNameKey({ source_table: 'M_Production' })).toBe('stockReportDocKindProduction');
     expect(movementDocNameKey({ source_table: 'M_InOut' })).toBeNull(); // a receipt or shipment keeps its own document type

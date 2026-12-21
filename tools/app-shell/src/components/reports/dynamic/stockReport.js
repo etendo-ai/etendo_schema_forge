@@ -8,7 +8,7 @@
  */
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
 import { parseInstant } from '@/lib/instant.js';
-import { BUCKET_LABELS, MOVEMENT_BUCKETS, resolveMovementBucket } from '@/windows/custom/product/productMovements.js';
+import { BUCKET_LABELS, resolveMovementBucket } from '@/windows/custom/product/productMovements.js';
 
 /** `report.tree` of a grouped-listing report: the groups view opens it, not the account-tree view. */
 export const isGroupsReport = (report) => report?.tree === 'groups';
@@ -277,8 +277,6 @@ export function movementsSummary(rows, openingRows) {
   return { opening: round(opening), ins: round(ins), outs: round(outs), closing: round(last ? num(last.running_qty) : opening) };
 }
 
-const norm = (s) => String(s ?? '').toLowerCase();
-
 /** Whether a movement falls in `range` (`{ from, to }` local-day bounds, a null side or no range = no limit): by its process instant, as the row shows it. */
 function inRange(movement, range) {
   if (!range?.from && !range?.to) return true;
@@ -288,28 +286,17 @@ function inRange(movement, range) {
 }
 
 /**
- * The movements that match the search box (document, warehouse and the type as the row names it), the type filter ('' = every kind), the date `range` and the `direction` ('in' = quantity above 0, 'out' = below 0, the product tab's rule).
- * `typeLabel(row)` is the visible type of the row (without it the type is not searched). `range` is `{ from, to }` local-day `Date`s (`getDateBounds`), a null side = no limit: the movements of the period picker.
+ * The movements that match the direction ('in' = quantity above 0, 'out' = below 0, the product tab's rule) and the date `range`
+ * (`{ from, to }` local-day `Date`s from `getDateBounds`, a null side = no limit): the filter bar of the movements.
  */
-export function filterMovements(rows, { search = '', type = '', typeLabel = null, range = null, direction = 'all' } = {}) {
-  const needle = norm(search).trim();
+export function filterMovements(rows, { range = null, direction = 'all' } = {}) {
   return (rows || []).filter((r) => {
-    if (type && movementKind(r) !== type) return false;
     if (!inRange(r, range)) return false;
-    if (direction === 'in' && !(Number(r.qty) > 0)) return false;
-    if (direction === 'out' && !(Number(r.qty) < 0)) return false;
-    if (!needle) return true;
-    return [r.document_no, r.warehouse_name, typeLabel ? typeLabel(r) : null].some((v) => norm(v).includes(needle));
+    if (direction === 'in') return Number(r.qty) > 0;
+    if (direction === 'out') return Number(r.qty) < 0;
+    return true;
   });
 }
-
-const MOVEMENT_KINDS = Object.freeze([...MOVEMENT_BUCKETS, 'in', 'out']);
-
-/** The kinds of movement `rows` has, in the product tab's order (then plain in / out): the options of the type filter (the same ones the row badges say). */
-export const movementTypes = (rows) => {
-  const present = new Set((rows || []).map(movementKind));
-  return MOVEMENT_KINDS.filter((k) => present.has(k));
-};
 
 // The i18n key that names a document whose source has no document type of its own: the movement's own `doc_type_name` is the AD
 // name of its movement type ("Mover desde"), never something to show.

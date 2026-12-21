@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { StatusTag } from '@/components/ui/status-tag';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tag } from '@/components/ui/tag';
@@ -18,8 +17,7 @@ import { sameAmount } from './drillDown.js';
 import { DrillCrumbs, Status, useDrillTiming } from './DynamicDrillPanel.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, trackReportEvent } from './reportTelemetry.js';
-import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone, movementTypes } from './stockReport.js';
-import ReportSelect from './ReportSelect.jsx';
+import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone } from './stockReport.js';
 import { REPORT_TABLE } from './reportChrome.jsx';
 
 /** The drill-down's own contract: the movements of one product between two dates (`inventory-stock-movements`). */
@@ -140,11 +138,9 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
   );
 }
 
-/** The Movements step: title and period, the summary and closing check, the search and type filter, and the table (newest first). */
+/** The Movements step: title and period, the summary and closing check, the direction and period filters, and the table (newest first). */
 function Movements({ params, target, period, warehouseText, clickedUnits, showWarehouse, locale, dateText, session, currency, onOpenMovement }) {
   const ui = useUI();
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState('');
   const [dateRange, setDateRange] = useState(null);
   const [direction, setDirection] = useState('all');
   const { data, loading, error, errorCode, settled } = useReportQuery(MOVEMENTS_REPORT_ID, params, { locale, required: MOVEMENTS_REQUIRED, debounceMs: 0 });
@@ -152,8 +148,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { search, type, direction, range: getDateBounds(dateRange), typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))) }).reverse(), [rows, search, type, direction, dateRange, ui]);
-  const types = useMemo(() => movementTypes(rows), [rows]);
+  const shown = useMemo(() => filterMovements(rows, { direction, range: getDateBounds(dateRange) }).reverse(), [rows, direction, dateRange]);
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
   const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}${period.sinceCompare ? ui('stockReportDrillSince') : ''}`].filter(Boolean).join(' · ');
@@ -191,24 +186,6 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
         dateRange={dateRange}
         onDateRangeChange={setDateRange}
         data-testid="MovementsFilterBar__stockDrill" />
-      <div className="flex flex-wrap gap-2">
-        <Input
-          className="flex-1 min-w-[10rem]"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={ui('stockReportSearchMovements')}
-          aria-label={ui('stockReportSearchMovements')}
-          data-testid="DynamicStockDrill__search"
-        />
-        <ReportSelect
-          className="w-auto min-w-40"
-          value={type}
-          onChange={setType}
-          options={[{ value: '', label: ui('stockReportAllTypes') }, ...types.map((t) => ({ value: t, label: ui(movementKindLabelKey(t)) }))]}
-          ariaLabel={ui('stockReportDocType')}
-          testId="DynamicStockDrill__type"
-          data-testid="ReportSelect__508f54" />
-      </div>
       <Status
         loading={loading}
         error={error}
@@ -227,7 +204,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
               data-testid="MovementsTable__stock" />
           </div>
           {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. With the
-              search or the type filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
+              a filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
           {shown.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__count">
               {countText}
@@ -463,7 +440,7 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
             prefix="DynamicStockDrill"
             data-testid="DrillCrumbs__508f54" />
         </SheetDescription>
-        {/* Kept mounted behind the document step: going back keeps the search and the type, and asks nothing again. */}
+        {/* Kept mounted behind the document step: going back keeps the filters, and asks nothing again. */}
         {target && (
           <div hidden={Boolean(movement)}>
             <Movements
