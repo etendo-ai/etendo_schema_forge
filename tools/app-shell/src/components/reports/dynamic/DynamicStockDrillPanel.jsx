@@ -28,6 +28,8 @@ const DOCUMENT_REQUIRED = Object.freeze(['orgId', 'sourceTable', 'docId']);
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 const units = (v) => (v == null || v === 0 ? '' : formatGroupedNumber(v, UNITS));
 const unitsOrZero = (v) => (v == null ? '' : formatGroupedNumber(v, UNITS));
+// A movement total with its sign and tone; a zero total (no ins / no outs) is a plain neutral "0", never "+0" / "−0" in colour.
+const signedUnits = (v, sign, tone) => (Number(v) ? [`${sign}${unitsOrZero(v)}`, tone] : [unitsOrZero(v), '']);
 // ui/table cells clip on one line by default; drill cells wrap (partner detail, descriptions).
 const cell = `${REPORT_TABLE.cell} whitespace-normal`;
 const head = `${REPORT_TABLE.cell} h-auto text-xs font-semibold text-text-primary`;
@@ -49,8 +51,8 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   const cost = unitCost == null ? '—' : formatCurrency(currency ?? null, unitCost);
   const figures = [
     ['opening', openingLabel, unitsOrZero(summary.opening), ''],
-    ['ins', ui('stockReportIns'), `+${unitsOrZero(summary.ins)}`, 'text-status-success-foreground'],
-    ['outs', ui('stockReportOuts'), `−${unitsOrZero(summary.outs)}`, 'text-destructive'],
+    ['ins', ui('stockReportIns'), ...signedUnits(summary.ins, '+', 'text-status-success-foreground')],
+    ['outs', ui('stockReportOuts'), ...signedUnits(summary.outs, '−', 'text-destructive')],
     ['closing', closingLabel, unitsOrZero(summary.closing), ''],
     ['avgCost', ui('stockReportCost'), cost, ''],
   ];
