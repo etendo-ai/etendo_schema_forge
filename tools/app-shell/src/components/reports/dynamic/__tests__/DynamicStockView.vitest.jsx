@@ -352,15 +352,15 @@ describe('DynamicStockView', () => {
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ dateTo: '2026-10-20', compareDate: '2026-10-20' }));
   });
 
-  it('the drill type filter says Entrada / Salida / Traspaso / Inventario like the badges, and a transfer is "Movimiento entre almacenes", never the AD name', async () => {
+  it('the drill type filter names the types like the product Movements tab, as the badges do, and a transfer is "Movimiento entre almacenes", never the AD name', async () => {
     const transfer = { transaction_id: 'T2', movement_date: '2026-03-02', doc_type_name: 'Mover desde', doc_kind: '', document_no: 'MV-7', bpartner_name: '', warehouse_name: 'Almacén 1', qty_in: 0, qty_out: 2, qty: -2, running_qty: 3, unit_cost: 10, source_table: 'M_Movement', source_doc_id: 'MOV1' };
     movementsAnswer = { ...MOVEMENTS, rows: [...MOVEMENTS.rows, transfer] };
     renderView();
     fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(2));
     const options = [...screen.getByTestId('DynamicStockDrill__type').querySelectorAll('option')].map((o) => o.textContent);
-    expect(options).toEqual(['stockReportAllTypes', 'stockReportIn', 'stockReportKindTransfer']);
-    expect(screen.getByTestId('DynamicStockDrill__kind-transfer')).toHaveTextContent('stockReportKindTransfer');
+    expect(options).toEqual(['stockReportAllTypes', 'productMovementsTypeVendorReceipt', 'productMovementsTypeTransfer']);
+    expect(screen.getByTestId('DynamicStockDrill__kind-transfer')).toHaveTextContent('productMovementsTypeTransfer');
     expect(screen.queryByText('Mover desde')).toBeNull();
     fireEvent.click(screen.getAllByTestId('DynamicStockDrill__row')[0]); // newest first: the transfer
     await screen.findByTestId('DynamicStockDrill__document');

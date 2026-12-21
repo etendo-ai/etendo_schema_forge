@@ -211,7 +211,7 @@ export const MOVEMENT_BUCKETS = Object.freeze([
   'transfer', 'internal-consumption', 'inventory-in', 'inventory-out',
 ]);
 
-const BUCKET_LABELS = {
+export const BUCKET_LABELS = {
   'vendor-receipt': 'productMovementsTypeVendorReceipt',
   'vendor-return': 'movTypeVendorReturn',
   'customer-shipment': 'productMovementsTypeCustomerShipment',

@@ -7,6 +7,7 @@
  * Every date is a local calendar day `yyyy-MM-dd` built through `dateOnly.js` (never `new Date(string)`).
  */
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
+import { BUCKET_LABELS, MOVEMENT_BUCKETS, resolveMovementBucket } from '@/windows/custom/product/productMovements.js';
 
 /** `report.tree` of a grouped-listing report: the groups view opens it, not the account-tree view. */
 export const isGroupsReport = (report) => report?.tree === 'groups';
@@ -165,13 +166,33 @@ export function sortForMeasure(sortBy, measure) {
 /** "Otra fecha…" starts on the end of the month before the stock date. */
 export const defaultCustomCompareDate = (dateTo) => (dateTo ? previousMonthEnd(dateTo) : '');
 
-/** The kind of a movement, for its badge: a transfer or a physical inventory by source, a receipt or an issue by direction. */
+// ETP-6711: the type of a movement is the SAME one of eight the product's Movements tab names (`resolveMovementBucket`, one list, one set of
+// labels), so a receipt, a return, a sale, a transfer, a consumption or an inventory in / out reads alike in both places.
+const SOURCE_BUCKETS = Object.freeze({ M_Movement: 'transfer', M_Internal_Consumption: 'internal-consumption' });
+
+/**
+ * The kind of a movement, for its badge and the type filter: one of the product tab's eight buckets (`MOVEMENT_BUCKETS`), told by the document
+ * kind, the movement type code and the sign of the quantity. A row none of them covers (a production line, a legacy row with no document kind)
+ * keeps the plain direction: 'in' or 'out'.
+ */
 export function movementKind(movement) {
-  if (movement?.source_table === 'M_Movement') return 'transfer';
-  if (movement?.source_table === 'M_Inventory') return 'inventory';
+  const qty = Number(movement?.qty);
+  const bucket = resolveMovementBucket({ etgoDocKind: movement?.doc_kind || null, movementQuantity: qty, movementType: movement?.movement_type });
+  if (bucket) return bucket;
+  if (SOURCE_BUCKETS[movement?.source_table]) return SOURCE_BUCKETS[movement.source_table];
+  if (movement?.source_table === 'M_Inventory') return qty < 0 ? 'inventory-out' : 'inventory-in';
   // `|| 0` keeps the old `!(qty_in > 0)` for a missing value (NaN counts as "no quantity in").
   const noQtyIn = (Number(movement?.qty_in) || 0) <= 0;
-  return Number(movement?.qty) < 0 || (Number(movement?.qty_out) > 0 && noQtyIn) ? 'out' : 'in';
+  return qty < 0 || (Number(movement?.qty_out) > 0 && noQtyIn) ? 'out' : 'in';
+}
+
+/** The i18n key that names a kind: the product tab's label of its bucket, or "Entrada" / "Salida" for the plain direction. */
+export const movementKindLabelKey = (kind) => BUCKET_LABELS[kind] ?? (kind === 'out' ? 'stockReportOut' : 'stockReportIn');
+
+/** The tone of a movement's badge: a transfer is neutral, everything else follows the sign of its quantity (the product tab's rule). */
+export function movementTone(movement) {
+  if (movementKind(movement) === 'transfer') return 'neutral';
+  return Number(movement?.qty) < 0 ? 'out' : 'in';
 }
 
 /** The name of the nearest category group above `row` (walking up the parents), or undefined. */
@@ -257,19 +278,22 @@ export function movementsSummary(rows, openingRows) {
 
 const norm = (s) => String(s ?? '').toLowerCase();
 
-/** The movements that match the search box (document, partner, detail, type) and the type filter ('' = every kind: in, out, transfer, inventory). */
-export function filterMovements(rows, { search = '', type = '' } = {}) {
+/**
+ * The movements that match the search box (document, warehouse and the type as the row names it) and the type filter ('' = every kind).
+ * `typeLabel(row)` is the visible name of the row's type; without it the type is not searched.
+ */
+export function filterMovements(rows, { search = '', type = '', typeLabel = null } = {}) {
   const needle = norm(search).trim();
   return (rows || []).filter((r) => {
     if (type && movementKind(r) !== type) return false;
     if (!needle) return true;
-    return [r.document_no, r.bpartner_name, r.detail, r.doc_type_name, r.warehouse_name].some((v) => norm(v).includes(needle));
+    return [r.document_no, r.warehouse_name, typeLabel ? typeLabel(r) : null].some((v) => norm(v).includes(needle));
   });
 }
 
-const MOVEMENT_KINDS = Object.freeze(['in', 'out', 'transfer', 'inventory']);
+const MOVEMENT_KINDS = Object.freeze([...MOVEMENT_BUCKETS, 'in', 'out']);
 
-/** The kinds of movement `rows` has, in a fixed order: the options of the type filter (the same ones the row badges say). */
+/** The kinds of movement `rows` has, in the product tab's order (then plain in / out): the options of the type filter (the same ones the row badges say). */
 export const movementTypes = (rows) => {
   const present = new Set((rows || []).map(movementKind));
   return MOVEMENT_KINDS.filter((k) => present.has(k));

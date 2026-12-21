@@ -15,7 +15,7 @@ import { sameAmount } from './drillDown.js';
 import { DrillCrumbs, Status, useDrillTiming } from './DynamicDrillPanel.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, trackReportEvent } from './reportTelemetry.js';
-import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementsSummary, movementTypes } from './stockReport.js';
+import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone, movementTypes } from './stockReport.js';
 import ReportSelect from './ReportSelect.jsx';
 import { REPORT_TABLE } from './reportChrome.jsx';
 
@@ -68,19 +68,13 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   );
 }
 
-// The type of a movement as a badge: a receipt, an issue, a transfer or a physical inventory.
-const KIND_BADGE = {
-  in: ['stockReportIn', 'green'],
-  out: ['stockReportOut', 'red'],
-  transfer: ['stockReportKindTransfer', 'blue'],
-  inventory: ['stockReportKindInventory', 'yellow'],
-};
+// The type of a movement as a badge, named like the product's Movements tab (ETP-6711): same eight types, same colours (a transfer neutral, the rest by sign).
+const TONE_VARIANT = { in: 'green', out: 'orange', neutral: 'neutral' };
 
 function KindBadge({ movement }) {
   const ui = useUI();
   const kind = movementKind(movement);
-  const [key, variant] = KIND_BADGE[kind];
-  return <Tag variant={variant} label={ui(key)} data-testid={`DynamicStockDrill__kind-${kind}`} />;
+  return <Tag variant={TONE_VARIANT[movementTone(movement)]} label={ui(movementKindLabelKey(kind))} data-testid={`DynamicStockDrill__kind-${kind}`} />;
 }
 
 function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
@@ -142,7 +136,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { search, type }).reverse(), [rows, search, type]);
+  const shown = useMemo(() => filterMovements(rows, { search, type, typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))) }).reverse(), [rows, search, type, ui]);
   const types = useMemo(() => movementTypes(rows), [rows]);
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
@@ -187,7 +181,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
           className="w-auto min-w-40"
           value={type}
           onChange={setType}
-          options={[{ value: '', label: ui('stockReportAllTypes') }, ...types.map((t) => ({ value: t, label: ui(KIND_BADGE[t][0]) }))]}
+          options={[{ value: '', label: ui('stockReportAllTypes') }, ...types.map((t) => ({ value: t, label: ui(movementKindLabelKey(t)) }))]}
           ariaLabel={ui('stockReportDocType')}
           testId="DynamicStockDrill__type"
           data-testid="ReportSelect__508f54" />
