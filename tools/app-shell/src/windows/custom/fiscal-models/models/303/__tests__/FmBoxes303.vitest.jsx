@@ -2598,6 +2598,15 @@ describe('FmBoxes303 — 2027 rectificativa amounts (A)/(B)', () => {
     for (const el of amountInputs()) expect(el).toBeNull();
   });
 
+  // QA BUG-2 — both rows carry the amount modifier, so the label takes the free width and both
+  // inputs line up at the right edge with the same width (fiscal-models.css).
+  it('lays both rows out with the amount modifier class', () => {
+    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} />);
+    for (const id of ['previous_period_result', 'previous_direct_debits_amount']) {
+      expect(screen.getByTestId(`fm-aeat-ident-amount-row-${id}`).className).toContain('fm-aeat-ident-inline-field--amount');
+    }
+  });
+
   it('reports a typed signed amount through onIdentChange as the clean value', () => {
     const onIdentChange = vi.fn();
     render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} onIdentChange={onIdentChange} />);

@@ -19,6 +19,7 @@ import {
   isCancelModifyDebitRequested,
   withBox111NonZeroFlag,
   getRectifyingDebitMismatch,
+  isRectifyingDebitResultNegative,
 } from '../fiscalModelsUtils.js';
 
 // ── STATUSES ──────────────────────────────────────────────────────────────────
@@ -1406,6 +1407,24 @@ describe('getRectifyingDebitMismatch (ETP-6871)', () => {
     ['no rectificativa', 2027, { ...ident, rectificativa: false }],
   ])('does not apply (%s)', (_label, year, identChecks) => {
     expect(getRectifyingDebitMismatch(year, identChecks, 1)).toBeNull();
+  });
+});
+
+describe('isRectifyingDebitResultNegative (ETP-6871 QA BUG-1)', () => {
+  const ident = { rectificativa: true, baja_domiciliacion: true };
+
+  it('is true only while A - B < 0, in exact cents', () => {
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '10', previous_direct_debits_amount: '10.01' })).toBe(true);
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '10', previous_direct_debits_amount: '10' })).toBe(false);
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '-5', previous_direct_debits_amount: '' })).toBe(true);
+  });
+
+  it.each([
+    ['2026', 2026, { ...ident, previous_period_result: '1', previous_direct_debits_amount: '9' }],
+    ['no mark', 2027, { ...ident, baja_domiciliacion: false, previous_period_result: '1', previous_direct_debits_amount: '9' }],
+    ['not a number', 2027, { ...ident, previous_period_result: 'x', previous_direct_debits_amount: '9' }],
+  ])('is false when it does not apply (%s)', (_label, year, identChecks) => {
+    expect(isRectifyingDebitResultNegative(year, identChecks)).toBe(false);
   });
 });
 

@@ -23624,6 +23624,7 @@
     "fm.validation.out_of_range_generate": "The result of {subject} {verb} the range allowed by the AEAT. The source figure must be corrected before generating the file.",
     "fm.validation.out_of_range_present": "The result of {subject} {verb} the range allowed by the AEAT. The source figure must be corrected before marking the declaration as submitted.",
     "fm.validation.rectifying_result_mismatch": "Box [70] ({box70}) must equal box (A) minus box (B) ({expected}).",
+    "fm.validation.rectifying_debit_a_below_b": "Box (A) must be greater than or equal to box (B): box [70] cannot hold a negative result.",
     "fm.validation.out_of_range_banner": "The result of {subject} {verb} the range allowed by the AEAT. The source figure must be corrected before saving, generating the file, or marking the declaration as submitted.",
     "fm.validation.already_submitted": "This declaration has already been submitted.",
     "fm.action.go_to": "Go to",

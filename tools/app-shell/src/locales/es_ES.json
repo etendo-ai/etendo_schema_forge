@@ -23860,6 +23860,7 @@
     "fm.validation.out_of_range_generate": "El resultado de {subject} {verb} el rango admitido por la AEAT. Se debe corregir el dato de origen antes de generar el fichero.",
     "fm.validation.out_of_range_present": "El resultado de {subject} {verb} el rango admitido por la AEAT. Se debe corregir el dato de origen antes de marcar la declaración como presentada.",
     "fm.validation.rectifying_result_mismatch": "El valor de la casilla [70] ({box70}) debe coincidir con el resultado de restar los importes de las casillas (A) y (B) ({expected}).",
+    "fm.validation.rectifying_debit_a_below_b": "El importe de la casilla (A) debe ser mayor o igual que el de la casilla (B): la casilla [70] no admite un resultado negativo.",
     "fm.validation.out_of_range_banner": "El resultado de {subject} {verb} el rango admitido por la AEAT. Se debe corregir el dato de origen antes de guardar, generar el fichero o presentar la declaración.",
     "fm.validation.already_submitted": "Esta declaración ya ha sido presentada.",
     "fm.action.go_to": "Ir a",

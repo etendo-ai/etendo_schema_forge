@@ -305,7 +305,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
   // `NEGATIVE_NOT_ALLOWED_BOXES` member, which gives the signed ceiling (15 integer digits, 14 once
   // negative) and lets the minus sign through.
   const renderIdentAmountField = (f) => (
-    <div key={f.id} className="fm-aeat-ident-inline-field">
+    <div key={f.id} className="fm-aeat-ident-inline-field fm-aeat-ident-inline-field--amount" data-testid={`fm-aeat-ident-amount-row-${f.id}`}>
       <span className="fm-aeat-ident-inline-field__label">
         {t(resolveFieldLabelKey(f, identification))}
       </span>

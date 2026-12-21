@@ -436,13 +436,29 @@ function toExactCents(value) {
  * the round trip.
  */
 export function getRectifyingDebitMismatch(year, identChecks, box70) {
+  const expected = rectifyingDebitExpectedCents(year, identChecks);
+  const actual = toExactCents(box70);
+  if (expected == null || actual == null) return null;
+  return actual === expected ? null : { box70: centsToDecimal(actual), expected: centsToDecimal(expected) };
+}
+
+// A - B in exact cents (BigInt) while boxes (A)/(B) apply, else null (also for a non-number).
+function rectifyingDebitExpectedCents(year, identChecks) {
   if (!isRectifyingDebitAmountsApplicable(year, identChecks)) return null;
   const a = toExactCents(identChecks.previous_period_result);
   const b = toExactCents(identChecks.previous_direct_debits_amount);
-  const actual = toExactCents(box70);
-  if (a == null || b == null || actual == null) return null;
-  const expected = a - b;
-  return actual === expected ? null : { box70: centsToDecimal(actual), expected: centsToDecimal(expected) };
+  return a == null || b == null ? null : a - b;
+}
+
+/**
+ * ETP-6871 (QA BUG-1) — true while boxes (A)/(B) apply and A - B < 0. Casilla [70] is unsigned
+ * (`Num` in DR303e27, `NEGATIVE_NOT_ALLOWED_BOXES`), so a negative A - B can never be matched by
+ * [70]: FmModel303Page reports this (`fm.validation.rectifying_debit_a_below_b`) instead of the
+ * [70] mismatch, which the user could not fix from [70]. (A)/(B) themselves stay signed (`N`).
+ */
+export function isRectifyingDebitResultNegative(year, identChecks) {
+  const expected = rectifyingDebitExpectedCents(year, identChecks);
+  return expected != null && expected < 0n;
 }
 
 // Integer cents (BigInt) back to an exact decimal string: -1250n → "-12.50".

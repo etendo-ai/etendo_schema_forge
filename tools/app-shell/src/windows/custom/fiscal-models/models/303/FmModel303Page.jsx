@@ -31,7 +31,7 @@ import {
   resolveResultColors, withDerivedBoxFlags, NEGATIVE_NOT_ALLOWED_BOXES, roundEur,
   RECTIFICATION_ONLY_BOXES, isRectificationAdjustmentActive,
   clampNegativeOverrides, showIaeActivityReminder, showMissingRequiredFieldsReminder, buildValidatedBoxValue,
-  RECEIPT_ATTACHMENT_CONFIG, getRectifyingDebitMismatch,
+  RECEIPT_ATTACHMENT_CONFIG, getRectifyingDebitMismatch, isRectifyingDebitResultNegative,
 } from '../../fiscalModelsUtils.js';
 import { incidentKpiVariants } from '../../incidentSeverity.js';
 import { getCachedFiscalCompute, setCachedFiscalCompute, invalidateFiscalComputeCache } from '../../useFiscalAutoCompute.js';
@@ -960,7 +960,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       )],
       [invalidSelectedOptions.length > 0, () => invalidSelectedOptionsToast()],
       // ETP-6871 — 2027 rectificativa cancelling its direct debits: [70] must equal (A) - (B).
-      [rectifyingDebitMismatch != null, () => rectifyingDebitMismatchToast()],
+      [rectifyingDebitBlocked, () => rectifyingDebitMismatchToast()],
       // ETP-5456 — an autocalculated box out of the AEAT record-length range must block file
       // generation outright: the file cannot be written with a rounded/truncated stand-in for
       // the real computed amount. See `outOfRangeBoxes`'s own doc comment above.
@@ -1245,7 +1245,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
       [invalidSelectedOptions.length > 0, () => invalidSelectedOptionsToast()],
       // ETP-6871 — same [70] = (A) - (B) gate as getGenerateBlockReason; it also covers the AEAT
       // telematic path, which only opens once this chain lets it through.
-      [rectifyingDebitMismatch != null, () => rectifyingDebitMismatchToast()],
+      [rectifyingDebitBlocked, () => rectifyingDebitMismatchToast()],
       // ETP-5456 — an autocalculated box out of the AEAT record-length range must block
       // "Registrar/Presentar" outright, same reasoning as handleGenerate above: there is no
       // correct way to round/truncate the real computed amount into range, so the declaration
@@ -1444,9 +1444,17 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
   // direct-debit cancellation marked, casilla [70] (the value sent as ComplementaryAmt) must equal
   // A - B, or classic AEAT303Report2027 rejects the file. Checked here first so the user gets the
   // reason with both figures instead of a backend error after the round trip.
+  // QA BUG-1 — a negative A - B can never be matched by the unsigned [70]; it gets its own message
+  // (A must be >= B) and takes the place of the [70] mismatch in the same gate.
+  const rectifyingDebitNegative = isRectifyingDebitResultNegative(decl?.year, identChecks);
   const rectifyingDebitMismatch = getRectifyingDebitMismatch(decl?.year, identChecks, manualOverrides?.[70]);
+  const rectifyingDebitBlocked = rectifyingDebitNegative || rectifyingDebitMismatch != null;
 
   function rectifyingDebitMismatchToast() {
+    if (rectifyingDebitNegative) {
+      toast.error(t('fm.validation.rectifying_debit_a_below_b'));
+      return;
+    }
     toast.error(t('fm.validation.rectifying_result_mismatch', {
       box70: formatAmount(rectifyingDebitMismatch.box70),
       expected: formatAmount(rectifyingDebitMismatch.expected),
@@ -1663,7 +1671,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                     return;
                   }
                   // ETP-6871 — same [70] = (A) - (B) gate the action itself enforces.
-                  if (rectifyingDebitMismatch) {
+                  if (rectifyingDebitBlocked) {
                     rectifyingDebitMismatchToast();
                     return;
                   }
@@ -1737,7 +1745,7 @@ export default function FmModel303Page({ decl, onBack, onStatusChange, onSubmitt
                     return;
                   }
                   // ETP-6871 — same [70] = (A) - (B) gate the action itself enforces.
-                  if (rectifyingDebitMismatch) {
+                  if (rectifyingDebitBlocked) {
                     rectifyingDebitMismatchToast();
                     return;
                   }

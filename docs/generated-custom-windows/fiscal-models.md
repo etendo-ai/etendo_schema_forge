@@ -1702,7 +1702,10 @@ periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
 - **Input:** `FmBoxes303` renders an `amount` field with `MaskedAmountInput` (grouping, instance
   separators) and the same keystroke hard-stops as an amount cell; signed, so 15 integer digits,
   14 once negative, 2 decimals. The clean value ("-12.5") is stored in `identification` and saved
-  with the rest of `manualData.identification`.
+  with the rest of `manualData.identification`. Both rows carry
+  `fm-aeat-ident-inline-field--amount`: the label takes the free width and the input keeps the
+  180px width of the text ident inputs, so (A) and (B) line up at the right edge however long (or
+  wrapped) each label is.
 - **Sending:** `applyIdentParams(params, identChecks, { year })` sends both (non-blank only) when
   `isRectifyingDebitAmountsApplicable(year, identChecks)`: year ≥ 2027, `rectificativa` and the
   mark. `generate303File` and `AeatSubmitFlow` pass `decl.year`.
@@ -1712,6 +1715,10 @@ periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
   with `fm.validation.rectifying_result_mismatch` (both figures via `formatAmount`). Classic
   `AEAT303Report2027` checks the same and throws `@AEAT303_RectifyingResult_Mismatch@`, which the
   fiscal dispatch translates through `AD_MESSAGE` (`userMessage` → `safeParseTranslation`).
+- **Negative A − B:** [70] is unsigned (`Num` in DR303e27, `NEGATIVE_NOT_ALLOWED_BOXES`), so it can
+  never match a negative A − B. `isRectifyingDebitResultNegative(year, identChecks)` (same exact
+  cents) detects it and the same gate shows `fm.validation.rectifying_debit_a_below_b` ("(A) must
+  be ≥ (B)") instead of the [70] mismatch. (A) and (B) themselves stay signed (`N`).
 - **Backend:** `Fiscal303SubmissionSupport#normalizeRectifyingDebitAmounts` drops both params
   before 2027 or without `Cancel_Modify_Debit=Y`, drops a blank one, and otherwise normalises each
   to cents or answers 400 `INVALID_BOX_INPUT` (not a number, or outside the signed Lon-17 range).

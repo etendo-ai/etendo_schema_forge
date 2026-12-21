@@ -949,7 +949,7 @@ describe('getLayout303 — 2027 rectificativa boxes (A)/(B) (ETP-6871)', () => {
     const keys = [
       'fm.ident.baja_domiciliacion_2027', 'fm.ident.previous_period_result', 'fm.ident.previous_direct_debits_amount',
       'fm.box.terr.alava_2027', 'fm.box.terr.guipuzcoa_2027', 'fm.box.terr.vizcaya_2027',
-      'fm.validation.rectifying_result_mismatch',
+      'fm.validation.rectifying_result_mismatch', 'fm.validation.rectifying_debit_a_below_b',
     ];
     for (const dict of [esES, enUS]) {
       const labels = dict.genericLabels ?? dict;

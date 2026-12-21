@@ -1451,6 +1451,11 @@
 .fm-aeat-ident-inline-field__error { flex-basis: 100%; grid-column: 1 / -1; margin-top: -4px; font: 400 12px/16px var(--fm-font-sans, system-ui); color: hsl(var(--destructive)); }
 .fm-aeat-ident-inline-field__input { background: hsl(var(--card)); border: 1px solid hsl(var(--border-control)); border-radius: 6px; padding: 5px 10px; font: 400 14px/20px var(--fm-font-sans, system-ui); color: hsl(var(--foreground)); box-shadow: 0px 1px 2px hsl(var(--foreground) / 0.05); outline: none; }
 .fm-aeat-ident-inline-field__input:focus { border-color: hsl(var(--focus-ring)); box-shadow: 0 0 0 2px hsl(var(--focus-ring) / 0.15); }
+/* ETP-6871 — an amount ident field (2027 rectificativa boxes (A)/(B)): the label takes the free
+   width, so every amount input of the block ends at the right edge with the same 180px width the
+   text ident inputs use, instead of starting wherever its (long, wrapping) label ends. */
+.fm-aeat-ident-inline-field--amount .fm-aeat-ident-inline-field__label { flex: 1; min-width: 0; }
+.fm-aeat-ident-inline-field--amount .fm-aeat-ident-inline-field__input { flex: 0 0 180px; width: 180px; }
 /* ETP-5584 — the trigger is the app's SelectTrigger (border, height, padding, focus ring come
    from it); this class only sizes it inside the identification rows. */
 .fm-aeat-ident-inline-field__select { width: auto; min-width: 240px; color: hsl(var(--foreground)); background: hsl(var(--card)); }
