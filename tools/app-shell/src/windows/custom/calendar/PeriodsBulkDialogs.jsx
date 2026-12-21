@@ -1,6 +1,6 @@
 import { CheckIcon, MinusIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog.jsx';
 import { translateBackendError } from '@/lib/backendErrors.js';
 
@@ -32,7 +32,8 @@ export function PeriodsBulkConfirmDialog({ action, periodNames, onConfirm, onCan
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }} data-testid="Dialog__periodsBulkConfirm">
       {open && (
-        <DialogContent className="max-w-md" data-testid="periods-bulk-confirm">
+        <DialogContent className="max-w-md" hideClose data-testid="periods-bulk-confirm">
+          <PopupCloseButton onClick={onCancel} data-testid="PopupCloseButton__periodsBulkConfirm" />
           <DialogHeader data-testid="DialogHeader__periodsBulkConfirm">
             <DialogTitle data-testid="DialogTitle__periodsBulkConfirm">
               {countedLabel(ui, CONFIRM_TITLE_KEYS[action], periodNames.length)}
@@ -45,16 +46,16 @@ export function PeriodsBulkConfirmDialog({ action, periodNames, onConfirm, onCan
           )}
           <p className="text-sm font-medium" data-testid="periods-bulk-confirm-names">{periodNames.join(', ')}</p>
           <DialogFooter className="gap-2 pt-2" data-testid="DialogFooter__periodsBulkConfirm">
-            <Button type="button" variant="outline" onClick={onCancel} data-testid="periods-bulk-confirm-cancel">
+            <PopupButton variant="secondary" onClick={onCancel} data-testid="periods-bulk-confirm-cancel">
               {ui('cancel')}
-            </Button>
-            <Button
-              type="button"
-              variant={action === 'P' ? 'destructive' : 'default'}
+            </PopupButton>
+            <PopupButton
+              variant={action === 'P' ? 'danger' : 'primary'}
+              labelOnly
               onClick={onConfirm}
               data-testid="periods-bulk-confirm-ok">
               {ui(ACTION_LABEL_KEYS[action])}
-            </Button>
+            </PopupButton>
           </DialogFooter>
         </DialogContent>
       )}
@@ -84,7 +85,8 @@ export function PeriodsBulkResultDialog({ action, results, periodName, onClose }
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} data-testid="Dialog__periodsBulkResult">
       {open && (
-        <DialogContent className="max-w-lg" data-testid="periods-bulk-result">
+        <DialogContent className="max-w-lg" hideClose data-testid="periods-bulk-result">
+          <PopupCloseButton onClick={onClose} data-testid="PopupCloseButton__periodsBulkResult" />
           <DialogHeader data-testid="DialogHeader__periodsBulkResult">
             <DialogTitle data-testid="DialogTitle__periodsBulkResult">{ui('periodsBulkResultTitle')}</DialogTitle>
           </DialogHeader>
@@ -103,7 +105,7 @@ export function PeriodsBulkResultDialog({ action, results, periodName, onClose }
             ))}
           </ul>
           <DialogFooter className="pt-2" data-testid="DialogFooter__periodsBulkResult">
-            <Button type="button" onClick={onClose} data-testid="periods-bulk-result-close">{ui('close')}</Button>
+            <PopupButton variant="secondary" onClick={onClose} data-testid="periods-bulk-result-close">{ui('close')}</PopupButton>
           </DialogFooter>
         </DialogContent>
       )}

@@ -1,3 +1,4 @@
+// @covers artifacts/balance-sheet/helpers.js
 // @covers tools/app-shell/vite-plugins/report-api.js
 // @covers artifacts/balance-sheet/report-contract.json
 // @covers artifacts/profit-loss/report-contract.json
@@ -15,7 +16,7 @@ import { registerReportHelpers, buildJsreportHelpersString } from '../../../temp
 import { buildContractLabels } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import { buildAccountReportTree } from '../vite-plugins/report-api.js';
 import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
-import { registerJsreportHelpers } from './reportJsreportHelpers.js';
+import { registerJsreportHelpers, csvTableLines } from './reportJsreportHelpers.js';
 
 // ETP-4899 — balance-sheet ("Balance de Situación") is the SAME indented
 // account-report tree as profit-loss. In Etendo Classic both are literally one
@@ -50,6 +51,9 @@ const PL_CONTRACT = JSON.parse(readFileSync(resolve(PL_DIR, 'report-contract.jso
 // is still asserted as shared.
 const BS_OWN_PARAMS = ['dateFrom', 'dateTo', 'accountLevel', 'compareTo'];
 const SQL = CONTRACT.sql.query;
+// The org tree is checked once over ad_org, never per fact_acct line (same predicate as Profit & Loss).
+const ORG_PREDICATE = "('__ORGID__' = '' OR fa.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1))";
+const countOf = (sql, needle) => sql.split(needle).length - 1;
 const OPERANDS_SQL = CONTRACT.sql.operandsQuery;
 const HELPERS_CODE = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
 
@@ -429,13 +433,14 @@ describe('balance-sheet SQL — amounts are RAW debit minus credit (the sign fli
     assert.match(SQL, /ev\.accountsign/);
   });
 
-  it('excludes regularization/closing fact types', () => {
-    assert.match(SQL, /fa\.factaccttype\s+NOT IN\s*\('R',\s*'C'\)/);
+  it('excludes regularization/closing/divide-up fact types (R, C, D)', () => {
+    assert.match(SQL, /fa\.factaccttype\s+NOT IN\s*\('R',\s*'C',\s*'D'\)/);
   });
 
   it('scopes facts to the client, the org tree and the accounting schema', () => {
     assert.match(SQL, /fa\.ad_client_id IN \('__CLIENT_ID__'\)/);
-    assert.match(SQL, /ad_isorgincluded\(fa\.ad_org_id, '__ORGID__', fa\.ad_client_id\)\s*<>\s*-1/);
+    assert.ok(SQL.includes(ORG_PREDICATE));
+    assert.doesNotMatch(SQL, /ad_isorgincluded\(fa\./);
     assert.match(SQL, /fa\.c_acctschema_id\s*=\s*'__ACCTSCHEMAID__'/);
   });
 });
@@ -460,15 +465,15 @@ describe('balance-sheet SQL — synthetic net income on the Income Summary accou
   });
 
   it('bounds net_income by the SAME as-of date as the posted balances', () => {
-    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS ('));
+    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS MATERIALIZED ('));
     assert.match(cte, /fa\.dateacct\s*<=\s*\(SELECT MAX\(p\.enddate\) FROM c_period p WHERE p\.c_year_id = '__YEARID__'\)/);
     assert.match(cte, /\('__DATETO__' = '' OR fa\.dateacct <= '__DATETO__'::date\)/);
     assert.doesNotMatch(cte, /fa\.dateacct\s*>=?/, 'net income is cumulative to the as-of date, with no lower bound');
   });
 
   it('UNIONs the contribution onto whatever is already posted, never replacing it', () => {
-    assert.match(SQL, /facts AS \(/);
-    const facts = SQL.slice(SQL.indexOf('facts AS ('), SQL.indexOf(') SELECT t.node_id'));
+    assert.match(SQL, /facts AS MATERIALIZED \(/);
+    const facts = SQL.slice(SQL.indexOf('facts AS MATERIALIZED ('), SQL.indexOf(') SELECT t.node_id'));
     assert.match(facts, /FROM posted/);
     assert.match(facts, /UNION ALL/);
     assert.match(facts, /\(SELECT node_id FROM income_summary\)/);
@@ -721,19 +726,20 @@ function renderExcel({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
 }
 
 describe('balance-sheet template-excel.hbs', () => {
-  it('flattens the tree into Group / Depth / Type / Code / Name / Amount, in that order', () => {
+  it('flattens the tree into Group / Level / Type / Subtotal / Code / Name / Amount, in that order', () => {
     const html = renderExcel({ compareTo: false });
     assert.doesNotMatch(html, /Missing helper/);
     const header = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     assert.deepEqual(
       [...header.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]),
-      ['Group', 'Depth', 'Type', 'Code', 'Name', 'Amount']
+      ['Group', 'Level', 'Type', 'Subtotal', 'Code', 'Name', 'Amount']
     );
     // No indentation classes leak into the calculation-friendly grid, and the
     // group is a real column rather than a spanning band row.
     assert.doesNotMatch(html, /ind-\d/);
     assert.doesNotMatch(html, /group-header/);
-    assert.equal([...html.matchAll(/<tr>/g)].length, ROWS.length + 1); // + header row
+    // + title row, one row per filter, the empty spacer row and the header row (ETP-6722).
+    assert.equal([...html.matchAll(/<tr>/g)].length, ROWS.length + META_BASE.filters.length + 3);
   });
 
   it('writes every row\'s group into the leading cell, not just the band starts', () => {
@@ -748,26 +754,27 @@ describe('balance-sheet template-excel.hbs', () => {
     const rowIdx = html.indexOf('Resultados del ejercicio');
     const row = html.slice(html.lastIndexOf('<tr>', rowIdx), html.indexOf('</tr>', rowIdx));
     assert.deepEqual(
-      [...row.matchAll(/<td(?: data-cell-type="number")?>([^<]*)<\/td>/g)].map((m) => m[1]),
-      [PASIVO, '3', 'Account', '129', 'Resultados del ejercicio', '36967.9']
+      [...row.matchAll(/<td(?: data-cell-type="number"(?: data-cell-format-str="[^"]*")?)?>([^<]*)<\/td>/g)].map((m) => m[1]),
+      [PASIVO, '3', 'Account', 'No', '129', 'Resultados del ejercicio', '36967.9']
     );
   });
 
   it('amount cells are numeric (data-cell-type="number") with RAW unformatted values', () => {
     const html = renderExcel({ compareTo: false });
-    assert.match(html, /<td data-cell-type="number">-157271\.85<\/td>/);
-    assert.match(html, /<td data-cell-type="number">36967\.9<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">-157271\.85<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">36967\.9<\/td>/);
     assert.doesNotMatch(html, /-157\.271,85/, 'amounts must never go through formatCurrency in the Excel export');
   });
 
   it('includes the reference-amount and variation columns only when compareTo === "true"', () => {
     const on = renderExcel({ compareTo: true });
     assert.match(on, /<th>Reference Amount<\/th><th>Variation<\/th><th>Variation %<\/th>/);
-    assert.match(on, /<td data-cell-type="number">12000<\/td><td data-cell-type="number">11496\.47<\/td><td data-cell-type="number">95\.8<\/td>/);
+    // Var. % is a ratio with a percent format (95.8 -> 0.958); the amounts keep "#,##0.00".
+    assert.match(on, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">12000<\/td><td data-cell-type="number" data-cell-format-str="#,##0\.00">11496\.47<\/td><td data-cell-type="number" data-cell-format-str="0\.00%">0\.958<\/td>/);
 
     const off = renderExcel({ compareTo: false });
     assert.doesNotMatch(off, /Reference Amount|Variation/);
-    assert.doesNotMatch(off, /<td data-cell-type="number">12000<\/td>/);
+    assert.doesNotMatch(off, /<td data-cell-type="number"[^>]*>12000<\/td>/);
   });
 
   it('every header is translated [es_ES]', () => {
@@ -775,12 +782,14 @@ describe('balance-sheet template-excel.hbs', () => {
     const header = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
     assert.deepEqual(
       [...header.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]),
-      ['Grupo', 'Profundidad', 'Tipo', 'Código', 'Nombre', 'Importe', 'Importe de Referencia', 'Variación', 'Variación %']
+      ['Grupo', 'Nivel', 'Tipo', 'Subtotal', 'Código', 'Nombre', 'Importe', 'Importe de Referencia', 'Variación', 'Variación %']
     );
   });
 });
 
 // ── CSV (jsreport render path, recipe 'text') ───────────────────────────────
+
+const csvTable = (csv) => csvTableLines(csv, META_BASE.filters.length);
 
 function renderCsv({ compareTo, locale = 'en_US', rows = ROWS } = {}) {
   const built = buildJsreportHelpersString(HELPERS_CODE);
@@ -814,26 +823,35 @@ describe('balance-sheet helpers.js', () => {
 });
 
 describe('balance-sheet template-csv.hbs', () => {
-  it('emits real comma-separated text — a header line plus one line per row, no HTML', () => {
+  it('separates the filter lines from the column header with one blank line (ETP-6722)', () => {
+    const lines = renderCsv({ compareTo: false }).split('\n');
+    const afterFilters = 1 + META_BASE.filters.length;
+    assert.equal(lines[afterFilters], '');
+    assert.match(lines[afterFilters + 1], /^Group;Level;Type;/);
+  });
+
+  it('emits real semicolon-separated text — a header line plus one line per row, no HTML', () => {
     const csv = renderCsv({ compareTo: false });
     assert.doesNotMatch(csv, /Missing helper/);
     assert.doesNotMatch(csv, /</, 'the CSV export must contain no markup at all');
-    const lines = csv.trim().split('\n');
+    // ETP-6722 — the title and one "label;value" line per filter come first.
+    assert.deepEqual(csv.split('\n').slice(0, 3), ['Balance Sheet', 'Year;2026', 'Account Level;Account']);
+    const lines = csvTable(csv);
     assert.equal(lines.length, ROWS.length + 1);
-    assert.equal(lines[0], 'Group,Depth,Type,Code,Name,Amount');
+    assert.equal(lines[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
   });
 
-  it('writes the group, the tree depth, the account type and the raw dot-decimal amount', () => {
-    const lines = renderCsv({ compareTo: false }).trim().split('\n');
-    assert.equal(lines[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85`);
-    assert.equal(lines[5], `${PASIVO},3,Account,129,Resultados del ejercicio,36967.9`);
+  it('writes the group, the tree depth, the account type and the plain amount with a decimal comma', () => {
+    const lines = csvTable(renderCsv({ compareTo: false }));
+    assert.equal(lines[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85`);
+    assert.equal(lines[5], `${PASIVO};3;Account;No;129;Resultados del ejercicio;36967,90`);
     assert.doesNotMatch(lines.join('\n'), /-157\.271,85/, 'amounts must never go through formatCurrency in the CSV export');
   });
 
   it('carries the group on EVERY data line, not only the band starts', () => {
-    const lines = renderCsv({ compareTo: false }).trim().split('\n').slice(1);
+    const lines = csvTable(renderCsv({ compareTo: false })).slice(1);
     assert.deepEqual(
-      lines.map((l) => l.split(',')[0]),
+      lines.map((l) => l.split(';')[0]),
       [ACTIVO, ACTIVO, ACTIVO, ACTIVO, PASIVO, PASIVO]
     );
   });
@@ -846,24 +864,26 @@ describe('balance-sheet template-csv.hbs', () => {
 
   it('quotes a group name containing a comma through csvField', () => {
     const rows = ROWS.map((r) => ({ ...r, group: 'Activo, corriente' }));
-    for (const line of renderCsv({ compareTo: false, rows }).trim().split('\n').slice(1)) {
-      assert.ok(line.startsWith('"Activo, corriente",'), `group must be quoted: ${line}`);
+    for (const line of csvTable(renderCsv({ compareTo: false, rows })).slice(1)) {
+      assert.ok(line.startsWith('"Activo, corriente";'), `group must be quoted: ${line}`);
     }
   });
 
   it('appends the reference-amount and variation columns only when compareTo === "true"', () => {
-    const on = renderCsv({ compareTo: true }).trim().split('\n');
-    assert.equal(on[0], 'Group,Depth,Type,Code,Name,Amount,Reference Amount,Variation,Variation %');
-    assert.equal(on[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85,-100000,-57271.85,-57.27`);
+    const on = csvTable(renderCsv({ compareTo: true }));
+    assert.equal(on[0], 'Group;Level;Type;Subtotal;Code;Name;Amount;Reference Amount;Variation;Variation %');
+    assert.equal(on[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85;-100000,00;-57271,85;-57,27`);
 
-    const off = renderCsv({ compareTo: false }).trim().split('\n');
-    assert.equal(off[0], 'Group,Depth,Type,Code,Name,Amount');
-    assert.equal(off[1], `${ACTIVO},0,Heading,A.B,ACTIVO CORRIENTE,-157271.85`);
+    const off = csvTable(renderCsv({ compareTo: false }));
+    assert.equal(off[0], 'Group;Level;Type;Subtotal;Code;Name;Amount');
+    assert.equal(off[1], `${ACTIVO};0;Heading;Yes;A.B;ACTIVO CORRIENTE;-157271,85`);
   });
 
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv({ compareTo: true, locale: 'es_ES' });
-    assert.equal(csv.trim().split('\n')[0], 'Grupo,Profundidad,Tipo,Código,Nombre,Importe,Importe de Referencia,Variación,Variación %');
+    assert.equal(csvTable(csv)[0], 'Grupo;Nivel;Tipo;Subtotal;Código;Nombre;Importe;Importe de Referencia;Variación;Variación %');
+    // A.B has a listed child ("Sí"); the "129" account is a leaf ("No").
+    assert.deepEqual(csvTable(csv).slice(1).map((l) => l.split(';')[3]), ['Sí', 'Sí', 'No', 'Sí', 'No', 'Sí']);
   });
 });
 
@@ -945,7 +965,7 @@ function excelColumn(html, index) {
   );
 }
 
-/** RFC 4180 field split for one CSV line (quoted fields may hold commas). */
+/** RFC 4180 field split for one CSV line (';'-separated; quoted fields may hold separators). */
 function csvFields(line) {
   const fields = [];
   let cur = '';
@@ -957,7 +977,7 @@ function csvFields(line) {
       else if (ch === '"') quoted = false;
       else cur += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ',') { fields.push(cur); cur = ''; }
+    else if (ch === ';') { fields.push(cur); cur = ''; }
     else cur += ch;
   }
   fields.push(cur);
@@ -967,7 +987,7 @@ function csvFields(line) {
 for (const { report, dir, contract } of TYPE_REPORTS) {
   describe(`${report} exports — Type column (ETP-5663)`, () => {
     it('the contract declares every export header and type name in en_US and es_ES', () => {
-      for (const key of ['hdrGroup', 'hdrDepth', 'hdrType', 'hdrCode', 'hdrName', 'E', 'C', 'D', 'S', 'T']) {
+      for (const key of ['hdrGroup', 'hdrDepth', 'hdrType', 'hdrSubtotal', 'subtotalYes', 'subtotalNo', 'hdrCode', 'hdrName', 'E', 'C', 'D', 'S', 'T']) {
         assert.ok(contract.labels?.[key]?.en_US, `${key} must have an en_US label`);
         assert.ok(contract.labels?.[key]?.es_ES, `${key} must have an es_ES label`);
       }
@@ -993,8 +1013,17 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
       });
 
       it(`CSV: same Type values as the Excel export [${locale}]`, () => {
-        const lines = renderExportCsv(dir, typeMeta(contract, locale)).trim().split('\n').slice(1);
+        const lines = csvTable(renderExportCsv(dir, typeMeta(contract, locale))).slice(1);
         assert.deepEqual(lines.map((l) => csvFields(l)[2]), expected);
+      });
+
+      it(`Subtotal: Yes for a row that lists children or a formula heading, No for leaves and mirror accounts [${locale}]`, () => {
+        const meta = typeMeta(contract, locale);
+        const yes = meta.labels.subtotalYes;
+        const no = meta.labels.subtotalNo;
+        const want = [yes, yes, yes, no, yes, yes, no, no];
+        assert.deepEqual(excelColumn(renderExportExcel(dir, meta), 3), want);
+        assert.deepEqual(csvTable(renderExportCsv(dir, meta)).slice(1).map((l) => csvFields(l)[3]), want);
       });
     }
 
@@ -1003,11 +1032,11 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
         it(`CSV and Excel headers are identical, every one translated [${locale}, compareTo=${compareTo}]`, () => {
           const meta = typeMeta(contract, locale, compareTo);
           const excel = excelHeader(renderExportExcel(dir, meta));
-          const csv = csvFields(renderExportCsv(dir, meta).split('\n')[0]);
+          const csv = csvFields(csvTable(renderExportCsv(dir, meta))[0]);
           assert.deepEqual(csv, excel);
           const l = meta.labels;
           assert.deepEqual(excel, [
-            l.hdrGroup, l.hdrDepth, l.hdrType, l.hdrCode, l.hdrName, l.amount,
+            l.hdrGroup, l.hdrDepth, l.hdrType, l.hdrSubtotal, l.hdrCode, l.hdrName, l.amount,
             ...(compareTo ? [l.amount_ref] : []),
             ...(compareTo && l.variationAmount ? [l.variationAmount, l.variationPct] : []),
           ]);
@@ -1015,7 +1044,7 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
 
         it(`every CSV data line has as many fields as the header [${locale}, compareTo=${compareTo}]`, () => {
           const rows = [...TYPE_ROWS, { ...TYPE_ROWS[1], name: 'Comma, and "quotes"', group: 'A, B' }];
-          const lines = renderExportCsv(dir, typeMeta(contract, locale, compareTo), rows).trim().split('\n');
+          const lines = csvTable(renderExportCsv(dir, typeMeta(contract, locale, compareTo), rows));
           const width = csvFields(lines[0]).length;
           for (const line of lines) assert.equal(csvFields(line).length, width, line);
         });
@@ -1024,7 +1053,7 @@ for (const { report, dir, contract } of TYPE_REPORTS) {
 
     it('CSV neutralizes formula triggers in the Type cell and in the headers', () => {
       const meta = typeMeta(contract, 'en_US', false, { T: '=1+1', C: '+cmd', hdrType: '@SUM(A1)' });
-      const lines = renderExportCsv(dir, meta).trim().split('\n');
+      const lines = csvTable(renderExportCsv(dir, meta));
       assert.equal(csvFields(lines[0])[2], "'@SUM(A1)");
       assert.equal(csvFields(lines[2])[2], "'+cmd");
       assert.equal(csvFields(lines[5])[2], "'=1+1");
@@ -1066,7 +1095,7 @@ const FACT_QUERIES = ['query', 'splitQuery', 'periodQuery', 'splitPeriodQuery'];
 // The predicates every ledger read shares, whatever it computes from them (E1: same as `sql.query`).
 const SHARED_PREDICATES = [
   "fa.ad_client_id IN ('__CLIENT_ID__')",
-  "('__ORGID__' = '' OR ad_isorgincluded(fa.ad_org_id, '__ORGID__', fa.ad_client_id) <> -1)",
+  ORG_PREDICATE,
   "('__ACCTSCHEMAID__' = '' OR fa.c_acctschema_id = '__ACCTSCHEMAID__')",
   "('__BPARTNERID__' = '' OR fa.c_bpartner_id = '__BPARTNERID__')",
   "('__PRODUCTID__' = '' OR fa.m_product_id = '__PRODUCTID__')",
@@ -1079,8 +1108,9 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
     });
 
     it(`${key} counts R/C only when they fall before the column end date (ETP-6065), never drops them wholesale`, () => {
-      assert.match(SQLS[key], /factaccttype (NOT )?IN \('R', 'C'\)/);
-      assert.doesNotMatch(SQLS[key], /AND fa\.factaccttype NOT IN \('R', 'C'\) AND/, 'no shared WHERE exclusion');
+      assert.match(SQLS[key], /factaccttype (NOT )?IN \('R', 'C', 'D'\)/);
+      assert.doesNotMatch(SQLS[key], /factaccttype (NOT )?IN \('R', 'C'\)/, 'the year close divide-up entries (D) are always part of the predicate');
+      assert.doesNotMatch(SQLS[key], /AND fa\.factaccttype NOT IN \('R', 'C', 'D'\) AND/, 'no shared WHERE exclusion');
     });
 
     it(`${key} never reads __DATEFROM__ — a balance is cumulative, never a range`, () => {
@@ -1096,6 +1126,45 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
       for (const col of ['b.t', 'b.st', 'b.pt']) assert.ok(SQLS[key].includes(`(d.dateacct < ${col} OR (d.dateacct = ${col} AND NOT d.is_rc))`), `${key} ${col}`);
       assert.doesNotMatch(SQLS[key], /d\.dateacct\s*(>=|<=)/);
     }
+  });
+
+  it('no key checks the org tree per fact_acct line; the P&L predicate appears once per ledger read (query: posted + net_income + 2 in prior_from; splitQuery: 1 + 2 in prior_from)', () => {
+    const EXPECTED = { query: 4, splitQuery: 3, periodQuery: 1, splitPeriodQuery: 1 };
+    for (const key of FACT_QUERIES) {
+      assert.doesNotMatch(SQLS[key], /ad_isorgincluded\(fa\./, key);
+      assert.equal(countOf(SQLS[key], ORG_PREDICATE), EXPECTED[key], key);
+    }
+  });
+
+  it('prior_from reads the last regularization through the same org IN-list subquery, never per line (ETP-6405)', () => {
+    for (const key of ['query', 'splitQuery']) {
+      const cte = SQLS[key].slice(SQLS[key].indexOf('prior_from AS ('));
+      const end = cte.indexOf('), ', 20);
+      const body = cte.slice(0, end);
+      assert.equal(countOf(body, ORG_PREDICATE), 2, `${key}: f and f_ref`);
+      assert.match(body, /fa\.factaccttype = 'R' AND fa\.dateacct < \(SELECT s FROM fy\)/, key);
+      assert.match(body, /fa\.factaccttype = 'R' AND fa\.dateacct < \(SELECT s_ref FROM fy\)/, key);
+    }
+  });
+
+  it('the first day of a fiscal year is MIN(c_period.startdate) of yearId / referenceYearId (ETP-6405)', () => {
+    const fy = SQL.slice(SQL.indexOf('fy AS ('), SQL.indexOf('prior_from AS ('));
+    assert.match(fy, /SELECT MIN\(p\.startdate\) FROM c_period p WHERE p\.ad_client_id IN \('__CLIENT_ID__'\) AND NOT \(TRUE AND \('__YEARID__' = '' OR p\.c_year_id <> '__YEARID__'\)\)\) AS s,/);
+    assert.match(fy, /AND \('__REFERENCEYEARID__' = '' OR p\.c_year_id <> '__REFERENCEYEARID__'\)\)\) AS s_ref/);
+  });
+
+  it('blank yearId / referenceYearId / orgId leave no placeholder in the new CTEs (ETP-6405)', () => {
+    for (const key of ['query', 'splitQuery']) {
+      // sql.query still needs a yearId (see the blank-filter test above); blank referenceYearId / orgId / compare must leave nothing.
+      const extra = key === 'splitQuery' ? { splitNodeId: 'N1', splitBy: 'org' } : { yearId: 'Y1' };
+      const out = apply(SQLS[key], { acctSchemaId: 'S1', dateTo: '2026-12-31', compareTo: 'false', ...extra });
+      assert.doesNotMatch(out, /__[A-Z_]+__/, key);
+    }
+  });
+
+  it('only query materializes the facts CTE (no gain measured on the other keys)', () => {
+    assert.ok(SQLS.query.includes('facts AS MATERIALIZED ('));
+    for (const key of FACT_QUERIES.filter((k) => k !== 'query')) assert.doesNotMatch(SQLS[key], /facts AS MATERIALIZED/, key);
   });
 
   it('periodQuery and splitPeriodQuery return the columns the engine reads', () => {
@@ -1141,18 +1210,19 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
 describe('balance-sheet SQL — the on-the-fly result (129) is reported on the income-summary node only (ETP-6083, E2)', () => {
   it('sql.query: result_onthefly(_ref) come from net_income, the posted branch contributes NULL', () => {
     assert.match(SQL, /FROM posted UNION ALL SELECT \(SELECT node_id FROM income_summary\)/);
-    const posted = SQL.slice(SQL.indexOf('facts AS ('), SQL.indexOf('FROM posted'));
+    const posted = SQL.slice(SQL.indexOf('facts AS MATERIALIZED ('), SQL.indexOf('FROM posted'));
     assert.match(posted, /NULL::numeric AS result_dr_minus_cr,\s*NULL::numeric AS result_dr_minus_cr_ref/);
     assert.match(SQL, /SUM\(f\.result_dr_minus_cr\) AS result_onthefly, SUM\(f\.result_dr_minus_cr_ref\) AS result_onthefly_ref/);
   });
 
   it('sql.query: the on-the-fly part is the same R/E net income the old CTE summed (excluding R/C)', () => {
-    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS ('));
+    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS MATERIALIZED ('));
     assert.match(cte, /ev\.accounttype IN \('R', 'E'\)/);
     // ETP-6065: closing-aware (one optional clause per end bound, stripped when blank), so the prior year's result is not summed on top of an opening entry.
-    assert.match(cte, /AND \('__YEARID__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < /);
-    assert.match(cte, /AND \('__DATETO__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < '__DATETO__'::date\)/);
-    assert.match(cte, /AND \('__TOREFERENCEDATE__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < '__TOREFERENCEDATE__'::date\)/);
+    // ETP-6405: the year close's divide-up entries (D) are treated like R/C.
+    assert.match(cte, /AND \('__YEARID__' = '' OR fa\.factaccttype NOT IN \('R', 'C', 'D'\) OR fa\.dateacct < /);
+    assert.match(cte, /AND \('__DATETO__' = '' OR fa\.factaccttype NOT IN \('R', 'C', 'D'\) OR fa\.dateacct < '__DATETO__'::date\)/);
+    assert.match(cte, /AND \('__TOREFERENCEDATE__' = '' OR fa\.factaccttype NOT IN \('R', 'C', 'D'\) OR fa\.dateacct < '__TOREFERENCEDATE__'::date\)/);
   });
 
   it('periodQuery: own_result* are NULL for every ordinary account and set on the income-summary row', () => {
@@ -1165,12 +1235,35 @@ describe('balance-sheet SQL — the on-the-fly result (129) is reported on the i
     assert.match(summary, /d\.re_amt/);
   });
 
-  it('splitQuery / splitPeriodQuery: result columns are NULL unless the income-summary account is inside the split subtree', () => {
+  it('splitQuery: result columns are NULL unless the income-summary or retained-earnings account is inside the split subtree', () => {
     for (const col of ['result_onthefly', 'result_onthefly_ref']) {
-      assert.ok(SQLS.splitQuery.includes(`CASE WHEN (SELECT node_id FROM income_summary) IN (SELECT node_id FROM sub) THEN f.${col} END AS ${col}`), col);
+      assert.ok(SQLS.splitQuery.includes(`CASE WHEN (SELECT node_id FROM income_summary) IN (SELECT node_id FROM sub) OR (SELECT node_id FROM retained) IN (SELECT node_id FROM sub) THEN f.${col} END AS ${col}`), col);
     }
+  });
+
+  it('splitPeriodQuery: own_result* follow the same rule through the has_is / has_re flags', () => {
+    assert.match(SQLS.splitPeriodQuery, /has_is FROM flags|\(SELECT node_id FROM income_summary\) IN \(SELECT node_id FROM sub\) AS has_is/);
+    assert.ok(SQLS.splitPeriodQuery.includes('(SELECT node_id FROM retained) IN (SELECT node_id FROM sub) AS has_re'));
     for (const col of ['own_result', 'own_result_sly', 'own_result_prev']) {
-      assert.ok(SQLS.splitPeriodQuery.includes(`CASE WHEN (SELECT node_id FROM income_summary) IN (SELECT node_id FROM sub) THEN f.${col} END AS ${col}`), col);
+      assert.ok(SQLS.splitPeriodQuery.includes(`CASE WHEN (SELECT has_is FROM flags) OR (SELECT has_re FROM flags) THEN f.${col} END AS ${col}`), col);
+    }
+  });
+
+  it('retained node = the schema retained-earnings account, falling back to the income-summary one; scope prior only when they differ (ETP-6405)', () => {
+    for (const key of FACT_QUERIES) {
+      assert.ok(SQLS[key].includes('gl.retainedearning_acct'), key);
+      assert.ok(SQLS[key].includes("retained AS ( SELECT COALESCE((SELECT vc.account_id FROM c_acctschema_gl gl JOIN c_validcombination vc ON vc.c_validcombination_id = gl.retainedearning_acct WHERE gl.c_acctschema_id = '__ACCTSCHEMAID__' LIMIT 1), (SELECT node_id FROM income_summary)) AS node_id )"), key);
+    }
+    // result columns on the retained node: only the prior part, scope 'prior' only when retained <> income summary.
+    assert.match(SQL, /SELECT \(SELECT node_id FROM retained\), \(SELECT prior_dr_minus_cr FROM net_income\)/);
+    assert.ok(SQL.includes("CASE WHEN (SELECT node_id FROM retained) <> (SELECT node_id FROM income_summary) THEN 'prior' END"));
+    assert.ok(SQL.includes("THEN (SELECT f FROM prior_from) END"));
+    assert.ok(SQLS.splitQuery.includes("AS result_scope"));
+    assert.ok(SQLS.periodQuery.includes('MAX(f.own_result_scope) AS own_result_scope'));
+    assert.ok(SQLS.splitPeriodQuery.includes("THEN 'prior' END AS own_result_scope"));
+    // period queries: the fiscal-year start of each bucket end is MIN(startdate) of the year containing it.
+    for (const key of ['periodQuery', 'splitPeriodQuery']) {
+      assert.match(SQLS[key], /SELECT MIN\(p2\.startdate\) FROM c_period p2 WHERE p2\.c_year_id = /, key);
     }
   });
 });
@@ -1224,6 +1317,13 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
   it('the subtitle reads "As of <Hasta>" / "a <Hasta>" in the locale date format', () => {
     assert.match(render('en_US', { dateTo: '2026-12-31' }), /<div class="report-subtitle">As of 12\/31\/2026<\/div>/);
     assert.match(render('es_ES', { dateTo: '2026-12-31' }), /<div class="report-subtitle">a 31\/12\/2026<\/div>/);
+  });
+
+  it('the filter grid names the compared range from `periods`, only when comparing (ETP-6722 CP-12)', () => {
+    const periods = '2026-01-01..2026-12-31|2025-01-01..2025-12-31|2024-01-01..2024-12-31';
+    assert.match(render('en_US', { columns: 'total', compareMode: 'sly', periods }), /<span>Compared with: <\/span><strong>01\/01\/2025 – 12\/31\/2025<\/strong>/);
+    assert.match(render('es_ES', { columns: 'total', compareMode: 'prev', periods }), /<span>Comparado con: <\/span><strong>01\/01\/2024 – 31\/12\/2024<\/strong>/);
+    assert.doesNotMatch(render('en_US', { columns: 'total', compareMode: 'none', periods }), /Compared with:/);
   });
 
   it('no subtitle when the render carries no Hasta', () => {

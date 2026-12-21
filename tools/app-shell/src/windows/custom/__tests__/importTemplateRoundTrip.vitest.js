@@ -1,3 +1,8 @@
+// @covers tools/app-shell/src/windows/custom/financial-account/bankStatementImportFields.js
+// @covers tools/app-shell/src/windows/custom/financial-account/bankStatementImportPipeline.js
+// @covers tools/app-shell/src/windows/custom/financial-account/statementAmount.js
+// @covers tools/app-shell/src/windows/custom/contacts/contactsImportDescriptor.js
+// @covers tools/app-shell/src/windows/custom/product/productImportDescriptor.js
 import { describe, it, vi, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -784,7 +789,12 @@ describe('ETP-4954 — the template sample row is localized and still round-trip
     for (const { locale, dict } of LOCALES) {
       const { row } = templateRowFor(dict);
       for (const field of FIELDS) {
-        assert.equal(row[field.target], uiFor(dict)(field.exampleKey),
+        // ETP-6719: the CSV never depends on the language, so a numeric example is always
+        // written with a decimal comma, whatever the locale's own spelling is.
+        const expected = ['out', 'in'].includes(field.target)
+          ? uiFor(dict)(field.exampleKey).replace('.', ',')
+          : uiFor(dict)(field.exampleKey);
+        assert.equal(row[field.target], expected,
           `${locale}: example for "${field.target}" is not the locale's own value`);
       }
     }
@@ -814,18 +824,14 @@ describe('ETP-4954 — the template sample row is localized and still round-trip
       'the date example must be the same string in every locale');
   });
 
-  it('DOES localize the amount examples — es uses the decimal comma, en the decimal point', () => {
-    // The counterpart to the date: amounts are read by `parseStatementAmount`, which handles
-    // both conventions, so here the sample row must show the reader their own.
+  it('writes the amount examples with a decimal comma in every locale (the CSV does not depend on the language)', () => {
+    // ETP-6719: buildTemplateCsv writes numbers with a decimal comma whatever the session
+    // language, so en_US no longer gets "150.00". The parser still reads both conventions.
     const byLocale = Object.fromEntries(LOCALES.map(({ locale, dict }) => [locale, templateRowFor(dict).row]));
-    assert.equal(byLocale.en_US.out, '150.00');
-    assert.equal(byLocale.en_US.in, '0.00');
-    assert.equal(byLocale.es_ES.out, '150,00');
-    assert.equal(byLocale.es_ES.in, '0,00');
-    assert.equal(byLocale.es_AR.out, '150,00');
-    assert.equal(byLocale.es_AR.in, '0,00');
-    assert.ok(new Set(LOCALES.map(({ dict }) => templateRowFor(dict).row.out)).size > 1,
-      'the amount example must differ between locales, unlike the date');
+    for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+      assert.equal(byLocale[locale].out, '150,00', `${locale}: out`);
+      assert.equal(byLocale[locale].in, '0,00', `${locale}: in`);
+    }
   });
 
   it('parses every locale\'s amount examples to the same numbers', () => {

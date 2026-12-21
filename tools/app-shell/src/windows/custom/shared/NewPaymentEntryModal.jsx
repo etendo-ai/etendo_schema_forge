@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { WarningIcon } from '@phosphor-icons/react';
+import { WarningIcon, XIcon } from '@phosphor-icons/react';
+import { PopupButton } from '@/components/contract-ui/PopupButton.jsx';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { DateField } from '@/components/ui/date-field';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -365,6 +366,9 @@ function mapMethods(json) {
     // backend, which is why every read goes through isTransferMethod() below rather than reading
     // the field directly — the name heuristic stays as the fallback for those deployments only.
     isBankTransfer: m.isBankTransfer,
+    // ETP-6247 CP-54: a remittance method (Remesa de cobro/pago). The backend refuses a manual
+    // payment registered with it, so the dialog never proposes one. `false` on an older backend.
+    isRemittance: m.isRemittance === true,
   }));
 }
 
@@ -379,15 +383,28 @@ function mapSources(json) {
 
 /** Default method id: the first account's default (by name) if present, else the first method. */
 function pickMethodId(accList, methList) {
+  // ETP-6247 CP-54: a remittance method is never proposed — a manual payment with it is refused.
+  const usable = methList.filter(m => !m.isRemittance);
   const def = accList[0]?.defaultMethod;
-  const match = def ? methList.find(m => m.name === def) : null;
-  return (match || methList[0])?.id || '';
+  const match = def ? usable.find(m => m.name === def) : null;
+  return (match || usable[0])?.id || '';
 }
 
-/** Default method id: the invoice's own method (if valid), else the legacy per-account heuristic. */
-function pickDefaultMethodId(accJson, accList, methList) {
+/** True when the invoice's own method is a remittance one: it is collected/paid by remittance. */
+function invoiceIsByRemittance(accJson, methList) {
   const invoiceMethodId = accJson?.defaultMethodId;
-  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId)) return invoiceMethodId;
+  return !!invoiceMethodId && methList.some(m => m.id === invoiceMethodId && m.isRemittance);
+}
+
+/**
+ * Default method id: the invoice's own method (if valid and not a remittance one), else the legacy
+ * per-account heuristic. An invoice by remittance leaves the method empty (ETP-6247 CP-54): the
+ * user picks the real method, or adds the invoice to a remittance instead.
+ */
+function pickDefaultMethodId(accJson, accList, methList) {
+  if (invoiceIsByRemittance(accJson, methList)) return '';
+  const invoiceMethodId = accJson?.defaultMethodId;
+  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId && !m.isRemittance)) return invoiceMethodId;
   return pickMethodId(accList, methList);
 }
 
@@ -458,6 +475,56 @@ function extractSaveError(json, ui) {
     messageKeys: extractBackendMessageKeys(json),
     messageParams: extractBackendMessageParams(json),
   }) || raw;
+}
+
+// ETP-6247 CP-54: the 422 of a manual receipt / payment confirmed with a remittance payment method.
+// It is not a field to fix in the dialog but a rule of the flow, so it reads as a toast (the dialog
+// stays open with its values) instead of the inline error line. Detected by messageKeys, never by text.
+const REMITTANCE_METHOD_REFUSAL_KEYS = ['ETGO_ReceiptRemittanceMethodManual', 'ETGO_PaymentRemittanceMethodManual'];
+
+function isRemittanceMethodRefusal(json) {
+  const keys = extractBackendMessageKeys(json);
+  return Array.isArray(keys) && keys.some((key) => REMITTANCE_METHOD_REFUSAL_KEYS.includes(key));
+}
+
+/** The failed register request as an Error, flagged when it must be toasted instead of shown inline. */
+function buildSaveError(json, ui) {
+  const err = new Error(extractSaveError(json, ui));
+  err.showAsToast = isRemittanceMethodRefusal(json);
+  return err;
+}
+
+/** First missing-input problem blocking a save, as `{ messageKey, dateInvalid }`, or null. */
+function findSubmitInputError({ date, scheduleId, accountId }) {
+  if (!date) return { messageKey: 'paymentDateRequired', dateInvalid: true };
+  if (!scheduleId) return { messageKey: 'paymentRequestFailed', dateInvalid: false };
+  if (!accountId) return { messageKey: 'paymentAccountRequired', dateInvalid: false };
+  return null;
+}
+
+/** The registerPayment request body (without the PIS creditor fields, added by the caller). */
+function buildRegisterPaymentBody(f) {
+  const { balance, process, payment, writeoff, writeoffInfo } = f;
+  return {
+    scheduleId: f.scheduleId,
+    actual_payment: String(balance.amount),
+    payment_date: f.date,
+    fin_financial_account_id: f.accountId,
+    fin_paymentmethod_id: f.methodId || undefined,
+    process, // 'draft' | 'confirm'
+    creditSources: balance.consumedSources,
+    overpaymentAction: overpaymentActionFor(balance),
+    // Conversion rate when the invoice and account currencies differ (ETP-4504); the
+    // backend recomputes the account-currency amount authoritatively from this rate.
+    conversionRate: (f.isForeign && f.rate != null) ? String(f.rate) : undefined,
+    // Edit mode: update this existing draft instead of creating a new one.
+    paymentId: payment?.id || undefined,
+    // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
+    // anyway, since a disabled switch is a convenience rather than a boundary.
+    writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
+      ? true
+      : undefined,
+  };
 }
 
 /**
@@ -763,6 +830,7 @@ function ExcessBand({ balance, currency, ui, canLeaveCredit }) {
     );
   }
   const card = (mode, title, hint, testid) => (
+    // popup-button-ok: selectable excess-mode card in the body, not a footer button
     <button
       type="button"
       data-testid={testid}
@@ -832,6 +900,7 @@ function Psd2InactiveWarning({ ui, accountId }) {
     >
       <span>{ui('cpPsd2InactiveBody')}</span>
       {accountId && (
+        // popup-button-ok: inline text link in the warning banner, not a footer button
         <button
           type="button"
           onClick={() => navigate(`/financial-account/${accountId}?edit=true`)}
@@ -1010,7 +1079,11 @@ function PaymentModalFooter({
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderTop: `1px solid ${BORDER1}`, background: 'hsl(var(--card))', flexShrink: 0 }}>
-      <button type="button" onClick={requestClose} disabled={saving} style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: 'none', outline: 'none', background: 'transparent', color: INK, font: '500 14px/24px Inter', cursor: 'pointer' }}>{ui('cancel')}</button>
+      <PopupButton
+        variant="secondary"
+        onClick={requestClose}
+        disabled={saving}
+        data-testid="PopupButton__7727b3">{ui('cancel')}</PopupButton>
       {pisPolling ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }} data-testid="cp-pis-waiting">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, font: '500 14px/24px Inter', color: INK }}>
@@ -1031,32 +1104,23 @@ function PaymentModalFooter({
             {pisWaitingLabel(pisPolling, pisWindowClosed, ui, pisChecking)}
           </span>
           {pisWindowClosed && (
-            <button
-              type="button" data-testid="cp-pis-reopen"
-              onClick={onReopenPis}
-              className="bg-[hsl(var(--foreground))] text-primary-foreground"
-              style={{ height: 32, padding: '0 12px', borderRadius: 360, border: 'none', outline: 'none', font: '500 14px/24px Inter', cursor: 'pointer' }}
-            >
+            <PopupButton data-testid="cp-pis-reopen" labelOnly onClick={onReopenPis}>
               {ui('cpPisReopen')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button" data-testid="cp-pis-cancel-wait"
-            onClick={cancelPisWait}
-            style={{ height: 32, padding: '0 12px', borderRadius: 360, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', color: INK, font: '500 14px/24px Inter', cursor: 'pointer' }}
-          >
+          <PopupButton variant="secondary" data-testid="cp-pis-cancel-wait" onClick={cancelPisWait}>
             {ui('cpPisCancelWait')}
-          </button>
+          </PopupButton>
         </div>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" data-testid="cp-save-draft" onClick={onSaveDraft} disabled={saveDisabled} style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', boxShadow: '0 1px 2px hsl(var(--foreground) / .05)', color: INK, font: '500 14px/24px Inter', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: saveDisabled ? 'not-allowed' : 'pointer', opacity: saveDisabled ? 0.5 : 1 }}>
-            {floppy}{ui('save')}
-          </button>
-          <button type="button" data-testid="cp-confirm" onClick={onConfirm} disabled={confirmDisabled} className="bg-[hsl(var(--foreground))] text-primary-foreground hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] transition-colors" style={{ height: 40, padding: '8px 12px', borderRadius: 360, border: 'none', outline: 'none', font: '500 14px/24px Inter', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: confirmDisabled ? 'not-allowed' : 'pointer', opacity: confirmDisabled ? 0.45 : 1 }}>
+          <PopupButton variant="secondary" icon={floppy} data-testid="cp-save-draft" onClick={onSaveDraft} disabled={saveDisabled}>
+            {ui('save')}
+          </PopupButton>
+          <PopupButton data-testid="cp-confirm" onClick={onConfirm} disabled={confirmDisabled}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
             {confirmLabel}
-          </button>
+          </PopupButton>
         </div>
       )}
     </div>
@@ -1153,6 +1217,8 @@ export default function NewPaymentEntryModal({
   const [accountId, setAccountId] = useState('');
   const [methods, setMethods] = useState([]);
   const [methodId, setMethodId] = useState('');
+  // ETP-6247 CP-54: the invoice's own method is a remittance one, so the method starts empty.
+  const [invoiceByRemittance, setInvoiceByRemittance] = useState(false);
   const [sources, setSources] = useState([]);
   const [scheduleId, setScheduleId] = useState(scheduleIdProp || '');
   // ETP-5434 — the modal's wait is split in TWO, because the two things it used to gate together
@@ -1279,6 +1345,7 @@ export default function NewPaymentEntryModal({
         if (cancelled) return;
         setAccounts(accList);
         setMethods(methList);
+        setInvoiceByRemittance(invoiceIsByRemittance(accJson, methList));
         bpPreferredAccountIdRef.current = accJson?.bpPreferredAccountId || '';
         // Edit mode prefills from the draft instead of picking defaults. It needs only these two
         // responses (accJson/accList/methList) — never the credit sources — which is why it can run
@@ -1727,33 +1794,20 @@ export default function NewPaymentEntryModal({
     // alone: it would hand a payment to a bank channel that is switched off (ETP-4891). A draft
     // stays allowed — it moves no money.
     if (blocksPsd2Confirm(psd2Blocked, process)) return;
-    if (!date) { setDateInvalid(true); setError(ui('paymentDateRequired')); return; }
-    if (!scheduleId) { setError(ui('paymentRequestFailed')); return; }
-    if (!accountId) { setError(ui('paymentAccountRequired')); return; }
+    const inputError = findSubmitInputError({ date, scheduleId, accountId });
+    if (inputError) {
+      if (inputError.dateInvalid) setDateInvalid(true);
+      setError(ui(inputError.messageKey));
+      return;
+    }
     setDateInvalid(false);
     setSaving(true);
     setError(null);
     try {
-      const body = {
-        scheduleId,
-        actual_payment: String(balance.amount),
-        payment_date: date,
-        fin_financial_account_id: accountId,
-        fin_paymentmethod_id: methodId || undefined,
-        process, // 'draft' | 'confirm'
-        creditSources: balance.consumedSources,
-        overpaymentAction: overpaymentActionFor(balance),
-        // Conversion rate when the invoice and account currencies differ (ETP-4504); the
-        // backend recomputes the account-currency amount authoritatively from this rate.
-        conversionRate: (isForeign && rate != null) ? String(rate) : undefined,
-        // Edit mode: update this existing draft instead of creating a new one.
-        paymentId: payment?.id || undefined,
-        // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
-        // anyway, since a disabled switch is a convenience rather than a boundary.
-        writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
-          ? true
-          : undefined,
-      };
+      const body = buildRegisterPaymentBody({
+        scheduleId, balance, date, accountId, methodId, process, isForeign, rate, payment,
+        writeoff, writeoffInfo,
+      });
       // PIS only ever accompanies the primary "confirm" action — Guardar
       // borrador keeps recording a plain manual payment, byte-for-byte
       // unchanged, even when the PIS block is showing. Only the creditor fields
@@ -1770,7 +1824,7 @@ export default function NewPaymentEntryModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.response?.error || json?.response?.status === -1) {
-        throw new Error(extractSaveError(json, ui));
+        throw buildSaveError(json, ui);
       }
       const data = json?.response?.data || {};
       if (body.pis && data.pisPaymentUrl && data.pisPaymentId) {
@@ -1786,7 +1840,8 @@ export default function NewPaymentEntryModal({
       }
       onSaved?.(data, process === 'confirm' ? 'deposited' : 'draft');
     } catch (err) {
-      setError(err.message || ui('cpSaveFailed'));
+      if (err.showAsToast) toast.error(err.message);
+      else setError(err.message || ui('cpSaveFailed'));
     } finally {
       setSaving(false);
     }
@@ -1867,7 +1922,7 @@ export default function NewPaymentEntryModal({
 
   // Floppy + check icons for the footer actions (Figma).
   const floppy = (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={FG4} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={FG4} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
   );
 
   return (
@@ -1884,10 +1939,10 @@ export default function NewPaymentEntryModal({
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '8px 20px', minHeight: 44, flexShrink: 0 }}>
           <h2 style={{ margin: 0, font: '600 20px/28px Inter', color: INK }}>{title}</h2>
         </div>
-        <button
-          type="button" onClick={requestClose} aria-label={ui('close')} data-testid="cp-cancel"
-          style={{ position: 'absolute', top: 6, right: 8, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 360, color: FG4, cursor: 'pointer', background: 'none', border: 'none', outline: 'none', fontSize: 20, lineHeight: 1, zIndex: 1 }}
-        >×</button>
+        <PopupButton
+          variant="close" onClick={requestClose} aria-label={ui('close')} data-testid="cp-cancel"
+          style={{ position: 'absolute', top: 6, right: 8, zIndex: 1 }}
+        ><XIcon size={20} aria-hidden="true" data-testid="XIcon__7727b3" /></PopupButton>
 
         {/* body */}
         <div
@@ -1964,6 +2019,11 @@ export default function NewPaymentEntryModal({
                   staticOptions={methods}
                   data-testid="cp-method-select" />
               )}
+              {!fieldsLoading && invoiceByRemittance && !methodId && (
+                <p data-testid="cp-method-remittance-note" style={{ margin: 0, font: '400 12px/16px Inter', color: 'hsl(var(--muted-foreground))' }}>
+                  {ui(dir === 'in' ? 'paymentMethodByRemittanceIn' : 'paymentMethodByRemittanceOut')}
+                </p>
+              )}
             </Field>
             <Field label={ui('account')} required data-testid="Field__7727b3">
               {fieldsLoading ? (
@@ -2028,6 +2088,7 @@ export default function NewPaymentEntryModal({
               <div><div style={{ font: '400 12px/16px Inter', color: FG2 }}>{ui('cpApplied')}</div><div style={{ font: '500 14px/20px Inter' }}><MoneyAmount value={balance.funds} currency={currency} tone="neutral" currencyDisplay="narrowSymbol" data-testid="MoneyAmount__cp-applied" /></div></div>
               <div style={{ flex: 1 }} />
               <div style={{ textAlign: 'right' }} data-testid="cp-delta-cell"><div style={{ font: '400 12px/16px Inter', color: FG2 }}>{deltaLabel}</div><div style={{ font: '600 14px/20px Inter' }}><MoneyAmount value={Math.abs(balance.diff)} currency={currency} tone="neutral" className={balance.isPartial ? 'text-[hsl(var(--destructive))]' : 'text-[var(--status-success-fg)]'} currencyDisplay="narrowSymbol" data-testid="MoneyAmount__cp-delta" /></div></div>
+              {/* popup-button-ok: in-body equalize action (8px control in the amounts panel), not a footer button */}
               <button type="button" data-testid="cp-equalize" onClick={balance.equalize} style={{ height: 32, padding: '0 12px', borderRadius: 8, border: `1px solid ${BORDER2}`, outline: 'none', background: 'hsl(var(--card))', boxShadow: '0 1px 2px hsl(var(--foreground) / .05)', cursor: 'pointer', color: INK, font: '500 14px/24px Inter' }}>{ui('cpEqualize')}</button>
             </div>
             {/* ETP-4797 — sits directly under the amount strip, which already spells out the

@@ -150,6 +150,9 @@ const BACKEND_ERROR_MAP = {
   // caught it.
   'The tax ID is not a valid NIF, CIF or NIE.': 'backendError.taxIdInvalidFormat',
   'The tax ID check digit does not match. Review the number.': 'backendError.taxIdInvalidCheckDigit',
+  // ETP-6361 — core AD_MESSAGE `PeriodNotAvailable` as an exact English text: the invoice inbox
+  // stored it before it recorded the message keys, so those rows are recognised by their text.
+  'The Period does not exist or it is not opened': 'backendError.periodNotAvailable',
   // ETP-5031 — BusinessPartnerHandler validates the Contacts `TaxID` server-side too, and there
   // the document type can be a passport (EM_OBTIK_Tax_ID_Key = '3'), which the two rules above
   // do not cover. Same principle as them: the wording must match what the browser-side
@@ -450,6 +453,8 @@ const BACKEND_ERROR_MAP = {
 // M_MOVEMENT_POST, M_INVENTORY_POST and M_INTERNAL_CONSUMPTION_POST1, so stock movements,
 // physical inventory and internal consumption get it for free.
 const BACKEND_ERROR_KEY_MAP = {
+  // ETP-6112 - duplicate fiscal year (409 duplicate_key); messageParams.fiscalYear is interpolated.
+  ETGO_FiscalYearDuplicate: 'backendError.fiscalYearDuplicate',
   ProductNotNullAndMovementQtyZero: 'backendError.docLinesWithoutQuantity',
   InoutLineWithoutLocator: 'backendError.docLinesWithoutLocator',
   LocatorWithNotAvailableStatus: 'backendError.docLinesLocatorNotAvailable',
@@ -511,9 +516,24 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_InvoiceFieldsLockedStatus: 'backendError.invoiceStatusDimensionsLocked',
   ETGO_InvoiceFieldsLockedSiiSent: 'backendError.invoiceSiiSentReferenceLocked',
   ETGO_InvoiceReactivateFiscalRectified: 'backendError.invoiceReactivateFiscalRectified',
+  // ETP-6247 CP-61 — an invoice with voided or returned payments cannot be reactivated (Classic
+  // refuses it too). `messageParams.payments` is an array of document numbers, so
+  // translateInvoiceReactivateVoidedPayments joins it with the locale conjunction ahead of this route.
+  ETGO_InvoiceReactivateVoidedPayments: 'backendError.invoiceReactivateVoidedPayments',
+  // ETP-6759 — an invoice already sent to TicketBAI cannot be reactivated (the TicketBAI module's
+  // own TBAI_REACTIVATE_INV refuses it in the database); InvoiceReactivationGuard refuses it first.
+  ETGO_InvoiceReactivateTbaiSent: 'backendError.invoiceReactivateTbaiSent',
+  // ETP-6247 CP-43 — an invoice in a (non-voided) remittance cannot be reactivated. The sentence
+  // depends on the remittance status, so translateInvoiceReactivateInRemittance picks it ahead of
+  // this generic route; the entry stays so the key is recognised as mapped.
+  ETGO_InvoiceReactivateInRemittance: 'backendError.invoiceReactivateInRemittance.pending',
   // ETP-6413 — com.etendoerp.go ProcessedOrderDimensionFence: project / cost center of a processed
   // sales order (header or line). Same stale-screen-only, generic-sentence rationale as above.
   ETGO_ProcessedOrderDimensionsLocked: 'backendError.processedOrderDimensionsLocked',
+  // ETP-6413 — com.etendoerp.go InactiveDimensionFence: a dimension (project or costcenter) set while its
+  // accounting dimension is inactive in the accounting schema. `messageParams.fields` is dropped:
+  // generic sentence, same rationale as the dimension-lock entries above.
+  ETGO_AccountingDimensionInactive: 'backendError.accountingDimensionInactive',
   // ETP-5745 CP-9 — com.etendoerp.go RectificationTotalGuard: completing a rectificativa whose
   // total, added to every other COMPLETED rectificativa of the same origin, would exceed the
   // origin invoice's own total. `messageParams.originTotal`/`rectifiedTotal` are dropped here —
@@ -693,6 +713,11 @@ const BACKEND_ERROR_KEY_MAP = {
   // backend's localized text is shown — never a sentence without the number.
   ETGO_InvoiceInRemittance: 'backendError.invoiceInRemittance',
   ETGO_PaymentInRemittance: 'backendError.paymentInRemittance',
+  // ETP-6247 CP-54 — a manual receipt / payment confirmed with a remittance payment method (422,
+  // RemittanceMethodPaymentGuard): those payments are only generated from a remittance. The sentence
+  // carries no parameters, so the key route always renders it.
+  ETGO_ReceiptRemittanceMethodManual: 'backendError.receiptRemittanceMethodManual',
+  ETGO_PaymentRemittanceMethodManual: 'backendError.paymentRemittanceMethodManual',
   // The whole invoice is remitted: sent NEXT TO ETGO_InvoiceInRemittance (with error.fullyRemitted),
   // so "solo puedes registrar 0,00 €" is never shown. translateInvoiceFullyInRemittance picks it
   // ahead of the key route, which would otherwise take the first key.
@@ -763,12 +788,61 @@ export function extractBackendMessageParams(payload) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
     return extractRemittanceRefusalParams(payload);
   }
-  return Object.keys(params).length > 0 ? params : extractRemittanceRefusalParams(payload);
+  if (Object.keys(params).length === 0) return extractRemittanceRefusalParams(payload);
+  // ETP-6247: ETGO_PaymentInRemittance may carry positional messageParams as well as the top-level
+  // remittance keys; the named values it renders come from the top-level ones.
+  return extractBackendMessageKeys(payload)?.includes(PAYMENT_IN_REMITTANCE_KEY)
+    ? { ...params, ...extractRemittanceRefusalParams(payload) }
+    : params;
 }
 
 const INVOICE_IN_REMITTANCE_KEY = 'ETGO_InvoiceInRemittance';
 const INVOICE_FULLY_IN_REMITTANCE_KEY = 'ETGO_InvoiceFullyInRemittance';
 const PAYMENT_IN_REMITTANCE_KEY = 'ETGO_PaymentInRemittance';
+
+/**
+ * ETP-6247 — the id of the remittance a refused payment action (`ETGO_PaymentInRemittance`) names, so
+ * the failure toast can offer «Ver remesa». `undefined` for any other body or when the id is absent.
+ *
+ * @param {object|null|undefined} payload parsed JSON error body
+ * @returns {string|undefined}
+ */
+export function extractPaymentInRemittanceId(payload) {
+  if (!extractBackendMessageKeys(payload)?.includes(PAYMENT_IN_REMITTANCE_KEY)) return undefined;
+  const error = payload?.error ?? payload?.response?.error ?? payload;
+  return nonEmptyString(error?.remittanceId) ?? undefined;
+}
+
+/**
+ * ETP-6247 — sonner options for a refusal toast keyed `ETGO_PaymentInRemittance`: a «Ver remesa»
+ * action that opens the remittance the body names, persistent like the list's toast. `{}` for any
+ * other body, a missing id, a malformed body or no navigator (hook outside a router).
+ *
+ * @param {object|null|undefined} payload parsed JSON error body
+ * @param {(key: string) => string} ui the UI translator
+ * @param {((path: string) => void)|null|undefined} navigate
+ */
+export function paymentInRemittanceToastOptions(payload, ui, navigate) {
+  const remittanceId = extractPaymentInRemittanceId(payload);
+  if (!remittanceId || !navigate) return {};
+  return {
+    duration: Infinity,
+    closeButton: true,
+    action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${remittanceId}`) },
+  };
+}
+
+/**
+ * ETP-6247 — params of `ETGO_PaymentInRemittance`: the remittance number plus the remittance status
+ * label, which the backend (any remittance status now) sends as `remittanceStatusLabel` (already in
+ * the request language). Absent label -> no `status` param, so the key route yields (UNFILLED_PARAM)
+ * and the backend's own sentence is shown.
+ */
+function paymentInRemittanceParams(error, remittance) {
+  const status = nonEmptyString(error?.remittanceStatusLabel);
+  const statusCode = nonEmptyString(error?.remittanceStatus);
+  return { remittance, ...(status ? { status } : {}), ...(statusCode ? { statusCode } : {}) };
+}
 
 /**
  * ETP-6247 — the two remittance refusals of `InvoiceRemittance` (com.etendoerp.go) send their values
@@ -801,7 +875,7 @@ function extractRemittanceRefusalParams(payload) {
     if (payable == null || payable === '' || !Number.isFinite(Number(payable))) return { remittance };
     return { remittance, amount: formatCurrency(nonEmptyString(error?.currency) ?? '', Number(payable)) };
   }
-  if (keys.includes(PAYMENT_IN_REMITTANCE_KEY)) return { remittance };
+  if (keys.includes(PAYMENT_IN_REMITTANCE_KEY)) return paymentInRemittanceParams(error, remittance);
   return undefined;
 }
 
@@ -969,6 +1043,118 @@ function translateInvoiceReactivateFiscalRectified(messageKeys, messageParams, t
   return resolveLocaleKey(t, 'backendError.invoiceReactivateFiscalRectified', { fiscalSystem, rectificativas });
 }
 
+const INVOICE_REACTIVATE_REMITTANCE_KEY = 'ETGO_InvoiceReactivateInRemittance';
+
+/** Remittance status codes whose label key is `remittanceStatus<Code>` (Pe, Pr, Sb, Ct, Pt, Cp, Pp). */
+function remittanceStatusLabel(status, t) {
+  if (typeof status !== 'string' || status.length < 2) return status ?? '';
+  const code = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+  return resolveLocaleKey(t, `remittanceStatus${code}`) ?? status;
+}
+
+/**
+ * ETP-6247 CP-43 — the sentence for an invoice that sits in remittance(s), by remittance status:
+ * PE  -> take it out of the remittance; PR/SB -> reactivate the remittance first; CT/CP -> collected;
+ * PT/PP -> paid. Shared by the live 422, the form-view pre-check and the bulk bar row preview, so the
+ * three read identically. `remittances` is a list of document numbers; `status` the (first)
+ * remittance status code. With 2+ remittances each is listed with its own status (when given as
+ * `{ documentNo, status }`) and the single-status `status` arg is ignored. `null` when there is no
+ * remittance number to name.
+ *
+ * @param {string[]|string|undefined} remittances document number(s)
+ * @param {string|undefined} status remittance status code (PE/PR/SB/CT/PT/CP/PP)
+ * @param {function} t translator
+ */
+export function formatReactivateInRemittance(remittances, status, t) {
+  const list = Array.isArray(remittances) ? remittances : [];
+  // Entries may be plain document numbers (live 422) or `{ documentNo, status }` (GET enrichment).
+  const entries = list
+    .map(r => (r && typeof r === 'object' ? { no: r.documentNo, status: r.status } : { no: r, status: null }))
+    .filter(e => e.no != null && e.no !== '');
+  if (entries.length >= 2) {
+    // Each remittance has its own status: list each with its own label when known, never one label
+    // for all. Numbers without a status (live-422 fallback) are listed bare.
+    const names = joinWithConjunction(entries.map(e => (e.status
+      ? `${e.no} (${remittanceStatusLabel(String(e.status).toUpperCase(), t)})` : String(e.no))), t);
+    return resolveLocaleKey(t, 'backendError.invoiceReactivateInRemittance.multiple', { remittances: names });
+  }
+  const single = entries[0];
+  const names = single ? String(single.no) : nonEmptyString(remittances);
+  if (!names) return null;
+  const rawStatus = single?.status ?? status;
+  const code = typeof rawStatus === 'string' ? rawStatus.toUpperCase() : '';
+  let variant = 'pending';
+  if (code === 'PR' || code === 'SB') variant = 'sent';
+  else if (code === 'CT' || code === 'CP') variant = 'collected';
+  else if (code === 'PT' || code === 'PP') variant = 'paid';
+  return resolveLocaleKey(t, `backendError.invoiceReactivateInRemittance.${variant}`,
+    { remittances: names, status: remittanceStatusLabel(code, t) });
+}
+
+/**
+ * `ETGO_InvoiceReactivateInRemittance` (InvoiceReactivationGuard, ETP-6247 CP-43): special-cased
+ * ahead of the generic key route, which would use a single sentence for every remittance status.
+ * `messageParams`: `remittances` (document numbers), `remittanceStatuses` (the status code of each, same
+ * order), `remittanceStatus` (the first one's), `remittanceId`. With 2+ remittances the numbers and
+ * statuses are zipped so each is named with its own status; a missing or length-mismatched
+ * `remittanceStatuses` falls back to the numbers alone plus the single `remittanceStatus`.
+ */
+function translateInvoiceReactivateInRemittance(messageKeys, messageParams, t) {
+  if (!Array.isArray(messageKeys) || !messageKeys.includes(INVOICE_REACTIVATE_REMITTANCE_KEY)) return null;
+  if (!messageParams || typeof messageParams !== 'object') return null;
+  const { remittances, remittanceStatuses, remittanceStatus } = messageParams;
+  const zipped = Array.isArray(remittances) && Array.isArray(remittanceStatuses)
+    && remittances.length === remittanceStatuses.length
+    ? remittances.map((documentNo, i) => ({ documentNo, status: remittanceStatuses[i] }))
+    : remittances;
+  return formatReactivateInRemittance(zipped, remittanceStatus, t);
+}
+
+const INVOICE_REACTIVATE_VOIDED_PAYMENTS_KEY = 'ETGO_InvoiceReactivateVoidedPayments';
+
+/**
+ * The sentence for an invoice that has voided or returned receipts/payments (ETP-6247 CP-61), the
+ * document numbers joined with the locale conjunction. Shared by the live 422 and the GET-enrichment
+ * previews (`reactivationBlockedReason === 'voidedPayments'`), so all read identically. `null` when
+ * no document number is available (the backend's own text is shown instead).
+ *
+ * @param {string[]|string|undefined} payments payment document number(s)
+ * @param {function} t translator
+ */
+export function formatReactivateVoidedPayments(payments, t) {
+  const list = (Array.isArray(payments) ? payments : [payments]).filter((p) => p != null && p !== '');
+  if (list.length === 0) return null;
+  return resolveLocaleKey(t, 'backendError.invoiceReactivateVoidedPayments', { payments: joinWithConjunction(list, t) });
+}
+
+/** `ETGO_InvoiceReactivateVoidedPayments` (InvoiceReactivationGuard, 422): see formatReactivateVoidedPayments. */
+function translateInvoiceReactivateVoidedPayments(messageKeys, messageParams, t) {
+  if (!Array.isArray(messageKeys) || !messageKeys.includes(INVOICE_REACTIVATE_VOIDED_PAYMENTS_KEY)) return null;
+  if (!messageParams || typeof messageParams !== 'object') return null;
+  return formatReactivateVoidedPayments(messageParams.payments, t);
+}
+
+/**
+ * `ETGO_PaymentInRemittance` (ETP-6247): the status is the SPA's own label of the remittance status
+ * code (`remittanceStatus`, same labels as the invoice sentence and the remittance screens), then the
+ * backend's `remittanceStatusLabel`, then the bare code. `null` (generic route / backend text) when
+ * there is no remittance number or no status at all.
+ */
+function translatePaymentInRemittance(messageKeys, messageParams, t) {
+  if (!Array.isArray(messageKeys) || !messageKeys.includes(PAYMENT_IN_REMITTANCE_KEY)) return null;
+  if (!messageParams || typeof messageParams !== 'object') return null;
+  const remittance = nonEmptyString(messageParams.remittance);
+  if (!remittance) return null;
+  const code = nonEmptyString(messageParams.statusCode);
+  let status = nonEmptyString(messageParams.status);
+  if (code) {
+    const label = remittanceStatusLabel(code.toUpperCase(), t);
+    status = label !== code.toUpperCase() ? label : (status ?? code);
+  }
+  if (!status) return null;
+  return resolveLocaleKey(t, 'backendError.paymentInRemittance', { remittance, status });
+}
+
 const RECTIFICATION_CODE_REQUIRED_KEY = 'ETGO_InvoiceRectificationCodeRequired';
 
 /**
@@ -1041,6 +1227,28 @@ function translateExchangeRateMissing(messageKeys, messageParams, t) {
   if (messageKeys.includes(EXCHANGE_RATE_MISSING_ON_COMPLETE_KEY)) {
     return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnComplete',
       { orgCurrency, documentCurrency });
+  }
+  return null;
+}
+
+// Specialised key translators that must run BEFORE the generic key route, in precedence order:
+// each composes its sentence from params (or a join) that the generic route cannot interpolate.
+// ETP-5826 duplicate refusals pick their sentence from a param; ETP-5745 fiscal-rectified needs a
+// conjunction join; ETP-6247 CP-43 reactivate-in-remittance depends on the remittance status;
+// ETP-5745 CP-19 rectification-code-required needs the same conjunction join.
+const SPECIALISED_KEY_TRANSLATORS = [
+  translatePaymentTermConflict,
+  translateInvoiceReactivateFiscalRectified,
+  translateInvoiceReactivateInRemittance,
+  translateInvoiceReactivateVoidedPayments,
+  translatePaymentInRemittance,
+  translateRectificationCodeRequired,
+];
+
+function translateSpecialisedKeys(options, t) {
+  for (const translate of SPECIALISED_KEY_TRANSLATORS) {
+    const translated = translate(options.messageKeys, options.messageParams, t);
+    if (translated !== null) return translated;
   }
   return null;
 }
@@ -2212,6 +2420,10 @@ function pickBackendErrorText(data) {
   if (err?.message) return err.message;
   if (typeof err === 'string') return err;
   if (data?.message) return data.message;
+  // Flat IMP-5 refusal `{error:"validation_error", detail}` (a customization's 422, e.g. the
+  // purchase-invoice import tax row on an invoice that is not an import, ETP-6284): `detail` is the
+  // backend's already-localized sentence. Without this the user saw a bare "Error 422".
+  if (typeof data?.error === 'string' && typeof data?.detail === 'string' && data.detail) return data.detail;
   return extractFirstResponseErrorsMessage(data);
 }
 
@@ -2342,20 +2554,8 @@ export function translateBackendError(msg, t, options = {}) {
   const fullyRemitted = translateInvoiceFullyInRemittance(options.messageKeys, options.messageParams, t);
   if (fullyRemitted !== null) return fullyRemitted;
 
-  // ETP-5826: same reason — the duplicate refusals pick their sentence from a param.
-  const paymentTermConflict = translatePaymentTermConflict(options.messageKeys, options.messageParams, t);
-  if (paymentTermConflict !== null) return paymentTermConflict;
-
-  // ETP-5745: before the key route too — see translateInvoiceReactivateFiscalRectified for why
-  // this one message needs a join behavior the generic key route's toInterpolationParams can't give it.
-  const reactivateFiscal = translateInvoiceReactivateFiscalRectified(
-    options.messageKeys, options.messageParams, t);
-  if (reactivateFiscal !== null) return reactivateFiscal;
-
-  // ETP-5745 CP-19: same reason — translateRectificationCodeRequired's conjunction join too.
-  const rectificationCodeRequired = translateRectificationCodeRequired(
-    options.messageKeys, options.messageParams, t);
-  if (rectificationCodeRequired !== null) return rectificationCodeRequired;
+  const specialised = translateSpecialisedKeys(options, t);
+  if (specialised !== null) return specialised;
 
   // Key route first: it is the only one that can resolve a message whose text is unmatchable by
   // construction. Runs even when `msg` is empty — the keys alone carry enough to say what failed.

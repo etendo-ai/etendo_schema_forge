@@ -25,6 +25,7 @@ Receive material back into stock after a sales-side return flow. The window is o
 - Header interaction: the header form exposes movement date, business partner, warehouse, dependent partner address, a read-only sales order field, tracking number, and notes.
 - Line interaction: the child table and form expose line number, product, movement quantity, UOM, order quantity, and sales-order-line context.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record — including a customer-issued return document, if the customer provides one (ETP-5124; this is the only place that document is attached — see the ETP-5124 note below, which reverted the ETP-4408 preview-panel upload slot).
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 - **Header progress badge (ETP-5549):** `ReturnMaterialReceiptInvoicedBadge` shows the read-only `invoiceStatus` percentage as "Facturado N%" (`invoiced`). Shared `ProgressFieldBadge` (`tools/app-shell/src/windows/custom/shared/`) rendered in the detail topbar via `decisions.json → window.customComponents.topbarExtra`, shown only when the document is completed (CO), including 0% (neutral tone); the badge shows a 16px `ProgressRing` left of the text (track only at 0%, partial arc at 1-99%, green at 100%) and the tone is neutral for 0-99% and success at 100%; hidden in any other status or when the field is missing.
 
@@ -580,7 +581,7 @@ and verify the title, the «Completada» badge and that «Ver factura» opens th
 **Automated evidence.** `tools/app-shell/src/windows/custom/return-material-receipt/__tests__/ConfirmWithCreditButton.spec.jsx`,
 `tools/app-shell/src/windows/custom/return-material-receipt/__tests__/index.test.js`,
 `e2e/tests/flows/purchases/return-material-receipt.mocked.spec.js`,
-`e2e/tests/flows/sales-purchases/return-row-confirm-rectify.mocked.spec.js`.
+`e2e/tests/flows/sales-purchases/return-bulk-unpost.mocked.spec.js` (row-hover Confirmar describe).
 
 ## Accounting visibility — "Show Accounting Fields" (ETP-5684)
 
@@ -839,3 +840,11 @@ doc-type filter".
 
 Manual check: Ventas → Albarán de devolución → Nuevo, note the number, pick a customer. The number and the doc type stay the
 same, and Save stores that number.
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Crear factura rectificativa" (`action-create-return-invoice`).
+Left badges (status pill, invoiced badge (`ReturnMaterialReceiptInvoicedBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.

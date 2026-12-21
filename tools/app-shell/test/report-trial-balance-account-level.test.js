@@ -1,3 +1,4 @@
+// @covers artifacts/report-trial-balance/template.hbs
 // @covers artifacts/report-trial-balance/report-contract.json
 // @covers tools/app-shell/vite-plugins/report-api.js
 // @covers artifacts/report-general-ledger/report-contract.json
@@ -296,16 +297,16 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     it(`renders the clickable account-link span at level 'S' — ${branch.name} branch`, () => {
       const html = renderTemplate({ accountLevel: 'S', groupBy: branch.groupBy });
       assert.match(html, /<span class="account-link"/);
-      assert.match(html, /trial-balance-drilldown/);
-      assert.match(html, /accountId:'ACC-1'/);
-      assert.match(html, /accountValue:'4300'/);
+      assert.match(html, /data-report-action="trial-balance-drilldown"/);
+      assert.match(html, /data-account-id="ACC-1"/);
+      assert.match(html, /data-account-value="4300"/);
     });
 
     for (const level of ['D', 'C', 'E']) {
       it(`renders the account code as plain text at level '${level}' — ${branch.name} branch`, () => {
         const html = renderTemplate({ accountLevel: level, groupBy: branch.groupBy });
         assert.doesNotMatch(html, /<span class="account-link"/);
-        assert.doesNotMatch(html, /trial-balance-drilldown/);
+        assert.doesNotMatch(html, /data-report-action="trial-balance-drilldown"/);
         // The code itself is still shown.
         assert.match(html, /<td>4300<\/td>/);
       });
@@ -329,8 +330,8 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     assert.notEqual(start, -1, 'expected an acct-total closing row per account block');
     const totalRow = html.slice(start, html.indexOf('</tr>', start));
     assert.match(totalRow, /<span class="account-link"/, 'the drill-down link must live on the account total row');
-    assert.match(totalRow, /accountId:'ACC-1'/);
-    assert.match(totalRow, /accountValue:'4300'/);
+    assert.match(totalRow, /data-account-id="ACC-1"/);
+    assert.match(totalRow, /data-account-value="4300"/);
     assert.match(totalRow, /<td>Clientes<\/td>/, 'the total row also carries the account name');
     // ...and nowhere else: exactly one link per account block.
     assert.equal((html.match(/<span class="account-link"/g) || []).length, 1);
@@ -502,6 +503,21 @@ describe('report-trial-balance chart tree queries', () => {
     assert.match(query, /elementlevel = '__ACCOUNTLEVEL__'/);
     assert.doesNotMatch(query, /ad_isorgincluded/);
     assert.doesNotMatch(query, /__PERIODS__/);
+  });
+
+  it('keeps sql.query scoped to the schema account element on both elementvalue joins', () => {
+    const scope = "(SELECT ase.c_element_id FROM c_acctschema_element ase WHERE ase.c_acctschema_id = '__ACCTSCHEMAID__' AND ase.elementtype = 'AC' LIMIT 1)";
+    const count = (hay, needle) => hay.split(needle).length - 1;
+    const evJoin = `JOIN c_elementvalue ev ON ev.c_elementvalue_id = a.anc_id AND ev.c_element_id = ${scope}`;
+    const ancJoin = `JOIN c_elementvalue anc_ev ON anc_ev.c_elementvalue_id = eu.anc_id AND anc_ev.c_element_id = ${scope}`;
+    assert.equal(count(query, evJoin), 1);
+    assert.equal(count(query, ancJoin), 1);
+  });
+
+  it('leaves treeQuery and periodQuery elementvalue joins unscoped by the schema account element', () => {
+    for (const sql of [treeQuery, periodQuery]) {
+      assert.doesNotMatch(sql, /JOIN c_elementvalue ev ON ev\.c_elementvalue_id = [^\n]*?AND ev\.c_element_id = \(SELECT ase\./);
+    }
   });
 
   it('treeQuery returns chart nodes plus leaf x dimension rows, not filtered by account level', () => {
@@ -718,8 +734,9 @@ describe('trial balance — Classic semantics and the include-closing-entries pa
   });
 
   for (const [name, sql] of [['query', query], ['treeQuery', treeQuery], ['periodQuery', periodQuery]]) {
-    it(`${name}: R/C count as movements only when the parameter is on and they precede the end date`, () => {
-      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < /);
+    it(`${name}: every O/R/C entry in the range counts as a movement when the parameter is on, with no end-date guard`, () => {
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true'/);
+      assert.doesNotMatch(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND/);
     });
   }
 
@@ -761,14 +778,21 @@ describe('trial balance + general ledger — closing-entry predicates in every q
       assert.ok(expr.includes('__INCLUDECLOSINGENTRIES__'), 'same movement rule as activity');
     });
 
-    it(`${name}: the include-closing-entries branch keeps R/C dated ON the end date out`, () => {
-      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < (?:'__DATETO__'::date|b\.t)\)/);
+    it(`${name}: the include-closing-entries branch counts R/C dated ON the end date (no '< end date' guard)`, () => {
+      assert.match(sql, /OR '__INCLUDECLOSINGENTRIES__' = 'true'/);
+      assert.doesNotMatch(sql, /\.dateacct < (?:'__DATETO__'::date|b\.(?:t|st|pt))\)/);
     });
   }
 
-  it('general ledger period filter is the Trial Balance clause (includeClosingEntries); the opening is unfiltered (ETP-6512)', () => {
-    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date)))";
-    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the TB closing-entries clause');
+  it('general ledger lists R/C dated on the end date unless balanceAtDate; the opening is unfiltered', () => {
+    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date OR '__BALANCEATDATE__' <> 'true')))";
+    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the closing-entries clause with the balanceAtDate escape');
+    const p = GL.parameters.find((x) => x.name === 'balanceAtDate');
+    assert.ok(p, 'balanceAtDate declared');
+    assert.equal(p.type, 'toggle');
+    assert.equal(p.default, false);
+    assert.equal(p.hidden, true);
+    assert.doesNotMatch(GL.sql.openingQuery, /BALANCEATDATE/);
     assert.doesNotMatch(GL.sql.openingQuery, /factaccttype\s+(NOT\s+)?IN/);
     assert.doesNotMatch(GL.sql.openingQuery, /'[RC]'/);
     assert.doesNotMatch(GL.sql.openingQuery, /INCLUDECLOSINGENTRIES/);

@@ -117,6 +117,14 @@ describe('RemittanceStatusBanner — automated remittance (SEPA file)', () => {
       expect(json.genericLabels[key], key).toEqual(expect.stringMatching(/\S/));
     }
   });
+
+  // ETP-6247: the banner names the button the user really sees («Descargar fichero SEPA»), not «Fichero SEPA».
+  it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('the file banners name the real download button in %s', (_loc, json) => {
+    const button = json.genericLabels.remittanceFileDownloadSepa;
+    for (const key of ['remittanceBannerCollectedFile', 'remittanceBannerPaidFile']) {
+      expect(json.genericLabels[key], key).toContain(button);
+    }
+  });
 });
 
 // ETP-6247 CP-14 — the PR and SB sentences name the settlement still to come («sin cobrar», «Pásala a
@@ -199,5 +207,16 @@ describe('RemittanceStatusBanner — title and description', () => {
     expect(paragraph).not.toBeNull();
     expect(paragraph).toContainElement(screen.getByTestId('remittance-banner-title'));
     expect(paragraph.querySelector('div, p, ul, ol, table, h1, h2, h3, h4, section')).toBeNull();
+  });
+
+  // ETP-6247 QA: the blue banner of a PENDING (PE) remittance read «pendiente de envío», which is the
+  // PR status («Pendiente de envío»); a PE remittance is not confirmed yet.
+  it.each([
+    ['en_US', enUS, 'Remittance pending confirmation'],
+    ['es_ES', esES, 'Remesa pendiente de confirmar'],
+    ['es_AR', esAR, 'Remesa pendiente de confirmar'],
+  ])('the PE banner title reads "%s" without naming the sending step', (_loc, dictionary, expected) => {
+    expect(dictionary.genericLabels.remittanceBannerPendingTitle).toBe(expected);
+    expect(dictionary.genericLabels.remittanceBannerPendingTitle).not.toMatch(/env[ií]o|to send/i);
   });
 });

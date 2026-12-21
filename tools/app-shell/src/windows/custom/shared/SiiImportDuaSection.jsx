@@ -3,23 +3,23 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import RequiredMark from '@/components/ui/required-mark.jsx';
-import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { parseCalendarDate } from '@/lib/dateOnly.js';
-import SiiPanelCard from '@/windows/custom/shared/SiiPanelCard.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { SII_IMPORT_DUA_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 
 /**
  * ETP-6284 — the import-with-DUA block of the purchase invoice, shown in the Lines tab while the
  * header check "Importación con DUA" (`etgoImportDua`, `ImportDuaLinesSection`) is on, behind the
- * `siiImportDua` capability (backend flag `sii-import-dua`, see `useSiiImportDuaEnabled`). One
- * card, no step numbers: the DUA data first, then `children` — the import tax lines
- * (`SiiImportTaxesSection`). It does NOT depend on SII: an organization that imports but does not
+ * `siiImportDua` capability (backend flag `sii-import-dua`, see `useSiiImportDuaEnabled`). The
+ * body of the grey "Importación con DUA" container (no card, no title of its own): the DUA data
+ * first, then `children` — the import tax lines (`SiiImportTaxesSection`). It does NOT depend on SII: an organization that imports but does not
  * file SII from Etendo uses it too. SII reads the same columns (C_Invoice.EM_Aeatsii_Dua /
  * _Fecha_Dua / _Multi_Dua) when it sends.
  *
- *   - Multiple DUA (`aeatsiiMultiDua`): the "Múltiple DUA" switch at the top right of the card.
+ *   - Multiple DUA (`aeatsiiMultiDua`): the "Múltiples DUA" checkbox (`SiiMultiDuaCheckbox`),
+ *     rendered by the caller in the container's header row, next to its collapse chevron.
  *   - DUA (`aeatsiiDua`) and DUA date (`aeatsiiFechaDua`): shown while Multiple DUA is off. With
  *     Multiple DUA on they move to each import tax line (SiiImportTaxesSection).
  *
@@ -39,11 +39,14 @@ import { SII_IMPORT_DUA_CAPABILITY, isCapabilityVisible } from '@/lib/capability
  * DUA format: a DUA has 18 characters. The counter and the warning are a hint only — the SII
  * module checks the DUA format for IGIC organizations only, so for IVA it must never block a save.
  *
- * DUA date vs accounting register date: a non-blocking warning when the DUA date is later than
- * Fecha registro contable (`aeatsiiFechaRegCont`); no warning while that date is empty. Classic
- * checks it only at send time (`SIIUtils.invoicePreviousValidations`), and the automatic background
- * send skips the invoice without a message, so the user is told here. With Multiple DUA the same
- * warning is shown by the import-taxes section over its rows' dates (`isDuaDateAfterAccountingDate`).
+ * DUA date vs the accounting date the user sees (`dateReference`, see `duaDateReference`): a
+ * non-blocking warning when the DUA date is later than it; no warning while that date is empty.
+ * For an organization in SII the reference is Fecha registro contable (`aeatsiiFechaRegCont`, SIF
+ * tab): Classic checks it only at send time (`SIIUtils.invoicePreviousValidations`), and the
+ * automatic background send skips the invoice without a message, so the user is told here. Any
+ * other organization has no SIF tab, so the field helper and the warning name — and compare
+ * against — the header's Fecha contable (`accountingDate`). With Multiple DUA the same warning is
+ * shown by the import-taxes section over its rows' dates (`isDuaDateAfterAccountingDate`).
  *
  * Writes go through `onChange` into DetailView's shared editing state, like every other header
  * field; the header save persists them.
@@ -56,9 +59,14 @@ function isChecked(value) {
 }
 
 // Prefixes of a customs complementary-liquidation number (Tipo factura LC). AEAT SII for IVA
-// rejects others with error 1271; Classic's IGIC validation
-// (SII2025ReceivedInvoicesValidations.evaluateDocNoForF5OrLCInvoices) requires CLC or 599.
-export const LC_PREFIXES = Object.freeze({ IVA: ['LC', 'A01', 'A02'], IGIC: ['CLC', '599'] });
+// rejects others with error 1271: LC, A01 and A02, plus the QZC, QRC, QCL and Q7C liquidations
+// the AEAT accepts too (QA CP-30: QZC766148759194413 came back Correcto). Classic's IGIC
+// validation (SII2025ReceivedInvoicesValidations.evaluateDocNoForF5OrLCInvoices) requires CLC or
+// 599.
+export const LC_PREFIXES = Object.freeze({
+  IVA: ['LC', 'A01', 'A02', 'QZC', 'QRC', 'QCL', 'Q7C'],
+  IGIC: ['CLC', '599'],
+});
 
 /**
  * True when a non-empty LC number does not start with an accepted prefix (hint only, never
@@ -95,6 +103,29 @@ export function isDuaDateAfterAccountingDate(duaDate, accountingRegisterDate) {
 export function isDuaLengthOff(value) {
   const length = String(value ?? '').trim().length;
   return length > 0 && length !== DUA_LENGTH;
+}
+
+/**
+ * The accounting date the DUA date is checked against, and the i18n keys that name it. `sii`:
+ * Fecha registro contable, which only exists in the SIF tab; `accounting`: the header's Fecha
+ * contable, the date an organization outside SII sees.
+ */
+export const DUA_DATE_REFERENCE = Object.freeze({
+  sii: Object.freeze({
+    field: 'aeatsiiFechaRegCont',
+    helperKey: 'sifDataTabs.dua.dateHelper',
+    hintKey: 'sifDataTabs.dua.dateAfterAccountingDate',
+  }),
+  accounting: Object.freeze({
+    field: 'accountingDate',
+    helperKey: 'sifDataTabs.dua.dateHelperAccountingDate',
+    hintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii',
+  }),
+});
+
+/** The DUA date reference for an organization: SII (SIF tab shown) or not. */
+export function duaDateReference(orgFilesSii) {
+  return orgFilesSii ? DUA_DATE_REFERENCE.sii : DUA_DATE_REFERENCE.accounting;
 }
 
 function DuaField({ label, htmlFor, required, aside, helper, children }) {
@@ -143,9 +174,28 @@ export function SiiLcPrefixHint({ ui, siiTypeKey, dua, multiDua, siiTaxType = nu
   );
 }
 
+/**
+ * The "Múltiples DUA" checkbox (`aeatsiiMultiDua`) of the import-with-DUA header row. Checked, the
+ * DUA and its date move from the header to each import tax line. Writes through `onChange` like
+ * the DUA fields.
+ */
+export function SiiMultiDuaCheckbox({ ui, checked, onChange, readOnly }) {
+  return (
+    <Checkbox
+      id="sif-multiDua"
+      checked={checked}
+      onChange={e => onChange?.('aeatsiiMultiDua', e.target.checked)}
+      disabled={readOnly}
+      className="text-sm font-medium text-foreground"
+      data-testid="Checkbox__siiMultiDua">
+      <span data-testid="Label__siiMultiDua">{ui('sifDataTabs.field.multiDua')}</span>
+    </Checkbox>
+  );
+}
+
 export default function SiiImportDuaSection({
   ui, siiTypeKey = null, getVal, getDateVal, onChange, readOnly, duaRequired: siiRequires = false,
-  children,
+  dateReference = DUA_DATE_REFERENCE.sii, children,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -159,28 +209,10 @@ export default function SiiImportDuaSection({
   // LC: the field holds the customs complementary-liquidation number, not an 18-char DUA.
   const isLc = siiTypeKey === 'LC';
   const showLengthHint = !isLc && isDuaLengthOff(dua);
-  const showDateHint = isDuaDateAfterAccountingDate(duaDate, getDateVal('aeatsiiFechaRegCont'));
-
-  const modeControl = (
-    <div className="flex items-center gap-2" data-testid="SiiImportDuaSection__mode">
-      <Switch
-        id="sif-multiDua"
-        checked={multiDua}
-        onCheckedChange={val => onChange?.('aeatsiiMultiDua', val)}
-        disabled={readOnly}
-        data-testid="Switch__siiMultiDua" />
-      <Label htmlFor="sif-multiDua" className="text-sm text-foreground font-medium" data-testid="Label__siiMultiDua">
-        {ui('sifDataTabs.field.multiDua')}
-      </Label>
-    </div>
-  );
+  const showDateHint = isDuaDateAfterAccountingDate(duaDate, getDateVal(dateReference.field));
 
   return (
-    <SiiPanelCard
-      title={ui('sifDataTabs.option.importDua')}
-      action={modeControl}
-      testId="SiiImportDuaSection__card"
-      data-testid="SiiPanelCard__siiImportDua">
+    <div className="space-y-4" data-testid="SiiImportDuaSection__body">
       {!multiDua && (
         <div className="grid grid-cols-2 gap-3" data-testid="SiiImportDuaSection__fields">
           <DuaField
@@ -212,7 +244,7 @@ export default function SiiImportDuaSection({
             label={ui('sifDataTabs.field.duaDate')}
             htmlFor="sif-duaDate"
             required={duaRequired}
-            helper={ui('sifDataTabs.dua.dateHelper')}
+            helper={ui(dateReference.helperKey)}
             data-testid="DuaField__duaDate">
             <DateField
               id="sif-duaDate"
@@ -239,12 +271,12 @@ export default function SiiImportDuaSection({
               dismissible={false}
               className="col-span-2"
               data-testid="SiiImportDuaSection__dateHint">
-              {ui('sifDataTabs.dua.dateAfterAccountingDate')}
+              {ui(dateReference.hintKey)}
             </InfoBanner>
           )}
         </div>
       )}
       {children}
-    </SiiPanelCard>
+    </div>
   );
 }

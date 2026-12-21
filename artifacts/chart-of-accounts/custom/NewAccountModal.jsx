@@ -14,6 +14,7 @@ import { ACCOUNT_TYPE_UI_KEYS } from './accountTypeLabels';
 import { parseBackendErrorMessage, translateBackendError } from '@/lib/backendErrors.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 /**
  * NewAccountModal — quick create dialog for a new sub-account.
  *
@@ -375,8 +376,10 @@ export default function NewAccountModal({
       data-testid="Dialog__2c756f">
       <DialogContent
         className="max-w-xl"
+        hideClose
         data-testid="new-account-modal"
       >
+        <PopupCloseButton onClick={onClose} data-testid="new-account-modal-close" />
         <DialogHeader data-testid="DialogHeader__2c756f">
           <DialogTitle
             className="text-lg font-semibold text-[hsl(var(--foreground))]"
@@ -467,24 +470,22 @@ export default function NewAccountModal({
         </div>
 
         <DialogFooter className="gap-2 pt-2" data-testid="DialogFooter__2c756f">
-          <button
-            type="button"
+          <PopupButton
+            variant="secondary"
             data-testid="new-account-modal-cancel"
             onClick={onClose}
             disabled={saving}
-            className="px-4 py-2 text-sm font-medium text-[hsl(var(--foreground))] bg-card border border-[hsl(var(--border-control))] rounded-full shadow-sm hover:bg-[hsl(var(--muted))] disabled:opacity-50 transition-colors"
           >
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             data-testid="new-account-modal-save"
             onClick={handleSave}
             disabled={saving}
-            className="px-5 py-2 text-sm font-medium text-primary-foreground bg-[hsl(var(--foreground))] rounded-full hover:bg-[hsl(var(--foreground))] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? ui('loading') : ui('save')}
-          </button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

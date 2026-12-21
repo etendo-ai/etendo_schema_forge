@@ -173,7 +173,7 @@ vi.mock('../i18n/useLocaleState.js', () => ({
 }));
 
 vi.mock('../hooks/useServiceWorker.js', () => ({
-  useServiceWorker: () => ({ checkForUpdate: vi.fn() }),
+  useServiceWorker: () => ({ checkForUpdate: vi.fn(), applyPendingUpdate: vi.fn(() => false) }),
 }));
 
 vi.mock('../hooks/useInstalledApps.js', () => ({
@@ -199,6 +199,9 @@ vi.mock('../lib/observability/RouteTracker.jsx', () => ({
 
 import { render, screen, within } from '@testing-library/react';
 import App, { fetchWindowAccess, __resetMenuAccessCacheForTest } from '../App.jsx';
+import {
+  fiscalConfigCacheEpoch, rememberedFiscalConfig, rememberFiscalConfig,
+} from '@/windows/custom/fiscal-config/fiscalConfigCache.js';
 import { MENU_ACCESS_UNREACHABLE } from '../lib/menuTree.js';
 
 describe('App', () => {
@@ -310,6 +313,33 @@ describe('session changes preserve feature-flag identity until logout', () => {
 
     runtimeSession.onSessionChange({ token: null, username: undefined, clientId: undefined });
     expect(clearIdentityContextMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ETP-6759 (review W2) — a fiscal configuration remembered for one user must not be there for the next.
+describe('session changes forget the remembered fiscal configurations', () => {
+  const SESSION = { token: null, username: 'ana', clientId: 'c1', selectedRole: { id: 'r1' } };
+
+  beforeEach(() => {
+    render(<App />);
+    runtimeSession.onSessionChange(SESSION);
+    rememberFiscalConfig('k', { profile: 'tbai' }, fiscalConfigCacheEpoch());
+  });
+
+  it.each([
+    ['logout (empty session)', { token: null, username: null, clientId: null, selectedRole: null }],
+    ['logout (no session)', null],
+    ['a role switch', { ...SESSION, selectedRole: { id: 'r2' } }],
+    ['a client switch', { ...SESSION, clientId: 'c2' }],
+    ['a user switch', { ...SESSION, username: 'luis' }],
+  ])('on %s', (_label, next) => {
+    runtimeSession.onSessionChange(next);
+    expect(rememberedFiscalConfig('k')).toBeUndefined();
+  });
+
+  it('keeps them on a token rotation', () => {
+    runtimeSession.onSessionChange({ ...SESSION, token: 'rotated' });
+    expect(rememberedFiscalConfig('k')).toEqual({ profile: 'tbai' });
   });
 });
 

@@ -12,7 +12,13 @@
   "entities": {
     "generalLedgerConfiguration": {
       "name": "General",
-      "javaQualifier": "generalLedgerConfigurationHandler",
+      "methods": [
+        "GET",
+        "GETBYID",
+        "POST",
+        "PUT",
+        "PATCH"
+      ],
       "fields": {
         "name": {
           "visibility": "editable",
@@ -20,7 +26,7 @@
           "section": "identity"
         },
         "gAAP": {
-          "visibility": "editable",
+          "visibility": "readOnly",
           "required": true,
           "section": "identity"
         },
@@ -93,6 +99,12 @@
     },
     "defaults": {
       "name": "Valores por defecto",
+      "methods": [
+        "GET",
+        "GETBYID",
+        "PUT",
+        "PATCH"
+      ],
       "fields": {
         "bankAsset": {
           "section": "bank"
@@ -222,6 +234,10 @@
     },
     "dimension": {
       "name": "Dimensiones",
+      "methods": [
+        "GET",
+        "GETBYID"
+      ],
       "fields": {
         "name": {
           "visibility": "readOnly",

@@ -25,6 +25,9 @@ vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicLedgerView from '../DynamicLedgerView.jsx';
 
 const REPORT = {
@@ -225,6 +228,21 @@ describe('DynamicLedgerView — openingEntryAmount from a drill-down link (ETP-6
     expect(ledgerQueries().at(-1)).not.toHaveProperty('openingEntryAmount');
     await exportPdf();
     expect(renderBody()).not.toHaveProperty('openingEntryAmount');
+  });
+});
+
+describe('DynamicLedgerView — balanceAtDate from a drill-down link', () => {
+  it('carries balanceAtDate "true" in the ledger query when the URL has it', async () => {
+    window.history.replaceState(null, '', '/?balanceAtDate=true');
+    renderView();
+    await loaded();
+    expect(ledgerQueries().at(-1).balanceAtDate).toBe('true');
+  });
+
+  it('carries no balanceAtDate without it', async () => {
+    renderView();
+    await loaded();
+    expect(ledgerQueries().at(-1)).not.toHaveProperty('balanceAtDate');
   });
 });
 

@@ -12,7 +12,7 @@ const stableToggleAll = vi.fn();
 const stableToggleRow = vi.fn();
 const stableSelectedIds = new Set();
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@phosphor-icons/react', async (importOriginal) => allIconsAs(() => null, importOriginal));
@@ -44,10 +44,11 @@ vi.mock('../useFiscalMonitor.js', () => ({
   SII_RECIBIDAS_ANT_ENTITY: 'receivedInvoices(previousPeriod)',
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
-import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
+import { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
 
 const baseProps = {

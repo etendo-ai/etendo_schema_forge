@@ -13,5 +13,5 @@ export function getLinesToolbarClassName() {
 // Save, process and extra-action buttons: 40px, Figma's text-sm/leading-6 line, 20px icons
 // (`[&_svg]:size-5` beats the core Button's `[&_svg]:size-4`).
 export function getSaveBtnCls() {
-  return 'h-10 gap-2 leading-6 [&_svg]:size-5';
+  return 'h-10 gap-2 rounded-lg leading-6 [&_svg]:size-5';
 }

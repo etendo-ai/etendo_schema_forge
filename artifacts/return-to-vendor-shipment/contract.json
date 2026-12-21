@@ -1,15 +1,15 @@
 {
-  "version": "0.7.0",
+  "version": "0.9.0",
   "generatedAt": "2026-08-13T11:56:58.791Z",
-  "updatedAt": "2026-11-27T13:35:49.878Z",
-  "checksum": "548308ddf0efda18",
+  "updatedAt": "2026-12-14T15:27:25.793Z",
+  "checksum": "84367afa4d67831e",
   "frontendContract": {
     "window": {
       "id": "273673D2ED914C399A6C51DB758BE0F9",
       "name": "Return to Vendor Shipment",
       "primaryEntity": "returnToVendorShipment",
       "category": "purchases",
-      "agentPrompt": "Returns to a vendor (Return to Vendor Shipment): goods sent back to a supplier against completed goods receipts, optionally refunded with a factura rectificativa (corrective purchase invoice). Entity `returnToVendorShipment` is the header, `returnToVendorShipmentLine` the lines. Two ways to create one. FAST PATH, from one receipt: etendo_action `createPurchaseReturn` on the completed goods receipt (spec goods-receipt, entity goodsReceipt) creates the return already linked to it, in DRAFT; omit `lines` to return everything still returnable, or send {lines:[{lineId, returnQuantity}]} to return exactly those (the answer lists each created line with its sourceLineId, alreadyReturnedQuantity, what OTHER returns of that source line already hold with drafts counted and voided ones not, and returns, the id, documentNo and documentStatus of those returns). THE UI's FLOW, which also lets one return take lines from several receipts of the same vendor, in this order: (1) create the header with etendo_create on `returnToVendorShipment`: businessPartner and partnerAddress are the fields to send — warehouse, movementDate, document type and currency are defaulted — and etendo_schema with view:\"create\" (or etendo_defaults) is the authority on what a create needs; (2) etendo_action `availableReceipts` with {businessPartner} and id \"_\" lists the vendor's completed receipts that still have quantity to return; (3) `availableReceiptLines` with {receiptId, businessPartner} and id \"_\" lists that receipt's returnable lines (movementQuantity is what is still returnable and receivedQuantity what the receipt line received); (4) `importReceiptLines` on the new header id with {lines:[{sourceLineId, returnQuantity}]} adds the return lines (repeat for each receipt); (5) confirm the return with the DocAction button (action documentAction, docAction CO) — confirming does NOT create the factura rectificativa, the corrective invoice that refunds the return; that is a SEPARATE call made after the confirmation; (6) `rectifiableInvoices` on the header id lists the invoices it can rectify and hasReturnInvoice (true when the return already has a factura rectificativa); (7) `createReturnInvoice` on the header id with {originInvoices:[...]} (optional: by default the invoice the returned receipt lines were billed on) creates the factura rectificativa, links it to the invoices it rectifies and confirms it, leaving it COMPLETED. It refuses a second call with 409 returnInvoiceAlreadyExists when the return already has a non-voided factura rectificativa (check hasReturnInvoice first), creating nothing and listing the existing ones in previousReturnInvoices. Pass allowDuplicate:true (a real JSON boolean) only if a second factura rectificativa for the same return is really intended (for example one per origin invoice); the answer then lists the ones it had before in previousReturnInvoices. It answers {id, documentNo, documentStatus, documentType, isSalesTransaction, grandTotalAmount, totalLines (net), linkedReturnId, returnDocumentNo, rectifiedInvoices, previousReturnInvoices}; the amounts are negative because it refunds. A product with no price source (not on the invoice being rectified, nor on its order line, nor in the price list) answers 422 returnInvoiceWithoutAmount (naming the products) and creates nothing; a product deliberately invoiced at 0 is refunded at 0 and is not refused; a return whose receipt was never invoiced answers 400 (no invoice to rectify). The classic invoice buttons of the window (GenerateTo, Invoicefromshipment) are not agent paths: they point at createReturnInvoice. Return lines exist only by import: there is no manual line entry with a product. Reading a return line: orderQuantity is the quantity RECEIVED on the source receipt line (not a purchase order quantity, and not the quantity being returned, which is movementQuantity); canceledInoutLine is the goods receipt line this return line returns, read-only. A return can never take more than what is still returnable of a receipt line: what other non-voided returns of that line hold, drafts included, is already taken. Asking for more answers 422 returnQuantityExceedsAvailable (naming the product, the requested and the available quantity) and creates nothing, including when the quantity of an existing return line is edited above it. Reading a return: documentAction on the record is the next default action of the document (what its Process button would run); \"--\" means none, the document is in a final state. invoiceStatus is the percentage of the return already refunded by invoice; hasReturnInvoice and returnInvoices say whether it already has a factura rectificativa. What can be done NOW: before offering an action on a return call etendo_schema with view:\"actions\" and id = the return id; each action carries availableNow (true or false) and, when false, unavailableReason, and documentAction carries availableValuesNow. Unavailable actions stay listed so you can explain why to the user. This is advice, not a lock: the server still validates every call. createReturnInvoice applies to a completed return that has no non-voided factura rectificativa yet; its availableNow says so, and a second call is refused with 409 unless allowDuplicate:true. A completed return cannot be reactivated or voided through MCP (documentAction offers CO only, to complete a draft). Posting a just-completed document (action post) can answer 409 costNotCalculated with retryAfterSeconds 30: Etendo calculates cost in the background about every 30 seconds, nothing was posted, so wait and repeat the same post. If the 409 carries stalled:true instead (retryable false), cost has been pending for more than 10 minutes, usually a product with no cost: do not retry automatically, tell the user to fix the missing costs, then post again. Book and unbook the document with the post and unpost actions (they appear in the actions view with availableNow); the AD Posted button is hidden and must not be used. post applies to a completed document that is not posted, unpost to a completed one that is. etendo_schema with view:\"actions\" returns each action's parameters. Document tools. Several returns at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first).",
+      "agentPrompt": "Returns to a vendor (Return to Vendor Shipment): goods sent back to a supplier against completed goods receipts, optionally refunded with a factura rectificativa (corrective purchase invoice). Entity `returnToVendorShipment` is the header, `returnToVendorShipmentLine` the lines. Two ways to create one. FAST PATH, from one receipt: etendo_action `createPurchaseReturn` on the completed goods receipt (spec goods-receipt, entity goodsReceipt) creates the return already linked to it, in DRAFT; omit `lines` to return everything still returnable, or send {lines:[{lineId, returnQuantity}]} to return exactly those (the answer lists each created line with its sourceLineId, alreadyReturnedQuantity, what OTHER returns of that source line already hold with drafts counted and voided ones not, and returns, the id, documentNo and documentStatus of those returns). THE UI's FLOW, which also lets one return take lines from several receipts of the same vendor, in this order: (1) create the header with etendo_create on `returnToVendorShipment`: businessPartner and partnerAddress are the fields to send — warehouse, movementDate, document type and currency are defaulted — and etendo_schema with view:\"create\" (or etendo_defaults) is the authority on what a create needs; (2) etendo_action `availableReceipts` with {businessPartner} and id \"_\" lists the vendor's completed receipts that still have quantity to return; (3) `availableReceiptLines` with {receiptId, businessPartner} and id \"_\" lists that receipt's returnable lines (movementQuantity is what is still returnable and receivedQuantity what the receipt line received); (4) `importReceiptLines` on the new header id with {lines:[{sourceLineId, returnQuantity}]} adds the return lines (repeat for each receipt); (5) confirm the return with the DocAction button (action documentAction, docAction CO) — confirming does NOT create the factura rectificativa, the corrective invoice that refunds the return; that is a SEPARATE call made after the confirmation; (6) `rectifiableInvoices` on the header id lists the invoices it can rectify and hasReturnInvoice (true when the return already has a factura rectificativa); (7) `createReturnInvoice` on the header id with {originInvoices:[...]} (optional: by default the invoice the returned receipt lines were billed on) creates the factura rectificativa, links it to the invoices it rectifies and confirms it, leaving it COMPLETED. It refuses a second call with 409 returnInvoiceAlreadyExists when the return already has a non-voided factura rectificativa (check hasReturnInvoice first), creating nothing and listing the existing ones in previousReturnInvoices. Pass allowDuplicate:true (a real JSON boolean) only if a second factura rectificativa for the same return is really intended (for example one per origin invoice); the answer then lists the ones it had before in previousReturnInvoices. It answers {id, documentNo, documentStatus, documentType, isSalesTransaction, grandTotalAmount, totalLines (net), linkedReturnId, returnDocumentNo, rectifiedInvoices, previousReturnInvoices}; the amounts are negative because it refunds. A product with no price source (not on the invoice being rectified, nor on its order line, nor in the price list) answers 422 returnInvoiceWithoutAmount (naming the products) and creates nothing; a product deliberately invoiced at 0 is refunded at 0 and is not refused; a return whose receipt was never invoiced answers 400 (no invoice to rectify). The classic invoice buttons of the window (GenerateTo, Invoicefromshipment) are not agent paths: they point at createReturnInvoice. Return lines exist only by import: there is no manual line entry with a product. Reading a return line: orderQuantity is the quantity RECEIVED on the source receipt line (not a purchase order quantity, and not the quantity being returned, which is movementQuantity); canceledInoutLine is the goods receipt line this return line returns, read-only. A return can never take more than what is still returnable of a receipt line: what other non-voided returns of that line hold, drafts included, is already taken. Asking for more answers 422 returnQuantityExceedsAvailable (naming the product, the requested and the available quantity) and creates nothing, including when the quantity of an existing return line is edited above it. Reading a return: documentAction on the record is the next default action of the document (what its Process button would run); \"--\" means none, the document is in a final state. invoiceStatus is the percentage of the return already refunded by invoice; hasReturnInvoice and returnInvoices say whether it already has a factura rectificativa. What can be done NOW: before offering an action on a return call etendo_schema with view:\"actions\" and id = the return id; each action carries availableNow (true or false) and, when false, unavailableReason, and documentAction carries availableValuesNow. Unavailable actions stay listed so you can explain why to the user. This is advice, not a lock: the server still validates every call. createReturnInvoice applies to a completed return that has no non-voided factura rectificativa yet; its availableNow says so, and a second call is refused with 409 unless allowDuplicate:true. A completed return cannot be reactivated or voided through MCP (documentAction offers CO only, to complete a draft). Posting a just-completed document (action post) can answer 409 costNotCalculated with retryAfterSeconds 30: Etendo calculates cost in the background about every 30 seconds, nothing was posted, so wait and repeat the same post. If the 409 carries stalled:true instead (retryable false), cost has been pending for more than 10 minutes, usually a product with no cost: do not retry automatically, tell the user to fix the missing costs, then post again. Book and unbook the document with the post and unpost actions (they appear in the actions view with availableNow); the AD Posted button is hidden and must not be used. post applies to a completed document that is not posted, unpost to a completed one that is. etendo_schema with view:\"actions\" returns each action's parameters. Document tools. Several returns at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_upload {purpose:\"attachment\", spec, id, name}, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first).",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -67,6 +67,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
@@ -133,8 +134,7 @@
             "seq": 1,
             "gridOrder": 3,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_InOut_BPartner"
@@ -166,8 +166,7 @@
             "section": "principal",
             "seq": 5,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "validationRule": {
               "code": "C_BPartner_Location.C_BPartner_ID=@C_BPartner_ID@ AND C_BPartner_Location.IsShipTo='Y' AND C_BPartner_Location.IsActive='Y'",
@@ -204,8 +203,7 @@
             "gridOrder": 1,
             "dot": false,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_InOut_AccountingDate"
@@ -234,8 +232,7 @@
             "seq": 4,
             "gridOrder": 5,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_InOut_Warehouse"
@@ -323,8 +320,7 @@
             "defaultValue": "DR",
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -359,8 +355,7 @@
             },
             "gridOrder": 8,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@Processed@='Y' & @#ShowAcct@='Y'",
@@ -387,8 +382,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "raw": "@Processed@='Y' & @#ShowAcct@='Y'",
@@ -425,10 +419,7 @@
             "grid": true,
             "form": false,
             "columnType": "percent",
-            "gridOrder": 7,
-            "validation": {
-              "maxLength": 4
-            }
+            "gridOrder": 7
           },
           {
             "name": "sourceReceiptDocNo",
@@ -521,8 +512,7 @@
             "defaultValue": "@SQL=SELECT COALESCE(MAX(Line),0)+10 AS DefaultValue FROM M_InOutLine WHERE M_InOut_ID=@M_InOut_ID@",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -546,9 +536,6 @@
             "section": "principal",
             "gridOrder": 1,
             "gridReadOnly": true,
-            "validation": {
-              "maxLength": 60
-            },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_InOutLine_Product"
             },
@@ -583,8 +570,7 @@
             "gridOrder": 2,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y' | @UomManagement@='Y'",
@@ -611,8 +597,7 @@
             "gridOrder": 3,
             "gridReadOnly": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@UomManagement@='Y'",
@@ -655,9 +640,6 @@
             "gridOrder": 4,
             "grow": true,
             "gridReadOnly": true,
-            "validation": {
-              "maxLength": 10
-            },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_InOut_Conversion"
             },
@@ -683,10 +665,7 @@
             "grid": false,
             "form": false,
             "reference": "InOutLine",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           }
         ],
         "searchableFields": [
@@ -718,7 +697,7 @@
       "name": "Return to Vendor Shipment",
       "primaryEntity": "returnToVendorShipment",
       "category": "purchases",
-      "agentPrompt": "Returns to a vendor (Return to Vendor Shipment): goods sent back to a supplier against completed goods receipts, optionally refunded with a factura rectificativa (corrective purchase invoice). Entity `returnToVendorShipment` is the header, `returnToVendorShipmentLine` the lines. Two ways to create one. FAST PATH, from one receipt: etendo_action `createPurchaseReturn` on the completed goods receipt (spec goods-receipt, entity goodsReceipt) creates the return already linked to it, in DRAFT; omit `lines` to return everything still returnable, or send {lines:[{lineId, returnQuantity}]} to return exactly those (the answer lists each created line with its sourceLineId, alreadyReturnedQuantity, what OTHER returns of that source line already hold with drafts counted and voided ones not, and returns, the id, documentNo and documentStatus of those returns). THE UI's FLOW, which also lets one return take lines from several receipts of the same vendor, in this order: (1) create the header with etendo_create on `returnToVendorShipment`: businessPartner and partnerAddress are the fields to send — warehouse, movementDate, document type and currency are defaulted — and etendo_schema with view:\"create\" (or etendo_defaults) is the authority on what a create needs; (2) etendo_action `availableReceipts` with {businessPartner} and id \"_\" lists the vendor's completed receipts that still have quantity to return; (3) `availableReceiptLines` with {receiptId, businessPartner} and id \"_\" lists that receipt's returnable lines (movementQuantity is what is still returnable and receivedQuantity what the receipt line received); (4) `importReceiptLines` on the new header id with {lines:[{sourceLineId, returnQuantity}]} adds the return lines (repeat for each receipt); (5) confirm the return with the DocAction button (action documentAction, docAction CO) — confirming does NOT create the factura rectificativa, the corrective invoice that refunds the return; that is a SEPARATE call made after the confirmation; (6) `rectifiableInvoices` on the header id lists the invoices it can rectify and hasReturnInvoice (true when the return already has a factura rectificativa); (7) `createReturnInvoice` on the header id with {originInvoices:[...]} (optional: by default the invoice the returned receipt lines were billed on) creates the factura rectificativa, links it to the invoices it rectifies and confirms it, leaving it COMPLETED. It refuses a second call with 409 returnInvoiceAlreadyExists when the return already has a non-voided factura rectificativa (check hasReturnInvoice first), creating nothing and listing the existing ones in previousReturnInvoices. Pass allowDuplicate:true (a real JSON boolean) only if a second factura rectificativa for the same return is really intended (for example one per origin invoice); the answer then lists the ones it had before in previousReturnInvoices. It answers {id, documentNo, documentStatus, documentType, isSalesTransaction, grandTotalAmount, totalLines (net), linkedReturnId, returnDocumentNo, rectifiedInvoices, previousReturnInvoices}; the amounts are negative because it refunds. A product with no price source (not on the invoice being rectified, nor on its order line, nor in the price list) answers 422 returnInvoiceWithoutAmount (naming the products) and creates nothing; a product deliberately invoiced at 0 is refunded at 0 and is not refused; a return whose receipt was never invoiced answers 400 (no invoice to rectify). The classic invoice buttons of the window (GenerateTo, Invoicefromshipment) are not agent paths: they point at createReturnInvoice. Return lines exist only by import: there is no manual line entry with a product. Reading a return line: orderQuantity is the quantity RECEIVED on the source receipt line (not a purchase order quantity, and not the quantity being returned, which is movementQuantity); canceledInoutLine is the goods receipt line this return line returns, read-only. A return can never take more than what is still returnable of a receipt line: what other non-voided returns of that line hold, drafts included, is already taken. Asking for more answers 422 returnQuantityExceedsAvailable (naming the product, the requested and the available quantity) and creates nothing, including when the quantity of an existing return line is edited above it. Reading a return: documentAction on the record is the next default action of the document (what its Process button would run); \"--\" means none, the document is in a final state. invoiceStatus is the percentage of the return already refunded by invoice; hasReturnInvoice and returnInvoices say whether it already has a factura rectificativa. What can be done NOW: before offering an action on a return call etendo_schema with view:\"actions\" and id = the return id; each action carries availableNow (true or false) and, when false, unavailableReason, and documentAction carries availableValuesNow. Unavailable actions stay listed so you can explain why to the user. This is advice, not a lock: the server still validates every call. createReturnInvoice applies to a completed return that has no non-voided factura rectificativa yet; its availableNow says so, and a second call is refused with 409 unless allowDuplicate:true. A completed return cannot be reactivated or voided through MCP (documentAction offers CO only, to complete a draft). Posting a just-completed document (action post) can answer 409 costNotCalculated with retryAfterSeconds 30: Etendo calculates cost in the background about every 30 seconds, nothing was posted, so wait and repeat the same post. If the 409 carries stalled:true instead (retryable false), cost has been pending for more than 10 minutes, usually a product with no cost: do not retry automatically, tell the user to fix the missing costs, then post again. Book and unbook the document with the post and unpost actions (they appear in the actions view with availableNow); the AD Posted button is hidden and must not be used. post applies to a completed document that is not posted, unpost to a completed one that is. etendo_schema with view:\"actions\" returns each action's parameters. Document tools. Several returns at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first).",
+      "agentPrompt": "Returns to a vendor (Return to Vendor Shipment): goods sent back to a supplier against completed goods receipts, optionally refunded with a factura rectificativa (corrective purchase invoice). Entity `returnToVendorShipment` is the header, `returnToVendorShipmentLine` the lines. Two ways to create one. FAST PATH, from one receipt: etendo_action `createPurchaseReturn` on the completed goods receipt (spec goods-receipt, entity goodsReceipt) creates the return already linked to it, in DRAFT; omit `lines` to return everything still returnable, or send {lines:[{lineId, returnQuantity}]} to return exactly those (the answer lists each created line with its sourceLineId, alreadyReturnedQuantity, what OTHER returns of that source line already hold with drafts counted and voided ones not, and returns, the id, documentNo and documentStatus of those returns). THE UI's FLOW, which also lets one return take lines from several receipts of the same vendor, in this order: (1) create the header with etendo_create on `returnToVendorShipment`: businessPartner and partnerAddress are the fields to send — warehouse, movementDate, document type and currency are defaulted — and etendo_schema with view:\"create\" (or etendo_defaults) is the authority on what a create needs; (2) etendo_action `availableReceipts` with {businessPartner} and id \"_\" lists the vendor's completed receipts that still have quantity to return; (3) `availableReceiptLines` with {receiptId, businessPartner} and id \"_\" lists that receipt's returnable lines (movementQuantity is what is still returnable and receivedQuantity what the receipt line received); (4) `importReceiptLines` on the new header id with {lines:[{sourceLineId, returnQuantity}]} adds the return lines (repeat for each receipt); (5) confirm the return with the DocAction button (action documentAction, docAction CO) — confirming does NOT create the factura rectificativa, the corrective invoice that refunds the return; that is a SEPARATE call made after the confirmation; (6) `rectifiableInvoices` on the header id lists the invoices it can rectify and hasReturnInvoice (true when the return already has a factura rectificativa); (7) `createReturnInvoice` on the header id with {originInvoices:[...]} (optional: by default the invoice the returned receipt lines were billed on) creates the factura rectificativa, links it to the invoices it rectifies and confirms it, leaving it COMPLETED. It refuses a second call with 409 returnInvoiceAlreadyExists when the return already has a non-voided factura rectificativa (check hasReturnInvoice first), creating nothing and listing the existing ones in previousReturnInvoices. Pass allowDuplicate:true (a real JSON boolean) only if a second factura rectificativa for the same return is really intended (for example one per origin invoice); the answer then lists the ones it had before in previousReturnInvoices. It answers {id, documentNo, documentStatus, documentType, isSalesTransaction, grandTotalAmount, totalLines (net), linkedReturnId, returnDocumentNo, rectifiedInvoices, previousReturnInvoices}; the amounts are negative because it refunds. A product with no price source (not on the invoice being rectified, nor on its order line, nor in the price list) answers 422 returnInvoiceWithoutAmount (naming the products) and creates nothing; a product deliberately invoiced at 0 is refunded at 0 and is not refused; a return whose receipt was never invoiced answers 400 (no invoice to rectify). The classic invoice buttons of the window (GenerateTo, Invoicefromshipment) are not agent paths: they point at createReturnInvoice. Return lines exist only by import: there is no manual line entry with a product. Reading a return line: orderQuantity is the quantity RECEIVED on the source receipt line (not a purchase order quantity, and not the quantity being returned, which is movementQuantity); canceledInoutLine is the goods receipt line this return line returns, read-only. A return can never take more than what is still returnable of a receipt line: what other non-voided returns of that line hold, drafts included, is already taken. Asking for more answers 422 returnQuantityExceedsAvailable (naming the product, the requested and the available quantity) and creates nothing, including when the quantity of an existing return line is edited above it. Reading a return: documentAction on the record is the next default action of the document (what its Process button would run); \"--\" means none, the document is in a final state. invoiceStatus is the percentage of the return already refunded by invoice; hasReturnInvoice and returnInvoices say whether it already has a factura rectificativa. What can be done NOW: before offering an action on a return call etendo_schema with view:\"actions\" and id = the return id; each action carries availableNow (true or false) and, when false, unavailableReason, and documentAction carries availableValuesNow. Unavailable actions stay listed so you can explain why to the user. This is advice, not a lock: the server still validates every call. createReturnInvoice applies to a completed return that has no non-voided factura rectificativa yet; its availableNow says so, and a second call is refused with 409 unless allowDuplicate:true. A completed return cannot be reactivated or voided through MCP (documentAction offers CO only, to complete a draft). Posting a just-completed document (action post) can answer 409 costNotCalculated with retryAfterSeconds 30: Etendo calculates cost in the background about every 30 seconds, nothing was posted, so wait and repeat the same post. If the 409 carries stalled:true instead (retryable false), cost has been pending for more than 10 minutes, usually a product with no cost: do not retry automatically, tell the user to fix the missing costs, then post again. Book and unbook the document with the post and unpost actions (they appear in the actions view with availableNow); the AD Posted button is hidden and must not be used. post applies to a completed document that is not posted, unpost to a completed one that is. etendo_schema with view:\"actions\" returns each action's parameters. Document tools. Several returns at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_upload {purpose:\"attachment\", spec, id, name}, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first).",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -776,6 +755,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
       "statusPills": [
@@ -807,7 +787,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "documentType",
@@ -815,7 +798,10 @@
             "column": "C_DocType_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "documentNo",
@@ -823,7 +809,11 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 30
+            }
           },
           {
             "name": "mConditionGoodsID",
@@ -839,7 +829,10 @@
             "column": "POReference",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "businessPartner",
@@ -847,7 +840,10 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "partnerAddress",
@@ -855,7 +851,10 @@
             "column": "C_BPartner_Location_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "movementDate",
@@ -863,7 +862,10 @@
             "column": "MovementDate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "accountingDate",
@@ -871,7 +873,10 @@
             "column": "DateAcct",
             "type": "date",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "warehouse",
@@ -879,7 +884,10 @@
             "column": "M_Warehouse_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "salesOrder",
@@ -895,7 +903,10 @@
             "column": "Description",
             "type": "text",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "documentStatus",
@@ -903,7 +914,10 @@
             "column": "DocStatus",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "userContact",
@@ -935,7 +949,10 @@
             "column": "DocAction",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "posted",
@@ -943,7 +960,10 @@
             "column": "Posted",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "salesRepresentative",
@@ -975,7 +995,10 @@
             "column": "DeliveryRule",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "deliveryMethod",
@@ -983,7 +1006,10 @@
             "column": "DeliveryViaRule",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "freightAmount",
@@ -999,7 +1025,10 @@
             "column": "FreightCostRule",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "priority",
@@ -1007,7 +1036,10 @@
             "column": "PriorityRule",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "movementType",
@@ -1015,7 +1047,10 @@
             "column": "MovementType",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "shippingCompany",
@@ -1119,7 +1154,10 @@
             "column": "EM_Etblkp_Accountingstatus",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etblkpBulkposting",
@@ -1127,7 +1165,10 @@
             "column": "EM_Etblkp_Bulkposting",
             "type": "button",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "orderDate",
@@ -1143,7 +1184,10 @@
             "column": "IsSOTrx",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "print",
@@ -1151,7 +1195,10 @@
             "column": "IsPrinted",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -1159,7 +1206,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -1167,7 +1217,10 @@
             "column": "M_InOut_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "datePrinted",
@@ -1183,7 +1236,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "receiveMaterials",
@@ -1199,7 +1255,10 @@
             "column": "TrackingNo",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "processNow",
@@ -1239,7 +1298,10 @@
             "column": "Processed",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updateLines",
@@ -1279,7 +1341,10 @@
             "column": "Bpartner_Extref",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 256
+            }
           },
           {
             "name": "creationDate",
@@ -1287,7 +1352,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -1295,7 +1363,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etgoCurrency",
@@ -1303,7 +1374,10 @@
             "column": "EM_ETGO_Currency_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoiceStatus",
@@ -1327,7 +1401,10 @@
             "column": "Iscompletelyinvoiced",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "isnettingshipment",
@@ -1351,7 +1428,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1359,7 +1439,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "sourceReceiptDocNo",
@@ -1382,7 +1465,10 @@
             "column": "Line",
             "type": "integer",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -1430,7 +1516,10 @@
             "column": "MovementQty",
             "type": "quantity",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "uOM",
@@ -1438,7 +1527,10 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "description",
@@ -1446,7 +1538,10 @@
             "column": "Description",
             "type": "text",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "storageBin",
@@ -1518,7 +1613,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -1526,7 +1624,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "shipmentReceipt",
@@ -1534,7 +1635,10 @@
             "column": "M_InOut_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -1542,7 +1646,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -1550,7 +1657,10 @@
             "column": "M_InOutLine_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "reinvoice",
@@ -1558,7 +1668,10 @@
             "column": "IsInvoiced",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "descriptionOnly",
@@ -1566,7 +1679,10 @@
             "column": "IsDescription",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "asset",
@@ -1606,7 +1722,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -1614,7 +1733,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "explode",
@@ -1622,7 +1744,10 @@
             "column": "Explode",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "managePrereservation",
@@ -1638,7 +1763,10 @@
             "column": "Qtyinvoiced",
             "type": "quantity",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -1646,7 +1774,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1654,7 +1785,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "returnToVendorShipmentLineHandler"

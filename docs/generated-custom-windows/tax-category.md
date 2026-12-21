@@ -4,22 +4,22 @@
 Define reusable tax-category records that group related tax-rate definitions under a named category, so that transactional documents can reference a category rather than individual rates.
 
 ## What this window should allow
-Users should be able to review and update tax-category definitions. Creating a new tax-category record from the list view is disabled (`window.hideCreate: true`) and deleting records is disabled at both the API level (`window.hideDelete: true`) and in the UI (`window.hideDeleteButton: true`) — new categories are provisioned outside this window. From the current generated form and decisions, the visible window allows a user to:
+The window is **read-only** (ETP-6759, `window.readOnly: true`): users can list and view tax categories but cannot create, edit or delete them, neither in the UI nor through NEO (REST, batch, MCP). Tax categories are provisioned outside this window (setup dataset and data-fixes). The form shows:
 
-- name the tax-category record
-- add an optional description
-- mark a category as the system default
-- flag the category as applying to bills-of-materials (`As per BOM`)
-- choose the tax type (enum)
-- choose the transaction type (enum)
-- choose the rate type (enum)
-- flag whether the category is SII-declarable (`SII declarable` / `aeatsiiDeclarable`)
+- the tax-category name
+- an optional description
+- whether the category is the system default
+- the tax type (enum)
+- the transaction type (enum)
+- the rate type (enum)
+- whether the category is SII-declarable (`SII declarable` / `aeatsiiDeclarable`)
 
 ## Interaction model
 - **Route:** `/tax-category` and `/tax-category/:recordId`.
 - **Visibility:** visible from the `Taxes` (Impuestos) group in `tools/app-shell/src/menu.json` (window ID `138`, ETP-6380). Breadcrumb `Impuestos / Categoría de impuesto` (`window.breadcrumb: "Taxes / Tax Category"`).
 - **Implementation type:** generated window loaded through `tools/app-shell/src/windows/registry.js`.
-- **Window shape:** single-entity window (`taxCategory`) with no child entities and no declared process endpoints.
+- **Window shape:** single-entity window (`taxCategory`) with no child entities and no declared process endpoints. The AD `translation` tab is excluded (`entities.translation.exclude: true`), so there is no secondary tab.
+- **Read-only:** `window.readOnly: true` sets `readOnly` on `windowMeta` and on `api.window`; `ListView`/`DetailView` read it as `windowReadOnly`, so every form field is locked and no Save action is shown.
 - **Screen chrome:** print and the generic More menu are hidden (`hidePrint: true`, `hideMoreMenu: true`). The list toolbar hides the generic Create/New button (`hideCreate: true`) and the Delete affordance is hidden in both the list-row hover actions and the detail toolbar (`hideDeleteButton: true`), with delete also disabled at the contract/API level (`hideDelete: true`).
 
 ## Reactive behavior and dependencies
@@ -35,11 +35,12 @@ The `default` boolean marks one category as the system-wide default for new docu
 ## Manual verification
 1. Open `/tax-category` from the Impuestos menu and confirm the list view loads.
 2. Confirm the list shows the `Name` and `Default` columns.
-3. Open `/tax-category/<recordId>` and confirm the form exposes: `Name`, `Description`, `Default`, `As per BOM`, `Tax type`, `Transaction type`, `Rate type`, and `SII declarable`.
+3. Open `/tax-category/<recordId>` and confirm the form exposes: `Name`, `Description`, `Default`, `Tax type`, `Transaction type`, `Rate type`, and `SII declarable`, all read-only, with no Save button.
 4. Confirm the list toolbar does NOT show a Create/New (`+`) button.
 5. Hover a list row and confirm the Delete (trash) icon is NOT present in the row quick actions.
 6. Open `/tax-category/<recordId>` and confirm the detail toolbar does NOT show a Delete button.
 7. Confirm print and More actions are not present in the detail view chrome.
+8. Confirm a `POST`, `PUT` or `PATCH` to `/sws/neo/tax-category/taxCategory` answers `405` while `GET` works.
 
 ## Create/Delete disabled — ETP-4464
 
@@ -61,3 +62,23 @@ links here.
 
 The window itself is unchanged: entity-level `publicApi` only affects the public API manifest.
 Contract: `docs/public-api.md` §3.
+
+## Read-only window — ETP-6759
+
+User decision: Tax Category is a view-only window in Etendo GO. `decisions.json` adds
+`window.readOnly: true` on top of the existing `hideCreate`/`hideDelete`/`hideDeleteButton`.
+
+- **UI:** the contract carries `frontendContract.window.readOnly`, `apiPrediction.window.readOnly`
+  and `windowMeta.readOnly`; `ListView` and `DetailView` read it as `windowReadOnly`, so the form
+  fields are locked and Save is not offered. Create and Delete stay hidden as before.
+- **NEO:** `apiPrediction.crud.taxCategory` is now `get`/`getById` only (`post`, `put`, `patch`
+  and `delete` false). After the push, `ETGO_SF_ENTITY` has `ISPOST`/`ISPUT`/`ISPATCH`/`ISDELETE`
+  = `N` for both entities of the spec (`taxCategory` and the excluded `translation`), so a write
+  answers `405` on REST, batch and MCP, and MCP stops advertising it. Precedence rules:
+  `docs/agentic-validation/agentic-write-exposure-criteria.md`.
+- **Dependencies:** nothing in GO writes tax categories through this spec. The product window,
+  the contact billing preferences, the OCR product resolver, the product import and the Tax
+  Report pick tax categories through selectors and lookups (reads only); the tax-category
+  data-fixes (`R50`, `R53`) write with SQL, not through NEO.
+
+The push needs `./gradlew export.database` in the Etendo root to survive a rebuild.

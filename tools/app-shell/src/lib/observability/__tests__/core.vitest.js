@@ -68,6 +68,35 @@ describe('initObservability', () => {
     expect(obs.getContext()).toEqual({ locale: 'en' });
   });
 
+  it('keeps the context written before init, so later events still carry the identity (ETP-6578)', async () => {
+    const obs = createObservability();
+    const p = makeProvider();
+    // A restored session: the shell's hooks write the context while telemetry waits for the flags.
+    await obs.setContext({ ad_user_id: 'U1', role_groups: ['admin'], internal_user: false, app: 'stale' });
+    await obs.initObservability({ providers: [p], context: { app: 'app-shell' } });
+    await obs.track('report_opened');
+
+    expect(obs.getContext()).toEqual({ ad_user_id: 'U1', role_groups: ['admin'], internal_user: false, app: 'app-shell' });
+    expect(p.track).toHaveBeenCalledWith(
+      'report_opened',
+      expect.objectContaining({ ad_user_id: 'U1', role_groups: ['admin'], internal_user: false }),
+      expect.any(Object),
+    );
+  });
+
+  it('does not bring back an identity cleared before init (ETP-6578)', async () => {
+    const obs = createObservability();
+    const p = makeProvider();
+    await obs.setContext({ ad_user_id: 'U1', role_groups: ['admin'] });
+    await obs.setContext({ ad_user_id: undefined, role_groups: undefined });
+    await obs.initObservability({ providers: [p], context: { app: 'app-shell' } });
+    await obs.track('report_opened');
+
+    const payload = p.track.mock.calls[0][1];
+    expect(payload.ad_user_id).toBeUndefined();
+    expect(payload.role_groups).toBeUndefined();
+  });
+
   it('handles empty config', async () => {
     const obs = createObservability();
     await obs.initObservability();

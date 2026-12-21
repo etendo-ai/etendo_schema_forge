@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -136,15 +137,14 @@ test.describe('Trial Balance — interactive view (ETP-6084)', () => {
     await page.goto(REPORT);
     await expect(rows(page)).toHaveCount(3); // default Subcuenta: E, C and S
 
-    const level = page.getByTestId('DynamicReportPanel__level');
     const sent = queries.tb.length;
-    await level.selectOption('E');
+    await chooseReportOption(page, 'DynamicReportPanel__level', 'E');
     await expect(rows(page)).toHaveCount(1);
-    await level.selectOption('S');
+    await chooseReportOption(page, 'DynamicReportPanel__level', 'S');
     await expect(rows(page)).toHaveCount(3);
     expect(queries.tb).toHaveLength(sent); // folding is local
 
-    await page.getByTestId('DynamicReportPanel__groupBy').selectOption('bpartner');
+    await chooseReportOption(page, 'DynamicReportPanel__groupBy', 'bpartner');
     await expect.poll(() => queries.tb.at(-1)?.groupBy).toBe('bpartner');
     await page.getByTestId('DynamicReportPanel__expandAll').click();
     await expect(rows(page)).toHaveCount(4);
@@ -159,7 +159,7 @@ test.describe('Trial Balance — interactive view (ETP-6084)', () => {
     await expect(page.getByTestId('DynamicReportPanel__compareMovements')).toHaveCount(0);
 
     const sent = queries.tb.length;
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('same-last-year');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
     // Closing is always compared: one variation cell per row, TOTALES included. Opening, debit and credit are not.
     await expect(variation(page)).toHaveCount(3 + 1);
     await page.getByTestId('DynamicReportPanel__compareMovements').check();
@@ -172,7 +172,7 @@ test.describe('Trial Balance — interactive view (ETP-6084)', () => {
   test('a leaf amount opens the General Ledger of the account with the active filters', async ({ page }) => {
     const queries = await installMocks(page);
     await page.goto(REPORT);
-    await page.getByTestId('DynamicReportPanel__groupBy').selectOption('bpartner');
+    await chooseReportOption(page, 'DynamicReportPanel__groupBy', 'bpartner');
     await expect.poll(() => queries.tb.at(-1)?.groupBy).toBe('bpartner');
     await page.getByTestId('DynamicReportPanel__expandAll').click();
 
@@ -191,7 +191,7 @@ test.describe('Trial Balance — interactive view (ETP-6084)', () => {
     const queries = await installMocks(page);
     await page.goto(REPORT);
     await expect(rows(page)).toHaveCount(3);
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('same-last-year');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
     await page.getByTestId('DynamicReportPanel__compareMovements').check();
 
     await Promise.all([page.waitForEvent('download'), page.getByTestId('DynamicReportView__export-csv').click()]);

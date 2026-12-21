@@ -28,9 +28,13 @@ const COLUMNS = [
   { key: 'posted', column: 'Posted', type: 'boolean', required: true, visibleWhenCapability: ACCOUNTING_CAPABILITY, badge: true, badgeLabels: { true: { en_US: 'Posted', es_ES: 'Contabilizado' }, false: { en_US: 'Not posted', es_ES: 'Sin contabilizar' } } },
 ];
 
-function CustomInventoryTable(props) {
+export function CustomInventoryTable(props) {
   return <InventoryTable columns={COLUMNS} {...props} data-testid="InventoryTable__4ca591" />;
 }
+
+// ETP-6676 — exactly the array DataTable receives, so ListView reads it on its first render and a
+// restored sort/filter travels in the first list request.
+CustomInventoryTable.listColumns = COLUMNS;
 
 // ETP-5360 — only hide the kebab when there is no record yet (nothing to act
 // on for an unsaved header). Previously also hid it whenever

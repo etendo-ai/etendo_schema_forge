@@ -98,6 +98,21 @@ export function hasAccessibleReportInGroup(groupName, reportAccess) {
 }
 
 /**
+ * Decides an item through its access anchor (`accessFeature` / `accessWindowId`): `false` denies,
+ * `true` allows without consulting the menu tree, `undefined` leaves the decision to the other
+ * axes. A GO feature's own grant decides the entry because its legacy window may not be in the
+ * role's menu tree (a role granted only through a GO Access row, e.g. fiscal-monitor).
+ */
+function anchorDecision(item, capabilities, windowAccess, groupHasAccessibleReport) {
+  const accessKey = item.accessFeature || item.accessWindowId;
+  const admin = capabilities?.isAdminOrClientAdmin;
+  const granted = !!accessKey && windowAccess?.[accessKey] !== undefined;
+  if (accessKey && !admin && !granted && !groupHasAccessibleReport) return false;
+  if (item.accessFeature && (admin || granted)) return true;
+  return undefined;
+}
+
+/**
  * Filters an already-built menuGroups array (see buildMenuGroups) down to what
  * the current role can reach, per SFListMenu (com.etendoerp.go docs/neo-headless.md
  * §8). Items carrying no windowId/processId/obuiappProcessId (dashboard, custom
@@ -113,7 +128,8 @@ export function hasAccessibleReportInGroup(groupName, reportAccess) {
  * from the `SFWindowAccessMap` webhook. This check fails CLOSED: an item with a
  * `capability` key is hidden unless `capabilities[item.capability] === true`
  * (a missing/not-yet-loaded `capabilities` map hides it, same convention as
- * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`). Its negation,
+ * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`). `capability` may also be a list
+ * (ETP-6589): every key must be `true` (Settings › Custom fields: flag capability + admin). Its negation,
  * `"hideWhenCapability": "<key>"` (ETP-6365), hides an item when the capability IS on — see
  * `isHiddenByCapability`. Note the all-null call (`buildMenuGroups`' own) returns the groups
  * unfiltered, so both members of such a pair are present until the access maps are applied.
@@ -130,6 +146,14 @@ export function hasAccessibleReportInGroup(groupName, reportAccess) {
  * never appears in any real `AD_Menu` tree. This check fails CLOSED, same
  * convention as the `capability` axis: an item with `accessWindowId` is hidden
  * unless `windowAccess[item.accessWindowId]` is a defined access tier.
+ *
+ * ETP-4802: an entry gated by a GO feature (the six features with no classic window/process of
+ * their own: Smart Scan, Financial Reports, Inventory Stock, ...) declares
+ * `"accessFeature": "<feature id>"` instead of the proxy/anchor window id. It is the same check on
+ * the same map: `SFWindowAccessMap` publishes each feature id as a `windowAccess` key (tier
+ * `full`/`read-only`, absent = no access) resolved by the backend's `GoFeatureAccess`, so the sidebar
+ * answers exactly like the API gates and the GO Access subtab of the Role window. A feature id never
+ * collides with an AD_Window_ID. `accessWindowId` stays for anchors that are real windows.
  *
  * Admin/client-admin is exempt from this axis (ETP-5240 follow-up).
  * `SFWindowAccessMap` now includes windows with active grants alongside active
@@ -219,10 +243,8 @@ export function filterMenuGroupsByAccess(groups, allowedIds, capabilities = null
           if (item.requiresGroupReport && !capabilities?.isAdminOrClientAdmin && !groupHasAccessibleReport) {
             return false;
           }
-          if (item.accessWindowId && !capabilities?.isAdminOrClientAdmin) {
-            const hasWindowAccess = windowAccess && windowAccess[item.accessWindowId] !== undefined;
-            if (!hasWindowAccess && !groupHasAccessibleReport) return false;
-          }
+          const anchor = anchorDecision(item, capabilities, windowAccess, groupHasAccessibleReport);
+          if (anchor !== undefined) return anchor;
           if (!allowedIds) return true;
           const ids = itemIds(item);
           return ids.length === 0 || ids.some(id => allowedIds.has(String(id)));
@@ -361,6 +383,7 @@ const customLoaders = {
   // ETP-6049 — Invoice Inbox: hand-written page (upload + status list) over the read-only
   // `invoice-inbox` spec; guarded by the window access and capabilities.invoiceInbox.
   'invoice-inbox': () => import('./custom/invoice-inbox/index.jsx'),
+  'invoice-mail-history': () => import('./custom/invoice-inbox/index.jsx'),
   // ETP-6148 — SEPA remittances: the generated window behind a route guard that checks the
   // window access and capabilities.sepaRemittances (the per-account sepa-remittances flag).
   'remittance': () => import('./custom/remittance/index.jsx'),
@@ -402,6 +425,9 @@ const standardListViewHeaderTables = {
   'payment-in': 'PaymentHeaderTable',
   'payment-out': 'PaymentHeaderTable',
   user: 'UserHeaderTable',
+  // ETP-6591 — BpCategoryTable forwards ListView's props (gridView included) to DataTable on both branches of the
+  // contact-category-type flag (its own DataTable, or the generated BusinessPartnerCategoryTable).
+  'business-partner-category': 'BpCategoryTable',
 };
 
 /**

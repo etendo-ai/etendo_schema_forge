@@ -9,7 +9,7 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
 // ETP-5584 — FmBoxes303 renders the app's Radix Select; drive it as a native <select>.
-vi.mock('@/components/ui/select', () => import('../../../__tests__/testUtils/nativeSelectMock.jsx'));
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 vi.mock('@phosphor-icons/react', () => ({
   TrendUpIcon: () => null,
   TrendDownIcon: () => null,
@@ -27,6 +27,7 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
 }));
 
 import FmBoxes303 from '../FmBoxes303.jsx';
+import { formatAmount } from '../../../fiscalModelsUtils.js';
 
 const BASE_PROPS = {
   year: 2026,
@@ -190,6 +191,23 @@ describe('FmBoxes303 — editable cells', () => {
       // After clicking, an input should appear
       expect(container.querySelector('.fm-aeat-cell__input')).toBeTruthy();
     }
+  });
+
+  // ETP-5716 — casilla 112 only exists for a monthly 02-12 (DR303e26v101 page 3 Nota 2): a
+  // quarter or a monthly January shows it without a pencil and explains why on hover.
+  it.each(['01', 'T1'])('locks casilla 112 in %s with the reason as its title', (period) => {
+    const { container } = render(
+      <FmBoxes303 year={2026} period={period} boxes={{}} sectionIds={['resultado_final']} />
+    );
+    expect(screen.queryByTestId('FmBoxes303__edit_112')).toBeNull();
+    const cell = container.querySelector('[data-testid="FmBoxes303__cell_112"]');
+    expect(cell).toHaveAttribute('title', 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period');
+    expect(cell.className).toMatch(/fm-aeat-cell--disabled/);
+  });
+
+  it('keeps casilla 112 editable in a monthly 02', () => {
+    render(<FmBoxes303 year={2026} period="02" boxes={{}} sectionIds={['resultado_final']} />);
+    expect(screen.getByTestId('FmBoxes303__edit_112')).toBeInTheDocument();
   });
 
   // ETP-5597 (CP-18) — no longer a native type="number" (whose browser-locale parsing turned
@@ -2556,5 +2574,66 @@ describe('FmBoxes303 — lockRectificativaChecked (ETP-5725)', () => {
       />
     );
     expect(rectificativaCheckbox()).toBeDisabled();
+  });
+});
+
+// ── ETP-6871 — 2027 boxes (A)/(B) in the rectificativa block ─────────────────
+// Rendered as box cells (identifier badge 'A'/'B', formatted amount, pencil editor) like every
+// other amount box, with the value kept in `identification` (rows with an `identField`).
+describe('FmBoxes303 — 2027 rectificativa boxes (A)/(B)', () => {
+  const RECT_MARKED = { rectificativa: true, baja_domiciliacion: true };
+  const cells = () => [screen.queryByTestId('FmBoxes303__cell_A'), screen.queryByTestId('FmBoxes303__cell_B')];
+  const renderRect = (props = {}) => render(
+    <FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} {...props} />);
+
+  it('shows both as box cells badged A and B for 2027 when the rectificativa marks the cancellation', () => {
+    renderRect();
+    const [a, b] = cells();
+    expect(a.className).toContain('fm-aeat-cell--editable');
+    expect(a.querySelector('.fm-aeat-cell__num').textContent).toBe('A');
+    expect(b.querySelector('.fm-aeat-cell__num').textContent).toBe('B');
+    expect(screen.getByTestId('FmBoxes303__row_rect_previous_period_result').className).toContain('fm-aeat-row--labeled');
+    // Same cell size and column as the compact grid boxes ([70]/[109]/[111]).
+    expect(screen.getByTestId('FmBoxes303__rows_rectificativa').className).toContain('fm-aeat-section--compact');
+    expect(screen.getByText('fm.ident.previous_period_result')).toBeTruthy();
+    expect(screen.getByText('fm.ident.baja_domiciliacion_2027')).toBeTruthy();
+  });
+
+  it.each([
+    ['2027 without the mark', 2027, { rectificativa: true, baja_domiciliacion: false }],
+    ['2027 without rectificativa', 2027, { rectificativa: false, baja_domiciliacion: true }],
+    ['2026 with the mark', 2026, RECT_MARKED],
+  ])('hides both (%s)', (_label, year, identification) => {
+    renderRect({ year, identification });
+    for (const el of cells()) expect(el).toBeNull();
+  });
+
+  it('shows the stored identification value formatted as an amount', () => {
+    renderRect({ identification: { ...RECT_MARKED, previous_period_result: '-12.5', previous_direct_debits_amount: '' } });
+    const [a, b] = cells();
+    expect(a.querySelector('.fm-aeat-cell__value').textContent).toBe(formatAmount(-12.5));
+    expect(b.querySelector('.fm-aeat-cell__value').textContent).toBe('');
+  });
+
+  it('commits a typed signed amount through onIdentChange (never onBoxChange)', () => {
+    const onIdentChange = vi.fn();
+    const onBoxChange = vi.fn();
+    renderRect({ onIdentChange, onBoxChange });
+    fireEvent.click(screen.getByTestId('FmBoxes303__edit_A'));
+    const input = screen.getByTestId('fm-aeat-cell-input-A');
+    fireEvent.change(input, { target: { value: '-12' } });
+    fireEvent.blur(input);
+    expect(onIdentChange).toHaveBeenCalledWith('previous_period_result', '-12');
+    expect(onBoxChange).not.toHaveBeenCalled();
+  });
+
+  it('labels the pencil with the letter, not a zero-padded number', () => {
+    renderRect();
+    expect(screen.getByTestId('FmBoxes303__edit_B')).toBeInTheDocument();
+  });
+
+  it('readOnly hides the pencil', () => {
+    renderRect({ readOnly: true });
+    expect(screen.queryByTestId('FmBoxes303__edit_A')).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import {
   DropdownMenuRadioItem,
 } from '@/components/ui/dropdown-menu';
 import { useContactsFinance } from './ContactsFinanceContext';
+import { useChromelessEmbed } from '@/lib/embeddedWindow.js';
 
 const PERIOD_OPTIONS = [
   { value: '3M', labelKey: 'bpLast3Months' },
@@ -74,5 +75,21 @@ export default function ContactsPeriodButton() {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * Same selector placed in the tabs bar (DetailView `tabsBarAfter`), next to General / Financiero
+ * (Figma). Bound to the same ContactsFinanceContext period as the one inside the summary strip.
+ * Hidden until the record is saved (no stats for a draft, like the strip) and in the chromeless
+ * quick-create popup.
+ */
+export function ContactsTabsBarPeriod({ data }) {
+  const chromeless = useChromelessEmbed();
+  if (chromeless || !data?.id) return null;
+  return (
+    <div data-testid="contacts-tabsbar-period">
+      <ContactsPeriodButton data-testid="ContactsPeriodButton__tabsbar" />
+    </div>
   );
 }

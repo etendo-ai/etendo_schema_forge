@@ -85,6 +85,7 @@ export function GridViewControls({ gridView, gridColumns, ui, t = labelOf(gridCo
         className="px-2"
         title={gridView.saveState === 'saving' ? ui('gridViewSaving') : ui('gridViewSave')}
         disabled={!gridView.active || !gridView.dirty || gridView.saveState === 'saving'}
+        // follow-up: Fit all grid columns to content in one action
         onClick={() => gridView.save()}
         data-testid="grid-view-save">
         <SaveIcon saving={gridView.saveState === 'saving'} data-testid="SaveIcon__3b8cf2" />

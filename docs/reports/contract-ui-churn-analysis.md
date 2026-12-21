@@ -385,7 +385,7 @@ Recomendación: hacer pasos 1–3 ya (baratos, inocuos, y el contexto del paso 3
 | ✅ | # | Tarea atómica | Compl. | Impacto | Pipeline | Step de test (V / E) | Dep. |
 |----|----|----|----|----|----|----|----|
 | [ ] | T18 | **S5** — Mover matemática de negocio (`deriveTaxRateFromGross`, derivación unitPrice) a `lib/` puro | S | 🟠 | app-shell | **V:** tests unitarios del nuevo módulo `lib/` (≥3 edge cases) · **E:** `product-pricing` | — |
-| [ ] | T19 | **S4** — Extraer mutaciones de línea (PATCH/DELETE + optimistic/rollback) a `useLineMutations` | M | 🔴 | app-shell | **V:** test del hook (éxito, error→rollback, red caída) · **E:** `inline-lines-behavior` | — |
+| [ ] | T19 | **S4** — Extraer mutaciones de línea (PATCH/DELETE + optimistic/rollback) a `useLineMutations` | M | 🔴 | app-shell | **V:** test del hook (éxito, error→rollback, red caída) · **E:** `inline-lines` | — |
 | [ ] | T20 | **S4** — Extraer mutaciones de líneas secundarias a `useSecondaryLineMutations` | M | 🔴 | app-shell | **V:** test del hook (add/save/delete + rollback) · **E:** `contacts-bank-account-add-row` | T19 |
 | [ ] | T21 | **S3** — Convertir cada revert histórico (`noHoverHide`, contact, i18n) en test de regresión | S | 🟠 | test | **V:** test por cada caso revertido · **E:** spec multi-ventana que cubra el acoplamiento | — |
 
@@ -400,7 +400,7 @@ Recomendación: hacer pasos 1–3 ya (baratos, inocuos, y el contexto del paso 3
 | [ ] | T26 | Crear `DetailViewContext` (hook/data/editing/token/api/catalogs) | S | 🔴 | app-shell | **V:** test del provider/consumer · **E:** smoke amplio (1 ventana por layout) | — |
 | [ ] | T27 | Migrar slots extraídos a consumir el contexto (reduce props) | S | 🔴 | app-shell | **V:** slots leen del contexto · **E:** re-run de T22–T25 sin regresión | T26 |
 | [ ] | T28 | Extraer `DetailHeaderForm` (form card + collapsible + footer) | M | 🟠 | app-shell | **V:** render cabecera + notas · **E:** `notes-save-on-blur` | T26 |
-| [ ] | T29 | Extraer `LinesSection` **llevándose su estado** | L | 🔴 | app-shell | **V:** suite del nuevo componente (selección, edición, add) · **E:** `inline-lines-behavior` + `inline-lines-min-value` | T26, T19 |
+| [ ] | T29 | Extraer `LinesSection` **llevándose su estado** | L | 🔴 | app-shell | **V:** suite del nuevo componente (selección, edición, add) · **E:** `inline-lines` | T26, T19 |
 | [ ] | T30 | Extraer `SecondaryTabsSection` **llevándose su estado** (colapsa props de `Secondary*Tab`) | L | 🔴 | app-shell | **V:** suite del nuevo componente · **E:** `contacts-bank-account-add-row` + spec sales-order tabs | T26, T20 |
 | [ ] | T31 | Eliminar helpers exportados ya innecesarios (P6) | S | 🟡 | app-shell | **V:** los tests de helpers migran a tests del componente · **E:** n/a | T29, T30 |
 
@@ -432,7 +432,7 @@ Recomendación: hacer pasos 1–3 ya (baratos, inocuos, y el contexto del paso 3
 
 - **~27 tests unitarios/componente (Vitest)** sobre `DetailView.*`/`DataTable.*`.
 - **66 specs E2E (46 mocked)** que ejercitan **justo las ventanas y flujos en riesgo**:
-  - `inline-lines-behavior.mocked.spec.js`, `inline-lines-min-value`, `inline-lines-quotation` → líneas inline (T19, T29).
+  - `inline-lines.mocked.spec.js` → líneas inline (T19, T29).
   - `order-to-invoice-discount.mocked.spec.js`, `product-pricing.mocked.spec.js` → cadena de callouts y precio/descuento (T14–T17, L3).
   - `internal-consumption-line-entry.mocked.spec.js` → drawer específico (T04–T05, L4).
   - `contacts-bank-account-add-row.mocked.spec.js` → tab secundario contact (T06–T09, L2).
@@ -467,9 +467,9 @@ Para cada tarea del plan (Sección 10):
 | T10–T13 (L1 sif icon) | ⚠️ parcial (`attachments`) | **Crear** spec mocked para tab SIF (icono visible) |
 | T14–T17 (L3 product) | ✅ `order-to-invoice-discount`, `product-pricing` | Reusar (cubren la cadena de callouts) |
 | T18 (negocio→lib) | ✅ Vitest de helpers | Reusar/ampliar Vitest |
-| T19–T20 (red→hooks) | ✅ `inline-lines-behavior` + Vitest | Reusar; ampliar Vitest del hook |
+| T19–T20 (red→hooks) | ✅ `inline-lines` + Vitest | Reusar; ampliar Vitest del hook |
 | T22–T28 (sub-comp. hoja) | ✅ Vitest de `DetailView` | Reusar (refactor puro) |
-| T29 (`LinesSection`) | ✅ `inline-lines-*` | Reusar E2E + Vitest del nuevo componente |
+| T29 (`LinesSection`) | ✅ `inline-lines` | Reusar E2E + Vitest del nuevo componente |
 | T30 (`SecondaryTabsSection`) | ⚠️ parcial | **Crear/ampliar** E2E de tabs secundarios (sales-order + contact) |
 | T32–T34 (S7 slots) | ❌ | **Crear** suite de paridad por ventana antes de migrar |
 

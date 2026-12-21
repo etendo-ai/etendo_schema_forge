@@ -5,7 +5,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 const columns = [
   { key: 'fileName', column: 'File_Name', type: 'string', label: 'File Name', required: true, maxLength: 255 },
   { key: 'source', column: 'Source', type: 'enum', label: 'Source', enumLabels: { 'UPLOAD': 'sourceUpload', 'EMAIL': 'sourceEmail' }, required: true },
-  { key: 'creationDate', column: 'Created', type: 'string', label: 'Created', required: true, maxLength: 19 },
+  { key: 'creationDate', column: 'Created', type: 'string', label: 'Created', required: true },
   { key: 'businessPartner', column: 'C_BPartner_ID', type: 'selector', label: 'Business Partner' },
   { key: 'extractedName', column: 'Extracted_Name', type: 'string', label: 'Extracted Name', maxLength: 255 },
   { key: 'extractedTaxID', column: 'Extracted_TaxID', type: 'string', label: 'Extracted Tax ID', maxLength: 30 },
@@ -41,6 +41,11 @@ const HeaderTable = forwardRef(function HeaderTable(props, ref) {
   }
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
+
+// The module-level columns, readable before the table renders: ListView seeds its column state
+// from it, so a restored sort/filter is resolved against the real backend keys (and permissions
+// gating) in the FIRST list request instead of after onColumnsReady.
+HeaderTable.listColumns = columns;
 
 export default HeaderTable;
 // @sf-generated-end component:HeaderTable

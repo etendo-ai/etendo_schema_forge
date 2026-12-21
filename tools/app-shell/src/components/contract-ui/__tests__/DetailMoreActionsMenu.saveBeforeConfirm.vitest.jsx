@@ -15,10 +15,12 @@
 // ("pulling DetailView.jsx in here would put it back into this file's
 // dependency closure").
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DetailMoreActionsMenu } from '../DetailMoreActionsMenu.jsx';
+import { setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { ACCOUNTING_HIDDEN, setMockCapabilities } from '@/test/capabilitiesSafeMock.js';
 
 vi.mock('../DetailView.jsx', () => ({
@@ -276,11 +278,11 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
     return params ? `${key}:${JSON.stringify(params)}` : key;
   }
 
-  function renderBlockedMenu({ data, menuActions = [REACTIVATE_ACTION], hookOverrides = {} } = {}) {
+  function renderBlockedMenu({ data, menuActions = [REACTIVATE_ACTION], hookOverrides = {}, withRouter = false } = {}) {
     const hook = makeHook({ isDirtyHeader: true, ...hookOverrides });
     const docAction = makeDocAction();
     const neoExecute = vi.fn().mockResolvedValue({ success: true });
-    render(
+    const menu = (
       <DetailMoreActionsMenu
         apiBaseUrl="https://example.test/api"
         customMenuContent={null}
@@ -296,10 +298,136 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
         statusField="documentStatus"
         token="tok"
         ui={paramUi}
-      />,
+      />
     );
+    render(withRouter
+      ? <MemoryRouter initialEntries={['/sales-invoice/rec-1']}>{menu}<LocationProbe /></MemoryRouter>
+      : menu);
     return { hook, docAction, neoExecute };
   }
+
+  function LocationProbe() {
+    return <span data-testid="location-probe">{useLocation().pathname}</span>;
+  }
+
+  // ETP-6247 CP-43: an invoice in a remittance is refused BEFORE un-posting, like the fiscal case,
+  // and the toast offers «Ver remesa», which opens the remittance.
+  it('remittance block: toasts the status sentence with a «Ver remesa» action, runs nothing, and the action opens the remittance', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [{ id: 'REM-7', documentNo: '1000028', status: 'PE' }],
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateInRemittance.pending');
+    expect(message).toContain('"remittances":"1000028"');
+    expect(options.action.label).toBe('viewRemittance');
+    expect(options.duration).toBe(Infinity);
+    expect(options.closeButton).toBe(true);
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+    options.action.onClick();
+    await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-7'));
+  });
+
+  // ETP-6247 CP-61: voided/returned payments — own sentence, no «Ver remesa», nothing un-posted.
+  it('voidedPayments block: toasts the voided-payments sentence with no action and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'voidedPayments',
+        reactivationBlockedPayments: ['1000150'],
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateVoidedPayments');
+    expect(message).toContain('"payments":"1000150"');
+    expect(options).toBeUndefined();
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+  });
+
+  // ETP-6759: an invoice already sent to TicketBAI — its own sentence, nothing saved or run (the
+  // database's TBAI_REACTIVATE_INV would refuse it after un-posting).
+  it('tbaiSent block: toasts the TicketBAI sentence and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'tbaiSent',
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('backendError.invoiceReactivateTbaiSent');
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+  });
+
+  it('several remittances: each with its own status, button opens the first one', async () => {
+    vi.mocked(toast.error).mockClear();
+    renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [
+          { id: 'REM-1', documentNo: '1000047', status: 'CP' },
+          { id: 'REM-2', documentNo: '1000050', status: 'PR' },
+        ],
+      },
+    });
+    await openMenuAndClickAction();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateInRemittance.multiple');
+    expect(message).toContain('1000047 (CP)');
+    expect(message).toContain('1000050 (PR)');
+    options.action.onClick();
+    await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-1'));
+  });
+
+  it('remittance block outside a router: still toasts the sentence, without the «Ver remesa» action', async () => {
+    vi.mocked(toast.error).mockClear();
+    renderBlockedMenu({
+      data: {
+        id: 'rec-1',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [{ id: 'REM-7', documentNo: '1000028', status: 'CT' }],
+      },
+    });
+    await openMenuAndClickAction();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toContain('backendError.invoiceReactivateInRemittance.collected');
+    expect(vi.mocked(toast.error).mock.calls[0][1]).toBeUndefined();
+  });
 
   it('toasts the fiscal-rectified message and runs nothing else: no save, no unpost, no execute', async () => {
     vi.mocked(toast.error).mockClear();
@@ -434,5 +562,44 @@ describe('DetailMoreActionsMenu — documentAction failure toast', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith(expected);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6876 — a neoAction refused for a duplicate document number offers Document Sequence.
+describe('DetailMoreActionsMenu — duplicate document number recovery (ETP-6876)', () => {
+  afterEach(() => setDocumentNoRecovery(null));
+
+  it('a refused neoAction with DifferentDocumentNo toasts with the Document Sequence action', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    toast.error.mockClear();
+    const neoAction = {
+      execute: vi.fn().mockResolvedValue({ success: false, message: 'x', messageKeys: ['DifferentDocumentNo'] }),
+      loading: false,
+    };
+    render(
+      <DetailMoreActionsMenu
+        apiBaseUrl="https://example.test/api"
+        customMenuContent={null}
+        data={{ id: 'rec-1' }}
+        docAction={makeDocAction()}
+        hideMoreMenu={false}
+        hook={makeHook()}
+        menuActions={[{ key: 'post', label: 'Post', labelKey: 'post', neoAction: 'post' }]}
+        neoAction={neoAction}
+        recordId="rec-1"
+        setDocsRefreshSignal={vi.fn()}
+        sqBtnSize="h-9 w-9"
+        statusField="documentStatus"
+        token="tok"
+        ui={(key) => key}
+      />,
+    );
+    await openMenuAndClickAction('post');
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+    options.action.onClick();
+    expect(navigate).toHaveBeenCalledWith('/document-sequence');
   });
 });

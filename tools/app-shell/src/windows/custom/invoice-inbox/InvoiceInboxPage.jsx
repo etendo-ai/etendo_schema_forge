@@ -2,36 +2,45 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMenuLabel, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import InvoiceInboxEmailSettings from './InvoiceInboxEmailSettings.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
 import { Button } from '@/components/ui/button';
-import { DEFAULT_FILTER, isConfirmableRow, isProcessingRow, STATUS, workCount } from './invoiceInboxFilters.js';
-import { confirmToastText, nextPendingRow, singleConfirmResult } from './invoiceInboxConfirmModel.js';
-import { fetchRowsByIdChunked } from './invoiceInboxApi.js';
+import {
+  DEFAULT_FILTER, DEFAULT_SORT, EMPTY_VIEW, isConfirmableRow, isProcessingRow, isViewActive, nextSort, STATUS, workCount,
+} from './invoiceInboxFilters.js';
+import { confirmToastText, hasMatchingLinks, normalizeMatching } from './invoiceInboxConfirmModel.js';
+import { fetchRowsByIdChunked, REPROCESS_MAX } from './invoiceInboxApi.js';
+import { reprocessToast } from './invoiceInboxMessages.js';
 import { selectionWarnings, validateInboxSelection } from './invoiceInboxUploadPolicy.js';
 import { useInvoiceInboxList } from './useInvoiceInboxList.js';
-import { ITEM_REJECTED, ITEM_UNCONFIRMED, useInvoiceInboxUpload } from './useInvoiceInboxUpload.js';
-import { useInvoiceInboxUploadResult, useUploadLogKey } from './useInvoiceInboxUploadResult.js';
+import { useInvoiceInboxUpload } from './useInvoiceInboxUpload.js';
 import { discardToast, useInvoiceInboxDiscard } from './useInvoiceInboxDiscard.js';
+import { reprocessableRows, useInvoiceInboxReprocess } from './useInvoiceInboxReprocess.js';
 import { useInvoiceInboxConfirm } from './useInvoiceInboxConfirm.js';
 import { useInvoiceInboxConfirmPreview } from './useInvoiceInboxConfirmPreview.js';
-import { useProcessingRowsPoll } from './useProcessingRowsPoll.js';
+import { useDocumentHidden, useProcessingRowsPoll } from './useProcessingRowsPoll.js';
 import { useInvoiceInboxReviewNav } from './useInvoiceInboxReviewNav.js';
+import { useInvoiceInboxReviewTimer } from './useInvoiceInboxReviewTimer.js';
+import { createReviewClock } from './invoiceInboxReviewClock.js';
 import { useInboxFileDrop } from './useInboxFileDrop.js';
 import { useInvoiceInboxOpenedTracking } from './useInvoiceInboxOpenedTracking.js';
 import InvoiceInboxDropZone, { InvoiceInboxFileInput } from './InvoiceInboxDropZone.jsx';
 import InvoiceInboxDragOverlay from './InvoiceInboxDragOverlay.jsx';
 import InvoiceInboxUploadTray from './InvoiceInboxUploadTray.jsx';
-import InvoiceInboxUploadResult from './InvoiceInboxUploadResult.jsx';
 import InvoiceInboxToolbar from './InvoiceInboxToolbar.jsx';
+import InvoiceInboxViewBar from './InvoiceInboxViewBar.jsx';
 import InvoiceInboxTable from './InvoiceInboxTable.jsx';
 import InvoiceInboxSelectionBar from './InvoiceInboxSelectionBar.jsx';
 import InvoiceInboxDiscardDialog from './InvoiceInboxDiscardDialog.jsx';
+import InvoiceInboxReprocessDialog from './InvoiceInboxReprocessDialog.jsx';
 import InvoiceInboxConfirmDialog from './InvoiceInboxConfirmDialog.jsx';
+import InvoiceInboxMatchingResultDialog from './InvoiceInboxMatchingResultDialog.jsx';
 import InvoiceInboxReviewDrawer from './InvoiceInboxReviewDrawer.jsx';
 
-const NO_IDS = Object.freeze([]);
+/** Id the batch-confirm dialog's clock keeps its time under (one document at a time: this dialog). */
+const DIALOG_CLOCK_ID = 'confirm-dialog';
 
 /** Menu key of the window (`menu.json` label), also the favorites name. */
 export const INVOICE_INBOX_MENU_LABEL = 'Invoice Inbox';
@@ -60,38 +69,35 @@ function useInboxPageMeta(counts) {
 }
 
 /**
- * Re-reads the PROCESSING rows on screen until the background reader finishes them, and the
- * documents of "Resultado de tus cargas" still being read. ONE poller for both: the result panel
- * does not poll, it receives the same answer (`mergeRows`), as the list does (`replaceRows`).
- * Reads in chunks of 50 ids (URL length).
+ * Re-reads the PROCESSING rows on screen until the background reader finishes them, in chunks of
+ * 50 ids (URL length). It also watches the documents delivered by uploads of this page session
+ * (`acceptedIds`) until they leave PROCESSING, even when their rows are not in the current view (another
+ * tab, a vendor / date filter): only the counters refresh for those (`replaceRows` swaps rows already on
+ * screen, it never adds one). Memory only: a reload forgets them.
  */
-function useInboxPolling(apiFetch, list, resetKey, uploadResult) {
-  const pendingKey = uploadResult.summary.pendingIds.join(',');
+function useInboxPolling(apiFetch, list, resetKey, acceptedIds, panelOpenRef) {
+  // Accepted documents already seen out of PROCESSING (or gone): no longer watched.
+  const [settled, setSettled] = useState(() => new Set());
   const ids = useMemo(() => {
-    const processing = list.rows.filter(isProcessingRow).map((row) => row.id);
-    const pending = pendingKey ? pendingKey.split(',') : [];
-    return [...new Set([...processing, ...pending])];
-  }, [list.rows, pendingKey]);
-  const { replaceRows, reloadCounts } = list;
-  const { mergeRows } = uploadResult;
+    const watched = [...acceptedIds].filter((id) => !settled.has(id));
+    return [...new Set([...list.rows.filter(isProcessingRow).map((row) => row.id), ...watched])];
+  }, [list.rows, acceptedIds, settled]);
+  const { replaceRows, reloadCounts, reloadIfLeftTab } = list;
   const poll = useCallback(async (requested) => {
     const fresh = await fetchRowsByIdChunked(apiFetch, requested);
     replaceRows(fresh);
-    mergeRows(requested, fresh);
-    const changed = fresh.length < requested.length || fresh.some((row) => row.status !== STATUS.PROCESSING);
-    if (changed) reloadCounts();
+    const stillProcessing = new Set(fresh.filter((row) => row.status === STATUS.PROCESSING).map((row) => row.id));
+    const left = requested.filter((id) => !stillProcessing.has(id));
+    if (left.length) setSettled((prev) => new Set([...prev, ...left]));
+    const changed = left.length > 0;
+    // While the review panel is open the list must not be reset to page 1 (it would shift the panel's previous / next walk):
+    // only the counters refresh, and the panel's close reconciles the list (`refreshReviewed`).
+    // A row that finished into another tab's status (PROCESSING -> ERROR in Pendientes) leaves the tab: refetch it (this also reloads the counters).
+    // `reloadIfLeftTab` is only asked while the panel is closed, as before.
+    if (changed && (panelOpenRef.current || !reloadIfLeftTab(fresh))) reloadCounts();
     return changed;
-  }, [apiFetch, replaceRows, reloadCounts, mergeRows]);
+  }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab, panelOpenRef]);
   useProcessingRowsPoll({ ids, poll, resetKey });
-}
-
-/**
- * Upload lines to show: all while sending; once delivery is over, only the ones the result panel
- * cannot show (refused, and unconfirmed, whose document id never arrived).
- */
-function visibleTrayItems(upload) {
-  if (!upload.finished) return upload.items;
-  return upload.items.filter((item) => item.status === ITEM_REJECTED || item.status === ITEM_UNCONFIRMED);
 }
 
 /** Validates a selection, warns about what is refused and queues the rest. */
@@ -140,6 +146,40 @@ function useInboxDiscardFlow({ apiFetch, ui, mountedRef, onDone }) {
   return { targets, open: setTargets, close, confirm, running };
 }
 
+/**
+ * Shows the outcome of a reprocess: all queued (success), some left alone with their reasons (warning), or the
+ * whole request refused (error). The texts are already resolved here; a network error brings `reasonText`.
+ */
+function showReprocessToast(result, ui) {
+  if (!result.total && !result.failed) return;
+  const { tone, key, params, reasonKeys, reason } = reprocessToast(result);
+  const extra = {};
+  if (reasonKeys.length) extra.reasons = reasonKeys.map((reasonKey) => ui(reasonKey)).join('; ');
+  if (reason) extra.reason = reason.reasonText ?? ui(reason.reasonKey, { max: REPROCESS_MAX });
+  // `tone` is a sonner method name: success, warning or error.
+  toast[tone](ui(key, { ...params, ...extra }), toastOptions(tone));
+}
+
+/**
+ * The reprocess flow (ETP-6361): which rows the confirmation is open for (the selection, one row's action or
+ * the review panel's button), the request, its toast, then `onDone(result)` (clear the selection, close the panel
+ * on a document that went back to PROCESSING, reload list + counters). The dialog stays open while it runs;
+ * an answer after leaving the page does nothing.
+ */
+function useInboxReprocessFlow({ apiFetch, ui, mountedRef, onDone }) {
+  const { reprocess, running } = useInvoiceInboxReprocess(apiFetch);
+  const [targets, setTargets] = useState(null);
+  const close = useCallback(() => setTargets(null), []);
+  const confirm = useCallback(async () => {
+    const result = await reprocess(targets ?? []);
+    if (!result || !mountedRef.current) return;
+    showReprocessToast(result, ui);
+    setTargets(null);
+    onDone(result);
+  }, [reprocess, targets, ui, mountedRef, onDone]);
+  return { targets, open: setTargets, close, confirm, running };
+}
+
 /** Shows the outcome of a confirm run: invoices created (numbering), products created, failures. */
 function showConfirmToast(result, ui) {
   if (!result.total) return;
@@ -153,58 +193,85 @@ function showConfirmToast(result, ui) {
  * sequential run, its toast, then `onDone(result)` (clear the selection, reload list + counters).
  * The dialog stays open, with the progress, while the run goes; an answer after leaving the page
  * does nothing.
+ *
+ * ETP-6615: the time the user spent in the dialog follows the review clock's idle rule (D5b, decided 2026-12-14 for
+ * this phase too): a second `createReviewClock` starts when the dialog opens; a click, key, wheel or scroll inside
+ * the dialog is an activity; a gap of at most 120 s counts entirely and a longer one is discarded entirely; a hidden
+ * tab pauses it. Pressing Confirm decides the last gap with the same rule and the decided time is `dialogMs`, split
+ * among the documents by `confirm`. Closing the dialog discards the clock. `settled()` (the review-time timer) goes
+ * first: the panel's closing report must land before the documents are confirmed, or the server ignores it.
  */
-function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone }) {
+function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone, settled }) {
   const { confirm, running, progress } = useInvoiceInboxConfirm(apiFetch);
-  const { preview, open, close } = useInvoiceInboxConfirmPreview(apiFetch);
-  const run = useCallback(async () => {
-    if (preview?.status !== 'ready') return;
-    const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked));
-    if (!result) return;
-    // The invoices exist whether or not the page is still here: the app-level toast needs no state.
-    showConfirmToast(result, ui);
-    if (!mountedRef.current) return;
-    close();
-    onDone(result);
-  }, [confirm, preview, ui, mountedRef, onDone, close]);
-  return { preview, open, close, run, running, progress };
-}
-
-/**
- * After a confirm from the panel: moves to the next pending document of the current filter
- * (`nextPendingRow` over the loaded rows); when there is none loaded and the server has more pages it
- * LOADS the next page and looks again, and only when the list really ends does it call `onNone`.
- * `start(confirmedId, followPanel)`: a confirm whose answer arrived after the user left that document
- * (`followPanel` false) moves nothing.
- */
-function useAdvanceAfterConfirm({ rows, hasMore, loading, loadError, loadMore, openId, goTo, onNone }) {
-  const [fromId, setFromId] = useState(null);
-  const start = useCallback((confirmedId, followPanel) => setFromId(followPanel ? confirmedId : null), []);
+  const { preview, open: openPreview, close: closePreview } = useInvoiceInboxConfirmPreview(apiFetch);
+  // The dialog's time clock: null while the dialog is closed (it is also what says "closed" to `run`).
+  const clockRef = useRef(null);
+  const hidden = useDocumentHidden();
   useEffect(() => {
-    if (!fromId) return;
-    // The panel was closed meanwhile: do not reopen it.
-    if (!openId) { setFromId(null); return; }
-    if (loading) return;
-    const next = nextPendingRow(rows, fromId);
-    if (next) {
-      setFromId(null);
-      goTo(next.id);
-    } else if (hasMore && !loadError) {
-      loadMore();
-    } else {
-      setFromId(null);
-      onNone();
+    if (hidden) clockRef.current?.pause();
+    else clockRef.current?.resume();
+  }, [hidden]);
+  // Busy from the press of Confirm (while the review-time reports settle) until the run ends: the dialog locks
+  // (no Cancel, no Escape, no second click) so nothing can overtake the wait or cancel a confirm that follows it.
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
+  // "Reintentar" on the preview re-opens it: the dialog was already open, so its clock keeps running.
+  const open = useCallback((rows) => {
+    if (clockRef.current === null) {
+      clockRef.current = createReviewClock();
+      clockRef.current.start(DIALOG_CLOCK_ID);
     }
-  }, [fromId, rows, hasMore, loading, loadError, loadMore, openId, goTo, onNone]);
-  return { start };
+    return openPreview(rows);
+  }, [openPreview]);
+  const close = useCallback(() => {
+    clockRef.current = null;
+    closePreview();
+  }, [closePreview]);
+  const activity = useCallback(() => clockRef.current?.activity(), []);
+  const run = useCallback(async () => {
+    if (preview?.status !== 'ready' || preparingRef.current) return;
+    preparingRef.current = true;
+    setPreparing(true);
+    try {
+      // Decides the last gap (counted only if it is at most 120 s) and hands out what the clock decided.
+      const clock = clockRef.current;
+      clock?.switchTo(null);
+      const dialogMs = clock?.take().reduce((total, entry) => total + entry.ms, 0) ?? 0;
+      await settled();
+      // Defensive: the dialog is locked while preparing, so `close()` cannot normally run here. The real guard for
+      // leaving the page during this (at most 2 s) settle window is `isActive()` in `useInvoiceInboxConfirm`: the
+      // queue sends no request, and `result.notSent` then makes the toast below warn that nothing was confirmed.
+      if (clockRef.current === null) return;
+      const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked), { dialogMs });
+      if (!result) return;
+      // The invoices exist whether or not the page is still here: the app-level toast needs no state.
+      showConfirmToast(result, ui);
+      if (!mountedRef.current) return;
+      close();
+      onDone(result);
+    } finally {
+      preparingRef.current = false;
+      if (mountedRef.current) setPreparing(false);
+    }
+  }, [confirm, preview, ui, mountedRef, onDone, close, settled]);
+  return { preview, open, close, run, running: running || preparing, progress, activity };
 }
 
-function emptyStateFor({ loadError, filterKey, counts, ui, onRetry }) {
+function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, onClearView }) {
   if (loadError) {
     return {
       title: ui('invoiceInboxLoadError'),
       action: <Button type="button" variant="outline" onClick={onRetry} data-testid="invoice-inbox-retry">{ui('retry')}</Button>,
       testId: 'invoice-inbox-load-error',
+    };
+  }
+  // ETP-6361: a view (vendor, date, origin) that matches nothing is not an empty tab.
+  if (viewActive) {
+    return {
+      title: ui('invoiceInboxFilterEmptyTitle'),
+      description: ui('invoiceInboxFilterEmptyHint'),
+      action: <Button type="button" variant="outline" size="sm" onClick={onClearView} data-testid="invoice-inbox-filter-empty-clear">{ui('invoiceInboxFilterClearAll')}</Button>,
+      testId: 'invoice-inbox-empty-filtered',
     };
   }
   if (filterKey === DEFAULT_FILTER && counts?.all === 0 && counts?.discarded === 0) {
@@ -220,19 +287,20 @@ function emptyStateFor({ loadError, filterKey, counts, ui, onRetry }) {
  * row's hover trash, through one confirmation dialog. A row click or the row's pencil opens the
  * review panel (ETP-6050, `InvoiceInboxReviewDrawer`). Confirm (ETP-6051) works from the batch bar
  * (a dialog with the total per currency, then one request per document, one at a time) and from the
- * review panel's footer (then the panel moves to the next pending document); the row's kebab is
- * still inert.
+ * review panel's header (then the panel closes and the list reloads); rows have no menu;
+ * hover offers edit / reprocess / discard.
  *
  * Guide: docs/generated-custom-windows/invoice-inbox.md.
  */
-export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
+export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, onHistory }) {
   const ui = useUI();
   // apiBaseUrl points to the spec (`/sws/neo/invoice-inbox`): list `/header`, upload `/upload`.
   const apiFetch = useApiFetch(apiBaseUrl);
   const [filterKey, setFilterKey] = useState(DEFAULT_FILTER);
-  const logKey = useUploadLogKey();
-  const uploadResult = useInvoiceInboxUploadResult(apiFetch, logKey);
-  const list = useInvoiceInboxList(apiFetch, filterKey);
+  // ETP-6361: the view (vendor, upload date, origin) and the sort, both applied by the server.
+  const [view, setView] = useState(EMPTY_VIEW);
+  const [sort, setSort] = useState(DEFAULT_SORT);
+  const list = useInvoiceInboxList(apiFetch, filterKey, view, sort);
   const [pollResetKey, setPollResetKey] = useState(0);
   useInboxPageMeta(list.counts);
   useInvoiceInboxOpenedTracking();
@@ -251,14 +319,25 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     // New tab, new PROCESSING rows: restart the polling backoff and its give-up clock.
     setPollResetKey((n) => n + 1);
   }, [clearSelection]);
+  // A new view or sort is a new list: the checked rows may not be in it (or not at the same place).
+  const changeView = useCallback((patch) => {
+    setView((prev) => ({ ...prev, ...patch }));
+    clearSelection();
+    setPollResetKey((n) => n + 1);
+  }, [clearSelection]);
+  const clearView = useCallback(() => changeView(EMPTY_VIEW), [changeView]);
+  const changeSort = useCallback((key) => {
+    setSort((prev) => nextSort(prev, key));
+    clearSelection();
+    setPollResetKey((n) => n + 1);
+  }, [clearSelection]);
+  const viewActive = isViewActive(view);
 
   const { reload } = list;
-  const { retry: reloadUploadResult } = uploadResult;
   const refresh = useCallback(() => {
     reload();
-    reloadUploadResult();
     setPollResetKey((n) => n + 1);
-  }, [reload, reloadUploadResult]);
+  }, [reload]);
 
   // ── Upload ──
   const refreshTimerRef = useRef(null);
@@ -281,35 +360,33 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     ({ reasonKey, reasonText }) => toast.error(reasonText ?? ui(reasonKey)),
     [ui],
   );
-  const upload = useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey });
-  useInboxPolling(apiFetch, list, pollResetKey, uploadResult);
+  const upload = useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped });
+  // Mirrors `review.openId !== null` for the poll (the review hook is built further down).
+  const panelOpenRef = useRef(false);
+  useInboxPolling(apiFetch, list, pollResetKey, upload.acceptedIds, panelOpenRef);
   const handleFiles = useInboxFileIntake(upload.enqueue, ui);
   const fileInputRef = useRef(null);
   const openPicker = useCallback(() => fileInputRef.current?.click(), []);
-  const { dragging, dropProps } = useInboxFileDrop(handleFiles);
 
   // ── Review panel (ETP-6050): which document is open and the previous / next walk ──
-  const { replaceRows, reloadCounts } = list;
+  const { replaceRows, reloadCounts, reloadIfLeftTab } = list;
   // On close, re-read the rows the user opened (a review changes status, vendor, total…) and the
   // counters. An answer after leaving the page is dropped.
-  const panelConfirmedRef = useRef(false);
   const refreshReviewed = useCallback(async (ids) => {
-    // A document confirmed from the panel leaves its tab: reload the whole list, not just that row.
-    if (panelConfirmedRef.current) {
-      panelConfirmedRef.current = false;
-      refresh();
-      return;
-    }
     try {
       const fresh = await fetchRowsByIdChunked(apiFetch, ids);
       if (!mountedRef.current) return;
       replaceRows(fresh);
-      reloadCounts();
+      // A reviewed row that changed status (reprocessed, discarded) leaves the tab: refetch the list (and the counters) then.
+      // The poll deferred its own refetch while the panel was open: reconcile every row on screen too.
+      if (!(reloadIfLeftTab(fresh) || reloadIfLeftTab())) reloadCounts();
     } catch {
-      // The rows keep what they showed; "Actualizar" reloads them.
+      // The rows keep what they showed; "Actualizar" reloads them. Rows the poll settled meanwhile still reconcile.
+      reloadIfLeftTab();
     }
-  }, [apiFetch, replaceRows, reloadCounts, refresh]);
-  const [confirmedIds, setConfirmedIds] = useState(NO_IDS);
+  }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab]);
+  // ETP-6520: the per-line matching result of the document just confirmed from the panel.
+  const [matchingResult, setMatchingResult] = useState(null);
   const review = useInvoiceInboxReviewNav({
     rows: list.rows,
     hasMore: list.hasMore,
@@ -317,12 +394,18 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
     loadError: list.loadError,
     loadMore: list.loadMore,
     onClosed: refreshReviewed,
-    serverTotal: list.counts?.[filterKey] ?? null,
-    skipIds: confirmedIds,
+    serverTotal: list.totalRows ?? list.counts?.[filterKey] ?? null,
   });
   const panelOpen = review.openId !== null;
-  useEffect(() => { if (!panelOpen) setConfirmedIds((prev) => (prev.length ? NO_IDS : prev)); }, [panelOpen]);
+  // ETP-6615: the time spent in the panel, per document, reported to the server.
+  const reviewTimer = useInvoiceInboxReviewTimer(review.openId, apiFetch);
+  // Written during render on purpose (not in an effect): the poll only reads it inside an async callback, and moving the write
+  // to an effect would let a poll slip through on the render where the panel opens, before the ref is updated.
+  panelOpenRef.current = panelOpen;
   const closeReview = review.close;
+  // ETP-6361: opening a document (a row click, the pencil, or the panel's previous / next) clears its "new" bar.
+  const { dismissFresh } = upload;
+  useEffect(() => { if (review.openId) dismissFresh(review.openId); }, [review.openId, dismissFresh]);
 
   // ── Discard (batch bar, row trash and the review panel's footer) ──
   // The panel closes only when the document open in it was actually discarded: a failed discard
@@ -340,45 +423,50 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
   const discardRow = useCallback((row) => openDiscard([row]), [openDiscard]);
   const openReview = review.open;
 
-  // ── Confirm (batch bar, and the review panel's footer) ──
+  // ── Reprocess (batch bar, row action and the review panel's header; ETP-6361) ──
+  // A document that went back to PROCESSING cannot stay open in the panel (the review read answers 409).
+  const afterReprocess = useCallback((result) => {
+    if (result?.failed) return;
+    clearSelection();
+    if (openReviewId && result?.queued?.includes(openReviewId)) closeReview({ silent: true });
+    refresh();
+  }, [clearSelection, closeReview, refresh, openReviewId]);
+  const reprocessFlow = useInboxReprocessFlow({ apiFetch, ui, mountedRef, onDone: afterReprocess });
+  const openReprocess = reprocessFlow.open;
+  const reprocessSelected = useCallback(() => openReprocess(selectedRows), [openReprocess, selectedRows]);
+  const reprocessRow = useCallback((row) => openReprocess([row]), [openReprocess]);
+
+  // ── Confirm (batch bar, and the review panel's header) ──
   const afterConfirm = useCallback(() => {
     clearSelection();
     refresh();
   }, [clearSelection, refresh]);
-  const confirmFlow = useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone: afterConfirm });
+  const confirmFlow = useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone: afterConfirm, settled: reviewTimer.settled });
+  // The drop zone is off while the review panel or a dialog covers the page (ETP-6361).
+  const dropEnabled = !panelOpen && discardFlow.targets === null && reprocessFlow.targets === null && confirmFlow.preview === null;
+  const { dragging, dropProps } = useInboxFileDrop(handleFiles, { enabled: dropEnabled });
   const openConfirm = confirmFlow.open;
   const confirmSelected = useCallback(() => openConfirm(selectedRows), [openConfirm, selectedRows]);
   const canConfirmSelection = selectedRows.some(isConfirmableRow);
-  // From the panel: toast, then the next pending document of the current filter, or close.
-  const goToReview = review.goTo;
-  const rows = list.rows;
-  const finishPanelConfirm = useCallback(() => {
-    panelConfirmedRef.current = false;
-    closeReview({ silent: true });
-    clearSelection();
-    refresh();
-  }, [closeReview, clearSelection, refresh]);
-  const advance = useAdvanceAfterConfirm({
-    rows, hasMore: list.hasMore, loading: list.loading, loadError: list.loadError, loadMore: list.loadMore, openId: openReviewId,
-    goTo: goToReview, onNone: finishPanelConfirm,
-  });
-  const startAdvance = advance.start;
+  // From the panel (ETP-6361): the success toast, then the panel closes (it does NOT move to the next pending
+  // document) and the list and counters reload. A confirm answered after the panel left that document only
+  // reloads: the invoice exists whatever happened to the panel meanwhile, so the toast always shows.
   const afterPanelConfirm = useCallback((answer) => {
-    // The invoice exists whatever happened to the panel meanwhile: the toast always shows.
-    showConfirmToast(singleConfirmResult(answer), ui);
+    toast.success(ui('invoiceInboxReviewConfirmedToast'), toastOptions('success'));
     if (!mountedRef.current) return;
-    panelConfirmedRef.current = true;
-    setConfirmedIds((prev) => [...prev, answer.id]);
-    // Re-read the confirmed row now (cheap) so the list does not wait for the panel to close.
-    fetchRowsByIdChunked(apiFetch, [answer.id]).then((fresh) => {
-      if (!mountedRef.current) return;
-      replaceRows(fresh);
-      reloadCounts();
-    }).catch(() => { /* the full reload on close covers it */ });
-    startAdvance(answer.id, answer.id === openReviewId);
-  }, [ui, apiFetch, replaceRows, reloadCounts, startAdvance, openReviewId]);
+    // ETP-6520: the page-level result dialog survives the panel closing below.
+    const matching = normalizeMatching(answer?.matching);
+    if (hasMatchingLinks(matching)) setMatchingResult({ documentNo: answer?.invoice?.documentNo ?? null, invoiceId: answer?.invoice?.id ?? null, matching });
+    if (answer.id === openReviewId) {
+      closeReview({ silent: true });
+      clearSelection();
+    }
+    refresh();
+  }, [ui, mountedRef, openReviewId, closeReview, clearSelection, refresh]);
 
-  const emptyState = emptyStateFor({ loadError: list.loadError, filterKey, counts: list.counts, ui, onRetry: refresh });
+  const emptyState = emptyStateFor({
+    loadError: list.loadError, filterKey, counts: list.counts, ui, onRetry: refresh, viewActive, onClearView: clearView,
+  });
 
   return (
     <div
@@ -391,28 +479,31 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onFiles={handleFiles}
         data-testid="InvoiceInboxFileInput__3ab259" />
       <div className="flex flex-col gap-2 p-2">
-        <InvoiceInboxDropZone onPick={openPicker} data-testid="InvoiceInboxDropZone__3ab259" />
+        <InvoiceInboxDropZone
+          onPick={openPicker}
+          emailSettings={onHistory && <InvoiceInboxEmailSettings key={activeOrg} onHistory={onHistory} apiBaseUrl={apiBaseUrl} data-testid="InvoiceInboxEmailSettings__3ab259" />}
+          data-testid="InvoiceInboxDropZone__3ab259" />
         <InvoiceInboxUploadTray
-          items={visibleTrayItems(upload)}
-          done={upload.done}
-          total={upload.total}
+          items={upload.items}
           finished={upload.finished}
           pending={upload.pending}
           onClose={upload.clear}
+          onRemove={upload.remove}
+          onRetry={upload.retry}
           data-testid="InvoiceInboxUploadTray__3ab259" />
-        {/* The result panel replaces the tray once delivery is over. */}
-        {upload.pending === 0 && (
-          <InvoiceInboxUploadResult
-            result={uploadResult}
-            data-testid="InvoiceInboxUploadResult__3ab259" />
-        )}
         <InvoiceInboxToolbar
           filterKey={filterKey}
           onFilterChange={changeFilter}
           counts={list.counts}
-          onRefresh={refresh}
-          onPick={openPicker}
           data-testid="InvoiceInboxToolbar__3ab259" />
+        <InvoiceInboxViewBar
+          view={view}
+          onChange={changeView}
+          onClear={clearView}
+          count={viewActive ? list.totalRows : null}
+          apiBaseUrl={apiBaseUrl}
+          onRefresh={refresh}
+          data-testid="InvoiceInboxViewBar__3ab259" />
       </div>
       {list.loading && list.loaded ? <ListProgressBar testId="invoice-inbox-progress-bar" data-testid="ListProgressBar__3ab259" /> : null}
       <div className="min-w-0 flex-1 overflow-auto px-2 pb-24" data-testid="invoice-inbox-table-scroll">
@@ -424,7 +515,11 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
           onSelectionChange={onSelectionChange}
           clearSelectionTrigger={clearSelectionTrigger}
           onDiscardRow={discardRow}
+          onReprocessRow={reprocessRow}
           onOpenRow={openReview}
+          sort={sort}
+          onSort={changeSort}
+          freshIds={upload.freshIds}
           data-testid="InvoiceInboxTable__3ab259" />
         {list.hasMore && (
           <div className="flex justify-center py-4">
@@ -448,6 +543,10 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onConfirm={confirmSelected}
         canConfirm={canConfirmSelection}
         confirming={confirmFlow.running}
+        onReprocess={reprocessSelected}
+        reprocessCount={reprocessableRows(selectedRows).length}
+        reprocessMax={REPROCESS_MAX}
+        reprocessing={reprocessFlow.running}
         data-testid="InvoiceInboxSelectionBar__3ab259" />
       <InvoiceInboxConfirmDialog
         open={confirmFlow.preview !== null}
@@ -458,7 +557,15 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         progress={confirmFlow.progress}
         onConfirm={confirmFlow.run}
         onClose={confirmFlow.close}
+        onActivity={confirmFlow.activity}
         data-testid="InvoiceInboxConfirmDialog__3ab259" />
+      <InvoiceInboxMatchingResultDialog
+        open={matchingResult !== null}
+        documentNo={matchingResult?.documentNo}
+        invoiceId={matchingResult?.invoiceId}
+        matching={matchingResult?.matching ?? []}
+        onClose={() => setMatchingResult(null)}
+        data-testid="InvoiceInboxMatchingResultDialog__3ab259" />
       <InvoiceInboxDiscardDialog
         open={discardFlow.targets !== null}
         count={discardFlow.targets?.length ?? 0}
@@ -466,6 +573,13 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onConfirm={discardFlow.confirm}
         onClose={discardFlow.close}
         data-testid="InvoiceInboxDiscardDialog__3ab259" />
+      <InvoiceInboxReprocessDialog
+        open={reprocessFlow.targets !== null}
+        count={reprocessableRows(reprocessFlow.targets).length}
+        running={reprocessFlow.running}
+        onConfirm={reprocessFlow.confirm}
+        onClose={reprocessFlow.close}
+        data-testid="InvoiceInboxReprocessDialog__3ab259" />
       <InvoiceInboxReviewDrawer
         id={review.openId}
         row={list.rows.find((row) => row.id === review.openId) ?? null}
@@ -477,6 +591,9 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         onDiscard={discardRow}
         discarding={discardFlow.running}
         onConfirmed={afterPanelConfirm}
+        onReprocess={reprocessRow}
+        onActivity={reviewTimer.activity}
+        onBeforeConfirm={reviewTimer.settled}
         data-testid="InvoiceInboxReviewDrawer__3ab259" />
       <InvoiceInboxDragOverlay visible={dragging} data-testid="InvoiceInboxDragOverlay__3ab259" />
     </div>

@@ -4,6 +4,7 @@ import { DetailView } from '@/components/contract-ui/DetailView.jsx';
 import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import HeaderTable from '../../../custom/PaymentHeaderTable';
 import HeaderForm from './HeaderForm';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import PaymentOutBottomPanel from '../../../custom/PaymentOutBottomPanel';
 import PaymentTopbarActions from '../../../custom/PaymentTopbarActions';
 import PaymentDetailSidebar from '../../../custom/PaymentDetailSidebar';
@@ -447,6 +448,7 @@ export default function HeaderPage({ windowName, recordId, ...props }) {
         toolbarBorderBottom
         hideFormCard
         notesField="description"
+        customTabs={[{ key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "payment-out", tableName: "FIN_Payment", config: {} } }]}
         bottomSection={PaymentOutBottomPanel}
         topbarExtra={PaymentTopbarActions}
         sidePanel={PaymentDetailSidebar}

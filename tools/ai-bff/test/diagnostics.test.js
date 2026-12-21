@@ -334,7 +334,7 @@ test('the handler asks for diagnostics in native mode only, in parallel with the
   assert.match(source, /nativeSupport && !isPageHelpRequest\s*\?\s*fetchDiagnostics\(/);
   assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await connectMcpTools('), 'started before the MCP connect is awaited');
   assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await connectMcpTools('), 'awaited after it');
-  assert.match(source, /buildSystemPrompt\(\{[\s\S]*diagnostics,[\s\S]*\}\)/);
+  assert.match(source, /buildSystemPromptParts\(\{[\s\S]*diagnostics,[\s\S]*\}\)/);
 });
 
 test('roadmap policy: "cuándo" adds nothing about dates; absent items never claim "no information" or escalate', () => {

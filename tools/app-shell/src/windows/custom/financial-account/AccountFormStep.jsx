@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BankIcon } from '@phosphor-icons/react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { normalizeIban } from '@/lib/validateIban.js';
 import { validateIbanForCountry, countryLacksIbanConfig } from '@/lib/countryIban.js';
@@ -94,7 +94,8 @@ export function AccountFormStep({
     }
   }, [defaultCountryId, countryId]);
 
-  // The allowed currency set (EUR/USD/GBP) is enforced server-side by the
+  // The offered currencies (organization currency, currencies with a conversion
+  // range against it, and EUR/USD/GBP) are decided server-side by the account's
   // C_Currency_ID selector; `currencies` arrives already restricted, so this is
   // just a client-side (staticOptions) chip picker over that list.
   const selectedCurrency = currencies.find((currency) => currency.id === currencyId) || null;
@@ -254,16 +255,16 @@ export function AccountFormStep({
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end py-2">
-        <Button
+      <PopupFooter className="py-2" data-testid="PopupFooter__5e0d1d">
+        <PopupButton
           type="submit"
+          labelOnly
           disabled={!canSubmit}
           data-testid="account-form-submit"
-          className="h-10 rounded-full bg-[hsl(var(--foreground))] px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground disabled:opacity-100"
         >
           {submitLabel || ui('financeAccountsNewSubmit')}
-        </Button>
-      </div>
+        </PopupButton>
+      </PopupFooter>
     </form>
   );
 }

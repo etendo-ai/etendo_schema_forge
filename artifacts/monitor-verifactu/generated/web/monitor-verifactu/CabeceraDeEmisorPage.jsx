@@ -45,10 +45,10 @@ const addLineFields = {
   entry: [
     { key: 'active', column: 'Isactive', type: 'checkbox', label: 'Activo' },
     { key: 'sentToVerifactu', column: 'EM_Etvfac_Senttoverifac', type: 'checkbox', label: 'Enviado a Verifactu' },
-    { key: 'errorReason', column: 'Error_Reason', type: 'text', label: 'Descripción Error Registro' },
-    { key: 'cSV', column: 'Csv', type: 'text', label: 'CSV' },
+    { key: 'errorReason', column: 'Error_Reason', type: 'text', label: 'Descripción Error Registro', maxLength: 500 },
+    { key: 'cSV', column: 'Csv', type: 'text', label: 'CSV', maxLength: 16 },
     { key: 'typeOperation', column: 'Type_Operation', type: 'select', label: 'Tipo de Operación' },
-    { key: 'codeError', column: 'Code_Error', type: 'text', label: 'Código de Error' },
+    { key: 'codeError', column: 'Code_Error', type: 'text', label: 'Código de Error', maxLength: 20 },
     { key: 'isSubsanation', column: 'Issubsanation', type: 'checkbox', label: 'Es Subsanación' },
     { key: 'invoice', column: 'C_Invoice_ID', type: 'selector', label: 'Factura', reference: 'Invoice', inputMode: 'selector' },
     { key: 'verifactuSendingStatus', column: 'EM_Etvfac_Invoice_Status', type: 'select', label: 'Estado de Envío a Verifactu' },

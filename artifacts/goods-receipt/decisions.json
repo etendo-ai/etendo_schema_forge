@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "purchases",
     "name": "Goods Receipt",
     "agentPrompt": "#REF#agent-prompts/goods-receipt/spec.md",

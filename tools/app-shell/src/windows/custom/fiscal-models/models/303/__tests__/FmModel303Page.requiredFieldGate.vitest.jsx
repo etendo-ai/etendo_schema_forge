@@ -88,7 +88,7 @@ vi.mock('@/components/attachments', () => ({
   useAttachments: () => ({ upload: vi.fn() }),
 }));
 // ETP-5584 — FmBoxes303 renders the app's Radix Select; drive it as a native <select>.
-vi.mock('@/components/ui/select', () => import('../../../__tests__/testUtils/nativeSelectMock.jsx'));
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 vi.mock('@phosphor-icons/react', () => ({
   // ETP-5584 — the detail status chip renders a Phosphor Check for success tones.
   CheckIcon: () => null,
@@ -404,3 +404,43 @@ describe('FmModel303Page — missing-field names follow the dynamic label (ETP-5
   });
 });
 
+
+// ── ETP-6871 — 2027 rectificativa boxes (A)/(B): [70] = A - B gate ─────────────
+describe('FmModel303Page — 2027 (A)/(B) gate', () => {
+  const decl2027 = (a, b, box70) => makeDecl(
+    {
+      tipo_declaracion: 'I', rectificativa: true, motivo_rectificacion: 'R', baja_domiciliacion: true,
+      previous_period_result: a, previous_direct_debits_amount: b,
+    },
+    {
+      id: '303-2027-T2', year: 2027, _duplicatePeriodPresented: true,
+      manualData: { manualOverrides: box70 == null ? {} : { 70: box70 } },
+    },
+  );
+
+  it('A < B: blocks Generar and Presentar with the A >= B message, not the [70] mismatch', async () => {
+    const { toast } = await import('sonner');
+    render(<FmModel303Page decl={decl2027('10', '40', 0)} {...defaultProps} />);
+    fireEvent.click(genBtn());
+    expect(screen.queryByTestId('FileGenModal303-mock')).not.toBeInTheDocument();
+    fireEvent.click(submitBtn());
+    expect(screen.queryByTestId('PresentModal-mock')).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith('fm.validation.rectifying_debit_a_below_b');
+    expect(toast.error).not.toHaveBeenCalledWith('fm.validation.rectifying_result_mismatch');
+  });
+
+  it('A >= B but [70] differs: blocks with the [70] mismatch message', async () => {
+    const { toast } = await import('sonner');
+    render(<FmModel303Page decl={decl2027('100', '40', 10)} {...defaultProps} />);
+    fireEvent.click(genBtn());
+    expect(screen.queryByTestId('FileGenModal303-mock')).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith('fm.validation.rectifying_result_mismatch');
+    expect(toast.error).not.toHaveBeenCalledWith('fm.validation.rectifying_debit_a_below_b');
+  });
+
+  it('[70] = A - B: Generar opens normally', () => {
+    render(<FmModel303Page decl={decl2027('100', '40', 60)} {...defaultProps} />);
+    fireEvent.click(genBtn());
+    expect(screen.getByTestId('FileGenModal303-mock')).toBeInTheDocument();
+  });
+});

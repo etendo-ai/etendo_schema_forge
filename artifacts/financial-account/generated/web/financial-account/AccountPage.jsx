@@ -9,6 +9,7 @@ import ReconciliationsForm from './ReconciliationsForm';
 import ClearedItemsTable from './ClearedItemsTable';
 import ClearedItemsForm from './ClearedItemsForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -724,7 +725,7 @@ export default function AccountPage({ windowName, recordId, ...props }) {
         ]}
         hidePrint
         hideMoreMenu
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "FIN_Financial_Account", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "FIN_Financial_Account", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "financial-account", tableName: "FIN_Financial_Account", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         {...props} window={effectiveWindow}
       />
@@ -740,10 +741,11 @@ export default function AccountPage({ windowName, recordId, ...props }) {
       windowName={windowName}
       breadcrumb={breadcrumb}
       api={api}
+      listViewOptions={{"tableOwnsScroll":true,"toolbarLinks":[{"key":"match-rules","menuItem":"match-rule","icon":"funnel","labelKey":"financeAccountsMatchingRules","testId":"cuentas-matching-rules-button"}]}}
+      subsetFilters={[{"key":"all","label":"financeAccountsFilterAll","_note":"ETP-6815 — account type tabs; order is a contract (ListView persists the tab by index, append only). See docs/generated-custom-windows/financial-account.md, section The Cuentas list bar."},{"key":"bank","label":"financeAccountsTypeBank","filter":"criteria=%5B%7B%22fieldName%22%3A%22type%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3A%22B%22%7D%5D"},{"key":"cash","label":"financeAccountsTypeCash","filter":"criteria=%5B%7B%22fieldName%22%3A%22type%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3A%22C%22%7D%5D"},{"key":"card","label":"financeAccountsTypeCard","filter":"criteria=%5B%7B%22fieldName%22%3A%22type%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3A%22CA%22%7D%5D"}]}
       hidePrint
-      hideCreate
       hideMoreMenu
-      hideListFilters
+      hideLink
       listSortBy="name asc"
       {...props} window={effectiveWindow}
     />

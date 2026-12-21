@@ -7,15 +7,13 @@ import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { PRODUCT_MOVEMENTS_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatStockQuantity } from './stockQuantityFormat';
-import { formatCalendarDate } from '@/lib/dateOnly';
 import { getRouterBase } from '@/lib/deploymentBasePath';
-import { DateRangePopover } from '@/components/ui/date-range-popover.jsx';
 import { Tag } from '@/components/ui/tag';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortableHeaderLabel } from '@/components/financial-accounts/SortableHeaderLabel.jsx';
 import { useProductMovementsChangeTracking, useProductMovementsTabTracking } from './useProductMovementsTabTracking';
+import { MovementsFilterBar } from './MovementsFilterBar.jsx';
 import { useMovementsPeriodRequest } from './useMovementsPeriodRequest';
 import { useRemainingHeight } from './useRemainingHeight';
 import {
@@ -29,8 +27,7 @@ import {
   buildMovementsQuery,
   buildTypeLabelOrder,
   extractMovementTotals,
-  formatProcessTime,
-  movementDateTime,
+  formatMovementDateTime,
   isMovementsSortKey,
   isStorableProduct,
   isUnfilteredMovements,
@@ -47,7 +44,6 @@ import {
 // each movement (`etgoStockAfter`).
 
 // Opt-in presets of the period filter: they map 1:1 to the side panel's 3M / 6M (12M is a default one).
-const MOVEMENTS_EXTRA_PRESETS = ['last3m', 'last6m'];
 
 // `min-w-[1014px]` is the real width of the grid: the column minimums (150 + 220 + 140 + 100 + 170 + 130 = 910)
 // + 5 gaps of `gap-x-4` (80) + the `px-3` of each row (24). It must stay equal to that sum: a smaller literal
@@ -72,12 +68,6 @@ const SIGN_COLOR = {
   out: 'var(--quantity-negative-fg)',
   neutral: 'hsl(var(--foreground))',
 };
-
-// The same pill as the "Summary / Warehouses" switch of the side panel (`ProductSidebar`): a `muted`
-// track, the selected option on `card` with a soft shadow and a dark label.
-const SEGMENT_TRACK = { background: 'hsl(var(--muted))' };
-const SEGMENT_ACTIVE = { background: 'hsl(var(--card))', color: 'hsl(var(--foreground))', fontWeight: 500 };
-const SEGMENT_IDLE = { color: 'hsl(var(--foreground))', fontWeight: 400 };
 
 const rowsOf = (json) => json?.response?.data ?? json?.data ?? [];
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' };
@@ -110,13 +100,13 @@ function DocumentLink({ row, label, openInNewTab }) {
 function MovementRow({ row, ui, currency }) {
   const { labelKey, tone } = resolveMovementType(row);
   const typeLabel = labelKey ? ui(labelKey) : (row['movementType$_identifier'] ?? row.movementType ?? '—');
-  const time = formatProcessTime(row.etgoProcessTime);
+  const { date, time } = formatMovementDateTime(row);
   const hasDocument = row.etgoDocWindow && row.etgoDocHeaderId && row.etgoDocLabel;
 
   return (
     <div role="row" className={`${GRID} border-b border-border/50 px-3 py-2 text-sm`} data-testid="product-movements-row">
       <div role="cell" className="flex items-baseline gap-2 whitespace-nowrap">
-        <span className="font-medium tabular-nums">{formatCalendarDate(movementDateTime(row))}</span>
+        <span className="font-medium tabular-nums">{date}</span>
         {time ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="product-movements-time">{time}</span> : null}
       </div>
       <div role="cell" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
@@ -341,23 +331,6 @@ function MovementsError({ ui, onRetry }) {
   );
 }
 
-const DIRECTION_OPTIONS = [['all', 'all'], ['in', 'productMovementsIn'], ['out', 'productMovementsOut']];
-
-/** One segment of the direction toggle. */
-function DirectionButton({ active, label, onSelect }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onSelect}
-      className={`h-8 rounded-lg px-3 text-sm transition-all${active ? ' shadow-sm' : ''}`}
-      style={active ? SEGMENT_ACTIVE : SEGMENT_IDLE}
-    >
-      {label}
-    </button>
-  );
-}
-
 /** Clicking the sorted column flips its direction; any other column starts ascending. */
 function nextMovementsSort(prev, key) {
   if (prev.key !== key) return { key, direction: 'asc' };
@@ -415,41 +388,6 @@ function useAnyMovementProbe({ needsProbe, productId, sort, apiFetch, setProbe }
     })();
     return () => { cancelled = true; };
   }, [needsProbe, productId, sort, apiFetch, setProbe]);
-}
-
-/** Direction toggle, period picker and warehouse select above the list. */
-function MovementsFilterBar({ ui, direction, onDirectionChange, dateRange, onDateRangeChange, warehouseId, onWarehouseChange, warehouses }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label={ui('productMovementsDirection')} className="inline-flex h-10 items-center gap-1 rounded-xl p-1" style={SEGMENT_TRACK} data-testid="product-movements-direction">
-        {DIRECTION_OPTIONS.map(([value, labelKey]) => (
-          <DirectionButton
-            key={value}
-            active={direction === value}
-            label={ui(labelKey)}
-            onSelect={() => onDirectionChange(value)}
-            data-testid="DirectionButton__763719" />
-        ))}
-      </div>
-      <DateRangePopover
-        value={dateRange}
-        onChange={onDateRangeChange}
-        extraPresets={MOVEMENTS_EXTRA_PRESETS}
-        data-testid="DateRangePopover__763719" />
-      <Select
-        value={warehouseId ?? 'all'}
-        onValueChange={(value) => onWarehouseChange(value === 'all' ? null : value)}
-        data-testid="Select__763719">
-        <SelectTrigger className="w-[200px]" aria-label={ui('productMovementsWarehouse')} data-testid="product-movements-warehouse">
-          <SelectValue data-testid="SelectValue__763719" />
-        </SelectTrigger>
-        <SelectContent data-testid="SelectContent__763719">
-          <SelectItem value="all" data-testid="SelectItem__763719">{ui('productMovementsAllWarehouses')}</SelectItem>
-          {warehouses.map((w) => <SelectItem key={w.id} value={w.id} data-testid="SelectItem__763719">{w.name}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  );
 }
 
 /**

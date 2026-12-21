@@ -1,9 +1,11 @@
 // Shared UI primitives for the Fiscal Monitor.
 import { useState, useRef, useEffect } from 'react';
-import { useUI } from '@/i18n';
+import { useUI, getStoredLocale } from '@/i18n';
+import { CSV_BOM, csvNumber, csvSeparator } from '@etendo-ai/app-shell-core/lib/csv/csvSerializer.js';
 import { WarningIcon, ArrowUpRightIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { neutralizeSpreadsheetCell } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
+import { fetchAllListRows, PAGE_SIZE } from './fmPaging.js';
 
 export const ERROR_STATUSES = new Set([
   'IN', 'EE', 'AE',                            // SII
@@ -42,11 +44,23 @@ const STATUS_CONFIG = {
   vf_pending:         { cls: 'pending', labelKey: 'fiscalMonitor.status.vf.pending' },
 };
 
+/**
+ * The translated label StatusPill shows for a status code (SII code, TBAI estado or a
+ * mapVfStatus key). Unknown codes are returned as-is. Shared with the CSV exports so the
+ * file carries the same text as the screen, never the raw code (ETP-6598).
+ */
+export function statusLabel(ui, estado) {
+  const cfg = STATUS_CONFIG[estado];
+  return cfg ? ui(cfg.labelKey) : estado;
+}
+
 export const StatusPill = ({ estado, onClick, title: titleProp }) => {
   const ui = useUI();
+  // No status: a plain dash, never a coloured pill (same as FiscalStatusBadge).
+  if (!estado) return <span data-testid="status-pill" style={{ color: 'var(--fm-fg-3)' }}>—</span>;
   const cfg = STATUS_CONFIG[estado];
-  const cls  = cfg?.cls  ?? 'pending';
-  const text = cfg ? ui(cfg.labelKey) : (estado ?? '—');
+  const cls  = cfg?.cls  ?? 'neutral';
+  const text = statusLabel(ui, estado);
   if (onClick) {
     return (
       <button
@@ -112,9 +126,9 @@ export const RowActionBtn = ({ onClick, title }) => (
   </button>
 );
 
-export const PAGE_SIZE = 20;
+export { PAGE_SIZE };
 
-export { fmtDate } from './fmtDateUtils.js';
+export { fmtDate, csvDate } from './fmtDateUtils.js';
 
 export const ExportIcon = () => <UploadSimpleIcon size={13} data-testid="UploadSimpleIcon__29f91c" />;
 
@@ -145,19 +159,15 @@ export function useFmSelection(rows) {
 }
 
 /**
- * Fetches ALL rows from a NEO list endpoint (no pagination) via the section's
- * own apiFetch, then builds and downloads a CSV client-side using columnDefs.
+ * Fetches ALL rows from a NEO list endpoint via the section's own apiFetch, then builds and
+ * downloads a CSV client-side using columnDefs.
  * columnDefs: Array<{ label: string, get: (row) => string }>
+ *
+ * A read without a range is capped at NEO's default 0..100, so the rows are read chunk by
+ * chunk with fetchAllListRows (ETP-6598: an export of 109 invoices used to carry 101).
  */
 export async function fetchCsvAndDownload(apiFetch, path, params, filename, columnDefs) {
-  const search = new URLSearchParams();
-  Object.entries(params || {}).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') search.append(k, v);
-  });
-  const res = await apiFetch(`${path}?${search}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const rows = json?.response?.data ?? [];
+  const rows = await fetchAllListRows(apiFetch, path, params);
   buildCsvAndDownload(filename, columnDefs, rows);
 }
 
@@ -174,12 +184,18 @@ export async function fetchCsvAndDownload(apiFetch, path, params, filename, colu
  * out of a security fix.
  */
 export function buildCsvAndDownload(filename, columnDefs, rows) {
-  const cell = (value) => `"${neutralizeSpreadsheetCell(value).replace(/"/g, '""')}"`;
-  const header = columnDefs.map(c => cell(c.label)).join(',');
+  // ETP-6719: separator and decimal follow the UI locale; a JS number (the SII total) is a number cell, unquoted and
+  // never neutralized, so a negative amount is not turned into text by the apostrophe.
+  const locale = getStoredLocale();
+  const sep = csvSeparator(locale);
+  const cell = (value) => (typeof value === 'number'
+    ? csvNumber(value, locale)
+    : `"${neutralizeSpreadsheetCell(value).replace(/"/g, '""')}"`);
+  const header = columnDefs.map(c => cell(c.label)).join(sep);
   const body = rows.map(row =>
-    columnDefs.map(c => cell(c.get(row) ?? '')).join(',')
+    columnDefs.map(c => cell(c.get(row) ?? '')).join(sep)
   );
-  const csv = '﻿' + [header, ...body].join('\n');
+  const csv = CSV_BOM + [header, ...body].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

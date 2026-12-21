@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.8.0",
   "generatedAt": "2026-06-26T17:01:05.650Z",
-  "updatedAt": "2026-09-07T19:24:08.704Z",
-  "contractChecksum": "69a302100c4ae752",
+  "updatedAt": "2026-12-16T13:01:30.425Z",
+  "contractChecksum": "cbc382f6f847f861",
   "apiPrediction": {
     "specName": "tax-category",
     "baseUrl": "/sws/neo/tax-category",
@@ -10,9 +10,9 @@
       "taxCategory": {
         "get": true,
         "getById": true,
-        "post": true,
-        "put": true,
-        "patch": true,
+        "post": false,
+        "put": false,
+        "patch": false,
         "delete": false,
         "listUrl": "/sws/neo/tax-category/taxCategory",
         "detailUrl": "/sws/neo/tax-category/taxCategory/{id}",
@@ -37,7 +37,8 @@
       "parentFilter": "parentId={id} for child entities"
     },
     "window": {
-      "category": "configuration"
+      "category": "configuration",
+      "readOnly": true
     }
   },
   "formState": {
@@ -98,5 +99,5 @@
     "knownLimitations": [],
     "dangerousOperations": []
   },
-  "checksum": "46f8be7be99e618c"
+  "checksum": "6a5540b61cbffe96"
 }

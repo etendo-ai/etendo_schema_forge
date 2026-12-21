@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/hooks/useBulkActionToast.js
 import { renderHook, act } from '@testing-library/react';
 import { toast } from 'sonner';
+import { setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { useBulkActionToast, persistBulkActionResult, showBulkActionToast } from '../useBulkActionToast';
 
 vi.mock('sonner', () => ({
@@ -136,6 +137,61 @@ describe('useBulkActionToast', () => {
     });
     expect(toast.warning).toHaveBeenCalledWith('1 processed, 2 failed',
       { description: 'Document disabled for accounting' });
+  });
+
+  // ETP-6876 — a single refused record with a duplicate document number offers Document Sequence.
+  it('a single DifferentDocumentNo failure toasts with the Document Sequence action', () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    try {
+      const { result } = renderHook(() => useBulkActionToast());
+      act(() => {
+        result.current.showResult({
+          ok: 0,
+          failed: [{ documentNo: 'INV-9', message: 'Document number already used', messageKeys: ['DifferentDocumentNo'] }],
+        });
+      });
+      const [, options] = toast.error.mock.calls[0];
+      expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+      options.action.onClick();
+      expect(navigate).toHaveBeenCalledWith('/document-sequence');
+    } finally {
+      setDocumentNoRecovery(null);
+    }
+  });
+
+  // ETP-6876 — same key, but the TEXT carries each row's own data (a tax name) and no params: not a shared reason.
+  it('keeps the plain count when the failures share a key but their text differs', () => {
+    const { result } = renderHook(() => useBulkActionToast());
+    act(() => {
+      result.current.showResult({
+        ok: 0,
+        failed: [
+          { documentNo: 'DOC-3', message: 'Tax IVA 21 has no exemption cause', messageKeys: ['TBAI_EmptyExemptionCause'] },
+          { documentNo: 'DOC-4', message: 'Tax IVA 10 has no exemption cause', messageKeys: ['TBAI_EmptyExemptionCause'] },
+        ],
+      });
+    });
+    expect(toast.error.mock.calls[0]).toEqual(['0 processed, 2 failed']);
+  });
+
+  it('still shows the shared text for two DifferentDocumentNo failures with the same text, without a button', () => {
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), vi.fn()));
+    try {
+      const { result } = renderHook(() => useBulkActionToast());
+      act(() => {
+        result.current.showResult({
+          ok: 0,
+          failed: [
+            { documentNo: 'INV-1', message: 'Number already used', messageKeys: ['DifferentDocumentNo'] },
+            { documentNo: 'INV-2', message: 'Number already used', messageKeys: ['DifferentDocumentNo'] },
+          ],
+        });
+      });
+      expect(toast.error).toHaveBeenCalledWith('0 processed, 2 failed', { description: 'Number already used' });
+    } finally {
+      setDocumentNoRecovery(null);
+    }
   });
 
   it('keeps the plain count when the failures have different reasons', () => {
@@ -389,8 +445,9 @@ describe('useBulkActionToast', () => {
           failed: [{ documentNo: 'ALB-09', message: 'x', messageKeys: ['ProductNotNullAndMovementQtyZero'] }],
         });
       });
-      expect(toast.warning).toHaveBeenCalledWith('0 processed, 1 omitted, 1 failed');
-      expect(toast.warning.mock.calls[0]).toHaveLength(1);
+      // ETP-6759 — the skipped row's own reason is listed; the failure's keys are still unused.
+      expect(toast.warning).toHaveBeenCalledWith('0 processed, 1 omitted, 1 failed',
+        expect.objectContaining({ description: 'ALB-08 — bulkRowAlreadyPosted' }));
     });
   });
 });
@@ -689,5 +746,62 @@ describe('showBulkActionToast — opt-in failure listing (ETP-6286)', () => {
   it('without the option, a multi-record failure keeps the plain count (ETP-5316)', () => {
     showBulkActionToast(ui, { ok: 1, failed: [row('A', 'Boom'), row('B', 'Other')] });
     expect(toast.warning.mock.calls[0]).toEqual(['1 ok, 2 failed']);
+  });
+});
+
+// ETP-6759 — a row a `rowFilter` skipped carries the filter's reason; the toast must say it, not
+// only count "1 omitted (not eligible)".
+describe('showBulkActionToast — reasons of the rows a row filter skipped (ETP-6759)', () => {
+  const ui = (key) => ({
+    processExecuted: '{ok} ok, {failed} failed',
+    processExecutedWithOmitted: '{ok} ok, {omitted} omitted, {failed} failed',
+    bulkOmittedMore: 'And {n} more not eligible.',
+  }[key] ?? key);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the reason of the single skipped row', () => {
+    showBulkActionToast(ui, {
+      ok: 0,
+      failed: [],
+      omitted: [{ documentNo: 'FV1000055', message: 'Sent to TicketBAI, cannot be reactivated.' }],
+    });
+
+    expect(toast.warning).toHaveBeenCalledWith('0 ok, 1 omitted, 0 failed', expect.objectContaining({
+      description: 'FV1000055 — Sent to TicketBAI, cannot be reactivated.',
+    }));
+  });
+
+  it('groups the skipped rows by distinct reason', () => {
+    showBulkActionToast(ui, {
+      ok: 1,
+      failed: [],
+      omitted: [
+        { documentNo: 'FV1', message: 'In a remittance.' },
+        { documentNo: 'FV2', message: 'Sent to TicketBAI.' },
+        { documentNo: 'FV3', message: 'In a remittance.' },
+      ],
+    });
+
+    expect(toast.warning.mock.calls[0][1].description)
+      .toBe('FV1, FV3 — In a remittance.\nFV2 — Sent to TicketBAI.');
+  });
+
+  it('counts the rows of the reasons past the cap in one line', () => {
+    const omitted = ['a', 'b', 'c', 'd', 'e'].map((r, i) => ({ documentNo: `FV${i}`, message: r }));
+
+    showBulkActionToast(ui, { ok: 0, failed: [], omitted });
+
+    const lines = toast.warning.mock.calls[0][1].description.split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('And 2 more not eligible.');
+  });
+
+  it('keeps the plain count when the filter gave no text reason', () => {
+    showBulkActionToast(ui, { ok: 1, failed: [], omitted: [{ documentNo: 'FV1', message: false }] });
+
+    expect(toast.warning.mock.calls[0]).toHaveLength(1);
   });
 });

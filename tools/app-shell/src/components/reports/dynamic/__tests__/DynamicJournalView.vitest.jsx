@@ -24,6 +24,9 @@ vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicJournalView from '../DynamicJournalView.jsx';
 
 const FAMILIES = ['invoice', 'goods', 'payment'].map((value) => ({ value, label: { es_ES: `Fam-${value}` } }));
@@ -361,7 +364,11 @@ describe('DynamicJournalView — whole-entry balance and partial note', () => {
     await loaded();
     expect(screen.queryByTestId('DynamicJournalView__unbalanced')).toBeNull();
     expect(screen.queryByTestId('DynamicJournalView__unbalancedWarning')).toBeNull();
-    expect(screen.getByTestId('DynamicJournalView__partialNote')).toBeInTheDocument();
+    const note = screen.getByTestId('DynamicJournalView__partialNote');
+    expect(note).toBeInTheDocument();
+    // ETP-6594 CP-11: the shared warning banner, a status that cannot be dismissed.
+    expect(note).toHaveAttribute('role', 'status');
+    expect(within(note).queryByRole('button')).toBeNull();
   });
 
   it('an entry flagged unbalanced as a whole is still reported, even when its rows are partial', async () => {

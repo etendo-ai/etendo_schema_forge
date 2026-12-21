@@ -263,6 +263,49 @@ describe('useEntity — list query composition', () => {
       expect(JSON.parse(params.getAll('criteria')[0])[0].fieldName).toBe('salesTransaction');
     });
   });
+
+  // ETP-6654 (#192): page 0 and the next pages must be requested with the SAME backend sort
+  // key. Page 0 goes out before the table reports its columns (UI key `salePrice`), the next
+  // page after (backend key `eTGOSalePrice`); two orderings of one list repeat and skip rows.
+  describe('one backend query for every page of a list', () => {
+    const SALE_PRICE = { salePrice: { key: 'salePrice', backendSortKey: 'eTGOSalePrice' } };
+    const page = (n) => Array.from({ length: 75 }, (_, i) => ({ id: `row-${n}-${i}` }));
+
+    it('loadMore extends the query of page 0 even when the columns arrive in between', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: page(0) } }) });
+      const { result, rerender } = renderHook(
+        ({ columnDefs }) => useEntity('header', null, { ...defaultOpts, initialSortColumn: 'salePrice', columnDefs }),
+        { initialProps: { columnDefs: {} } },
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(paramsOfCall(0).get('_sortBy')).toBe('salePrice desc');
+
+      rerender({ columnDefs: SALE_PRICE });
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+
+      expect(paramsOfCall(1).get('_startRow')).toBe('75');
+      expect(paramsOfCall(1).get('_sortBy')).toBe(paramsOfCall(0).get('_sortBy'));
+    });
+
+    it('exposes a listQueryKey that follows the resolved sort and never the row window', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: page(0) } }) });
+      const { result, rerender } = renderHook(
+        ({ columnDefs }) => useEntity('header', null, { ...defaultOpts, initialSortColumn: 'salePrice', columnDefs }),
+        { initialProps: { columnDefs: {} } },
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const provisional = result.current.listQueryKey;
+      expect(provisional).toContain('_sortBy=salePrice+desc');
+
+      rerender({ columnDefs: SALE_PRICE });
+      expect(result.current.listQueryKey).toContain('_sortBy=-eTGOSalePrice');
+      expect(result.current.listQueryKey).not.toBe(provisional);
+
+      await act(async () => { result.current.loadMore(); });
+      expect(result.current.listQueryKey).not.toMatch(/_startRow|_endRow/);
+    });
+  });
 });
 
 describe('useEntity — buildDistinctQuery', () => {
@@ -554,5 +597,107 @@ describe('useEntity — overlapping list loads (latest wins)', () => {
 
     expect(result.current.items.map((r) => r.id)).toEqual(['reload-0', 'reload-1', 'reload-2']);
     expect(result.current.loadingMore).toBe(false);
+  });
+});
+
+describe('useEntity — custom-field list params', () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const CF_DEFS = { 'cf:A': { key: 'cf:A', customFieldId: 'A', attrSortDef: 'A' } };
+
+  async function loadedParams(opts) {
+    const { result } = renderList(opts);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    return paramsOfCall();
+  }
+
+  it('sends a custom-field sort as attrSortDef/attrSortDir with the window default as the only _sortBy', async () => {
+    const params = await loadedParams({
+      columnDefs: CF_DEFS,
+      initialSortColumn: 'cf:A',
+      initialSortDirection: 'asc',
+      tieBreakSortColumn: 'documentNo',
+      tieBreakSortDirection: 'desc',
+    });
+    expect(params.getAll('_sortBy')).toEqual(['documentNo desc']);
+    expect(params.get('attrSortDef')).toBe('A');
+    expect(params.get('attrSortDir')).toBe('asc');
+  });
+
+  it('sends attrSortDir=desc for a descending custom-field sort', async () => {
+    const params = await loadedParams({ columnDefs: CF_DEFS, initialSortColumn: 'cf:A', initialSortDirection: 'desc' });
+    expect(params.get('attrSortDir')).toBe('desc');
+  });
+
+  it('never names a custom field in _sortBy, even when the tie-break is one', async () => {
+    const params = await loadedParams({
+      columnDefs: CF_DEFS,
+      initialSortColumn: 'cf:A',
+      tieBreakSortColumn: 'cf:B',
+      tieBreakSortDirection: 'asc',
+    });
+    expect(params.getAll('_sortBy')).toEqual(['creationDate asc']);
+  });
+
+  it('sorts by the tie-break alone for a custom-field sort whose column is not known', async () => {
+    const params = await loadedParams({ initialSortColumn: 'cf:UNKNOWN', initialSortDirection: 'asc' });
+    expect(params.getAll('_sortBy')).toEqual(['creationDate desc']);
+    expect(params.has('attrSortDef')).toBe(false);
+    expect(params.has('attrSortDir')).toBe(false);
+  });
+
+  it('keeps a plain sort as _sortBy with no attr sort params', async () => {
+    const params = await loadedParams({ initialSortColumn: 'documentNo', initialSortDirection: 'asc' });
+    expect(params.getAll('_sortBy')).toEqual(['documentNo asc']);
+    expect(params.has('attrSortDef')).toBe(false);
+  });
+
+  it('asks for attrGrid=true only when enabled', async () => {
+    expect((await loadedParams({ attrGrid: true })).get('attrGrid')).toBe('true');
+    globalThis.fetch.mockClear();
+    expect((await loadedParams({})).has('attrGrid')).toBe(false);
+  });
+
+  it('keeps attrFilters in buildDistinctQuery, strips the other attr params and keeps the rest', async () => {
+    const attrFilters = encodeURIComponent(JSON.stringify([{ definitionId: 'A', operator: 'equals', value: 1 }]));
+    const { result } = renderList({
+      baseFilter: `attrFilters=${attrFilters}&attrSortDef=A&attrSortDir=asc&active=true`,
+      trailingFilter: 'attrGrid=true',
+      attrGrid: true,
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(paramsOfCall().get('attrFilters')).not.toBeNull();
+
+    const distinct = new URLSearchParams(result.current.buildDistinctQuery());
+    for (const key of ['attrGrid', 'attrSortDef', 'attrSortDir']) expect(distinct.has(key)).toBe(false);
+    expect(JSON.parse(distinct.get('attrFilters'))).toEqual([{ definitionId: 'A', operator: 'equals', value: 1 }]);
+    expect(distinct.get('active')).toBe('true');
+  });
+
+  it('sets listError to the HTTP status of a failed list load and resets it on success', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) });
+    const { result } = renderHook(() => useEntity('header', null, defaultOpts));
+    await waitFor(() => expect(result.current.listError).toBe(400));
+    expect(result.current.items).toEqual([]);
+
+    globalThis.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ response: { data: [{ id: '1' }] } }) });
+    await act(async () => { result.current.refresh(); });
+    await waitFor(() => expect(result.current.listError).toBeNull());
+    expect(result.current.items).toHaveLength(1);
+  });
+
+  it('reports listError 0 for a failure without an HTTP status', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => useEntity('header', null, defaultOpts));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.listError).toBe(0);
   });
 });

@@ -111,6 +111,25 @@ export function fiscalYearStart(years, day) {
   return yearContaining(years, day)?.startDate ?? `${day.slice(0, 4)}-01-01`;
 }
 
+/**
+ * ETP-6405 — the Profit and Loss range that explains a result's calculated part, as of `to`:
+ *  - the year's result (no `scope`): the fiscal year of `to`, up to `to`;
+ *  - `scope: 'prior'` (earlier fiscal years not yet regularized): from `result.from` (the day after the last close; absent
+ *    when there was none: the first fiscal year of the calendar) to the day before the fiscal year of `to`;
+ *  - `scope: 'mixed'` (a folded row holding both): from the prior start up to `to`.
+ * Null when the range is empty (everything before the year was closed), so no link is offered.
+ */
+export function resultRange(years, to, result) {
+  const yearStart = fiscalYearStart(years, to);
+  const scope = result?.scope;
+  if (scope !== 'prior' && scope !== 'mixed') return { from: yearStart, to };
+  const firstYear = (years || []).map((y) => y.startDate).filter(Boolean).sort()[0] ?? yearStart;
+  const from = result.from ?? firstYear;
+  const [y, m, d] = parts(yearStart);
+  const end = scope === 'prior' ? iso(y, m, d - 1) : to;
+  return from <= end ? { from, to: end } : null;
+}
+
 /** Last day of the latest fiscal year that ended before `day` (the last COMPLETED year, never assuming 31/12), or null. */
 export function lastCompletedYearEnd(years, day) {
   const ends = (years || []).filter((y) => y.endDate && y.endDate < day).map((y) => y.endDate);
@@ -134,6 +153,18 @@ export function endShortcutDate(kind, today, years) {
 /** Which of the offered end shortcuts `dateTo` equals, or null (so the panel can show it as selected). */
 export function matchingEndShortcut(dateTo, kinds, today, years) {
   return (kinds || []).find((k) => dateTo && endShortcutDate(k, today, years) === dateTo) ?? null;
+}
+
+/**
+ * The end shortcuts of a single-date report as the panel needs them: `dates` (kind → date, null while it does not exist
+ * yet) and `active` (the kind `dateTo` equals). "Fin año ant." falls back to 31/12 of last year until the fiscal years load.
+ * Shared by the Stock and Aging views (one date, same shortcuts).
+ */
+export function endShortcutState(kinds, dateTo, today, years, yearsLoading) {
+  const dateOf = (kind) => endShortcutDate(kind, today, years) ?? (kind === 'lastFiscalYearEnd' && !yearsLoading ? `${Number(today.slice(0, 4)) - 1}-12-31` : null);
+  const dates = Object.fromEntries(kinds.map((kind) => [kind, dateOf(kind)]));
+  const active = matchingEndShortcut(dateTo, kinds.filter((k) => dates[k]), today, years) ?? kinds.find((k) => dates[k] && dates[k] === dateTo) ?? null;
+  return { dates, active };
 }
 
 /**

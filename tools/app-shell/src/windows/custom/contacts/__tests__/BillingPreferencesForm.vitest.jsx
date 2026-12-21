@@ -186,6 +186,13 @@ describe('BillingPreferencesForm', () => {
       expect(screen.queryByTestId('PillToggle__7f0756')).toBeNull();
     });
 
+    it.each(SIDES)('$side: the toggle carries the helper line below its label', ({ side }) => {
+      renderBoth();
+      const lbl = document.querySelector(`label[for="contacts-${side}-blocking"]`);
+      const helper = lbl.parentElement.querySelector('[data-testid="contacts-blocking-helper"]');
+      expect(helper).toHaveTextContent('billingBlockHelper');
+    });
+
     it.each(SIDES)('$side: toggling Bloquear calls onChange with the blocking key and AD column', ({ side, blockKey, blockColumn }) => {
       const onChange = renderBoth(vi.fn(), { [blockKey]: false });
       fireEvent.click(screen.getByTestId(`BlockingToggle__7f0756-${side}`));

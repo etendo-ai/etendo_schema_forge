@@ -10,7 +10,7 @@ choice. Read this before touching `MarkdownContent.jsx` or `assertInternalPath()
 | The renderer | `tools/app-shell/src/components/copilot/MarkdownContent.jsx` |
 | The navigation/href guard | `tools/app-shell/src/components/copilot/windowRoutes.js` (`assertInternalPath`) |
 | Behavior contract | `tools/app-shell/src/components/copilot/__tests__/MarkdownContent.vitest.jsx` |
-| Consumer | `tools/app-shell/src/components/copilot/ChatView.jsx:134` |
+| Consumer | `tools/app-shell/src/components/copilot/ChatView.jsx` (message bubble) |
 
 ## 1. What renders assistant messages
 
@@ -25,6 +25,9 @@ Mechanically: the message is split on `\n`, and each line is classified as a hea
 a list start, or paragraph text; inline formatting is then applied per line by a single alternation
 regex (`INLINE_RE`). Nothing is ever inserted as HTML — every node is a React element, so anything
 the renderer does not recognize is React-escaped text.
+
+The user's own messages are rendered by the same component, so line breaks typed with
+Alt/Shift+Enter (see `copilot-chat-composer.md`) show as `<br>`.
 
 ## 2. The supported subset
 

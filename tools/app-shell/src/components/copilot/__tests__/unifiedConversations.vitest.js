@@ -2,7 +2,8 @@
  * @covers tools/app-shell/src/components/copilot/unifiedConversations.js
  */
 import { describe, expect, it } from 'vitest';
-import { caseIdForChat, mergeConversations, personMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
+import { toUiMessages } from '../agentHistory.js';
+import { caseIdForChat, mergeByTime, mergeConversations, newLiveNoticeState, personMessagesAsUi, trackLiveNotices, supportMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
 
 const CHAT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const CASE = '0F8FAD5BD9CB469FA16570867728950E';
@@ -68,6 +69,27 @@ describe('unified Copilot + support conversations (11-26)', () => {
   });
 });
 
+describe('system notices in the chat (12-15)', () => {
+  it('the case number message posted by the system is a plain assistant bubble, with no person label; user and ai messages are still not duplicated', () => {
+    const msgs = personMessagesAsUi([
+      { id: 1, sender: 'user', text: 'hola' },
+      { id: 2, sender: 'ai', text: 'respuesta' },
+      { id: 3, sender: 'system', senderName: 'Etendo', text: 'Abrimos el caso EGS-77 con tu sugerencia. Gracias.', timestamp: '2026-12-15T10:00:00.000' },
+      { id: 4, sender: 'system', text: '   ' },
+    ], 'Support Team');
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatchObject({ id: 'support-3', role: 'copilot', text: 'Abrimos el caso EGS-77 con tu sugerencia. Gracias.' });
+    expect(msgs[0].fromSupport).toBeUndefined();
+    expect(msgs[0].text).not.toContain('Support Team');
+  });
+
+  it('a whole case view shows the system notice too', () => {
+    const msgs = supportMessagesAsUi([{ id: 3, sender: 'system', text: 'Abrimos el caso EGS-77 para revisar el fallo.' }]);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].role).toBe('copilot');
+  });
+});
+
 describe('person replies in time order (11-26)', () => {
   it('a reply goes between the messages around its time, not at the end', async () => {
     const { mergeByTime } = await import('../unifiedConversations.js');
@@ -125,5 +147,77 @@ describe('closure marker placement', () => {
   it('goes last when nothing is newer or the time is unknown', () => {
     expect(withClosureMarker(msgs, marker, 20000).map((m) => m.id)).toEqual(['a', 'b', 'c', 'closure']);
     expect(withClosureMarker(msgs, marker, null).map((m) => m.id)).toEqual(['a', 'b', 'c', 'closure']);
+  });
+});
+
+describe('order of messages after a support reply (12-03)', () => {
+  it.each(['UTC', 'America/Argentina/Buenos_Aires', 'Asia/Tokyo'])('user message after the reply stays below it (history and live) in %s', () => {
+    // Core clock (naive, UTC): reply 10:00, user thanks at 10:05; same strings as the real data.
+    const person = personMessagesAsUi([{ id: 'j1', sender: 'human', senderName: 'Ana', text: 'Prueba', timestamp: '2026-12-03T10:00:00.000' }]);
+    const history = toUiMessages([
+      { role: 'user', text: 'Hola', external_id: 'u1', timestamp: '2026-12-03 09:50:00.000' },
+      { role: 'assistant', text: 'Escalo', external_id: 'a1', timestamp: '2026-12-03 09:51:00.000' },
+      { role: 'user', text: '[PRUEBA] gracias, ya está', external_id: 'u2', timestamp: '2026-12-03 10:05:00.000' },
+    ]).map((m) => ({ id: m.id, at: m.metadata.at }));
+    expect(mergeByTime(history, person).map((m) => m.id)).toEqual(['u1', 'a1', 'support-j1', 'u2']);
+    // Live: the browser stamps Date.now() (true UTC).
+    const live = [...history.slice(0, 2), { id: 'u3', at: Date.parse('2026-12-03T10:05:00Z') }];
+    expect(mergeByTime(live, person).map((m) => m.id)).toEqual(['u1', 'a1', 'support-j1', 'u3']);
+  });
+
+  describe('the system notice of an escalation sorts after the reply that asked for it (12-15)', () => {
+    // The browser's clock (live messages) and the server's naive clock can be hours apart (a server not in UTC).
+    const BROWSER_NOW = Date.parse('2026-12-15T15:10:59Z');
+    const notice = { id: 'N1', sender: 'system', text: 'Abrimos el caso EGS-685 con tu sugerencia. Gracias.', timestamp: '2026-12-15T12:11:00.974' };
+    const live = [
+      { id: 'u1', role: 'user', text: 'Pasale al equipo esta sugerencia', at: BROWSER_NOW - 11000 },
+      { id: 'a1', role: 'copilot', text: 'Estoy pasando tu sugerencia al equipo', at: BROWSER_NOW - 2000 },
+    ];
+
+    it('before the fix a live chat put the notice on top (server time read as UTC is 3 h older than the live messages)', () => {
+      const merged = mergeByTime(live, personMessagesAsUi([notice]));
+      expect(merged.map((m) => m.id)).toEqual(['support-N1', 'u1', 'a1']);
+    });
+
+    it('a case opened while the chat was open: its notice is timed by when this browser first saw it', () => {
+      let st = trackLiveNotices(newLiveNoticeState(), { conversationId: CHAT, caseId: null, messageIds: [] }, BROWSER_NOW - 5000);
+      st = trackLiveNotices(st, { conversationId: CHAT, caseId: CASE, messageIds: ['N1'] }, BROWSER_NOW + 6000);
+      const merged = mergeByTime(live, personMessagesAsUi([notice], 'Equipo', st.seen));
+      expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'support-N1']);
+      // the user writes again afterwards: still in order
+      const next = [...live, { id: 'u2', role: 'user', text: 'otra cosa', at: BROWSER_NOW + 30000 }];
+      expect(mergeByTime(next, personMessagesAsUi([notice], 'Equipo', st.seen)).map((m) => m.id)).toEqual(['u1', 'a1', 'support-N1', 'u2']);
+    });
+
+    it('a second notice in a case that already existed when the chat was opened is live; the first one is history', () => {
+      const old = { id: 'N0', sender: 'system', text: 'Abrimos el caso EGS-600 con tu sugerencia. Gracias.', timestamp: '2026-12-15T12:05:00.000' };
+      let st = trackLiveNotices(newLiveNoticeState(), { conversationId: CHAT, caseId: CASE, messageIds: ['N0'] }, BROWSER_NOW - 60000);
+      expect(st.seen.size).toBe(0);
+      st = trackLiveNotices(st, { conversationId: CHAT, caseId: CASE, messageIds: ['N0', 'N1'] }, BROWSER_NOW + 6000);
+      expect([...st.seen.keys()]).toEqual(['N1']);
+      const ui = personMessagesAsUi([old, notice], 'Equipo', st.seen);
+      expect(ui[0].at).toBe(Date.parse('2026-12-15T12:05:00.000Z')); // history: server time
+      expect(ui[1].at).toBe(BROWSER_NOW + 6000); // live: browser time
+    });
+
+    it('a chat reloaded from history orders by the server clock on both sides, in any time zone', () => {
+      const history = toUiMessages([
+        { role: 'USER', text: 'Pasale al equipo esta sugerencia', timestamp: '2026-12-15 12:10:48.708944' },
+        { role: 'ASSISTANT', text: 'Estoy pasando tu sugerencia al equipo', timestamp: '2026-12-15 12:10:59.389975' },
+        { role: 'USER', text: 'Otra pregunta', timestamp: '2026-12-15 12:12:50.816263' },
+      ]).map((m) => ({ id: m.id, role: m.role === 'user' ? 'user' : 'copilot', text: m.parts[0].text, at: m.metadata.at }));
+      let st = trackLiveNotices(newLiveNoticeState(), { conversationId: CHAT, caseId: CASE, messageIds: ['N1'] }, BROWSER_NOW + 99999);
+      expect(st.seen.size).toBe(0);
+      const merged = mergeByTime(history, personMessagesAsUi([notice], 'Equipo', st.seen));
+      expect(merged.map((m) => m.text.slice(0, 12))).toEqual(['Pasale al eq', 'Estoy pasand', 'Abrimos el c', 'Otra pregunt']);
+    });
+
+    it('switching to another chat starts over', () => {
+      let st = trackLiveNotices(newLiveNoticeState(), { conversationId: CHAT, caseId: null, messageIds: [] }, 1);
+      st = trackLiveNotices(st, { conversationId: CHAT, caseId: CASE, messageIds: ['N1'] }, 2);
+      expect(st.seen.size).toBe(1);
+      st = trackLiveNotices(st, { conversationId: 'other', caseId: CASE, messageIds: ['N1'] }, 3);
+      expect(st.seen.size).toBe(0);
+    });
   });
 });

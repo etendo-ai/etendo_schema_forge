@@ -81,14 +81,17 @@ export default function SepaMandateSection(props) {
           <div className="text-xs text-text-secondary">{ui('sepaMandateDescription')}</div>
         </div>
         <div className="flex-1 min-w-0">
+          {/* Figma: three equal 20px-gapped columns; ID de mandato and Fecha de firma take the
+              first two, the third stays empty (so each field is one third of the row). */}
           <EntityForm
             {...props}
             fields={buildSepaMandateFields(ui)}
-            cols={2}
+            cols={3}
+            gap={20}
             data-testid="EntityForm__sepa-mandate" />
           {/* One explanation for both fields: a single muted line under the two-column row, on
               the fields' left edge (no placeholder or per-field hint inside the form). */}
-          <p className="mt-1.5 text-xs text-muted-foreground" data-testid="SepaMandateSection-autofill-hint">
+          <p className="mt-1.5 w-[calc((100%-2.5rem)/3)] text-xs leading-5 tracking-[-0.005em] text-muted-foreground" data-testid="SepaMandateSection-autofill-hint">
             {ui('sepaMandateAutofillHint')}
           </p>
         </div>

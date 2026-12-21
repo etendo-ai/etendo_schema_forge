@@ -7,7 +7,10 @@ import { toast } from 'sonner';
 // fm303Layouts.js (like every other `derivedValue`); `recomputeDerivedBoxes` below is its single
 // authoritative consumer. One-directional dependency only (fm303Layouts.js imports nothing from
 // this file), so no import cycle.
-import { computeBox111 } from './models/303/fm303Layouts.js';
+import {
+  computeBox111, isBox112Unavailable303,
+  RECTIFYING_DEBIT_AMOUNTS_FIRST_YEAR, RECTIFYING_DEBIT_AMOUNT_FIELDS,
+} from './models/303/fm303Layouts.js';
 import { getModelOrDefault, DEFAULT_MODEL_ID } from './modelRegistry.js';
 import { isAnnualPeriod } from './fiscalPeriods.js';
 
@@ -82,6 +85,18 @@ const IDENT_PARAM_MAP = [
 // persisted in `manualData.identification` in that shape keeps working.
 export function isCancelModifyDebitRequested(identChecks) {
   return identChecks?.baja_domiciliacion === true || identChecks?.baja_domiciliacion === 'Y';
+}
+
+// ETP-6871 — boxes (A)/(B) of the 2027 design (`RECTIFYING_DEBIT_AMOUNT_FIELDS`, fm303Layouts.js)
+// apply only to an exercise >= 2027 whose rectificativa marks the direct-debit cancellation.
+// Outside that the screen hides them, `applyIdentParams` does not send them (classic writes zeros)
+// and `getRectifyingDebitMismatch` does not check anything. A missing `year` reads as "not
+// applicable": nothing is sent that the backend would drop anyway.
+export function isRectifyingDebitAmountsApplicable(year, identChecks) {
+  return year != null
+    && Number(year) >= RECTIFYING_DEBIT_AMOUNTS_FIRST_YEAR
+    && identChecks?.rectificativa === true
+    && isCancelModifyDebitRequested(identChecks);
 }
 
 // Declaration types (tipo_declaracion) for which AEAT actually allows/requires an
@@ -173,7 +188,10 @@ export const RECEIPT_ATTACHMENT_CONFIG = Object.freeze({
 // `FmModel303Page.jsx`'s `handleBoxChange` — that clamp runs on the value AFTER this set's
 // floor-at-0 has already applied, so a negative box110 commit floors to 0 first and box78 can
 // never inherit a negative ceiling from it.
-export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110]);
+//
+// ETP-5716 — 112 (pago a cuenta de entregas de gasolinas, gasóleos y biocarburantes, 2026 design)
+// is "Num" (unsigned) too; the backend answers 400 and classic AEAT303Report2026 rejects it.
+export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110, 112]);
 
 // ETP-5456 (AEAT spec audit — "Casillas numéricas: revisar que no superen los caracteres
 // permitidos") — every AMOUNT box this window renders (`fm303Layouts.js`'s `cells` arrays, the
@@ -396,6 +414,60 @@ export function buildValidatedBoxValue(boxNum, value, rawValue) {
   return { value: buildExactDecimalValue(split.isNegative, intDigitsWithCarry, decDigits), valid: true };
 }
 
+// ETP-6871 — an amount (number, or the clean/exact decimal string a box or a MaskedAmountInput
+// holds) as integer cents, rounded half up on the 3rd decimal like `buildValidatedBoxValue`. Exact
+// at any Lon=17 magnitude (string + BigInt, never `* 100`). Blank → 0n; not a number → null.
+function toExactCents(value) {
+  if (value == null || String(value).trim() === '') return 0n;
+  const split = splitRawBoxDigits(typeof value === 'number' ? value.toFixed(2) : value);
+  if (!split) return null;
+  const { decDigits, carry } = roundFractionDigits(split.decDigits);
+  const cents = (BigInt(split.intDigits || '0') + BigInt(carry)) * 100n + BigInt(decDigits);
+  return split.isNegative ? -cents : cents;
+}
+
+/**
+ * ETP-6871 — the 2027 cross-check of a rectificativa that cancels its direct debits: casilla [70]
+ * must equal (A) - (B) (DR303e27 page 3 Nota 2; classic AEAT303Report2027 throws
+ * @AEAT303_RectifyingResult_Mismatch@ otherwise). `box70` is the value the file gets
+ * (`manualOverrides[70]`, sent as `ComplementaryAmt`; blank is 0). Returns `null` when the check
+ * does not apply or holds, else `{ box70, expected }` as exact decimal strings ("-12.50", ready
+ * for `formatAmount`), so FmModel303Page can block "Generar fichero"/"Registrar/Presentar" before
+ * the round trip.
+ */
+export function getRectifyingDebitMismatch(year, identChecks, box70) {
+  const expected = rectifyingDebitExpectedCents(year, identChecks);
+  const actual = toExactCents(box70);
+  if (expected == null || actual == null) return null;
+  return actual === expected ? null : { box70: centsToDecimal(actual), expected: centsToDecimal(expected) };
+}
+
+// A - B in exact cents (BigInt) while boxes (A)/(B) apply, else null (also for a non-number).
+function rectifyingDebitExpectedCents(year, identChecks) {
+  if (!isRectifyingDebitAmountsApplicable(year, identChecks)) return null;
+  const a = toExactCents(identChecks.previous_period_result);
+  const b = toExactCents(identChecks.previous_direct_debits_amount);
+  return a == null || b == null ? null : a - b;
+}
+
+/**
+ * ETP-6871 (QA BUG-1) — true while boxes (A)/(B) apply and A - B < 0. Casilla [70] is unsigned
+ * (`Num` in DR303e27, `NEGATIVE_NOT_ALLOWED_BOXES`), so a negative A - B can never be matched by
+ * [70]: FmModel303Page reports this (`fm.validation.rectifying_debit_a_below_b`) instead of the
+ * [70] mismatch, which the user could not fix from [70]. (A)/(B) themselves stay signed (`N`).
+ */
+export function isRectifyingDebitResultNegative(year, identChecks) {
+  const expected = rectifyingDebitExpectedCents(year, identChecks);
+  return expected != null && expected < 0n;
+}
+
+// Integer cents (BigInt) back to an exact decimal string: -1250n → "-12.50".
+function centsToDecimal(cents) {
+  const abs = cents < 0n ? -cents : cents;
+  const dec = String(abs % 100n).padStart(2, '0');
+  return `${cents < 0n ? '-' : ''}${abs / 100n}.${dec}`;
+}
+
 // Silently zeroes any NEGATIVE_NOT_ALLOWED_BOXES entry in a box array. "Silent" is deliberate:
 // this runs on every boxArr regardless of how it got here (a fresh backend response, a value
 // hydrated from a declaration saved months before this rule existed, or a live typed edit
@@ -466,6 +538,8 @@ const BOX_PARAM_MAP = {
   109: 'ReturnsPendingSettlement',   // devoluciones en tramitación (2023+)
   110: 'PreviousPeriodAmt',          // cuotas a compensar pendientes de períodos anteriores
   111: 'RectifyingAmount',           // rectificación. importe (2024+ rectificativa)
+  112: '303FUEL_ADVANCE_PAYMENT',    // pago a cuenta gasolinas/gasóleos/biocarburantes (2026+, ETP-5716;
+                                     // AEAT303Report2026, dropped by the backend for earlier years)
   124: 'OSS_SujetaYAcogida',         // operaciones OSS sujetas y acogidas (2021+)
   127: 'OPSUJETASCONOSS',            // operaciones sujetas y acogidas a la OSS (last period only, ETP-5391)
   128: 'OPINTRAGRUPO',               // operaciones intragrupo, arts. 78/79 LIVA (last period only, ETP-5391)
@@ -537,7 +611,19 @@ function applyComplementariaParams(params, identChecks) {
   }
 }
 
-export function applyIdentParams(params, identChecks) {
+// ETP-6871 — boxes (A)/(B) of the 2027 design, only while they apply (see
+// `isRectifyingDebitAmountsApplicable`). Blank values are not sent (classic reads a missing one as
+// 0); the stored value is the clean decimal string MaskedAmountInput reports ("-12.5").
+function applyRectifyingDebitAmountParams(params, identChecks, year) {
+  if (!isRectifyingDebitAmountsApplicable(year, identChecks)) return;
+  for (const [field, paramName] of Object.entries(RECTIFYING_DEBIT_AMOUNT_FIELDS)) {
+    const v = identChecks[field];
+    if (v != null && String(v).trim() !== '') params.set(paramName, String(v).trim());
+  }
+}
+
+// ETP-6871 — `year` (optional) is the exercise: it decides whether the 2027 boxes (A)/(B) are sent.
+export function applyIdentParams(params, identChecks, { year } = {}) {
   applyMappedIdentParams(params, identChecks);
   // ETP-5725 (reopened QA review, Blocker B1) — a DEDICATED, unambiguous flag for the backend's
   // corrective/ordinaria consistency guard (FiscalDeclCrudHandler#checkCorrectiveConsistency,
@@ -569,6 +655,7 @@ export function applyIdentParams(params, identChecks) {
   // exact string 'Y' rather than IDENT_PARAM_MAP's raw boolean forwarding (which would send the
   // string 'true' and never match).
   if (identChecks.declaracion_terceros === true) params.set('347TAX_FORM', 'Y');
+  applyRectifyingDebitAmountParams(params, identChecks, year);
 }
 
 // ETP-5431 — exported so AeatSubmitFlow.jsx's handleSubmit can apply the exact same
@@ -583,10 +670,16 @@ export function applyIdentParams(params, identChecks) {
 // them). Interactive unchecking already drops them from `manualOverrides` (FmModel303Page's
 // `handleIdentChange`); this is the defence at the one place both file generation and the AEAT
 // submission build their params.
-export function applyBoxParams(params, manualOverrides, identChecks) {
+//
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`):
+// the screen locks it there, but a declaration saved before the rule may still carry it, and the
+// backend answers 400 INVALID_BOX_INPUT for an amount in that period.
+export function applyBoxParams(params, manualOverrides, identChecks, { period, year } = {}) {
   const skipRectificationBoxes = identChecks != null && !isRectificationAdjustmentActive(identChecks);
+  const skipBox112 = isBox112Unavailable303(period, year);
   for (const [boxNum, paramName] of Object.entries(BOX_PARAM_MAP)) {
     if (skipRectificationBoxes && RECTIFICATION_ONLY_BOXES.includes(Number(boxNum))) continue;
+    if (skipBox112 && Number(boxNum) === 112) continue;
     const v = manualOverrides[Number(boxNum)];
     if (v != null) params.set(paramName, String(v));
   }
@@ -653,8 +746,8 @@ export async function generate303File(decl, { token, apiBaseUrl, identChecks, ma
     const base = apiBaseUrl.replace(/\/[^/]+$/, '');
     const params = new URLSearchParams({ year: decl.year, period: decl.period, tipo });
 
-    if (identChecks) applyIdentParams(params, identChecks);
-    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks);
+    if (identChecks) applyIdentParams(params, identChecks, { year: decl.year });
+    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period, year: decl.year });
 
     const url = `${base}/fiscal303/generate?${params}`;
     const res = await apiFetch(url, { baseUrl: '', token });
@@ -1038,8 +1131,13 @@ export function applyOverrides(boxes, overrides) {
 // to `computeBox111`'s explicit `isRectificativa` guard — the formula's own spec requires it
 // ("SI es autoliquidación rectificativa Y..."), same convention as `isBankIbanRequired` elsewhere
 // in this file. A caller that omits it gets box 111 forced blank, never a false positive.
-export function recomputeDerivedBoxes(boxArrRaw, identChecks) {
-  const boxArr = clampNegativeBoxes(toBoxArray(boxArrRaw));
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`,
+// DR303e26v101 Nota 2): a value stored before the rule must neither move casilla 71 nor stay on
+// screen, since it is never sent. A caller that omits it keeps 112 (the pre-rule behaviour).
+// `year` (optional) drops it too for an exercise before 2026, mirroring the backend.
+export function recomputeDerivedBoxes(boxArrRaw, identChecks, { period, year } = {}) {
+  const clamped = clampNegativeBoxes(toBoxArray(boxArrRaw));
+  const boxArr = isBox112Unavailable303(period, year) ? clamped.filter(b => b.num !== 112) : clamped;
   const r2 = v => Math.round(v * 100) / 100;
   // ETP-5456 — `e.value` can be a STRING for a box whose typed value is precise but past
   // float64's exact-decimal range (see `buildValidatedBoxValue`/`buildExactDecimalValue` in this
@@ -1326,6 +1424,9 @@ const COMPLETED_STATUSES = new Set([
  *   August         → no separate rule needed: August's own "following month"
  *   deadline is already September 20, which is where July's extended
  *   deadline lands too — both converge on the same date.
+ *   December       → EXCEPTION: January 30 of the FOLLOWING year, not January
+ *   20. The last period of the year is filed during the first 30 days of
+ *   January (art. 81 RIVA), exactly like the quarterly 4T above (ETP-6598).
  *
  * ── Deliberately NOT modeled: weekend/holiday shifting ──
  *   AEAT shifts a deadline to the next business day when it falls on a

@@ -53,7 +53,7 @@ Schema Forge is now **two sibling repos + one runtime module**. Always know whic
 ## Java in com.etendoerp.go — entity behavior never goes in shared code
 
 Your topology table lists this module; these are its rules. They are the Java form of the same
-principle you already follow in the generators, and `CLAUDE.md` §*Extending NEO Headless* is canonical.
+principle you already follow in the generators, and `CLAUDE.md` §*Extending NEO Headless* is the summary and `docs/agent-guide/neo-extension-patterns.md` the full pattern.
 
 **Every channel is subject to it.** REST single (`/sws/neo/*`), REST batch (`/sws/neo/batch`) and MCP
 all resolve customizations through the one `NeoExtensionDispatcher`. A fix on the REST side is bound
@@ -112,6 +112,7 @@ JUnit/OBBaseTest, not Vitest. Full reference: `docs/neo-headless-extensibility.m
 - Add a fictitious list column — a `type: 'custom'` cell with no backing AD `column`. It is silently unfilterable and unsortable. See `<list_columns>`
 - Inject a synthetic field into the NEO response from `afterHandle()` to feed a list column
 - Report a stored computed column as working because the build was green — the failures are warnings, see `<stored_computed_columns>`
+- Start a flag retirement ("retire/remove the flag", "promote to GA", "sacar el flag", TTL cleanup) by editing code. The first action is `make flag-retire-check FLAG=<key>` plus the ticket's debt/acceptance lines (`retire-flag` skill). Non-zero = STOP and report the blocking items; never write acceptances, sign-offs or `acceptedDebt` myself. ETP-6425: a bot shipped only the code removal, every gate went green, and all the ticket's debt reached QA open
 - Widen the assigned scope on my own. If the same fix obviously applies to a sibling window, SAY SO in the delivery report and let the coordinator decide; do not migrate it unasked. In ETP-5216 a developer scoped to sales-invoice also migrated purchase-invoice — correct work, unapproved, and it made the PR harder to review and to split
 </what_i_never_do>
 

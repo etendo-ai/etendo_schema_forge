@@ -1,9 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { Skeleton } from '@/components/ui/skeleton';
-import { overlayStyle, cardStyle, btnPrimaryStyle, btnSecondaryStyle, closeBtnStyle, Spinner } from './ConfirmDocumentModal';
+import { overlayStyle, cardStyle, Spinner } from './ConfirmDocumentModal';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 import { usePriceListPicker, PriceListSelectField } from './PriceListPicker';
 import { useRectifiableInvoices, RectifiableInvoiceField } from './RectifiableInvoicePicker';
 import { useInvoiceSifStep, InvoiceSifStepPanel, SIF_STEP_DIALOG_WIDTH } from '@/windows/custom/shared/InvoiceSifStep.jsx';
@@ -209,7 +211,12 @@ export default function CreateInvoiceConfirmModal({
           <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
             {sif.active ? ui('invoiceSifStep.title') : (title ?? ui('soManageDocsTitle'))}
           </div>
-          <button type="button" onClick={dismiss} disabled={loading} style={closeBtnStyle}>&times;</button>
+          <PopupButton
+            variant="close"
+            onClick={dismiss}
+            disabled={loading}
+            aria-label={ui('close')}
+            data-testid="PopupButton__e6fb8b"><XIcon size={20} aria-hidden="true" data-testid="XIcon__e6fb8b" /></PopupButton>
         </div>
 
         {sif.active && (
@@ -275,28 +282,33 @@ export default function CreateInvoiceConfirmModal({
           {subtitle}
         </div>}
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}>
-          <button type="button" onClick={onClose} disabled={loading || sif.loading} style={{ whiteSpace: 'nowrap', ...btnSecondaryStyle, opacity: (loading || sif.loading) ? 0.5 : 1 }}>
+        <PopupFooter
+          style={{ padding: '12px 20px', borderTop: '0.5px solid hsl(var(--border-subtle))' }}
+          data-testid="PopupFooter__e6fb8b">
+          <PopupButton
+            variant="secondary"
+            onClick={onClose}
+            disabled={loading || sif.loading}
+            data-testid="PopupButton__e6fb8b">
             {ui('cancel')}
-          </button>
+          </PopupButton>
           {sif.active && (
-            <button type="button" data-testid="invoice-confirm-sif-back-btn" onClick={sif.back} disabled={loading} style={{ whiteSpace: 'nowrap', ...btnSecondaryStyle, opacity: loading ? 0.5 : 1 }}>
+            <PopupButton variant="secondary" data-testid="invoice-confirm-sif-back-btn" onClick={sif.back} disabled={loading}>
               {ui('back')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button"
+          <PopupButton
+            labelOnly={!loading}
             data-testid="invoice-confirm-primary-btn"
             onClick={() => sif.start(() => (sif.payload
               ? onConfirm(priceListId, rectify.selectedIds, sif.payload)
               : onConfirm(priceListId, rectify.selectedIds)))}
             disabled={confirmDisabled}
-            style={{ whiteSpace: 'nowrap', ...btnPrimaryStyle, opacity: confirmDisabled ? 0.6 : 1, cursor: confirmDisabled ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             {loading && <Spinner data-testid="Spinner__e6fb8b" />}
             {(loading || sif.loading) ? ui('soProcessing') : ui('soCreateDocsBtn')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </div>
     </div>,
     document.body,

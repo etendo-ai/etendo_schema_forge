@@ -88,7 +88,8 @@ describe('modelRegistry — entries', () => {
     expect(getModel('349').duplicatePeriodType).toBe('substitutive');
     expect(getModel('390').duplicatePeriodType).toBeNull();
     // ETP-5716: the 303 also offers 2025 (2025 303s to test the 390 2025 preload).
-    expect(getModel('303').selectableYears()).toEqual([2026, 2025]);
+    // ETP-6871: and 2027 (DR303e27).
+    expect(getModel('303').selectableYears()).toEqual([2027, 2026, 2025]);
   });
 
   // ETP-5716 — Modelo 390, the annual VAT summary.
@@ -130,10 +131,12 @@ describe('modelRegistry — entries', () => {
     expect(getModel('303').monthlyDeadline(2024, 1)).toEqual(new Date(2024, 1, 29));
     expect(getModel('303').monthlyDeadline(2026, 7)).toEqual(new Date(2026, 7, 30));
     expect(getModel('303').monthlyDeadline(2026, 12)).toEqual(new Date(2027, 0, 30));
-    // 349: day 20 of the next month, July consolidated with August (September 20).
+    // 349: day 20 of the next month, July consolidated with August (September 20),
+    // December (last period) on January 30 — art. 81 RIVA (ETP-6598).
     expect(getModel('349').monthlyDeadline(2026, 7)).toEqual(new Date(2026, 8, 20));
     expect(getModel('349').monthlyDeadline(2026, 1)).toEqual(new Date(2026, 1, 20));
-    expect(getModel('349').monthlyDeadline(2026, 12)).toEqual(new Date(2027, 0, 20));
+    expect(getModel('349').monthlyDeadline(2026, 11)).toEqual(new Date(2026, 11, 20));
+    expect(getModel('349').monthlyDeadline(2026, 12)).toEqual(new Date(2027, 0, 30));
   });
 });
 

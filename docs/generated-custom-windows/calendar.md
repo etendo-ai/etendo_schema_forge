@@ -76,6 +76,13 @@ keep every spec single-window, and let the custom frontend do the aggregation.
    e.g. `Description` is never rejected for a field it didn't send. The calendar FK injection
    remains create-only by design (the calendar is set once, from the organization, never
    re-derived on update).
+   **ETP-6112 — duplicate year refused server-side:** `YearCloseHandler` also checks the
+   `C_YEAR_NAME` unique constraint (calendar + Fiscal Year) before writing, on create and on an
+   update that carries `fiscalYear` (the update excludes its own record and takes the calendar
+   from the stored year). A duplicate answers `409 duplicate_key`, `messageKeys:
+   ["ETGO_FiscalYearDuplicate"]`, `messageParams.fiscalYear`, rendered as «El año 2026 ya existe.»
+   (`backendError.fiscalYearDuplicate`). The INSERT never runs, so Hibernate no longer logs the
+   `23505` as `SqlExceptionHelper` ERROR. The trimmed `fiscalYear` is persisted on create and update.
    **Known residual risk, NOT fixed by this cycle:** a manual live retest after the original
    fix still reproduced the wrong-calendar symptom. Investigation traced the NEO JWT's
    `organization` claim (read by `NeoAuthenticator.authenticateJwt`, the sole input to every
@@ -125,10 +132,14 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   button stays visible — the safe default, matching the equivalent `menuActions`/closed-status
   precedent. The hook also re-checks after a successful `processNow` run (`neo:processSuccess`),
   so the button disappears without a manual page reload.
+  **ETP-5592 CP-5 — disabled, not hidden.** Since ETP-5592 the button stays once periods exist,
+  disabled, with "Este año ya tiene períodos" as its tooltip (`disabled` + `disabledReasonKey` on the
+  process, honoured by `DetailProcessButtons`). It is a secondary, outlined button (no
+  `style: 'positive'`): Guardar is the page's primary action.
 - On a year's detail, switch between two secondary tabs:
    - **Periods** (the first detail tab) — a list of the year's periods (aggregate status tag, see
-    "Period status labels and colours" below), each row with hover links **Abrir** / **Cerrar** /
-    **Cerrar permanentemente…** (ETP-5592). Opening/closing a period is global —
+    "Period status labels and colours" below), each row with hover links **Abrir** / **Cerrar**
+    and a ⋮ menu holding **Cerrar permanentemente…**, red with a lock (ETP-5592 CP-10). Opening/closing a period is global —
     it affects every document type at once (AD Process 167 opens/closes every `C_PeriodControl`
     row for the period in one transaction); there is no per-document-type breakdown or action in
     the UI (removed in ETP-4948 — see the `documents` entity note under Field reference).
@@ -136,17 +147,50 @@ keep every spec single-window, and let the custom frontend do the aggregation.
     floating selection bar offers **Abrir** / **Cerrar** for every selected period at once — see
     "Bulk open/close periods" under Reactive behavior.
    - **Accounting** (the second detail tab) — a read-only, year-scoped grid of the year-end closing
-    entries: account as "code - name", debit and credit formatted with the accounting schema's
-    currency, description (ETP-5592).
+    entries: Cuenta ("code - name") · Descripción · Debe · Haber, amounts formatted with the
+    accounting schema's currency (ETP-5592, column order and wording CP-16). Descripción takes the
+    leftover width (`grow`) and Cuenta has a 460px floor, so the text columns sit together and the
+    amounts at the right (CP-18b). The totals: with ONE currency (the usual case) they are the
+    table's own footer row, bold under Debe and Haber, with "Total" and a balance badge in the
+    Cuenta cell (`footer` column option of `DataTable`): green "Asiento cuadrado", or red "Asiento
+    descuadrado: <difference>" when the totals differ by a cent or more (CP-18; `accountingTotals`
+    in `AccountingPanel.jsx`). With two or more schema currencies the footer is off (it takes one
+    currency per column) and a **Total** line per currency is drawn under the table instead.
+    Closing entries are balanced by construction, so the badge is green in practice.
+   - **On an unsaved year** (`/new`) both tabs show "Guarda el año fiscal primero" instead of a
+    skeleton and make no request (CP-15). The window passes `recordId` `'new'` to its hooks as no id.
    - Both tabs show their row count in the tab label ("Períodos 12"), like every other secondary tab.
-- The year's **Año cerrado / Año no cerrado** tag sits on the left of the detail toolbar, next to
-  **Cancelar**, where every document shows its status (`topbarExtra` slot, ETP-5592).
+- The year's status from its periods sits on the left of the detail toolbar, next to
+  **Cancelar**, where every document shows its status (`topbarExtra` slot): the same tag as the list
+  column (see "Year status in the list" below), read from the record, no request (ETP-5592 CP-1).
+  Next to it, a grey **Año cerrado** tag once Close Year ran for the year. Both it and the kebab
+  action (**Cerrar Año** or **Deshacer Cierre de Año**) come from the stored `etgoIsClosed`
+  (`C_Year.EM_Etgo_Is_Closed`, from core's `AD_Org_Closing`, com.etendoerp.go `neo-headless.md`
+  §4.6d). Closing or undoing reloads the page, so both follow at once. It replaced "the year has
+  closing entries", which missed closed years with nothing to regularize and could mark the next
+  year as closed through its opening entries; there is no "Año no cerrado" tag.
+- **Year status in the list (ETP-5592 CP-1/CP-2/CP-4).** Columns Año fiscal · Estado · Descripción,
+  widths by content. Estado is the stored computed column `C_Year.EM_Etgo_Period_Status`
+  (`etgoPeriodStatus`, com.etendoerp.go, `docs/neo-headless.md` §4.6d): the status shared by every
+  period of the year — Todos sin abrir (grey) · Todos abiertos (green) · Todos cerrados (yellow) ·
+  Todos cerrados permanentemente (red) — or a neutral **Mixto** when they differ, which only tenants
+  from before the current onboarding have. A real column, so it sorts, filters, and as the list's
+  `status` column feeds the toolbar's **Todos los estados** dropdown (`ListFilterBar`); the dropdown
+  only offers statuses present in the view. Labels and colours: `yearPeriodStatus.jsx`. The list
+  colours differ from the Períodos tab's (closed is yellow here, green there): that is the design as
+  given (a known Figma inconsistency). It replaced a per-row "Año cerrado" cell that made one request
+  per row and could not be filtered. The **Nuevo año fiscal** button names the record (CP-3).
 - Trigger **Cerrar Año** (Close Year) from the kebab ("more") menu at any time (ETP-6065): it no longer
   requires every period to be closed. It closes every not-yet-closed period of the year (Open, and
   never-opened) and then runs the year-end accounting; Permanently Closed periods are left alone.
   **Deshacer Cierre de Año** (Undo Close Year) reverses it as Classic does, with no guard.
+  With a retained-earnings account on the schema (ETP-6405: onboarding sets 120, data-fix
+  `R64-retained-earning-acct` for existing tenants), the close also posts a divide-up entry
+  (`FactAcctType = 'D'`, year end) moving the result from 129 to 120, so the next year opens it on
+  120; undo removes it. Undo does not reopen the periods the close closed.
 - **New productive tenants start with every period never-opened (ETP-5577).** Which periods to
-  open is the owner's decision: the "Revisar calendario contable" First Steps row (confirm the
+  open is the owner's decision: the "Revisar calendario contable" First Steps row, shown at the
+  top under an **Obligatorio** tag (ETP-6378) (confirm the
   calendar, or regenerate it with another fiscal-year start while nothing depends on it — see
   `com.etendoerp.go/docs/onboarding-flow.md`, "Accounting calendar review") ends here, on
   `/calendar`. Opening any period also completes that row. The MCP cannot regenerate the calendar: the `fiscal-calendar` `year` agent prompt tells
@@ -178,10 +222,10 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   `docs/walkthrough-flows.md`.
 - The top-level `calendar` entity (`C_Calendar`) itself is not exposed as a browsable tab — most
   tenants have exactly one calendar per organization, provisioned by onboarding, not managed here.
-  The year-closed badge and **Cerrar Año** read `end-year-close/accounting`, an accounting
-  entity: a role without the `showAccountingFields` capability gets `403` there (ETP-5648), so the
-  badge is not shown (`useYearCloseStatus` resolves `null`) and the kebab falls back to offering
-  **Cerrar Año**, as it does for any unknown state. Among the template roles only Finance holds this window.
+  The "Año cerrado" tag and the kebab read the year's own `etgoIsClosed`, so a role without the
+  `showAccountingFields` capability (ETP-5648, 403 on `end-year-close/accounting`) still sees them
+  right; only the Contabilidad tab needs that capability (since ETP-5592; before, they read the
+  accounting entity and fell back to "not closed"). Among the template roles only Finance holds this window.
 
 ## Interaction model
 - Route: `/calendar` for the year list and `/calendar/:recordId` for the year detail.
@@ -279,6 +323,7 @@ ever changes, this needs revisiting.
    **ETP-5592:** the links live in `DataTable`'s hover quick-actions cell (`PeriodRowActions`, same
    chrome as Not Posted Documents' row links) and only offer the transitions that change something:
    **Abrir** unless the period is open, **Cerrar** unless it is closed, **Cerrar permanentemente…**
+   (in the row's ⋮ menu, red with a lock, since CP-10; the cell stays visible while the menu is open)
    unless it already is; a permanently closed period has no links. Each link opens the same
    `PeriodsBulkConfirmDialog` as the bulk bar with that one period, and runs through the same
    `runPeriodsBulkOpenClose`, so a row and a bulk action confirm, toast and report errors the same
@@ -365,21 +410,20 @@ ever changes, this needs revisiting.
 
 ## Period status labels and colours (ETP-5592)
 ETP-5592 renamed the labels (the old "Todos …" aggregate names were noise once the
-per-document-type breakdown was removed). The colours were deliberately kept as they were
-(decision 2026-10-23, option D of the analysis), even though red for a closed period departs from
-the app's "red = error" convention.
+per-document-type breakdown was removed). Colours follow design option A (QA pass 1, CP-8; it
+replaced the 2026-10-23 choice D): red only for the irreversible permanent close.
 
 | Code | Label (es / en) | Tag |
 |---|---|---|
-| N | Nunca abierto / Never opened | neutral |
-| O | Abierto / Open | green |
-| M | Mixto / Mixed | orange |
-| C | Cerrado / Closed | red |
+| N | Sin abrir / Not opened | neutral |
+| O | Abierto / Open | blue |
+| M | Mixto / Mixed | yellow |
+| C | Cerrado / Closed | green |
 | P | Cerrado permanentemente / Permanently closed | red |
 
-The same mapping lives in `PeriodsExpandablePanel.jsx` (`PERIOD_STATUS_VARIANTS`) and in
-`artifacts/open-close-period-control/decisions.json → enumVariants` (both `status` and
-`periodStatus`). Keep them in sync.
+The mapping lives in `PeriodsExpandablePanel.jsx` (`PERIOD_STATUS_VARIANTS`). The retired Open/Close
+Period Control window's `enumVariants` (`artifacts/open-close-period-control/decisions.json`) keep
+their old colours on purpose: nobody sees that window any more.
 
 ## Loading, error, and double-submit UX (Periods/Accounting panels)
 Both tabs render on the shared `DataTable` (ETP-5592): same header, row height, checkbox column,
@@ -416,8 +460,11 @@ fetched data — never just "empty vs loaded":
   never silently relabeled as "no rows" — conflating the two would hide real outages behind an
   innocuous-looking empty state.
 - **Loaded** — an array, rendered as the table even when empty. An empty array shows
-  `DataTable`'s `emptyState`: "Aún no hay períodos" + a hint naming the **Crear períodos** button
-  (`periods-empty`), or "Aún no hay asientos de cierre" + "Aparecerán aquí al cerrar el año."
+  `DataTable`'s `emptyState`: "Todavía no hay períodos creados" + a primary **Crear períodos** button
+  with a calendar icon (`periods-empty`, `periods-empty-create`, not for read-only roles; ETP-5592 CP-20). The process lives
+  on the header (generated `YearPage`), so the button dispatches `neo:runProcess`
+  `{ recordId, name: 'processNow' }`, which `DetailProcessButtons` runs exactly as its toolbar
+  button would, only while that button is shown and enabled. Or "Aún no hay asientos de cierre" + "Aparecerán aquí al cerrar el año."
   (`accounting-panel-empty`).
 
 **ETP-4948 Issue 4 (historical, pre-dates the per-document-type removal).** When the Periods tab
@@ -440,10 +487,12 @@ both bulk buttons are disabled. A failure opens the result dialog with the trans
 
 | Field | Type | Visibility | Grid | Form | Notes |
 |-------|------|------------|------|------|-------|
-| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5) |
+| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5); unique per calendar (`C_YEAR_NAME`), checked server-side on create and update (ETP-6112) |
+| etgoIsClosed | boolean | readOnly | no | no | Stored computed `EM_Etgo_Is_Closed`: Close Year ran (core `AD_Org_Closing`). Drives the "Año cerrado" tag and the kebab (ETP-5592) |
+| etgoPeriodStatus | status | readOnly | yes | no | Stored computed `EM_Etgo_Period_Status` (N/O/C/P/M, NULL without periods), kept by the engine on every period open/close (ETP-5592 CP-1) |
 | description | string | editable | yes | yes | Optional |
 | calendar | foreignKey | system | no | no | Hidden parent-link field (`C_Calendar_ID`, `AD_Column.ISPARENT='Y'`); no UI selector. On direct Fiscal Calendar creates, `YearCloseHandler` sets it from the current organization calendar and ignores any caller value — see Issue 1 note above (ETP-4948, fixed) |
-| processNow | button | editable | no | yes | **Create Periods** — AD Process 100. Hidden by `custom/calendar/index.jsx` once the year already has at least one `C_Period` (ETP-4948, frontend-only override — see Reactive behavior) |
+| processNow | button | editable | no | yes | **Create Periods** — AD Process 100. Disabled by `custom/calendar/index.jsx` once the year already has at least one `C_Period` (hidden before ETP-5592; frontend-only override — see Reactive behavior) |
 | createRegFactAcct | button | discarded | — | — | Backing field for **Close Year**; triggered only via the `closeYear` menuAction/`CloseYearConfirmModal`, never rendered directly |
 | dropRegFactAcct | button | discarded | — | — | Backing field for **Undo Close Year**; same trigger path as above |
 
@@ -489,10 +538,10 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 | Field | Type | Visibility | Grid | Form | Notes |
 |-------|------|------------|------|------|-------|
 | account | string | readOnly | yes | yes | GL account search key |
-| debit | amount | readOnly | yes | yes | |
-| credit | amount | readOnly | yes | yes | |
+| description | string | readOnly | yes | yes | Second column since ETP-5592 CP-16 |
+| debit | amount | readOnly | yes | yes | Header "Debe" |
+| credit | amount | readOnly | yes | yes | Header "Haber" |
 | type | enum | readOnly | yes | yes | Entry type (C/D/R/O/N); not currently rendered by `AccountingPanel.jsx` |
-| description | string | readOnly | yes | yes | |
 
 ### Discarded fields (not exposed in UI)
 - `fiscal-calendar` spec: `calendar` entity fully excluded (`exclude: true`); `year` entity discards `active`, `organization`, `client`, `id`, `creationDate`, `createdBy`, `updated`, `updatedBy`.
@@ -572,8 +621,8 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 8. Open a year's detail and confirm **Periods** is the first secondary tab (before **Accounting**,
    ETP-4948). Switch to it and confirm the period list renders chronologically by starting date
    with aggregate status tags as in "Period status labels and colours", and a count on the tab.
-9. Hover a period and confirm only the meaningful links show (an open period offers **Cerrar** and
-   **Cerrar permanentemente…**, not **Abrir**). Click one, confirm the dialog names the period, accept
+9. Hover a period and confirm only the meaningful links show (an open period offers **Cerrar**, not
+   **Abrir**, and its ⋮ menu offers **Cerrar permanentemente…**, red with a lock). Click one, confirm the dialog names the period, accept
    and check the status tag updates. **Cerrar permanentemente…** warns it cannot be undone. Confirm
    there is no expand affordance and no per-document-type breakdown anywhere in the row (removed in
    ETP-4948 — the period-level action is already global to every document type).
@@ -582,9 +631,16 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
    per period, sequential, in date order. Include an already-open period: it is not posted and the
    toast says it already was. A permanently closed period's checkbox is disabled. Make one period
    fail (e.g. a closed year) and confirm the result dialog lists every period with its outcome.
-10. Switch to the **Accounting** tab and confirm the year's closing rows render (account as
-   "code - name", debit and credit formatted with the currency symbol, description). On a year
-   with no periods, the Periods tab shows the "Aún no hay períodos" empty state.
+10. Switch to the **Accounting** tab and confirm the year's closing rows render as Cuenta ("code -
+   name") · Descripción · Debe · Haber, amounts with the currency symbol, and a **Total** footer row
+   with the amounts under Debe and Haber and the "Asiento cuadrado" badge. On a year with no periods, the Periods tab shows "Todavía no hay
+   períodos creados" with a **Crear períodos** button that opens the same dialog as the header button.
+10b. (ETP-5592) Click **Nuevo año fiscal** and, without saving, open both tabs: each shows "Guarda el
+   año fiscal primero", no skeleton, and the network tab shows no `periodControl`/`accounting` call.
+10c. (ETP-5592) In the list, check Año fiscal · Estado · Descripción, the Estado tags, and the **Todos
+   los estados** dropdown: pick "Todos abiertos" and only those years remain. Close a period of an
+   all-open year and confirm its list status and header tag change without reload of anything but
+   the list. Log in as a Finance-template role and confirm both tabs load (no 403).
 11. Open the kebab menu with at least one period still Open and confirm **Cerrar Año** is present,
    its confirm button is enabled, and the modal warns "Periods not yet closed that will be closed: N".
 12. Confirm and check the periods are now Closed (a Permanently Closed one is untouched). Confirm the
@@ -602,16 +658,19 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 17. Open an existing year and edit its Fiscal Year to a non-numeric value (e.g. `asd`) or an
     out-of-range one (e.g. `1800`); confirm the save is rejected with a 400 error, not silently
     accepted (ETP-4948 Issue 5).
+    Then create a year that already exists in the calendar (e.g. 2026): the toast reads «El año
+    2026 ya existe.», the form stays open and the server log has no `SqlExceptionHelper` ERROR.
+    Editing 2027 to 2026 shows the same message (ETP-6112).
 18. Open a July-June year with an adjustment period (Create Periods with **Fiscal Year Range =
     July - June** and **Create adjustment period? = Yes**), switch to the **Periods** tab, and
     confirm the 13th period's row shows an **Adjustment Period** badge next to its name while the
     regular June period's row does not (ETP-4948 QA finding — adjustment period badge). Repeat for
     an **April - March** year (adjustment period dated March 31) and an **October - September**
     year (adjustment period dated September 30).
-19. Open an empty year (no periods yet) and confirm **Create Periods** is visible in the header.
-    Click it, create periods, and confirm the button disappears from the header without a manual
-    page reload (ETP-4948 — Create Periods hidden once periods exist). Reload the page on a year
-    that already has periods and confirm the button stays hidden.
+19. Open an empty year (no periods yet) and confirm **Create Periods** is an outlined (secondary)
+    button in the header. Click it, create periods, and confirm the button turns disabled without a
+    manual page reload, with the tooltip "Este año ya tiene períodos" (ETP-5592 CP-5; it was hidden
+    before). Reload the page on a year that already has periods and confirm it stays disabled.
 20. Trigger a **Create Periods** run and confirm the success toast reads a single-language
     message ("Create Periods completed" / "Períodos creados correctamente"), not the earlier
     mixed "Crear períodos completed" (ETP-4948 QA finding — Spanglish toast, fixed via the
@@ -688,7 +747,7 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
   states and the per-row double-submit guard, not just the happy path).
 - `tools/app-shell/src/windows/custom/calendar/useYearHasPeriods.js` (ETP-4948) — the "does this
   year already have periods" existence check gating the **Create Periods** button, with its own
-  Vitest suite mirroring `useYearCloseStatus.vitest.jsx`'s coverage shape (resolves true/false,
+  Vitest suite (resolves true/false,
   resolves null on failure, stays undefined with no fetch when `yearId` is absent, re-fetches on
   `neo:processSuccess`).
 - `tools/app-shell/src/windows/custom/fiscal-calendar/CloseYearConfirmModal.jsx` (+
@@ -738,6 +797,16 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
   button in every window without its own override key — filed as a separate follow-up ticket.
   ETP-5407 added the `April - March`/`October - September` entries to the same block in both
   files.
+
+## Access: the Calendar needs its two tab windows — ETP-5592
+
+The page reads three specs, and NEO checks the window behind each: `fiscal-calendar` (Fiscal
+Calendar, `117`), `open-close-period-control` (Open/Close Period Control,
+`E66E701CCBA14B8BA480CBDE37C50D7A`, Períodos tab) and `end-year-close` (End Year Close,
+`B5673F73F613496C8BEA22FB55E4E1E4`, Contabilidad tab). A role with only `117` got 403 on both tabs.
+The Finance template now grants the three together (FULL), the role overview shows only the
+Calendar row, and inheriting personal roles are realigned by the template sweep. Details:
+`{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`, "The Calendar is gated by three windows".
 
 ## Read-only role tier: Períodos tab — ETP-5830
 

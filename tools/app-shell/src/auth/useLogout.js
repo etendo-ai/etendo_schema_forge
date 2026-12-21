@@ -1,14 +1,17 @@
 import { useCallback } from 'react';
 import { useAuthOptional, notifyAmbientUnauthorized } from '@etendo-ai/app-shell-core/auth';
 import { clearStoredDateRange } from '@/components/dashboard/DashboardDateRangeContext.jsx';
+import { clearStoredCopilotDraft } from '@/components/copilot/copilotDraftStorage.js';
 import { reset } from '../lib/observability.js';
 import { pushLogout } from '../lib/marketing/dataLayer.js';
+import { forgetHubSpotVisitor } from '../lib/marketing/hubspot.js';
 import { forgetSupportSessionMarker } from '../lib/supportSession.js';
 import { setEnvironmentAccessDecision } from '@/lib/environmentAccessGate.js';
 
 /**
  * Returns a logout function that resets session-scoped UI state (the dashboard
- * period filter, the environment-access block) before delegating to the core logout.
+ * period filter, the Copilot draft and unconfirmed message, the environment-access
+ * block) before delegating to the core logout.
  *
  * Use this everywhere instead of `useAuth().logout` so that EVERY exit path —
  * the user menu, the post-password-change flow, and the automatic 401
@@ -25,6 +28,8 @@ export function useLogout() {
   const logout = auth?.logout;
   return useCallback(() => {
     clearStoredDateRange();
+    // ETP-6666 — the Copilot's draft and unconfirmed message must not show up in the next session.
+    clearStoredCopilotDraft();
     // ETP-5047 — forget a recorded environment-access block. `fetchWindowAccess` clears it only
     // on a granted access map, and this logout stays in the SPA (no reload), so the next login
     // in this tab would otherwise open on the previous session's blocked screen.
@@ -36,6 +41,7 @@ export function useLogout() {
     // so a slow/failed provider never blocks the actual logout.
     // ETP-6363 — marketing's `logout` (GTM's dataLayer), which clears the user GTM holds.
     pushLogout();
+    forgetHubSpotVisitor();
     void reset(); // NOSONAR -- intentional fire-and-forget, same pattern as health-events.js's void track()/group() calls.
     // ETP-5351 — a support session's marker must not outlive an explicit logout, or the next load
     // of this browser would start in support mode until /me said otherwise. Only the persisted

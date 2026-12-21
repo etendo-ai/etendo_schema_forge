@@ -147,7 +147,7 @@
       {{#each this.dimensionRows}}
       <tr>
         <td></td>
-        <td>{{#if this.dimensionId}}<span class="account-link" onclick="window.parent.postMessage({type:'trial-balance-drilldown',accountId:'{{../account_id}}',accountValue:'{{../account_no}}',accountName:'{{../account_name}}',dimensionGroupBy:'{{@root.meta.params.groupBy}}',dimensionId:'{{this.dimensionId}}',dimensionValue:'{{this.dimensionValue}}'},'*')">{{this.dimensionValue}}</span>{{else}}{{this.dimensionValue}}{{/if}}</td>
+        <td>{{#if this.dimensionId}}<span class="account-link" data-report-action="trial-balance-drilldown" data-account-id="{{../account_id}}" data-account-value="{{../account_no}}" data-account-name="{{../account_name}}" data-dimension-group-by="{{@root.meta.params.groupBy}}" data-dimension-id="{{this.dimensionId}}" data-dimension-value="{{this.dimensionValue}}">{{this.dimensionValue}}</span>{{else}}{{this.dimensionValue}}{{/if}}</td>
         <td class="cell-amount">{{formatCurrency this.opening_balance}}</td>
         <td class="cell-amount">{{formatCurrency this.activity_debit}}</td>
         <td class="cell-amount">{{formatCurrency this.activity_credit}}</td>
@@ -155,7 +155,7 @@
       </tr>
       {{/each}}
       <tr class="acct-total">
-        <td>{{#ifCond @root.meta.params.accountLevel '===' 'S'}}<span class="account-link" onclick="window.parent.postMessage({type:'trial-balance-drilldown',accountId:'{{this.account_id}}',accountValue:'{{this.account_no}}',accountName:'{{this.account_name}}'},'*')">{{this.account_no}}</span>{{else}}{{this.account_no}}{{/ifCond}}</td>
+        <td>{{#ifCond @root.meta.params.accountLevel '===' 'S'}}<span class="account-link" data-report-action="trial-balance-drilldown" data-account-id="{{this.account_id}}" data-account-value="{{this.account_no}}" data-account-name="{{this.account_name}}">{{this.account_no}}</span>{{else}}{{this.account_no}}{{/ifCond}}</td>
         <td>{{this.account_name}}</td>
         <td class="cell-amount">{{formatCurrency this.opening_balance}}</td>
         <td class="cell-amount">{{formatCurrency this.activity_debit}}</td>
@@ -184,7 +184,7 @@
     <tbody>
       {{#each rows}}
       <tr>
-        <td>{{#ifCond @root.meta.params.accountLevel '===' 'S'}}<span class="account-link" onclick="window.parent.postMessage({type:'trial-balance-drilldown',accountId:'{{lookup this 'account_id'}}',accountValue:'{{lookup this 'account_no'}}',accountName:'{{lookup this 'account_name'}}'},'*')">{{lookup this 'account_no'}}</span>{{else}}{{lookup this 'account_no'}}{{/ifCond}}</td>
+        <td>{{#ifCond @root.meta.params.accountLevel '===' 'S'}}<span class="account-link" data-report-action="trial-balance-drilldown" data-account-id="{{lookup this 'account_id'}}" data-account-value="{{lookup this 'account_no'}}" data-account-name="{{lookup this 'account_name'}}">{{lookup this 'account_no'}}</span>{{else}}{{lookup this 'account_no'}}{{/ifCond}}</td>
         <td>{{lookup this 'account_name'}}</td>
         <td class="cell-amount">{{formatCurrency (lookup this 'opening_balance')}}</td>
         <td class="cell-amount">{{formatCurrency (lookup this 'activity_debit')}}</td>

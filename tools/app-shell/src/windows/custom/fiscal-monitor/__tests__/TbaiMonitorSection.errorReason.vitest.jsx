@@ -10,7 +10,7 @@ global.IntersectionObserver = class {
   disconnect() {}
 };
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => vi.fn().mockResolvedValue({ ok: true, status: 204 }) }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@phosphor-icons/react', async (importOriginal) => allIconsAs(() => null, importOriginal));

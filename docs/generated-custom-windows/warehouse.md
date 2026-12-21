@@ -11,6 +11,7 @@ Use this window to maintain warehouse master records and understand what is phys
 - Open a saved warehouse and use the detail surface as an operational workspace: view stock data in the sidebar, inspect per-product stock in the Products tab, and trace movements in the Transactions tab.
 - Follow navigable links from transaction rows directly to the source document (goods receipt, goods shipment, goods movement, or physical inventory) when a GO window exists for that document type.
 - Attach files to a warehouse record via the Attachments tab.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 ## Interaction model
 
@@ -413,3 +414,15 @@ Saving an account field of the warehouse accounting tab now refuses a summary (h
 The bespoke `WarehouseTransactionsTable` uses the existing personal-view contract for `warehouse` / `productTransactions`, preserving sorting and document navigation. `WarehouseProductsTab` remains blocked: its product/valuation rows aggregate `binContents` and have no single configured entity scope. The DataTable-based warehouse header is outside this migration.
 
 The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not these grids; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.
+
+## List columns known on the first render — ETP-6676
+
+The list table (`WarehouseCustomTable` in `tools/app-shell/src/windows/custom/warehouse/WarehouseCustomTable.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

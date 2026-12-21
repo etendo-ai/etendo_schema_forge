@@ -1,25 +1,31 @@
-// Cuentas list body: toolbar + KPI sidebar + accounts grid, mounted by the
-// generated AccountPage through `window.customComponents.headerTable`.
+// Cuentas list body: KPI sidebar + accounts grid, mounted by the generated AccountPage
+// through `window.customComponents.headerTable`.
 //
-// Replaces the hand-assembled `pages/FinancialAccountsPage.jsx`, which lived on a
-// hardcoded `finance/accounts` route outside the window system entirely.
+// The filter bar is NOT drawn here. ListView's standard bar (type tabs from
+// `window.subsetFilters`, the Estado dropdown, "Filtros", sort, refresh, "Reglas de matcheo"
+// from `listViewOptions.toolbarLinks`, "Nueva cuenta" as the New button) owns every filter
+// and sort, so all of it is applied SERVER-SIDE and persisted by ListView's own session
+// snapshot (list -> account -> list, F5) exactly like Facturas. This slot only renders the
+// body: the sidebar and the grid. It used to draw a toolbar of its own with in-memory
+// filters (search, type menu, "by conditions"), which were lost on every navigation.
 //
-// WHY EVERYTHING IS IN THIS ONE SLOT (and not split across `listKpiCards`):
-// the type filter and the free-text search live in the toolbar but filter the
-// grid, and ListView renders its slots as independent siblings with no shared
-// state. Keeping toolbar + sidebar + table in a single slot keeps that state
-// local and reproduces the original layout (full-width toolbar on top, then
-// sidebar | table). The sidebar is a flex sibling of the table because ListView
-// has no left-panel prop — same approach as
-// `windows/custom/shared/PaymentHeaderTableBase.jsx`.
+// Two columns exist only so the standard bar can reach them (`filterOnly`: reported to
+// ListView through `onColumnsReady`, never rendered as grid cells):
+//  - `active` (Isactive, type 'status') is the Estado dropdown: ListFilterBar renders the
+//    first `type: 'status'` column as its status menu. Its default (Activa) comes from the
+//    wrapper's `initialColumnFilters`.
+//  - `iBAN` makes IBAN filterable in "Filtros". The Tipo column carries IBAN as a
+//    `multiField` header part, which ListView does not expand for a non-`multiField` column.
+//
+// The sidebar is a flex sibling of the table because ListView has no left-panel prop — same
+// approach as `windows/custom/shared/PaymentHeaderTableBase.jsx`.
 //
 // DATA: rows arrive as `data` from ListView's own useEntity fetch of the `account`
-// entity. The W spec now returns the derived fields the list needs
-// (`bankConnected`, `currencyIso`, `iban`, `active`, …), injected
-// by FinancialAccountHandler.afterHandle, and the sidebar aggregates come from
-// `meta.summary` — a sibling of `response.data` on that same request. One fetch
-// feeds both, so the bespoke `financial-accounts-page` R spec is no longer needed.
-import { useMemo, useState } from 'react';
+// entity. The W spec returns the derived fields the list needs (`bankConnected`,
+// `currencyIso`, `iban`, `active`, …), injected by FinancialAccountHandler.afterHandle, and
+// the sidebar aggregates come from `meta.summary` — a sibling of `response.data` on that
+// same request. One fetch feeds both.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DataTable } from '@/components/contract-ui';
@@ -29,20 +35,15 @@ import { useBankConnectionActions, launchSaltEdgePopup } from '@/hooks/useBankCo
 import { translateBackendError } from '@/lib/backendErrors.js';
 import { refreshNow } from '@/hooks/useNow.js';
 import { useBankConnectionFlow } from '@/hooks/useBankConnectionFlow.js';
-import {
-  AccountsSidebar,
-  AccountsToolbar,
-  AccountTypeFilter,
-} from '@/components/financial-accounts';
-import { applyAccountAdvancedFilter, withDerivedFields } from '@/components/financial-accounts/accountAdvancedFilter.js';
+import { AccountsSidebar } from '@/components/financial-accounts';
 import {
   ACCOUNT_CELL_TYPES,
   resolveCellType,
 } from '@/components/financial-accounts/accountCellTypes.jsx';
 import { AccountRowActions } from '@/components/financial-accounts/AccountRowActions.jsx';
-import { ListSortPopover } from '@/components/contract-ui/ListSortPopover.jsx';
 import { getContractGridColumns } from '@/components/financial-accounts/contractColumns.js';
 import { NewAccountWizard } from '@/windows/custom/financial-account/NewAccountWizard.jsx';
+import { useNewAccountWizard } from '@/windows/custom/financial-account/NewAccountWizardContext.jsx';
 import { EditAccountModal } from '@/windows/custom/financial-account/EditAccountModal.jsx';
 import { ArchiveAccountDialog } from '@/windows/custom/financial-account/ArchiveAccountDialog.jsx';
 import { DeleteAccountDialog } from '@/windows/custom/financial-account/DeleteAccountDialog.jsx';
@@ -59,43 +60,62 @@ import BankConnectionDeleteConfirmModal from '@/windows/custom/financial-account
 
 /* eslint-disable react/prop-types */
 
-// AD_Window_IDs read by the access-tier gates below (ETP-5457). Same ids the generated pages
-// guard on: `AccountPage.jsx` (this window) and `EtgoMatchRuleHeaderPage.jsx` (the window the
-// "Reglas de matcheo" toolbar button navigates to) — both come from the artifacts' contract.json.
+// AD_Window_ID read by the access-tier gate below (ETP-5457). Same id the generated
+// `AccountPage.jsx` guards on — it comes from the artifact's contract.json. (The "Reglas de
+// matcheo" link is gated by ListToolbarLinks from the menu item's own window access.)
 const FINANCIAL_ACCOUNT_WINDOW_ID = '94EAA455D2644E04AB25D93BE5157B6D';
-const MATCH_RULE_WINDOW_ID = '24963D64E83B4543A7F6BD248CF944EE';
 
-// Per-column presentation the contract cannot express: the Figma layout pins these
-// widths, and the "Cuenta" header's left padding aligns it with the row avatar.
-// Consumed through DataTable's `col.headClass` / `col.cellClass`.
-// Stays in code, not in decisions.json, for three reasons: decisions is a semantic
-// contract rather than a stylesheet; Tailwind arbitrary values must be static in
-// source, so a runtime `w-[${n}px]` would never be compiled; and that padding is not
-// a width at all — it mirrors NameCell's leading offset, so it is coupled to that
-// cell body and has to move with it. It was `pl-[84px]` while NameCell opened with a
-// 44px drag-grip slot (44 + 32px avatar + 8px padding); the grip is gone, so it is
-// now just the avatar plus its padding.
+// Default width (px) of each data column, declared as `minWidth`. That is the standard
+// mechanism every grid-view window uses (see `InvoiceHeaderTable`'s `minWidth: 160`):
+// ListView turns an explicit `minWidth` into the column's `gridDefaultWidthPx`, DataTable
+// sizes the header, the cells and the table's own floor from it, and a width the user drags
+// (personal grid views, ETP-5835) replaces it. The values are the Figma proportions the grid
+// used to pin with Tailwind classes.
 //
-// WIDTHS: every column carries one, and together they are the grid's floor — the
-// `min-w` on the scrolling wrapper below equals their sum plus the selection (40px) and
-// actions (124px) cells. Under DataTable's `table-layout: fixed; width: 100%`
-// (getTableContainerStyle) that gives two regimes:
-//  - container wider than the floor → the browser spreads the extra width across all
-//    columns IN PROPORTION to these values, so Cuenta and Tipo & IBAN keep their balance
-//    instead of one of them absorbing everything;
-//  - container narrower (narrow window, app sidebar expanded) → the grid scrolls
-//    horizontally instead of squeezing any column.
-// Changing a width means changing the wrapper's `min-w` too. Keep each column's
-// headClass and cellClass in step. Clipped text is revealed on hover (TruncatedText in
-// accountColumns.jsx).
-const COLUMN_CHROME = {
-  name: { headClass: 'w-[240px] pl-[40px] pr-2', cellClass: 'w-[240px] p-0' },
-  type: { headClass: 'w-[230px] px-2', cellClass: 'w-[230px] px-2 py-2' },
-  currency: { headClass: 'w-[80px] px-2', cellClass: 'w-[80px] px-2 py-2' },
-  country: { headClass: 'w-[150px] px-2', cellClass: 'w-[150px] px-2 py-2' },
-  currentBalance: { headClass: 'w-[130px] px-2', cellClass: 'w-[130px] px-2' },
-  eTGOPendingCount: { headClass: 'w-[140px] px-2', cellClass: 'w-[140px] px-2' },
+// Why not `headClass` / `cellClass` any more: `useGridView` treats a column that carries
+// either of them as hand-styled and excludes it from hide, resize and reorder, so the
+// whole grid was unconfigurable. Everything those classes did is now either standard or
+// moved where it belongs:
+//  - widths: `minWidth` below;
+//  - the grid's scroll floor: DataTable derives the table `min-width` from the VISIBLE
+//    columns (`listTableMinWidthPx`), so hiding or resizing a column moves it with no
+//    hand-kept sum on the scrolling wrapper;
+//  - the "Cuenta" header alignment: `headerIndentPx` (generic DataTable column option, see
+//    HEADER_INDENT_PX) puts the label on the account name, replacing the old `pl-[40px]`;
+//  - the name cell's own padding: NameCell lays out its avatar and text with its own
+//    paddings, so `NameCell` is wrapped in a block that cancels the cell's padding
+//    (`-mx-3 -my-2.5`): the avatar stays flush left and the rows keep their previous height;
+//  - proportional growth: `gridProportionalGrow` (generic opt-in, see `withImplicitGrowColumn`)
+//    removes the single "absorber" column, so under DataTable's `table-layout: fixed;
+//    width: 100%` any width above the floor is shared across the columns in proportion to
+//    these values (or to the widths the user dragged), as the pinned layout always did.
+//    Without it Cuenta, the first descriptive column, took ALL the slack.
+// Clipped text is revealed on hover (TruncatedText in accountColumns.jsx).
+// Saldo is 184 so a balance like "-1.234.567.890,12 $" fits without an ellipsis at the floor, and
+// País 190 holds "Estados Unidos de América" at the default width (at the floor a longer name may
+// ellipsize, revealed on hover). At 1920px with the sidebar these weights give about Cuenta 300,
+// Tipo 300, Moneda 108, País 228, Saldo 221, Por conciliar 202, close to the production layout.
+// `eTGOPendingCount` is 168, not the 140 of the original layout: the "Conciliar (123) ↗" pill
+// measures 164px with the cell padding, so at the floor 140 clipped it behind a stray ".."
+// (the cell's text-overflow ellipsis). Three digits fit.
+const COLUMN_WIDTH_PX = {
+  name: 250,
+  type: 250,
+  currency: 90,
+  country: 190,
+  currentBalance: 184,
+  eTGOPendingCount: 168,
 };
+
+// Left inset (px) of a header label on top of the cell's 12px padding. The Cuenta cell draws a
+// 32px avatar + 8px gap flush with the column edge (NameCell, cancelled padding), so its header
+// starts 40px in, on the account NAME, as it always did: 12px padding + 28px.
+const HEADER_INDENT_PX = { name: 28 };
+
+// The primary column cannot be hidden from a personal grid view: a list with no "Cuenta"
+// column would be unreadable. Same convention as the name / document-number column of
+// Facturas, Pagos and Usuarios (`required: true`).
+const REQUIRED_COLUMNS = new Set(['name']);
 
 // DataTable right-aligns any column whose `type` is in its NUMERIC_FIELD_TYPES set
 // (header AND cell, independent of `render`). `eTGOPendingCount` is typed "integer" in
@@ -111,6 +131,27 @@ const COLUMN_CHROME = {
 const GRID_TYPE_OVERRIDE = {
   eTGOPendingCount: 'string',
 };
+
+// i18n keys of the account-type codes (the AD list `Type`: Bank / Cash / Card). Declared on the
+// Tipo column so the "Filtros" value picker offers "Banco / Caja / Tarjeta" instead of the raw
+// codes B / C / CA. The Tipo TABS are not driven by this (they come from `window.subsetFilters`).
+const TYPE_ENUM_LABELS = {
+  B: 'financeAccountsTypeBank',
+  C: 'financeAccountsTypeCash',
+  CA: 'financeAccountsTypeCard',
+};
+
+// i18n keys of the Estado dropdown's two options: `Isactive` is a boolean, ListFilterBar sends
+// the code as 'true' / 'false' (same shape physical-inventory uses for `processed`).
+const ACTIVE_ENUM_LABELS = {
+  true: 'financeAccountsStatusActive',
+  false: 'financeAccountsStatusArchived',
+};
+
+// "Por conciliar" has never been filterable (ETP-5113: it is a backlog counter rendered as a
+// pill, not a property of the account). Declared explicitly because its overridden grid type
+// ('string') would otherwise offer text operators on a number.
+const NOT_FILTERABLE = new Set(['eTGOPendingCount']);
 
 /**
  * The list's columns in DataTable's `columns` shape.
@@ -177,53 +218,47 @@ function buildColumns(ui, locale, handlers) {
       // "Por conciliar" had to become a real AD column first (EM_ETGO_Pending_Count): a value
       // injected in afterHandle can only be reordered inside the page the SQL already picked.
       sortable: true,
-      ...(COLUMN_CHROME[col.name] ?? {}),
+      ...(col.name === 'type' ? { enumLabels: TYPE_ENUM_LABELS } : {}),
+      ...(NOT_FILTERABLE.has(col.name) ? { filterable: false } : {}),
+      minWidth: COLUMN_WIDTH_PX[col.name],
+      // On EVERY data column (not just one) so the opt-in survives a user hiding any of them.
+      gridProportionalGrow: true,
+      ...(col.name in HEADER_INDENT_PX ? { headerIndentPx: HEADER_INDENT_PX[col.name] } : {}),
+      ...(REQUIRED_COLUMNS.has(col.name) ? { required: true } : {}),
       render: renderer ? (row) => renderer(row, cellCtx) : undefined,
     };
   });
 
-  return dataColumns;
+  return [...dataColumns, ...buildFilterOnlyColumns(ui, locale)];
 }
 
 /**
- * The sort state this list starts in, mirroring `window.listSortBy` in
- * `artifacts/financial-account/decisions.json`. Kept as a constant because the slot has to
- * recognise "the user has not sorted anything yet" to decide whether `sortAccounts` applies.
- * Must stay in step with that decisions value — `accountsListDeclarations.test.js` pins both.
+ * Columns that are never drawn as grid cells (`filterOnly`) but flow through DataTable's
+ * `onColumnsReady` into ListView's filter bar: the Estado dropdown and the IBAN condition.
+ * Both are real AD columns (`Isactive`, `Iban`), so the filter is server-side. `sortable: false`
+ * keeps them out of the sort popover (Tipo & IBAN already sorts by IBAN through its header).
  */
-export const RESTING_SORT = { column: 'name', direction: 'asc' };
-
-/**
- * Default account first, then alphabetical — the ordering the accounts-page SQL used
- * (`ORDER BY fa.isdefault DESC, fa.name ASC`). The generic CRUD does not guarantee a
- * stable order, so without this the rows visibly reshuffle between loads. Applied ONLY
- * while the sort state is still {@link RESTING_SORT}; see `visibleAccounts`.
- */
-export function sortAccounts(accounts) {
-  return [...accounts].sort((a, b) => {
-    if (!!a.isDefault !== !!b.isDefault) return a.isDefault ? -1 : 1;
-    return String(a.name ?? '').localeCompare(String(b.name ?? ''));
-  });
-}
-
-/** Hides archived accounts by default; the "Inactivas" view shows only those, any type. */
-export function filterAccounts(accounts, typeFilter, search) {
-  if (!Array.isArray(accounts)) return [];
-  const needle = (search ?? '').trim().toLowerCase();
-  const inactiveView = typeFilter === AccountTypeFilter.INACTIVE;
-  return accounts.filter((account) => {
-    const isActive = account.active !== false;
-    if (inactiveView) {
-      if (isActive) return false;
-    } else {
-      if (!isActive) return false;
-      if (typeFilter && account.type !== typeFilter) return false;
-    }
-    if (!needle) return true;
-    return [account.name, account.iban, account.currencyIso]
-      .filter(Boolean)
-      .some((field) => String(field).toLowerCase().includes(needle));
-  });
+function buildFilterOnlyColumns(ui, locale) {
+  const ibanLabel = ui('financeAccountsColIban');
+  return [
+    {
+      key: 'active',
+      column: 'Isactive',
+      type: 'status',
+      filterOnly: true,
+      sortable: false,
+      enumLabels: ACTIVE_ENUM_LABELS,
+    },
+    {
+      key: 'iBAN',
+      column: 'Iban',
+      type: 'string',
+      filterOnly: true,
+      sortable: false,
+      label: ibanLabel,
+      labels: { [locale]: ibanLabel },
+    },
+  ];
 }
 
 export default function AccountsHeaderTable({
@@ -232,9 +267,8 @@ export default function AccountsHeaderTable({
   onDataMutated,
   // ETP-4656 — ListView's authoritative selection. Destructured out of `props` ONLY so it does
   // not travel into DataTable, where `selectedRows` is the name of local state and would read as
-  // a controlled-selection prop it does not have. Deliberately unused in the body since
-  // ETP-5111 stopped swapping the toolbar out while rows are selected — do not delete it, or the
-  // prop starts reaching DataTable again.
+  // a controlled-selection prop it does not have. Deliberately unused in the body — do not
+  // delete it, or the prop starts reaching DataTable again.
   // eslint-disable-next-line no-unused-vars
   selectedRows,
   ...props
@@ -248,17 +282,9 @@ export default function AccountsHeaderTable({
   // `window` — ListView's tableProps do not forward it — hence the direct hook. UI only: the
   // backend remains the boundary.
   const windowReadOnly = useWindowAccess(FINANCIAL_ACCOUNT_WINDOW_ID) === 'read-only';
-  // "Reglas de matcheo" only navigates to ANOTHER window, which has its own guard. What decides
-  // whether to offer the link is this role's access to that window, not the tier on this one.
-  const canOpenMatchRules = useWindowAccess(MATCH_RULE_WINDOW_ID) !== 'none';
-
-  const [typeFilter, setTypeFilter] = useState(null);
-  const [search, setSearch] = useState('');
-  // Advanced "by conditions" filter (ETP-5113). Ephemeral, like every other list's:
-  // the generic builder emits the condition tree and this component evaluates it in
-  // memory, the same way the type filter and the search box already work here.
-  const [advancedFilter, setAdvancedFilter] = useState(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
+  // "Nueva cuenta" is ListView's own New button (the wrapper passes `onNew`); the wizard stays
+  // mounted here, with its reload / bank-connection wiring, and opens through this shared state.
+  const { open: wizardOpen, setOpen: setWizardOpen } = useNewAccountWizard();
   const [editAccount, setEditAccount] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -268,12 +294,16 @@ export default function AccountsHeaderTable({
   const [disconnecting, setDisconnecting] = useState(false);
 
   const reload = () => onDataMutated?.();
-  // ETP-5582 — the toolbar "Actualizar" also recomputes the relative sync labels right away
-  // (they otherwise keep the stale shared 30 s tick until the next one).
-  const handleRefresh = () => {
-    reload();
+  // ETP-5582 — the toolbar "Actualizar" (ListView's RefreshButton) also recomputes the relative
+  // sync labels right away (they otherwise keep the stale shared 30 s tick until the next one).
+  // ListView reloads the list itself and bumps `userRefreshTrigger`; this reacts to the bump only
+  // (the first render is not a refresh).
+  const lastRefreshTrigger = useRef(props.userRefreshTrigger);
+  useEffect(() => {
+    if (props.userRefreshTrigger === lastRefreshTrigger.current) return;
+    lastRefreshTrigger.current = props.userRefreshTrigger;
     refreshNow();
-  };
+  }, [props.userRefreshTrigger]);
 
   const { disconnect, reconnect, finishReconnect } = useBankConnectionActions();
   const bankConnectionFlow = useBankConnectionFlow({ onDone: reload });
@@ -407,47 +437,13 @@ export default function AccountsHeaderTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ui, locale, windowReadOnly],
   );
-  // Resting order only. `sortAccounts` reproduces the retired page's
-  // `ORDER BY fa.isdefault DESC, fa.name ASC`, which `listSortBy` cannot express — it parses
-  // a SINGLE column (ListView.parseListSortBy). So the two-key default stays here, and the
-  // moment the user picks a column the server's order is passed through untouched. Without
-  // this gate the header arrows would render and appear to do nothing, because the local sort
-  // used to re-order every render unconditionally.
-  const isRestingSort = props.sortColumn === RESTING_SORT.column
-    && props.sortDirection === RESTING_SORT.direction;
-  // Type + search only. Kept as its own memo because it is ALSO what seeds the advanced
-  // filter's value pickers: seeding them from the fully filtered result would collapse
-  // each picker to the value already chosen (filter Moneda = EUR and EUR becomes the only
-  // option left), making a selection impossible to widen.
-  const scopedAccounts = useMemo(
-    () => filterAccounts(data, typeFilter, search),
-    [data, typeFilter, search],
-  );
-  // What the funnel's value pickers read. They look up `row[col.key]` directly, and
-  // `countryLabel` is a DERIVED key that only exists after `withDerivedFields` — seeding
-  // them with the raw rows left the País picker with zero options, because every row's
-  // `countryLabel` was undefined. Projecting here keeps that knowledge in one place
-  // (the filter spec owns the derivation) instead of teaching the toolbar about it.
-  const filterPickerRows = useMemo(
-    () => scopedAccounts.map(withDerivedFields),
-    [scopedAccounts],
-  );
-  const visibleAccounts = useMemo(
-    () => {
-      // Order matters only for cost, not for the result: the cheap type/search pass
-      // narrows the array before the condition tree walks it. All three compose with AND.
-      const rows = applyAccountAdvancedFilter(scopedAccounts, advancedFilter);
-      return isRestingSort ? sortAccounts(rows) : rows;
-    },
-    [scopedAccounts, advancedFilter, isRestingSort],
-  );
 
   return (
     // Height comes from the parent, not from JS measurement: the wrapper sets
     // `listViewOptions.tableOwnsScroll`, so ListView renders this slot inside a bounded
     // flex box instead of its own ScrollPane. `h-full` therefore resolves against a real
     // height, and the single `overflow-y-auto` further down (around the rows) is the only
-    // scrolling region — toolbar and KPI panel stay pinned. Wrapping this in ListView's
+    // scrolling region — ListView's bar and the KPI panel stay pinned. Wrapping this in ListView's
     // ScrollPane instead would add a SECOND, outer scroll that drags those away, plus
     // ScrollPane's always-visible shadow scrollbar.
     //
@@ -455,45 +451,6 @@ export default function AccountsHeaderTable({
     // here — same as the previous hand-rolled page, which loaded every account in one
     // request. Only matters past one batch (75 accounts).
     <div className="flex h-full flex-col overflow-hidden" data-testid="cuentas-card">
-      {/* Fixed: toolbar. ETP-5111 — it now stays mounted while a selection is active. ETP-4656
-          unmounted it so ListView's selection bar read as its replacement, but with the bar
-          reduced to a floating pill (ETP-4972) the swap only took away "Nueva cuenta", the
-          filters and "Reglas de conciliación" for no benefit. */}
-      <div className="shrink-0 border-b border-[hsl(var(--border-subtle))] p-2">
-        <AccountsToolbar
-          typeFilter={typeFilter}
-          onTypeFilterChange={setTypeFilter}
-          search={search}
-          onSearchChange={setSearch}
-          advancedFilter={advancedFilter}
-          onAdvancedFilterChange={setAdvancedFilter}
-          // Seeds the funnel's value pickers. Deliberately the pre-conditions list, and
-          // projected — see the filterPickerRows note above.
-          rows={filterPickerRows}
-          onNewAccount={guardWrite(() => setWizardOpen(true))}
-          onMatchingRules={() => navigate('/match-rule')}
-          // ETP-5457 — hides "Nueva cuenta" under the read-only tier; "Reglas de matcheo"
-          // follows the role's access to the match-rule window instead (see canOpenMatchRules).
-          windowReadOnly={windowReadOnly}
-          showMatchingRules={canOpenMatchRules}
-          onRefresh={handleRefresh}
-          // The "Ordenar por" control every other list gets from ListView's idle bar. This
-          // window sets `hideListBar: true` and draws its own toolbar, so without rendering it
-          // here the clickable headers would be the only sort affordance. Same component
-          // ListView uses, driven by the same state it forwards through `props`.
-          sortControl={(
-            <ListSortPopover
-              columns={columns}
-              sortColumn={props.sortColumn}
-              sortDirection={props.sortDirection}
-              onSelect={props.onSortSelect}
-              onClear={props.onClearSort}
-              isDefaultSort={props.isDefaultSort}
-              data-testid="ListSortPopover__accthdr" />
-          )}
-          data-testid="AccountsToolbar__accthdr" />
-      </div>
-
       {/* ETP-6154 — while any account syncs: "Sincronizando movimientos de …", above the table,
           gone on its own when the sync ends (the result toast still reports the outcome).
           Not rendered while the Edit account modal is open: the modal shows its own banner, and
@@ -519,17 +476,15 @@ export default function AccountsHeaderTable({
             with a negative margin (ETP-5600), and a scroll container still counts a
             descendant's border box as scrollable overflow — so scrolled to the bottom,
             the shadow has its room here without a second, visible 24px gap. */}
-        {/* `[&_table]:min-w-[1134px]` is the grid's floor: the sum of COLUMN_CHROME's
-            widths (970px) plus the selection (40px) and actions (124px) cells. Above it the
-            extra width is spread proportionally; below it the grid scrolls horizontally.
-            Applied to every table inside so the sticky header table and the body table keep
-            identical widths and stay aligned. */}
+        {/* No `min-w` here any more: DataTable floors its header and body tables at the sum of the
+            VISIBLE columns' widths plus the selection and actions cells (`listTableMinWidthPx`),
+            so a column the user hides or resizes moves the floor with it. This wrapper only
+            scrolls when that floor exceeds the space beside the sidebar. */}
         <div
-          className="[&_table]:min-w-[1134px]"
           style={{ flex: 1, minWidth: 0, overflowY: 'auto', overflowX: 'auto' }}>
           <DataTable
             {...props}
-            data={visibleAccounts}
+            data={data}
             columns={columns}
             // DataTable calls this with the whole ROW, not an id (DataTable.jsx:1902,
             // `onNavigate(row)`). Taking it as an id produced /financial-account/[object Object].
@@ -554,8 +509,7 @@ export default function AccountsHeaderTable({
             // Selection STATE stays ListView's, untouched: `onSelectionChange` (its own
             // `setSelectedRows`) plus `clearSelectionTrigger` / `deselectTrigger` /
             // `deselectRowIds` all reach DataTable through the `{...props}` spread above.
-            // Nothing about selection is overridden here — this slot only READS
-            // `selectedRows` to decide whether its toolbar is on screen.
+            // Nothing about selection is overridden here.
             // The hovered row lifts (white + shadow) through DataTable's default row
             // hover (ETP-5600), the same reading the retired AccountRow had.
             // ETP-5457 — under the read-only tier the checkboxes go: their only use is ListView's

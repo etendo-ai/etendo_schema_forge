@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.jsx';
 import { useUI } from '@/i18n';
+import { PopupButton, PopupCloseButton, PopupFooter } from './PopupButton.jsx';
 
 /** Whether `value` satisfies the optional input restriction (pattern + max length). */
 function isAcceptedInput(value, inputPattern, maxLength) {
@@ -113,7 +114,8 @@ export function InlineCreateModal({
       open={open}
       onOpenChange={(next) => { if (!next) onCancel(); }}
       data-testid="Dialog__9acd2d">
-      <DialogContent className="max-w-md gap-0 rounded-lg bg-card p-6" data-testid="inline-create-modal">
+      <DialogContent hideClose className="max-w-md gap-0 rounded-lg bg-card p-6" data-testid="inline-create-modal">
+        <PopupCloseButton onClick={onCancel} data-testid="inline-create-close" />
         <DialogHeader data-testid="DialogHeader__9acd2d">
           <DialogTitle className="text-xl" data-testid="DialogTitle__9acd2d">{title}</DialogTitle>
         </DialogHeader>
@@ -151,24 +153,19 @@ export function InlineCreateModal({
           )}
         </div>
 
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex h-10 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] transition-colors hover:bg-muted/40"
-          >
+        <PopupFooter style={{ marginTop: 20 }} data-testid="PopupFooter__9acd2d">
+          <PopupButton variant="secondary" onClick={onCancel} data-testid="inline-create-cancel">
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             data-testid="inline-create-submit"
             onClick={submit}
             disabled={!canSubmit}
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium leading-6 text-primary-foreground transition-colors disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground enabled:hover:bg-primary/90"
           >
             {saving ? ui('processing') : ui('create')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

@@ -1,10 +1,15 @@
 /** @covers tools/app-shell/src/windows/custom/product/useStockHistory.js */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import {
   useStockHistory, loadMovementHistory, historyWindowStart, buildHistoryPageQuery,
   HISTORY_PAGE_SIZE, HISTORY_MAX_PAGES, READ_RETRY_DELAY_MS,
 } from '../useStockHistory';
+
+// The history query carries the client's UTC offset (ETP-6620), so the file runs in a fixed zone: Cordoba, UTC-3.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
 
 const rows = (n) => Array.from({ length: n }, (_, i) => ({ movementDate: '2026-10-28', movementQuantity: 1, id: i }));
 const ok = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data } }) });
@@ -30,7 +35,20 @@ describe('buildHistoryPageQuery', () => {
     expect(params.get('_sortBy')).toMatch(/^-transactionProcessDate/);
     expect(params.get('_startRow')).toBe('500');
     expect(params.get('_endRow')).toBe('999');
-    expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2025-11-03' }]);
+    expect(JSON.parse(params.get('criteria'))).toEqual([{ fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2025-11-03', minutesTimezoneOffset: -180 }]);
+  });
+
+  // The window start is the user's local day; the offset of that very bound tells core which instant it is.
+  it('sends the offset of the client zone, per bound, east of UTC as positive minutes', () => {
+    const criterion = (zone) => {
+      process.env.TZ = zone;
+      const q = buildHistoryPageQuery('P1', new Date(2025, 10, 3), 0);
+      return JSON.parse(new URL(q, 'http://x').searchParams.get('criteria'))[0];
+    };
+    expect(criterion('UTC')).toMatchObject({ value: '2025-11-03', minutesTimezoneOffset: 0 });
+    expect(criterion('Europe/Madrid')).toMatchObject({ value: '2025-11-03', minutesTimezoneOffset: 60 });
+    expect(criterion('America/Argentina/Cordoba')).toMatchObject({ value: '2025-11-03', minutesTimezoneOffset: -180 });
+    process.env.TZ = 'America/Argentina/Cordoba';
   });
 
   it('the window start is today minus 12 months', () => {

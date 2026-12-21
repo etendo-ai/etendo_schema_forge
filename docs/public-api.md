@@ -16,6 +16,7 @@ Source locations are given as file paths. Paths without a prefix belong to this 
 3. [Generation chain](#3-generation-chain)
 4. [Public resource contract (`/api/v1/*`)](#4-public-resource-contract-apiv1)
    - [4.13 Response language: `Accept-Language` and `Content-Language`](#413-response-language-accept-language-and-content-language)
+   - [4.14 Custom fields: `custom_fields` and `/api/v1/custom-fields`](#414-custom-fields-custom_fields-and-apiv1custom-fields)
 5. [API key management contract (`/oauth2/api-keys`)](#5-api-key-management-contract-oauth2api-keys)
 6. [UI exposure](#6-ui-exposure)
 7. [OpenAPI sources and endpoint matrix](#7-openapi-sources-and-endpoint-matrix)
@@ -414,6 +415,7 @@ does not require `If-Match` and returns no `ETag`.
 - No other response carries an `ETag` header.
 - `updated` stays read-only: sending it in the body returns `400 Field "updated" is not writable by the public API`. The version travels only in `If-Match`; the gateway forwards it to Etendo, which compares it with the stored record and refuses a stale write.
 - After a `412`, the client reads the record again, reapplies its change and retries with the new ETag.
+- On a resource with custom fields ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) the ETag also covers the custom field values: it is `"<updated part>.<custom-fields version>"`, so a write that changes only a custom value changes the ETag although `updated` does not move. Send it back unchanged like any ETag. A write that sends `custom_fields` with an ETag that has no custom-fields part, and a two-part ETag on a resource without custom fields, answer `412 precondition_failed`.
 
 ```http
 PATCH /api/v1/sales-order/C918... HTTP/1.1
@@ -526,6 +528,7 @@ Every failure is an error document, built from Etendo's answer when Etendo refus
 - `status` is the HTTP status as a string; `title` its standard name; `detail` is Etendo's message; `code`, `meta.hint`, `meta.detail` and `meta.field` appear when Etendo provides them. `code` is always snake_case: an Etendo code in another form (`QUOTA_EXCEEDED`, `invoiceLinesWithoutAmount`) is rewritten (`quota_exceeded`, `invoice_lines_without_amount`), and a refusal without one gets the code of its status (`bad_request`, `forbidden`, `not_found`, `conflict`, `unprocessable_entity`, `service_unavailable`...). A gateway-originated error (unknown resource, not writable, `401 Missing API key`) has the same shape without `code`.
 - Statuses Etendo answers are passed through: `400`, `401`, `402` (blocked tenant: always `code: "tenant_blocked"` with a generic `detail` asking to contact the account owner or support; Etendo's reason is logged server side, never returned), `403`, `404`, `409`, `412`, `422`, `428`, `429`, and `503` (Etendo's transient `service_unavailable`: database timeout or lost connection; retrying is right). Any other upstream status (every other `5xx`, an unexpected `4xx`) becomes `502 Bad Gateway` with a generic `detail` and `meta.upstreamStatus`; Etendo's text and stack are logged server side, never returned. The one exception is Etendo's `hint`: when a failure happens after the main write committed, Etendo's `500` carries a hint ("The record may already be saved. Read it before re-sending the request."); the `502` then returns it in `meta.hint` with the `detail` "Check meta.hint before retrying." instead of "Retry later". Read the record before re-sending, or the write may be duplicated.
 - A `400` caused by a query parameter carries `code: "invalid_query_parameter"` and `source.parameter` with the offending parameter ([4.10](#410-list-queries-pagination-sorting-and-filtering)).
+- A refusal about one custom field of a write carries `source.pointer` `/data/attributes/custom_fields/<code>`; a refusal of the value itself (unknown, inactive or ill-typed) is a `400` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)).
 - `429 Too Many Requests` is the per-key rate limit of the gateway itself ([4.11](#411-rate-limiting)): `code: "rate_limit_exceeded"`, `meta.retryAfter` and the `Retry-After` header.
 - An unexpected gateway failure is `500` with `detail: "Unexpected error."`.
 - The OpenAPI document lists these responses on every operation (`400`, `401`, `402`, `403`, `404`, `406`, `429`, `502`, `503`, plus `409`, `415` and `422` on writes; DELETE has no `415`/`422`).
@@ -536,7 +539,7 @@ Every failure is an error document, built from Etendo's answer when Etendo refus
 
 #### Running the end-to-end suite
 
-`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), and `errors` (the JSON:API error contract; its `error language` block checks that an Etendo error answers with the `Content-Language` asked for (`en-US`, `es-ES`) and `Vary`, and that its `detail` differs between the two (skipped when the instance has no `es_ES` translation for those messages), and that a gateway error stays in English with no `Content-Language`, [4.13](#413-response-language-accept-language-and-content-language)). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and `product/{id}/costing` (create, update and delete of a manual cost row, which reads back with `is_manual` `true` and `cost_type` `STA`; `400` on a `PATCH` with an `ending_date` before the `starting_date` or a negative `cost` (row unchanged), `ending_date: null` reading back as the far-future default, a new or moved start that shortens the previous range and never extends it; `403` on a row the costing engine generated, found with `filter[is_manual]=false` and skipped when the tenant has none), `reference-data` covers the read-only `tax`, `tax-category` and `conversion-rates` (list, read, `404` on `POST`, `PATCH` and `DELETE` with the record unchanged, and the tax-to-tax-category relationship) and the response language ([4.13](#413-response-language-accept-language-and-content-language)): a lookup labelled in `en-US` and `es-ES` with the matching `Content-Language` and `Vary` (skipped when no payment method has an `es_ES` translation), an inactive language (`xx-XX`) answering `200` in the key owner's language, and a `tax` list answering `Content-Language: es-ES`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
+`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), `custom-fields` (the `custom_fields` of `product`, [4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields): with the flag off, the shape without custom fields; with it on, writes, clears, filters and sorts with the account's own definitions, skipping a type it has none of; plus completing a sales order while a mandatory custom field is empty, `422 business_rule` pointing at the code with the order still `DR` and `200` once it is filled: the suite seeds that definition through NEO with the NEO token of its own key, `PUBLIC_API_E2E_NEO_URL`, which `public-api-e2e-ci.mjs` sets, makes it mandatory only for those requests and removes it (in `custom-fields-mandatory.serial.ts`, run alone after the parallel files because a mandatory definition binds every sales order completed meanwhile), deactivating it when it holds values; the case skips with the reason when it cannot be seeded), and `errors` (the JSON:API error contract; its `error language` block checks that an Etendo error answers with the `Content-Language` asked for (`en-US`, `es-ES`) and `Vary`, and that its `detail` differs between the two (skipped when the instance has no `es_ES` translation for those messages), and that a gateway error stays in English with no `Content-Language`, [4.13](#413-response-language-accept-language-and-content-language)). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and `product/{id}/costing` (create, update and delete of a manual cost row, which reads back with `is_manual` `true` and `cost_type` `STA`; `400` on a `PATCH` with an `ending_date` before the `starting_date` or a negative `cost` (row unchanged), `ending_date: null` reading back as the far-future default, a new or moved start that shortens the previous range and never extends it; `403` on a row the costing engine generated, found with `filter[is_manual]=false` and skipped when the tenant has none), `reference-data` covers the read-only `tax`, `tax-category` and `conversion-rates` (list, read, `404` on `POST`, `PATCH` and `DELETE` with the record unchanged, and the tax-to-tax-category relationship) and the response language ([4.13](#413-response-language-accept-language-and-content-language)): a lookup labelled in `en-US` and `es-ES` with the matching `Content-Language` and `Vary` (skipped when no payment method has an `es_ES` translation), an inactive language (`xx-XX`) answering `200` in the key owner's language, and a `tax` list answering `Content-Language: es-ES`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
 
 Every successful response body is also validated with Ajv against the schema of its operation in the gateway's own `/api/openapi.json`, so a drift between the document and the real answers fails the run with the path and the schema error.
 
@@ -544,7 +547,7 @@ Every successful response body is also validated with Ajv against the schema of 
 export PUBLIC_API_BASE_URL=http://localhost:4399
 export PUBLIC_API_KEY='<clientId>:<clientSecret>'      # sent as Authorization: Bearer <value>
 export PUBLIC_API_KEY_READONLY='<clientId>:<secret>'   # optional: enables the 403 test
-make public-api-e2e                                    # or: cd gateway && npm run test:e2e
+make public-api-e2e                                    # or: cd gateway && npm run test:e2e && npm run test:e2e:serial
 ```
 
 - The key needs `public-api:read`, `public-api:write` (deletes included) and `public-api:process` (the order flows complete an order; without it the `complete` call answers `403`) over the published windows. The test tenant needs at least one warehouse (the orders select it through their warehouse lookups) and at least one active payment method (the order flows find it through the lookups; a tenant created by the onboarding has them).
@@ -561,15 +564,18 @@ make public-api-e2e                                    # or: cd gateway && npm r
 1. signs in with `POST /sws/go/session`, lists `GET /sws/go/environments` and enters the one the account owns (`relationship: OWNER`, else the first) with `POST /sws/go/session/environment` (the SPA's cookie session: the session cookie, the `X-Go-CSRF` token of each answer, and the NEO's own origin as `Origin`, which the same-origin rule always allows);
 2. deletes the active keys named `e2e-ci-*` that a cancelled or crashed run left behind (an owner may hold 10 active keys, [5.4](#54-limits-and-constraints)), then creates two keys through `POST /oauth2/api-keys` ([5.2](#52-endpoints)), named `e2e-ci-<run id>-full` (`public-api:read`, `public-api:write`, `public-api:process`, so business actions can run) and `e2e-ci-<run id>-readonly` (`public-api:read`), so the `403` test runs too. A `409` on create says the remaining keys belong to someone else;
 3. starts the built gateway (`gateway/dist/main.js`) on a free `127.0.0.1` port against that NEO, with `PUBLIC_API_RATE_LIMIT=100000` so the throttle never slows the run, and waits for `/healthz`;
-4. runs `npm run test:e2e` with `PUBLIC_API_BASE_URL`, `PUBLIC_API_KEY` and `PUBLIC_API_KEY_READONLY` set, adding through `NODE_OPTIONS` a JUnit reporter and `scripts/lib/e2e-results-reporter.mjs`, which writes one JSON line per test with the file it belongs to (node's JUnit does not say);
+4. runs `npm run test:e2e` (every `*.e2e.ts` in parallel) and, right after it, `npm run test:e2e:serial` (the `*.serial.ts` files, alone, `--test-concurrency=1`: today `custom-fields-mandatory.serial.ts`, which makes a custom field mandatory and so would refuse the sales orders the parallel files complete), both with `PUBLIC_API_BASE_URL`, `PUBLIC_API_KEY` and `PUBLIC_API_KEY_READONLY` set, adding through `NODE_OPTIONS` a JUnit reporter and `scripts/lib/e2e-results-reporter.mjs`, which writes one JSON line per test with the file it belongs to (node's JUnit does not say);
 5. when the suite fails, runs **once more every file that has a failing test**, whole (see *Retry and flaky tests* below);
 6. always (failure and `SIGINT`/`SIGTERM` included) stops the suite's whole process group, then the gateway, deletes both keys and closes the session, and exits with the status after the retry (`1` when the setup failed, `130`/`143` when interrupted).
+
+**Two passes, one verdict.** The results, the JUnit file, the retry and the exit status cover both passes (`attempt-<n>.jsonl` and `attempt-<n>-serial.jsonl`); the run fails when either pass fails, and a failing `*.serial.ts` file is retried alone, after the parallel retry. `make public-api-e2e` runs the same two commands in order, joined by `&&`: locally the serial pass runs only when the parallel pass passed, and nothing is retried.
 
 **Retry and flaky tests.** A failure is retried once, whatever it was: the retry is never keyed on an HTTP status, because a `412` or a `422` is a contract answer and a status-based retry would hide a real regression. The unit retried is the **file**, not the test. The tests of a file are a chain over shared state (create, read, `PATCH` with the read's ETag, delete), so re-running one test alone either runs against a record its earlier steps never made or repeats a write. Each file already runs in its own process with its own `RUN_PREFIX` and its own `after` cleanup, so a re-run file starts clean. The retry's result replaces the first attempt's for that file:
 
 - a test that failed and passes on the retry is **flaky**, not passed: `junit.xml` keeps it as a passing `<testcase>` that carries a `<flakyFailure>` with the first failure (the Maven Surefire rerun convention, which Jenkins' JUnit plugin reads), `results.json` lists it under `flakyTests` with its first failure, and the log prints a `FLAKY` line;
 - a first-attempt failure becomes flaky **only** when the retry reports it as passed. One the retry fails, skips (several flows skip at runtime) or marks todo, or does not report at all, stays **failed**, and the run exits `1`;
 - a failure outside any test counts as a failure of its file and gets the file retried: an `after`/`before` hook or a `describe()` body that throws (recorded under the describe's name), and a file node reports as failed with no failing line of its own;
+- that last case is also what a test defined in a support module produces (for example `e2e/support/orders.ts`, registered by `sales-order.e2e.ts`): its line carries the support module as its file, so the entry file that failed has no line of its own. Its file-level failure becomes flaky when node reports that same entry file as passed on the retry, so a test that passed on the retry does not keep the run red;
 - a run that failed without any failing test on record (a crash or a kill) is not retried, and neither is one interrupted by a signal or by `PUBLIC_API_E2E_TIMEOUT_MINUTES`;
 - `junit.xml` and `results.json` never read better than the exit code: an exit status no record explains is added as a failure named after it. Nor does the exit code read better than the records: node 22 exits `0` when only a describe's `after` hook throws, and the script then treats the run as failed (and retries it).
 
@@ -631,6 +637,8 @@ Values are parsed against the field's data type before anything is forwarded:
 
 `contains` is case-insensitive and matches anywhere in the text; `%`, `_` and `|` are literal (NEO escapes them), but each space in the value matches any run of characters (`acme corp` matches `Acme Holding Corp`). `in` takes a comma-separated list (up to 100 values, none empty); a value cannot contain a comma. Dates are whole calendar days with no timezone: `filter[updated][gte]=2026-10-01` means from that day on, and `filter[updated]=2026-10-01` is the whole day, on date and date-time fields alike (the same day-level semantics as the Etendo grids). A timestamp with a time or an offset is refused. Date-time fields are not filterable at second precision in v1.
 
+A text value cannot contain the sequence `__;__` either: the gateway forwards it, and Etendo refuses the whole list with `400` and `code: "query_parameter_refused"` (an Etendo error, so it carries no `source.parameter`; `com.etendoerp.go` `docs/neo-headless.md` §7, *List parameters core reads as query text*, ETP-6712).
+
 Examples (brackets are shown unencoded; clients may percent-encode them):
 
 ```http
@@ -644,6 +652,8 @@ GET /api/v1/contacts/{id}/contacts?filter[phone][contains]=555
 ```
 
 `contacts` is used above because its fields (`name`, `search_key`, `tax_id`) are published today; the OpenAPI document lists the filterable fields of every resource, with the operators each accepts.
+
+**Custom fields.** A resource with custom fields also accepts `filter[custom_fields.<code>]` (and `filter[custom_fields.<code>][<operator>]`) and `sort=custom_fields.<code>` (or `-custom_fields.<code>`), with their own operators per type ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)). They count towards the 20-filter limit; only one custom field can be sorted by and it must be listed first (the remaining sort keys order the ties).
 
 **Sort stability.** When `sort` is given the gateway appends `id` as a tie-breaker, so records with equal keys do not move between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id`, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
 
@@ -741,7 +751,7 @@ price list is in a third currency, the line takes the document's currency but ke
 list's prices unconverted (a foreign-currency document without a rate is normally refused, see
 above). **Changing the product of a line.** A `PATCH` that changes the `product` of a draft line re-prices it, as picking another product does in the application: the line points at the new product, `list_price` becomes the new product's catalog price on the price list, `line_gross_amount` is recalculated, and `uom` and a tax are set from the new product. The order's `grand_total_amount` follows the line (it is never below the new `line_gross_amount`).
 
-**Discount.** `discount` is a percentage: the unit price of a line is `list_price x (1 - discount / 100)` (`NeoCommercialLinePolicy`), so `discount: 10` on a line of `10 x 100` is worth 90 % of the same line with `discount: 0`.
+**Discount.** `discount` is a percentage: the unit price of a line is `list_price x (1 - discount / 100)` (`NeoCommercialLinePolicy`), so `discount: 10` on a line of `10 x 100` is worth 90 % of the same line with `discount: 0`. It must be between 0 and 100 on order and quotation lines: Etendo checks the window's declared field validation on every write (ETP-6817), and a value outside it answers `400` with `code` `validation_failed` (`detail` `Validation failed`) and changes nothing. The answer does not name the field.
 
 Changing the
 header's `currency` or `currency_rate` later does not re-price existing lines (neither does the
@@ -806,6 +816,113 @@ Content-Type: application/vnd.api+json
 Content-Language: es-ES
 Vary: Accept-Language
 ```
+
+### 4.14 Custom fields: `custom_fields` and `/api/v1/custom-fields`
+
+ETP-6584. An account defines its own fields for some windows in Settings → Custom fields (feature flag
+`custom-fields`; Etendo side: `com.etendoerp.go` `docs/product-attributes.md`). The public API exposes their
+values on the record and their definitions read-only.
+
+**Where.** The top-level resource of every window whose `decisions.json` opts in with `window.customFields`:
+in v1 `contacts`, `product`, `product-category`, `contact-category`, `sales-order`, `purchase-order` and
+`sales-quotation`. Never a child resource. The manifest declares only the container
+(`custom_fields` → internal `_customFields`, `dataType: { type: "object", customFields: true }`,
+`queryable: false`); what goes inside is the account's own definitions, which only Etendo knows, so the
+manifest stays static and fail-closed (`scripts/validate-base-public-api-manifest.mjs` checks the
+container's shape and that no child carries it).
+
+**Values on the record.** `attributes.custom_fields` is an object keyed by the definition **code** (the
+"Code" shown in Settings, `^[A-Za-z0-9_]{1,60}$`, never changes after creation), with one key per active
+definition:
+
+| Type (`data_type`) | Value read and written |
+|--------------------|------------------------|
+| `text` | string, not empty |
+| `number` | JSON number |
+| `date` | `yyyy-MM-dd` calendar date |
+| `list` | the code of one of its options |
+
+An empty field reads `null`. An inactive definition is not returned. It appears on single reads, lists and
+the answer of `POST`, `PUT` and `PATCH`.
+
+**Writes.** Send `custom_fields` in `attributes` like any attribute. Only the codes sent change; `null`
+clears one. `PUT` behaves like `PATCH` here (the codes not sent keep their value). Etendo writes the record
+and its values in **one transaction**: if a value is refused, the record's own changes are not saved either.
+The gateway checks the codes and types before calling Etendo; Etendo checks them again and applies its own
+rules, the same as in the app:
+
+| Case | Answer |
+|------|--------|
+| Code that is not a custom field of the resource (including another account's) | `400 unknown_custom_field` |
+| Inactive custom field | `400 inactive_custom_field` |
+| Value of the wrong type, or not an option of a list | `400 invalid_custom_field_value` |
+| Text longer than 2000 characters (checked by Etendo; the `detail` is its message, naming the field and the limit) | `400 invalid_custom_field_value` |
+| `custom_fields` that is not an object | `400 invalid_custom_fields` |
+| The account has no custom fields (flag off) | `400 custom_fields_disabled` |
+| A mandatory field left empty where the app requires it, or a field locked by the record's state | `422`, Etendo's code and message |
+
+Each of them carries `source.pointer` `/data/attributes/custom_fields/<code>` (the container itself when no
+single code is at fault). So does a business action refused over a custom field: completing a record
+(`POST /api/v1/<resource>/{id}/actions/complete`) while a mandatory custom field is empty answers
+`422 business_rule` pointing at the first empty code; the definition id Etendo names is never returned
+(`public-api.controller.ts` `actionRefusal`).
+
+**Concurrency.** The ETag of a resource with custom fields has two parts ([4.5](#45-optimistic-concurrency-etag-and-if-match));
+the second one is a version of the record's custom values. A write that changes only custom fields leaves
+`updated` untouched and still changes the ETag; a write sent with an ETag whose custom part is no longer
+current answers `412 stale_record`, like a stale `updated`.
+
+**Filter and sort** ([4.10](#410-list-queries-pagination-sorting-and-filtering)):
+
+| Type | Operators | Value |
+|------|-----------|-------|
+| `text` | `eq`, `ne`, `contains` (all case-insensitive) | text up to 255 characters |
+| `number` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | decimal with a point |
+| `date` | `eq`, `gt`, `gte`, `lt`, `lte` | `yyyy-MM-dd` |
+| `list` | `eq`, `ne`, `in` | option codes (`in`: comma-separated, up to 100, none empty) |
+
+No value may be empty. `ne` excludes the records without a value for that field, as it does on a built-in field (v1 has no operator
+for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
+unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
+`400 invalid_query_parameter`, as does filtering by a custom field when the account has none. Records without
+a value sort last, ascending and descending.
+
+The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
+`attrSortDef` / `attrSortDir`, by definition id), next to the list's single `criteria`, which they never join:
+the list still sends one criteria object, never several joined by `__;__` (which Etendo refuses, `neo-headless.md`).
+Every custom filter is ANDed with the built-in ones. Each such list costs one extra Etendo call to read the
+definitions (*Access follows the resource*, below).
+
+**Definitions.** Read-only in v1:
+
+- `GET /api/v1/custom-fields?filter[resource]=<resource>`: the definitions of one resource, inactive ones
+  included (`active: false`), ordered by `sequence_number` (as in Settings), then by `code`. `filter[resource]` is required; a resource without
+  custom fields, or any other parameter, answers `400`. When the account has no custom fields the answer is
+  `data: []`.
+- `GET /api/v1/custom-fields/{id}`: one definition, if it belongs to a resource the key can read; otherwise `404`.
+
+```json
+{ "data": [ { "type": "custom-fields", "id": "589B...", "links": { "self": "/api/v1/custom-fields/589B..." },
+  "attributes": { "code": "CF_WEIGHT_K3", "name": "Weight", "resource": "product", "data_type": "number",
+                  "mandatory": false, "active": true, "sequence_number": 20 } } ] }
+```
+
+A `list` definition adds `options: [{ "code": "M", "label": "Medium" }]`.
+
+**Access follows the resource.** The gateway never reads Etendo's Settings window: it reads the definitions
+from the resource's own window (`attrValues=true` on an empty page, `public-api.controller.ts`
+`customFieldDefinitions`), so a key that can read `product` sees the product custom fields and nothing else.
+The definitions are read once more per write that sends `custom_fields` and per list that filters or sorts by
+one (one extra Etendo call).
+
+**Flag.** Off for the account, the resource carries no `custom_fields`, the definitions list is empty, and a
+write that sends `custom_fields` answers `400 custom_fields_disabled`. The flag is resolved for the account
+that owns the API key, so two keys of one tenant owned by different accounts can disagree during the alpha
+(registered as flag debt `public-api-flag-per-key-owner`, a precondition before beta).
+
+**Limits in v1.** No definition writes through the API. Not on MCP (Etendo `neo-headless.md` §4.12.9).
+A key whose role lacks the Settings window still reads and writes custom fields, since the definitions come
+from the resource's own window (see *Access follows the resource*).
 
 ## 5. API key management contract (`/oauth2/api-keys`)
 
@@ -964,6 +1081,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | `/oauth2/api-keys/{id}/revoke-tokens` (POST) | Yes | No | `OAuth2Servlet` |
 | `/sws/neo/{spec}/{entity}` and sub-routes | Yes, per active spec | No | `NeoServlet` |
 | `/api/v1/{resource}` and nested child routes | No | Yes, per manifest entity | `gateway/` |
+| `/api/v1/custom-fields`, `/api/v1/custom-fields/{id}` (GET) | No | Yes, when some resource carries custom fields | `gateway/` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) |
 | `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/main.ts` |
 
 `/oauth2/api-keys` in the Etendo document (`NeoOpenAPIEndpoint.addPublicApiKeyPaths`):
@@ -1104,6 +1222,12 @@ Testable statements derived from this document, each linked to its section.
 - [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`) and `Vary: Accept-Language`; a gateway-originated error carries neither ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except the gateway-only `406`, `415`, `428` and `429`) the `Content-Language` and `Vary` headers ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
+- [ ] The seven v1 resources with custom fields return `custom_fields` by code (number as a JSON number, date `yyyy-MM-dd`, list option code); children never carry it ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] A write of `custom_fields` with an unknown, inactive or ill-typed code answers `400` with `source.pointer` `/data/attributes/custom_fields/<code>` and saves nothing, the record's own changes included ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] A `PATCH` that changes only custom fields keeps `updated` and returns a new ETag; the old ETag then answers `412` ([4.5](#45-optimistic-concurrency-etag-and-if-match), [4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] With the flag off no `custom_fields` is returned and writing it answers `400 custom_fields_disabled` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
+- [ ] `filter[custom_fields.<code>]` and `sort=custom_fields.<code>` narrow and order the list; a second or non-first custom sort key, an unknown code or an unsupported operator answers `400` ([4.10](#410-list-queries-pagination-sorting-and-filtering))
+- [ ] `GET /api/v1/custom-fields` requires `filter[resource]`, lists inactive definitions with `active: false`, and never calls Etendo's Settings spec ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))
 - [ ] Update and rotate responses contain the `key` object fields (`id`, `name`, `clientId`, `capabilities`, `isActive`); rotate adds `clientSecret` and `tokensRevoked` ([5.2](#52-endpoints))
@@ -1156,4 +1280,5 @@ Testable statements derived from this document, each linked to its section.
 - [ ] `/api`, `/docs`, `/healthz` and the two OpenAPI routes need no key ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] Every manifest resource and operation appears as a gateway path ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] For versioned resources the gateway document declares the `ETag` response header, the required `If-Match` parameter with `412` and `428` on `PUT` and `PATCH`, and `meta.etag` ([7](#7-openapi-sources-and-endpoint-matrix))
+- [ ] `custom_fields` is an `object` with `additionalProperties` (no `customFields` keyword leaks into the document), lists document `filter[custom_fields.<code>]`, and the `/api/v1/custom-fields` paths are present ([7](#7-openapi-sources-and-endpoint-matrix))
 - [ ] Response attributes and relationship `data` (responses and requests) are `nullable: true`; request attributes and the resource `id` are not; an enum attribute lists `null` on responses ([7](#7-openapi-sources-and-endpoint-matrix))

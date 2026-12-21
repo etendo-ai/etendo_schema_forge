@@ -1,10 +1,11 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/VfSolveErrorModal.jsx
 // Vitest render tests for VfSolveErrorModal
 
 const mockApiFetch = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError   = vi.fn();
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: (...a) => mockToastSuccess(...a), error: (...a) => mockToastError(...a) } }));
 vi.mock('@phosphor-icons/react', () => ({
@@ -190,6 +191,22 @@ describe('VfSolveErrorModal — multi-row', () => {
     render(<VfSolveErrorModal {...baseProps} rows={rows} />);
     expect(screen.getByText('FV-001')).toBeInTheDocument();
     expect(screen.getByText('FV-002')).toBeInTheDocument();
+  });
+
+  it('renders multi title for partial', () => {
+    const partialRows = rows.map(r => ({ ...r, verifactuSendingStatus: 'AE' }));
+    render(<VfSolveErrorModal {...baseProps} rows={partialRows} />);
+    expect(screen.getByText('vfSolveError.partial.titleMulti')).toBeInTheDocument();
+  });
+
+  it('renders the rejected multi title and no action for rejected rows', () => {
+    const rejectedRows = rows.map(r => ({ ...r, verifactuSendingStatus: 'ER' }));
+    render(<VfSolveErrorModal {...baseProps} rows={rejectedRows} />);
+    expect(screen.getByText('vfSolveError.rejected.titleMulti')).toBeInTheDocument();
+    expect(screen.queryByText('vfSolveError.partial.titleMulti')).toBeNull();
+    expect(screen.getByText('vfSolveError.rejected.description')).toBeInTheDocument();
+    expect(screen.queryByText('vfSolveError.invalid.action')).toBeNull();
+    expect(screen.queryByText('vfSolveError.partial.action')).toBeNull();
   });
 });
 

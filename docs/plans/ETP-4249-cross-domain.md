@@ -40,7 +40,7 @@ window; no unrelated intent is mixed in.
 
 ### `e2e`
 
-- `e2e/tests/flows/window-visibility-etp4249.mocked.spec.js` — mocked E2E
+- `e2e/tests/flows/system/window-visibility.mocked.spec.js` — mocked E2E
   tests covering window visibility test cases TC-33–TC-35, TC-37.
 
 ### `docs`
@@ -51,7 +51,7 @@ window; no unrelated intent is mixed in.
 
 ## Tests
 
-- `e2e/tests/flows/window-visibility-etp4249.mocked.spec.js` — Playwright
+- `e2e/tests/flows/system/window-visibility.mocked.spec.js` — Playwright
   mocked spec validating that the Tax Category window is visible and navigable
   under the expected menu path.
 - `make regen ONLY=tax-category` is byte-stable (regenerates with no diff).
@@ -66,5 +66,5 @@ window; no unrelated intent is mixed in.
   commits — additive only, no existing window is affected.
 - **platform-change:** revert the `App.jsx`, `menu.json`, and `registry.js`
   changes. The changes are strictly additive registrations.
-- **e2e:** delete `window-visibility-etp4249.mocked.spec.js`; no shared
+- **e2e:** delete `system/window-visibility.mocked.spec.js`; no shared
   fixtures or helpers were added.

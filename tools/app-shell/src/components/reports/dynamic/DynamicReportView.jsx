@@ -18,7 +18,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import { useReportState } from './useReportState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
@@ -58,7 +58,7 @@ function initialState(defaultOrgId, period, level, config) {
     compare: '', columns: 'total', splitBy: '', level, groupBy: '', compareMovements: false,
     ...config.toggleDefaults,
   };
-  for (const { name } of config.pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of config.pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   return state;
 }
 
@@ -288,7 +288,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const expandedSet = useMemo(() => foldExpansion(rows, fold, state.level, { nested: chartTree, maxIndent }), [rows, fold, state.level, chartTree, maxIndent]);
   const levelHidden = useMemo(() => (chartTree && fold.base === 'level' ? levelHiddenIds(rows, state.level) : null), [chartTree, fold.base, rows, state.level]);
   const kpis = useMemo(() => (RESULT_REPORT_IDS.has(report.id) ? reportKpis(rows) : null), [report.id, rows]);
-  const shown = useMemo(() => visibleRows(rows, expandedSet, levelHidden, { foldedSummary: ledgerStart }), [rows, expandedSet, levelHidden, ledgerStart]);
+  const shown = useMemo(() => visibleRows(rows, expandedSet, levelHidden, { foldedSummary: true }), [rows, expandedSet, levelHidden]);
   const refold = (base) => setFold({ base, flipped: new Set() });
   const toggleRow = (id) => {
     groupToggled(expandedSet.has(id) ? 'collapse' : 'expand');
@@ -341,6 +341,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       await downloadRender(apiFetch, report.id, format, {
         format,
         locale,
+        // ETP-6722 CP-12: the header names the filters as this view does, without the old viewer's `legacyOnly` controls.
+        dynamicLabels: true,
         params: {
           ...queryParams,
           periods: serializePeriods(exportPlan.buckets),
@@ -439,7 +441,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
 
       {exportTooLong && <p className="text-xs text-muted-foreground mb-3" data-testid="DynamicReportView__exportTooLong">{ui('dynamicReportExportTooLong')}</p>}
       {shownError && (
-        <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>
+        <ReportError
+          className="mb-3"
+          testId="DynamicReportView__error"
+          data-testid="ReportError__c51cea">{shownError}</ReportError>
       )}
 
       <ReportResults
@@ -478,6 +483,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         atDate={ledgerStart}
         clicked={drill?.clicked ?? null}
         calculated={drill?.calculated ?? 0}
+        drillWidth={layout.drillWidth}
         queryParams={queryParams}
         session={telemetry.session}
         canOpenEntry={canOpen(ENTRY_REPORT_ID)}

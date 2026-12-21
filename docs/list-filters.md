@@ -48,7 +48,7 @@ Its children, in this order:
 - **No separator** — ETP-5509 first drew a `border-b` on the toolbar container (`list-toolbar`);
   ETP-5601 removed it so the bar is exactly 56px per Figma (8px padding around 40px controls — see
   "Visual parity" below). A window that drops the bar with `hideListBar` draws its own
-  toolbar and its own line (financial-account).
+  toolbar and its own line (none today: financial-account left that mode in ETP-6815).
 
 **How the fit is decided** (`useListToolbarTabsFit.js`, next to `ListView.jsx`). It is a
 measurement, never a breakpoint: the subset tabs stay on the first line when
@@ -96,8 +96,7 @@ Playwright guard for the layout is described in `docs/e2e-testing-guide.md` → 
 list toolbar at 1280×720 (ETP-5509)".
 
 Out of scope of the shared layout: only what `ListView` itself renders is moved. A window that
-replaces the bar through `hideListBar` (financial-account's `AccountsToolbar`, which has no tab
-group — its account-type filter is a dropdown) and pages that are not a `ListView` at all (the
+replaces the bar through `hideListBar` and pages that are not a `ListView` at all (the
 report catalog, which reuses `ViewToggle` in its own header; fiscal monitor; fiscal models) keep
 their own layout.
 
@@ -167,7 +166,7 @@ The status popover is a `DistinctValuesList` (`contract-ui/DistinctValuesList.js
 The funnel button on the far right opens a **conditional-filter builder**. Each row is `<Donde|Y|O> <field> <operator> <value>` with a trash icon to remove it. `+ Añadir condición` adds more rows. The `Y/O` connector is a single global choice (either every row joins with AND, or every row joins with OR — no per-row nesting). `Aplicar` commits the draft; `Limpiar` wipes both the draft and the applied filter. `Guardar filtro` is visible but disabled (planned for a later phase).
 
 - Component: `AdvancedFilterBuilder.jsx` (popover body). Criteria translation: `buildAdvancedFilterCriteria(filter, columns)` in `lib/gridQuery.js`.
-- **Two hosts.** Generated windows get the funnel from `ListFilterBar` automatically. A window that draws its OWN toolbar mounts the shared `contract-ui/AdvancedFilterButton` instead (funnel + popover + active-condition badge) and evaluates the condition tree **client-side** through `applyConditions` (`windows/custom/financial-account/advancedFilterApply.js`) — the builder emits the tree but has no evaluator. Current consumers: the **Cuentas** list (ETP-5113) plus the financial-account detail's **Movimientos**, **Extractos importados** and **Conciliaciones** tabs. Each declares its filterable columns as a label-free `COLUMN_SPEC` in a `*AdvancedFilter.js` sibling, and MUST pass that spec's `key → { type }` map to `applyConditions` as `columnsByKey`, or every column silently degrades to the string operator table. `AdvancedFilterButton` takes an optional `className` for toolbars whose controls are not `h-9`.
+- **Two hosts.** Generated windows get the funnel from `ListFilterBar` automatically. A window that draws its OWN toolbar (the financial-account detail tabs; no list does since ETP-6815) mounts the shared `contract-ui/AdvancedFilterButton` instead (funnel + popover + active-condition badge) and evaluates the condition tree **client-side** through `applyConditions` (`windows/custom/financial-account/advancedFilterApply.js`) — the builder emits the tree but has no evaluator. Current consumers: the **Cuentas** list (ETP-5113) plus the financial-account detail's **Movimientos**, **Extractos importados** and **Conciliaciones** tabs. Each declares its filterable columns as a label-free `COLUMN_SPEC` in a `*AdvancedFilter.js` sibling, and MUST pass that spec's `key → { type }` map to `applyConditions` as `columnsByKey`, or every column silently degrades to the string operator table. `AdvancedFilterButton` takes an optional `className` for toolbars whose controls are not `h-9`.
 - State: **ephemeral** — lives in `ListView` `useState`. Refreshing the page clears it.
 - Precedence: subset → quick → document-type filters → advanced. All four always combine with AND, *except* the rows inside the advanced block which honor the `Y/O` connector (wrapped in a single `AdvancedCriteria` object when OR is selected).
 - Operators per column type:
@@ -231,7 +230,7 @@ Mind `required` while you are there: it is what drops "Is empty" / "Is not empty
 when the field really is mandatory — a nullable column's empty bucket is often the most useful
 filter on the list.
 
-The Cuentas list walked this whole path publicly (ETP-5113): País shipped as `string` (a bare
+The Cuentas list walked this whole path publicly (ETP-5113; its funnel has been the standard server-side one since ETP-6815): País shipped as `string` (a bare
 text box, no hint of which countries exist), then both columns went to `selector`
 (over-applied consistency — meaningless text ops on a 3-char ISO), and both finally settled on
 `enum`, with `required` on Moneda only, because 248 of 448 accounts genuinely have no
@@ -329,6 +328,16 @@ because every one of them remounts `ListView`.
 **What is restored:** column filters, the advanced (conditional) filter, the active subset
 filter, the active quick filters, and the sort column + direction.
 
+**A window gets this for free by using ListView's own controls.** Cuentas (financial-account) is the
+reference since ETP-6815: it had a toolbar of its own with in-memory filters that were lost on every
+list → account → list, and it was fixed by standardizing, not by adding a special key. Its type
+filter is a `subsetFilters` tab group (`Todas · Banco · Caja · Tarjeta`) and its Estado
+(Activa / Archivada) is the status dropdown on a filter-only `active` column (`type: 'status'`,
+`filterOnly: true`, hidden from the grid) whose default **Activa** comes from the wrapper's
+`initialColumnFilters` — a default, so a saved snapshot (including an explicit "Todos los
+estados") wins. The tabs and the status filter AND together. See
+`docs/generated-custom-windows/financial-account.md` → "The Cuentas list bar".
+
 **Where it lives:** `sessionStorage`, one key per window — `listState:<windowName || entity>` —
 written and read by `tools/app-shell/src/lib/listViewSession.js`.
 
@@ -349,6 +358,31 @@ window or blocked site data degrades to "no saved state", never to a thrown rend
 against the window's declared defaults and *removes* the key instead of writing a default
 snapshot. A window that was never filtered behaves exactly as it did before this existed, and
 clearing the filters cleans the key up rather than pinning a stale default.
+
+**One backend query for every page, and the first request already carries the restored state
+(ETP-6654).** Two rules keep a restored list correct:
+
+1. *Page 0 and every `loadMore` use the same query.* `useEntity` resolves the list query once
+   (`buildListQuery`: the `_sortBy` backend key plus every filter layer) when it loads page 0, stores
+   it, and each next page extends THAT query with its row window. The pages used to re-derive the
+   sort from the columns known at the moment, so a list whose page 0 went out before the table
+   reported its columns (UI key `salePrice`) continued with the backend key (`eTGOSalePrice`):
+   two orderings of one list, rows repeated and skipped (26 of 114 products). `ListView` reloads
+   page 0 when the resolved query (`listQueryKey`) changes, and the page-0 cache key is that same
+   resolved query, so a page fetched under a provisional key is never served for the final one.
+2. *Columns known on the first render send the restored sort and filter in the FIRST request.*
+   The generator emits `<Table>.listColumns = columns;` in every generated table and `ListView`
+   seeds its column state from `initialColumns ?? Table.listColumns`. The advanced filter and the
+   backend sort/filter keys are then resolved on the first render, with no second request and no
+   hidden probe table for gallery windows. Capability gating still runs on top of those columns,
+   and a restored filter on a gated column is dropped only once the role's access has loaded
+   (`useAccessLoadedSafe`), never while it is still unknown; while it loads, that filter is also kept
+   out of the request. A restored *sort* on a gated column is not held back (it does not narrow the
+   list): it goes out once under its UI key and the list reloads when access resolves the key. A table that declares no
+   `listColumns` keeps the `onColumnsReady` path: two requests on a restored filter or sort, but
+   correct paging (rule 1). Hand-written tables declare it only when their column array is static
+   (ETP-6676); which ones do, and which build their columns at render time and cannot, is listed in
+   `docs/ui-customization.md` (custom list table).
 
 **Not persisted:** scroll position / page. The grid pages in through `loadMore` (infinite
 scroll), so restoring a deep scroll offset would mean replaying every page before the first
@@ -446,7 +480,7 @@ All four toolbar surfaces use the same size tokens (`h-10`, `px-3`) so they alig
 
 The list toolbar follows Figma (ETP-5601): 56px tall — 8px padding on every side (`px-2 py-2`) around 40px controls — with no bottom border. Every text control (status/type/date filters, "Filtros", quick filters, "New …") uses one type style: `text-sm leading-6 font-medium` in `text-[#121217]` (white on the `bg-[#121217]` primary button). An active filter is told apart by its border, not by a different text color. Print, export and import are icon-only. Every toolbar icon is 20px (`h-5 w-5`) in `#828FA3` (`text-[#828FA3]`), except the primary button's "+", which is white at 90%. Figma draws them in a 24px frame, but its vectors fill only ~70% of it (~16.5px), while lucide glyphs fill ~83% of their box: a 20px lucide icon matches the Figma glyph, a 24px one renders visibly larger. Icons keep lucide's default stroke (2) and their original glyphs (the date filter uses `CalendarDays`) — only size and color follow Figma. The primary button ("New …", "Nueva cuenta") is spaced 8px left (`pl-2`), 8px between "+" and label (`gap-2`), 12px right (`pr-3`). Figma specifies 12px left and 16px right, but the "+" glyph carries ~3px of empty space on each side while the label carries almost none, so those numbers read unbalanced; these values make the three visible gaps (edge→"+", "+"→label, label→edge) optically equal at ~11–12px. Inside a core `Button` the size must be set with `[&_svg]:size-5`, because the Button's base forces `[&_svg]:size-4` on its children.
 
-The **record (form view) toolbar** — `DetailView`'s action bar (Cancel + status chips on the left; print / mail / link / clone / kebab / save on the right) — follows the same Figma standard on every window (ETP-5601). It is 56px tall: 8px padding on every side (`p-2`) around 40px controls, with the 1px `#E8EAEF` bottom rule drawn as an inset shadow (`shadow-[inset_0_-1px_0_var(--status-neutral-border)]`) instead of a `border-b`. The inset shadow paints inside the box, so the rule does not add a 57th pixel; a real border would. The classes come from `getLinesToolbarClassName()` in `toolbarClasses.js` (a leaf module re-exported by `detailViewHelpers.jsx`, so custom windows can reuse it without importing the form view — General Ledger Configuration's top bar does, ETP-5736). Every icon button is 40x40 `rounded-lg` (`getSqBtnSize()` -> `h-10 w-10`); save / process / extra-action buttons are 40px (`getSaveBtnCls()` -> `h-10 gap-2 leading-6 [&_svg]:size-5`); icons are 20px in `#828FA3`; "Cancel" is `text-sm leading-6 font-medium text-[#121217]`. The shared buttons (`CopyRecordLinkButton`, `SendDocumentButton`, `CloneButton` mounted by `windows/custom/shared/DocumentSecondaryActions.jsx`, and `DetailMoreActionsMenu`) use the same sizes. The toolbar no longer varies per window: the `DetailView` props `toolbarPaddingX`, `toolbarBorderBottom` and `toolbarButtonSize` were removed, so the matching `decisions.json → window` keys are now inert (windows that still set them get the standard toolbar; the keys are pending cleanup). Status chips, per-window slot components (`topbarRight` / `topbarSecondary` / `topbarExtra`) and process-button color themes are not part of this standard.
+The **record (form view) toolbar** — `DetailView`'s action bar (Cancel + status chips on the left; print / mail / link / clone / kebab / save on the right) — follows the same Figma standard on every window (ETP-5601). It is 56px tall: 8px padding on every side (`p-2`) around 40px controls, with the 1px `#E8EAEF` bottom rule drawn as an inset shadow (`shadow-[inset_0_-1px_0_var(--status-neutral-border)]`) instead of a `border-b`. The inset shadow paints inside the box, so the rule does not add a 57th pixel; a real border would. The classes come from `getLinesToolbarClassName()` in `toolbarClasses.js` (a leaf module re-exported by `detailViewHelpers.jsx`, so custom windows can reuse it without importing the form view — General Ledger Configuration's top bar does, ETP-5736). Every icon button is 40x40 `rounded-lg` (`getSqBtnSize()` -> `h-10 w-10`); save / process / extra-action buttons are 40px (`getSaveBtnCls()` -> `h-10 gap-2 rounded-lg leading-6 [&_svg]:size-5`, 8px radius; the follow-up "Gestionar envío" button reuses it, ETP-5612); icons are 20px in `#828FA3`; "Cancel" is `text-sm leading-6 font-medium text-[#121217]`. The shared buttons (`CopyRecordLinkButton`, `SendDocumentButton`, `CloneButton` mounted by `windows/custom/shared/DocumentSecondaryActions.jsx`, and `DetailMoreActionsMenu`) use the same sizes. The toolbar no longer varies per window: the `DetailView` props `toolbarPaddingX`, `toolbarBorderBottom` and `toolbarButtonSize` were removed, so the matching `decisions.json → window` keys are now inert (windows that still set them get the standard toolbar; the keys are pending cleanup). Status chips, per-window slot components (`topbarRight` / `topbarSecondary` / `topbarExtra`) and process-button color themes are not part of this standard.
 
 ## Related
 

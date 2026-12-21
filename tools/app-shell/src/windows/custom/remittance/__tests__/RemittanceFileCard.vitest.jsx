@@ -30,7 +30,7 @@ const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { getDueSettledLines, setDueSettledLines, clearDueSettledLines, dueSettledFreeAmount, registerRecordRefresh, refreshRemittanceInPlace } from '@generated/remittance/custom/dueSettledLinesStore.js';
+import { getDueSettledLines, setDueSettledLines, clearDueSettledLines, dueSettledFreeAmount, registerRecordRefresh, refreshRemittanceInPlace, useConfirmBlockedByReadiness } from '@generated/remittance/custom/dueSettledLinesStore.js';
 import RemittanceFileCard, { isProcessedRemittance, problemFixRoute, refreshLineAndUpdate } from '@generated/remittance/custom/RemittanceFileCard.jsx';
 
 const API = '/sws/neo/remittance';
@@ -162,6 +162,60 @@ describe('RemittanceFileCard — «Antes de confirmar» (pending)', () => {
     expect(actionCalls('fileReadiness')).toHaveLength(1);
     rerender(<RemittanceFileCard data={{ ...PENDING, updated: 'T2' }} apiBaseUrl={API} />);
     await waitFor(() => expect(actionCalls('fileReadiness')).toHaveLength(2));
+  });
+});
+
+// The header's «Confirmar» (route draftMode.useConfirmBlock) reads this flag; the probe stands in for it.
+function ConfirmProbe({ id = 'rem-1' }) {
+  return <span data-testid="confirm-probe">{useConfirmBlockedByReadiness(id) ? 'blocked' : 'enabled'}</span>;
+}
+function renderCardWithProbe(data = PENDING) {
+  return render(<><ConfirmProbe /><RemittanceFileCard data={data} apiBaseUrl={API} /></>);
+}
+
+describe('RemittanceFileCard — header «Confirmar» follows the readiness', () => {
+  const PROBLEMS = { problems: [{ scope: 'org', organizationId: 'org-1', message: 'Sin NIF' }] };
+
+  it('is blocked while the card lists problems', async () => {
+    mockApiFetch.mockResolvedValue(readiness(PROBLEMS));
+    renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-problems');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked');
+  });
+
+  it('stays enabled when the remittance is ready', async () => {
+    mockApiFetch.mockResolvedValue(readiness({ ready: true }));
+    renderCardWithProbe();
+    await waitFor(() => expect(actionCalls('fileReadiness')).toHaveLength(1));
+    await act(async () => {});
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+  });
+
+  it('stays enabled while the check is loading and when it failed to load', async () => {
+    const pending = deferred();
+    mockApiFetch.mockReturnValueOnce(pending.promise);
+    const { unmount } = renderCardWithProbe();
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+    unmount();
+    mockApiFetch.mockResolvedValue(jsonResponse({}, { ok: false, status: 500 }));
+    renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-error');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+  });
+
+  it('is re-enabled when «Volver a comprobar» finds the problems cleared, and cleared when the card goes away', async () => {
+    mockApiFetch.mockResolvedValueOnce(readiness(PROBLEMS)).mockResolvedValueOnce(readiness({ ready: true }));
+    const { rerender } = renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-problems');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked');
+    await act(async () => { fireEvent.click(screen.getByTestId('remittance-file-readiness-recheck')); });
+    await waitFor(() => expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled'));
+
+    mockApiFetch.mockResolvedValue(readiness(PROBLEMS));
+    rerender(<><ConfirmProbe /><RemittanceFileCard data={{ ...PENDING, updated: 'T2' }} apiBaseUrl={API} /></>);
+    await waitFor(() => expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked'));
+    rerender(<><ConfirmProbe /><RemittanceFileCard data={PROCESSED} apiBaseUrl={API} /></>);
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
   });
 });
 

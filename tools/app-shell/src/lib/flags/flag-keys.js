@@ -17,6 +17,15 @@
 /** Enables proactive DOM-based page-help suggestions next to the Copilot. */
 export const PAGE_HELP_SUGGESTIONS = 'page-help-suggestions';
 
+/**
+ * Safe service-worker updates. On: a new app version never reloads the page by itself; it is
+ * marked pending and loaded with a full navigation on the user's next screen change, and never
+ * while work is in progress (Copilot answering, unsaved changes). The Copilot also saves the
+ * user's message when it is sent and warns before leaving mid-answer. Off: the current
+ * behaviour (reload on `controllerchange`, deferred only while typing).
+ */
+export const SAFE_SW_UPDATE = 'safe-sw-update';
+
 /** Enables the admin-only public API key management entry point (ETP-5345). */
 export const PUBLIC_API_KEYS = 'public-api-keys';
 
@@ -28,15 +37,6 @@ export const PUBLIC_API_KEYS = 'public-api-keys';
  * `resolveImportBatchSize` (`lib/importBatchSize.js`).
  */
 export const IMPORT_BATCH_SIZE = 'import-batch-size';
-
-/**
- * Reveals the "Mis empresas" entry in the user menu (ETP-5734): the page that lists the account's
- * companies, split into owned and invited, with pending invitations. Visual gating only: the
- * `/companies` route is registered unconditionally and every backend call it makes is
- * authorized by the account session, never by this flag. Frontend-only on purpose — see the
- * `targeting-key-divergence` item in flags-registry.json.
- */
-export const MY_COMPANIES_PAGE = 'my-companies-page';
 
 /** Enables personal column views on supported business grids (ETP-5835). */
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
@@ -79,6 +79,22 @@ export const DYNAMIC_REPORTS = 'dynamic-reports';
 export const DYNAMIC_BALANCE_REPORTS = 'dynamic-balance-reports';
 
 /**
+ * ETP-6631 — Antigüedad de Cobros (aging-receivable) on the dynamic report engine (`DynamicAgingView`, `body: 'aging'`). On: the report
+ * opens loaded at today's date, every filter recomputes on change and the contacts expand in place. Off: today's
+ * viewer, byte for byte. It does not touch the menu. Frontend-only: the handler answers the same whatever this says. Visual gating
+ * only, like `dynamic-reports`. ETP-6632: Antigüedad de Pagos (aging-payable) opens the same view behind the same key.
+ */
+export const TREASURY_AGING_REPORTS = 'treasury-aging-reports';
+
+/**
+ * ETP-6417 — interactive Stock report (inventory-stock-report, Warehouse cell) on the dynamic report engine
+ * (`DynamicStockView`, `tree: 'groups'`). On: the report opens the dynamic view (stock at a date, grouping, comparison, KPIs,
+ * movements and document drill). Off: today's viewer, byte for byte. Rolled out apart from `dynamic-reports`: neither flag
+ * affects the other. Frontend-only: the handler answers the same whatever this says. Visual gating only, like `dynamic-reports`.
+ */
+export const DYNAMIC_STOCK_REPORT = 'dynamic-stock-report';
+
+/**
  * ETP-6151 — PSD2 statement import settings. On: connecting a bank account asks for "Importar
  * desde" and the statement grouping (both required, sent with the link), the edit panel enforces
  * them with help text, and statements of a bank-connected account can be deleted (processed ones
@@ -111,14 +127,16 @@ export const NO_EXPOSURE_FLAGS = Object.freeze(
 
 export const FLAG_DEFAULTS = Object.freeze({
   [PAGE_HELP_SUGGESTIONS]: false,
+  [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,
-  [MY_COMPANIES_PAGE]: false,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
   [DYNAMIC_REPORTS]: false,
   [DYNAMIC_BALANCE_REPORTS]: false,
+  [TREASURY_AGING_REPORTS]: false,
+  [DYNAMIC_STOCK_REPORT]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),

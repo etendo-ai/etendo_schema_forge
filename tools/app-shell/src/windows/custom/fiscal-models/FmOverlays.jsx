@@ -799,6 +799,11 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
 
   const periods = frequency === 'monthly' ? MONTHLY_PERIODS : QUARTERLY_PERIODS;
   const modelEntry = getModel(model);
+  // ETP-6598 — the "period already exists" hint names the type the duplicate must be filed as:
+  // a substitutive model (349) is re-filed as Sustitutiva, the rest (303) as rectificativa.
+  const existingPeriodHintKey = modelEntry?.duplicatePeriodType === 'substitutive'
+    ? 'fm.new_decl.period_existing_hint_substitutive'
+    : 'fm.new_decl.period_existing_hint';
   const annualOnly = isAnnualOnlyModel(modelEntry);
   const effectivePeriod = annualOnly ? ANNUAL_PERIOD : period;
   // ETP-5716 — the ordinary declaration of a single-ordinary model for the selected year, if any.
@@ -810,7 +815,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
   const canCreateNow = canCreate && !existingOrdinary;
   // Most-recent-first for the Año dropdown, per model (`newDeclYearOptions`): the entry's
   // `selectableYears` hook when it has one (390: 2026 and 2025), otherwise the shared
-  // SELECTABLE_YEARS (current filing year only).
+  // SELECTABLE_YEARS (2026 and 2027, ETP-6871).
   const yearOptions = useMemo(() => newDeclYearOptions(modelEntry), [model]);
 
   // Periods that already carry a declaration for the currently selected model+year.
@@ -999,7 +1004,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
                 if (isDraftBlocked) {
                   periodTitle = t('fm.new_decl.period_draft_blocked_hint') ?? undefined;
                 } else if (isExisting) {
-                  periodTitle = t('fm.new_decl.period_existing_hint') ?? undefined;
+                  periodTitle = t(existingPeriodHintKey) ?? undefined;
                 } else {
                   periodTitle = undefined;
                 }

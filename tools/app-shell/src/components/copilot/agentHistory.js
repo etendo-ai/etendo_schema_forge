@@ -13,6 +13,12 @@ export const ATTACHED_NOTE = /^\[Archivo adjunto "(.*)"\]$/;
 export const attachedNote = name => `[Archivo adjunto "${name}"]`;
 
 /**
+ * Text parts of one message belong to different agent steps (text, tool calls, more text): they
+ * are separate paragraphs. Deltas of a single part are already one string, so streaming is unaffected.
+ */
+export const TEXT_PARTS_SEPARATOR = '\n\n';
+
+/**
  * Text of a UIMessage: only `text` parts, never tool inputs, outputs or attachment notes.
  * A message typed literally as `[Archivo adjunto "x"]` is treated as a note and left out.
  */
@@ -21,7 +27,8 @@ export function uiMessageText(message) {
   return (message?.parts || [])
     .filter(part => part.type === 'text' && !ATTACHED_NOTE.test(part.text))
     .map(part => part.text)
-    .join('');
+    .filter(text => text && text.trim())
+    .join(TEXT_PARTS_SEPARATOR);
 }
 
 /** Conversation title from the first user message, single-line and truncated. */
@@ -78,18 +85,23 @@ export function storedMessageId(msg) {
   return msg?.external_id || msg?.id;
 }
 
-/** Backend message -> UIMessage for `chat.setMessages`. Unknown roles (error/system) are dropped. */
 /**
  * Server timestamps ("2026-11-26 15:18:07.123" from Copilot, ISO without zone from support), as
- * epoch millis in the browser's local time; null when missing or unreadable. Used to place the
+ * epoch millis (zoneless ones read as UTC, the server clock); null when missing or unreadable. Used to place the
  * replies of a person from support in time order among the chat's own messages (11-26).
  */
 export function parseServerTime(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
-  const t = Date.parse(value.trim().replace(' ', 'T'));
+  let iso = value.trim().replace(' ', 'T');
+  // The core sends naive timestamps in the server's clock (UTC), not the browser's. Reading them as
+  // browser-local shifted them by the browser's offset against live messages (Date.now()), which put
+  // a user's message above an earlier reply from support (12-03).
+  if (/T\d{2}:\d{2}/.test(iso) && !/(Z|[+-]\d{2}(:?\d{2})?)$/i.test(iso)) iso += 'Z';
+  const t = Date.parse(iso);
   return Number.isFinite(t) ? t : null;
 }
 
+/** Backend message -> UIMessage for `chat.setMessages`. Unknown roles (error/system) are dropped. */
 export function toUiMessages(backendMessages) {
   const out = [];
   for (const msg of backendMessages || []) {

@@ -244,6 +244,8 @@ export default function InvoiceInboxReviewForm({
         {editor?.refusal && (
           <InvoiceInboxReviewRefusal
             refusalKey={editor.refusal.key}
+            fields={editor.refusal.fields}
+            require={editor.refusal.require}
             onDismiss={editor.dismissRefusal}
             data-testid="InvoiceInboxReviewRefusal__form" />
         )}
@@ -281,6 +283,10 @@ export default function InvoiceInboxReviewForm({
           data-testid="InvoiceInboxReviewLines__form" />
         <InvoiceInboxReviewTotals
           lines={document.lines}
+          globalDiscount={document.header?.discount ?? null}
+          missing={missing}
+          locked={settled}
+          documentId={review.id ?? null}
           currency={currency}
           scale={scale}
           invoiceTotal={review.invoice?.grandTotal ?? null}

@@ -1,4 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react';
+import { readFeatureFlag, SAFE_SW_UPDATE } from '../lib/flags/index.js';
+import { hasWorkInProgress } from '../lib/workInProgress.js';
 
 export async function clearServiceWorkerStateAndReload() {
   try {
@@ -15,6 +17,24 @@ export async function clearServiceWorkerStateAndReload() {
   }
 }
 
+/**
+ * Ask the browser to check for a newer service worker. getRegistration() and
+ * update() can reject — e.g. a TypeError when the registration was uninstalled
+ * after the update was scheduled (clearServiceWorkerStateAndReload or another
+ * tab unregistered it, site data cleared, browser eviction). That is a benign
+ * race: there is nothing to update and the next route change / tab focus
+ * retries, so swallow it instead of leaking an unhandled rejection into RUM.
+ * Deliberately not logged: the RUM SDK forwards console errors, which would
+ * bring the noise back.
+ */
+function requestServiceWorkerUpdate() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return Promise.resolve();
+  return Promise.resolve()
+    .then(() => sw.getRegistration())
+    .then((reg) => reg?.update())
+    .catch(() => {});
+}
 
 /**
  * True when focus is in an editable control (text input, textarea, select, or
@@ -47,6 +67,9 @@ function isUserEditing() {
 export function useServiceWorker({ onUpdateAvailable } = {}) {
   const onUpdateRef = useRef(onUpdateAvailable);
   onUpdateRef.current = onUpdateAvailable;
+  // safe-sw-update: a new version took over and has not been loaded yet.
+  const pendingUpdateRef = useRef(false);
+  const navigatingAwayRef = useRef(false);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -78,6 +101,12 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
     function handleControllerChange() {
       // Guard 1: first-install claim — nothing newer to load, skip the reload.
       if (!hadControllerAtMount) return;
+      // safe-sw-update: never reload by ourselves. The new SW already controls the page; the new
+      // version is loaded by applyPendingUpdate() on the user's next screen change.
+      if (readFeatureFlag(SAFE_SW_UPDATE)) {
+        pendingUpdateRef.current = true;
+        return;
+      }
       // Guard 2: a genuine update arrived. If the user is editing, defer the
       // reload so we don't wipe their input or steal focus. The new SW already
       // controls the page, so fresh assets are served on their next navigation
@@ -96,6 +125,7 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
 
     function handleNavigatingAway() {
       navigatingAway = true;
+      navigatingAwayRef.current = true;
     }
 
     // Flush a deferred reload once the user stops editing. focusout fires before
@@ -122,9 +152,7 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
     // Poll for updates when the tab regains focus
     function handleVisibilityChange() {
       if (document.visibilityState === 'visible') {
-        navigator.serviceWorker.getRegistration().then((reg) => {
-          reg?.update();
-        });
+        requestServiceWorkerUpdate();
       }
     }
 
@@ -145,11 +173,22 @@ export function useServiceWorker({ onUpdateAvailable } = {}) {
   const clearCacheAndReload = useCallback(() => clearServiceWorkerStateAndReload(), []);
 
   /** Manually trigger an update check (useful on route changes) */
-  const checkForUpdate = useCallback(() => {
-    navigator.serviceWorker?.getRegistration().then((reg) => {
-      reg?.update();
-    });
+  const checkForUpdate = useCallback(() => requestServiceWorkerUpdate(), []);
+
+  /**
+   * safe-sw-update: call after a user-initiated route change. When a new version is pending and
+   * nothing is in progress (Copilot answering, unsaved changes), reload the page on the URL the
+   * user just reached, so it loads with the new assets. Returns whether it navigated.
+   */
+  const applyPendingUpdate = useCallback(() => {
+    if (!pendingUpdateRef.current || navigatingAwayRef.current) return false;
+    if (!readFeatureFlag(SAFE_SW_UPDATE) || hasWorkInProgress()) return false;
+    pendingUpdateRef.current = false;
+    navigatingAwayRef.current = true;
+    onUpdateRef.current?.();
+    window.location.assign(window.location.href);
+    return true;
   }, []);
 
-  return { clearCacheAndReload, checkForUpdate };
+  return { clearCacheAndReload, checkForUpdate, applyPendingUpdate };
 }

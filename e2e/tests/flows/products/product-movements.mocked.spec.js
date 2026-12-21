@@ -22,6 +22,11 @@ import { login } from '../../helpers/auth.js';
  * active tab, no counter on Movimientos). The mock session renders in es_ES.
  */
 
+// The backend sends etgoProcessTime as an instant with the server offset (ETP-6620) and the tab shows it in the
+// browser's zone, so the spec pins the zone instead of depending on the host: UTC here (the mocked rows read as
+// written, and the date criteria carry minutesTimezoneOffset 0), Córdoba in its own describe at the end.
+test.use({ timezoneId: 'UTC' });
+
 const PRODUCT = {
   id: 'PROD-MOV-1',
   searchKey: 'PROD-MOV-1',
@@ -37,7 +42,7 @@ const PRODUCT = {
 const MOVEMENT = {
   id: 'mov-1',
   movementDate: '2026-10-20',
-  etgoProcessTime: '2026-10-20T14:35:10',
+  etgoProcessTime: '2026-10-20T14:35:10+00:00',
   movementQuantity: 12,
   movementType: 'V+',
   etgoDocKind: 'goods-receipt',
@@ -52,7 +57,7 @@ const MOVEMENT = {
 const OUT_MOVEMENT = {
   ...MOVEMENT,
   id: 'mov-2',
-  etgoProcessTime: '2026-10-20T16:05:00',
+  etgoProcessTime: '2026-10-20T16:05:00+00:00',
   movementQuantity: -15,
   movementType: 'C-',
   etgoDocKind: 'goods-shipment',
@@ -63,7 +68,7 @@ const OUT_MOVEMENT = {
 };
 
 const STOCK_ROWS = [{ storageBin: 'LOC1', 'warehouse$_identifier': 'Main warehouse', quantityOnHand: 1530 }];
-const HISTORY_ROWS = [{ movementDate: '2026-10-20', etgoProcessTime: '2026-10-20T14:35:10', movementQuantity: 1530, storageBin: 'LOC1' }];
+const HISTORY_ROWS = [{ movementDate: '2026-10-20', etgoProcessTime: '2026-10-20T14:35:10+00:00', movementQuantity: 1530, storageBin: 'LOC1' }];
 
 // Two warehouses: the stock card shows "2 ubicaciones" and the chart draws two series.
 const TWO_WAREHOUSE_STOCK = [
@@ -71,8 +76,8 @@ const TWO_WAREHOUSE_STOCK = [
   { storageBin: 'LOC2', warehouse: 'WH-2', 'warehouse$_identifier': 'Second warehouse', quantityOnHand: 530 },
 ];
 const TWO_WAREHOUSE_HISTORY = [
-  { movementDate: '2026-10-20', etgoProcessTime: '2026-10-20T09:12:00', movementQuantity: 1000, storageBin: 'LOC1' },
-  { movementDate: '2026-10-21', etgoProcessTime: '2026-10-21T16:40:30', movementQuantity: 530, storageBin: 'LOC2' },
+  { movementDate: '2026-10-20', etgoProcessTime: '2026-10-20T09:12:00+00:00', movementQuantity: 1000, storageBin: 'LOC1' },
+  { movementDate: '2026-10-21', etgoProcessTime: '2026-10-21T16:40:30+00:00', movementQuantity: 530, storageBin: 'LOC2' },
 ];
 
 // Design tokens (index.css), as the browser computes them.
@@ -212,16 +217,18 @@ test.describe('Product movements tab — layout and sort', () => {
 
   test('opens on the last 7 days: the first page asks for today minus 6 to today', async ({ page }) => {
     await expect(page.getByTestId('product-movements-row').first()).toBeVisible({ timeout: 10_000 });
-    const [from, to] = await page.evaluate(() => {
+    // Each date criterion carries the browser's offset at its own bound (minutes east of UTC, ETP-6620).
+    const [from, to, fromOffset, toOffset] = await page.evaluate(() => {
       const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const today = new Date();
       const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
-      return [iso(weekAgo), iso(today)];
+      const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+      return [iso(weekAgo), iso(today), 0 - weekAgo.getTimezoneOffset(), 0 - endOfToday.getTimezoneOffset()];
     });
     const criteria = JSON.parse(new URL(tabCalls(calls)[0]).searchParams.get('criteria'));
     expect(criteria).toEqual(expect.arrayContaining([
-      { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: from },
-      { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: to },
+      { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: from, minutesTimezoneOffset: fromOffset },
+      { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: to, minutesTimezoneOffset: toOffset },
     ]));
   });
 
@@ -989,5 +996,24 @@ test.describe('Product header — Save and tabs', () => {
     await expect(description).toHaveAttribute('rows', '2');
     // 2 rows x 20 px line height + 2 x 8 px padding + 2 x 1 px border.
     expect(Math.round((await description.boundingBox()).height)).toBe(58);
+  });
+});
+
+test.describe('Product movements tab — browser time zone (ETP-6620)', () => {
+  test.use({ timezoneId: 'America/Argentina/Cordoba' });
+
+  test('shows a movement processed at 2026-12-05T01:30:00+00:00 as 04/12/2026 22:30 in Córdoba and sends the client offset', async ({ page }) => {
+    const row = { ...MOVEMENT, id: 'mov-tz', movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T01:30:00+00:00' };
+    const calls = await openMovementsWith(page, () => [200, page_([row])]);
+
+    const line = page.getByTestId('product-movements-row').first();
+    await expect(line).toBeVisible({ timeout: 10_000 });
+    await expect(line.getByTestId('product-movements-time')).toHaveText('22:30');
+    await expect(line.locator('[role="cell"]').first()).toContainText('04/12/2026');
+    await expect(line.locator('[role="cell"]').first()).not.toContainText('05/12/2026');
+
+    // The default period (last 7 days) goes out as date-only values plus Córdoba's offset (UTC-3, no DST).
+    const criteria = JSON.parse(new URL(tabCalls(calls)[0]).searchParams.get('criteria'));
+    expect(criteria.filter((c) => c.fieldName === 'transactionProcessDate').map((c) => c.minutesTimezoneOffset)).toEqual([-180, -180]);
   });
 });

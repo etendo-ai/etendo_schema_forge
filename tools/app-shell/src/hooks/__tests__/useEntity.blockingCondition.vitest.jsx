@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { useEntity } from '../useEntity';
 import { toast } from 'sonner';
-import { periodRecoveryFor, setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { periodRecoveryFor, setPeriodRecovery, documentNoRecoveryFor, setDocumentNoRecovery } from '@/lib/periodNotAvailable.js';
 
 /**
  * ETP-5024 — a "credit limit exceeded" / "Business Partner on hold" failure from
@@ -21,6 +21,9 @@ vi.mock('sonner', () => ({
   },
 }));
 
+const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
+
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
@@ -38,6 +41,8 @@ describe('useEntity — blocking BP condition (ETP-5024)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    setDocumentNoRecovery(null);
+    setPeriodRecovery(null);
   });
 
   function renderEntity(opts = {}) {
@@ -131,6 +136,34 @@ describe('useEntity — blocking BP condition (ETP-5024)', () => {
     await options.action.onClick();
     // The year of the period that contains the document's accounting date.
     expect(navigate).toHaveBeenCalledWith('/calendar/Y2026');
+  });
+
+  // ETP-6876 — the backend sends `messageKeys` at the ROOT of the 400 body.
+  it('handleProcess: a DifferentDocumentNo refusal toasts with the Document Sequence action', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          status: 400,
+          title: 'Bad Request',
+          message: 'The document number is already used',
+          messageKeys: ['DifferentDocumentNo'],
+        }), { status: 400 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'doc-1', documentStatus: 'DR' }); });
+    await act(async () => {
+      await result.current.handleProcess({ columnName: 'docAction', name: 'Complete' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+    options.action.onClick();
+    expect(navigate).toHaveBeenCalledWith('/document-sequence');
   });
 
   it('handleProcess: a non-blocking failure still toasts as before (no regression)', async () => {
@@ -260,6 +293,71 @@ describe('useEntity — blocking BP condition (ETP-5024)', () => {
     expect(toast.error).toHaveBeenCalledWith('Process failed for another reason', { duration: 8000 });
   });
 
+  // ETP-6247 — a payment held by a remittance: the refusal toast offers «Ver remesa».
+  it('handleProcess: an ETGO_PaymentInRemittance refusal toasts with the «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'REM-9' },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-1', documentStatus: 'RPR' }); });
+    await act(async () => {
+      await result.current.handleProcess({ columnName: 'docAction', name: 'Reactivate' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('viewRemittance');
+    expect(options.duration).toBe(Infinity);
+    expect(options.closeButton).toBe(true);
+    options.action.onClick();
+    expect(mockNavigate).toHaveBeenCalledWith('/remittance/REM-9');
+  });
+
+  it('handleProcess: a refusal without the remittance key or id adds no «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'] },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-2', documentStatus: 'RPR' }); });
+    await act(async () => {
+      await result.current.handleProcess({ columnName: 'docAction', name: 'Reactivate' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action).toBeUndefined();
+  });
+
+  it('handleDelete: an ETGO_PaymentInRemittance refusal toasts with the «Ver remesa» action', async () => {
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (opts?.method === 'DELETE') {
+        return new Response(JSON.stringify({
+          error: { message: 'En remesa', messageKeys: ['ETGO_PaymentInRemittance'], remittanceId: 'REM-9' },
+        }), { status: 422 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    act(() => { result.current.handleSelect({ id: 'pay-3', documentStatus: 'RPR' }); });
+    await act(async () => { await result.current.handleDelete(); });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('viewRemittance');
+    options.action.onClick();
+    expect(mockNavigate).toHaveBeenCalledWith('/remittance/REM-9');
+  });
+
   // ETP-5577 — the draft-mode "Confirmar" (save, then complete) offers the same way out.
   it('handleSaveAndProcess: a PeriodNotAvailable refusal toasts with the calendar action', async () => {
     const navigate = vi.fn();
@@ -293,6 +391,38 @@ describe('useEntity — blocking BP condition (ETP-5024)', () => {
     expect(options.action.label).toBe('periodNotAvailableOpenCalendar');
     await options.action.onClick();
     expect(navigate).toHaveBeenCalledWith('/calendar');
+  });
+
+  it('handleSaveAndProcess: a DifferentDocumentNo refusal toasts with the Document Sequence action', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    const saved = { id: 'doc-5', documentStatus: 'DR' };
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (String(url).includes('/defaults')) return { ok: true, json: async () => ({ defaults: {} }) };
+      if (opts?.method === 'POST' && !String(url).includes('/action/')) {
+        return { ok: true, json: async () => ({ response: { data: [saved] } }) };
+      }
+      if (opts?.method === 'POST' && String(url).includes('/action/')) {
+        return new Response(JSON.stringify({
+          status: 400, title: 'Bad Request',
+          message: 'The document number is already used',
+          messageKeys: ['DifferentDocumentNo'],
+        }), { status: 400 });
+      }
+      return defaultFallback();
+    });
+
+    const { result } = renderEntity();
+    await act(async () => { await result.current.handleNew(); });
+    act(() => { result.current.handleChange('name', 'Doc'); });
+    await act(async () => {
+      await result.current.handleSaveAndProcess({ processField: 'docAction', processValue: 'CO' });
+    });
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+    options.action.onClick();
+    expect(navigate).toHaveBeenCalledWith('/document-sequence');
   });
 
   it('handleSaveAndProcess: a successful completion bumps completionSignal and clears blockingCondition', async () => {

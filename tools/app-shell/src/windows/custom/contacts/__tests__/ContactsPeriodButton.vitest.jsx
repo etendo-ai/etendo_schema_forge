@@ -10,6 +10,8 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
 
+vi.mock('@/lib/embeddedWindow.js', () => ({ useChromelessEmbed: () => false }));
+
 vi.mock('@phosphor-icons/react', () => ({
   CaretDownIcon: () => <span data-testid="icon-chevron" />,
   CaretRightIcon: () => <span data-testid="icon-chevron-right" />,
@@ -22,7 +24,7 @@ vi.mock('@phosphor-icons/react', () => ({
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContactsFinanceProvider } from '../ContactsFinanceContext';
-import ContactsPeriodButton from '../ContactsPeriodButton';
+import ContactsPeriodButton, { ContactsTabsBarPeriod } from '../ContactsPeriodButton';
 
 // ─── Wrapper that provides the required context ───────────────────────────────
 
@@ -107,5 +109,31 @@ describe('ContactsPeriodButton', () => {
       'useContactsFinance must be used inside ContactsFinanceProvider',
     );
     spy.mockRestore();
+  });
+});
+
+describe('ContactsTabsBarPeriod (tabs-bar copy, ETP-6516)', () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ response: { data: [] } }) });
+  });
+
+  it('renders nothing for an unsaved record', () => {
+    render(<ContactsTabsBarPeriod data={{}} />, { wrapper: ProviderWrapper });
+    expect(screen.queryByTestId('contacts-tabsbar-period')).toBeNull();
+  });
+
+  it('shares the period state with the strip selector', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <ContactsTabsBarPeriod data={{ id: 'bp1' }} />
+        <ContactsPeriodButton />
+      </>,
+      { wrapper: ProviderWrapper },
+    );
+    const [tabsBarTrigger, stripTrigger] = screen.getAllByRole('button', { name: /bpLast/ });
+    await user.click(tabsBarTrigger);
+    await user.click(option('bpLast6Months'));
+    expect(stripTrigger).toHaveTextContent('bpLast6Months');
   });
 });

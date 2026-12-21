@@ -293,3 +293,7 @@ Generated <Window>LineTable.jsx switches at runtime:
 `InlineLinesPanel` lives in `tools/app-shell/src/components/contract-ui/InlineLinesPanel.jsx`.
 Validator F11 enforces the enum. Default is `"classic"`, so windows that don't opt in are
 unaffected by the new component.
+
+## Interactive links in report templates (ETP-6558)
+
+A report `template.hbs` is rendered into an iframe that inherits the app CSP (`script-src-attr` blocks inline handlers). **Never write `on*` attributes** in a template. For a drill-down or document link use `data-report-action="<type>"` plus kebab-case `data-*` attributes named after the message keys (`data-bp-id` -> `bpId`). `reportActionBridge.js` (attached by `ReportViewerPage.jsx` after it writes the preview) posts the payload and validated action type to the app window. A new type must be added to `REPORT_ACTION_TYPES` and handled in the viewer's `message` listener. `tools/app-shell/test/report-templates-no-inline-handlers.test.js` enforces both.

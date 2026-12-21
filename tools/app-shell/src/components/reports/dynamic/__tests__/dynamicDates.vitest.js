@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/dynamicDates.js
 import {
-  comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
-  previousCalendarBucket, previousPeriod, samePeriodLastYear, serializePeriods, shortcutPeriod, yearContaining,
+  comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, endShortcutState, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
+  previousCalendarBucket, previousPeriod, resultRange, samePeriodLastYear, serializePeriods, shortcutPeriod, yearContaining,
 } from '../dynamicDates.js';
 
 const JULY_CALENDAR = [
@@ -244,5 +244,81 @@ describe('balance at a date (ETP-6083)', () => {
     // Without a prior fiscal year the prior-close comparison falls back to the previous period.
     expect(comparedRanges({ dateFrom: '2025-04-01', dateTo: '2025-11-20' }, 'total', RULES).prev.from).not.toBe('2025-11-20');
     expect(periodBuckets({ dateFrom: '2026-04-01', dateTo: '2026-11-20' }, 'total', { rules: RULES }).total.prev).toEqual({ from: '2026-03-31', to: '2026-03-31' });
+  });
+});
+
+describe('endShortcutState', () => {
+  const FY = [
+    { id: 'A', startDate: '2025-04-01', endDate: '2026-03-31' },
+    { id: 'B', startDate: '2026-04-01', endDate: '2027-03-31' },
+  ];
+  const KINDS = ['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd'];
+
+  it('gives the date of each kind, the fiscal year end coming from the calendar', () => {
+    expect(endShortcutState(KINDS, '2026-11-20', '2026-11-20', FY, false).dates).toEqual({
+      today: '2026-11-20', lastMonthEnd: '2026-10-31', lastQuarterEnd: '2026-09-30', lastFiscalYearEnd: '2026-03-31',
+    });
+  });
+
+  it('marks active the kind dateTo equals, and none when it matches nothing', () => {
+    expect(endShortcutState(KINDS, '2026-10-31', '2026-11-20', FY, false).active).toBe('lastMonthEnd');
+    expect(endShortcutState(KINDS, '2026-03-31', '2026-11-20', FY, false).active).toBe('lastFiscalYearEnd');
+    expect(endShortcutState(KINDS, '2026-11-05', '2026-11-20', FY, false).active).toBeNull();
+  });
+
+  it('lastFiscalYearEnd falls back to 31/12 of last year when there are no years and they are not loading', () => {
+    const state = endShortcutState(KINDS, '2025-12-31', '2026-11-20', [], false);
+    expect(state.dates.lastFiscalYearEnd).toBe('2025-12-31');
+    expect(state.active).toBe('lastFiscalYearEnd');
+  });
+
+  it('lastFiscalYearEnd is null (and never active) while the years are loading', () => {
+    const state = endShortcutState(KINDS, '2025-12-31', '2026-11-20', undefined, true);
+    expect(state.dates.lastFiscalYearEnd).toBeNull();
+    expect(state.active).toBeNull();
+  });
+});
+
+describe('resultRange — the P&L range behind a result (ETP-6405)', () => {
+  const CAL = [
+    { id: 'Y26', startDate: '2026-01-01', endDate: '2026-12-31' },
+    { id: 'Y25', startDate: '2025-01-01', endDate: '2025-12-31' },
+    { id: 'Y24', startDate: '2024-01-01', endDate: '2024-12-31' },
+  ];
+
+  it('without scope: the fiscal year of "to", up to "to" (July calendar included)', () => {
+    expect(resultRange(CAL, '2026-06-15', { onTheFly: 1 })).toEqual({ from: '2026-01-01', to: '2026-06-15' });
+    expect(resultRange(JULY_CALENDAR, '2026-11-03', null)).toEqual({ from: '2026-07-01', to: '2026-11-03' });
+  });
+
+  it("scope 'prior': from result.from to the day before the fiscal year of \"to\"", () => {
+    expect(resultRange(CAL, '2026-06-15', { scope: 'prior', from: '2025-01-01' })).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+    // non-1-January fiscal year: ends on 30 June
+    expect(resultRange(JULY_CALENDAR, '2026-11-03', { scope: 'prior', from: '2025-07-01' })).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+  });
+
+  it("scope 'prior' without from: starts at the first fiscal year of the calendar", () => {
+    expect(resultRange(CAL, '2026-06-15', { scope: 'prior' })).toEqual({ from: '2024-01-01', to: '2025-12-31' });
+    expect(resultRange(JULY_CALENDAR, '2026-11-03', { scope: 'prior' })).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+  });
+
+  it('year boundary: "to" on the first day of a year ends the prior range on 31 December', () => {
+    expect(resultRange(CAL, '2026-01-01', { scope: 'prior', from: '2025-01-01' })).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+    expect(resultRange(CAL, '2025-12-31', { scope: 'prior', from: '2024-01-01' })).toEqual({ from: '2024-01-01', to: '2024-12-31' });
+  });
+
+  it('a single-day range is kept; one starting after the end is null (everything before the year is closed)', () => {
+    expect(resultRange(CAL, '2026-06-15', { scope: 'prior', from: '2025-12-31' })).toEqual({ from: '2025-12-31', to: '2025-12-31' });
+    expect(resultRange(CAL, '2026-06-15', { scope: 'prior', from: '2026-01-01' })).toBeNull();
+  });
+
+  it('no calendar: falls back to 1 January and, with nothing before the year, returns null', () => {
+    expect(resultRange([], '2026-06-15', { scope: 'prior' })).toBeNull();
+    expect(resultRange([], '2026-06-15', { scope: 'prior', from: '2024-01-01' })).toEqual({ from: '2024-01-01', to: '2025-12-31' });
+  });
+
+  it("scope 'mixed': from the prior start up to \"to\"", () => {
+    expect(resultRange(CAL, '2026-06-15', { scope: 'mixed', from: '2025-01-01' })).toEqual({ from: '2025-01-01', to: '2026-06-15' });
+    expect(resultRange(CAL, '2026-06-15', { scope: 'mixed' })).toEqual({ from: '2024-01-01', to: '2026-06-15' });
   });
 });

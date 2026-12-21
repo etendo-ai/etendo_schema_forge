@@ -34,7 +34,7 @@ else to `B`; the frontend `ACCOUNT_TYPE.CARD` is `'CA'`.
 
 - State is kept in a single `{ step, accountType, connection, selectedBank, selectedInstitution, query }` object inside `NewAccountWizard.jsx`. No external store.
 - The back `←` button reverts one step. For the form step the target depends on `selectedBank`: if the user skipped bank selection (`null`), back goes to BANK; if they chose one, it goes to INSTITUTION.
-- The `+` button in `AccountsToolbar.jsx` opens the wizard; on success the Cuentas list reloads via `useFinancialAccounts().reload`.
+- The wizard opens from `ListView`'s New button ("Nueva cuenta", `action-new`): the window wrapper passes `onNew` and the open state reaches `AccountsHeaderTable` (which renders the wizard) through `NewAccountWizardContext`; on success the Cuentas list reloads through the slot's `onDataMutated` (ETP-6815).
 
 ### Bank picker (BANK step)
 
@@ -53,7 +53,7 @@ else to `B`; the frontend `ACCOUNT_TYPE.CARD` is `'CA'`.
 
 ### Account form (FORM-BANK / FORM-CASH)
 
-- Bank mode fields: Name (required), Country (required, ETP-4896, see below), IBAN (optional, validated with `validateIban` + country-aware `validateIbanForCountry`), BIC/SWIFT (optional), Currency (required, populated from `fetchDefaults()` — restricted server-side to EUR/USD/GBP, see "Currencies" below). The currency field is `CreatableSearchSelect` (`@/components/contract-ui/CreatableSearchSelect`) with `staticOptions`, the same chip-style FK picker used across the app (Contacto, Tarifa, Dirección) and already used by `EditAccountModal.jsx`'s `statementGrouping` field: searchable text input while unselected, a removable `SelectorChip` (ISO code + ×) once a currency is chosen, click the chip to search again. Country uses the same `CreatableSearchSelect` component but in `serverSearch` mode over the live `C_Country_ID` selector (239 active countries, unlike the fixed ~3-currency list) — pre-filled with the organization's country, one-shot guarded (`countryDefaultedRef`) so it never snaps back after the user clears it. The chip label is the matching `countryIbanRules[].name` (`displayValue={selectedCountry?.name}`), localized to the request language since ETP-5579 ("España" in es_ES, base name when the country has no translation) — see "`countryIbanRules` catalog" below.
+- Bank mode fields: Name (required), Country (required, ETP-4896, see below), IBAN (optional, validated with `validateIban` + country-aware `validateIbanForCountry`), BIC/SWIFT (optional), Currency (required, populated from `fetchDefaults()` — server-side list: organization currency, currencies with a conversion range against it and EUR/USD/GBP, see "Currencies" below). The currency field is `CreatableSearchSelect` (`@/components/contract-ui/CreatableSearchSelect`) with `staticOptions`, the same chip-style FK picker used across the app (Contacto, Tarifa, Dirección) and already used by `EditAccountModal.jsx`'s `statementGrouping` field: searchable text input while unselected, a removable `SelectorChip` (ISO code + ×) once a currency is chosen, click the chip to search again. Country uses the same `CreatableSearchSelect` component but in `serverSearch` mode over the live `C_Country_ID` selector (239 active countries, unlike the fixed ~3-currency list) — pre-filled with the organization's country, one-shot guarded (`countryDefaultedRef`) so it never snaps back after the user clears it. The chip label is the matching `countryIbanRules[].name` (`displayValue={selectedCountry?.name}`), localized to the request language since ETP-5579 ("España" in es_ES, base name when the country has no translation) — see "`countryIbanRules` catalog" below.
 - Cash and Card mode fields: Name (required), Country (required, ETP-4896), Currency (required, same chip picker). No IBAN / BIC.
 - **Bank picker → Country (ETP-4896, Flujo A)**: the country the user filters Salt Edge providers by in the `BankPicker` step (the flag dropdown, `NewAccountWizard.jsx`) is lifted up and seeds the form's Country field once it lands on `FORM-BANK`/`FORM-CARD` — e.g. picking a German bank pre-fills Country=Germany instead of the organization's default. A `BANK_COUNTRIES` code with no matching active `C_Country` row falls back silently to the organization default.
 - This chip picker is scoped to **account creation** (`AccountFormStep.jsx`, used only by `NewAccountWizard.jsx`). `EditAccountModal.jsx` keeps its own separate, unrelated currency `<Select>` (line ~523) — out of scope for this fix.
@@ -68,6 +68,40 @@ theme: structural roles for surfaces and controls, and success, warning,
 information, neutral and destructive roles for business state. This keeps the
 window consistent when the active theme changes.
 - Submit calls `createAccount(payload)` from `useAccountMutations`. On 409 the duplicate-name error shows as an inline validation message (not a toast).
+
+## Edit modal layout (Figma «Editar Cuenta», ETP-6516)
+
+Visual restyle of `EditAccountModal.jsx` to the Figma frames «Editar Cuenta Ventana Contactos» (no bank
+connection) and «Editar Cuenta» (with connection). **No functional change**: same saves, same
+bank-connection flows, same validation, same `data-testid`s. The bank block, the footer and the tolerance
+steppers moved out of the 2,200-line file into `EditAccountBankConnection.jsx`, `EditAccountFooter.jsx`
+and `ToleranceStepper.jsx`.
+
+- **Header:** the title is followed by two small neutral chips, Type («Banco») and Currency («EUR»), once
+  the account is locked (`edit-account-status-chips`; while still editable they stay form fields).
+- **Tabs:** «General | Contabilidad» is a full-width segmented pill switch (gray track, active segment
+  raised on white, no icons) built from the same `Tabs` primitives (role/`aria-selected` unchanged).
+- **IBAN:** the copy button (`edit-account-iban-copy`) sits inside the input, on the right.
+- **Conexión bancaria** (`edit-account-connection-header`): title row with the status chip («✓ Conectada»,
+  «Desactivada», «Sin conectar») and the action on the right, all outline buttons. Without a link the row is a
+  gray card with «Conectar banco» (disabled plus the Spain-only hint when ineligible). With a link the sub line
+  reads «<banco> · Última sincronización: hace X» (`financeAccountsEditLastSyncAgo`) and the
+  «Sincronizar movimientos bancarios» button (same label, icon, syncing animation and disabled rule of ETP-6154)
+  is on the right; the gray card (`bank-connection-panel`) below holds only the import settings and the
+  re-authorization notice.
+- **Conciliación | Remesas:** one two-column row (`reconciliation-remittances-row`), «Configuración de
+  conciliación» left and «Remesas» («Identificador del acreedor») right; when Remesas is hidden conciliación
+  takes the row alone. The two tolerances are small steppers (`ToleranceStepper`: input − +, unit in muted text,
+  same min/max/step, raw-string state and validation as before; the −/+ buttons are `<testId>-decrease/-increase`).
+- **Footer:** blue primary «Guardar» (was «Guardar cambios», key `financeAccountsEditSave`, `bg-primary`) with a
+  save icon, plain «Cancelar». The left side is ONE outline «Más acciones ▾» menu (`edit-account-more-actions`,
+  opens upward) in every state; the old «Archivar cuenta ▾» split button and the standalone red button are gone.
+  Items, each only where it applied before: «Desconectar banco» (`bank-connection-disconnect`, live connection),
+  «Eliminar conexión» (`bank-connection-delete-only`, live or deactivated link), a divider (only if the connection
+  group is not empty), then archive / «Desarchivar» (`edit-account-more-actions-archive|unarchive`) and «Eliminar
+  cuenta» for a deletable, non-archived account (`edit-account-more-actions-delete`). Destructive items are red.
+  Same handlers and confirm dialogs.
+- Modal width is unchanged (1080px: the Contabilidad tab needs the 3-column grid; Figma's frame is ~680px).
 
 ## Edit Account Modal (unified, ETP-4097 / T3; tabs added ETP-4530)
 
@@ -1150,8 +1184,8 @@ Disconnecting mirrors Etendo Classic's "Permanent deletion" checkbox, as two dis
 | **Desconectar** | `false` | Deactivates the connection on Salt Edge and locally. The account keeps its Salt Edge link, so it stays reconnectable and no history is lost. | `ConfirmDialog` with an explanatory body |
 | **Borrar conexión** | `true` | Deletes the connection at the provider and unlinks the account. Irreversible. | `BankConnectionDeleteConfirmModal` — the full warning cartel (consequence list + yellow warning box), carrying Classic's irreversibility text |
 
-Both are reachable from the Edit modal footer (a split button: primary "Desconectar" plus a
-chevron revealing "Borrar conexión") and from the row kebab.
+Both are reachable from the Edit modal footer — since ETP-6516 inside the «Más acciones» menu
+(«Desconectar banco» and «Eliminar conexión»; see "Edit modal layout (Figma, ETP-6516)") — and from the row kebab.
 
 **Three connection states.** A soft disconnect leaves the account neither connected nor
 unconnected, so `bankConnected` alone is no longer enough. The backend also emits
@@ -1244,11 +1278,11 @@ consequence, not a side effect: it is the same bug on both sides.
 > would invert it and break every Classic-only installation.
 
 **The "Conectando con tu banco…" overlay has no close button, on purpose.** `DialogContent`
-(app-shell-core) always renders a Radix close X and offers no prop to suppress it, while
+(app-shell-core) renders a Radix close X unless told otherwise, while
 `BankConnectionFlowUI`'s `<Dialog open={connecting}>` is controlled with no `onOpenChange` — so
 the X was rendered but inert, and Escape / outside-click are `preventDefault()`-ed as well. It is
-now hidden with `[&>button]:hidden` on the `DialogContent` className, the same idiom used by
-`AddPaymentModal`, `DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
+now dropped with the `hideClose` prop of `DialogContent`, the same one used by
+`DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
 cancelled by closing the Salt Edge popup window, which `waitForConnection`'s `popup.closed` poll
 picks up within 500 ms (`useBankConnectionActions.js:70-80`), resolving `null` so nothing is
 created or linked and the user can retry without reloading. Wiring the X instead would have
@@ -1310,21 +1344,15 @@ the row kebab (`AccountRowMenu`'s "Eliminar cuenta" item), from `AccountsHeaderT
 modal wiring, and from the detail view's `index.jsx`. It is offered **only when
 `account.deletable === true`** (injected server-side — true only when the account has zero
 dependent records anywhere: movements, statements, reconciliations, payments, payment proposals,
-journal lines, bank-file exceptions, defaulting business partners, or an active bank connection),
-and is independent of Archive/Unarchive — a deletable, still-active account can be archived
+journal lines, bank-file exceptions, defaulting business partners, remittances, or a bank
+connection), and is independent of Archive/Unarchive — a deletable, still-active account can be archived
 *instead of* deleted, so both menu items can appear together. Confirm calls `deleteAccount(id)`
 (`DELETE`); a 409 (a dependency appeared after the row was loaded) surfaces the backend's
 human-readable message verbatim as a toast, same defense-in-depth shape as the archive dialog's
-open-reconciliations guard. `EditAccountModal`'s destructive footer slot renders one of three
-shapes depending on `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
-`isUnarchiveMode`): **archived** → a plain button, *Desarchivar* (no chevron — nothing to
-reveal); **not archived and deletable** → a `FooterSplitButton`, mirroring the bank-connection
-"Desconectar banco ▾" pattern in the row below — *Archivar cuenta* stays the always-visible
-primary action, with a chevron revealing *Eliminar cuenta* as the one item in its dropdown, so
-both actions stay reachable from this single slot instead of one hiding the other; **not
-archived and not deletable** → a plain button, *Archivar cuenta* (no chevron, nothing else to
-offer). The split-button chevron therefore only appears when the account genuinely has both
-options available.
+open-reconciliations guard. The same 409 toast covers a reference no check names (ETP-6660, below). Since ETP-6516 `EditAccountModal` offers these actions as items of the single
+«Más acciones» footer menu, chosen by `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
+`isUnarchiveMode`): **archived** → *Desarchivar*; **not archived** → *Archivar cuenta*, plus *Eliminar cuenta*
+when the account is deletable.
 
 ## Backend endpoint — `financial-account` spec (W, generic CRUD + hook)
 
@@ -1336,8 +1364,8 @@ options available.
 | Create | `POST` | `/sws/neo/financial-account/account` | body (DAL names): `{ name, currency, country, type?, iBAN?, swiftCode? }` — `country` is required for every account type and every caller, SPA or API/MCP (ETP-5473); it is never derived from the IBAN |
 | Update | `PUT` | `/sws/neo/financial-account/account/{id}` | omitting `iBAN`/`swiftCode`/`country` keys preserves stored values; sending `country: null`/blank clears it (persisted as `NULL`) except on a Bank account that keeps an IBAN, where it is rejected (ETP-5473) |
 | Archive | `PATCH` | `/sws/neo/financial-account/account/{id}` `{active: false}` | soft-archive (`IsActive='N'`); 409 if open reconciliations. ETP-4871: this used to be the `DELETE` verb (short-circuited into an archive) — DELETE now does a real delete instead, see below |
-| Delete | `DELETE` | `/sws/neo/financial-account/account/{id}` | **ETP-4871 — a real delete**, gated by `deletable`: every FK into `FIN_Financial_Account` is RESTRICT, so the row is only deletable with zero dependent records anywhere (movements, statements, reconciliations, payments, payment proposals, journal lines, bank-file exceptions, defaulting business partners, an active bank connection). 409 (with a human-readable message) if a dependency appeared since the row was loaded — defense-in-depth against the list-load/click race |
-| Currencies | `GET` | `/sws/neo/financial-account/account/selectors/C_Currency_ID` | generic FK selector (replaces `?action=defaults` currency list); restricted to EUR/USD/GBP by `CurrencyIsoAllowlistSelectorPolicy` (a `SelectorContextPolicy` keyed on the `Currency` target entity, registered in `NeoSelectorPolicy`) — applies to every Currency TableDir selector, not just this one |
+| Delete | `DELETE` | `/sws/neo/financial-account/account/{id}` | **ETP-4871 — a real delete**, gated by `deletable`: every FK into `FIN_Financial_Account` is RESTRICT, so the row is only deletable with zero dependent records anywhere (movements, statements, reconciliations, payments, payment proposals, journal lines, bank-file exceptions, defaulting business partners, remittances, a bank connection active or not). The checks count inactive rows and rows of organizations the user cannot see (a FK ignores both), scoped to the account's client. 409 (with a human-readable message) if a dependency appeared since the row was loaded — defense-in-depth against the list-load/click race. A reference no check names (e.g. an inactive transaction, the invoice register book) answers 409 `Cannot delete this account. Other records still reference it.` with `error.code` `record_in_use`, never 500 (ETP-6660) |
+| Currencies | `GET` | `/sws/neo/financial-account/account/selectors/C_Currency_ID` | generic FK selector (replaces `?action=defaults` currency list); served by `FinancialAccountHandler` (ETP-6665) through `HeaderCurrencySelector`: the organization currency first, then every active currency with a conversion range against it, plus EUR/USD/GBP, items `{id, label, isoCode, name}` (the chip shows `isoCode`). The write check (`offersReference`) accepts the same list. `CurrencyIsoAllowlistSelectorPolicy` (EUR/USD/GBP) still limits every other `Currency` TableDir selector |
 | Defaults | `GET` | `/sws/neo/financial-account/account/defaults` | generic defaults; `defaults.currency` = org currency, `defaults.country` = org country (ETP-4896, omitted entirely when it can't be resolved to a usable value — never the AD-seeded United States), with `defaults.country$_identifier` translated via `C_Country_Trl` in the request language (ETP-5579, base name as fallback); the response also carries a `countryIbanRules` sibling (see below) |
 
 **Hook behavior (`handle()` pre-phase):**
@@ -1719,6 +1747,16 @@ role.
 Connecting and reconnecting stay hidden from the MCP: they need the account holder to authenticate at
 the bank (SCA). Runtime reference: `com.etendoerp.go/docs/neo-headless.md` §4.12.1.8.
 
+**Sync on a non-connected account (ETP-6641).** `?action=sync` (SPA and MCP alike) does not contact the
+bank when the account has no live connection: it answers `status: ERROR` with `code`
+`BANK_NOT_CONNECTED` (never linked, country Spain), `BANK_CONNECTION_NOT_AVAILABLE_COUNTRY` (never linked, country not Spain or empty: the same Spain-only rule as `saltEdgeEligibility.js`; remedy: Editar cuenta > País = España, then «Conectar banco»), `BANK_DISCONNECTED_RECONNECTABLE` (soft-disconnected) or
+`BANK_NOT_APPLICABLE_CASH` (a Caja account), and a message that names the account and the menu option
+to use («Conectar banco» / «Reconectar»). The SPA never offers «Sincronizar movimientos bancarios» on
+such an account, so the answer only shows after a stale tab or a direct call. Through the MCP the answer
+also carries a `guide` object, and the new read action `bankConnectionGuide` gives the same state and steps
+for any account (it adds `BANK_CONNECTED`, `BANK_REAUTHORIZE_REQUIRED` for a stale connection, and `BANK_CONNECTION_UNVERIFIED` when the connection could not be checked; these three never block sync; the other four codes do); neither lets the agent connect or pay by bank. The «Conectar banco» / «Reconectar»
+menu items of `AccountRowMenu.jsx` are unchanged.
+
 ## MCP / agent access to bank statements (ETP-5447, ETP-5469)
 
 Bank statements are reachable from the MCP as **declared actions of the R spec
@@ -1927,3 +1965,7 @@ backendError.sepaRemittancesDisabled                                   (ETP-6148
 - **Backend error messages are translated in the SPA, not the backend** (ETP-4896 QA follow-up): `NeoResponse.error` carries only `{message, status}` — no machine-readable `code` — so this window routes `err.message` through the shared `lib/backendErrors.js#translateBackendError`, which recognises Etendo's English literals by text (exact-match table plus prefix/suffix matchers for the interpolated ones) and maps them to `backendError.*` locale keys. Both surfaces use it: `EditAccountModal` (which previously had its own ad-hoc one-entry table, now deleted) and `NewAccountWizard` (which previously showed raw English on create). **Consequence: the Java message literals in `FinancialAccountCountrySupport` are a de facto wire contract** — rewording one silently drops the user back to English, so its matcher and locale key must change in the same commit. The frontend pre-checks are meant to catch these before the request fires; this is the safety net for what slips past (a stale/empty `countryIbanRules`, a race with another tab, an API/MCP-shaped body). A stable `error.code` contract would be sturdier — there is precedent (`MISSING_REQUIRED_FIELDS` in `NeoCrudHandler` ↔ `useEntity`) — but it touches the wire format and its MCP/API consumers, so it stays a **follow-up option**, not part of this fix. **Partly done by ETP-5473:** the three country refusals (`ETGO_FinAcc*`) now travel with `error.messageKeys` and are mapped by key, so their prose is no longer a contract (see "Server-side country rule" above). The remaining `FinancialAccountCountrySupport` IBAN-pair texts (too short, prefix/length/checksum mismatch) are still matched by their English literal.
 - **Country name inside the IBAN validation messages is not localized** (known gap, out of ETP-5579's scope): `FinancialAccountCountrySupport.validateIbanCountryPair` builds its no-IBAN-config / prefix-mismatch / length-mismatch messages as English sentences around `country.getName()`. The SPA translates the sentence (`backendError.countryNoIbanConfig` / `ibanPrefixCountryMismatch` / `ibanCountryLengthMismatch`), but the interpolated `{country}` stays the base English name ("…el país seleccionado es Spain (ES)").
 - **SWIFT/BIC format validation** (ETP-4896): intentionally untouched. Classic has no SWIFT format validation either — no regex, no length check, no cross-check against country — only a presence check (`FIN_FINACC_SHOWSWIFT_CHK`) when "Using the SWIFT Code" is on, unrelated to this ticket's scope. This is why the ticket's Test Case 9 ("la validación del SWIFT se aplica según el país configurado") is not implementable as written: it asks an *existing* validation to start reading the Country field, and there is no existing rule to feed it into. The **field itself** is editable in both creation and edition (the QA follow-up added it to `EditAccountModal`); only the format rule is absent.
+
+**Remittances block account deletion (ETP-6247):** `FinancialAccountDeleteSupport.findDeleteBlockers` now also refuses a hard delete when the account is referenced by any `REM_Remittance` (FK `rem_remittance_account`), in any status and active flag (a voided remittance still holds the FK). Before, the DB constraint fired at flush and the user got a 500. The `DELETE` answers `409` with a reason such as "This account has 2 related remittances (R-1, R-2)." (up to 5 document numbers, then "and N more"); the list row's `deleteBlockedReason` carries the generic "This account has remittances recorded." (the batched SQL in `FinancialAccountsPageHandler` gained a `REMITTANCES` branch, so `deletable` is `false` for such accounts). The check fails open (skipped and logged) if the remittance entity is unavailable. Audit of every FK into `fin_financial_account` (2026-12-09): all covered or swept except `obirb_invbookline.fin_financial_account_id` (`obirb_invbookline_finacct`, invoice-book module), still uncovered.
+
+**A delete never answers 500 because of a reference (ETP-6660):** the blocker checks of `FinancialAccountDeleteSupport` (and the sweep of the account's own config rows) now ignore the active flag and the role's readable organizations/clients, and are scoped to the account's own client, because a FK honours neither: an inactive payment or reconciliation, or one in an organization the user cannot read, now blocks with its named reason. A FK violation that no check names (an inactive `FIN_Finacc_Transaction`, `obirb_invbookline`, a FK added later) is caught in `FinancialAccountHandler.deleteAccount`, classified by `NeoErrorClassifier`, rolled back once and answered `409` `Cannot delete this account. Other records still reference it.` (`error.code` `record_in_use`, one WARN in the log, no `financial-account hook error`); any other failure still answers 500. The SPA shows the 409 message as a toast. The list view's `deletable` flag is not aligned yet, so the list can still offer "Delete" on such an account (follow-up: Align the financial account list delete flags with the DELETE checks).

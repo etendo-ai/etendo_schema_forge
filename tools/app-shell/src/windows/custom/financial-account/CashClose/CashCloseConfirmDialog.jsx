@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/dialog';
 import { useUI } from '@/i18n';
 import { MoneyAmount } from '@/components/ui/money-amount';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 
 /**
  * Confirmation step before completing a cash close (ETP-4795).
@@ -30,7 +31,11 @@ export function CashCloseConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__cashclose">
-      <DialogContent className="sm:max-w-md bg-card" data-testid="cash-close-confirm-dialog">
+      <DialogContent className="sm:max-w-md bg-card" hideClose data-testid="cash-close-confirm-dialog">
+        <PopupCloseButton
+          onClick={() => onOpenChange(false)}
+          disabled={busy}
+          data-testid="PopupCloseButton__cashclose" />
         <DialogHeader data-testid="DialogHeader__cashclose">
           <DialogTitle data-testid="DialogTitle__cashclose">
             {ui('financeAccountCashCloseConfirmTitle')}
@@ -68,26 +73,24 @@ export function CashCloseConfirmDialog({
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <button
-            type="button"
+        <PopupFooter style={{ paddingTop: 4 }} data-testid="PopupFooter__cashclose">
+          <PopupButton
+            variant="secondary"
             onClick={() => onOpenChange(false)}
             disabled={busy}
             data-testid="cash-close-confirm-cancel"
-            className="inline-flex h-9 items-center rounded-full border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0_1px_2px_hsl(var(--foreground)_/_0.05)] hover:bg-[hsl(var(--muted))] disabled:opacity-60"
           >
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            labelOnly
             onClick={onConfirm}
             disabled={busy || !hasConcept}
             data-testid="cash-close-confirm-accept"
-            className="inline-flex h-9 items-center rounded-full bg-[hsl(var(--foreground))] px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:cursor-not-allowed disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground disabled:hover:bg-[hsl(var(--border-control))] disabled:hover:text-primary-foreground"
           >
             {ui('financeAccountCashCloseConfirmAccept')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

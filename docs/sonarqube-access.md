@@ -1,6 +1,6 @@
 # SonarQube — quick access reference
 
-Host: `https://sonar.etendo.cloud/`
+Host: `https://sonar1.etendo.cloud/`
 Auth env vars (already exported in `~/.zshrc`): `SONAR_TOKEN` (Bearer), `SONAR_HOST_URL`.
 
 ## CRITICAL: bypass RTK for any curl to Sonar
@@ -39,7 +39,7 @@ Filter syntax for `search_projects`: `filter=query=%22<word>%22` (URL-encoded do
 As of 2026-05-13, the user's `SONAR_TOKEN` can list projects but returns `Insufficient privileges` on `api/measures/component` for the Schema Forge project. Two paths forward:
 
 1. Ask admin to grant "Browse" on Schema Forge → API queries unlock.
-2. Use the local scanner fallback: `cli/sonar-check.sh <files>` runs `sonar-scanner` locally and prints issues inline — no API permissions required. See `CLAUDE.md → Static Analysis` for usage.
+2. Use the local scanner fallback: `cli/sonar-check.sh <files>` runs `sonar-scanner` locally and prints issues inline — no API permissions required. See `docs/agent-guide/static-analysis-sonar.md` for usage.
 
 ## Example: list duplication metrics (once permissions granted)
 
@@ -78,9 +78,18 @@ If the base branch has no coverage on Sonar yet, the check skips without blockin
 which treats a missing baseline as 0%).
 
 **The base branch Sonar compares against.** In PR mode Sonar gets the base as a bare name
-(`main`, not `origin/main`), and the scanner reads the local branch of that name before
-`origin/main`. A stale local `main` would count code already in main as new and fail the gate
-(ETP-6067), so `run-sonar.sh` first runs `scripts/sonar-base-branch.sh`: it fast-forwards a local
-branch that is only behind `origin/<name>`, and stops the run, with the command that fixes it, when
-that branch is checked out or has commits of its own. The log shows the base it used as
-`==> Sonar base: main @ <sha> (<date>)`.
+(`develop`, not `origin/develop`), and the scanner reads the local branch of that name before
+`origin/develop`. A stale local `develop` would count code already in develop as new and fail the
+gate (ETP-6067). The scanner tries `origin/<name>` first when `CIRCLECI=true`, so `run-sonar.sh`
+runs the PR-mode scan with `CIRCLECI=true` and without `CI` (ETP-6608), and your local `develop`,
+even one checked out and behind in your main checkout, no longer decides the merge base. Around
+the scan, `scripts/sonar-base-branch.sh`:
+
+- before it, fast-forwards a local branch that is only behind `origin/<name>`; one that is checked
+  out, or has commits of its own, is left as it is with a note, and the run goes on. The log shows
+  the base as `==> Sonar base: origin/develop @ <sha> (<date>)`;
+- after it (`--verify`), compares the `Merge base sha1:` the scanner logged with
+  `git merge-base HEAD origin/<name>` and logs `==> Sonar merge base: <sha> (<date>), the merge base
+  of HEAD and origin/develop`. When they differ, or the line is missing, the run fails: the scanner
+  no longer honours `CIRCLECI`, and until `run-sonar.sh` is fixed the way through is
+  `git merge --ff-only origin/<name>` where the local branch is checked out.

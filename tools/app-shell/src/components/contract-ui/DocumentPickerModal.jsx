@@ -16,6 +16,7 @@ import { ImportNotice } from './ImportLinesModal.jsx';
 import { isOwnEscape, useDialogFocusTrap } from './ActionChoiceModal.jsx';
 import { ResettableAmountInput, boundedAmountMessage } from './ResettableAmountInput.jsx';
 import { committedIdSet } from './selectorSelection.js';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 
 // Same frame as the «Importar desde pedido» popup (ImportLinesModal): fixed size, centred, only the
 // list scrolls. Wider, because this one shows a table of documents rather than one line per
@@ -27,7 +28,6 @@ const SCROLL_END_PX = 48;
 
 const CONTROL = 'border-[hsl(var(--sf-border-input))] shadow-[var(--sf-shadow-xs)]';
 const ICON = 'text-[hsl(var(--sf-icon-outline-secondary))]';
-const PILL = 'inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium leading-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2';
 const AMOUNT_COLUMN_WIDTH = 168;
 
 /**
@@ -89,6 +89,7 @@ export function DocumentPickerModal({
   subtitle,
   searchPlaceholderKey,
   emptyKey,
+  emptyMessage = null,
   noticeTitleKey,
   noticeBodyKey,
   confirmKey,
@@ -137,6 +138,10 @@ export function DocumentPickerModal({
     setCommitted((prev) => new Map([...prev, ...initial]));
     setSelected((prev) => new Map([...prev, ...initial]));
   }, [rows, amounts, getRowId, isCommitted, getInitialAmount]);
+
+  // The notice explains committed (already-included) rows: with none in the list it is noise, and
+  // under the empty state it is wrong. Pickers without `isCommitted` keep showing it as before.
+  const showNotice = Boolean(noticeTitleKey) && (!isCommitted || rows.some((row) => isCommitted(row)));
 
   const rowById = useMemo(() => new Map(rows.map((row) => [String(getRowId(row)), row])), [rows, getRowId]);
   const invalidIds = useMemo(() => [...selected.keys()].filter((id) => {
@@ -286,7 +291,7 @@ export function DocumentPickerModal({
       );
     }
     if (rows.length === 0) {
-      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{ui(emptyKey)}</p>;
+      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{emptyMessage || ui(emptyKey)}</p>;
     }
     return (
       <>
@@ -342,15 +347,15 @@ export function DocumentPickerModal({
         style={{ width: DIALOG_WIDTH, height: DIALOG_HEIGHT, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)' }}
         data-testid="document-picker-modal"
       >
-        <button
-          type="button"
+        <PopupButton
+          variant="close"
           onClick={onClose}
           aria-label={ui('close')}
-          className={cn('absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted', ICON)}
+          style={{ position: 'absolute', right: 8, top: 8 }}
           data-testid="document-picker-close"
         >
           <XIcon size={20} aria-hidden="true" data-testid="X__document-picker" />
-        </button>
+        </PopupButton>
         <header className="flex shrink-0 flex-col gap-0.5 py-3 pl-7 pr-12">
           <h2 className="font-['Plus_Jakarta_Sans',Inter,sans-serif] text-xl font-semibold leading-7 tracking-[-0.005em]">{ui(titleKey)}</h2>
           {subtitle && <p className="min-h-4 truncate text-xs leading-4" data-testid="document-picker-subtitle">{subtitle}</p>}
@@ -370,6 +375,7 @@ export function DocumentPickerModal({
               />
             </label>
             {selectAllPlacement !== 'header' && (
+              // popup-button-ok: toolbar select-all toggle (body control), not a footer/close action
               <button
                 type="button"
                 onClick={toggleAll}
@@ -385,7 +391,7 @@ export function DocumentPickerModal({
           <div ref={listRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[hsl(var(--border-subtle))]" data-testid="document-picker-list">
             {renderList()}
           </div>
-          {noticeTitleKey && (
+          {showNotice && (
             <div className="box-border shrink-0 pt-3" style={{ height: NOTICE_HEIGHT }} data-testid="document-picker-notice">
               <ImportNotice tone="neutral" title={ui(noticeTitleKey)} body={noticeBodyKey ? ui(noticeBodyKey) : undefined} data-testid="ImportNotice__document-picker" />
             </div>
@@ -402,21 +408,20 @@ export function DocumentPickerModal({
               </span>
             ) : ui(footerKey, { count: selected.size, total: formatCurrency(currency, total) })}
           </span>
-          <div className="flex shrink-0 gap-2">
-            <button type="button" onClick={onClose} className={cn(PILL, 'border bg-card hover:bg-muted', CONTROL)} data-testid="document-picker-cancel">
+          <PopupFooter style={{ flexWrap: 'nowrap', flexShrink: 0 }} data-testid="document-picker-actions">
+            <PopupButton variant="secondary" onClick={onClose} data-testid="document-picker-cancel">
               {ui('cancel')}
-            </button>
-            <button
-              type="button"
+            </PopupButton>
+            <PopupButton
+              labelOnly={!confirming}
               onClick={handleConfirm}
               disabled={confirmDisabled}
-              className={cn(PILL, 'bg-primary text-primary-foreground enabled:hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-primary/40')}
               data-testid="document-picker-confirm"
             >
-              {confirming && <CircleNotchIcon className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" data-testid="Loader2__document-picker-confirm" />}
+              {confirming && <CircleNotchIcon className="h-4 w-4 animate-spin" aria-hidden="true" data-testid="Loader2__document-picker-confirm" />}
               {ui(confirmKey, { count: selected.size > 0 ? ` (${selected.size})` : '' })}
-            </button>
-          </div>
+            </PopupButton>
+          </PopupFooter>
         </footer>
       </div>
     </div>,

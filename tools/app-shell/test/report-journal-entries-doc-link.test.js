@@ -1,3 +1,4 @@
+// @covers artifacts/report-journal-entries/template.hbs
 // @covers artifacts/report-journal-entries/report-contract.json
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -215,36 +216,37 @@ describe('report-journal-entries — entry number link markup (ETP-5013)', () =>
     assert.match(ENTRY_NO_LINE, /\{\{else\}\}/);
   });
 
-  it('posts the message to window.parent (the report renders inside an iframe)', () => {
-    assert.match(ENTRY_NO_LINE, /window\.parent\.postMessage\(/);
+  it('uses a data-report-action attribute, never an inline on* handler (CSP script-src-attr)', () => {
+    assert.match(ENTRY_NO_LINE, /data-report-action=/);
+    assert.doesNotMatch(ENTRY_NO_LINE, /\son[a-z]+\s*=/i);
   });
 
   it("reuses the generic 'navigate-invoice' message type already handled by the shell", () => {
-    assert.match(ENTRY_NO_LINE, /type:'navigate-invoice'/);
+    assert.match(ENTRY_NO_LINE, /data-report-action="navigate-invoice"/);
   });
 
   it('carries doc_record_id as the target document id', () => {
     // doc_record_id, not record_id (ETP-5013 follow-up): they are the same
     // value for every window except financial-account, whose row points at a
     // transaction while the URL must open its PARENT account.
-    assert.match(ENTRY_NO_LINE, /invoiceId:'\{\{lookup this 'doc_record_id'\}\}'/);
+    assert.match(ENTRY_NO_LINE, /data-invoice-id="\{\{lookup this 'doc_record_id'\}\}"/);
   });
 
   it('carries the optional deep-link key and value for windows that need one', () => {
     // Key and value stay SEPARATE all the way to the shell — see the
     // applyPlaceholders regression test below for why the '=' must not
     // appear next to a quote inside the report's SQL.
-    assert.match(ENTRY_NO_LINE, /docQueryKey:'\{\{lookup this 'doc_query_key'\}\}'/);
+    assert.match(ENTRY_NO_LINE, /data-doc-query-key="\{\{lookup this 'doc_query_key'\}\}"/);
     // doc_query_value, not record_id (ETP-5128 FIN_RECONCILIATION follow-up):
     // they are the same value for every window except financial-account rows
     // sourced from FIN_RECONCILIATION, whose record_id is the reconciliation
     // session id while the deep-link must highlight one of the transactions
     // it covers.
-    assert.match(ENTRY_NO_LINE, /docQueryValue:'\{\{lookup this 'doc_query_value'\}\}'/);
+    assert.match(ENTRY_NO_LINE, /data-doc-query-value="\{\{lookup this 'doc_query_value'\}\}"/);
   });
 
   it('carries the resolved doc_window so the shell knows which window to open', () => {
-    assert.match(ENTRY_NO_LINE, /docWindow:'\{\{lookup this 'doc_window'\}\}'/);
+    assert.match(ENTRY_NO_LINE, /data-doc-window="\{\{lookup this 'doc_window'\}\}"/);
   });
 
   it('marks the clickable text with the entry-link class', () => {
@@ -373,10 +375,10 @@ describe('report-journal-entries — rendered entry link output (ETP-5013)', () 
     it(`renders a clickable link for ${c.doc_window} with the right record_id and docWindow`, () => {
       const cell = CELLS[i];
       const expected =
-        `<span class="entry-link" onclick="window.parent.postMessage({type:'navigate-invoice',` +
-        `invoiceId:'${ROWS[i].doc_record_id}',docWindow:'${c.doc_window}',` +
-        `docQueryKey:'${ROWS[i].doc_query_key ?? ''}',` +
-        `docQueryValue:'${ROWS[i].doc_query_value}'},'*')">${ROWS[i].entry_no}</span>`;
+        `<span class="entry-link" data-report-action="navigate-invoice" ` +
+        `data-invoice-id="${ROWS[i].doc_record_id}" data-doc-window="${c.doc_window}" ` +
+        `data-doc-query-key="${ROWS[i].doc_query_key ?? ''}" ` +
+        `data-doc-query-value="${ROWS[i].doc_query_value}">${ROWS[i].entry_no}</span>`;
       assert.equal(cell, expected);
     });
   }
@@ -385,24 +387,23 @@ describe('report-journal-entries — rendered entry link output (ETP-5013)', () 
     const idx = WINDOW_CASES.findIndex((c) => c.document_type === 'Reconciliation');
     assert.ok(idx >= 0, 'Reconciliation fixture not found');
     const cell = CELLS[idx];
-    assert.match(cell, /invoiceId:'ACCT1111111111111111111111111'/);
-    assert.match(cell, /docQueryKey:'txnAny'/);
-    assert.match(cell, /docQueryValue:'TXN22222222222222222222222222'/);
-    assert.doesNotMatch(cell, new RegExp(`docQueryValue:'${ROWS[idx].record_id}'`));
+    assert.match(cell, /data-invoice-id="ACCT1111111111111111111111111"/);
+    assert.match(cell, /data-doc-query-key="txnAny"/);
+    assert.match(cell, /data-doc-query-value="TXN22222222222222222222222222"/);
+    assert.doesNotMatch(cell, new RegExp(`data-doc-query-value="${ROWS[idx].record_id}"`));
   });
 
-  it('renders the window-less (Journal) entry as bare text — no span, no onclick', () => {
+  it('renders the window-less (Journal) entry as bare text — no span, no data-report-action', () => {
     const nullIndex = WINDOW_CASES.findIndex((c) => c.doc_window === null);
     const cell = CELLS[nullIndex];
     assert.equal(cell.trim(), String(ROWS[nullIndex].entry_no));
     assert.doesNotMatch(cell, /<span/);
-    assert.doesNotMatch(cell, /onclick/);
-    assert.doesNotMatch(cell, /postMessage/);
+    assert.doesNotMatch(cell, /data-report-action/);
   });
 
   it('never emits the literal string "null" as a docWindow', () => {
-    assert.doesNotMatch(HTML, /docWindow:'null'/);
-    assert.doesNotMatch(HTML, /docWindow:''/);
+    assert.doesNotMatch(HTML, /data-doc-window="null"/);
+    assert.doesNotMatch(HTML, /data-doc-window=""/);
   });
 
   it('emits each linkable window exactly once per fixture row referencing it', () => {
@@ -416,15 +417,23 @@ describe('report-journal-entries — rendered entry link output (ETP-5013)', () 
       expectedCounts.set(c.doc_window, (expectedCounts.get(c.doc_window) ?? 0) + 1);
     }
     for (const [win, expected] of expectedCounts) {
-      const hits = HTML.split(`docWindow:'${win}'`).length - 1;
+      const hits = HTML.split(`data-doc-window="${win}"`).length - 1;
       assert.equal(hits, expected, `expected docWindow '${win}' ${expected} time(s), found ${hits}`);
     }
   });
 
-  it('keeps every postMessage payload safely inside its single-quoted JS literal', () => {
-    for (const payload of [...HTML.matchAll(/invoiceId:'([^']*)'/g)].map((m) => m[1])) {
+  it('keeps every data-invoice-id value safely inside its double-quoted attribute', () => {
+    for (const payload of [...HTML.matchAll(/data-invoice-id="([^"]*)"/g)].map((m) => m[1])) {
       assert.doesNotMatch(payload, /['"\\\n]/);
     }
+  });
+
+  it("escapes an apostrophe in a record id inside the attribute (&#x27;)", () => {
+    const rows = [{ ...ROWS[0], doc_record_id: "REC'1", doc_query_value: "REC'1" }];
+    const html = renderReport(rows);
+    assert.match(html, /data-invoice-id="REC&#x27;1"/);
+    assert.match(html, /data-doc-query-value="REC&#x27;1"/);
+    assert.doesNotMatch(html, /data-invoice-id="[^"]*'/);
   });
 
   // ETP-5376 — every WINDOW_CASES entry is single-line (its own unique
@@ -527,9 +536,9 @@ describe('report-journal-entries — mock-data.json doc_window coverage (ETP-501
 
   it('renders the mock rows through the real template without emitting a bogus link', () => {
     const html = renderReport(MOCK);
-    assert.doesNotMatch(html, /docWindow:'null'/);
-    assert.match(html, /docWindow:'sales-invoice'/);
-    assert.match(html, /docWindow:'purchase-invoice'/);
+    assert.doesNotMatch(html, /data-doc-window="null"/);
+    assert.match(html, /data-doc-window="sales-invoice"/);
+    assert.match(html, /data-doc-window="purchase-invoice"/);
   });
 });
 

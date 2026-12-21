@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { LinkSimpleIcon, PlusIcon, PrinterIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon, LinkSimpleIcon, PlusIcon, PrinterIcon } from '@phosphor-icons/react';
 import { DistinctValuesFilter } from '@etendo-ai/app-shell-core/components/ui/distinct-values-filter.jsx';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -28,8 +28,10 @@ import {
 } from './conversionRatesModel.js';
 import { formatRate } from './conversionRatesFormat.js';
 
-// Same chrome as ListView's toolbar icon buttons (outline Button, 40px square, grey icon).
-const ICON_BUTTON_CLASS = 'h-10 w-10 rounded-lg bg-card p-0 font-normal text-[#828FA3] hover:bg-[hsl(var(--muted))] hover:text-[#828FA3] [&_svg]:size-5';
+// Exactly the chrome of ListView's toolbar Imprimir button (outline Button, 40px square, #828FA3
+// icon), the same look as the shared RefreshButton next to it. ListView keeps that class string
+// private (no shared constant exists), so it is mirrored here verbatim.
+const ICON_BUTTON_CLASS = 'text-[#828FA3] font-normal h-10 w-10 p-0 rounded-lg bg-card [&_svg]:size-5 hover:bg-[hsl(var(--muted))] hover:text-[#828FA3]';
 const DEFAULT_SORT = { key: 'validFromDate', direction: 'desc' };
 const PERIOD_LABEL = {
   last30: 'convRatePeriodLast30',
@@ -104,6 +106,21 @@ export function serverPeriodBounds(filters, zone) {
     from: bounds.from ? zone.send(bounds.from) : null,
     to: bounds.to ? zone.send(bounds.to) : null,
   };
+}
+
+/** The period filter trigger label: a calendar icon before the translated period name. */
+function PeriodLabel({ label }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <CalendarBlankIcon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-period" />
+      {label}
+    </span>
+  );
+}
+
+/** `labelFor` of the period filter, built outside the page so no component is defined inside it. */
+function periodLabelRenderer(ui) {
+  return (p) => <PeriodLabel label={ui(PERIOD_LABEL[p])} data-testid={`PeriodLabel__convrate-period-${p}`} />;
 }
 
 /**
@@ -182,12 +199,12 @@ function useServerZone(apiFetch) {
  */
 export default function ConversionRatesPage({ apiBaseUrl }) {
   const ui = useUI();
+  const periodLabelFor = useMemo(() => periodLabelRenderer(ui), [ui]);
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
   const orgIso = useCurrency();
   const orgCurrencyId = useCurrencyId();
   const orgName = useMemo(() => currencyDisplayName(orgIso, locale), [orgIso, locale]);
-  const orgSymbol = getCurrencySymbol(orgIso);
   const title = ui('convRateWindowTitle');
   const serverZone = useServerZone(apiFetch);
   // The zone is named in the UI language (QA CP-2/7/11: «hora estándar de Argentina», not «GMT-3»).
@@ -287,8 +304,8 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
     if (filters.currencyId) setExpanded((prev) => (prev.has(filters.currencyId) ? prev : new Set(prev).add(filters.currencyId)));
   }, [filters.currencyId]);
   const sortColumns = useMemo(() => [
-    { key: 'validFromDate', labels: { [locale]: ui('convRateValidFromDateTime') } },
-    { key: 'validToDate', labels: { [locale]: ui('convRateValidToDateTime') } },
+    { key: 'validFromDate', labels: { [locale]: ui('convRateValidFrom') } },
+    { key: 'validToDate', labels: { [locale]: ui('convRateValidTo') } },
     { key: 'multipleRateBy', labels: { [locale]: ui('convRateOneOrg', { currency: orgIso ?? '' }) } },
   ], [ui, locale, orgIso]);
   const selectSort = useCallback((key) => {
@@ -378,7 +395,7 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-tl-2xl bg-card" data-testid="convrate-page">
       <div className="flex flex-col gap-5 px-4 pb-8 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="convrate-toolbar">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 p-2" data-testid="convrate-toolbar">
           <div className="flex flex-wrap items-center gap-2" data-testid="convrate-filters">
             <DistinctValuesFilter
               value={filters.currencyId}
@@ -392,10 +409,23 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               triggerTestId="convrate-filter-currency"
               data-testid="DistinctValuesFilter__convrate-currency" />
             <DistinctValuesFilter
+              value={filters.status === 'all' ? null : filters.status}
+              onChange={(v) => updateFilters({ status: v || 'all' })}
+              codes={[RATE_STATUS.CURRENT, RATE_STATUS.HISTORIC]}
+              labelFor={(st) => ui(STATUS_LABEL[st])}
+              allLabel={ui('convRateAllStatuses')}
+              heading={ui('convRateStatus')}
+              searchable={false}
+              searchPlaceholder={ui('searchValues')}
+              popoverWidth="w-56"
+              triggerTestId="convrate-filter-status"
+              data-testid="DistinctValuesFilter__convrate-status" />
+            <DistinctValuesFilter
               value={filters.period}
               onChange={(v) => updateFilters({ period: v || DEFAULT_PERIOD })}
               codes={[...PERIODS]}
-              labelFor={(p) => ui(PERIOD_LABEL[p])}
+              labelFor={periodLabelFor}
+              renderLabel={(p) => ui(PERIOD_LABEL[p])}
               allLabel={null}
               heading={ui('convRatePeriod')}
               searchable={false}
@@ -421,18 +451,6 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
                 </div>
               </>
             )}
-            <DistinctValuesFilter
-              value={filters.status === 'all' ? null : filters.status}
-              onChange={(v) => updateFilters({ status: v || 'all' })}
-              codes={[RATE_STATUS.CURRENT, RATE_STATUS.HISTORIC]}
-              labelFor={(st) => ui(STATUS_LABEL[st])}
-              allLabel={ui('convRateAllStatuses')}
-              heading={ui('convRateStatus')}
-              searchable={false}
-              searchPlaceholder={ui('searchValues')}
-              popoverWidth="w-56"
-              triggerTestId="convrate-filter-status"
-              data-testid="DistinctValuesFilter__convrate-status" />
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -469,7 +487,7 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
             <Button
               type="button"
               onClick={openNewCurrency}
-              className="h-10 gap-2 rounded-lg pl-2 pr-3 text-sm font-medium [&_svg]:size-5"
+              className="h-10 gap-1 rounded-lg px-3 py-2 text-sm font-medium [&_svg]:size-5"
               data-testid="convrate-new-currency">
               <PlusIcon className="h-5 w-5" data-testid="PlusIcon__convrate" />
               {ui('convRateNewCurrency')}
@@ -480,7 +498,6 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
         <CurrencyRatesList
           {...listStateOf(serverZone.ready, entries, loading, loaded)}
           orgIso={orgIso ?? ''}
-          orgSymbol={orgSymbol}
           expanded={expanded}
           onToggle={toggleCurrency}
           zone={zone}

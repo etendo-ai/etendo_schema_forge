@@ -162,40 +162,33 @@ A new document's header can reach the server before its first line in two ways, 
 
 Rules:
 
-- **Declare the path explicitly** in every spec that creates a document. Most use `emptyState`; a minority keep `save` (today `purchase-order-full-flow`, `sales-quotation-full-flow`, `sales-order-return-rectificativa`, `goods-receipt-stock-defaults`, `printable-download-purchase`) so both paths stay covered.
+- **Declare the path explicitly** in every spec that creates a document. Most use `emptyState`; a minority keep `save` (today `purchase-order-full-flow`, `sales-quotation-full-flow`, `sales-order-return-rectificativa`, `printable-download-purchase`) so both paths stay covered.
 - `addProductLine({ isFirst: true })` now **throws**. Add the first line with `createDraftWithFirstLine`; `addProductLine` is only for further lines through "+ Añadir línea".
 
 Why: every spec used to save first, so nothing noticed that "+ Añadir líneas" never rendered on an unsaved sales order, sales invoice, purchase order or quotation — the header totals sat in `requiredHeaderFields` and `/defaults` returned them null.
 
-`e2e/tests/flows/platform/new-movement-document-first-lines.integration.spec.js` covers the documents that had no from-scratch creation spec: goods shipment ("+ Añadir líneas" → the first product line persists), customer return ("Importar desde albarán" opens the shipment import) and return to vendor ("Añadir desde Albarán" opens the receipt import), all without Guardar. Gated by `E2E_SALES_INTEGRATION=1`.
+`e2e/tests/flows/platform/new-movement-document-first-lines.integration.spec.js` covers the documents that had no from-scratch creation spec: goods shipment ("+ Añadir líneas" → the first product line persists), customer return ("Importar desde albarán" opens the shipment import) return to vendor ("Añadir desde Albarán" opens the receipt import) and goods receipt ("+ Añadir líneas" on a product with no stock confirms, and the next receipt does not prefill the on-hand stock as the quantity, ETP-4671), all without Guardar. Gated by `E2E_SALES_INTEGRATION=1`.
 
 ---
 
-## NEO Backend Contract Smokes (ETP-4793)
+## NEO Batch Atomicity Contract (ETP-4793)
 
-Three API-level specs validate NEO Headless backend contracts directly against the `request`
-fixture (no browser UI) — `neo-batch-atomicity.integration.spec.js` (IMP-23: a persist-time
-failure inside `/sws/neo/batch` must leave every earlier op durably rolled back, checked by
-re-fetching the DB, not just reading the response), `neo-readonly-field-rejection.integration.spec.js`
-(IMP-28 clause 2: creating with a value for a field that is read-only, has no AD default, and
-whose entity has no `Java_Qualifier` must answer a structured 422, not a silent 200), and
-`neo-defaults-canonical-format.integration.spec.js` (IMP-16: every date default is ISO
-`yyyy-MM-dd`, never `dd-MM-yyyy`, and every boolean default is a real JSON boolean, never
-`"Y"`/`"N"`). All three write real records (tagged `E2E-ETP4793` in a free-text field) and
-delete them in an `afterAll`/at the end of the test.
+`e2e/tests/flows/platform/neo-batch-atomicity.integration.spec.js` validates a NEO Headless
+backend contract directly against the `request` fixture (no browser UI): a persist-time failure
+inside `/sws/neo/batch` must leave every earlier op durably rolled back (IMP-23). It checks the
+database by re-fetching, not just the response, which no Java test does end to end. The header it
+tries to write is tagged `E2E-ETP4793` and must not survive.
 
-They are skipped by default because they need a live Etendo GO backend with a loaded F&B
-dataset. Run them explicitly:
+It needs the F&B dataset and runs in the full pipeline's integration job, gated by
+`E2E_SALES_INTEGRATION=1`. Run it locally:
 
 ```bash
 cd e2e
-E2E_NEO_ETP4793_CONTRACTS=1 ETENDO_URL=http://localhost:8080/etendo npx playwright test \
-  tests/flows/neo-batch-atomicity.integration.spec.js \
-  tests/flows/neo-readonly-field-rejection.integration.spec.js \
-  tests/flows/neo-defaults-canonical-format.integration.spec.js
+E2E_SALES_INTEGRATION=1 E2E_USE_MOCK=0 ETENDO_URL=http://localhost:8080/etendo npx playwright test \
+  tests/flows/platform/neo-batch-atomicity.integration.spec.js --project=integration --no-deps
 ```
 
-Like the contextual-selector smoke above, they get a bearer JWT through
+Like the contextual-selector smoke above, it gets a bearer JWT through
 `scripts/neo-token-groupadmin.sh` unless `E2E_ETENDOGO_JWT` is already set.
 
 ---
@@ -473,18 +466,16 @@ what proves the live recalculation without pinning a number to a locale.
 
 ---
 
-## Organization Save — Two-Entity Write (`E2E_ORGANIZATION_INTEGRATION`)
+## Organization Save — Two-Entity Write
 
 The "Organización" screen (`/organization`) is the only screen that writes **two entities in
 one save** — `AD_Org` (spec entity `organization`) and `AD_OrgInfo` (spec entity
 `information`), which in Etendo **share the same primary key value**. That combination made it
-the first screen to reproduce the two chained defects fixed under ETP-5112, and both are now
-guarded by a pair of specs:
-
-| Spec | Mode | Covers |
-|---|---|---|
-| `organization-save.mocked.spec.js` | mocked, runs in CI | the client contract: each PATCH carries the `updated` token **its own** GET returned, and the two PATCHes are serialized |
-| `organization-save.integration.spec.js` | live backend, gated | the server half: both PATCHes actually answer `200` |
+the first screen to reproduce the two chained defects fixed under ETP-5112. The client half is
+guarded by `organization-save.mocked.spec.js`, which runs in CI: each PATCH carries the `updated`
+token **its own** GET returned, and the two PATCHes are serialized. The server half (the token is
+required, a stale record is refused) is covered by the Java tests of `NeoCrudHandler` in
+com.etendoerp.go.
 
 What they protect:
 
@@ -498,10 +489,11 @@ What they protect:
   deliberately different tokens under the same id and asserts they are never crossed.
 - **Bug 2 — 500 false concurrency conflict.** With the token fixed, the two PATCHes (then fired
   with `Promise.all`) landed on two Tomcat threads in the same millisecond, and core's
-  `JsonToDataConverter` parses `updated` through a `private final static SimpleDateFormat`,
+  `JsonToDataConverter` parsed `updated` through a `private final static SimpleDateFormat`,
   which is not thread-safe. One write came back 500 with "The record you are saving has already
   been changed by another user" against a record nobody else had touched. Fixed in
-  `useOrganizationData.js` by awaiting the two PATCHes in sequence.
+  `useOrganizationData.js` by awaiting the two PATCHes in sequence. Core itself no longer shares
+  the formatter across threads since ETP-6713.
 
 **The non-overlap test asserts non-overlap, not arrival order.** `Promise.all` also dispatches
 in order, so an order-only assertion would pass against the exact bug. The mocked spec holds the
@@ -511,24 +503,111 @@ the first one *finished*. Copy that shape for any other screen that writes more 
 Run the mocked spec (no backend needed):
 
 ```bash
-cd e2e && npx playwright test tests/flows/organization-save.mocked.spec.js --project=mocked
+cd e2e && npx playwright test tests/flows/system/organization-save.mocked.spec.js --project=mocked
 ```
 
-Run the live one — it **writes to the tenant's own organization record**, so it is skipped
-unless explicitly enabled and is not run by any CI job:
+---
+
+## Custom Fields — the `@custom-fields` integration specs (ETP-6592)
+
+Four live-backend specs close KR3.2 (custom fields without development). All carry `{ tag: '@custom-fields' }`,
+log in as the tenant admin (`E2E_USER`/`E2E_PASSWORD`, else `.auth-credentials.json`) and **seed everything they
+need** through `e2e/tests/helpers/custom-fields-helpers.js`, so they run in any order on a fresh tenant:
+
+| Spec | Covers | Runs when |
+|---|---|---|
+| `platform/custom-fields.integration.spec.js` | Settings lists exactly the windows whose generated contract opts into `window.customFields` (`settingsWindowSpecs` reads `artifacts/<spec>/contract.json`; 25 today) and none of `payment-term`, `return-from-customer`, `return-to-vendor` (a field created on `payment-term` through the API neither shows nor breaks the page); Settings creates the four types (text, number, date, list with options); a contact keeps one value of each type after a reload; a draft sales order keeps them and, once confirmed, shows them read-only with `custom-fields-locked-hint` and the server refuses a write (422); the list shows `cf:` columns from the column chooser, filters with two AND conditions (number `greaterThan`, text `iContains`) and sorts asc/desc on the number and the text column; the grid's backend filters by a date and a list column (AND) and sorts by the date both ways; a processed payment-in and a completed purchase order show their fields read-only and refuse a write (422); a cash and a bank financial account show the tab (last in the account's own tab strip) and keep a value after a reload; a smoke per target window (28: the tab appears on an editable record and a text value saves and reloads; `payment-term`, `return-from-customer` and `return-to-vendor` have no tab, so they save and re-read through the record API) | flag on (skips otherwise) |
+| `platform/custom-fields-mandatory.integration.spec.js` | a mandatory text field refuses confirming a sales order (`422`, `ETGO_CustomFieldMandatoryMissing`, the field name shown in the UI); emptied again on the draft, the tab's save is refused too (`ETGO_CustomFieldMandatory`, the server's sentence naming the field shown); filled from the tab, the order completes | flag on; serial and isolated |
+| `platform/custom-fields-negative.integration.spec.js` | flag on: `dataType` `X`/`R` refused (`ETGO_CustomFieldUnsupportedType`) and nothing stored; a non-admin (invited user, Sales template role) has no menu entry, `/custom-fields` shows `CustomFieldsSettingsPage__noAccess` with no `attribute-definition` request, and the backend answers 403; a second client sees none of the fields, `GET` of the definition id or of the record answers no row (NEO answers an unreadable id like a missing one: 200, empty `data`) and `PATCH` of the value id answers 404. Flag off: no menu entry, no tab (a contact, and a financial account's own detail), no `cf:` column, and `attribute-definition` and `attrGrid` answer `403 feature_disabled` | each block skips in the other flag state |
+| `sales/custom-fields-manual-role.integration.spec.js` | the record tab for a **manual role** (reaches Contacts and Sales Order, not Settings): a contact value saves through `/sws/neo/contacts/...?attrValues=true` and survives a reload, a completed sales order is read-only with the locked hint, and neither sends a request to `attribute-definition` | flag on |
+
+**Sales-order completion lock.** While the mandatory definition is active the backend refuses every sales-order
+completion, so the mandatory spec holds a machine-wide lock (`withSalesOrderCompletionLock`, an atomic `mkdir` in
+the OS temp dir) for its whole test and its cleanup, and every other custom-fields completion (`completeSalesOrder`,
+the main spec's sales-order case) takes the same lock: the two never overlap, with any number of workers. The lock
+directory holds its owner's pid, so a lock left by a killed run is taken over at once (the pid is gone), or after
+10 minutes when no pid can be read; a waiter gives up after 9 minutes with the lock path in the error. A spec
+outside `@custom-fields` that completes sales orders does not take it, so a local run of the whole integration
+project with the flag on should keep `workers: 1` (the project's default).
+
+**What the helper seeds and cleans.** Definitions are keyed by an `e2e_` code: `ensureCustomField` finds one by code
+and brings it back to the requested shape (active, list options present, **never mandatory** unless the caller
+passes `mandatory: true`, which only the mandatory spec does); `removeCustomField` clears `mandatory`, then deletes
+the definition when `valueCount` is 0 and deactivates it otherwise (the backend refuses deleting one in use). An
+editable record comes from `ensureEditableRecord`: an existing one whose `_customFieldsEditable` is true, else a new
+draft cloned from a record of the window (or of the window sharing its table: quotations from orders, returns from
+orders and shipments), else a minimal master record; a field the backend refuses on that `POST` (a reference the
+window does not offer, a read-only column) is dropped and the `POST` retried. A completable sales order is cloned
+the same way from an existing order and line (`createDraftSalesOrderWithLine`); a tenant with none skips that case.
+
+**Users and clients.** The non-admin and the manual role are a real invited user (`invited-user-helpers.js`): the
+admin creates the AD_User, composes the Sales template role onto it and the invitee accepts the mailed invitation;
+teardown deactivates the AD_User. Client B is `.auth-credentials-2.json` (the second account the onboarding setup
+registers) when it still logs in, else a tenant registered through `registerTenantThroughOnboarding`
+(`onboarding-helpers.js`, the same flow `onboarding-register.integration.spec.js` drives). Both need the **email
+sink** (`E2E_EMAIL_SINK=1`, backend pointed at it); without it those cases skip with the reason.
 
 ```bash
 cd e2e
-E2E_ORGANIZATION_INTEGRATION=1 E2E_USE_MOCK=0 E2E_PASSWORD=<pass> \
-  npx playwright test tests/flows/organization-save.integration.spec.js --project=integration
+CI=1 E2E_USE_MOCK=0 E2E_EMAIL_SINK=1 BASE_URL=http://localhost:3104 E2E_USER=<admin> E2E_PASSWORD=<password> \
+  npx playwright test --project=integration --grep @custom-fields
 ```
 
-It writes only the phone field (optional, free-text, no callout, no uniqueness constraint) with
-a unique timestamp-derived value, and restores the original in a `finally` — so a run leaves the
-tenant as it found it and repeated runs never collide. The restore re-reads the record first:
-the write moved the `updated` token on, and the restoring PATCH needs the current one.
+`CI=1` runs headless (`playwright.config.js` is headed outside CI) and also turns on `forbidOnly` and one retry
+(`E2E_RETRIES=0` to disable it); drop it to watch the run. `make test-e2e-headless` sets it already.
+
+> **Failure output holds the password — delete it.** When a test fails, Playwright's output in
+> `e2e/test-results/` (page snapshots, traces, videos of the login step) and the HTML report in
+> `artifacts/e2e-report/` can contain the password as typed into the login form. Both folders are
+> git-ignored, but never attach, upload or share them from such a run: delete them afterwards
+> (from the repo root: `rm -rf e2e/test-results artifacts/e2e-report`).
 
 ---
+
+## Custom Fields With the Flags On — the `@custom-fields` CI pass (ETP-6592)
+
+CI's environment has every flag off, so the integration suite only proves custom fields are inert.
+The full pipeline (`.github/workflows/full-pipeline.yml` here, `full-pipeline-pilot.yml` in
+com.etendoerp.go) adds a second pass to its `integration` job, gated like the `public-api` job:
+
+- **When:** on a PR into main whose diff touches custom fields, and always on a push to main or a
+  dispatch. It runs after the flag-off pass, even when that one failed. A PR matches on any path
+  naming custom fields (`custom-?fields?`, case-insensitive) or on the explicit `CF_PATHS` list next to
+  the regex in each workflow, for files that change custom fields without naming them:
+  - SF (outside `docs/`): contract-ui `DetailView.jsx`, `detailViewHelpers.jsx` and
+    `DetailTabStrip.jsx` (they mount the tab), contract-ui `ListView.jsx`, `hooks/useEntity.js` and
+    `windows/WindowLoader.jsx` (the list columns), `windows/custom/financial-account/` `index.jsx` and
+    `DetailTabs.jsx` (its own `DetailTabs`), and the e2e helpers `invited-user-helpers.js` and `onboarding-helpers.js`.
+  - GO (outside `docs/` and `src-test/`): `attributes/`, the `ETGO_ATTR_*` tables, and the `attrValues`
+    read/write chain in `schemaforge/` (`NeoCrudHandler`, `NeoWritePreflight`, `NeoServletSupport`,
+    the list and write contributor classes, `NeoContributorDiscovery`, and the
+    `AttributeDefinitionReadHandler` and `AttributeValueHandler` handlers).
+  A new file in that chain that does not name custom fields must be added to the list.
+- **How:** Tomcat restarts with `ETGO_FLAG_CUSTOM_FIELDS=true` (the backend flag, read at start), the
+  bundle is rebuilt with `VITE_FEATURE_FLAGS='{"grid-column-views":true}'` (a frontend flag, baked at
+  build time; the custom-field grid columns need it) and `make test-e2e-headless` runs with
+  `E2E_GREP=@custom-fields`, which `scripts/run-e2e-full.sh` passes to Playwright as `--grep`.
+  `onboarding-setup` is a dependency project, so it still runs and registers the pass's own tenant.
+- **What the specs see:** `E2E_CUSTOM_FIELDS_FLAG=on` and `E2E_GRID_COLUMN_VIEWS_FLAG=on`. A spec that
+  must run only with the feature on reads them; a spec without the `@custom-fields` tag never runs in
+  this pass.
+- **Report:** the artifact `playwright-report-integration-custom-fields`; the first pass's Tomcat
+  output is kept as `tomcat-custom-fields-off.log` in `local-env-logs`.
+
+The public API suite gets custom fields on in its existing flag-on restart (together with
+`structured-address-for-sepa`), so the flag-on cases of `gateway/e2e/custom-fields.e2e.ts` and
+`custom-fields-mandatory.serial.ts` run in its second run and skip in the first.
+
+Tag a spec with `{ tag: '@custom-fields' }` (or `@custom-fields` in its title) to put it in the pass.
+Locally:
+
+```bash
+ETGO_FLAG_CUSTOM_FIELDS=true local-env start --tomcat   # or etendo.go.flags.custom-fields=true
+VITE_FEATURE_FLAGS='{"grid-column-views":true}' E2E_SUITE=integration E2E_GREP=@custom-fields \
+  E2E_CUSTOM_FIELDS_FLAG=on E2E_GRID_COLUMN_VIEWS_FLAG=on make test-e2e-headless
+```
+
+Feature PRs into develop do not run it: the mini pipeline has no backend, as for the public API suite.
 
 ## Per-Record Write Serialisation — the `openOnArrival` pattern (ETP-5255)
 
@@ -538,14 +617,16 @@ Etendo's optimistic lock is per RECORD: a write must echo the `updated` token it
 overlapping writes to one record therefore both carry the token the first is about to consume, and
 the server refuses the second with a 409 `stale_record` against a record nobody else touched.
 
-Four mocked specs guard it, one per panel:
+One mocked spec guards it, `e2e/tests/flows/platform/single-flight-writes.mocked.spec.js`, with one
+case per panel (a `CASES` entry each; to guard a fifth panel add an entry, do not copy the mock and
+journal):
 
-| Spec | Panel | The two triggers on one record |
+| Case | Panel | The two triggers on one record |
 |---|---|---|
-| `amortization-lines-single-flight.mocked.spec.js` | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
-| `product-price-single-flight.mocked.spec.js` | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
-| `contacts-credit-limit-single-flight.mocked.spec.js` | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
-| `fiscal-303-manual-data-single-flight.mocked.spec.js` | `FmModel303Page` | two identification edits inside the 800ms autosave debounce |
+| Amortization — lines | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
+| Product — tariff prices | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
+| Contacts — credit limit | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
+| Modelo 303 — manual data | `FmModel303Page` | an explicit Guardar, then Calcular while its PUT is still open (there is no autosave since ETP-5338) |
 
 ### Assert non-overlap, never arrival order
 
@@ -626,8 +707,9 @@ mistake that produced this whole class of bugs (class D of
 None of these were patched from a spec (tests do not edit production code), so they are still
 worth fixing at the component level:
 
-- `AmortizationLinesTable`: the percentage/amount `<input type="number">` and the row's edit
-  pencil have none — located by input type scoped to `[data-row-id]`, and by `aria-label`.
+- `AmortizationLinesTable`: the percentage/amount inputs share the non-unique `field-number` testid
+  and the row's edit pencil has none — located by that testid in DOM order scoped to
+  `[data-row-id]`, and by `aria-label`.
 - `ProductPriceBar`: both `PriceStepper`s of a row share one codemod-generated testid and their
   `−`/`+` buttons have none — reached by XPath sibling from the numeric input, with the row
   anchored on `price-delete-{row.id}`.
@@ -637,7 +719,14 @@ worth fixing at the component level:
   label.
 - 303 identification checkboxes share one testid. Note the shared `Checkbox` renders its `<input>`
   `sr-only`, so **click the `<label>`, not the input** — clicking the input fails actionability
-  with "…intercepts pointer events" until it times out.
+  with "…intercepts pointer events" until it times out. `.check()` / `toBeChecked()` on that label
+  testid work (Playwright retargets a label to its control), so the dynamic reports' checkbox testids
+  (`DynamicReportPanel__toggle-*`, `__list-*`) are driven that way.
+- **Dynamic report selects** (`ReportSelect`, ETP-6594) are Radix selects, not `<select>`: pick with
+  `chooseReportOption(page, testId, value)` from `e2e/tests/helpers/selectors.js` (opens the trigger, clicks
+  `<testId>-option-<value>`; `''` is `__empty__`) and assert with `toHaveAttribute('data-value', value)` on the
+  trigger, never `selectOption` / `toHaveValue`. Vitest mocks `@/components/ui/select` with
+  `src/test/nativeSelectMock.jsx` and keeps `fireEvent.change`.
 
 ---
 
@@ -675,7 +764,8 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
   (gitignored; a Vite log goes next to it). Options: `--company <name>=<credentials.json>` (repeatable,
   required), `--reps N` (default 10, must be a positive integer or the script exits before starting Vite) and
   `--out <file>`. `BENCH_REPORTS` / `BENCH_SCENARIOS` (comma lists) narrow a run of the spec.
-- **Rules:** a click, an option pick, a native select change or a committing key press is one action;
+- **Rules:** a click, an option pick, a select change or a committing key press is one action;
+  a Radix select change (`a.choose`, open + pick = 2 clicks) still counts as **one** logical action;
   typing is free. Time runs from the first action to the data on screen (the old viewer's `/render` answer
   plus iframe rows; the new view's `DynamicReportView__loading` indicator hidden again and rows on screen, or the table's own change for account level
   and comparison, which send no query). 10 measured runs plus a discarded warm-up per cell. It is machine
@@ -1221,7 +1311,8 @@ Shared UI components (`EntityForm`, `DetailView`, `ListView`, `DataTable`) emit 
 | `topbar-quick-actions-overflow` | — | Right-side `⋯` trigger (compact breakpoint only) |
 | `topbar-quick-actions-overflow-menu` | — | Right-side `⋯` popover |
 | `user-menu-logout` | — | User menu logout button |
-| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option |
+| `user-menu-language-{code}` | `user-menu-language-en_US` | User menu language option (`role=menuitemradio`, `aria-checked`; round flag inside, `<testid>-flag`) |
+| `user-menu-header` / `user-menu-email` / `user-menu-role` / `user-menu-org` | — | User menu header (ETP-6365, Figma): name, email (only if the session exposes one), role and organization pills. Menu groups: language, environments and companies (`menu-my-companies`, `menu-tenant-upgrade`), account (`menu-account`, `menu-cookie-settings`), logout (`user-menu-logout`); a divider is drawn only between non-empty groups |
 | `location-field-{name}` | `location-field-city`, `location-field-postalCode` | Location modal input fields |
 | `location-country-picker` | — | Location modal country select |
 | `location-save` | — | Location modal save button |
@@ -1429,24 +1520,21 @@ click fires that callback. `loadGoogleIdentityScript()` short-circuits on an exi
 `window.google.accounts.id`, so Google's CDN is never contacted. Example:
 `e2e/tests/flows/system/user-invitation.mocked.spec.js`.
 
-### Gotcha: a route pattern ending in a bare `word**` does NOT match a sub-path after `word`
+### Gotcha: route patterns ending in `word**` cross `/`, match `wordX`, and overlap with `word/**`
 
-Playwright's glob matcher treats `**` as "any characters" only where it is written — `**` glued directly onto a literal (no `/` immediately before it) does **not** cross path separators the way you'd expect. `page.route('**/sws/neo/<entity>/header**', ...)` matches `/header` bare and `/header?query=...` (query string is still "more characters" after the literal), but **not** `/header/{id}`, `/header/defaults`, or `/header/action/...` — any URL with an actual `/` after the literal falls through to whatever more-generic route was registered before it (commonly the catch-all `**/sws/**` installed by `login()`), which silently returns an empty/default payload. The failure this produces looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked" — because the specific route handler is just never invoked for that request.
+On the pinned Playwright (1.58.2, `e2e/package.json`), `page.route('**/sws/neo/<spec>/header**', h)` matches `/header`, `/header?x=1`, `/header/{id}` and `/header/{id}/action/x` — a bare `word**` crosses `/` — **and also `/headerX`**. `.../header/**` matches only sub-paths (`/header/{id}`, `/header/{id}/action/x`), not the bare `/header`. The brace form `header{/**,}**` behaves like the bare `header**`.
 
-**Fix — register TWO separate routes, do not use a brace pattern:**
+Consequence of registering both globs (the old recommendation): every sub-path request matches BOTH routes. When the first handler calls `route.fallback()`, Playwright offers the request to the next matching route, which is the same handler, so the handler body runs twice. A counter or journal written inside it (e.g. a `headerReads` count) double-counts, and `headerX`-style URLs are wrongly caught.
+
+**Prefer one route**: `mockNeoEntity` (see "Mock builders") registers a single RegExp for `/sws/neo/<spec>/<entity>` followed by `/`, `?` or end of URL. Hand-written routes can do the same, escaping the spec/entity text first:
 
 ```js
-await page.route('**/sws/neo/<entity>/header/**', handler); // any sub-path: /header/{id}, /header/action/post
-await page.route('**/sws/neo/<entity>/header**', handler);  // bare /header and /header?query=...
+await page.route(/\/sws\/neo\/sales-order\/header(?:[/?]|$)/, handler);
 ```
 
-`word/**` (with the `/` written explicitly before the trailing `**`) correctly crosses path separators for a sub-path of **any depth**, including multi-segment ones like `/header/{id}/action/invoiceAccounts`. `word**` (glued, no `/`) still covers the bare/query-string case as before. Register both under the same handler function if the logic is identical.
+If you keep two globs, make the handler idempotent (no counting, no side effects before a fallback). Other specs still register both globs; migrating them is out of scope for this note.
 
-**Do NOT use the brace-alternation form `word{/**,}**`** that an earlier version of this note recommended — it looks like it should behave the same, but doesn't: Playwright's `globToRegex` (`playwright-core/lib/utils/isomorphic/urlMatch.js`) only treats `**` as "crosses `/`" when it is immediately preceded **and followed** by `/` (or the start/end of the whole glob). Inside `{/**,}`, the `**` right before the closing `,`/`}` is followed by a brace character, not `/`, so it silently degrades to `[^/]*` — matching exactly **one** path segment past the literal (`/header/{id}` — passes) but not two-or-more (`/header/{id}/action/invoiceAccounts` — silently falls through to the generic catch-all, same symptom as the original bug). This bit three files (`multi-currency-payment-modal`, `not-posted-documents`, `return-material-receipt`) that had already "correctly" applied the brace fix, because their real endpoints hit `/action/<name>` — two segments deep.
-
-Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected — a `/` immediately before `**` already crosses path separators correctly, at any depth. Patterns intentionally scoped to query-string-only variants (ending in a literal `?**`, e.g. `**/sws/neo/session?**`) are also a different, deliberate case — leave them as-is unless the endpoint also needs a sub-path.
-
-This was diagnosed against a large batch of pre-existing `.mocked.spec.js` failures (55 tests across ~22 files, then 5 more once the first fix landed) that had nothing to do with the PRs under test — the bug pre-dated them. Reach for the two-route pattern by default in any new `page.route()` call whose real endpoint can receive a sub-path (detail GET by id, `/action/...`, `/defaults`, `/selectors/...`) — especially anything under `/action/<name>`, which is always 2+ segments deep.
+A request that matches no spec route falls through to whatever more generic route was registered earlier (commonly the catch-all `**/sws/**` from `login()`), which silently returns an empty/default payload — the symptom looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked". Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected, and patterns scoped to a query string (a literal `?**`, e.g. `**/sws/neo/session?**`) are a different, deliberate case.
 
 ### Root cause of the above: a silently downgraded `@playwright/test` pin
 
@@ -1454,7 +1542,7 @@ The glob-crossing bug described above is not a permanent Playwright limitation �
 
 `e2e/package.json` was pinned to `"1.50.0"` (no caret) by an unrelated commit that was only trying to bump the `schema_forge_core` preview pin (`7c38d5cf2`, ETP-4763) — the Playwright downgrade from `"^1.50.0"` was accidental collateral. Because `e2e/` has **no committed lockfile**, this silently forced every fresh `npm install` onto that exact old version from then on, with no warning. It also explains why the 55-test failure wasn't reproducible for everyone on the team: anyone who ran `npm install` before that commit landed, or who had a stale `node_modules` with a newer resolved version already on disk, never hit it.
 
-**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. Do not remove the two-route fixes above when bumping — they're correct regardless of Playwright version and are cheap insurance against this exact class of regression recurring silently.
+**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. When bumping, re-check the glob behaviour described in the gotcha above; the single RegExp route used by `mockNeoEntity` does not depend on Playwright's glob matcher at all.
 
 ### Canonical reference
 
@@ -1525,6 +1613,50 @@ The locale defaults to `es_ES` in mock mode (no real `LocaleProvider` data). Use
 ```js
 page.getByRole('button', { name: /cerrar|close/i })
 ```
+
+### Mock builders
+
+A mocked spec should state only what its test is about. The plumbing every spec used to copy
+(the `{ response: { data, totalRows } }` envelope, the route per entity, the
+callout/defaults/selectors fallback, a complete draft record) lives in two helpers under
+`e2e/tests/helpers/mocks/`:
+
+- `records.js` — pure data builders, no Playwright: `orderHeader({ kind })`, `orderLine`,
+  `invoiceHeader({ kind })`, `invoiceLine`, `businessPartner`, `product`. `kind` is `'sales'`
+  or `'purchase'`. Each returns a complete DRAFT record (required fields and their
+  `$_identifier` filled, so `buildSaveGate` does not silently disable Confirm); overrides are a
+  shallow spread.
+- `neoRoutes.js` — `mockNeoEntity(page, { spec, entity, rows, handle, echoWrites })` plus
+  `neoList`, `neoOne`, `fulfillJson`. It registers one RegExp route (the entity and its sub-paths, not `<entity>X`), falls back
+  `callout|defaults|selectors` to `login()`'s stub, serves the list and `/<entity>/<id>`
+  details from `rows` (the row with that id, else the first) and falls back for the
+  rest. `rows` is an array, or a function `(ctx) => rows` re-evaluated on every request for
+  stateful specs. `handle(route, ctx)` runs first, with
+  `ctx = { request, url, method, id, action, isDetail }`; return `true` when it fulfilled,
+  fell back or aborted the route, falsy to let the defaults run (per-test logic such as
+  optimistic locking or a call journal stays in the spec). `echoWrites: true` answers a
+  PATCH/PUT of a known row with that row, as a backend does, so a save-before-confirm
+  refetch stays consistent. `fulfillStaleRecord(route)` answers a write with the real 409
+  `stale_record` body.
+
+The mocked `GET /sws/go/session` body is built in one place: `mockSessionPayload({ csrfToken, ...overrides })`
+in `e2e/tests/helpers/auth.js`, used by both `login()` and `declareCookieSession()`. Without
+`csrfToken` the session resolves to the bearer scheme; passing one makes it a cookie session.
+A spec that must answer `/sws/go/session` itself builds its body from it instead of copying
+the shape.
+
+```js
+await login(page);
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'header', rows: [orderHeader({ id: 'so-1' })] });
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'lines', rows: [orderLine()] });
+```
+
+Add a builder when a second spec needs the same record shape; derive its defaults from the
+existing mocked specs rather than inventing fields, and add a case to
+`e2e/tests/helpers/__tests__/records.test.js`. Install the mocks AFTER `login()`. Example:
+`flows/sales-purchases/order-confirm.mocked.spec.js`. These builders are for mocked
+specs only; `sales-helpers.js`, `purchase-helpers.js` and `product-helpers.js` create real data
+against a live backend.
 
 ### Gotcha: `VITE_MOCK=true` silently bypasses `page.route()` mocks
 

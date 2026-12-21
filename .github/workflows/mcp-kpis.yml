@@ -1,0 +1,221 @@
+name: MCP KR2.1 comparison
+
+# ETP-6649: the weekly Etendo GO vs Holded comparison behind KR2.1, measured without a human.
+#
+# Both targets (config.ci.toml) are prepared once by hand and snapshotted, then reused between runs,
+# so the comparison runs with --accept-reused (a `clean` target counts as official; `dirty` and
+# `unverified` do not). Their OAuth tokens and snapshots live in the MCP_KPIS_STATE secret
+# (mcp-tests/scripts/ci-state.sh) and are written back after every run (a refresh may rotate a token).
+#
+# Holded is measured again only when its MCP changed: every run reads Holded's live tools/list (no
+# LLM) and compares its digest with the cached reference's (`runner.reference check`). A tool added,
+# removed or rewritten — or no reference yet, or `measure_holded` — measures both sides and, when
+# official, replaces the `holded-reference` release asset. Otherwise only Etendo is measured and
+# Holded's reference is reused probe by probe (--reference-from); a probe changed since is stale:
+# not evaluable, and listed in the summary.
+#
+# The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
+# run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
+#
+# ETP-6861: a run may stop halfway (the model's provider rejects the model, or a target's MCP keeps
+# rejecting a refreshed token). What it measured is still sent — the KR applies it as a patch — but
+# the summary says `execution.evaluation: partial`, the run gets a warning, and a partial Holded
+# side never becomes the reference.
+#
+# Secrets:
+#   ETENDO_PROXY_API_KEY        LLM gateway key (config.ci.toml api_key_env)
+#   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-prod and holded
+#   MCP_KPIS_STATE_WRITE_TOKEN  token allowed to write this repo's Actions secrets (rewrites the state)
+#   ETENDO_KPIS_DISPATCH_TOKEN  token allowed to send repository_dispatch to etendo-ai/etendo-kpis
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite under mcp-tests/suites
+        default: okr
+      repeat:
+        description: Measured attempts per probe
+        default: '3'
+      notify_kpis:
+        description: Notify etendo-kpis to load the run
+        type: boolean
+        default: true
+      measure_holded:
+        description: Measure Holded even if its MCP did not change, and replace the cached reference
+        type: boolean
+        default: false
+
+# One comparison at a time: two runs on the same reused environments would see each other's records.
+concurrency:
+  group: mcp-kpis
+  cancel-in-progress: false
+
+permissions:
+  contents: write # the holded-reference release asset
+  issues: write # the failure alert below
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    defaults:
+      run:
+        working-directory: mcp-tests
+    env:
+      SUITE: ${{ inputs.suite || 'okr' }}
+      REPEAT: ${{ inputs.repeat || '3' }}
+      FORCE_HOLDED: ${{ inputs.measure_holded && 'true' || 'false' }}
+      REFERENCE_DIR: ${{ github.workspace }}/holded-reference
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+      - run: uv sync --frozen
+
+      - name: Restore CI state
+        env:
+          MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
+        run: printf '%s' "$MCP_KPIS_STATE" | scripts/ci-state.sh unpack
+
+      - name: Decide whether to measure Holded
+        id: holded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          decide() { echo "measure=$1" >> "$GITHUB_OUTPUT"; echo "Holded: $2" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ "$FORCE_HOLDED" = true ]; then decide true "measured (requested)"; exit 0; fi
+          if ! gh release download holded-reference --repo "$GITHUB_REPOSITORY" \
+               --pattern holded-reference.tar.gz --dir "$RUNNER_TEMP"; then
+            decide true "measured (no reference yet)"; exit 0
+          fi
+          tar -xzf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE"
+          set +e
+          uv run python -m runner.reference check --config config.ci.toml --target holded \
+            --reference "$REFERENCE_DIR" 2>&1 | tee "$RUNNER_TEMP/holded-check.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          case "$code" in
+            0) decide false "reference reused (MCP unchanged)" ;;
+            3) decide true "measured again: $(tail -1 "$RUNNER_TEMP/holded-check.log")" ;;
+            *) echo "::warning::could not read Holded's catalogue; reusing the reference without knowing if it changed"
+               decide false "reference reused (catalogue could not be checked)" ;;
+          esac
+
+      - name: Compare
+        id: compare
+        env:
+          ETENDO_PROXY_API_KEY: ${{ secrets.ETENDO_PROXY_API_KEY }}
+          MEASURE_HOLDED: ${{ steps.holded.outputs.measure }}
+        # Exit 1 = the run completed but some attempt has a harness error: the summary still exists
+        # and says so. Exit 2 = refused before measuring (auth, preflight, dirty target): fail.
+        run: |
+          set +e
+          reuse=()
+          [ "$MEASURE_HOLDED" = true ] || reuse=(--reference-from "$REFERENCE_DIR")
+          uv run python -m runner.cli --config config.ci.toml --targets ci-prod,holded \
+            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive "${reuse[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/compare.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          compare_id=$(ls runs | grep -- '-cmp-' | sort | tail -1)
+          echo "exit $code · compare $compare_id"
+          if [ "$code" -ge 2 ] || [ -z "$compare_id" ] || [ ! -f "runs/$compare_id/summary.json" ]; then
+            echo "::error::comparison refused or summary missing (exit $code)"; exit 1
+          fi
+          echo "compare_id=$compare_id" >> "$GITHUB_OUTPUT"
+          echo "official=$(jq -r .official "runs/$compare_id/summary.json")" >> "$GITHUB_OUTPUT"
+          evaluation=$(jq -r '.execution.evaluation // "unknown"' "runs/$compare_id/summary.json")
+          echo "evaluation=$evaluation" >> "$GITHUB_OUTPUT"
+          if [ "$evaluation" = partial ]; then
+            echo "::warning::run $compare_id is a PARTIAL evaluation: $(jq -r \
+              '"\(.execution.stopReason.detail // "stopped"); \(.execution.startedAttempts) of \(.execution.plannedAttempts) attempts"' \
+              "runs/$compare_id/summary.json")"
+          fi
+          cat "runs/$compare_id/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the Holded reference
+        # Only a measured, official and complete Holded side becomes the reference the weekly runs reuse.
+        if: >-
+          steps.holded.outputs.measure == 'true' && steps.compare.outputs.official == 'true'
+          && steps.compare.outputs.evaluation == 'complete'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPARE_ID: ${{ steps.compare.outputs.compare_id }}
+        run: |
+          rm -rf "$REFERENCE_DIR" && mkdir -p "$REFERENCE_DIR/targets"
+          cp "runs/$COMPARE_ID/compare.json" "$REFERENCE_DIR/"
+          cp -r "runs/$COMPARE_ID/targets/holded" "$REFERENCE_DIR/targets/"
+          tar -czf "$RUNNER_TEMP/holded-reference.tar.gz" -C "$GITHUB_WORKSPACE" holded-reference
+          gh release view holded-reference --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create holded-reference --repo "$GITHUB_REPOSITORY" --latest=false \
+                 --title "Holded reference for the weekly MCP comparison" \
+                 --notes "Replaced by mcp-kpis.yml when Holded's MCP changes. Not a product release."
+          gh release upload holded-reference "$RUNNER_TEMP/holded-reference.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit holded-reference --repo "$GITHUB_REPOSITORY" --notes "Holded measured in $COMPARE_ID."
+
+      - name: Write back CI state
+        # Always: a refreshed token must survive a failed comparison too.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.MCP_KPIS_STATE_WRITE_TOKEN }}
+        run: scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo "$GITHUB_REPOSITORY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.compare.outputs.compare_id
+        with:
+          name: mcp-kr21-${{ steps.compare.outputs.compare_id }}
+          path: |
+            mcp-tests/runs/${{ steps.compare.outputs.compare_id }}/summary.json
+            mcp-tests/runs/${{ steps.compare.outputs.compare_id }}/summary.md
+          retention-days: 90
+
+      - name: Unofficial run
+        if: steps.compare.outputs.official != 'true'
+        run: |
+          echo "::error::run ${{ steps.compare.outputs.compare_id }} is UNOFFICIAL (a target is dirty or unverified): not sent to etendo-kpis"
+          exit 1
+
+      - name: Notify etendo-kpis
+        if: github.event_name == 'schedule' || inputs.notify_kpis
+        env:
+          GH_TOKEN: ${{ secrets.ETENDO_KPIS_DISPATCH_TOKEN }}
+        run: |
+          gh api repos/etendo-ai/etendo-kpis/dispatches \
+            -f event_type=mcp-kr21-run \
+            -f "client_payload[repo]=$GITHUB_REPOSITORY" \
+            -f "client_payload[run_id]=$GITHUB_RUN_ID" \
+            -f "client_payload[artifact]=mcp-kr21-${{ steps.compare.outputs.compare_id }}" \
+            -f "client_payload[compare_id]=${{ steps.compare.outputs.compare_id }}"
+
+      # A failed run leaves the KPI at its previous value, silently. Say so where people look: one
+      # open issue (labelled mcp-kpis-ci), commented on every further failure, closed by hand.
+      - name: Alert on failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          tail_log=$(tail -40 "$RUNNER_TEMP/compare.log" 2>/dev/null || echo "(the comparison did not start)")
+          if grep -qiE 'harnessError: auth|oauth|401|refresh' "$RUNNER_TEMP/compare.log" 2>/dev/null; then
+            cause="Looks like **authentication**: a refresh token was refused. Renew it on your machine, from \`schema_forge\`:"
+          else
+            cause="Not an obvious auth failure (dirty/unverified target, LLM gateway, or a refused preflight): read the log. If it is auth after all, renew it on your machine, from \`schema_forge\`:"
+          fi
+          body=$(printf '%s\n\n%s\n\n```bash\n%s\n%s\ncd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo %s\n```\n\nRun: %s\n\n<details><summary>Last lines</summary>\n\n```\n%s\n```\n</details>\n' \
+            "The weekly KR2.1 comparison failed; the KPI was not updated." "$cause" \
+            "make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # if ci-prod failed" \
+            "make mcp-login TARGET=holded  MCP_CONFIG=config.ci.toml   # if holded failed (Operator role)" \
+            "$GITHUB_REPOSITORY" "$run_url" "$tail_log")
+          gh label create mcp-kpis-ci --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "Weekly MCP KR2.1 comparison failures" 2>/dev/null || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label mcp-kpis-ci --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label mcp-kpis-ci \
+              --title "Weekly MCP KR2.1 comparison failed" --body "$body"
+          fi

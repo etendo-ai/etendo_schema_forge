@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   RobotIcon,
   ClockCounterClockwiseIcon,
+  PlusIcon,
   CircleNotchIcon,
   ArrowsOutIcon,
   ArrowsInIcon,
@@ -24,9 +25,11 @@ import { ConversationSidebar } from './copilot/ConversationSidebar.jsx';
 import { ChatView } from './copilot/ChatView.jsx';
 import { SupportCaseClosure, SupportCaseView } from './copilot/SupportCases.jsx';
 import { SupportTicketChips } from './copilot/SupportTicketChips.jsx';
-import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, withClosureMarker } from './copilot/unifiedConversations.js';
+import { caseIdForChat, mergeByTime, mergeConversations, newLiveNoticeState, personMessagesAsUi, trackLiveNotices, withClosureMarker } from './copilot/unifiedConversations.js';
 import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
+/** When to re-read the support cases after an answer, in ms: the core posts the case number a little later. */
+const POST_ANSWER_RELOADS_MS = [6000, 20000];
 const LEFT_SIDE_ROUTES = ['/quick-sales-order', '/quick-purchase-order'];
 
 function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
@@ -246,9 +249,20 @@ function PageHelpLayer({ open, state, actions }) {
   );
 }
 
-function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
+function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
   return (
     <div className="flex items-center gap-1">
+      {showNew && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={onNew}
+          aria-label={ui('copilotNewConversation')}
+          data-testid="Button__bbc4ba">
+          <PlusIcon className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
+        </Button>
+      )}
       {showHistory && (
         <Button
           variant="ghost"
@@ -439,8 +453,14 @@ export function CopilotWidget({ hideTrigger = false }) {
   // or escalated this chat's case, and the survey / "ended" line must not wait for the next poll.
   const wasSendingRef = React.useRef(false);
   React.useEffect(() => {
-    if (unified && wasSendingRef.current && !state.isSending) supportActionsRef.current.loadConversations();
+    const finished = unified && wasSendingRef.current && !state.isSending;
     wasSendingRef.current = state.isSending;
+    if (!finished) return undefined;
+    supportActionsRef.current.loadConversations();
+    // The case number is posted in this chat by the core a few seconds after the answer (the ticket is made in
+    // the background); the 60 s poll is too slow for that, so look again shortly. Harmless when nothing is pending.
+    const timers = POST_ANSWER_RELOADS_MS.map((ms) => setTimeout(() => supportActionsRef.current.loadConversations(), ms));
+    return () => timers.forEach(clearTimeout);
   }, [unified, state.isSending]);
   const supportConversations = supportState.conversations;
   const listedConversations = React.useMemo(
@@ -493,11 +513,17 @@ export function CopilotWidget({ hideTrigger = false }) {
     supportActionsRef.current.loadMessages(linkedCaseId, true);
   }, [open, linkedCaseId, linkedCaseActivity]);
   const teamLabel = ui('supportTeamLabel');
-  const personMessages = React.useMemo(
-    () => (linkedCaseId && supportState.activeConversationId === linkedCaseId
-      ? personMessagesAsUi(supportState.messages, teamLabel) : []),
-    [linkedCaseId, supportState.activeConversationId, supportState.messages, teamLabel],
-  );
+  // Notices of the system that show up while the chat is open are timed by this browser (see trackLiveNotices).
+  const liveNoticesRef = React.useRef(newLiveNoticeState());
+  const personMessages = React.useMemo(() => {
+    const inCase = linkedCaseId && supportState.activeConversationId === linkedCaseId;
+    liveNoticesRef.current = trackLiveNotices(liveNoticesRef.current, {
+      conversationId: state.conversationId,
+      caseId: linkedCaseId || null,
+      messageIds: inCase ? (supportState.messages || []).filter((m) => m?.sender === 'system').map((m) => m.id) : [],
+    });
+    return inCase ? personMessagesAsUi(supportState.messages, teamLabel, liveNoticesRef.current.seen) : [];
+  }, [linkedCaseId, state.conversationId, supportState.activeConversationId, supportState.messages, teamLabel]);
 
   // --- Shared sub-component props ---
 
@@ -594,6 +620,8 @@ export function CopilotWidget({ hideTrigger = false }) {
               </div>
             </div>
             <HeaderActions
+              showNew={Boolean(state.selectedAssistant) && !wide}
+              onNew={handleNewConversation}
               showHistory={Boolean(state.selectedAssistant) && !wide}
               maximized={maximized}
               toggleSidebar={toggleSidebar}

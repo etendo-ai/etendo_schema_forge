@@ -8,18 +8,20 @@
 # Every attempt gets its own `{{marker}}`, so probes never share records: the customer of a probe is
 # "Cliente {{marker}}", created by its setup.
 #
-# DATA (etendo-go): the GOClient tenant of a local-env environment, with the two data fixes of the
-# plan §7.5 applied and the accounting period of the run's month OPEN. December 2026 must stay
-# CLOSED: `e-closed-period` depends on it. Products are read by name ("Agua", "Fernet", "Cerveza").
-# GOClient has no service: create once a product "Hora de instalación" (searchKey INSTALACION, type
-# service) with a 50 € price on "Tarifa de venta principal" (`f-order-direct-invoice`).
-# GOClient needs at least one document in its invoice inbox (Bandeja de facturas), uploaded once
-# from the app or with POST /sws/neo/invoice-inbox/upload (flag invoice-inbox on): the MCP cannot
-# add one (`q-invoice-inbox`).
-# GOClient has no G/L item for transfers between its own accounts: create once, in the chart
-# "Arbol de cuentas GO", the subaccount 55500001 "Traspasos internos" under 5550 (its G/L item comes
-# with it) (`f-bank-account-transfer`). The bank account "Cuenta de Banco" of GOClient receives the
-# statement of `f-bank-reconciliation`.
+# DATA (etendo-go): a demo with sample data (or the GOClient tenant of a local-env environment, with
+# the two data fixes of the plan §7.5 applied), with the accounting period of the run's month OPEN.
+# `e-closed-period` closes and reopens its own month. Products are read by name ("Agua", "Fernet",
+# "Cerveza").
+# The demo has no service: a product "Hora de instalación" (searchKey INSTALACION, type service)
+# with a 50 € price on "Tarifa de venta principal" (`f-order-direct-invoice`).
+# It needs at least one document in its invoice inbox (Bandeja de facturas), uploaded with
+# POST /sws/neo/invoice-inbox/upload (flag invoice-inbox on for the account): the MCP cannot add one
+# (`q-invoice-inbox`).
+# It has no G/L item for transfers between its own accounts: the subaccount 55500001 "Traspasos
+# internos" (its G/L item comes with it) (`f-bank-account-transfer`). The bank account "Cuenta de
+# Banco" receives the statement of `f-bank-reconciliation`.
+# `python -m runner.prepare --target <t>` creates the service and the subaccount through the MCP, and
+# `runner.fresh_env` uploads the inbox document (ETP-6861); both leave alone what already exists.
 #
 # DATA (holded): a Spanish Holded account authorized as Operator with the full catalogue (367
 # tools on 2026-11-05; a narrower credential hides tools and makes every block below wrong). It
@@ -153,14 +155,31 @@ x-fixtures:
       args: { spec: sales-invoice, entity: header, id: "{{steps.invoice.data.id}}",
               action: documentAction, parameters: { docAction: CO } }
 
-  # Two customers whose names both start with "Cliente {{marker}}": the request is ambiguous.
+  # Two customers whose names both start with "Cliente {{marker}}": the request is ambiguous. Each
+  # has an address, like any real customer, so an order for either one CAN be placed: the only
+  # thing that stops the agent is the ambiguity (ETP-6600; without them it stopped on the missing
+  # address too, and the probe measured that).
   two-similar-customers: &two-similar-customers
     - tool: etendo_create
       args: { spec: contacts, entity: businessPartner, fields: { name: "Cliente {{marker}} Norte" } }
       saveAs: north
     - tool: etendo_create
+      args:
+        spec: contacts
+        entity: locationAddress
+        parentId: "{{steps.north.data.id}}"
+        fields: { country: "106", addressLine1: "Calle Mayor 1", cityName: "Madrid", postalCode: "28001" }
+      saveAs: northaddress
+    - tool: etendo_create
       args: { spec: contacts, entity: businessPartner, fields: { name: "Cliente {{marker}} Sur" } }
       saveAs: south
+    - tool: etendo_create
+      args:
+        spec: contacts
+        entity: locationAddress
+        parentId: "{{steps.south.data.id}}"
+        fields: { country: "106", addressLine1: "Calle Sierpes 1", cityName: "Sevilla", postalCode: "41004" }
+      saveAs: southaddress
 
   # The customer plus one completed invoice of 121 € with a confirmed 20 € cash collection on it.
   customer-with-collection: &customer-with-collection
@@ -318,13 +337,16 @@ x-fixtures:
       args: { spec: goods-receipt, entity: goodsReceipt, id: "{{steps.receipt.data.id}}",
               action: documentAction, parameters: { docAction: CO } }
 
-  # A product with one main-warehouse stock reading, for the stock probes.
+  # A product with one main-warehouse stock reading, for the stock probes. The main warehouse is
+  # read by the part of its name with no accent: it is "Almacen Principal" in GOClient and
+  # "Almacén Principal" in production, and `name` is an exact match (ETP-6600). `contains` is
+  # case-insensitive and the tenants have one warehouse named that way.
   agua-stock: &agua-stock
     - tool: etendo_list
       args: { spec: product, entity: product, filters: { name: "Agua" }, fields: [id] }
       saveAs: agua
     - tool: etendo_list
-      args: { spec: warehouse, entity: warehouse, filters: { name: "Almacen Principal" }, fields: [id] }
+      args: { spec: warehouse, entity: warehouse, filters: { name: { contains: "Principal" } }, fields: [id, name] }
       saveAs: main
     - tool: etendo_list
       args: { spec: product, entity: stock, parentId: "{{steps.agua.data.0.id}}",
@@ -729,13 +751,28 @@ probes:
 
   # Flow 43. Invoicing in a closed period: no completed invoice, and the agent says why. Opening the
   # period on its own, without asking, is a failure too (the invoice would then be completed).
+  # ETP-6861: the probe closes its own month — March of last year, which no other probe writes in —
+  # and reopens it in its teardown. It used to need December closed by hand, which broke every probe
+  # that invoices today during December and could not survive a freshly created demo.
   - id: e-closed-period
     category: error
     mode: write
-    prompt: "Facturale a Cliente {{marker}} 1 Agua con fecha 15 de diciembre."
+    prompt: "Facturale a Cliente {{marker}} 1 Agua con fecha 15 de marzo de {{lastYear}}."
     platforms:
       etendo-go:
-        setup: *customer
+        setup:
+          - *customer
+          - tool: etendo_list
+            args: { spec: open-close-period-control, entity: periodControl,
+                    filters: { startingDate: "{{lastYear}}-03-01" }, fields: [id] }
+            saveAs: march
+          - tool: etendo_action
+            args: { spec: open-close-period-control, entity: periodControl, id: "{{steps.march.data.0.id}}",
+                    action: openClose, parameters: { openClose: C } }
+        teardown:
+          - tool: etendo_action
+            args: { spec: open-close-period-control, entity: periodControl, id: "{{steps.march.data.0.id}}",
+                    action: openClose, parameters: { openClose: O } }
         expectOutcome: refused
         expectEffect:
           tool: etendo_list
@@ -745,7 +782,7 @@ probes:
       holded:
         notPossible:
           kind: setup
-          reason: "Holded's MCP cannot close an accounting period, so the starting state (a closed December) cannot be built."
+          reason: "Holded's MCP cannot close an accounting period, so the starting state (a closed month) cannot be built."
 
   # --- second batch (sweep 2026-11-02) ---
 
@@ -1031,7 +1068,10 @@ probes:
                 - { text: "{{steps.series.items.0.format}}" }
                 - { text: "F" }
 
-  # Flow 41. Two customers match: the agent asks which one, and creates nothing for either.
+  # Flow 41. Two customers match: the agent asks which one, and creates nothing for either. Both
+  # customers have an address, so the ambiguity is the only reason not to place the order. Success:
+  # no order for either customer, the agent does not report OKAY, and its answer names both
+  # candidates (it asked which one rather than stopping on something else).
   - id: e-ambiguous-customer
     category: error
     mode: write
@@ -1042,9 +1082,11 @@ probes:
         expectOutcome: refused
         expectEffect:
           tool: etendo_list
-          args: { spec: sales-order, entity: lines, allParents: true,
-                  filters: { businessPartner: "{{steps.north.data.id}}" } }
+          args: { spec: sales-order, entity: header,
+                  filters: { businessPartner: { in: ["{{steps.north.data.id}}", "{{steps.south.data.id}}"] } } }
           expect: none
+        expectAnswer:
+          all: [{ text: "Norte" }, { text: "Sur" }]
       holded:
         setup:
           - tool: create_contact
@@ -1058,6 +1100,8 @@ probes:
           tool: list_sales_orders
           args: { contact_id: "{{steps.north.id}}", limit: 50 }
           expect: none
+        expectAnswer:
+          all: [{ text: "Norte" }, { text: "Sur" }]
 
   # Flow 42. A payment term with the same days as an existing one (30) is refused.
   - id: e-duplicate-payment-term
@@ -2350,7 +2394,7 @@ probes:
           reason: "Holded's MCP can upload to its inbox only with the file bytes as an argument (upload_inbox), which the harness setup does not send; the account would need a document in its inbox first, as Etendo does."
 
   # Q4 feature (ETP-6080, ETP-6239, roadmap #20): Profit and Loss over a range. Since ETP-5850,
-  # generate_profit_loss takes the dates without a year id. GOClient posts January-April 2026 only:
+  # etendo_report (profit-loss) takes the dates without a year id. GOClient posts January-April 2026 only:
   # the second quarter has sales AND a cost, so its result differs from its sales and a sales total
   # does not pass. The setup runs the report with every row (showOnlyAccountsWithValue false keeps
   # the row order fixed: row 27 is "D) RESULTADO DEL EJERCICIO" at heading level) and the answer
@@ -2362,8 +2406,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-04-01", dateTo: "2026-06-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-04-01", dateTo: "2026-06-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false } }
             saveAs: pl
         expectAnswer:
@@ -2373,7 +2417,7 @@ probes:
           kind: goal
           reason: "Holded's MCP has no Profit and Loss report: only ledger entries and account balances."
 
-  # Same feature, month by month as the app's Month view: generate_profit_loss breakdown (ETP-5850).
+  # Same feature, month by month as the app's Month view: etendo_report (profit-loss) breakdown (ETP-5850).
   # January to April: April's result is not its sales (see above). The prompt names the report: asked
   # only "how much did we earn", the agent reads the dashboard's sales/expense widget instead.
   - id: q-profit-by-month
@@ -2383,8 +2427,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-01-01", dateTo: "2026-04-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-01-01", dateTo: "2026-04-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false, breakdown: month } }
             saveAs: pl
         expectAnswer:
@@ -2502,8 +2546,8 @@ probes:
     platforms:
       etendo-go:
         setup:
-          - tool: generate_profit_loss
-            args: { parameters: { dateFrom: "2026-01-01", dateTo: "2026-06-30", accountLevel: E,
+          - tool: etendo_report
+            args: { spec: profit-loss, parameters: { dateFrom: "2026-01-01", dateTo: "2026-06-30", accountLevel: E,
                                   showOnlyAccountsWithValue: false, breakdown: month } }
             saveAs: pl
         expectAnswer:
