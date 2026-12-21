@@ -219,9 +219,8 @@ export async function openAccountRowMenu(page, accountId) {
  * (`automatch-close-confirm-action`) confirms; with nothing checked it closes straight away. So the
  * helper waits for either outcome and confirms only when asked.
  *
- * A spec that asserts on the close itself (that the confirmation MUST appear, what it says, "Seguir
- * trabajando") drives those test ids directly instead — see
- * `reconciliation-bounce-suggestions.mocked.spec.js`.
+ * The close itself (that the confirmation MUST appear, what it says, "Seguir trabajando") is tested
+ * in Vitest: `AutoMatchCloseConfirmDialog.vitest.jsx` and `AutoMatchSuggestionModal.bounces.vitest.jsx`.
  *
  * @param {import('@playwright/test').Page} page
  */
