@@ -232,8 +232,8 @@ The columns follow the same capability as the tab and need the personal column v
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
 filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
-any other column offers only the values left in the filtered list (ETP-6832). List totals and the grid summary do
-not apply it yet (com.etendoerp.go `flags-registry.json` → `attr-filters-not-in-aggregates`). Full behaviour and the
+any other column offers only the values left in the filtered list (ETP-6832), and the list totals (footer and
+sidebar summary) cover only the filtered rows (ETP-6833). Full behaviour and the
 accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
