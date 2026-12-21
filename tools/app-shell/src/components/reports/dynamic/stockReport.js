@@ -279,15 +279,15 @@ export function movementsSummary(rows, openingRows) {
 const norm = (s) => String(s ?? '').toLowerCase();
 
 /**
- * The movements that match the search box (document, warehouse and the type as the row names it) and the type filter ('' = every kind).
- * `typeLabel(row)` is the visible name of the row's type; without it the type is not searched.
+ * The movements that match the search box (document, warehouse, the date as the row shows it or as `yyyy-MM-dd`, and the type as the row names it) and the type filter ('' = every kind).
+ * `typeLabel(row)` / `dateLabel(row)` are the visible type and date of the row; without them only the raw fields are searched.
  */
-export function filterMovements(rows, { search = '', type = '', typeLabel = null } = {}) {
+export function filterMovements(rows, { search = '', type = '', typeLabel = null, dateLabel = null } = {}) {
   const needle = norm(search).trim();
   return (rows || []).filter((r) => {
     if (type && movementKind(r) !== type) return false;
     if (!needle) return true;
-    return [r.document_no, r.warehouse_name, typeLabel ? typeLabel(r) : null].some((v) => norm(v).includes(needle));
+    return [r.document_no, r.warehouse_name, r.movement_date, dateLabel ? dateLabel(r) : null, typeLabel ? typeLabel(r) : null].some((v) => norm(v).includes(needle));
   });
 }
 

@@ -181,10 +181,14 @@ describe('stock movements', () => {
   });
 
   it('filterMovements: by search (document, warehouse, the type as named) and by type; the partner is not searched', () => {
+    const dated = [{ ...rows[0], movement_date: '2026-03-01' }, { ...rows[1], movement_date: '2026-03-02' }];
     expect(filterMovements(rows, { search: 'gs-9' })).toHaveLength(1);
     expect(filterMovements(rows, { search: 'urgent' })).toHaveLength(0);
     expect(filterMovements(rows, { search: 'acme' })).toHaveLength(0);
     expect(filterMovements(rows, { search: 'venta', typeLabel: (r) => (r.qty < 0 ? 'Albarán de venta' : 'Albarán de compra') })).toHaveLength(1);
+    expect(filterMovements(dated, { search: '2026-03-02' })).toHaveLength(1);
+    expect(filterMovements(dated, { search: '02/03/2026', dateLabel: (r) => r.movement_date.split('-').reverse().join('/') })).toHaveLength(1);
+    expect(filterMovements(dated, { search: '2026-04' })).toHaveLength(0);
     expect(filterMovements(rows, { type: 'in' })).toHaveLength(1);
     expect(filterMovements(rows, { search: 'gr-1', type: 'out' })).toHaveLength(0);
     expect(filterMovements(rows, {})).toHaveLength(2);

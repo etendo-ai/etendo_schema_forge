@@ -136,7 +136,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { search, type, typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))) }).reverse(), [rows, search, type, ui]);
+  const shown = useMemo(() => filterMovements(rows, { search, type, typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))), dateLabel: (r) => dateText(r.movement_date) }).reverse(), [rows, search, type, ui, dateText]);
   const types = useMemo(() => movementTypes(rows), [rows]);
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
