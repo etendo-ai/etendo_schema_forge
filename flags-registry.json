@@ -3542,6 +3542,7 @@
           }
         ]
       },
+      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json.",
       "deferredItems": [
         {
           "id": "custom-fields-or-junction",
@@ -3592,16 +3593,6 @@
             "AdvancedFilterBuilder — DistinctEnumPicker",
             "customFieldColumns — buildCustomFieldColumns",
             "ETP-6591"
-          ]
-        },
-        {
-          "id": "public-api-flag-per-key-owner",
-          "kind": "precondition",
-          "note": "ETP-6584 (decision 3, Román 2026-12-15): on the public API (gateway/src/public-api/custom-fields.ts) the custom-fields flag is resolved by Etendo for the API key OWNER's account, plus the tenant. Therefore two keys of the same tenant owned by different accounts can see different contracts: one gets custom_fields and may write it, the other never sees the member and gets 400 custom_fields_disabled when it sends it. Accepted for alpha. Fix before beta: resolve the flag per tenant for public API tokens (or target the flag per tenant), so every key of a tenant sees the same contract. Mirrored in com.etendoerp.go flags-registry.json.",
-          "refs": [
-            "gateway/src/public-api/custom-fields.ts — definitionsOf",
-            "CustomFieldsFlag#isEnabled (com.etendoerp.go)",
-            "ETP-6584"
           ]
         },
         {

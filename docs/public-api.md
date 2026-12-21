@@ -858,7 +858,7 @@ rules, the same as in the app:
 | Value of the wrong type, or not an option of a list | `400 invalid_custom_field_value` |
 | Text longer than 2000 characters (checked by Etendo; the `detail` is its message, naming the field and the limit) | `400 invalid_custom_field_value` |
 | `custom_fields` that is not an object | `400 invalid_custom_fields` |
-| The account has no custom fields (flag off) | `400 custom_fields_disabled` |
+| The tenant has no custom fields (flag off) | `400 custom_fields_disabled` |
 | A mandatory field left empty where the app requires it, or a field locked by the record's state | `422`, Etendo's code and message |
 
 Each of them carries `source.pointer` `/data/attributes/custom_fields/<code>` (the container itself when no
@@ -884,7 +884,7 @@ current answers `412 stale_record`, like a stale `updated`.
 No value may be empty. `ne` excludes the records without a value for that field, as it does on a built-in field (v1 has no operator
 for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
 unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
-`400 invalid_query_parameter`, as does filtering by a custom field when the account has none. Records without
+`400 invalid_query_parameter`, as does filtering by a custom field when the tenant has none. Records without
 a value sort last, ascending and descending.
 
 The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
@@ -897,7 +897,7 @@ definitions (*Access follows the resource*, below).
 
 - `GET /api/v1/custom-fields?filter[resource]=<resource>`: the definitions of one resource, inactive ones
   included (`active: false`), ordered by `sequence_number` (as in Settings), then by `code`. `filter[resource]` is required; a resource without
-  custom fields, or any other parameter, answers `400`. When the account has no custom fields the answer is
+  custom fields, or any other parameter, answers `400`. When the tenant has no custom fields the answer is
   `data: []`.
 - `GET /api/v1/custom-fields/{id}`: one definition, if it belongs to a resource the key can read; otherwise `404`.
 
@@ -915,10 +915,16 @@ from the resource's own window (`attrValues=true` on an empty page, `public-api.
 The definitions are read once more per write that sends `custom_fields` and per list that filters or sorts by
 one (one extra Etendo call).
 
-**Flag.** Off for the account, the resource carries no `custom_fields`, the definitions list is empty, and a
-write that sends `custom_fields` answers `400 custom_fields_disabled`. The flag is resolved for the account
-that owns the API key, so two keys of one tenant owned by different accounts can disagree during the alpha
-(registered as flag debt `public-api-flag-per-key-owner`, a precondition before beta).
+**Flag.** Off for the tenant, the resource carries no `custom_fields`, the definitions list is empty, and a
+write that sends `custom_fields` answers `400 custom_fields_disabled` (detail: `Custom fields are not enabled
+for this tenant.`). On a public API request Etendo resolves the flag for the **tenant**, never for the key's
+own user (ETP-6831): it targets the account of the tenant's owner (the one user flagged
+`EM_ETGO_IS_OWNER`, set when the tenant is provisioned) plus the tenant (`CustomFieldsFlag#isEnabled`,
+`GoAccountResolver#tenantOwnerAccountEmail`). Every key of a tenant therefore gets the same contract,
+whoever its user is. To open custom fields to a tenant's integrations, the flag's ring must hold the owner's
+email; a ring member who is not the owner of a tenant does not turn it on for that tenant's keys. A tenant
+whose owner does not resolve (no owner flagged, an inactive owner user or account) reads as off. The app and
+MCP keep evaluating the flag per person.
 
 **Limits in v1.** No definition writes through the API. Not on MCP (Etendo `neo-headless.md` §4.12.9).
 A key whose role lacks the Settings window still reads and writes custom fields, since the definitions come
