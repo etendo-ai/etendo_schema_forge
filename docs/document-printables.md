@@ -437,7 +437,7 @@ Both delegate to `templates/reports/helpers/report-html-helpers.js`.
 > same name when one exists) and daily against `main`; run it locally from core with
 > `node scripts/check-cross-repo-duplicates.mjs <schema_forge checkout>`. The old
 > `make sync-report-helpers` / `parity.json` sync targeted the pre-ETP-4980 layout and was retired
-> in ETP-6862. Verify with `diff` after touching it. Do **not** sync by copying the whole file in either direction:
+> in ETP-6862. After touching either copy of `report-html-helpers.js`, `diff` it against the other. Do **not** sync by copying the whole file in either direction:
 > the copies have drifted before, and a wholesale copy silently reverts whatever the other side
 > fixed (it deleted ETP-4898's `-0,00` guard during ETP-4912; five tests caught it). Port hunks.
 

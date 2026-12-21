@@ -39,7 +39,7 @@
 #
 # This repo's helpers also import `report-i18n` from the PUBLISHED CLI package,
 # which the image does not install; step 2b below rewrites that single import to
-# the relative form (the variant the cross-repo parity contract allows), because
+# the relative `../../../cli/src/report-i18n.js` form, which resolves because
 # core's `cli/src` is part of this context. Skipping it produces an image that
 # dies on startup — see step 2b's comment.
 #
