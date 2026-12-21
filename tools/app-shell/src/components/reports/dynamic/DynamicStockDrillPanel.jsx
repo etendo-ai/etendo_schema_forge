@@ -89,7 +89,7 @@ function MovementWhen({ movement }) {
   );
 }
 
-function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
+function MovementsTable({ rows, showWarehouse, onOpen, currency }) {
   const ui = useUI();
   const columns = showWarehouse ? 8 : 7;
   return (
@@ -117,7 +117,7 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
             onClick={() => onOpen(r)}
             data-testid="DynamicStockDrill__row"
           >
-            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54"><MovementWhen movement={r} /></TableCell>
+            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54"><MovementWhen movement={r} data-testid="MovementWhen__508f54" /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54"><KindBadge movement={r} data-testid="KindBadge__stock" /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54">
               <Button type="button" variant="link" className="h-auto p-0" onClick={(e) => { e.stopPropagation(); onOpen(r); }} data-testid="DynamicStockDrill__openMovement">
@@ -199,7 +199,6 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
             <MovementsTable
               rows={shown}
               showWarehouse={showWarehouse}
-              dateText={dateText}
               onOpen={onOpenMovement}
               currency={currency}
               data-testid="MovementsTable__stock" />
