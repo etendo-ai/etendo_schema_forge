@@ -705,3 +705,15 @@ At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + sec
 ⋮, above the existing menu items. Overflowable secondaries: utility icons, save, return wizard (`createReturn`). Primaries: confirm, create invoice (`createInvoice`).
 Left badges (status pill, billing badge (`GoodsShipmentBillingBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
 panel is "Otros estados". Above 1280 px at most 5 buttons stay.
+
+## List columns known on the first render — ETP-6676
+
+The list table (`CustomGoodsShipmentTable` in `tools/app-shell/src/windows/custom/goods-shipment/index.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

@@ -10,7 +10,7 @@ import InvoiceInboxDropZone, { InvoiceInboxFileInput } from '../InvoiceInboxDrop
 
 describe('InvoiceInboxDropZone', () => {
   it('renders the drop card and the e-mail card side by side in one grid', () => {
-    render(<InvoiceInboxDropZone onPick={vi.fn()} />);
+    render(<InvoiceInboxDropZone onPick={vi.fn()} emailSettings={<div data-testid="invoice-inbox-email-card" />} />);
     const drop = screen.getByTestId('invoice-inbox-dropzone');
     const email = screen.getByTestId('invoice-inbox-email-card');
     expect(drop.parentElement).toBe(email.parentElement);
@@ -51,10 +51,9 @@ describe('InvoiceInboxDropZone', () => {
     expect(onPick).toHaveBeenCalledTimes(1);
   });
 
-  it('the e-mail card shows the example address with its copy button disabled', () => {
+  it('omits the email card when no settings are provided', () => {
     render(<InvoiceInboxDropZone onPick={vi.fn()} />);
-    expect(screen.getByText('invoiceInboxEmailExample')).toBeInTheDocument();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toBeDisabled();
+    expect(screen.queryByTestId('invoice-inbox-email-card')).not.toBeInTheDocument();
   });
 });
 

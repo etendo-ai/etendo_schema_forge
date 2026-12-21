@@ -17,6 +17,7 @@ import { ValerIATile } from './ValerIATile.jsx';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useApiFetch } from '@/auth/useApiFetch';
 import { playSendSound, playReceiveSound } from './chatSounds.js';
+import { CHAT_EMOJIS } from '../copilot/chatEmojis.js';
 
 // Attachments accepted on every input path (file picker AND drag-and-drop):
 // images (any subtype) plus a fixed set of common document formats.
@@ -41,19 +42,6 @@ function isAllowedAttachmentFile(file) {
   const ext = (file.name || '').split('.').pop()?.toLowerCase();
   return !!ext && ALLOWED_DOC_EXTENSIONS.includes(ext);
 }
-
-const EMOJIS = [
-  '😀','😃','😄','😁','😆','😅','🤣','😂','🙂','🙃','😉','😊','😇','🥰','😍','🤩',
-  '😘','😗','🤗','😏','😒','😞','😔','😟','😕','🙁','☹️','😣','😫','😩','🥺','😢',
-  '😭','😤','😠','😡','🤬','😈','💀','💩','🤡','👻','🙈','🙉','🙊',
-  '❤️','🧡','💛','💚','💙','💜','🖤','🤍','💯','💥','✨','🔥','🎉','🎊','👏',
-  '👋','✌️','🤞','👍','👎','🙌','🙏','💪','🤝','✅','❌','⚠️','💬',
-  '😺','😸','😻','🙀','😿','😾',
-  '🍕','🍔','🌮','🍣','🍦','🎂','☕','🍺','🥂',
-  '⚽','🏀','🎮','🎵','🎤','🎸','📱','💻','📷',
-  '🌞','⭐','🌈','❄️','⚡','🌸','🌺','🌻','🚀','✈️','🏠',
-  '💰','💎','🎁','📚','📝','✉️','🔔',
-];
 
 // `\S.*` (not `.+`) after the whitespace run keeps the two quantifiers on disjoint
 // character sets, so there's only one way to split a match — avoids the superlinear
@@ -891,7 +879,7 @@ export function ConversationView({
             </button>
             {showEmoji && (
               <div className="sc-emoji-picker">
-                {EMOJIS.map((e) => (
+                {CHAT_EMOJIS.map((e) => (
                   <button key={e} className="sc-emoji-btn" onClick={() => onInputChange(input + e)}>
                     {e}
                   </button>

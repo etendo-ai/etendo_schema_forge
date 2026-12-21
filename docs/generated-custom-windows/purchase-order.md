@@ -160,6 +160,10 @@ The `discount` field keeps a `min: 0` constraint and shows a red border when the
 
 See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#shared-validation--ux-changes--etp-4005) for behaviors common to all document windows (required field validation, single confirmation toast, callout message sanitization).
 
+### Server-side enforcement of the contract validation — ETP-6817
+
+NEO enforces the window's contract field validation (`minimum`/`maximum`, `required`, `maxLength`, ...) on REST, batch and MCP writes, not only the UI: `discount` outside `0..100` on a line answers `400 VALIDATION_FAILED` and is not saved. NEO reads it from the exported `ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, so a validation change in `decisions.json` takes effect only after `make regen ONLY=purchase-order PUSH_TO_NEO=1` + `./gradlew export.database` and the committed XML; `make check-neo-validation-drift` fails while they disagree (rules: `{etendo_root}/modules/com.etendoerp.go/docs/neo-declarative-validation.md`, check: [pipeline validation](../agent-guide/pipeline-validation-and-guardrails.md#neo-validation-drift-contract-vs-exported-mcp_config)).
+
 ## Automated evidence
 
 - **ETP-6528 — mocked Playwright coverage:** The purchase case in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` covers confirmation of an order with two tax buckets and a 66% total discount. It checks the exact confirmed amounts and that Subtotal + Tax equals Total.
@@ -859,3 +863,15 @@ left (`PoCheckboxCard` and the inline overlay/card styles were removed).
   `purchase-order-docs-receipt-card`, `purchase-order-docs-invoice-card`, `action-confirm-modal`
   (primary). Gone: `purchase-order-confirm-sif-back`, `purchase-order-docs-sif-back` (the Back button is
   now `invoice-sif-step-modal-back`).
+
+## List columns known on the first render — ETP-6676
+
+The list table (`CustomHeaderTable` in `tools/app-shell/src/windows/custom/purchase-order/index.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

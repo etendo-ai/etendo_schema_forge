@@ -33,6 +33,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import config as cfg
 from . import decide as rule
@@ -61,6 +62,7 @@ from .mcp_client import (
     is_headless,
     mcp_session,
     preflight,
+    refresh_after_rejection,
     rows_at,
 )
 from .steps import StepError, resolve_refs, run_steps
@@ -205,9 +207,62 @@ def _is_provider_config_error(exc: BaseException) -> bool:
     """A 401/403/404 from the provider is a misconfiguration, not a probe result.
 
     Repeating it once per probe produces a run full of identical useless lines,
-    so the run stops instead.
+    so the run stops instead. Only once `_mcp_auth_rejection` has ruled out the
+    target's own MCP server: a status code alone does not say who answered.
     """
     return _provider_status(_unwrap(exc)) in (401, 403, 404)
+
+
+def _request_of(exc: BaseException) -> Any:
+    """The HTTP request an error answers, if it carries one (httpx and openai errors do)."""
+    try:
+        return getattr(exc, "request", None)
+    except RuntimeError:  # httpx raises when an error was built without a request
+        return None
+
+
+def _mcp_auth_rejection(exc: BaseException, target: dict[str, Any]) -> bool:
+    """A 401/403 answered by the target's MCP server, not by the model's provider (ETP-6861).
+
+    The 2026-12-15 CI run stopped whole because Holded's MCP answered 401 to an
+    expired token and the run read it as "the provider rejected the model".
+    """
+    inner = _unwrap(exc)
+    if _provider_status(inner) not in (401, 403):
+        return False
+    url = getattr(_request_of(inner), "url", None)
+    if url is None or not target.get("url"):
+        return False
+    failed, mcp = urlsplit(str(url)), urlsplit(target["url"])
+    return (failed.scheme, failed.netloc) == (mcp.scheme, mcp.netloc)
+
+
+def _rejected_token(exc: BaseException) -> str | None:
+    """The bearer token the rejected request carried."""
+    headers = getattr(_request_of(_unwrap(exc)), "headers", None) or {}
+    value = headers.get("authorization") or headers.get("Authorization") or ""
+    return value[len("Bearer "):] if value.startswith("Bearer ") else None
+
+
+def _stop_reason(exc: BaseException, ctx: "AttemptContext") -> dict[str, Any] | None:
+    """Why this failure must stop the run, or None when the attempt is simply replaced.
+
+    - The target's MCP server rejected its token: refresh it and let the
+      replacement run with the new one. Stop only when no refresh is possible or
+      the refreshed token is rejected too.
+    - The model's provider answered 401/403/404: the model is misconfigured.
+    """
+    status = _provider_status(_unwrap(exc))
+    if _mcp_auth_rejection(exc, ctx.target):
+        if refresh_after_rejection(ctx.target, _rejected_token(exc)):
+            return None
+        return {"kind": "mcpAuth", "target": ctx.target["name"], "status": status,
+                "detail": f"{ctx.target['name']}'s MCP server rejected the token ({status}) "
+                          f"and refreshing it did not help"}
+    if _is_provider_config_error(exc):
+        return {"kind": "model", "target": ctx.target["name"], "status": status,
+                "detail": f"the provider rejected model {ctx.provider.get('model')!r} ({status})"}
+    return None
 
 
 def _open_browser(url: str) -> None:
@@ -816,8 +871,10 @@ def build_worklist(probes: list[Probe], repeat: int, seed: int | None) -> list[_
 @dataclass
 class TargetOutcome:
     records: list[dict[str, Any]]
-    #: The provider rejected the model outright (401/403/404): nothing more ran.
+    #: The run stopped (see `_stop_reason`): queued attempts never ran.
     stopped: bool = False
+    #: Why it stopped, the first reason seen; None when it did not.
+    stop_reason: dict[str, Any] | None = None
 
 
 async def run_attempt(
@@ -827,11 +884,11 @@ async def run_attempt(
     replaces: int | None,
     *,
     slot: int | None = None,
-) -> tuple[dict[str, Any], bool]:
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """One attempt of one probe: setup, agent, effect check, teardown (D41, D43).
 
     Writes `probes/<probeId>/attempt-<n>.json` and returns (record,
-    stop_run). Each attempt is a fresh MCP session and a fresh conversation,
+    stop_reason). Each attempt is a fresh MCP session and a fresh conversation,
     and its own `{{marker}}`, so attempts never see each other's records.
 
     Module-level and free of shared mutable state (D44): everything it reads
@@ -900,7 +957,7 @@ async def run_attempt(
         "teardownClean": None,
     }
     saved: dict[str, Any] = {}
-    stop_run = False
+    stop_reason: dict[str, Any] | None = None
     cancelled = False
     # Which part of the attempt was running, stamped on any harnessError:
     # setup | agent | effectCheck (plus preflight, set by the caller).
@@ -1029,8 +1086,10 @@ async def run_attempt(
         result["harnessError"] = {
             # A 429 is throttling — ours or the provider's — never a product
             # result (plan §5.2). Named apart so a run full of them says so;
-            # like any harness error it is replaced (D43).
-            "kind": "rateLimited" if _is_rate_limited(cause) else "provider",
+            # like any harness error it is replaced (D43). An MCP server
+            # rejecting the token is `auth`, as when preflight fails.
+            "kind": ("rateLimited" if _is_rate_limited(cause)
+                     else "auth" if _mcp_auth_rejection(cause, ctx.target) else "provider"),
             "phase": phase,
             "detail": detail,
             # The full traceback stays: it is the only reason a nested
@@ -1047,7 +1106,7 @@ async def run_attempt(
             PROBE_ABORTED, probe=probe.id, attempt=attempt, kind=result["harnessError"]["kind"], detail=detail, toolCalls=salvaged
         )
         print(f"    {tag} not measured: {detail}{salvage_note}", file=sys.stderr)
-        stop_run = _is_provider_config_error(cause)
+        stop_reason = _stop_reason(cause, ctx)
     except asyncio.CancelledError:
         # The run is being cancelled (Ctrl-C, or run_target cancelling its pool).
         # Not an attempt result: recorded as a harness error so the file says
@@ -1086,7 +1145,7 @@ async def run_attempt(
 
     result["finishedAt"] = _now_ms()
     _write_json(attempt_path(ctx.run_dir, probe.id, attempt), result)
-    return result, stop_run
+    return result, stop_reason
 
 
 def failure_feedback_args(result: dict[str, Any]) -> dict[str, Any]:
@@ -1221,7 +1280,7 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
             if work.probe.exclusive:
                 exclusive_running = False
             try:
-                record, stop_run = task.result()
+                record, stop_reason = task.result()
             except BaseException:
                 # A bug in the runner itself, not an attempt result: let the
                 # attempts already in flight finish their teardown, then fail.
@@ -1229,8 +1288,9 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
                 await asyncio.gather(*running, return_exceptions=True)
                 raise
             outcome.records.append(record)
-            if stop_run:
+            if stop_reason:
                 outcome.stopped = True
+                outcome.stop_reason = outcome.stop_reason or stop_reason
                 stop.set()
             pid = work.probe.id
             if (
@@ -1267,13 +1327,34 @@ def _exit_code(records: list[dict[str, Any]]) -> int:
     return 1 if any(r.get("harnessError") for r in records) else 0
 
 
-def _stop_message(provider: dict[str, Any]) -> str:
-    return (
-        f"\nStopping the run: the provider rejected model "
-        f"{provider['model']!r} outright, so every remaining probe would "
-        f"fail identically. Check the model in your config — the startup "
-        f"banner above shows what was actually used."
-    )
+def _stop_message(reason: dict[str, Any] | None) -> str:
+    reason = reason or {}
+    hint = {
+        "model": " Check the model in your config — the startup banner above shows what was actually used.",
+        "mcpAuth": f" Authorize {reason.get('target')!r} again (`make mcp-login TARGET={reason.get('target')}`).",
+    }.get(reason.get("kind"), "")
+    return (f"\nStopping the run: {reason.get('detail', 'unknown reason')}, so every remaining "
+            f"probe would fail identically. What already ran is kept (a partial evaluation).{hint}")
+
+
+def _execution(contexts: list[tuple["AttemptContext", int, Any]], outcomes: list[TargetOutcome],
+               repeat: int) -> dict[str, Any]:
+    """Whether the comparison ran everything it planned (ETP-6861).
+
+    `compare.json` keeps it so the report — and the KR fed from it — can tell a
+    complete evaluation from one that stopped halfway. `planned` counts the
+    attempts of the worklist; `started` those that ran, replacements apart.
+    """
+    reason = next((o.stop_reason for o in outcomes if o.stop_reason), None)
+    targets = {}
+    for (ctx, _k, plan), outcome in zip(contexts, outcomes):
+        firsts = sum(1 for r in outcome.records if not r.get("replaces"))
+        targets[ctx.target["name"]] = {
+            "planned": len(plan.runnable) * repeat,
+            "started": firsts,
+            "replacements": len(outcome.records) - firsts,
+        }
+    return {"complete": not any(o.stopped for o in outcomes), "stopReason": reason, "attempts": targets}
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -1697,7 +1778,7 @@ async def _run_single(
     _finish_target(ctx, outcome)
     await remove_routines(target, routines)
     if outcome.stopped:
-        print(_stop_message(provider), file=sys.stderr)
+        print(_stop_message(outcome.stop_reason), file=sys.stderr)
     else:
         print(f"done: {run_dir}")
     return _exit_code(outcome.records)
@@ -1867,9 +1948,10 @@ async def _run_compare(
         await remove_routines(target, installed)
 
     record["finishedAt"] = _now_ms()
+    record["execution"] = _execution(contexts, outcomes, repeat)
     _write_json(compare_dir / "compare.json", record)
-    if any(o.stopped for o in outcomes):
-        print(_stop_message(provider), file=sys.stderr)
+    if not record["execution"]["complete"]:
+        print(_stop_message(record["execution"]["stopReason"]), file=sys.stderr)
     else:
         print(f"done: {compare_dir}")
 

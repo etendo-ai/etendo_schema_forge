@@ -352,15 +352,14 @@ describe('DynamicStockView', () => {
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ dateTo: '2026-10-20', compareDate: '2026-10-20' }));
   });
 
-  it('the drill type filter says Entrada / Salida / Traspaso / Inventario like the badges, and a transfer is "Movimiento entre almacenes", never the AD name', async () => {
+  it('the drill names the types like the product Movements tab, and a transfer is "Movimiento entre almacenes", never the AD name', async () => {
     const transfer = { transaction_id: 'T2', movement_date: '2026-03-02', doc_type_name: 'Mover desde', doc_kind: '', document_no: 'MV-7', bpartner_name: '', warehouse_name: 'Almacén 1', qty_in: 0, qty_out: 2, qty: -2, running_qty: 3, unit_cost: 10, source_table: 'M_Movement', source_doc_id: 'MOV1' };
     movementsAnswer = { ...MOVEMENTS, rows: [...MOVEMENTS.rows, transfer] };
     renderView();
     fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(2));
-    const options = [...screen.getByTestId('DynamicStockDrill__type').querySelectorAll('option')].map((o) => o.textContent);
-    expect(options).toEqual(['stockReportAllTypes', 'stockReportIn', 'stockReportKindTransfer']);
-    expect(screen.getByTestId('DynamicStockDrill__kind-transfer')).toHaveTextContent('stockReportKindTransfer');
+    expect(screen.getByTestId('DynamicStockDrill__kind-vendor-receipt')).toHaveTextContent('productMovementsTypeVendorReceipt');
+    expect(screen.getByTestId('DynamicStockDrill__kind-transfer')).toHaveTextContent('productMovementsTypeTransfer');
     expect(screen.queryByText('Mover desde')).toBeNull();
     fireEvent.click(screen.getAllByTestId('DynamicStockDrill__row')[0]); // newest first: the transfer
     await screen.findByTestId('DynamicStockDrill__document');
@@ -585,6 +584,56 @@ describe('DynamicStockView', () => {
     expect(screen.queryByTestId('DynamicStockDrill__count')).toBeNull();
   });
 
+  it('the movements table has no partner / detail column', async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__row');
+    expect(screen.queryByText('stockReportPartnerDetail')).not.toBeInTheDocument();
+    expect(screen.queryByText('Proveedor')).not.toBeInTheDocument();
+  });
+
+  it('the movements table has the product Movements tab columns: transaction cost and resulting stock, with the time of the movement', async () => {
+    movementsAnswer = { ...MOVEMENTS, rows: [{ ...MOVEMENTS.rows[0], process_date: '2026-03-01T10:30:00+00:00', transaction_cost: 50, running_qty: 5 }] };
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__row');
+    const heads = [...document.querySelectorAll('[data-testid="TableHead__508f54"]')].map((h) => h.textContent);
+    expect(heads.slice(-2)).toEqual(['productMovementsCost', 'productMovementsStockAfter']);
+    expect(heads).not.toContain('stockReportBalance');
+    expect(heads).not.toContain('stockReportUnitCost');
+    expect(screen.getByTestId('DynamicStockDrill__time')).toBeInTheDocument();
+    const cells = [...screen.getByTestId('DynamicStockDrill__row').querySelectorAll('td')].map((c) => c.textContent);
+    expect(cells.at(-1)).toBe('5');
+    expect(cells.at(-2)).toMatch(/50/);
+  });
+
+  it('the movements have the same filter bar as the product Movements tab (direction and period), without the warehouse select', async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__row');
+    expect(screen.getByTestId('product-movements-direction')).toBeInTheDocument();
+    expect(screen.queryByTestId('product-movements-warehouse')).not.toBeInTheDocument();
+    // The only movement is a receipt: "Salidas" leaves nothing, "Entradas" keeps it, "Todos" brings it back.
+    fireEvent.click(screen.getByText('productMovementsOut'));
+    expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0);
+    fireEvent.click(screen.getByText('productMovementsIn'));
+    expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
+    fireEvent.click(screen.getByText('all'));
+    expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
+  });
+
+  // CP-36: a period with receipts only has no outs — a neutral "0", not a red "−0".
+  it('a movement total of zero is a plain neutral "0" while a real total keeps its sign and colour', async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__movements');
+    await waitFor(() => expect(screen.getByTestId('DynamicStockDrill__ins')).toHaveTextContent('+5'));
+    expect(screen.getByTestId('DynamicStockDrill__ins')).toHaveClass('text-status-success-foreground');
+    const outs = screen.getByTestId('DynamicStockDrill__outs');
+    expect(outs).toHaveTextContent(/^0$/);
+    expect(outs).not.toHaveClass('text-destructive');
+  });
+
   it('"Agotado" only for stock at the compared date and exactly none now: 30 to 0 is, 30 to -10 shows the ordinary change', async () => {
     const cmp = { qty_ref: 30, value_ref: 300 };
     stockAnswer = {
@@ -643,23 +692,18 @@ describe('DynamicStockView', () => {
       ],
     };
 
-    it('the drill footer counts the movements, and with the type filter or the search on it says how many are shown out of all', async () => {
+    it('the drill footer counts the movements, and with the direction filter on it says how many are shown out of all', async () => {
       movementsAnswer = MANY;
       renderView();
       fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
       await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(3));
       expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountMany:3');
-      fireEvent.change(screen.getByTestId('DynamicStockDrill__type'), { target: { value: 'in' } });
+      fireEvent.click(screen.getByText('productMovementsIn'));
       await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(2));
       expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountFiltered:2,3');
-      fireEvent.change(screen.getByTestId('DynamicStockDrill__type'), { target: { value: '' } });
-      fireEvent.change(screen.getByTestId('DynamicStockDrill__search'), { target: { value: 'GS-1' } });
+      fireEvent.click(screen.getByText('productMovementsOut'));
       await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1));
       expect(screen.getByTestId('DynamicStockDrill__count')).toHaveTextContent('stockReportMovementsCountFiltered:1,3');
-      // Nothing matches: the empty line speaks, there is no footer pointing at rows that do not exist.
-      fireEvent.change(screen.getByTestId('DynamicStockDrill__search'), { target: { value: 'zzz' } });
-      await waitFor(() => expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0));
-      expect(screen.queryByTestId('DynamicStockDrill__count')).toBeNull();
     });
   });
 

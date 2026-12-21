@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/index.jsx
 import { render, screen } from '@testing-library/react';
 
@@ -12,6 +13,9 @@ vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: () => mo
 vi.mock('@/components/access/ProcessAccessGuard.jsx', () => ({
   AccessDeniedMessage: () => <div data-testid="window-access-denied" />,
 }));
+vi.mock('../InvoiceInboxEmailSettings.jsx', () => ({
+  InvoiceMailHistoryPage: () => <div data-testid="mail-history" />,
+}));
 vi.mock('../InvoiceInboxPage.jsx', () => ({ default: (props) => <div data-testid="inbox-page" data-api={props.apiBaseUrl} /> }));
 
 import InvoiceInboxRoute, { INVOICE_INBOX_WINDOW_ID } from '../index.jsx';
@@ -23,7 +27,9 @@ beforeEach(() => {
   mockWindowIds.length = 0;
 });
 
-const renderRoute = () => render(<InvoiceInboxRoute apiBaseUrl="/sws/neo/invoice-inbox" />);
+const renderRoute = (path = '/') => render(
+  <MemoryRouter initialEntries={[path]}><InvoiceInboxRoute apiBaseUrl="/sws/neo/invoice-inbox" /></MemoryRouter>,
+);
 
 describe('InvoiceInbox route guard', () => {
   it('renders the page, forwarding props, when the capability is on and the window access is granted', () => {
@@ -81,4 +87,37 @@ describe('InvoiceInbox route guard', () => {
     renderRoute();
     expect(screen.getByTestId('inbox-page')).toBeInTheDocument();
   });
+});
+
+const historyRoute = () => (
+  <MemoryRouter><InvoiceInboxRoute windowName="invoice-mail-history" apiBaseUrl="/sws/neo/invoice-mail-history" /></MemoryRouter>
+);
+
+it('opens the dedicated settings page for an authorized administrator', () => {
+  mockCapabilities.isAdminOrClientAdmin = true;
+  render(historyRoute());
+  expect(screen.getByTestId('mail-history')).toBeInTheDocument();
+  expect(screen.queryByTestId('inbox-page')).toBeNull();
+});
+
+it.each([
+  [false, true, 'full'],
+  [true, false, 'full'],
+  [true, true, 'none'],
+])('guards direct access to history for inbox=%s, admin=%s, tier=%s', (invoiceInbox, isAdminOrClientAdmin, tier) => {
+  mockCapabilities = { invoiceInbox, isAdminOrClientAdmin };
+  mockTier = tier;
+  render(historyRoute());
+  expect(screen.getByTestId('window-access-denied')).toBeInTheDocument();
+  expect(screen.queryByTestId('mail-history')).toBeNull();
+});
+
+it('resets history after a session organization switch', () => {
+  mockCapabilities.isAdminOrClientAdmin = true;
+  mockAuth = { accessLoaded: true, selectedOrg: { id: 'north' } };
+  const view = render(historyRoute());
+  const original = screen.getByTestId('mail-history');
+  mockAuth = { accessLoaded: true, selectedOrg: { id: 'south' } };
+  view.rerender(historyRoute());
+  expect(screen.getByTestId('mail-history')).not.toBe(original);
 });

@@ -157,19 +157,34 @@ function foldedPart(list, amount, pick) {
   return { onTheFly, posted: Number(amount) - onTheFly };
 }
 
+/**
+ * ETP-6405: which result a folded part holds, from the descendants' results at the same place (`pick`): 'prior' when all
+ * are the earlier years' (the retained-earnings row), 'mixed' when it folds that row with the year's one; `from` is the
+ * prior part's start. Nothing for the year's result alone, as before.
+ */
+function foldedScope(list, pick) {
+  const results = list.map(pick).filter(Boolean);
+  const prior = results.filter((r) => r.scope === 'prior');
+  if (!prior.length) return {};
+  const from = prior.map((r) => r.from).find(Boolean);
+  return { scope: prior.length === results.length ? 'prior' : 'mixed', ...(from && { from }) };
+}
+
 /** ETP-6083: the `result` of a folded row, from the descendants that carry one (same shape the core puts on a row and on `cells[i]`). */
 function foldedResult(row, withResult) {
   const parts = foldedPart(withResult, row.amount, (d) => d.result?.onTheFly);
   if (!parts) return null;
   const cells = (row.cells || []).map((cell, i) => {
-    const at = (key) => (d) => (key ? d.cells?.[i]?.result?.[key]?.onTheFly : d.cells?.[i]?.result?.onTheFly);
+    const res = (key) => (d) => (key ? d.cells?.[i]?.result?.[key] : d.cells?.[i]?.result);
+    const at = (key) => (d) => res(key)(d)?.onTheFly;
     const own = foldedPart(withResult, cell.amount, at(null));
     if (!own) return cell;
     const sly = foldedPart(withResult, cell.sly?.amount, at('sly'));
     const prev = foldedPart(withResult, cell.prev?.amount, at('prev'));
-    return { ...cell, result: { ...own, ...(sly && { sly }), ...(prev && { prev }) } };
+    const scoped = (part, key) => part && { ...part, ...foldedScope(withResult, res(key)) };
+    return { ...cell, result: { ...scoped(own, null), ...(sly && { sly: scoped(sly, 'sly') }), ...(prev && { prev: scoped(prev, 'prev') }) } };
   });
-  return { result: parts, cells: row.cells ? cells : row.cells };
+  return { result: { ...parts, ...foldedScope(withResult, (d) => d.result) }, cells: row.cells ? cells : row.cells };
 }
 
 const amountsOf = (r) => [r.amount, ...(r.cells || []).flatMap((c) => [c.amount, c.sly?.amount, c.prev?.amount])];

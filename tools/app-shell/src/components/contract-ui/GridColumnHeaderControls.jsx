@@ -1,5 +1,6 @@
 import { Children, cloneElement } from 'react';
 import { DotsSixVerticalIcon } from '@phosphor-icons/react';
+import { fitColumnWidthPx } from '@/lib/gridFitWidth.js';
 
 export function gridHeaderProps(col, gridView) {
   const id = col.gridViewId;
@@ -43,7 +44,25 @@ export function gridReorderHandle(col, gridView, label, ui) {
   );
 }
 
-export function gridResizeHandle(col, gridView, label, ui) {
+function fitColumnToContent(event, col, gridView) {
+  event.preventDefault();
+  event.stopPropagation();
+  gridView.setWidth(col.gridViewId, fitColumnWidthPx(event.currentTarget, col.key));
+}
+
+function handleResizeKey(event, col, gridView, fitToContent) {
+  if (fitToContent && event.key === 'Enter') {
+    fitColumnToContent(event, col, gridView);
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    event.stopPropagation();
+    gridView.resizeBy(col.gridViewId, event.key === 'ArrowLeft' ? -10 : 10);
+  }
+}
+
+// follow-up: Fit grid column to content on the lines grid and the remaining grid-view surfaces
+// `fitToContent` is opt-in: only surfaces whose body cells carry `data-grid-column` can measure.
+export function gridResizeHandle(col, gridView, label, ui, { fitToContent = false } = {}) {
   const id = col.gridViewId;
   if (!gridView?.active || !id || !gridView.isResizable(id)) return null;
   const width = gridView.columnSizing[id] ?? col.gridDefaultWidthPx ?? 120;
@@ -65,13 +84,9 @@ export function gridResizeHandle(col, gridView, label, ui) {
       }}
       onTouchStart={gridView.resizeHandler(id)}
       onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          gridView.resizeBy(id, event.key === 'ArrowLeft' ? -10 : 10);
-        }
-      }}>
+      title={fitToContent ? ui('fitGridColumnHint') : undefined}
+      onDoubleClick={fitToContent ? (event) => fitColumnToContent(event, col, gridView) : undefined}
+      onKeyDown={(event) => handleResizeKey(event, col, gridView, fitToContent)}>
       <span aria-hidden="true" className="h-6 w-0.5 rounded-full bg-border transition-colors group-hover:bg-muted-foreground group-focus-visible:bg-primary" />
     </div>
   );
@@ -99,7 +114,7 @@ export function renderGridViewCells(fragment, { gridView, gridColumns, ui, leadi
       'data-grid-column': column.key,
       style: { ...cell.props.style, ...(width != null ? { width, maxWidth: width, overflow: 'hidden' } : {}), ...(header ? { position: 'relative' } : {}) },
       ...(header ? gridHeaderProps(column, gridView) : {}),
-    }, header ? <>{cell.props.children}{gridReorderHandle(column, gridView, column.label, ui)}{gridResizeHandle(column, gridView, column.label, ui)}</> : cell.props.children);
+    }, header ? <>{cell.props.children}{gridReorderHandle(column, gridView, column.label, ui)}{gridResizeHandle(column, gridView, column.label, ui, { fitToContent: true })}</> : cell.props.children);
   });
   return [...cells.slice(0, leading), ...dataCells, ...(trailing ? cells.slice(-trailing) : [])];
 }

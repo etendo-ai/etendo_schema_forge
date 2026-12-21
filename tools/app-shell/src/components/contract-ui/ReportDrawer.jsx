@@ -19,6 +19,7 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { loadCompanyLogo, loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
 import { NetworkError } from '@etendo-ai/app-shell-core/auth';
+import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 
 // ---------------------------------------------------------------------------
 // jsreport recipe ↔ format mapping
@@ -155,13 +156,20 @@ const MAX_REPORT_ROWS = 10000;
 const NUMERIC_COLUMN_TYPES = { number: true, price: true, quantity: true, decimal: true, integer: true };
 const BATCH = 200;
 
-async function fetchAllRecords(apiFetch, entity, sortColumn, sortDirection) {
+// ETP-6766 — the grid's own sort term (resolveBackendSort): a direction other than asc/desc (missing, 'none') became
+// `col none`, which the NEO query parameter guard refuses with 400, and a selector column sorted by its raw UUID.
+function printSortBy(sortColumn, sortDirection, columns) {
+  if (!sortColumn) return 'creationDate desc';
+  return resolveBackendSort(columns?.find(col => col.key === sortColumn) ?? { key: sortColumn }, sortDirection);
+}
+
+async function fetchAllRecords(apiFetch, entity, sortBy) {
   let allRows = [];
   let start = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const path = `/${entity}?_sortBy=${sortColumn} ${sortDirection}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const path = `/${entity}?_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
     // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
     // export, so a slow page on a loaded backend fails the report only on a real error.
     const res = await apiFetch(path, { timeout: 0 });
@@ -360,7 +368,7 @@ export default function ReportDrawer({
     setFetchingData(true);
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, sortColumn || 'creationDate', sortDirection || 'desc')
+    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns))
       .then(rows => {
         if (cancelled) return;
         const resolved = resolveRows(rows, columns || []);

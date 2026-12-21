@@ -47,8 +47,10 @@ _TOOL_SHAPED = re.compile(r"\b(?:etendo|neo)_[a-z_]+\b", re.IGNORECASE)
 #
 # {{today}}, {{monthStart}} and {{yearStart}} (YYYY-MM-DD, UTC, from {{timestamp}}) bound "this
 # month" / "this year" reads in a setup, so a query probe's expected figure covers the same period
-# the prompt asks about (ETP-5848).
-_TOKEN_RE = re.compile(r"\{\{\s*(marker|runId|probeId|timestamp|today|monthStart|yearStart)\s*\}\}")
+# the prompt asks about (ETP-5848). {{lastYear}} (YYYY) names a past month no other probe writes in,
+# so a probe can close it without breaking the ones that write today (ETP-6861).
+_TOKEN_RE = re.compile(
+    r"\{\{\s*(marker|runId|probeId|timestamp|today|monthStart|yearStart|lastYear)\s*\}\}")
 
 
 @dataclass(frozen=True)
@@ -575,7 +577,13 @@ def interpolate(
         "monthStart": f"{timestamp[:7]}-01",
         "yearStart": f"{timestamp[:4]}-01-01",
     }
-    return _TOKEN_RE.sub(lambda m: values[m.group(1)], prompt)
+
+    def value(match: re.Match[str]) -> str:
+        token = match.group(1)
+        # Computed only when used: a timestamp that is not ISO stays valid for the other tokens.
+        return str(int(timestamp[:4]) - 1) if token == "lastYear" else values[token]
+
+    return _TOKEN_RE.sub(value, prompt)
 
 
 def interpolate_args(

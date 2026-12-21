@@ -50,6 +50,13 @@ describe('getVisibleTabs (ETP-4795)', () => {
       .toEqual(['movements', 'reconciliation']);
   });
 
+  it('appends the Custom fields tab only when asked to (ETP-6592), for every account type', () => {
+    for (const isCash of [true, false, undefined]) {
+      expect(getVisibleTabs(isCash).map((t) => t.key)).not.toContain('customFields');
+      expect(getVisibleTabs(isCash, { customFields: true }).at(-1).key).toBe('customFields');
+    }
+  });
+
   it('never returns an empty list, so the parent guard always has a tab to fall back to', () => {
     for (const isCash of [true, false, undefined, null]) {
       expect(getVisibleTabs(isCash).length).toBeGreaterThan(0);

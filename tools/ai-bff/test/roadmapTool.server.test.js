@@ -79,7 +79,7 @@ async function scriptedModel(script) {
   return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-async function withTurn({ roadmap, native = true, script, user, answer, question = '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }, run) {
+async function withTurn({ roadmap, native = true, script, user, answer, history = [], question = '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }, run) {
   Object.assign(core, { roadmap, native, requests: [], answer: answer || { status: 'not_found', items: [], issues: [] } });
   const model = await scriptedModel(script);
   const bff = createServer();
@@ -92,7 +92,7 @@ async function withTurn({ roadmap, native = true, script, user, answer, question
     const answerResponse = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Go-CSRF': 'c', Origin: 'https://app.etendo.cloud', 'x-opencode-session': SESSION },
-      body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: question }] }], locale: 'es_AR' }),
+      body: JSON.stringify({ messages: [...history, { id: 'm1', role: 'user', parts: [{ type: 'text', text: question }] }], locale: 'es_AR' }),
     });
     await answerResponse.text();
     await run({ model, requests: core.requests, status: answerResponse.status });
@@ -138,13 +138,13 @@ test('the core saying roadmap on without native changes nothing (the flag only c
   });
 });
 
-test('nothing on the roadmap: check_roadmap reaches the core and the model passes the question to support as a suggestion ticket', async () => {
+test('nothing on the roadmap and the user asked to pass it on: check_roadmap reaches the core and the model files the suggestion ticket', async () => {
   const script = [
     call('check_roadmap', { topic: 'cuentas financieras en todas las monedas' }),
     call('escalate_to_person', { reason: 'Quiere crear cuentas financieras en todas las monedas activas (ARS)', kind: 'suggestion' }),
     text('No tengo información registrada sobre eso. Ya pasé tu consulta al equipo de soporte.'),
   ];
-  await withTurn({ roadmap: true, user: 'roadmap-chain', script }, async ({ model, requests }) => {
+  await withTurn({ roadmap: true, user: 'roadmap-chain', script, question: 'Pásale al equipo esta sugerencia: crear cuentas financieras en todas las monedas activas (ARS)' }, async ({ model, requests }) => {
     const roadmap = toCore(requests, '/roadmap');
     assert.equal(roadmap.length, 1);
     assert.deepEqual(roadmap[0].body, { topic: 'cuentas financieras en todas las monedas' });
@@ -157,6 +157,46 @@ test('nothing on the roadmap: check_roadmap reaches the core and the model passe
     assert.equal(escalation[0].body.kind, 'suggestion');
     assert.match(escalation[0].body.reason, /cuentas financieras/);
     assert.equal(model.requests.length, 3);
+  });
+});
+
+const TIKTOK = '¿Se puede conectar Etendo con TikTok Shop?';
+const filed = requests => requests.filter(r => r.url.endsWith(`/conversations/${CASE_ID}/escalate`));
+const lastToolResult = request => JSON.stringify(request.messages.filter(m => m.role === 'tool').at(-1));
+
+test('a capability question (TikTok Shop) is not a request: the suggestion the model tries on its own is refused, nothing is filed, the model is told to offer', async () => {
+  const script = [
+    call('check_roadmap', { topic: 'integración con TikTok Shop' }),
+    call('escalate_to_person', { reason: 'Conectar Etendo con TikTok Shop', kind: 'suggestion' }),
+    text('Hoy no es posible y no hay nada previsto. Si quieres, paso la idea al equipo como sugerencia.'),
+  ];
+  await withTurn({ roadmap: true, user: 'sugg-tiktok', script, question: TIKTOK }, async ({ model, requests }) => {
+    assert.equal(filed(requests).length, 0, 'no ticket reached the core');
+    assert.match(lastToolResult(model.requests[2]), /not_requested/);
+    assert.match(lastToolResult(model.requests[2]), /OFFER/);
+  });
+});
+
+test('the user accepts an offer: "sí" after "si quieres, paso la idea al equipo" files the suggestion; a bare "sí" without an offer does not', async () => {
+  const history = [
+    { id: 'a0', role: 'user', parts: [{ type: 'text', text: TIKTOK }] },
+    { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Hoy no es posible y no hay nada previsto. Si quieres, paso la idea al equipo como sugerencia.' }] },
+  ];
+  const script = [call('check_roadmap', { topic: 'integración con TikTok Shop' }), call('escalate_to_person', { reason: 'Conectar Etendo con TikTok Shop', kind: 'suggestion' }), text('Hecho.')];
+  await withTurn({ roadmap: true, user: 'sugg-accept', script, history, question: 'Sí, dale' }, async ({ requests }) => {
+    assert.equal(filed(requests).length, 1);
+    assert.equal(filed(requests)[0].body.kind, 'suggestion');
+  });
+  const noOffer = [history[0], { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Hoy no es posible.' }] }];
+  await withTurn({ roadmap: true, user: 'sugg-no-offer', script, history: noOffer, question: 'Sí' }, async ({ requests }) => {
+    assert.equal(filed(requests).length, 0);
+  });
+});
+
+test('an explicit request in the same message is accepted', async () => {
+  const script = [call('check_roadmap', { topic: 'integración con TikTok Shop' }), call('escalate_to_person', { reason: 'Conectar Etendo con TikTok Shop', kind: 'suggestion' }), text('Hecho.')];
+  await withTurn({ roadmap: true, user: 'sugg-explicit', script, question: 'Pásale al equipo esta sugerencia: conectar Etendo con TikTok Shop' }, async ({ requests }) => {
+    assert.equal(filed(requests).length, 1);
   });
 });
 

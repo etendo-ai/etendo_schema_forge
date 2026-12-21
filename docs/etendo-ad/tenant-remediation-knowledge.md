@@ -3989,3 +3989,30 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
   keeps issuing from there. R58 leaves that as is, and the window shows a "next number" below its
   "starting number" for that tenant. R58 is dated after R57 (`20261112T120000Z`), so the watermark
   of a tenant that already ran R57 does not skip it.
+- **2026-12-17 — Summary-tax line gross (ETP-6323, R63, gap N11).** `C_Tax` cascade flag is column
+  `cascade` (not `iscascade`); `baseamount` and `c_taxbase_id` complete the "complex" test. 155 of 163
+  local summary taxes are simple (children `LNA`, no cascade): for them
+  `round(net + net*SUM(child.rate)/100, stdprecision)` equals `TaxAmountCalculator.lineRate`
+  exactly (Postgres `round` on numeric == Java HALF_UP); the 8 others (REAGYP sobre bruto, IEPS,
+  Super Tax, 4 inactive Entregas IVA+RE) are never touched and are listed by `@report`. Inactive
+  children are INCLUDED (core loops them with no `IsActive` filter). `Line_Gross_Amount = 0` is the
+  dominant legacy state (8,912/8,928 order lines of one tenant): "not maintained", never rewritten.
+  UPDATing `Line_Gross_Amount` is NOT inert: `C_OrderLine_Trg`, `C_InvoiceLine_Before_Trg` (tax-included
+  price lists recompute net) and `C_*Line_Trg2` (rebuild `C_*LineTax` on non-processed headers) fire, so
+  the fix wraps it in `ad_disable_triggers()`/`ad_enable_triggers()`. Header grand totals, `C_InvoiceTax`
+  and payment schedules do not derive from the line gross on tax-excluded documents. Optional-module
+  tables (`aeatsii_facturas`, `etvfac_c_invoice_verifactu`, `tbai_syncinvoice`, all keyed by
+  `c_invoice_id`) are read through `to_regclass` + `query_to_xml` dynamic SQL so a fix does not fail
+  when a module is absent (do not write `:client_id` inside such a string: the runner inlines it
+  textually). The before-values table `etgo_r63_line_gross_backup` lives outside the AD model.
+- **2026-12-21 — Retained earnings account (ETP-6405, R64).** GO onboarding left
+  `C_AcctSchema_GL.RetainedEarning_Acct` empty. Production 2026-12-21 (read replica, aggregates): 350
+  rows, 2 already set (non-PGC charts, 3100 / 33100, left alone), 346 schemas have the `12000000` leaf and
+  2 the `12000` one, each with exactly one active valid combination; the 2 already set have neither (a schema
+  without one would be listed by `@report`).
+  R64 only fills empty rows, preferring `12000000` (`ORDER BY length(value) DESC`). Preventive front:
+  GOClient `C_ACCTSCHEMA_GL.xml` (VC `525E6EFEEB6E469C95F706806488F5E8`); `ONBOARDING_PROVISIONED_THROUGH`
+  not moved (a new tenant's `@check` returns 0 rows). Effects: the Balance Sheet shows earlier unclosed
+  years on 120 instead of 129, and Close Year (`CreateRegFactAcct`) now posts the divide-up entry
+  (`FactAcctType = 'D'`) 129 -> 120; product accepted it (2026-12-21). Local: 135 of 137 schemas filled,
+  0 left; live probe and a real close/undo on one tenant matched the P&L.

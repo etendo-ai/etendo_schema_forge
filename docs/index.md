@@ -138,6 +138,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | File | Description |
 |------|-------------|
 | [surveys.md](surveys.md) | **In-app survey system (NPS/CSAT)**: architecture, survey types, anti-fatigue rules, localStorage schema, how to add a new survey or emit a trigger from a window |
+| [copilot-chat-composer.md](copilot-chat-composer.md) | **Copilot chat composer**: 3-line auto-growing input, Enter / Alt+Enter / Shift+Enter and IME rules, pasting images into the attachments, emoji button, and the header new-conversation button in the compact view |
 | [copilot-markdown-rendering.md](copilot-markdown-rendering.md) | **Copilot markdown renderer**: the hand-rolled renderer behind the chat bubble, the supported markdown subset and what is deliberately NOT supported, the three-class href policy (external / in-app `<Link>` / degrade to literal text), and why `assertInternalPath` normalizes `\` and TAB/LF/CR before deciding |
 | [developer-tools.md](developer-tools.md) | CLI tools used by the team: RTK (token optimization) and GWS (Google Workspace CLI) |
 | [agent-guide/agent-dispatch.md](agent-guide/agent-dispatch.md) | Agent roster, dispatch table and coordinator duties (moved out of CLAUDE.md) |
@@ -149,7 +150,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [agent-guide/formatting-policies.md](agent-guide/formatting-policies.md) | Currency, date-only and CSV neutralization policies (moved out of CLAUDE.md) |
 | [agent-guide/authenticated-requests.md](agent-guide/authenticated-requests.md) | Agent quick reference for the shared apiFetch helper (long form: request-policy.md) |
 | [agent-guide/testing-delegation.md](agent-guide/testing-delegation.md) | Test delegation rule, reuse-first protocol and tester dispatch format |
-| [agent-guide/pipeline-validation-and-guardrails.md](agent-guide/pipeline-validation-and-guardrails.md) | Pipeline validator integration points, bypass policy and committed Claude hooks |
+| [agent-guide/pipeline-validation-and-guardrails.md](agent-guide/pipeline-validation-and-guardrails.md) | Pipeline validator integration points, NEO validation drift check (`make check-neo-validation-drift`), bypass policy and committed Claude hooks |
 | [agent-guide/static-analysis-sonar.md](agent-guide/static-analysis-sonar.md) | SonarQube scripts: sonar-check.sh and per-file line coverage |
 | [agent-guide/neo-extension-patterns.md](agent-guide/neo-extension-patterns.md) | NeoHandler / @NeoExtension rule and the NEO pseudo-spec webhook bridge (com.etendoerp.go) |
 | [claude-md-best-practices.md](claude-md-best-practices.md) | Best practices for writing effective CLAUDE.md files (research compilation) |

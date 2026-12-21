@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { EntityForm } from '@/components/contract-ui/EntityForm.jsx';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
 import { readRecordFields, writeRecordFields } from '@/pages/custom-fields/customFieldsApi.js';
+import { track } from '@/lib/observability.js';
+import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import {
   buildWritePayload, changedKeys, formData, keepUnchangedDrafts, sortedDefinitions, storedValues, textFieldsAtLimit,
   toFormFields,
@@ -186,6 +188,13 @@ export default function CustomFieldsTab({
       // The cached read is the record before this save: the next mount reads it again.
       if (cacheKey) dataCache.cache.remove(cacheKey);
       toast.success(ui('customFieldsTabSaved'));
+      // Tracking never turns a saved record into an error.
+      try {
+        const event = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_VALUES_SAVED, {
+          specName: spec, count: Object.keys(values).length,
+        });
+        Promise.resolve(track(event.name, event.properties)).catch(() => {});
+      } catch { /* ignored: telemetry only */ }
       if (seq !== requestSeq.current) return true;
       if (answer) setRecord(answer);
       setLoading(false);
