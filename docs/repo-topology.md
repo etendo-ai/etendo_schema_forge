@@ -159,49 +159,38 @@ development.
 
 ## The one tree that is NOT published: `templates/reports/` (duplicated, guarded)
 
-`templates/` belongs to no npm package, so it is the one part of the split that
-exists as **one physical copy per repo** — and the only one that can drift silently.
-It already did: ETP-4908 synced the two `templates/reports/helpers/` copies, then
-ETP-5107 added the HALF_UP rounding to the functional copy only, so the core copy
-rendered half-cent amounts one cent lower for ~2.5 months (ETP-4910).
+`templates/` belongs to no npm package, so the report helpers exist as **one physical
+copy per repo** — and copies can drift silently. They did: ETP-4908 synced the two
+copies, then ETP-5107 added the HALF_UP rounding to the functional copy only, so the
+core copy rendered half-cent amounts one cent lower for ~2.5 months (ETP-4910).
+
+Since ETP-4980 the core side lives in the published `@etendo-ai/schema-forge-cli`
+package (`cli/src/report-html-helpers.js`, `cli/src/report-helpers/common.js`,
+`cli/src/report-helpers/jsreport-helpers.js`); this repo still carries its copies under
+`templates/reports/helpers/`.
 
 | File | Which copy wins | Guarded by |
 |---|---|---|
-| `templates/reports/helpers/*.js` | Functional — `scripts/assemble-report-server-context.sh` copies its `templates/` **last** (see its TEMPLATE PRECEDENCE note), so the deployed report-server image runs it | `parity.json` + tests in both repos (below) |
-| `templates/reports/base.css`, `document-branding.hbs` | Functional (same precedence, known to differ) | the semantic tests `report-no-mono-font.test.js`, `report-print-footer-note.test.js` assert both copies' rules |
+| `templates/reports/helpers/*.js` | The report server registers its helpers from core's `cli/src/report-html-helpers.js`; this repo's copy feeds the dev Vite plugin and the browser bundle | core's `scripts/check-cross-repo-duplicates.mjs` (below) |
+| `templates/reports/base.css`, `document-branding.hbs` | Functional — `scripts/assemble-report-server-context.sh` copies this repo's `templates/` **last** (see its TEMPLATE PRECEDENCE note); known to differ | the semantic tests `report-no-mono-font.test.js`, `report-print-footer-note.test.js` assert both copies' rules |
 
-`templates/reports/helpers/parity.json` is the contract: **identical bytes in both
-repos**, holding one canonical sha256 per module plus the single import line the two
-copies are allowed to differ in (`report-i18n` is imported from the published CLI
-package here, and reached relatively inside `schema_forge_core`). Two checks enforce
-it:
+The guard lives in **schema_forge_core**: `scripts/check-cross-repo-duplicates.mjs`
+lists the three helpers under `moved` in `scripts/cross-repo-duplicates.json`, and fails
+when this repo's copy differs from the moved module beyond the `report-i18n` import
+specifier (imported from the published package here, `./report-i18n.js` in core). Its
+CI workflow `cross-repo-duplicates.yml` runs on every core PR (against the
+`etendo_schema_forge` branch with the same name when one exists, else `main`) and daily
+against `main`. Fix a failure by porting the hunk to the other side, never by copying a
+whole file over. The old `make sync-report-helpers` / `parity.json` sync targeted core's
+pre-ETP-4980 layout and was retired in ETP-6862.
 
-- a test in **each** repo hashes its own copy against the manifest — this repo's is
-  in `tools/app-shell/test/report-template-helpers-contract.test.js`, the mirror's in
-  `schema_forge_core/cli/test/report-jsreport-helpers-builder.test.js` (self-contained:
-  it never reads a sibling checkout, so it passes in core's own CI);
-- this repo's test additionally compares the sibling `schema_forge_core` checkout
-  (`$SF_CORE_DIR` / `$CORE_DIR`, else `../schema_forge_core`) against the same digest
-  whenever it exists — the layer that catches a sync committed in only one repo.
-
-Fix a parity failure with one command, run **in this repo**:
-
-```bash
-make sync-report-helpers          # rewrites schema_forge_core/templates/... and both parity.json
-make sync-report-helpers-check    # report only, exit 1 when out of parity
-```
-
-It rewrites files in **both** checkouts, so commit the result in both repos (core
-first, so a developer who has pulled one repo before the other does not hit the
-parity failure). Adding a module to the mirror is a one-line change in
-`HELPER_MODULES` in `scripts/sync-report-helpers.mjs`.
-
-The same module drives the deploy: `scripts/assemble-report-server-context.sh`
-copies this repo's `templates/` into a context that carries core's `cli/src`, then
-calls `node scripts/sync-report-helpers.mjs --relativize-import <context>` so the
-assembled helper imports the one form that resolves there. Skip that step and the
-container dies on startup with `ERR_MODULE_NOT_FOUND: Cannot find package
-'@etendo-ai/schema-forge-cli'` — it did, undetected, for weeks (ETP-4910). The
-assembly fails closed on it now, and
-`tools/app-shell/test/report-template-helpers-contract.test.js` runs the real
-assembly and pins the resolved form.
+The deploy depends on one rewrite: `scripts/assemble-report-server-context.sh` copies
+this repo's `templates/` into a context that carries core's `cli/src`, then calls
+`node scripts/relativize-report-helpers-import.mjs <context>` so the assembled helper
+imports report-i18n through the relative `../../../cli/src/report-i18n.js` specifier,
+the one form that resolves there. Skip that step and the container dies on startup with
+`ERR_MODULE_NOT_FOUND: Cannot find package '@etendo-ai/schema-forge-cli'` — it did,
+undetected, for weeks (ETP-4910). The assembly fails closed on it now, and
+`tools/app-shell/test/report-template-helpers-contract.test.js` runs the real assembly
+(when a `schema_forge_core` checkout is found via `$SF_CORE_DIR`, `$CORE_DIR` or
+`../schema_forge_core`) and pins the resolved form.

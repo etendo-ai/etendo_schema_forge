@@ -284,7 +284,7 @@ A drill contract is not a report the Informes access catalog lists, so checked b
 
 ### Debt and open points
 
-Recorded under the `dynamic-stock-report` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; `make sync-report-helpers-check` is broken (repo-wide tooling, the stock templates are its only current consumer); the production-document drill is untested (no data); BUG-13 silent pruning of products. The environment picker that lists orgs the role cannot enter is a generic picker defect and stays under `dynamic-reports`. Telemetry: `docs/ops/app-shell-observability.md`.
+Recorded under the `dynamic-stock-report` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; the production-document drill is untested (no data); BUG-13 silent pruning of products. The environment picker that lists orgs the role cannot enter is a generic picker defect and stays under `dynamic-reports`. Telemetry: `docs/ops/app-shell-observability.md`.
 
 ## Controls and visual components (ETP-6594)
 

@@ -143,17 +143,16 @@ cp -R "$REPO_ROOT/templates" "$OUT_DIR/templates"
 # The canonical `templates/reports/helpers/report-html-helpers.js` imports the shared
 # report-i18n module from the PUBLISHED `@etendo-ai/schema-forge-cli` package, which
 # this image does not install (`tools/report-server/package.json` has three deps). The
-# assembled tree is the hybrid the mirror form exists for: core's `cli/src` was copied
-# above, so the RELATIVE specifier — the one variant the cross-repo parity contract
-# allows — resolves here. Without this rewrite the container dies on startup with
+# assembled tree carries core's `cli/src` (copied above) next to this repo's
+# `templates/`, so the RELATIVE specifier resolves here. Without this rewrite the container dies on startup with
 # `ERR_MODULE_NOT_FOUND: Cannot find package '@etendo-ai/schema-forge-cli'` before
 # answering a single request (ETP-4910: it had been unbootable since ETP-5013 switched
 # the canonical copy to the package specifier, unnoticed because this job's deploy steps
 # are skipped while the AWS variables are unset).
 #
-# The rewrite itself lives in scripts/sync-report-helpers.mjs, which owns the definition
-# of the two forms (parity.json records both) — never re-implement it here.
-node "$REPO_ROOT/scripts/sync-report-helpers.mjs" --relativize-import "$OUT_DIR"
+# The rewrite itself lives in scripts/relativize-report-helpers-import.mjs, which owns the
+# definition of the two forms — never re-implement it here.
+node "$REPO_ROOT/scripts/relativize-report-helpers-import.mjs" "$OUT_DIR"
 
 if grep -rq --include="*.js" "@etendo-ai/schema-forge-cli" "$OUT_DIR/templates/reports/helpers/"; then
   echo "ERROR: the assembled helpers still import a package this image does not install." >&2
