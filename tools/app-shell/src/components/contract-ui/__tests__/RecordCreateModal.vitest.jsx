@@ -90,7 +90,7 @@ vi.mock('@/components/ui/dialog.jsx', () => ({
       {children}
     </div>
   ) : null),
-  DialogContent: ({ children, ...rest }) => <div {...rest}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...rest }) => <div {...rest}>{children}</div>,
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2 data-testid="record-create-title">{children}</h2>,
 }));

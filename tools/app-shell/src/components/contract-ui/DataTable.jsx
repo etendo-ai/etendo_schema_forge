@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useId, useMemo, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,9 +38,11 @@ import { CELL_RENDERERS, renderNeutralTagCell } from './DataTable.cellRenderers.
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { tagColumnsFromAux } from '@/lib/auxReference.js';
 import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
-import { getEmailFieldError, getPhoneFieldError, getWebsiteFieldError } from './recipientEdits.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
+import { FieldErrorText, DateFieldErrorAria, fieldErrorAria } from './FieldErrorText.jsx';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { appendExtraColumns } from './gridViewExtraColumns.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { parseBackendErrorMessage, translateBackendError } from '@/lib/backendErrors.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
@@ -966,14 +968,11 @@ function isBelowMin(f, valuesRef) {
 // uniform call site. ETP-5031 added the website check (previously missing here
 // even though the form already validated it) and the Contacts text-field gate.
 function getFieldFormatError(f, valuesRef, specName) {
-  const v = valuesRef.current[f.key];
-  const emailErr = getEmailFieldError(f, v);
-  if (emailErr) return { key: emailErr, params: {} };
-  const phoneErr = getPhoneFieldError(f, v);
-  if (phoneErr) return { key: phoneErr, params: {} };
-  const websiteErr = getWebsiteFieldError(f, v);
-  if (websiteErr) return { key: websiteErr, params: {} };
-  return getContactsTextFieldError(specName, f, v);
+  // ETP-4557: the shared core validator decides (email/phone/website/length/min/max/enum). The
+  // Contacts-only checks stay as the window's own extra layer until their limits are declared.
+  const core = getFieldError(f, valuesRef.current[f.key]);
+  if (core) return { key: core.key, params: core.params };
+  return getContactsTextFieldError(specName, f, valuesRef.current[f.key]);
 }
 
 function buildSelectorUrl(apiBaseUrl, entity, field) {
@@ -1031,7 +1030,7 @@ function isStaticSelectField(field) {
 function renderSelectorCell({
   catalogs, entity, field, apiBaseUrl, col, values, touchedFieldsRef,
   handleChange, handleFieldChange, handleKeyDown, isFirst, firstInputRef,
-  fieldLabel, selectorContext, token,
+  fieldLabel, selectorContext, token, error,
 }) {
   const allOptions = getCatalogOptions(catalogs, entity, field);
   const selectorUrl = buildSelectorUrl(apiBaseUrl, entity, field);
@@ -1069,7 +1068,9 @@ function renderSelectorCell({
         selectorContext={selectorContext}
         excludeId={excludeId}
         token={token}
+        errorId={error?.id}
         data-testid={"InlineSearchCombo__" + field.id} />
+      {inlineAddErrorText(error, field)}
     </TableCell>
   );
 }
@@ -1111,6 +1112,7 @@ function renderNumericInputCell({
     if (field.max !== undefined && num > field.max) handleFieldChange(field.key, String(field.max));
     if (field.min !== undefined && num < field.min) handleFieldChange(field.key, String(field.min));
   };
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
       <MaskedAmountInput
@@ -1125,8 +1127,14 @@ function renderNumericInputCell({
         onKeyDown={handleKeyDown}
         placeholder={fieldLabel}
         required={field.required}
-        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${invalidFields.has(field.key) ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error?.id}
+        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${error ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
         data-testid={`inline-add-field-${field.key}`} />
+      {error && <FieldErrorText
+        id={error.id}
+        message={error.message}
+        data-testid={"FieldErrorText__" + field.id} />}
     </TableCell>
   );
 }
@@ -1149,6 +1157,7 @@ function renderInputCell({
     const raw = filterContactsInputValue(specName, field, e.target.value);
     handleFieldChange(field.key, raw);
   };
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
       <input
@@ -1163,9 +1172,13 @@ function renderInputCell({
         // ETP-5323 — same hard stop as InlineLinesPanel's edit-mode text cell, applied to the
         // add-row's own text input so a brand-new line's Description can't be typed past its
         // AD column length either (e.g. C_OrderLine/C_InvoiceLine.Description, 2000 chars).
-        maxLength={field.maxLength}
-        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${invalidFields.has(field.key) ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
+        {...getNativeInputProps(field, error, error?.id)}
+        className={`w-full h-8 text-sm rounded-md border bg-card px-2 focus:ring-2 focus:outline-none${error ? ' border-destructive focus:ring-destructive' : ' border-input focus:ring-primary'}`}
       />
+      {error && <FieldErrorText
+        id={error.id}
+        message={error.message}
+        data-testid={"FieldErrorText__" + field.id} />}
     </TableCell>
   );
 }
@@ -1187,14 +1200,24 @@ function renderDerivedAddCell(col, values) {
   );
 }
 
+// ETP-4557 — the error node of a non-text add-row control.
+function inlineAddErrorText(error, field) {
+  return error && <FieldErrorText
+    id={error.id}
+    message={error.message}
+    data-testid={"FieldErrorText__" + field.id} />;
+}
+
 // Date cell of the inline-add row. Split out of renderInlineAddFieldControl so that
 // function stays under the cognitive-complexity budget: the dispatch chain there is long
 // enough that each branch has to earn its place, and this one is self-contained.
 // `h-8` matches the height of the other add-row controls (tailwind-merge wins over
 // DateField's own FIELD_HEIGHT).
 function renderInlineAddDateField(col, field, { values, handleFieldChange, invalidFields }) {
+  const error = invalidFields.get(field.key);
   return (
     <TableCell key={col.key} data-testid={`inline-add-cell-${col.key}`} className="py-1 px-2">
+      <DateFieldErrorAria errorId={error?.id} data-testid={"DateFieldErrorAria__" + field.id}>
       <DateField
         id={`inline-add-field-${field.key}`}
         name={field.key}
@@ -1204,6 +1227,8 @@ function renderInlineAddDateField(col, field, { values, handleFieldChange, inval
         required={field.required}
         className={`h-8${invalidFields.has(field.key) ? ' border-destructive focus-within:ring-destructive' : ''}`}
       />
+      </DateFieldErrorAria>
+      {inlineAddErrorText(error, field)}
     </TableCell>
   );
 }
@@ -1214,6 +1239,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
   values, firstInputRef, selectorContext, token, apiBaseUrl, entity, catalogs,
   handleChange, handleFieldChange, handleKeyDown, touchedFieldsRef, invalidFields, locale, specName,
 }) {
+  const error = invalidFields.get(field.key);
   if (isLookupSearchField(field)) {
     const selectorUrl = buildSelectorUrl(apiBaseUrl, entity, field);
     const displayLabel = values[field.key + '$_identifier'] || '';
@@ -1232,6 +1258,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           token={token}
           inputRef={isFirst ? firstInputRef : undefined}
           isInvalid={invalidFields.has(field.key)}
+          errorId={error?.id}
           onSelect={(item) => {
             touchedFieldsRef.current.add(field.key);
             handleChange(field.key + '$_identifier', resolveLookupItemLabel(item));
@@ -1243,6 +1270,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           drawerKey={drawerKey}
           noTruncate={isNoTruncateColumn(col)}
           data-testid="LookupField__eb5261" />
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1269,7 +1297,9 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           selectorUrl={selectorUrl}
           selectorContext={selectorContext}
           token={token}
+          errorId={error?.id}
           data-testid="InlineSearchCombo__eb5261" />
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1284,6 +1314,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
           <SelectTrigger
             ref={isFirst ? firstInputRef : undefined}
             data-testid={`inline-add-field-${field.key}`}
+            {...fieldErrorAria(error?.id)}
             onKeyDown={(e) => { if (e.key === 'Escape') handleKeyDown(e); }}
             className="w-full h-8 text-sm bg-card focus:ring-2 focus:ring-primary"
           >
@@ -1299,6 +1330,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
             ))}
           </SelectContent>
         </Select>
+        {inlineAddErrorText(error, field)}
       </TableCell>
     );
   }
@@ -1306,7 +1338,7 @@ function renderInlineAddFieldControl(col, field, isFirst, fieldLabel, {
     return renderSelectorCell({
       catalogs, entity, field, apiBaseUrl, col, values, touchedFieldsRef,
       handleChange, handleFieldChange, handleKeyDown, isFirst, firstInputRef,
-      fieldLabel, selectorContext, token,
+      fieldLabel, selectorContext, token, error,
     });
   }
   // ETP-5245 — date columns get the app's own date picker (calendar icon + masked,
@@ -1462,7 +1494,12 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
 
   const [values, setValues] = useState(buildEmpty);
   const [isSaving, setIsSaving] = useState(false);
-  const [invalidFields, setInvalidFields] = useState(new Set());
+  // Invalid add-row fields: key -> { id, message } of the text each input is described by.
+  const [invalidFields, setInvalidFields] = useState(new Map());
+  const errorIdPrefix = useId();
+  const flagFields = useCallback((entries) => setInvalidFields(new Map(entries.map(
+    ([key, message]) => [key, { id: `${errorIdPrefix}${key}-error`, message }],
+  ))), [errorIdPrefix]);
   const firstInputRef = useRef(null);
   const rowRef = useRef(null);
   const touchedFieldsRef = useRef(new Set());
@@ -1526,7 +1563,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
         // the callout above just populated, not a stale snapshot.
         const missing = fields.filter(f => isMissingRequired(f, valuesRef, fields));
         if (missing.length > 0) {
-          setInvalidFields(new Set(missing.map(f => f.key)));
+          flagFields(missing.map(f => [f.key, ui('requiredFieldsMissing')]));
           toast.error(ui('requiredFieldsMissing'));
           const firstMissing = missing[0];
           const inputEl = document.querySelector(`[data-testid="field-${firstMissing.key}"]`);
@@ -1542,7 +1579,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
         }
         const belowMin = fields.filter(f => isBelowMin(f, valuesRef));
         if (belowMin.length > 0) {
-          setInvalidFields(new Set(belowMin.map(f => f.key)));
+          flagFields(belowMin.map(f => [f.key, ui('fieldMinValueError', { min: f.min })]));
           // Interpolate the offending field's `min` so the message is precise
           // ("Value must be at least 1") rather than the imprecise negative wording.
           toast.error(ui('fieldMinValueError', { min: belowMin[0].min }));
@@ -1558,7 +1595,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
           .map(f => ({ f, err: getFieldFormatError(f, valuesRef, specName) }))
           .filter(({ err }) => err !== null);
         if (formatInvalid.length > 0) {
-          setInvalidFields(new Set(formatInvalid.map(({ f }) => f.key)));
+          flagFields(formatInvalid.map(({ f, err }) => [f.key, ui(err.key, err.params)]));
           toast.error(ui(formatInvalid[0].err.key, formatInvalid[0].err.params));
           const firstInvalid = formatInvalid[0].f;
           const inputEl = document.querySelector(`[data-testid="field-${firstInvalid.key}"]`);
@@ -1566,7 +1603,9 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
           return false;
         }
         // Read from ref (always current) instead of the stale `values` closure.
-        const coercedValues = coerceFieldValues(valuesRef, fields);
+        const fieldByKey = new Map(fields.map(f => [f.key, f]));
+        const coercedValues = Object.fromEntries(Object.entries(coerceFieldValues(valuesRef, fields))
+          .map(([k, v]) => [k, fieldByKey.has(k) ? normalizeFieldValue(fieldByKey.get(k), v) : v]));
 
         const result = await onAdd(coercedValues);
         if (result === false || result == null) {
@@ -1595,13 +1634,19 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
         setTimeout(() => firstInputRef.current?.focus({ preventScroll: true }), 0);
         return true;
       } finally {
-        inflightRef.current = null;
         setIsSaving(false);
       }
     })();
     inflightRef.current = run;
+    // Cleared AFTER it is assigned: a submit that fails validation settles synchronously, and
+    // clearing it from inside the async body left a stale resolved promise that every later
+    // submit (the corrected value) was deduped against.
+    const clearInflight = () => {
+      if (inflightRef.current === run) inflightRef.current = null;
+    };
+    run.then(clearInflight, clearInflight);
     return run;
-  }, [data, fields, onAdd, onCancel, ui, buildEmpty]);
+  }, [data, fields, onAdd, onCancel, ui, buildEmpty, flagFields]);
 
   // Enter → confirm without closing (rapid entry). Outside-click / parent flush close.
   const handleConfirm = useCallback(() => submitLine({ closeAfterSave: false }), [submitLine]);
@@ -1687,7 +1732,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
     touchedFieldsRef.current.add(key);
     setInvalidFields(prev => {
       if (!prev.has(key)) return prev;
-      const n = new Set(prev);
+      const n = new Map(prev);
       n.delete(key);
       return n;
     });
@@ -1926,7 +1971,7 @@ function coerceFieldValues(valuesRef, fields) {
 /**
  * Inline field that shows selected value and opens modal on click/focus.
  */
-function LookupField({ value, committedValue = null, committedItem = null, fieldKey, placeholder, selectorUrl, selectorContext, token, onSelect, onKeyDown, inputRef, title, drawerKey = 'default', isInvalid, noTruncate = false }) {
+function LookupField({ value, committedValue = null, committedItem = null, fieldKey, placeholder, selectorUrl, selectorContext, token, onSelect, onKeyDown, inputRef, title, drawerKey = 'default', isInvalid, errorId, noTruncate = false }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const Drawer = LOOKUP_DRAWERS[drawerKey] || LOOKUP_DRAWERS.default;
@@ -1949,6 +1994,7 @@ function LookupField({ value, committedValue = null, committedItem = null, field
         // placeholder as a filled field. Presence of the attribute is the
         // signal; its value is deliberately empty.
         {...(value ? {} : { 'data-placeholder': '' })}
+        {...fieldErrorAria(errorId)}
         onClick={() => setOpen(true)}
         onKeyDown={(e) => {
           // Once a value is selected, Enter should bubble up so the row's
@@ -2027,11 +2073,20 @@ function LookupButton({ selectorUrl, selectorContext, token, onSelect, title }) 
   );
 }
 
+/**
+ * The header checkbox state. Without `isRowSelectable` every row is selectable: "all" is the selection having as many
+ * rows as the table (unchanged). With it (ETP-6361: the Invoice Inbox cannot select confirmed / discarded / processing
+ * rows) select-all only picks the selectable rows, so "all" means every selectable row of `filteredData` is selected
+ * (and there is at least one); comparing against ALL rows would leave the box indeterminate forever and the second
+ * click would select again instead of clearing. Ids in `selectedRows` that are not in `filteredData` (a filter changed
+ * under the selection) neither make it "all" nor hide the rest.
+ */
 function computeSelectionState(filteredData, selectedRows, isRowSelectable) {
-  const allSelected = filteredData.length > 0 && selectedRows.size === filteredData.length;
-  const someSelected = selectedRows.size > 0 && !allSelected;
-
   const selectableData = isRowSelectable ? filteredData.filter(isRowSelectable) : filteredData;
+  const allSelected = isRowSelectable
+    ? selectableData.length > 0 && selectableData.every((row) => selectedRows.has(row.id))
+    : filteredData.length > 0 && selectedRows.size === filteredData.length;
+  const someSelected = selectedRows.size > 0 && !allSelected;
   return { allSelected, someSelected, selectableData };
 }
 
@@ -2538,7 +2593,7 @@ function renderMultiFieldHeaderCell(col, { sortColumn, sortDirection, onSort, lo
         })}
       </span>
       {gridReorderHandle(col, gridView, label, ui)}
-      {gridResizeHandle(col, gridView, label, ui)}
+      {gridResizeHandle(col, gridView, label, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2664,7 +2719,13 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
   // formula involved. Must match renderMainColgroup's identical `col.grow`
   // check on the body table's own <col>, or the two drift apart (see
   // StickyHeaderRow's doc comment).
-  const headStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  const baseHeadStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  // Opt-in `col.headerIndentPx`: extra left inset (px) of the header label on top of the cell's
+  // standard 12px padding, for a column whose body cell draws leading media (an avatar) so the
+  // header lines up with the text that follows it instead of with the media.
+  const headStyle = col.headerIndentPx > 0
+    ? { ...baseHeadStyle, paddingLeft: `calc(0.75rem + ${col.headerIndentPx}px)` }
+    : baseHeadStyle;
   // `multiField` columns expose N constituent fields as independently
   // sortable header segments (e.g. "Identifier & Name"); each part cycles the
   // sort on its own NEO field key. Non-multiField columns keep the single-label
@@ -2720,7 +2781,7 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
         </span>
       )}
       {gridReorderHandle(col, gridView, colLabel, ui)}
-      {gridResizeHandle(col, gridView, colLabel, ui)}
+      {gridResizeHandle(col, gridView, colLabel, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2786,6 +2847,7 @@ function TableDataRow({
   token,
   hasDimensionsPanel = false,
   quickActionsColWidthPx = 0,
+  gridViewActive = false,
 }) {
   const isSelectedLine = selectedRowId != null && row.id === selectedRowId;
   const rowDisabled = isRowSelectable && !isRowSelectable(row);
@@ -2825,6 +2887,7 @@ function TableDataRow({
             key={col.key}
             data-testid={`cell-${row.id ?? idx}-${col.key}`}
             data-value={row[col.key] ?? ''}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={[
               'text-sm',
               NUMERIC_FIELD_TYPES.has(col.type) && !isLeftAlignedColumn(col) ? 'text-right tabular-nums' : '',
@@ -3060,6 +3123,9 @@ function renderTableRows({
  * a warning for currencies that had no rate; otherwise the client-side sum of the loaded rows.
  */
 function renderFooterCell({ col, totals, serverTotals, filteredData, sessionCurrency, ui }) {
+  // A caller-supplied footer for a non-summed column (e.g. a "Total" label), ETP-5592.
+  if (typeof col.footer === 'function') return col.footer();
+  if (col.footer != null) return col.footer;
   if (col.type !== 'amount') return '';
   const server = serverTotals?.[col.key];
   if (server) {
@@ -3104,7 +3170,7 @@ function gateRowWriteHandlers(rowQuickActions, windowReadOnly, onDeleteRowProp, 
 function renderFooterRow({
   totals, showFooterTotals, selectable, visibleColumns, filteredData,
   hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui,
+  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui, gridViewActive = false,
 }) {
   if ((!totals && !serverTotals) || !showFooterTotals) return null;
   return (
@@ -3116,6 +3182,7 @@ function renderFooterRow({
         {visibleColumns.map((col) => (
           <TableCell
             key={col.key}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={col.type === 'amount' ? 'tabular-nums text-right font-semibold' : ''}
             data-testid="TableCell__eb5261">
             {/* ETP-5245 — an `amount` column excluded from the total (summable: false)
@@ -3138,6 +3205,8 @@ function renderFooterRow({
  *
  * Props:
  *  - columns: Array<{ key, label, type }>  (type can be 'string' | 'amount' | 'status')
+ *      A column may carry `footer` (a node, or `() => node`) to fill its cell of the footer-totals row (e.g. a "Total" label on
+ *      the first text column); amount columns keep their computed total.
  *  - filters: string[] of column keys that are searchable
  *  - data: array of row objects
  *  - onRowSelect: (row) => void
@@ -3165,10 +3234,13 @@ function renderFooterRow({
  *      total of an amount column over the WHOLE filtered set, in the org currency (ETP-5757); the
  *      footer prefers it over the client-side sum of the loaded rows.
  */
+// Stable default, so `columns` keeps its identity across renders when a caller passes none.
+const EMPTY_COLUMNS = [];
+
 export function DataTable({
   entity,
   specName,
-  columns = [],
+  columns: ownColumns = EMPTY_COLUMNS,
   filters = [],
   data = [],
   onRowSelect,
@@ -3274,6 +3346,9 @@ export function DataTable({
   const { rowWritesOff, onDeleteRow, onEditRow } = gateRowWriteHandlers(
     rowQuickActions, windowReadOnly, onDeleteRowProp, onEditRowProp,
   );
+  // ETP-6591 — the columns a grid-view list surface adds (custom fields), after this table's own ones.
+  const extraColumns = gridView?.extraColumns;
+  const columns = useMemo(() => appendExtraColumns(ownColumns, extraColumns), [ownColumns, extraColumns]);
   const t = useLabel(labelOverrides);
   const tMenu = useMenuLabel();
   const ui = useUI();
@@ -3326,11 +3401,12 @@ export function DataTable({
   }, [data]);
 
   // Report columns to parent (e.g., ListView sort popover)
+  // Only this table's own columns: the extra ones are the caller's, it already knows them.
   useEffect(() => {
-    if (onColumnsReady && columns.length > 0) {
-      onColumnsReady(columns);
+    if (onColumnsReady && ownColumns.length > 0) {
+      onColumnsReady(ownColumns);
     }
-  }, [columns, onColumnsReady]);
+  }, [ownColumns, onColumnsReady]);
 
   const hasColumnFilter = useMemo(() => Object.values(columnFilters).some(v => v), [columnFilters]);
   const hasActiveFilter = searchQuery.length > 0 || hasColumnFilter;
@@ -3833,7 +3909,7 @@ export function DataTable({
               editingRowId, handleRowActivation, hoverRowActions, onSaveRow, onCancelEdit,
               onEditRow, onDeleteRow, deletingRows, setDeletingRows, ui, legacyDeleteEnabled,
               onCloneRow, quickActionsEnabled, rowQuickActions, rowWritesOff, entity, apiBaseUrl, token,
-              hasDimensionsPanel, quickActionsColWidthPx,
+              hasDimensionsPanel, quickActionsColWidthPx, gridViewActive: Boolean(gridView?.active),
             })}
             {addRow?.active && (
               <InlineAddRow
@@ -3877,7 +3953,7 @@ export function DataTable({
           {renderFooterRow({
             totals, showFooterTotals: showFooterTotals && !balanceFooter && !hideDataRows, selectable, visibleColumns, filteredData,
             hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-            hasDimensionsPanel, sessionCurrency, serverTotals, ui,
+            hasDimensionsPanel, sessionCurrency, serverTotals, ui, gridViewActive: Boolean(gridView?.active),
           })}
         </Table>
       </div>

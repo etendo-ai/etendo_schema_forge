@@ -5,7 +5,7 @@ import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
-import { getInvoiceFiscalTargets, isSalesSpec, isSiiInvoiceEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSalesSpec, isSiiInvoiceEligibleByDate, isVerifactuEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
 import { isDraftStatus } from '../../../lib/docStatus.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -42,6 +42,24 @@ export const VERIFACTU_INV_TYPE_OPTIONS = [
   { value: 'R4', labelKey: 'sifDataTabs.option.vfR4' },
   { value: 'R5', labelKey: 'sifDataTabs.option.vfR5' },
 ];
+
+/**
+ * The VERI*FACTU invoice types offered for an invoice of the given kind (ETP-6419): a
+ * rectificative only R1-R5, an ordinary invoice only F1/F2. The same split the backend applies
+ * (`InvoiceSifPreset.vfOfferedInvTypes`, read by `VerifactuInvTypeGuard` and by the invoice-creating
+ * modals' preview), so the SIF tab never offers a code the save would refuse. When the kind is
+ * unknown (`isRectificative` neither `true` nor `false`) every code is offered, as the backend does
+ * when it cannot resolve the document type.
+ */
+export function verifactuInvTypeOptionsFor(isRectificative) {
+  if (isRectificative === true) {
+    return VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('R'));
+  }
+  if (isRectificative === false) {
+    return VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('F'));
+  }
+  return VERIFACTU_INV_TYPE_OPTIONS;
+}
 
 // ETP-5745 CP-16: which active fiscal system(s) still need their own rectification code/motive
 // on a rectificative invoice — the CLIENT-SIDE mirror of
@@ -126,7 +144,7 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
   const orgId = resolveInvoiceOrgId(data, selectedOrg?.id);
   const specName = apiBaseUrl?.split('/').filter(Boolean).pop() || 'sales-invoice';
 
-  const { profile, tbaiRecord, siiRecord, earliestSiiCutoverDate } = useFiscalConfig(orgId, apiBaseUrl);
+  const { profile, tbaiRecord, siiRecord, earliestSiiCutoverDate, earliestVerifactuCutoverDate } = useFiscalConfig(orgId, apiBaseUrl);
   // ETP-6284: 'IVA' | 'IGIC' (AEATSII_CONFIG.TAXTYPE), null while unknown — drives the LC prefix hint.
   const siiTaxType = siiRecord?.taxtype ? String(siiRecord.taxtype).toUpperCase() : null;
   const territory = tbaiRecord?.etsgSifTerritory ?? null;
@@ -141,6 +159,8 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
   // surfaces correctly render. ETP-6598: the reference date is direction-specific
   // (sales: invoice date, purchases: accounting date) — see `getSiiReferenceDate`.
   const siiEligible = showSii && isSiiInvoiceEligibleByDate(data, isSalesSpec(specName), earliestSiiCutoverDate);
+  // ETP-6284: same rule for VERI*FACTU (record creation vs. adoption), as in `useFiscalStatus.js`.
+  const verifactuEligible = showVerifactu && isVerifactuEligibleByDate(data?.created, earliestVerifactuCutoverDate);
   const isPurchaseInvoice = specName === 'purchase-invoice';
   const siiTypeField = isPurchaseInvoice ? 'aeatsiiClaveTipoFc' : 'aeatsiiClaveTipo';
   const siiDescriptionMasterIdentifier = isPurchaseInvoice
@@ -354,6 +374,7 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
     showTbai,
     showVerifactu,
     siiEligible,
+    verifactuEligible,
     isDraft,
     isSentToSii,
     isProcessed,

@@ -1,6 +1,5 @@
 // @covers tools/app-shell/src/pages/AccountSettingsPage.jsx
 // @covers tools/app-shell/src/components/account/SecuritySection.jsx
-// @covers tools/app-shell/src/components/account/SubscriptionSection.jsx
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // @covers tools/app-shell/src/pages/UpgradePage.jsx
 // @covers tools/app-shell/src/lib/upgrade/api.js
@@ -101,7 +100,6 @@ test.describe('Cookie session — requests carry the CSRF proof and no bearer', 
           removable: ['password', 'google'],
         },
       }));
-      await mockGet(page, '**/sws/go/billing/subscription', answer(200, { hasSubscription: false }));
     });
 
     test('changing the password sends the session CSRF proof and no Authorization', async ({ page }) => {
@@ -225,15 +223,10 @@ test.describe('Cookie session — requests carry the CSRF proof and no bearer', 
  * with a Retry that can never succeed, and "we couldn't load your subscription". Nothing was down —
  * the session was — and the one action that helps, signing in again, was offered nowhere.
  *
- * The case that matters most in practice is billing's: it accepts only a platform credential
- * (ETP-5455 decision 1), so a legacy bearer session reads `/me` and is refused by billing. That is
- * why this describe runs on `login()`'s default, which is the bearer scheme (no cookie session).
+ * Runs on `login()`'s default, the bearer scheme (no cookie session). Since ETP-6731 `/account`
+ * no longer reads the subscription (it lives in "Mis empresas"), so `/me` is its only load.
  */
 test.describe('/account with an expired session', () => {
-  const ACCOUNT_OK = answer(200, {
-    authMethods: { password: { enabled: true }, identities: [], removable: [] },
-  });
-
   test.beforeEach(async ({ page }) => {
     await login(page);
   });
@@ -241,7 +234,6 @@ test.describe('/account with an expired session', () => {
   test('a 401 on the account read shows ONE session-expired state, with no error toast or Retry',
     async ({ page }) => {
       await mockGet(page, '**/sws/go/me', UNAUTHORIZED);
-      await mockGet(page, '**/sws/go/billing/subscription', UNAUTHORIZED);
       await gotoAccount(page);
 
       await expect(page.getByTestId('account-settings-session-expired')).toHaveCount(1);
@@ -249,38 +241,23 @@ test.describe('/account with an expired session', () => {
       await expect(page.getByTestId('account-settings-sign-in-again')).toBeVisible();
       await expect(page.getByTestId('account-settings-load-error')).toHaveCount(0);
       await expect(page.getByTestId('account-settings-retry')).toHaveCount(0);
-      await expect(page.getByTestId('SubscriptionSection__unavailable')).toHaveCount(0);
       await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
       // Never signed out automatically: the user reads why first.
       await expect(page).toHaveURL(/\/account/);
     });
 
-  test('billing refusing a session /me accepts shows the same state', async ({ page }) => {
-    await mockGet(page, '**/sws/go/me', ACCOUNT_OK);
-    await mockGet(page, '**/sws/go/billing/subscription', UNAUTHORIZED);
-    await gotoAccount(page);
-
-    await expect(page.getByTestId('account-settings-session-expired')).toBeVisible();
-    await expect(page.getByTestId('SubscriptionSection__unavailable')).toHaveCount(0);
-    await expect(page.getByTestId('account-security-section')).toHaveCount(0);
-  });
-
   test('a server failure keeps the generic error and Retry, not the session-expired state',
     async ({ page }) => {
       await mockGet(page, '**/sws/go/me', answer(500, { error: { code: 'INTERNAL_ERROR', message: 'boom' } }));
-      await mockGet(page, '**/sws/go/billing/subscription', answer(200, { hasSubscription: false }));
       await gotoAccount(page);
 
       await expect(page.getByTestId('account-settings-load-error')).toBeVisible();
       await expect(page.getByTestId('account-settings-retry')).toBeVisible();
       await expect(page.getByTestId('account-settings-session-expired')).toHaveCount(0);
-      // ETP-5443 REVIEW N5: an outage of one section never hides the other.
-      await expect(page.getByTestId('SubscriptionSection__none')).toBeVisible();
     });
 
   test('Sign in again takes the user to the login view', async ({ page }) => {
     await mockGet(page, '**/sws/go/me', UNAUTHORIZED);
-    await mockGet(page, '**/sws/go/billing/subscription', UNAUTHORIZED);
     await gotoAccount(page);
     await expect(page.getByTestId('account-settings-sign-in-again')).toBeVisible();
 

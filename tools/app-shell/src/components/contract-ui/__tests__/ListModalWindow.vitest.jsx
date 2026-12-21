@@ -1253,7 +1253,7 @@ describe('ListModalWindow — read-only view mode', () => {
   // Every way out of the wide view closes it and drops the record URL, not only the Close pill.
   for (const [how, dismiss] of [
     ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
-    ['the dialog X', () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))],
+    ['the dialog X', () => fireEvent.click(screen.getByTestId('list-modal-dialog-close'))],
   ]) {
     it(`${how} closes the wide view and leaves the deep-linked record URL`, () => {
       renderWindow({ window: READ_ONLY, windowName: 'match-rule', recordId: 'ROW-1' });

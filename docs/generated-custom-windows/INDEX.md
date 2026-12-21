@@ -99,7 +99,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | File | Description |
 |------|-------------|
 | [tax.md](tax.md) | Generated tax-rate maintenance window |
-| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249) |
+| [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249); read-only in UI, REST and MCP since ETP-6759 |
 | [tax-report.md](tax-report.md) | Tax and withholding summaries and invoice navigation from the report preview; interactive view (groupings, tax filters, KPIs, tree exports) behind the backend flag `dynamic-tax-report` (ETP-6618) |
 | [fiscal-monitor.md](fiscal-monitor.md) | Custom fiscal monitor window — real-time invoice submission status for SII, TBAI, and Verifactu |
 | [fiscal-config.md](fiscal-config.md) | Custom fiscal configuration window — onboarding wizard (SII/TBAI/Verifactu) and ongoing config maintenance; SIF activation through the backend `fiscalSystemCatalog` / `configureFiscalSystem` actions on `sii-config` (ETP-6053) |
@@ -126,7 +126,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [report-general-ledger.md](report-general-ledger.md) | Contract-driven General Ledger — per-account movements with opening balance, dimension filters (Product lists every active product) and optional grouping; closing entries follow the Trial Balance toggle; behind `dynamic-reports`, interactive account blocks (live filters, account list, running balance, search, date/amount sort, grouping within the account, entry drill, "Abrir mayor completo" from other drills, exports as shown) (ETP-6512) |
 | [profit-loss.md](profit-loss.md) | Contract-driven financial report — the period result as Classic's account-report tree, with contact/product filters and comparison; behind `dynamic-reports`, an interactive view with live filters, columns by month/quarter, a collapsible panel, splits and a ledger/entry/document drill-down; landscape PDF |
 | [report-trial-balance.md](report-trial-balance.md) | Contract-driven trial balance — opening/period/closing balances per account with General Ledger drill-down; dynamic view with level fold, dimensions, comparison and exports (ETP-6084) |
-| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
+| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view (own flag `dynamic-stock-report`) with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
 
 ## Settings
 
@@ -139,7 +139,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [user.md](user.md) | Generated user window — multi-role template composition with a live permission-preview matrix (ETP-4906) and defaults dependencies |
 | [not-posted-documents.md](not-posted-documents.md) | Custom cross-document posting window — aggregates all unposted documents, single-row and bulk Post actions |
 | [acct-process-monitor.md](acct-process-monitor.md) | Synthetic admin-only page (ETP-5269; GA since ETP-6425, no feature flag) — gated only by `capability: isAdminOrClientAdmin` in the menu (visual) and by `NeoAccessHelper.isAdminOrClientAdmin` server-side (the real boundary). Status, next automatic run and execution history of the accounting server process, plus a manual run scoped to the caller's own company. No logs, by design |
-| [custom-fields.md](custom-fields.md) | Synthetic admin page (ETP-6589) — Settings › Campos personalizables: pick a window (named and grouped like the sidebar) and manage its custom fields: create, edit, order, deactivate/reactivate and delete (only while no record has a value, per `valueCount`) fields of type text, number, date or list with inline options. Gated by `capability: [customFields, isAdminOrClientAdmin]` (flag `custom-fields`) in the menu and the page; the backend refuses everything while the flag is off |
+| [custom-fields.md](custom-fields.md) | Synthetic admin page (ETP-6589) — Settings › Campos personalizados: pick a window (named and grouped like the sidebar) and manage its custom fields: create, edit, order, deactivate/reactivate and delete (only while no record has a value, per `valueCount`) fields of type text, number, date or list with inline options. Gated by `capability: [customFields, isAdminOrClientAdmin]` (flag `custom-fields`) in the menu and the page; the backend refuses everything while the flag is off |
 | [conversion-rate-downloader-log.md](conversion-rate-downloader-log.md) | API-only window (ETP-5068) — read-only audit log of automated conversion-rate downloader runs, retired from the Settings menu |
 
 ## Scope

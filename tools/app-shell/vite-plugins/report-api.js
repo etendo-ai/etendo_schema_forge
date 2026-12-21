@@ -29,6 +29,8 @@ const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderA
 const { applyPlaceholders } = await loadReportCli('report-sql');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
 const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportCli('report-branding');
+
+const LOGO_DB_TIMEOUT_MS = 3000;
 const { resolveReportSession, reportAuthErrorBody, assertReportOrgAccess, assertReportAccess } = await loadReportCli('report-auth');
 // isChartTreeRender defaults off until the published core carries ETP-6084.
 // ETP-6417: the same for the grouped listing (`tree: 'groups'`, the Stock report) and the access id a contract may borrow.
@@ -37,6 +39,12 @@ const CHART_TREE_SUPPORTED = typeof buildRenderChartTree === 'function';
 const { buildRenderGroupsTree, groupsTemplateFile } = await loadReportCli('report-groups').catch(() => ({}));
 const GROUPS_TREE_SUPPORTED = typeof buildRenderGroupsTree === 'function';
 const { buildPeriodMeta, normalizeCompareMode, maxPeriodBucketsFor } = await loadReportCli('report-periods');
+// ETP-6711: the Excel opt-in (contract.xlsxSheet: autofilter + frozen header row), the SAME module the report server applies. It needs
+// a core that ships it and jszip resolvable from there; otherwise the Excel simply comes out unfiltered, the export never fails.
+const { xlsxSheetOptionsFor, applyXlsxSheetOptions } = await loadReportCli('xlsx-sheet-options').catch((e) => {
+  console.warn(`[report-api] xlsxSheet post-processing disabled (${e.message.split('\n')[0]})`);
+  return {};
+});
 
 const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
 const ROOT = resolve(ARTIFACTS_DIR, '..');
@@ -252,8 +260,12 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     // Stock Report) — the logo silently never resolved for any of them. Opens
     // a short-lived pool just for this lookup, same per-request-Pool pattern
     // every other branch already uses.
+    // The logo is optional and the DB is used for nothing else here: a failed
+    // lookup (e.g. a gradle.properties pointing at a stopped DB) renders without
+    // a logo instead of failing the whole report. A DB that accepts the
+    // connection but never answers times out instead of hanging (ETP-6864).
     let companyLogoDataUrl;
-    {
+    try {
       const gradlePath = findGradleProps();
       if (gradlePath) {
         const gradle = parseGradleProps(gradlePath);
@@ -265,6 +277,9 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
           password: gradle['bbdd.password'],
           database: gradle['bbdd.sid'],
           max: 1,
+          // A DB that never answers must not hang the render: cap both the connect and the query.
+          connectionTimeoutMillis: LOGO_DB_TIMEOUT_MS,
+          query_timeout: LOGO_DB_TIMEOUT_MS,
         });
         try {
           companyLogoDataUrl = await resolveCompanyLogoDataUrl(logoPool, {
@@ -274,6 +289,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
           await logoPool.end();
         }
       }
+    } catch (err) {
+      console.warn(`[report-api] company logo lookup failed, rendering without a logo: ${err.message}`);
     }
 
     return { rows, contract, neoMeta, companyLogoDataUrl };
@@ -578,6 +595,8 @@ export default function reportApiPlugin(options = {}) {
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
                 // Scoped by the product's own org and the session's role orgs below, like the servlet.
                 'product-all': productQuery,
+                // ETP-6711: stockable products OR the ones with stock rows in scope (mirrors the servlet's buildStockableProductQuery; see below).
+                'product-stockable': productQuery,
                 'warehouse': {
                   fromWhere: `FROM m_warehouse WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
@@ -677,8 +696,8 @@ export default function reportApiPlugin(options = {}) {
                 },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
-              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
-              const PRODUCT_SELECTORS = ['product', 'product-all'];
+              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'product-stockable': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
+              const PRODUCT_SELECTORS = ['product', 'product-all', 'product-stockable'];
               const UNSTOCKED_PRODUCT_SELECTOR = PRODUCT_SELECTORS[1]; // the one with no stock clause, scoped by the product's own org
               const queryCfg = queries[type];
               if (!queryCfg) throw new Error(`Unknown selector type: ${type}`);
@@ -761,6 +780,28 @@ export default function reportApiPlugin(options = {}) {
                 whereFragments.push(
                   `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`
                 );
+              }
+
+              // ETP-6711: product-stockable = (active stockable product, isstocked 'Y' and producttype 'I', scoped by the product's own org
+              // and the role's orgs, the latter always applied: an empty list matches nothing) OR (the "product" selector's stock rows in scope). Mirrors ReportSelectorsServlet.buildStockableProductQuery.
+              if (type === 'product-stockable') {
+                const stockable = ["m_product.isstocked = 'Y' AND m_product.producttype = 'I'"];
+                values.push(roleOrgIds);
+                stockable.push(`m_product.ad_org_id = ANY($${values.length})`);
+                const history = [];
+                if (selectedWarehouseIds.length > 0) {
+                  values.push(selectedWarehouseIds);
+                  history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.m_warehouse_id = ANY($${values.length}))`);
+                }
+                if (selectedOrgId) {
+                  values.push(selectedOrgId);
+                  const org = `$${values.length}`;
+                  stockable.push(`(ad_isorgincluded(m_product.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, m_product.ad_org_id, m_product.ad_client_id) <> -1)`);
+                  history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND (ad_isorgincluded(l.ad_org_id, ${org}, m_product.ad_client_id) <> -1 OR ad_isorgincluded(${org}, l.ad_org_id, m_product.ad_client_id) <> -1))`);
+                }
+                values.push(roleOrgIds);
+                history.push(`EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`);
+                whereFragments.push(`AND ((${stockable.join(' AND ')}) OR (${history.join(' AND ')}))`);
               }
 
               // product-all is scoped by the product's own org (the servlet's `m_product.ad_org_id IN (:roleOrgIds)`).
@@ -1085,8 +1126,11 @@ export default function reportApiPlugin(options = {}) {
 
             const contentType = jsRes.headers.get('content-type') || 'text/html';
             res.setHeader('Content-Type', contentType);
-            const buffer = Buffer.from(await jsRes.arrayBuffer());
-            res.end(buffer);
+            const body = Buffer.from(await jsRes.arrayBuffer());
+            // ETP-6719: a CSV starts with the UTF-8 BOM (same as the deployed report server), or Excel mangles accents.
+            // ETP-6711: an Excel whose template opts in (contract.xlsxSheet) gets a frozen header row and an autofilter, exactly as in the report server.
+            const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
+            res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
             // ETP-6239: a bad `periods` value is the caller's, not a server failure.
             res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;

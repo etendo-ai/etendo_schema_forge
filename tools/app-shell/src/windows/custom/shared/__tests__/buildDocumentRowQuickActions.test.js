@@ -6,7 +6,7 @@ import {
   buildMenuActionExecutedHandler,
   buildDocumentRowQuickActionsPostMenu,
 } from '../buildDocumentRowQuickActions.js';
-import { setPeriodRecovery } from '../../../../lib/periodNotAvailable.js';
+import { setPeriodRecovery, setDocumentNoRecovery, documentNoRecoveryFor } from '../../../../lib/periodNotAvailable.js';
 
 const UNPOST_ACTION = { key: 'unpost', labelKey: 'unpost', neoAction: 'unpost', successKey: 'documentUnposted', destructive: true };
 const POST_ACTION = { key: 'post', labelKey: 'post', neoAction: 'post', successKey: 'documentPosted' };
@@ -204,6 +204,23 @@ describe('buildDocumentRowQuickActions', () => {
         assert.deepEqual(go.mock.calls[0].arguments, ['2027-01-15']);
       } finally {
         setPeriodRecovery(null);
+      }
+    });
+
+    it('offers Document Sequence on a Post refused for a duplicate document number (ETP-6876)', () => {
+      const errorSpy = mock.method(toast, 'error', () => {});
+      const visited = [];
+      setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), (path) => visited.push(path)));
+      try {
+        const handler = buildMenuActionExecutedHandler(fakeUi, () => {});
+        handler(POST_ACTION, { success: false, message: 'x', messageKeys: ['DifferentDocumentNo'] },
+          { id: 'r1' });
+        const [, options] = errorSpy.mock.calls[0].arguments;
+        assert.equal(options.action.label, '__duplicateDocumentNoOpenSequences__');
+        options.action.onClick();
+        assert.deepEqual(visited, ['/document-sequence']);
+      } finally {
+        setDocumentNoRecovery(null);
       }
     });
 

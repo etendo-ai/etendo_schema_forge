@@ -362,8 +362,9 @@ not a shared component, so these changes affect no other window.
 
 - **"Cancelar" was removed.** It only called `navigate(-1)`. (The wizard's detail screen keeps its
   own "Cancelar", which hands over to the configured page.)
-- **"Guardar" is enabled only while something is unsaved** (or while a complementary SIF is being
-  added — that save is what finishes the "adding" state). Each section (`SiiSection`,
+- **"Guardar" is enabled only while something is unsaved.** (Until ETP-6759 it was also enabled
+  while a complementary SIF was being "added"; that state is gone, see "Añadir SII: confirmation"
+  below.) Each section (`SiiSection`,
   `TbaiSection`, `VerifactuSection`) reports its state through `onDirtyChange`, computed by
   `useFormDirty.js` — the same serialized-baseline comparison as the Organization window's
   unsaved-changes banner (`OrganizationPage.jsx` `seededBaseline`): the form is serialized at mount
@@ -376,8 +377,7 @@ not a shared component, so these changes affect no other window.
   hides the other section (`hidden` on `FiscalConfigPage__siiPane` / `FiscalConfigPage__tbaiPane`),
   so its unsaved edits survive a switch back and forth, and the page's dirty flag (the OR of both
   sections) keeps "Guardar" enabled and the unsaved-changes guard armed while either tab is dirty.
-  Save runs `saveSections`: every dirty section, plus the complementary record being added, one
-  after the other (ETP-5112: never two PUTs at once). A clean section is not re-saved, because its
+  Save runs `saveSections`: every dirty section, one after the other (ETP-5112: never two PUTs at once). A clean section is not re-saved, because its
   validation could fail behind a hidden tab where nobody sees it. Every section is attempted even
   if an earlier one fails; the first failure is shown in the org bar as before, and its tab is
   brought to the front so the section's own error is visible. After a successful save both
@@ -446,7 +446,7 @@ When `forceTestMode` is `true` the window becomes **read-only**:
   lock (ETP-4785), OR'd together: `isLocked = isEtendoTrue(record?.isReady) || !!locked`.
   `SiiSection` and `TbaiSection` gained the identical `locked` prop and guard so all three
   sections lock the same way.
-- The page-level Save button is disabled (`disabled={saving || !orgId || forceTestMode || !(isDirty || addingComplementary)}` — the last term is the ETP-5831 unsaved-changes rule).
+- The page-level Save button is disabled (`disabled={saving || !orgId || forceTestMode || !isDirty}` — the last term is the ETP-5831 unsaved-changes rule).
 - The "Añadir SII" complementary action (`canAddComplementary`; since ETP-6053 SII is the only
   system that can be added, and only on a TicketBAI-alone profile) is hidden — creating
   a new active fiscal system record is itself a kind of activation forced-test-mode must block.
@@ -575,13 +575,12 @@ now uses a dedicated `fiscal.territory.system.verifactu` i18n key ("VERI*FACTU")
 sharing `fiscal.territory.system.siiver` with `baleares`/`canarias`.
 
 **Not changed / accepted as-is:** the `siiver` territory GROUP header shared by
-`baleares`/`canarias`/`ceuta` ("SII / VERI*FACTU" / *"Se preguntará según tu volumen de
-facturación"*) still describes the group as a whole rather than per-territory — restructuring
-the group itself (splitting Ceuta/Melilla into its own group row) is a larger structural/visual
-change than this fix warrants and was left out of scope; only the per-territory badge on the
-individual card was corrected. Note that this group hint
-(`fiscal.territory.group.siiver.desc`) still mentions the billing volume, while the question it
-announces is now "¿Estás obligado al SII?".
+`baleares`/`canarias`/`ceuta` ("SII / VERI*FACTU" / *"Se preguntará si estás obligado al
+SII"*) still describes the group as a whole rather than per-territory — restructuring the group
+itself (splitting Ceuta/Melilla into its own group row) is a larger structural/visual change
+than this fix warrants and was left out of scope; only the per-territory badge on the
+individual card was corrected. The group hint (`fiscal.territory.group.siiver.desc`) no longer
+mentions the billing volume: it announces the "¿Estás obligado al SII?" question (ETP-6598).
 
 ### Error-message bug — investigated, NOT fixed here (out of scope)
 
@@ -655,7 +654,7 @@ The window no longer builds or posts the config records itself. The onboarding w
 |---|---|
 | `GET /sii-config/siiConfiguration/{orgId}/action/fiscalSystemCatalog` (`useFiscalCatalog`) | `systems` per territory: the manual screen's choices (`allowedSystemsFor`) and the SII veto of `resolveSystem` (Ceuta/Melilla → VERI*FACTU). The record values per territory: which territory a stored configuration belongs to (`territoryOfRecords`, the "Estado" panel). A failed read shows a `fiscal.catalog.err.load` banner over the wizard |
 | `POST /sii-config/siiConfiguration/{orgId}/action/configureFiscalSystem` `{system, territory}` | The wizard's "Confirmar": the server validates and creates the records; the window reads them back (`fetchCreatedRecords`) for the detail step |
-| same, `{system: 'SII'}` | "Añadir SII" (`useFiscalConfig.createComplementary(orgId)`, offered only on a TicketBAI-alone profile): no territory, the server takes the TicketBAI's. The created SII record is put straight into the hook's state and the profile re-detected, so the "Estado" panel and the tabs show SII + TicketBAI at once — not a refetch, which would flip `loading` and unmount the tab being edited |
+| same, `{system: 'SII'}` | "Añadir SII" (`useFiscalConfig.createComplementary(orgId)`, offered only on a TicketBAI-alone profile, run from the `AddSiiDialog` confirmation since ETP-6759): no territory, the server takes the TicketBAI's. The created SII record is put straight into the hook's state and the profile re-detected, so the "Estado" panel and the tabs show SII + TicketBAI at once; the page then re-reads the configuration with `refetch({ silent: true })` (no `loading` flip, no skeleton) to reconcile with what the server stored |
 
 **Which access gates them.** Both actions hang off `sii-config`, so NEO gates them on the role's
 access to the **SII Configuration window** — the window this page is gated on (see "Window-access
@@ -674,8 +673,8 @@ file and asserts `FiscalSifRules.catalog()` equals it; both suites pin its SHA-2
 cannot change on one side without the other.
 
 Rules and refusals (messages in the user's language, shown where the wizard and "Añadir SII"
-showed errors before — below the confirm button, and in the `fiscal.addComplementary.err.createFailed`
-banner):
+showed errors before — below the confirm button, and, for "Añadir SII", as
+`fiscal.addComplementary.err.createFailed` inside the confirmation dialog since ETP-6759):
 
 | Rule | Refusal |
 |---|---|
@@ -685,6 +684,52 @@ banner):
 | never on the `*` organization (`0`) | `ETGO_FiscalSifOrgStar` — "No se puede activar un sistema de facturación en la organización «*». Usa la organización de tu empresa." |
 
 Two activations of the same organization never overlap: the action locks the organization's `AD_OrgInfo` row before its "one active SIF" checks, and holds it until its records are committed, so the second one waits and is then refused (see neo-headless §4.12.1.10). The catalog action answers `GET` only.
+
+### "Añadir SII": confirmation (ETP-6759)
+
+The server stores the SII record **active**, in the TicketBAI configuration's environment —
+production included — the moment `configureFiscalSystem` answers. The two share an environment
+because both follow the client preference `ETSG_ForceTestMode`, not because the activation copies
+TicketBAI's `PRODUCTION_ENV`: `SiiForceTestModeEventHandler` (SII) and `ForceTestModeEventHandler`
+(TicketBAI) overwrite the production flag from the preference on every insert or update of a config,
+whatever the payload says, and updating the preference through the DAL cascades to the client's
+active configs. Changing the preference **by SQL does not cascade** (no observer fires): the existing
+configs keep their old flag until they are next saved, and a SII added then can differ from
+TicketBAI. "Añadir SII" is refused in forced test mode, so whenever it is available the environment
+is production. The dialog's production warning reads the TicketBAI config's flag.
+
+The kebab item used to fire that
+call on a single click, with the menu showing "Creando…" and no confirmation. Now:
+
+- The kebab item (`FiscalConfigPage__addComplementary`) only opens `AddSiiDialog.jsx` (same
+  `Dialog` shape as `ChangeSifDialog`): title `fiscal.addComplementary.confirm.title`, body
+  `fiscal.addComplementary.confirm.body`, and — when the "Estado" panel's configuration is in
+  production — a warning `InfoBanner` (`AddSiiDialog__productionWarning`,
+  `fiscal.addComplementary.confirm.production`). Cancel closes it with nothing activated.
+- Confirm (`AddSiiDialog__confirm`, `fiscal.addComplementary.confirm.action`) runs
+  `createComplementary`; the button shows the spinner and "Creando…" while it is in flight and
+  cancel is disabled. A refusal is shown inside the dialog (`AddSiiDialog__error`), which stays
+  open; closing it clears the message.
+- On success the dialog closes, the SII tab is brought to the front and the page re-reads the
+  configuration silently (`useFiscalConfig` `load({ silent: true })`: no `loading` flip, and a
+  failed silent read keeps what is on screen). The tabs bind the stored records.
+- There is no "adding" edit mode any more (`addingComplementary`, `complementaryRecord`,
+  `tabSectionBinding` and the org-bar error strip are gone): the record is already stored and
+  active, so "Guardar" stays disabled until a field is edited.
+
+`useFiscalConfig` also remembers the last configuration loaded per NEO base + organization
+(module-level, `fiscalConfigCache.js`): a consumer that mounts again — the invoice
+toolbar's fiscal badges, the kebab's «Enviar a SII/TicketBAI» entry — starts from it instead of
+`profile: null` and still re-reads (ETP-6759, see sales-invoice.md). Its rules:
+
+- **One organization never shows another one's configuration.** A successful read (and "Añadir SII")
+  stores its result under the organization it was made for; an answer or a failure for an
+  organization that is no longer the current one is ignored. When the organization changes, the hook
+  starts at once from what it remembers of the new one, or from an empty state, even if its read fails.
+- **One user never starts from another one's records.** `App.jsx` (`clearSessionScopedState`) clears
+  it on logout and whenever the session passes to another user, client or role
+  (`syncFiscalConfigCacheWithSession`). A read that started before the clear is not stored when it
+  lands. A token rotation and an organization switch keep it.
 
 What stays in the window is presentation only: `fiscalCatalog.js` keeps the territory order, the
 wizard's questions (`regime`, `askNational`, `askVolume`) and the labels; no allowed systems and
@@ -747,6 +792,7 @@ environment, enrollment dates or submission cadences.
 13. (ETP-5272) With the AD_Preference "Fuerza SII/TicketBAI/VeriFactu a modo prueba" active, open `/fiscal-config` for a configured org and confirm: the `FiscalConfigPage__testModeBanner` warning appears, all section inputs are disabled, the page Save button is disabled, and "Añadir SII" is absent from the kebab menu — while "Change SIF" (if present) and certificate upload remain usable. Deactivate the preference and confirm the window returns to its normal editable state.
 14. (ETP-5272) Simulate a `/sws/neo/fiscal-test-mode` fetch failure (network block or 500 in devtools) and confirm the window stays fully editable — fail-open — while a `console.warn` is logged.
 15. (ETP-5272 follow-up — wizard lock) With the AD_Preference active, open `/fiscal-config` for a brand-new org (no SII/TBAI/Verifactu records) and confirm the onboarding wizard shows the `OnboardingWizard__testModeBanner` warning on every step. Pick a territory and reach the confirm screen — the activate button (`OnboardingWizard__confirmActivateButton`) must be disabled, and clicking it must not create any config record (check the DB / network tab). Deactivate the preference and confirm the same wizard flow now creates the record and reaches the detail step and then the configured page normally.
+16. (ETP-6759) With a TicketBAI-alone org, open the kebab and click "Añadir SII": the `AddSiiDialog` opens and nothing is created yet (check the network tab). With the TicketBAI configuration in production the `AddSiiDialog__productionWarning` banner shows. Cancel closes it with no request. Open it again and confirm: the dialog closes, the SII tab comes to the front, both tabs and the "Estado" panel show SII + TicketBAI without a page reload or skeleton, and "Guardar" stays disabled until a field is edited.
 
 ## Automated evidence
 

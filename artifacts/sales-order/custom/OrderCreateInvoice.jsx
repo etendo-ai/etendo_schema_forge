@@ -12,7 +12,7 @@ import { emitSurveyTrigger } from '@/lib/surveys/survey-engine.js';
 import { useOrderPdf } from '@/windows/custom/shared/useOrderPdf.js';
 import { readOrderPendingDocs, readPendingInvoiceAmount, PENDING_INVOICE_AMOUNT } from '@/windows/custom/shared/orderPendingDocs.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
-import { isDraftStatus } from '@/lib/docStatus.js';
+import { orderSummary, selectedDocIds } from '@/windows/custom/shared/orderSummary.js';
 import { ETGO_DTO_PRODUCT_ID } from '@/lib/documentTotals.js';
 import { translateBackendError, translateBackendErrorBody, translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 // ETP-5024 x ETP-4576: this modal used to hand-build its headers, and they were missing
@@ -51,69 +51,6 @@ const manageDocsLabel = (ui, needsShip, needsInvoice) => {
 // ETP-6575 — option ids of the two document cards (ActionChoiceModal, multiple mode).
 const OPTION_SHIPMENT = 'shipment';
 const OPTION_INVOICE = 'invoice';
-// Shown in the summary while the line count is still being fetched.
-const LINE_COUNT_PENDING = '…';
-
-/**
- * Subtotal and total shown in the popups' summary strip.
- *
- * Apply etgoTotalDiscount client-side only while the order is still in DR — at
- * that point TotalDiscountService has not yet materialized the ETGO_DTO line, so
- * the server totals are pre-discount and we show the user what the totals WILL be
- * once the order transitions to CO. After CO the totals already reflect the
- * discount and any extra factor would double-apply it.
- */
-function orderSummaryAmounts(d) {
-  const discountPct    = Number(d.etgoTotalDiscount ?? 0);
-  const isPreCompletion = isDraftStatus(d.documentStatus);
-  const discountFactor = (isPreCompletion && discountPct > 0) ? (1 - discountPct / 100) : 1;
-  // Same accounting rule as DocumentTotalsPanel: the displayed total must equal
-  // round(net × factor) + round(tax × factor), not round(gross × factor).
-  // Avoids the 1-cent double-rounding drift versus the order's right panel and
-  // the printed invoice (AEAT/Modelo 303 rule "base + IVA = total").
-  const round2        = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
-  const grossBase     = Number(d.grandTotalAmount) || 0;
-  const netBase       = Number(d.summedLineAmount ?? d.totalLines ?? grossBase) || 0;
-  const totalLines    = round2(netBase * discountFactor);
-  // ETP-5132 (confirm-modal regression) — grandTotal must be grossBase as-is, NOT
-  // totalLines + a client-recomputed tax delta. grossBase (grandTotalAmount) is
-  // ALREADY GET-time-compensated for the pending total discount by
-  // AbstractOrderHeaderHandler.applyTotalDiscountToRecord() (ETP-4029) whenever
-  // isPreCompletion is true, so re-applying discountFactor here double-discounts
-  // it. Only netBase (summedLineAmount) is never backend-compensated, which is
-  // why totalLines above still needs the client-side discountFactor.
-  const grandTotal    = grossBase;
-  return { totalLines, grandTotal };
-}
-
-/**
- * ETP-6575 — the summary strip both popups share (same 5 columns as the quotation confirm
- * popup): Pedido, Contacto, Líneas, Subtotal, Total.
- */
-function orderSummary(ui, d, lineCount, totalTestId) {
-  const currency = d['currency$_identifier'] || '';
-  const { totalLines, grandTotal } = orderSummaryAmounts(d);
-  return {
-    columns: [
-      { key: 'documentNo', label: ui('order') },
-      { key: 'contact', label: ui('contact') },
-      { key: 'lines', label: ui('lines') },
-      { key: 'subtotal', label: ui('subtotal') },
-      { key: 'total', label: ui('total'), testId: totalTestId },
-    ],
-    data: {
-      documentNo: d.documentNo || '',
-      contact: d['businessPartner$_identifier'] || '',
-      lines: lineCount ?? LINE_COUNT_PENDING,
-      subtotal: formatCurrency(currency, totalLines),
-      total: formatCurrency(currency, grandTotal),
-    },
-  };
-}
-
-/** Checked option ids from the two booleans each popup keeps. */
-const selectedDocIds = (shipment, invoice) =>
-  [shipment && OPTION_SHIPMENT, invoice && OPTION_INVOICE].filter(Boolean);
 
 function Spinner() {
   return (
@@ -755,7 +692,7 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const {
     needsShip, needsInvoice,
     qtyOrdered, qtyDelivered, qtyPending,
-    totalOrder, totalInvoiced, totalPending,
+    totalOrder, totalPending,
     lineCount,
   } = derived;
 
@@ -777,11 +714,12 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   // backend with the action's own rule (net of draft invoices, shipment-scoped, global discount)
   // and annotated on the order's single-record GET. Without it (a list row, a legacy backend) the
   // old derivation stays: order total − completed invoices.
+  // The card shows only the pending figure, even when part of the order is already invoiced: an
+  // «X / total invoiced» prefix read as a sum the pending figure does not always complete (the
+  // invoicing rule is not uniform per line), so the one amount shown is the one that gets invoiced.
   const pendingToInvoice = readPendingInvoiceAmount(d) ?? totalPending;
   const invoiceSubtitle = totalOrder !== 0
-    ? (totalInvoiced > 0
-        ? ui('soAmountInvoicedOf', { invoiced: formatCurrency(currency, totalInvoiced), total: formatCurrency(currency, totalOrder), pending: formatCurrency(currency, pendingToInvoice) })
-        : ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) }))
+    ? ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) })
     : ui('soCreateInvoiceCheckDesc');
 
   // ETP-5381: with only ONE action left, the tick is a confirmation of a confirmation. The user

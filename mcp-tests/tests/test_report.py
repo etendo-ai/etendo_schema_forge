@@ -216,6 +216,37 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(summary["official"])
         self.assertIn("OFFICIAL", report.render_markdown(summary).splitlines()[0])
 
+    def test_a_stopped_run_is_a_partial_evaluation_in_the_summary_and_the_headline(self):
+        # ETP-6861: what a stopped run measured still counts, but it says it is not the whole suite.
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(freshnessPolicy="reused", execution={
+            "complete": False,
+            "stopReason": {"kind": "mcpAuth", "target": "holded", "status": 401,
+                           "detail": "holded's MCP server rejected the token (401) and refreshing it did not help"},
+            "attempts": {"local": {"planned": 30, "started": 20, "replacements": 1},
+                         "holded": {"planned": 30, "started": 12, "replacements": 0}}}))
+        summary = report.build_summary(cmp_dir)
+        execution = summary["execution"]
+        self.assertEqual(execution["evaluation"], "partial")
+        self.assertEqual((execution["plannedAttempts"], execution["startedAttempts"]), (60, 32))
+        self.assertEqual(execution["tasks"]["notEvaluable"], len(summary["notEvaluable"]))
+        self.assertTrue(summary["official"], "partial is apart from official")
+        md = report.render_markdown(summary).splitlines()
+        self.assertTrue(md[0].endswith(" — OFFICIAL (reused environment) · PARTIAL"), md[0])
+        self.assertTrue(md[2].startswith("**Evaluación parcial**: la corrida se detuvo (holded's MCP server"), md[2])
+        self.assertIn("32 de 60 intentos planificados", md[2])
+
+    def test_a_complete_run_and_a_legacy_one_carry_no_partial_flag(self):
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(execution={"complete": True, "stopReason": None, "attempts": {}}))
+        summary = report.build_summary(cmp_dir)
+        self.assertEqual(summary["execution"]["evaluation"], "complete")
+        self.assertNotIn("PARTIAL", report.render_markdown(summary))
+        # The fixture predates the field: nothing says how far it ran.
+        legacy = report.build_summary(FIXTURE)["execution"]
+        self.assertEqual(legacy["evaluation"], "unknown")
+        self.assertNotIn("Evaluación parcial", report.render_markdown(report.build_summary(FIXTURE)))
+
     def test_a_reused_run_counts_clean_as_official_but_never_dirty(self):
         # ETP-6649: --accept-reused (the weekly CI) takes `clean`; `dirty` stays unofficial.
         cmp_dir = _copy_fixture()
@@ -239,10 +270,18 @@ class SummaryTest(unittest.TestCase):
     def test_a_comparison_without_a_policy_reads_as_fresh(self):
         self.assertEqual(self.summary["freshnessPolicy"], "fresh")
 
-    def test_the_summary_carries_each_target_catalogue_size(self):
-        # ETP-6649: ACE-p in etendo-kpis reads the exact tools/list size from the summary.
-        self.assertEqual(self.summary["catalogues"], {"local": {"bytes": 2000, "toolCount": 28},
-                                                      "holded": {"bytes": 8000, "toolCount": 180}})
+    def test_a_reused_reference_and_its_stale_probes_are_named(self):
+        # ETP-6649: the weekly CI reuses Holded's last measurement; the report says which and what is stale.
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(reference={
+            "compareId": "20261215T030000-cmp-ref1", "startedAt": "2026-12-15T03:00:00Z", "target": "holded",
+            "reused": 6, "staleProbes": ["q-tokens-missing"]}))
+        summary = report.build_summary(cmp_dir)
+        self.assertEqual(summary["reference"]["staleProbes"], ["q-tokens-missing"])
+        md = report.render_markdown(summary)
+        self.assertIn("Reference **holded** reused from `20261215T030000-cmp-ref1`", md)
+        self.assertIn("1 stale, not evaluable until holded is measured again: `q-tokens-missing`", md)
+        self.assertIsNone(self.summary["reference"])
 
     @staticmethod
     def _fresh_with_unverifiable(unverifiable, status="fresh"):

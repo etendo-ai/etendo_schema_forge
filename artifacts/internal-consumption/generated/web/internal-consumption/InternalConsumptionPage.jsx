@@ -8,6 +8,7 @@ import InternalConsumptionForm from './InternalConsumptionForm';
 import InternalConsumptionLineTable from './InternalConsumptionLineTable';
 import InternalConsumptionLineForm from './InternalConsumptionLineForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import InternalConsumptionBottomPanel from '../../../custom/InternalConsumptionBottomPanel';
 import InternalConsumptionActions from '../../../custom/InternalConsumptionActions';
 import catalogs from './mockCatalogs';
@@ -212,7 +213,7 @@ export default function InternalConsumptionPage({ windowName, recordId, ...props
         hideDeleteWhenComplete
         hidePrint
         noHeaderBorder
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Internal_Consumption", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Internal_Consumption", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "internal-consumption", tableName: "M_Internal_Consumption", config: {} } }]}
         bottomSection={InternalConsumptionBottomPanel}
         customMenuContent={InternalConsumptionActions}
         menuActions={({ data, status }) => [

@@ -20,8 +20,8 @@ import { AGING_FILTER_TYPES, REPORT_EVENTS, filterTypeOf, trackReportEvent, useR
 import { endShortcutState } from './dynamicDates.js';
 import { readReportUrlState, urlStateSpec } from './reportUrlState.js';
 import {
-  agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingExportShowDetails, agingFilterRows, agingInitialState, agingNextSort,
-  agingOverdueRows, agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
+  agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingExportScope, agingFilterRows, agingInitialState, agingNextSort,
+  agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
 } from './agingReport.js';
 import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 
@@ -33,7 +33,7 @@ import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, bas
  * Generic for any aging report: where it reads (`/sws/neo/<report>`, the contract's `neo`) and which window opens an
  * invoice (`docWindow`) come from the report, never from its name. The handler is asked for the documents always, so
  * expanding a contact is instant (`showDetails: true`); the footer is added up here from the rows shown. Exports
- * (`/api/reports/:id/render`) send the same params: `showDetails` is true when any contact is open, else the summary.
+ * (`/api/reports/:id/render`) send the same filters and the IDs of the visible and expanded contacts.
  */
 
 const AGING_REQUIRED = Object.freeze(['orgId', 'currentDate']);
@@ -80,10 +80,11 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
   const bracketDefaults = useMemo(() => agingBracketDefaults(report), [report]);
   // Active limits that do not ascend (90 / 30) make no sense: nothing is sent, the last good answer stays and the exports wait.
   const bracketsError = agingBracketsError(state);
+  const overdueOnly = state.overdueOnly === true;
   const queryParams = useMemo(
     () => agingQueryParams(state, defaults.acctSchemaId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the state keys the request reads are listed here
-    [state.orgId, state.dateTo, state.bPartnerId, state.column1, state.column2, state.column3, state.column4, defaults.acctSchemaId],
+    [state.orgId, state.dateTo, state.bPartnerId, state.column1, state.column2, state.column3, state.column4, overdueOnly, defaults.acctSchemaId],
   );
   const endpoint = useMemo(() => ({
     url: reportSource.url,
@@ -92,7 +93,17 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
     select: (answer) => answer?.response ?? null,
   }), [reportSource]);
   // The first request waits for the accounting schema (one light request), so it never runs on the handler's own guess.
-  const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, endpoint, required: AGING_REQUIRED, enabled: !defaults.loading && !bracketsError });
+  const { data: answer, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, {
+    locale,
+    endpoint,
+    required: AGING_REQUIRED,
+    enabled: !defaults.loading && !bracketsError,
+  });
+  // The last good answer stays (dimmed) while the next one loads and after a failure, also across a "Solo vencido" toggle.
+  // The table renders it in ITS OWN mode (`shownOverdue`), never the checkbox's, so columns and amounts cannot mix;
+  // the exports and the request use the current toggle (`overdueOnly`).
+  const data = answer;
+  const shownOverdue = data?.meta?.overdueOnly === true;
   const paramsKey = JSON.stringify(queryParams);
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode });
   const tpl = useReportLayout(report, { emit: telemetry.emit, restored: {} });
@@ -100,14 +111,14 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
 
   const rows = useMemo(() => data?.data ?? [], [data]);
   const brackets = useMemo(() => agingBracketColumns(data?.meta), [data]);
-  const fields = useMemo(() => agingAmountFields(brackets), [brackets]);
+  const fields = useMemo(() => agingAmountFields(brackets, shownOverdue), [brackets, shownOverdue]);
 
   // Client-side search and order (the handler answers every contact; nothing here asks it again).
   const [text, setText] = useState('');
   const [sort, setSort] = useState(DEFAULT_SORT);
-  // "Solo vencido" is client-side too: it never reaches the request or the exports.
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const shown = useMemo(() => agingSortRows(agingFilterRows(agingOverdueRows(rows, overdueOnly), text), sort), [rows, overdueOnly, text, sort]);
+  // "Actual" does not exist in the overdue answer: a sort on it falls back to the default while that answer is shown.
+  const shownSort = shownOverdue && sort.field === 'current' ? DEFAULT_SORT : sort;
+  const shown = useMemo(() => agingSortRows(agingFilterRows(rows, text), shownSort), [rows, text, shownSort]);
   const totals = useMemo(() => agingTotals(shown, fields), [shown, fields]);
 
   // Folding: every contact closed (the summary), `all` flips the base, `flipped` holds the contacts toggled since.
@@ -130,12 +141,14 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
     if (!agingBracketsError({ ...state, ...patch }) && JSON.stringify(next) !== paramsKey) telemetry.markFilter(filterTypeOf(patch, AGING_FILTER_TYPES));
     change(patch);
   };
+  const changeOverdueOnly = (checked) => {
+    change({ overdueOnly: checked });
+  };
   const reset = () => {
     setState(agingInitialState(selectedOrgId, today, report, pickers));
     refold(false);
     setText('');
     setSort(DEFAULT_SORT);
-    setOverdueOnly(false);
   };
 
   const openDoc = layout.drill && reportSource.docWindow
@@ -162,8 +175,7 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
         locale,
         params: {
           ...queryParams,
-          // With a contact open the documents print, else only the summary (the export cannot fold a single contact).
-          showDetails: agingExportShowDetails(rows, fold),
+          ...agingExportScope(shown, fold),
           // The exported header names the filters, not their ids.
           _display_orgId: orgName,
           ...Object.fromEntries(pickers.map(({ name }) => [`_display_${name}`, state[`_display_${name}`]])),
@@ -200,7 +212,7 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
       shortcut={shortcut}
       onShortcut={(kind) => shortcutDates[kind] && userChange({ dateTo: shortcutDates[kind] })}
       overdueOnly={overdueOnly}
-      onOverdueOnly={setOverdueOnly}
+      onOverdueOnly={changeOverdueOnly}
       orgs={orgs}
       pickers={pickers}
       label={label}
@@ -238,9 +250,10 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
           <DynamicAgingTable
             rows={shown}
             brackets={brackets}
+            overdueOnly={shownOverdue}
             fold={fold}
             onToggle={toggleContact}
-            sort={sort}
+            sort={shownSort}
             onSort={(field) => setSort((s) => agingNextSort(s, field))}
             totals={totals}
             fmt={fmt}

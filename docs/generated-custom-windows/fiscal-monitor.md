@@ -13,6 +13,19 @@ semantic theme. Structural roles control surfaces and input chrome, while
 submission outcomes use success, warning, information, neutral and destructive
 roles. The developer debug panel remains outside this UI-theme scope.
 
+The status pills (`.fm-pill`, ETP-6284) use the same status-label colours and size (12px, 24px tall) as the invoice list,
+the preview and the SIF tab (`shared/FiscalStatusBadge.jsx`) for SII, TicketBAI and VERI\*FACTU:
+light fill, tinted text and border, with pending statuses in yellow. Change both places together.
+Their wording also matches the SIF tab (`sifDataTabs.status.*`), in the grid and in the CSV exports.
+
+The SII and TicketBAI CSV exports write the invoice date as `DD/MM/YYYY`, like the grid, through
+`csvDate()` (`fmtDateUtils.js`); TicketBAI used to export the `DD-MM-YYYY` date taken from the
+invoice identifier (ETP-6598). A missing date exports as an empty cell.
+
+An invoice in SII scope that was never sent has no stored `aeatsiiEstado`: the SII section shows it
+(and exports it) as `PE`, like the invoice list. With no SII cutover date on file the scope is
+unknown and the cell is a plain dash, never a coloured pill.
+
 ## What this window should allow
 
 - Detect the active fiscal profile for the current organization and render only the relevant section(s).
@@ -35,6 +48,8 @@ roles. The developer debug panel remains outside this UI-theme scope.
 | `verifactu` | Verifactu section only |
 | `unconfigured` | Empty state with setup call-to-action |
 | `conflict` | Conflict warning only |
+
+The export button sits at the right end of the row that selects the list (tabs or filter pills).
 
 ## Data architecture
 
@@ -668,6 +683,8 @@ i18n keys: `invoicePreview.fiscalStatus.sii`, `invoicePreview.fiscalStatus.tbai`
 - The page container uses `overflow-y: auto` so long multi-section views (e.g. `sii+tbai`) are scrollable within the fixed app shell container.
 
 ## Window-access gate (ETP-5395 Fix 3 follow-up)
+
+**ETP-4802 update:** the guard no longer checks the real SII Monitor `AD_Window_ID` (`FEF76C3E…`). `FiscalMonitorPage.jsx` calls `useWindowAccess('fiscal-monitor')` and renders `WindowAccessGuard` with that feature id. The tier comes from the role's GO Access row (backend `GoFeatureAccess`, published as `windowAccess['fiscal-monitor']`), falling back to the legacy classic grant mirrored by `GoAccessLegacyMirror`. The SII Monitor window itself keeps its own classic access check. A `fiscal-monitor` row never widens that grant and is informational for narrowing: the page blocks only on `none`, which is never published while the classic grant exists, and the SII Monitor write path does not consult the row. The paragraph below describes the original ETP-5395 gate and still applies except for the id it checks.
 
 `FiscalMonitorPage.jsx` is a fully hand-written custom page, so — despite menu.json carrying this window's own real `AD_Window_ID` (`FEF76C3E0F104F06A89AAD15A4A4A35C`) — it never automatically picked up the generic `useWindowAccess`/`WindowAccessGuard` gate `generate-frontend.js` wires into every generated window, the same class of gap ETP-4658 found and fixed for `financial-account`/`sales-invoice`/etc, and the same gap ETP-5395 already fixed for `organization`/`fiscal-config`. `useFiscalMonitor.js` reuses `fiscal-config`'s shared `fetchAllRows()` helper, whose HTTP-status-only error message would otherwise render raw under the generic `fiscalMonitor.errorTitle` heading, with no way to retry that could ever help a genuine permission denial. Fixed by adding the guard check right after `useSetPageMeta` (the last hook in the component), before `handleRefresh`/the render branches. The tier check respects `debugOverrideActive` (`!debugOverrideActive && windowAccessTier === 'none'`) — same posture as the existing `loading`/`error` gates just below it — so the developer-only debug/mock profile preview is never blocked by a real access-tier check.
 

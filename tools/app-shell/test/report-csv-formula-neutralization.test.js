@@ -1,3 +1,5 @@
+// @covers templates/reports/helpers/report-html-helpers.js
+// @covers artifacts/report-general-ledger/template-csv.hbs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -52,7 +54,7 @@ function emittedCsvField() {
 
 /** Applies the quoting rule so a fixture's expected CELL becomes the expected FIELD. */
 function quoted(cell) {
-  return /[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  return /[",;\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 describe('canonical csvField — fixture contract', { skip: fixtureSkip }, () => {
@@ -101,12 +103,13 @@ describe('canonical csvField — payloads from the ticket', () => {
 
 describe('template-csv.hbs renders neutralized cells end to end', () => {
   /** Renders the real general-ledger CSV template with one attacker-controlled row. */
-  function renderCsv(name) {
+  function renderCsv(name, { locale, amount = '100.00' } = {}) {
     const hb = Handlebars.create();
     registerReportHelpers(hb);
     const template = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'));
     return template({
       meta: {
+        locale,
         labels: {
           value: 'Account', name: 'Name', dateacct: 'Date',
           amtacctdr: 'Debit', amtacctcr: 'Credit',
@@ -118,7 +121,7 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
         value: '10000',
         name,
         dateacct: '2026-06-10',
-        amtacctdr: '100.00',
+        amtacctdr: amount,
         amtacctcr: '0.00',
         groupbyname: 'Ventas',
       }],
@@ -146,6 +149,91 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
 
   it('leaves amount columns untouched — they never go through csvField', () => {
     const dataLine = renderCsv('Talleres Molina').trim().split('\n')[1];
-    assert.match(dataLine, /,100\.00,0\.00,/);
+    assert.match(dataLine, /;100,00;0,00;/);
+  });
+
+  // ETP-6719 — the separator and the number cell never depend on meta.locale.
+  it('es_ES: ";" separator and "," decimal, a negative amount stays a number (no apostrophe)', () => {
+    const [header, line] = renderCsv('Talleres', { locale: 'es_ES', amount: '-57.27' }).trim().split('\n');
+    assert.equal(header.split(';').length, 6);
+    assert.equal(line, '10000;Talleres;10/06/2026;-57,27;0,00;Ventas');
+  });
+
+  it('en_US uses the same ";" and "," decimal, and a negative amount is not neutralized either', () => {
+    const line = renderCsv('Talleres', { locale: 'en_US', amount: '-57.27' }).trim().split('\n')[1];
+    assert.equal(line, '10000;Talleres;10/06/2026;-57,27;0,00;Ventas');
+  });
+
+  it('a missing locale still uses ";" and the decimal comma', () => {
+    const line = renderCsv('Talleres').trim().split('\n')[1];
+    assert.equal(line, '10000;Talleres;10/06/2026;100,00;0,00;Ventas');
+  });
+
+  it('es_ES quotes a text cell containing ";" and still neutralizes a formula', () => {
+    const lines = renderCsv('Molina; S.L.', { locale: 'es_ES' }).trim().split('\n');
+    assert.match(lines[1], /^10000;"Molina; S\.L\.";/);
+    assert.match(renderCsv('=1+1', { locale: 'es_ES' }), /;'=1\+1;/);
+  });
+});
+
+// A date-only report value ('YYYY-MM-DD') is a calendar date: under a negative UTC
+// offset, `new Date('2026-06-10')` is 9 June local time, so formatDate rendered the day
+// before. CI runs in UTC and never saw it; pinning TZ makes every runner see it.
+describe('formatDate keeps the calendar day under a negative UTC offset', () => {
+  /** Runs `fn` with the process timezone pinned, restoring it afterwards. */
+  function withTZ(tz, fn) {
+    const original = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      return fn();
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  }
+  const TZ_MINUS_3 = 'America/Argentina/Buenos_Aires';
+
+  function liveFormatDate() {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb);
+    return hb.helpers.formatDate;
+  }
+  function emittedFormatDate() {
+    return new Function(`${buildJsreportHelpersString()}\nreturn formatDate;`)();
+  }
+
+  for (const [label, getFn] of [['live helper', liveFormatDate], ["jsreport's emitted copy", emittedFormatDate]]) {
+    it(`${label}: a date-only value renders its own day`, () => {
+      const formatDate = getFn();
+      withTZ(TZ_MINUS_3, () => {
+        assert.equal(formatDate('2026-06-10'), '10/06/2026');
+        assert.equal(formatDate('2026-01-01'), '01/01/2026');
+      });
+    });
+
+    it(`${label}: a zone-less midnight datetime (parsed as local time) renders its own day`, () => {
+      const formatDate = getFn();
+      withTZ(TZ_MINUS_3, () => {
+        assert.equal(formatDate('2026-06-10T00:00:00'), '10/06/2026');
+      });
+    });
+
+    it(`${label}: empty and invalid input keep their behaviour`, () => {
+      const formatDate = getFn();
+      assert.equal(formatDate(null), '');
+      assert.equal(formatDate(''), '');
+      assert.equal(formatDate('not a date'), 'not a date');
+    });
+  }
+
+  it('the CSV export keeps the row date under a negative UTC offset', () => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb);
+    const template = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'));
+    const csv = withTZ(TZ_MINUS_3, () => template({
+      meta: { labels: {}, params: {} },
+      rows: [{ value: '10000', name: 'Talleres', dateacct: '2026-06-10', amtacctdr: '1', amtacctcr: '0' }],
+    }));
+    assert.match(csv.trim().split('\n')[1], /;10\/06\/2026;/);
   });
 });

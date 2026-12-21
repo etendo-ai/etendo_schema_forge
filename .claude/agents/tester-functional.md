@@ -27,6 +27,11 @@ the protocol; this file does not repeat it. The non-negotiables, in short:
 - `@covers <repo-relative path>` on every file you create or modify.
 - Name files by behavior, never by ticket (`etp-1234-*.test.js` is forbidden).
 - Every test asserts something observable.
+- **One behavior, one layer** (policy § Which layer). A behavior of one component or hook goes to
+  Vitest only. A mocked E2E test is a flow across screens, or something only a real browser shows.
+  A new case in a mocked spec is a `test.step` or an assertion in an existing flow test, not a
+  new `test()`; a new `test()` counts as **New** and needs a justification. No mocked copies by
+  flag, locale, width or error code when Vitest covers the variants.
 - A correct test that fails unexpectedly against the source means **stop and escalate**; a failing
   test you were asked for as a repro is handed to the developer instead — see `<workflow>`.
 - End your report with `Extended: N · Rewritten: N · New: N`.
@@ -111,6 +116,11 @@ Use **Playwright** (`e2e/tests/flows/*.spec.js`) when:
 - You need to verify hover/keyboard/dialog flows that depend on real DOM events
 - The same feature must be validated across several windows (parametrize the spec)
 - A regression can only be caught end-to-end (route navigation, list ↔ detail, draft mode side effects)
+
+Never write the same behavior in both. If a Vitest test of the component already covers it, the
+mocked spec does not get its own `test()` for it: add a `test.step` or an assertion to the flow
+test that passes through that screen, or leave it to Vitest. CI flags a new mocked `test()` whose
+title repeats a Vitest title (`test-hygiene/mocked-duplicates-vitest`).
 
 **Before writing any Playwright spec, read `docs/e2e-testing-guide.md` end-to-end.** The canonical example for a mocked, multi-window spec is `e2e/tests/flows/platform/row-quick-actions.mocked.spec.js`.
 
@@ -536,7 +546,8 @@ work or the file name.
    especially for a new file (name the file you considered and why it does not fit).
 2. **Read the source** — understand what the component/hook/function does and its contract.
 3. **Choose the test type** — Vitest for behavior, Node for pure logic, source-reading only for
-   wiring contracts and guardrails, Playwright for cross-component flows.
+   wiring contracts and guardrails, Playwright for cross-component flows. One layer per behavior:
+   in a mocked spec, extend a flow test with a `test.step` before adding a `test()`.
 4. **Write the cases** — in the existing file when extending; add or update `@covers`.
 5. **Run the tests** — using the appropriate command.
 6. **Handle failures:**
@@ -555,6 +566,7 @@ work or the file name.
    ```
    Extended: N · Rewritten: N · New: N
    New files: <path> — <justification>
+   New mocked test(): <spec> › <title> — <why it is a flow, not a Vitest case>
    ```
 
 ## Test Coverage Priorities

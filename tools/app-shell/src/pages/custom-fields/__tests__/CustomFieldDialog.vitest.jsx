@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 
 const ui = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({ useUI: () => ui }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import CustomFieldDialog from '../CustomFieldDialog.jsx';
 
@@ -33,7 +34,27 @@ describe('CustomFieldDialog', () => {
     await user.type(screen.getByTestId('CustomFieldDialog__name'), '  Serie ');
     await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Serie', dataType: 'N', options: [] });
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Serie', dataType: 'N', mandatory: false, options: [] });
+  });
+
+  it('submits the Mandatory switch and explains that existing records are not filled in (ETP-6693)', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    expect(screen.getByTestId('CustomFieldDialog__mandatoryHint')).toHaveTextContent('customFieldsMandatoryHint');
+    expect(screen.getByTestId('CustomFieldDialog__mandatory')).toHaveAttribute('aria-describedby', 'custom-field-mandatory-hint');
+    await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Zona');
+    await user.click(screen.getByTestId('CustomFieldDialog__mandatory'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: true, options: [] });
+  });
+
+  it('opens an existing mandatory field with the switch on and can turn it off (ETP-6693)', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', mandatory: true, valueCount: 3 } });
+    expect(screen.getByTestId('CustomFieldDialog__mandatory')).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByTestId('CustomFieldDialog__mandatory'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: false, options: [] });
   });
 
   it('blocks a list without options and says so', async () => {
@@ -56,7 +77,7 @@ describe('CustomFieldDialog', () => {
     await user.type(screen.getAllByTestId('CustomFieldDialog__option')[2], ' Blue ');
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
     expect(onSubmit).toHaveBeenCalledWith({
-      name: 'Color', dataType: 'L', options: [{ id: undefined, name: 'Red' }, { id: undefined, name: 'Blue' }],
+      name: 'Color', dataType: 'L', mandatory: false, options: [{ id: undefined, name: 'Red' }, { id: undefined, name: 'Blue' }],
     });
   });
 
@@ -69,7 +90,7 @@ describe('CustomFieldDialog', () => {
     await user.click(screen.getAllByTestId('CustomFieldDialog__optionDown')[0]);
     await user.click(screen.getByTestId('CustomFieldDialog__submit'));
     expect(onSubmit).toHaveBeenCalledWith({
-      name: 'Color', dataType: 'L', options: [{ id: 'o2', name: 'Blue' }, { id: 'o1', name: 'Red' }],
+      name: 'Color', dataType: 'L', mandatory: false, options: [{ id: 'o2', name: 'Blue' }, { id: 'o1', name: 'Red' }],
     });
   });
 
@@ -91,6 +112,38 @@ describe('CustomFieldDialog', () => {
     renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', valueCount } });
     expect(screen.getByTestId('CustomFieldDialog__type-N')).toBeEnabled();
     expect(screen.queryByTestId('CustomFieldDialog__typeLocked')).not.toBeInTheDocument();
+  });
+
+  it('shows no code field for a new field or one without a search key', () => {
+    renderDialog();
+    expect(screen.queryByTestId('CustomFieldDialog__code')).not.toBeInTheDocument();
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', searchKey: '' } });
+    expect(screen.queryByTestId('CustomFieldDialog__code')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('CustomFieldDialog__copyCode')).not.toBeInTheDocument();
+  });
+
+  it('shows the code of an existing field read-only, with its hint, and never submits it', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', searchKey: 'CF_ZONA' } });
+    const code = screen.getByTestId('CustomFieldDialog__code');
+    expect(code).toHaveValue('CF_ZONA');
+    expect(code).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('customFieldsCode')).toBe(code);
+    expect(screen.getByText('customFieldsCodeHint')).toBeInTheDocument();
+    await user.type(code, 'X');
+    expect(code).toHaveValue('CF_ZONA');
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Zona', dataType: 'T', mandatory: false, options: [] });
+  });
+
+  it('copies the code to the clipboard with the copy button', async () => {
+    const user = userEvent.setup();
+    // userEvent.setup() installs its own clipboard stub: replace it after setup().
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true, writable: true });
+    renderDialog({ field: { id: 'F1', name: 'Zona', dataType: 'T', searchKey: 'CF_ZONA' } });
+    await user.click(screen.getByTestId('CustomFieldDialog__copyCode'));
+    expect(writeText).toHaveBeenCalledWith('CF_ZONA');
   });
 
   it('shows the backend refusal in an alert', () => {

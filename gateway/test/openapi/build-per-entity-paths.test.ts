@@ -1,4 +1,5 @@
 // @covers gateway/src/openapi/build-per-entity-paths.ts
+// @covers gateway/src/public-api/custom-fields.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPerEntityOpenApiPaths } from '../../src/openapi/build-per-entity-paths.ts';
@@ -527,4 +528,59 @@ test('every operation declares Accept-Language once and Content-Language plus Va
     }
   }
   assert.ok(operations >= 8 && gatewayOnly > 0, 'the fixture must exercise the gateway-only statuses');
+});
+
+// ---- ETP-6584: custom fields -------------------------------------------------
+
+function customFieldsSchema(withCustom = true): PublicApiSchema {
+  const custom = structuredClone(schema) as any;
+  custom.entities.product.operations = ['GET', 'LIST', 'POST', 'PATCH'];
+  custom.entities.product.fields.name.direction = 'inout';
+  if (withCustom) {
+    custom.entities.product.fields.custom_fields = {
+      publicApi: true, direction: 'inout', internalPath: '_customFields', queryable: false, dataType: { type: 'object', customFields: true },
+    };
+    // A child carrying the marker is not listed as a custom-fields resource.
+    custom.entities['product-line'] = {
+      publicApi: true, specName: 'product', entityName: 'line', operations: ['GET', 'LIST'],
+      parent: { resource: 'product', entityName: 'product', pathSegment: 'lines', foreignKey: 'product' },
+      fields: { custom_fields: custom.entities.product.fields.custom_fields },
+    };
+  }
+  return custom;
+}
+
+test('the custom_fields container is documented as an open object, without the internal customFields keyword', () => {
+  const paths = buildPerEntityOpenApiPaths(customFieldsSchema());
+  assert.doesNotMatch(JSON.stringify(paths), /"customFields"/);
+  const read = paths['/api/v1/product/{id}'].get.responses['200'].content!['application/json'].schema.properties!.data as any;
+  assert.equal(read.properties.attributes.properties.custom_fields.type, 'object');
+  assert.deepEqual(read.properties.attributes.properties.custom_fields.additionalProperties, { anyOf: [{ type: 'string', nullable: true }, { type: 'number', nullable: true }] });
+  const body = paths['/api/v1/product'].post.requestBody!.content['application/json'].schema.properties!.data as any;
+  assert.deepEqual(body.properties.attributes.properties.custom_fields.additionalProperties, { anyOf: [{ type: 'string', nullable: true }, { type: 'number', nullable: true }] });
+});
+
+test('a list of a resource with custom fields documents the custom filter and sort, and never filter[custom_fields]', () => {
+  const parameters = buildPerEntityOpenApiPaths(customFieldsSchema())['/api/v1/product'].get.parameters as any[];
+  const custom = parameters.find((parameter) => parameter.name === 'filter[custom_fields.<code>]');
+  assert.ok(custom, 'the custom filter parameter is documented');
+  assert.match(custom.description, /sort=custom_fields\.<code>/);
+  assert.match(custom.description, /list eq, ne, in/);
+  assert.equal(parameters.some((parameter) => parameter.name === 'filter[custom_fields]'), false);
+  const plain = buildPerEntityOpenApiPaths(customFieldsSchema(false))['/api/v1/product'].get.parameters as any[];
+  assert.equal(plain.some((parameter) => parameter.name.startsWith('filter[custom_fields')), false);
+});
+
+test('the custom-fields definition paths are documented only when a top-level resource carries custom fields', () => {
+  const paths = buildPerEntityOpenApiPaths(customFieldsSchema());
+  const list = paths['/api/v1/custom-fields'].get as any;
+  assert.equal(list.operationId, 'list_custom_fields');
+  const resource = list.parameters.find((parameter: any) => parameter.name === 'filter[resource]');
+  assert.equal(resource.required, true);
+  assert.deepEqual(resource.schema.enum, ['product']);
+  assert.equal((paths['/api/v1/custom-fields/{id}'].get as any).operationId, 'get_custom_field');
+  assert.equal(Object.keys(paths['/api/v1/custom-fields']).length, 1, 'read-only: GET only');
+  const plain = buildPerEntityOpenApiPaths(customFieldsSchema(false));
+  assert.equal(plain['/api/v1/custom-fields'], undefined);
+  assert.equal(plain['/api/v1/custom-fields/{id}'], undefined);
 });

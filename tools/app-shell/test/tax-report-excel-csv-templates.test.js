@@ -193,9 +193,9 @@ describe('tax-report — template-excel.hbs — Sheet 1 (Detail)', () => {
     it(`amount cells are numeric (data-cell-type="number") with RAW unformatted values [${locale}]`, () => {
       const html = renderExcel(ROWS_DETAIL, locale);
       // Raw dot-decimal, never the es-ES-formatted "100,50".
-      assert.match(html, /<td data-cell-type="number">100\.5<\/td>/);
-      assert.match(html, /<td data-cell-type="number">21\.1<\/td>/);
-      assert.match(html, /<td data-cell-type="number">121\.6<\/td>/);
+      assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">100\.5<\/td>/);
+      assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">21\.1<\/td>/);
+      assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">121\.6<\/td>/);
       assert.doesNotMatch(html, /100,5/, 'amounts must never go through formatCurrency (es-ES comma decimal)');
     });
   }
@@ -221,10 +221,10 @@ describe('tax-report — template-excel.hbs — Sheet 2 (Summary by Tax Category
     const html = renderExcel(rows);
     assert.match(html, /General Category/);
     assert.match(html, /VAT 21%/);
-    assert.match(html, /<td data-cell-type="number">21<\/td>/); // rate
-    assert.match(html, /<td data-cell-type="number">1000<\/td>/);
-    assert.match(html, /<td data-cell-type="number">210<\/td>/);
-    assert.match(html, /<td data-cell-type="number">1210<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="0\.00%">0\.21<\/td>/); // rate, a ratio with a percent format
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">1000<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">210<\/td>/);
+    assert.match(html, /<td data-cell-type="number" data-cell-format-str="#,##0.00">1210<\/td>/);
     assert.match(html, /<td data-cell-type="number">3<\/td>/); // bpCount
     assert.match(html, /Purchases \/ Payments/);
   });
@@ -266,7 +266,7 @@ describe('tax-report — template-excel.hbs — Sheet 3 (Summary by Tax Rate)', 
     assert.ok(rowIdx !== -1, 'expected the bpTaxId to be present');
     const row = html.slice(html.lastIndexOf('<tr>', rowIdx), html.indexOf('</tr>', rowIdx));
     assert.match(row, /Contacto Tasa/, 'bPartner must resolve from the bpGroups level (../bPartner)');
-    assert.match(row, /<td data-cell-type="number">21<\/td>/, 'rate must resolve from the summaryByRate level (../../rate)');
+    assert.match(row, /<td data-cell-type="number" data-cell-format-str="0\.00%">0\.21<\/td>/, 'rate must resolve from the summaryByRate level (../../rate)');
     assert.match(row, /VAT 21%/);
     assert.match(row, /Sales \/ Receipts/);
   });
@@ -279,7 +279,7 @@ describe('tax-report — template-excel.hbs — Sheet 3 (Summary by Tax Rate)', 
 // report-specific `csvField` extracted from helpers.js), evaluates it via
 // `new Function`, and registers on a fresh Handlebars instance.
 
-function renderCsv(rows, locale = 'en_US') {
+function renderCsv(rows, locale = 'en_US', renderLocale) {
   const built = buildJsreportHelpersString(HELPERS_CODE);
   const helperNames = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
   // eslint-disable-next-line no-new-func
@@ -292,7 +292,7 @@ function renderCsv(rows, locale = 'en_US') {
   const templateSrc = readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8');
   const template = hb.compile(templateSrc);
   return template({
-    meta: { ...META_BASE, labels: LABELS[locale] },
+    meta: { ...META_BASE, locale: renderLocale, labels: LABELS[locale] },
     rows,
   });
 }
@@ -316,8 +316,8 @@ describe('tax-report — template-csv.hbs', () => {
     const csv = renderCsv(ROWS_DETAIL);
     assert.match(csv, /01-08-2026/); // docDate 2026-08-01 -> dd-mm-yyyy
     assert.match(csv, /02-08-2026/); // acctDate 2026-08-02
-    assert.match(csv, /100\.5/);
-    assert.doesNotMatch(csv, /100,5/, 'amounts must never go through formatCurrency in the CSV export');
+    assert.match(csv, /;100,50;/); // plain number with a decimal comma, no thousands grouping, no currency symbol
+    assert.doesNotMatch(csv, /100\.5/, 'the CSV decimal is always a comma');
   });
 
   it('exports ONLY the Detail data — no Summary-by-Category or Summary-by-Rate content', () => {
@@ -333,14 +333,35 @@ describe('tax-report — template-csv.hbs', () => {
     assert.doesNotMatch(csv, /SHOULD_NOT_APPEAR/);
   });
 
+  // ETP-6719 — the separator is always ';' and the decimal always ','; an amount is always a number cell.
+  it('es_ES: ";" separator, "," decimal, a negative amount stays a number and a contact with ";" is quoted', () => {
+    const rows = JSON.parse(JSON.stringify(ROWS_DETAIL));
+    rows.purchase.detail[0].docs[0].taxBaseAmt = -100.5;
+    rows.purchase.detail[0].docs[0].bPartner = 'Acme; SL';
+    const csv = renderCsv(rows, 'es_ES', 'es_ES');
+    const line = csv.split('\n').find((l) => l.includes('INV-001'));
+    assert.match(line, /;-100,50;/);
+    assert.match(line, /;"Acme; SL";/);
+    assert.doesNotMatch(line, /'-/);
+    assert.equal(csv.split('\n')[0].split(';').length, 12);
+  });
+
+  it('en_US uses the same ";" and "," decimal, and a negative amount is not neutralized', () => {
+    const rows = JSON.parse(JSON.stringify(ROWS_DETAIL));
+    rows.purchase.detail[0].docs[0].taxBaseAmt = -100.5;
+    const line = renderCsv(rows, 'en_US', 'en_US').split('\n').find((l) => l.includes('INV-001'));
+    assert.match(line, /;-100,50;/);
+    assert.doesNotMatch(line, /'-/);
+  });
+
   it('header row uses translated labels [es_ES]', () => {
     const csv = renderCsv(ROWS_DETAIL, 'es_ES');
-    assert.match(csv, /^Tipo de Transacción,Impuesto,Nº Doc\.,Tipo Doc\.,Fecha Doc\.,Fecha Contable,Contacto,País,Región,Base Imponible,Importe Impuesto,Importe Total/m);
+    assert.match(csv, /^Tipo de Transacción;Impuesto;Nº Doc\.;Tipo Doc\.;Fecha Doc\.;Fecha Contable;Contacto;País;Región;Base Imponible;Importe Impuesto;Importe Total/m);
   });
 
   it('header row uses translated labels [en_US]', () => {
     const csv = renderCsv(ROWS_DETAIL, 'en_US');
-    assert.match(csv, /^Transaction Type,Tax Name,Doc No\.,Doc Type,Doc Date,Acct Date,Contact,Country,Region,Tax Base,Tax Amount,Total/m);
+    assert.match(csv, /^Transaction Type;Tax Name;Doc No\.;Doc Type;Doc Date;Acct Date;Contact;Country;Region;Tax Base;Tax Amount;Total/m);
   });
 });
 
@@ -367,9 +388,9 @@ describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)',
     // Every shown row is exported, the section total row included.
     assert.equal(rows.length, 4);
     for (const row of rows) assert.equal((row.match(/<td/g) || []).length, 15, row);
-    assert.doesNotMatch(body, /data-cell-type="number">\s*</);
-    assert.match(rows[1], /data-cell-type="number">21</);
-    assert.match(rows[3], /data-cell-type="number">0</);
+    assert.doesNotMatch(body, /data-cell-type="number"[^>]*>\s*</);
+    assert.match(rows[1], /data-cell-type="number" data-cell-format-str="0\.00%">0\.21</);
+    assert.match(rows[3], /data-cell-type="number" data-cell-format-str="0\.00%">0</);
   });
 });
 
@@ -397,7 +418,7 @@ const DYN_ROWS = {
 const ES_LABELS = Object.fromEntries(Object.entries(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).labels)
   .map(([k, v]) => [k, v.es_ES]));
 
-// RFC 4180 split of one CSV line (quoted fields may hold commas and doubled quotes).
+// RFC 4180 split of one ';'-separated CSV line (quoted fields may hold separators and doubled quotes).
 function csvCells(line) {
   const cells = [];
   let cur = '';
@@ -405,11 +426,26 @@ function csvCells(line) {
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i];
     if (quoted && ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = !quoted;
-    else if (ch === ',' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
+    else if (ch === ';' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
   }
   cells.push(cur);
   return cells;
 }
+
+describe('tax-report — template-excel.hbs — KPI cell format (ETP-6719)', () => {
+  it('a count KPI is formatted "0" and any other KPI "#,##0.00"', () => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, HELPERS_CODE);
+    const html = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-excel.hbs'), 'utf8'))({
+      css: '', rows: {},
+      meta: { ...META_BASE, labels: LABELS.en_US, taxes: { rows: [], kpis: [
+        { label: 'Invoices', type: 'count', value: 7 }, { label: 'Tax', type: 'amount', value: 210.5 },
+      ] } },
+    });
+    assert.match(html, /<td>Invoices<\/td><td data-cell-type="number" data-cell-format-str="0">7<\/td>/);
+    assert.match(html, /<td>Tax<\/td><td data-cell-type="number" data-cell-format-str="#,##0\.00">210\.5<\/td>/);
+  });
+});
 
 describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
   const renderDyn = (file, rows, register) => {
@@ -433,13 +469,13 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
       const body = renderDyn('template-excel.hbs', allRows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
       const trs = body.split('<tr>').slice(1);
       assert.equal(trs.length, rows.length);
-      assert.doesNotMatch(body, /data-cell-type="number">\s*</);
+      assert.doesNotMatch(body, /data-cell-type="number"[^>]*>\s*</);
       trs.forEach((tr, i) => {
         const tds = [...tr.matchAll(/<td([^>]*)>([^<]*)<\/td>/g)];
         assert.equal(tds.length, 15, tr);
         const rateCell = tds[11];
         if (rows[i].rate == null) assert.deepEqual([rateCell[1], rateCell[2]], ['', ''], tr);
-        else assert.deepEqual([rateCell[1].trim(), rateCell[2]], ['data-cell-type="number"', String(rows[i].rate)], tr);
+        else assert.deepEqual([rateCell[1].trim(), rateCell[2]], ['data-cell-type="number" data-cell-format-str="0.00%"', String(rows[i].rate / 100)], tr);
       });
     });
 
@@ -525,7 +561,7 @@ describe('tax-report — dynamic exports print the shown rows with their total r
     });
   };
   const csvRows = (rows) => render('template-csv.hbs', 'es_ES', rows, csvHelpers).split('\n').filter((l) => l.trim() !== '').slice(1)
-    .map(csvCells).map((c) => [c[2] === 'Factura' ? c[3] : c[1], Number(c[12]), Number(c[13])]);
+    .map(csvCells).map((c) => [c[2] === 'Factura' ? c[3] : c[1], Number(c[12].replace(',', '.')), Number(c[13].replace(',', '.'))]);
 
   for (const { name, rows, expected } of OPEN_CASES) {
     for (const [format, read] of [['Excel', excelRows], ['CSV', csvRows]]) {

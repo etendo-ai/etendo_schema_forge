@@ -1,3 +1,7 @@
+// @covers artifacts/aging-payable/template-excel.hbs
+// @covers artifacts/aging-payable/template-csv.hbs
+// @covers artifacts/aging-receivable/template-excel.hbs
+// @covers artifacts/aging-receivable/template-csv.hbs
 /**
  * ETP-4900 — bug: `aging-payable`'s and `aging-receivable`'s
  * `template-excel.hbs` / `template-csv.hbs` (byte-identical between the two
@@ -49,6 +53,8 @@ const LABELS = {
   total: 'Total',
   credits: 'Crédito',
   net: 'Neto',
+  overdueTotal: 'Total vencido',
+  overdueNet: 'Neto vencido',
 };
 
 const META_BASE = {
@@ -106,7 +112,7 @@ function evalHelpers(helpersCode, separators) {
   return new Function(`${built}\nreturn { ${helperNames.join(', ')} };`)();
 }
 
-function renderExcel(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true } = {}) {
+function renderExcel(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true, ...meta } = {}) {
   const helpersCode = loadHelpers(artifactDir);
   const helpers = evalHelpers(helpersCode);
   const hb = Handlebars.create();
@@ -114,12 +120,12 @@ function renderExcel(artifactDir, { rows, showDetails, showBucket2 = true, showB
   const templateSrc = readFileSync(resolve(artifactDir, 'template-excel.hbs'), 'utf8');
   const template = hb.compile(templateSrc);
   return template({
-    meta: { ...META_BASE, showDetails, showBucket2, showBucket3, showBucket4 },
+    meta: { ...META_BASE, showDetails, showBucket2, showBucket3, showBucket4, ...meta },
     rows,
   });
 }
 
-function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true } = {}) {
+function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBucket3 = true, showBucket4 = true, locale, ...meta } = {}) {
   const helpersCode = loadHelpers(artifactDir);
   const helpers = evalHelpers(helpersCode);
   const hb = Handlebars.create();
@@ -127,7 +133,7 @@ function renderCsv(artifactDir, { rows, showDetails, showBucket2 = true, showBuc
   const templateSrc = readFileSync(resolve(artifactDir, 'template-csv.hbs'), 'utf8');
   const template = hb.compile(templateSrc);
   return template({
-    meta: { ...META_BASE, showDetails, showBucket2, showBucket3, showBucket4 },
+    meta: { ...META_BASE, locale, showDetails, showBucket2, showBucket3, showBucket4, ...meta },
     rows,
   });
 }
@@ -165,6 +171,13 @@ for (const reportId of REPORTS) {
       // 2nd and 3rd <td> are both empty. No document row can produce this
       // (docNo/dateInvoiced are always populated in real data).
       assert.doesNotMatch(html, /<td>[^<]*<\/td>\s*<td><\/td>\s*<td><\/td>/);
+    });
+
+    it('every money cell (buckets, credit, net) carries the #,##0.00 number format (ETP-6719)', () => {
+      const html = renderExcel(artifactDir, { rows: buildDocs(), showDetails: true });
+      const cells = [...extractRow(html, 'DOC-001').matchAll(/<td data-cell-type="number"( data-cell-format-str="#,##0\.00")?>/g)];
+      assert.ok(cells.length >= 8, 'expected the bucket, credit and net cells');
+      for (const c of cells) assert.ok(c[1], `a number cell without the money format: ${c[0]}`);
     });
 
     it('DOC-001 (only days30 nonzero): Credit is literal 0, Net = sum of its own bucket amounts', () => {
@@ -239,12 +252,21 @@ for (const reportId of REPORTS) {
       const doc001 = lines.find((l) => l.includes('DOC-001'));
       const doc002 = lines.find((l) => l.includes('DOC-002'));
       assert.ok(doc001 && doc002);
-      const fields001 = doc001.split(',');
-      const fields002 = doc002.split(',');
-      assert.equal(fields001[fields001.length - 2], '0');
-      assert.equal(Number(fields001[fields001.length - 1]), 100);
-      assert.equal(fields002[fields002.length - 2], '0');
-      assert.equal(Number(fields002[fields002.length - 1]), 50);
+      const fields001 = doc001.split(';');
+      const fields002 = doc002.split(';');
+      assert.equal(fields001[fields001.length - 2], '0,00');
+      assert.equal(Number(fields001[fields001.length - 1].replace(',', '.')), 100);
+      assert.equal(fields002[fields002.length - 2], '0,00');
+      assert.equal(Number(fields002[fields002.length - 1].replace(',', '.')), 50);
+    });
+
+    it('";" separator and "," decimal, fixed2, in es_ES and en_US alike (ETP-6719)', () => {
+      const es = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'es_ES' });
+      const esLine = dataLines(es).find((l) => l.includes('DOC-101'));
+      assert.ok(esLine.endsWith(';25,50;10,25;0,00;0,00;0,00;0,00;0,00;35,75'), esLine);
+      assert.equal(es.split('\n')[0].split(';').length, esLine.split(';').length);
+      const en = renderCsv(artifactDir, { rows: buildDocs(), showDetails: true, locale: 'en_US' });
+      assert.ok(dataLines(en).find((l) => l.includes('DOC-101')).endsWith(';25,50;10,25;0,00;0,00;0,00;0,00;0,00;35,75'));
     });
 
     it('DOC-101 trailing fields reflect the decimal sum (Credit 0, Net 35.75)', () => {
@@ -252,9 +274,9 @@ for (const reportId of REPORTS) {
       const lines = dataLines(csv);
       const doc101 = lines.find((l) => l.includes('DOC-101'));
       assert.ok(doc101);
-      const fields = doc101.split(',');
-      assert.equal(fields[fields.length - 2], '0');
-      assert.equal(Number(fields[fields.length - 1]), 35.75);
+      const fields = doc101.split(';');
+      assert.equal(fields[fields.length - 2], '0,00');
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 35.75);
     });
 
     it('works correctly when only SOME buckets are visually active', () => {
@@ -269,9 +291,9 @@ for (const reportId of REPORTS) {
       assert.equal(lines.length, TOTAL_DOC_COUNT);
       const doc102 = lines.find((l) => l.includes('DOC-102'));
       assert.ok(doc102);
-      const fields = doc102.split(',');
-      assert.equal(fields[fields.length - 2], '0');
-      assert.equal(Number(fields[fields.length - 1]), 50);
+      const fields = doc102.split(';');
+      assert.equal(fields[fields.length - 2], '0,00');
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 50);
     });
   });
 
@@ -299,10 +321,61 @@ for (const reportId of REPORTS) {
       assert.equal(lines.length, SUMMARY_ROWS.length);
       const line = lines.find((l) => l.includes('Contacto Dos'));
       assert.ok(line);
-      const fields = line.split(',');
-      assert.equal(Number(fields[fields.length - 3]), 500); // total
-      assert.equal(Number(fields[fields.length - 2]), 20); // credits
-      assert.equal(Number(fields[fields.length - 1]), 480); // net
+      const fields = line.split(';');
+      assert.equal(Number(fields[fields.length - 3].replace(',', '.')), 500); // total
+      assert.equal(Number(fields[fields.length - 2].replace(',', '.')), 20); // credits
+      assert.equal(Number(fields[fields.length - 1].replace(',', '.')), 480); // net
     });
+  });
+  for (const overdueOnly of [false, true]) {
+    it(`exports the screen selection in order with only expanded documents (overdueOnly=${overdueOnly})`, () => {
+      const rows = [
+        {
+          bPartner: 'Contacto Cerrado', current: overdueOnly ? 0 : 60, days30: 10, days150plus: 5,
+          total: overdueOnly ? 15 : 75, credits: 20, net: overdueOnly ? -5 : 55, docs: [],
+        },
+        {
+          bPartner: 'Contacto Abierto', current: overdueOnly ? 0 : 50, days30: 20, days150plus: 5,
+          total: overdueOnly ? 25 : 75, credits: 3, net: overdueOnly ? 22 : 72,
+          docs: [{ docNo: 'DOC-EXPANDED', dateInvoiced: '2026-08-01', current: overdueOnly ? 0 : 50, days30: 20, days150plus: 5 }],
+        },
+      ];
+      const options = {
+        rows, showDetails: true, hasContactSelection: true, ...(overdueOnly ? { overdueOnly } : {}),
+        showBucket2: false, showBucket3: false, showBucket4: false, lastBucketLabel: '>30',
+      };
+      const excel = renderExcel(artifactDir, options);
+      const csv = renderCsv(artifactDir, options);
+      const lines = csv.split('\n').filter((line) => line.trim() !== '');
+      const excelHeaders = [...excel.matchAll(/<th>([^<]*)<\/th>/g)].map(([, value]) => value.replace('&gt;', '>'));
+      const expectedHeaders = overdueOnly
+        ? [LABELS.bPartner, LABELS.documentNo, LABELS.documentDate, '1-30', '>30', LABELS.overdueTotal, LABELS.credits, LABELS.overdueNet]
+        // OFF: the classic detail layout (ETP-4900), whatever the screen selection.
+        : [LABELS.bPartner, LABELS.documentNo, LABELS.documentDate, LABELS.current, '1-30', '>30', LABELS.credits, LABELS.net];
+      assert.deepEqual(excelHeaders, expectedHeaders);
+      assert.deepEqual(lines[0].split(';'), expectedHeaders);
+
+      const excelRows = [...excel.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].slice(1).map(([, row]) => cellsOf(row));
+      const csvRows = lines.slice(1).map((row) => row.split(';').map((c) => c.replace(',', '.')));
+      for (const outputRows of [excelRows, csvRows]) {
+        // No subtotal and no grand-total rows in either mode (they would double-count in a SUM()/pivot).
+        assert.equal(outputRows.some(([name]) => name === 'Total'), false);
+        // A visible collapsed contact has no documents: its contact-level row stands in for it (both modes).
+        assert.deepEqual(outputRows.map(([name, docNo]) => [name, docNo]), [['Contacto Cerrado', ''], ['Contacto Abierto', 'DOC-EXPANDED']]);
+        assert.deepEqual(outputRows.map((row) => row.slice(3).map(Number)), overdueOnly
+          ? [[10, 5, 15, 20, -5], [20, 5, 25, 0, 25]]
+          : [[60, 10, 5, 20, 55], [50, 20, 5, 0, 75]]);
+      }
+    });
+  }
+
+  it(`${reportId}: OFF without a contact selection (classic viewer) prints document rows only, as before`, () => {
+    const rows = [
+      { bPartner: 'Cerrado', current: 60, days30: 10, days150plus: 5, total: 75, credits: 20, net: 55, docs: [] },
+      { bPartner: 'Abierto', current: 50, days30: 20, days150plus: 5, total: 75, credits: 3, net: 72, docs: [{ docNo: 'D1', dateInvoiced: '2026-08-01', current: 50, days30: 20, days150plus: 5 }] },
+    ];
+    const options = { rows, showDetails: true, showBucket2: false, showBucket3: false, showBucket4: false, lastBucketLabel: '>30' };
+    assert.equal(countTbodyRows(renderExcel(artifactDir, options)), 1);
+    assert.equal(renderCsv(artifactDir, options).split('\n').filter((l) => l.trim()).length, 2);
   });
 }

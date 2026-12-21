@@ -25,14 +25,6 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: pathRef.current }),
 }));
 
-// ETP-6060 — the my-companies-page flag moves the subscription (the CTA's destination) to
-// "Mis empresas". Off unless a case turns it on.
-const flagRef = vi.hoisted(() => ({ current: false }));
-vi.mock('@/lib/flags', () => ({
-  MY_COMPANIES_PAGE: 'my-companies-page',
-  useFeatureFlag: () => flagRef.current,
-}));
-
 const envRef = vi.hoisted(() => ({ current: [] }));
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   useEnvironmentSwitch: () => ({ environments: envRef.current, currentClientId: 'CLIENT-1' }),
@@ -82,7 +74,6 @@ const items = () => screen.getAllByTestId('quota-status-banner-item');
 beforeEach(() => {
   navigateMock.mockReset();
   pathRef.current = '/sales-order';
-  flagRef.current = false;
   sessionStorage.clear();
   withEnvironment();
 });
@@ -183,7 +174,7 @@ describe('QuotaStatusBanner — an unnamed quota', () => {
 });
 
 describe('QuotaStatusBanner — owner and member', () => {
-  it('gives the owner a CTA to /account and no contact-admin hint', async () => {
+  it("gives the owner a CTA to the company's row on My companies and no contact-admin hint", async () => {
     const user = userEvent.setup();
     render(<QuotaStatusBanner />);
 
@@ -192,15 +183,6 @@ describe('QuotaStatusBanner — owner and member', () => {
     expect(screen.queryByTestId('quota-status-banner-member-hint')).not.toBeInTheDocument();
 
     await user.click(cta);
-    expect(navigateMock).toHaveBeenCalledWith('/account');
-  });
-
-  it("leads the owner to the company's row on My companies while the flag is on", async () => {
-    flagRef.current = true;
-    const user = userEvent.setup();
-    render(<QuotaStatusBanner />);
-
-    await user.click(screen.getByTestId('quota-status-banner-cta'));
     expect(navigateMock).toHaveBeenCalledWith('/companies?subscription=CLIENT-1&from=quota_banner');
   });
 
@@ -391,33 +373,15 @@ describe('QuotaStatusBanner — alert behaviour set on the plan quota', () => {
 });
 
 describe('QuotaStatusBanner — routes', () => {
-  it.each(['/account', '/account/x', '/upgrade', '/upgrade/x'])('is hidden on %s', (path) => {
+  it.each(['/companies', '/companies/x', '/upgrade', '/upgrade/x'])('is hidden on %s', (path) => {
     pathRef.current = path;
     withEnvironment({ quotas: [DENY_USERS] });
     render(<QuotaStatusBanner />);
     expect(queryBanner()).not.toBeInTheDocument();
   });
 
-  it.each(['/companies', '/companies/x', '/upgrade'])(
-    'is hidden on %s while the flag is on',
-    (path) => {
-      flagRef.current = true;
-      pathRef.current = path;
-      withEnvironment({ quotas: [DENY_USERS] });
-      render(<QuotaStatusBanner />);
-      expect(queryBanner()).not.toBeInTheDocument();
-    },
-  );
-
-  it('is shown on /account while the flag is on: the subscription is no longer there', () => {
-    flagRef.current = true;
-    pathRef.current = '/account';
-    withEnvironment({ quotas: [DENY_USERS] });
-    render(<QuotaStatusBanner />);
-    expect(queryBanner()).toBeInTheDocument();
-  });
-
-  it.each(['/companies', '/accounts', '/'])('is shown on %s', (path) => {
+  // The subscription no longer lives on /account (ETP-6060), so the banner has a reason to show.
+  it.each(['/account', '/companiesX', '/'])('is shown on %s', (path) => {
     pathRef.current = path;
     render(<QuotaStatusBanner />);
     expect(within(banner()).getByTestId('quota-status-banner-items')).toBeInTheDocument();

@@ -63,27 +63,6 @@ vi.mock('@/components/ChangePasswordDialog.jsx', () => ({
   },
 }));
 
-// SubscriptionSection fetches and renders its own 'loading'/error/data states from
-// `@/lib/upgrade/api.js`; this page only has to host it once the account has loaded. Left
-// unmocked, its own real loading line collided with this page's — the "loading" text this
-// suite asserts against was still on screen (from the child, not the page) after the page's
-// own load had resolved. The page's own contract for the section is just: mount it once
-// loaded, with the base URL and the composed test id.
-const subscriptionSectionRender = vi.fn();
-// ETP-5455 — the stand-in can report an expired session the way the real section does (it owns the
-// billing request), so the page's handling of that report is observable without Stripe.
-vi.mock('@/components/account/SubscriptionSection.jsx', () => ({
-  SubscriptionSection: (props) => {
-    subscriptionSectionRender(props);
-    return (
-      <div data-testid={props['data-testid'] || 'SubscriptionSection__account'}>
-        <button type="button" data-testid="subscription-report-session-expired"
-                onClick={() => props.onSessionExpired?.()} />
-      </div>
-    );
-  },
-}));
-
 const trackMovedClicked = vi.fn();
 vi.mock('@/lib/myCompanies/telemetry.js', () => ({
   trackAccountSubscriptionMovedClicked: (...a) => trackMovedClicked(...a),
@@ -92,14 +71,6 @@ vi.mock('@/lib/myCompanies/telemetry.js', () => ({
 const navigate = vi.fn();
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigate,
-}));
-
-// ETP-6060 — the `my-companies-page` flag moves the subscription to "Mis empresas". Off by default
-// in this suite, so every older case keeps hosting the section here.
-let myCompaniesFlag = false;
-vi.mock('@/lib/flags', () => ({
-  MY_COMPANIES_PAGE: 'my-companies-page',
-  useFeatureFlag: () => myCompaniesFlag,
 }));
 
 function httpError(status) {
@@ -146,10 +117,9 @@ describe('AccountSettingsPage', () => {
 
       expect(screen.getByText('loading')).toBeInTheDocument();
       expect(screen.queryByTestId('account-security-section')).not.toBeInTheDocument();
-      // ETP-5443 REVIEW N5: SubscriptionSection reads its own data over its own independent
-      // request and is not gated behind this page's authMethods load — it mounts even while
-      // the security half is still loading.
-      expect(screen.getByTestId('SubscriptionSection__account')).toBeInTheDocument();
+      // ETP-5443 REVIEW N5: the pointer to "Mis empresas" is not gated behind this page's
+      // authMethods load — it mounts even while the security half is still loading.
+      expect(screen.getByTestId('account-settings-subscription-moved')).toBeInTheDocument();
 
       resolveAccount({ authMethods: BOTH_METHODS });
       expect(await screen.findByTestId('account-security-section')).toBeInTheDocument();
@@ -200,9 +170,8 @@ describe('AccountSettingsPage', () => {
       expect(screen.queryByTestId('account-security-section')).not.toBeInTheDocument();
       expect(screen.queryByText('loading')).not.toBeInTheDocument();
       expect(toastError).toHaveBeenCalledWith('accountMethodsLoadFailed');
-      // A Stripe/account outage has nothing to do with authMethods and must not also hide
-      // subscription (ETP-5443 REVIEW N5) — the two sections share no data or gating.
-      expect(screen.getByTestId('SubscriptionSection__account')).toBeInTheDocument();
+      // An authMethods failure must not also hide the subscription pointer (ETP-5443 REVIEW N5).
+      expect(screen.getByTestId('account-settings-subscription-moved')).toBeInTheDocument();
     });
 
     it('never claims the password is unset when it simply could not read the account', async () => {
@@ -283,7 +252,7 @@ describe('AccountSettingsPage', () => {
       await screen.findByTestId('account-settings-session-expired');
 
       expect(screen.queryByTestId('account-security-section')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('SubscriptionSection__account')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('account-settings-subscription-moved')).not.toBeInTheDocument();
     });
 
     it('keeps the generic load error for a server failure, which Retry can fix', async () => {
@@ -297,36 +266,7 @@ describe('AccountSettingsPage', () => {
       expect(toastError).toHaveBeenCalledWith('accountMethodsLoadFailed');
     });
 
-    it('shows the same state when only billing refuses the session', async () => {
-      const user = userEvent.setup();
 
-      render(<AccountSettingsPage />);
-      await screen.findByTestId('account-security-section');
-      await user.click(screen.getByTestId('subscription-report-session-expired'));
-
-      expect(await screen.findByTestId('account-settings-session-expired')).toBeInTheDocument();
-      expect(screen.queryByTestId('account-security-section')).not.toBeInTheDocument();
-    });
-
-    it('shows ONE state when the account read and billing are both refused', async () => {
-      const user = userEvent.setup();
-      fetchAccount.mockRejectedValue(httpError(401));
-      let resolveFirst;
-      // Hold the account read so billing reports first, then let the account 401 land after it.
-      fetchAccount.mockImplementationOnce(() => new Promise((_, reject) => {
-        resolveFirst = () => reject(httpError(401));
-      }));
-
-      render(<AccountSettingsPage />);
-      await user.click(screen.getByTestId('subscription-report-session-expired'));
-      resolveFirst();
-
-      await screen.findByTestId('account-settings-session-expired');
-      await waitFor(() => expect(fetchAccount).toHaveBeenCalledTimes(1));
-      expect(screen.getAllByTestId('account-settings-session-expired')).toHaveLength(1);
-      expect(toastError).not.toHaveBeenCalled();
-      expect(logout).not.toHaveBeenCalled();
-    });
 
     it('signs the user out to the login view from the call to action', async () => {
       const user = userEvent.setup();
@@ -640,7 +580,7 @@ describe('AccountSettingsPage', () => {
     expect(screen.getByTestId('account-settings-page')).toBeInTheDocument();
     expect(screen.getByText('accountSettingsTitle')).toBeInTheDocument();
     await screen.findByTestId('account-security-section');
-    expect(screen.getByTestId('SubscriptionSection__account')).toBeInTheDocument();
+    expect(screen.getByTestId('account-settings-subscription-moved')).toBeInTheDocument();
   });
 
   describe('telling the password form what the account already has', () => {
@@ -736,30 +676,17 @@ describe('AccountSettingsPage', () => {
     });
   });
 
-  // ETP-6060 — with "Mis empresas" on, the subscription of each owned company lives there.
-  describe('subscription and the my-companies-page flag', () => {
-    afterEach(() => { myCompaniesFlag = false; });
+  // ETP-6060 — the subscription of each owned company lives on "Mis empresas"; this page points there.
+  it('points at My companies instead of hosting the subscription', async () => {
+    const user = userEvent.setup();
 
-    it('hosts the subscription section while the flag is off', async () => {
-      render(<AccountSettingsPage />);
+    render(<AccountSettingsPage />);
 
-      expect(await screen.findByTestId('SubscriptionSection__account')).toBeInTheDocument();
-      expect(screen.queryByTestId('account-settings-subscription-moved')).not.toBeInTheDocument();
-    });
-
-    it('points at My companies instead of the section while the flag is on', async () => {
-      myCompaniesFlag = true;
-      const user = userEvent.setup();
-
-      render(<AccountSettingsPage />);
-
-      expect(await screen.findByTestId('account-settings-subscription-moved'))
-        .toHaveTextContent('accountSubscriptionMoved');
-      expect(screen.queryByTestId('SubscriptionSection__account')).not.toBeInTheDocument();
-      expect(subscriptionSectionRender).not.toHaveBeenCalled();
-      await user.click(screen.getByTestId('account-settings-go-to-companies'));
-      expect(navigate).toHaveBeenCalledWith('/companies');
-      expect(trackMovedClicked).toHaveBeenCalledTimes(1);
-    });
+    expect(await screen.findByTestId('account-settings-subscription-moved'))
+      .toHaveTextContent('accountSubscriptionMoved');
+    expect(screen.queryByTestId('SubscriptionSection__account')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('account-settings-go-to-companies'));
+    expect(navigate).toHaveBeenCalledWith('/companies');
+    expect(trackMovedClicked).toHaveBeenCalledTimes(1);
   });
 });

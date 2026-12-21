@@ -26,6 +26,7 @@ const mockApi = {
   fetchReview: vi.fn(),
   confirmInboxDocument: vi.fn(),
   reprocessInboxDocuments: vi.fn(),
+  reportReviewTime: vi.fn(async () => ({ applied: 0, ignored: 0, unsent: [] })),
 };
 vi.mock('../invoiceInboxApi.js', () => ({
   fetchNextPage: (...a) => mockApi.fetchNextPage(...a),
@@ -39,6 +40,10 @@ vi.mock('../invoiceInboxApi.js', () => ({
   confirmInboxDocument: (...a) => mockApi.confirmInboxDocument(...a),
   reprocessInboxDocuments: (...a) => mockApi.reprocessInboxDocuments(...a),
   REPROCESS_MAX: 20,
+  // ETP-6615: the request is covered in invoiceInboxApi.vitest.js; the page tests spy on what the page reports.
+  REVIEW_TIME_PANEL: 'panel',
+  REVIEW_TIME_UPLOAD: 'upload',
+  reportReviewTime: (...a) => mockApi.reportReviewTime(...a),
 }));
 vi.mock('../InvoiceInboxReviewViewer.jsx', () => ({ default: ({ documentId }) => <div data-testid="viewer-stub" data-doc={documentId} /> }));
 vi.mock('@/hooks/useCurrencyPrecision.js', () => ({ useCurrencyPrecision: () => 2 }));
@@ -155,7 +160,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
-  const utils = render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" />);
+  const utils = render(<InvoiceInboxPage onHistory={vi.fn()} apiBaseUrl="/sws/neo/invoice-inbox" />);
   await screen.findByTestId('row-p1');
   return utils;
 }
@@ -275,10 +280,9 @@ describe('InvoiceInboxPage — batch bar and upload cards', () => {
     });
   });
 
-  it('the e-mail card Copy button is disabled and says "copy e-mail"', async () => {
+  it('shows organization email on the authorized inbox route without a second flag', async () => {
     await renderPage();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toBeDisabled();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toHaveTextContent('invoiceInboxEmailCopy');
+    expect(screen.getByTestId('invoice-inbox-email-card')).toBeInTheDocument();
   });
 });
 
@@ -617,7 +621,8 @@ describe('InvoiceInboxPage — the list follows the active tab after a change (E
       await waitFor(() => expect(mockApi.fetchCounts).toHaveBeenCalled());
       // No page-1 reset behind the panel: the previous / next walk keeps its rows and position.
       expect(mockApi.fetchNextPage).not.toHaveBeenCalled();
-      expect(screen.getByTestId('invoice-inbox-review-position')).toHaveTextContent('invoiceInboxReviewPosition:{"n":2,"total":3}');
+      expect(screen.queryByTestId('invoice-inbox-review-position')).toBeNull();
+      expect(screen.getByTestId('invoice-inbox-review-next')).toBeEnabled();
       expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r2');
 
       // Closing reconciles: p1 no longer belongs to Pendientes, so the tab is refetched.
@@ -952,12 +957,11 @@ describe('InvoiceInboxPage — review panel', () => {
     expect(mockApi.fetchReview).not.toHaveBeenCalled();
   });
 
-  it('shows "n de total" over the openable rows and next skips to the following openable row', async () => {
+  it('shows no "n de total" counter, and next skips to the following openable row', async () => {
     await renderPage();
     fireEvent.click(screen.getByTestId('row-r2'));
     await screen.findByTestId('invoice-inbox-review-form');
-    // p1 (PROCESSING) is not counted: 6 openable rows.
-    expect(screen.getByTestId('invoice-inbox-review-position')).toHaveTextContent('invoiceInboxReviewPosition:{"n":1,"total":6}');
+    expect(screen.queryByTestId('invoice-inbox-review-position')).toBeNull();
     fireEvent.click(screen.getByTestId('invoice-inbox-review-next'));
     await waitFor(() => expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r3'));
     fireEvent.click(screen.getByTestId('invoice-inbox-review-prev'));
@@ -1070,7 +1074,7 @@ describe('InvoiceInboxPage — batch confirm', () => {
     await renderPage();
     selectTwo();
     openDialog();
-    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmTitleMany:{"count":2}'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmBatchTitleMany:{"count":2}'));
     fireEvent.click(screen.getByTestId('invoice-inbox-confirm-cancel'));
     await waitFor(() => expect(screen.queryByTestId('invoice-inbox-confirm-dialog')).toBeNull());
     expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
@@ -1101,12 +1105,13 @@ describe('InvoiceInboxPage — batch confirm', () => {
     expect(mockApi.fetchReview.mock.calls.map(([, id]) => id)).toEqual(['r2', 'r3', 'r7']);
     expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
     await act(async () => { pending.resolve({ status: 'ok', review: withProposal('r2') }); });
-    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent('invoiceInboxConfirmNewPaymentTermOne:{"count":1}');
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    // The popup no longer lists payment terms: only the skipped banner remains.
+    expect(screen.queryByTestId('invoice-inbox-confirm-new-payment-terms')).toBeNull();
     expect(screen.getByTestId('invoice-inbox-confirm-skipped')).toHaveTextContent('invoiceInboxConfirmSkippedMany:{"count":2}');
-    expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled();
   });
 
-  it('counts a reactivated term apart from a created one in the batch confirmation (D24)', async () => {
+  it('the batch popup shows no payment-term notes, neither created nor reactivated ones (D24)', async () => {
     await renderPage();
     selectTwo();
     mockApi.fetchReview.mockClear();
@@ -1118,8 +1123,10 @@ describe('InvoiceInboxPage — batch confirm', () => {
       return { status: 'ok', review };
     });
     openDialog();
-    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent('invoiceInboxConfirmNewPaymentTermOne:{"count":1}');
-    expect(screen.getByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toHaveTextContent('invoiceInboxConfirmReactivatePaymentTermOne:{"count":1}');
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmBatchTitleMany:{"count":2}');
+    expect(screen.queryByTestId('invoice-inbox-confirm-new-payment-terms')).toBeNull();
+    expect(screen.queryByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toBeNull();
   });
 
   it('a row whose live review fails (404 or network error) is skipped, the rest still confirm', async () => {
@@ -1133,7 +1140,7 @@ describe('InvoiceInboxPage — batch confirm', () => {
       return { status: 'ok', review: reviewOf(id) };
     });
     openDialog();
-    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmTitleOne'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmSingleTitle'));
     expect(screen.getByTestId('invoice-inbox-confirm-skipped')).toHaveTextContent('invoiceInboxConfirmSkippedMany:{"count":2}');
     await runConfirm();
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -1178,6 +1185,23 @@ describe('InvoiceInboxPage — batch confirm', () => {
     await waitFor(() => expect(mockApi.fetchCounts).toHaveBeenCalled());
   });
 
+  it('bulk confirm puts the matching tail in the toast and opens no result dialog', async () => {
+    const m = (links, unlinkedQty) => [{ lineNo: 10, product: { name: 'W' }, invoicedQty: 1, links, unlinkedQty }];
+    const link = [{ kind: 'receipt', documentNo: 'R1', lineNo: 1, qty: 1 }];
+    mockApi.confirmInboxDocument
+      .mockResolvedValueOnce(confirmedAnswer('r2', 'FC1000143', { matching: m(link, 0) }))
+      .mockResolvedValueOnce(confirmedAnswer('r3', 'FC1000144', { matching: m([], 1) }));
+    await renderPage();
+    selectTwo();
+    openDialog();
+    await runConfirm();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    const text = toast.success.mock.calls[0][0];
+    expect(text).toContain('invoiceInboxConfirmMatchedOne:{"count":1}');
+    expect(text).toContain('invoiceInboxConfirmUnmatchedOne:{"count":1}');
+    expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+  });
+
   it('a double click on the dialog Confirm sends the requests once', async () => {
     mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1'));
     await renderPage();
@@ -1195,7 +1219,7 @@ describe('InvoiceInboxPage — batch confirm', () => {
     fireEvent.click(screen.getByTestId('check-r2'));
     fireEvent.click(screen.getByTestId('check-r4'));
     openDialog();
-    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmTitleOne'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmSingleTitle'));
     expect(screen.getByTestId('invoice-inbox-confirm-skipped')).toHaveTextContent('invoiceInboxConfirmSkippedOne');
     await runConfirm();
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -1282,40 +1306,44 @@ describe('InvoiceInboxPage — confirm from the review panel', () => {
     await screen.findByTestId('invoice-inbox-review-form');
   };
 
-  it('confirms, toasts, and jumps to the next pending document of the list', async () => {
+  it('confirms, shows the success toast, closes the panel (no jump to the next pending) and reloads list and counters', async () => {
     mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1'));
     await renderPage();
     await open('r2');
-    await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
-    fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
-    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
-    await waitFor(() => expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r3'));
-    expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1);
-    expect(mockApi.confirmInboxDocument.mock.calls[0][1]).toBe('r2');
-    expect(mockApi.confirmInboxDocument.mock.calls[0][2]).toBeNull();
-    expect(toast.success).toHaveBeenCalledWith('invoiceInboxConfirmedToastOne · FC1', { duration: 6000, closeButton: true });
-    expect(drawer()).not.toBeNull();
-  });
-
-  it('on the last pending document it closes the panel and reloads the list and counters', async () => {
-    mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r7', 'FC7'));
-    await renderPage();
-    await open('r7');
     await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
     mockApi.fetchNextPage.mockClear();
     mockApi.fetchCounts.mockClear();
     fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
     fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
     await waitFor(() => expect(drawer()).toBeNull());
-    expect(toast.success).toHaveBeenCalled();
+    expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1);
+    expect(mockApi.confirmInboxDocument.mock.calls[0][1]).toBe('r2');
+    expect(mockApi.confirmInboxDocument.mock.calls[0][2]).toBeNull();
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success.mock.calls[0][0]).toBe('invoiceInboxReviewConfirmedToast');
+    // Only one document was ever read: the panel never advanced to r3.
+    expect(mockApi.fetchReview.mock.calls.map((c) => c[1])).toEqual(['r2']);
     await waitFor(() => expect(mockApi.fetchNextPage).toHaveBeenCalled());
     await waitFor(() => expect(mockApi.fetchCounts).toHaveBeenCalled());
   });
 
-  it('loads the next page when the next pending document is beyond the loaded rows', async () => {
+  it('confirming the last pending document behaves the same: toast, panel closed, list reloaded', async () => {
+    mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r7', 'FC7'));
+    await renderPage();
+    await open('r7');
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+    mockApi.fetchNextPage.mockClear();
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(drawer()).toBeNull());
+    expect(toast.success.mock.calls[0][0]).toBe('invoiceInboxReviewConfirmedToast');
+    await waitFor(() => expect(mockApi.fetchNextPage).toHaveBeenCalled());
+  });
+
+  it('with more pages beyond the loaded rows the confirm still just closes: no next page is loaded to advance', async () => {
     mockApi.fetchNextPage
       .mockResolvedValueOnce(page([{ id: 'a1', status: 'READY', fileName: 'a.pdf' }], true))
-      .mockResolvedValueOnce(page([{ id: 'a2', status: 'READY', fileName: 'b.pdf' }], false));
+      .mockResolvedValue(page([{ id: 'a1', status: 'READY', fileName: 'a.pdf' }], true));
     mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('a1', 'FC1'));
     render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" />);
     await screen.findByTestId('row-a1');
@@ -1324,20 +1352,106 @@ describe('InvoiceInboxPage — confirm from the review panel', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
     fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
-    await waitFor(() => expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'a2'));
-    expect(mockApi.fetchNextPage).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(drawer()).toBeNull());
+    expect(mockApi.fetchReview.mock.calls.map((c) => c[1])).toEqual(['a1']);
   });
 
-  it('the document confirmed from the panel leaves the position counter at once', async () => {
-    mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1'));
+  describe('matching result (ETP-6520 auto-matching)', () => {
+    const MATCHING = [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 2 }, { kind: 'order', documentNo: 'O1', lineNo: 30, qty: 1 }], unlinkedQty: 2 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 1, links: [], unlinkedQty: 1 },
+    ];
+    const confirmPanel = async (id) => {
+      await renderPage();
+      await open(id);
+      await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+      fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    };
+
+    it('opens the result dialog with the per-line matching after the panel closes; the toast stays the plain confirmed message', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-matching-title')).toHaveTextContent('invoiceInboxMatchTitleWithNo:{"documentNo":"FC1"}');
+      expect(screen.getByTestId('invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'partial');
+      expect(screen.getByTestId('invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'unlinked');
+      // receipt + order on the same line: two link rows
+      expect(screen.getByTestId('invoice-inbox-match-link-10-0')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-match-link-10-1')).toBeInTheDocument();
+      // ETP-6361: the toast is the plain message (the dialog carries the matching detail) and the panel is closed.
+      expect(toast.success).toHaveBeenCalledTimes(1);
+      expect(toast.success.mock.calls[0][0]).toBe('invoiceInboxReviewConfirmedToast');
+      expect(drawer()).toBeNull();
+      // the created invoice id reaches the dialog: the footer offers the invoice
+      expect(screen.getByTestId('invoice-inbox-matching-view-invoice')).toHaveTextContent('invoiceInboxMatchViewInvoiceWithNo:{"documentNo":"FC1"}');
+      fireEvent.click(screen.getByTestId('invoice-inbox-matching-close'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull());
+    });
+
+    it('a panel confirm sends no timing, shows the toast first and only then opens the dialog', async () => {
+      const dialogOpenAtToast = [];
+      toast.success.mockImplementation(() => { dialogOpenAtToast.push(screen.queryByTestId('invoice-inbox-matching-dialog') !== null); });
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1);
+      expect(mockApi.confirmInboxDocument.mock.calls[0][3]?.shareMs ?? 0).toBe(0);
+      expect(dialogOpenAtToast).toEqual([false]);
+    });
+
+    it('also opens for an alreadyConfirmed replay', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { alreadyConfirmed: true, matching: MATCHING }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+    });
+
+    const UNLINKED_ONLY = [
+      { lineNo: 10, product: { id: 'p1', name: 'Widget' }, invoicedQty: 5, links: [], unlinkedQty: 5 },
+      { lineNo: 20, product: { id: 'p2', name: 'Gadget' }, invoicedQty: 1, links: [], unlinkedQty: 1 },
+    ];
+
+    it('with no link on any line there is no dialog and the toast is the plain confirmed message', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: UNLINKED_ONLY }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(toast.success.mock.calls[0][0]).toBe('invoiceInboxReviewConfirmedToast');
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
+
+    it('an alreadyConfirmed replay with no link opens no dialog either', async () => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { alreadyConfirmed: true, matching: UNLINKED_ONLY }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
+
+    it('a single link on one line is enough to open the dialog, which then lists every line', async () => {
+      const mixed = [UNLINKED_ONLY[0], { ...UNLINKED_ONLY[1], links: [{ kind: 'order', documentNo: 'O1', lineNo: 1, qty: 1 }], unlinkedQty: 0 }];
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', { matching: mixed }));
+      await confirmPanel('r2');
+      expect(await screen.findByTestId('invoice-inbox-matching-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('invoice-inbox-match-line-10')).toHaveAttribute('data-state', 'unlinked');
+      expect(screen.getByTestId('invoice-inbox-match-line-20')).toHaveAttribute('data-state', 'linked');
+    });
+
+    it.each([['absent', undefined], ['empty', []], ['malformed', 'nope']])('does not open the dialog nor change the toast when matching is %s', async (_n, matching) => {
+      mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1', matching === undefined ? {} : { matching }));
+      await confirmPanel('r2');
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith('invoiceInboxReviewConfirmedToast', { duration: 6000, closeButton: true });
+      expect(screen.queryByTestId('invoice-inbox-matching-dialog')).toBeNull();
+    });
+  });
+
+  it('the single popup shows the vendor and total summary of the open document', async () => {
     await renderPage();
     await open('r2');
-    expect(screen.getByTestId('invoice-inbox-review-position')).toHaveTextContent('"total":6');
     await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
-    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
-    await waitFor(() => expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r3'));
-    expect(screen.getByTestId('invoice-inbox-review-position')).toHaveTextContent('"total":5');
+    expect(await screen.findByTestId('invoice-inbox-confirm-single-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-inbox-confirm-dialog-title')).toHaveTextContent('invoiceInboxConfirmSingleTitle');
+    expect(screen.getByTestId('invoice-inbox-confirm-single-vendor-value')).toHaveTextContent('ACME SL');
   });
 
   it('while the confirm is in flight, Previous/Next and close do nothing and the button is locked', async () => {
@@ -1721,5 +1835,244 @@ describe('InvoiceInboxPage — file drop is off while a panel or dialog covers t
     document.body.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(mockApi.uploadInboxFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvoiceInboxPage — processing time (ETP-6615)', () => {
+  let nowMs;
+  const reports = () => mockApi.reportReviewTime.mock.calls.flatMap(([, entries]) => entries);
+  const confirmBodies = () => mockApi.confirmInboxDocument.mock.calls.map(([, id, updated, timing]) => ({ id, updated, timing }));
+
+  beforeEach(() => {
+    nowMs = 5_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    mockApi.reportReviewTime.mockClear();
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('closing the panel reports the time spent on that document as source panel', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    nowMs += 25_000;
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close'));
+    await waitFor(() => expect(reports()).toContainEqual({ id: 'r3', ms: 25_000, source: 'panel' }));
+    expect(screen.queryByTestId('invoice-inbox-review-drawer')).toBeNull();
+  });
+
+  it('a click inside the panel is an activity: an idle gap longer than 120 s before it is discarded', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    nowMs += 10_000;
+    fireEvent.pointerDown(screen.getByTestId('invoice-inbox-review-form'));
+    nowMs += 600_000;
+    fireEvent.pointerDown(screen.getByTestId('invoice-inbox-review-form'));
+    nowMs += 5_000;
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close'));
+    await waitFor(() => expect(reports().length).toBeGreaterThan(0));
+    const total = reports().filter((e) => e.id === 'r3').reduce((n, e) => n + e.ms, 0);
+    expect(total).toBe(15_000);
+  });
+
+  it('the panel confirm reports the panel time first and sends no timing', async () => {
+    mockApi.confirmInboxDocument.mockResolvedValue(confirmedAnswer('r2', 'FC1'));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r2'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+    nowMs += 20_000;
+    // A real click starts with a pointerdown, which decides the gap before it.
+    fireEvent.pointerDown(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1));
+    expect(reports()).toContainEqual({ id: 'r2', ms: 20_000, source: 'panel' });
+    expect(mockApi.reportReviewTime.mock.invocationCallOrder[0]).toBeLessThan(mockApi.confirmInboxDocument.mock.invocationCallOrder[0]);
+    expect(confirmBodies()[0]).toEqual({ id: 'r2', updated: null, timing: undefined });
+  });
+
+  it('the batch confirm splits the dialog time equally among the confirmable documents', async () => {
+    mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('check-r2'));
+    fireEvent.click(screen.getByTestId('check-r3'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    nowMs += 9_001;
+    fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(2));
+    expect(confirmBodies().map((b) => [b.id, b.timing])).toEqual([['r2', { shareMs: 4501 }], ['r3', { shareMs: 4501 }]]);
+  });
+
+  it('the panel confirm waits for a report still in flight (settled, not just flush) and keeps the panel locked meanwhile', async () => {
+    let release;
+    mockApi.reportReviewTime.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ applied: 1, ignored: 0, unsent: [] }); }));
+    mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r2'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    nowMs += 4_000;
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-next')); // r2's report is now in flight and held
+    await waitFor(() => expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r3'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+    fireEvent.pointerDown(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await act(async () => { await Promise.resolve(); });
+    expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
+    // Locked while waiting: close and next do nothing, a second click does not repeat anything.
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-next'));
+    expect(screen.getByTestId('viewer-stub')).toHaveAttribute('data-doc', 'r3');
+    expect(screen.queryByTestId('invoice-inbox-review-drawer')).not.toBeNull();
+    await act(async () => { release(); });
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1));
+    expect(mockApi.confirmInboxDocument.mock.calls[0][1]).toBe('r3');
+    mockApi.reportReviewTime.mockImplementation(async () => ({ applied: 0, ignored: 0, unsent: [] }));
+  });
+
+  it('the panel confirm still happens when the report never answers: the 2 s cap wins', async () => {
+    mockApi.reportReviewTime.mockImplementation(() => new Promise(() => {}));
+    mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r2'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-review-confirm')).toBeEnabled());
+    nowMs += 4_000;
+    fireEvent.pointerDown(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await act(async () => { await Promise.resolve(); });
+    expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    mockApi.reportReviewTime.mockImplementation(async () => ({ applied: 0, ignored: 0, unsent: [] }));
+  });
+
+  it('the batch confirm is "preparing" from the press until the run ends: Cancel, Escape and a second click are ignored', async () => {
+    let release;
+    mockApi.reportReviewTime.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ applied: 1, ignored: 0, unsent: [] }); }));
+    mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    nowMs += 4_000;
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close')); // closing report held in flight
+    await waitFor(() => expect(mockApi.reportReviewTime).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('check-r2'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeDisabled());
+    expect(screen.getByTestId('invoice-inbox-confirm-cancel')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('invoice-inbox-confirm-cancel'));
+    fireEvent.keyDown(screen.getByTestId('invoice-inbox-confirm-dialog'), { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+    expect(screen.queryByTestId('invoice-inbox-confirm-dialog')).not.toBeNull();
+    expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('invoice-inbox-confirm-dialog')).toBeNull());
+    expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1);
+    mockApi.reportReviewTime.mockImplementation(async () => ({ applied: 0, ignored: 0, unsent: [] }));
+  });
+
+  describe('batch confirm dialog time follows the idle rule (D5b)', () => {
+    const openDialogFor = async (id = 'r2') => {
+      await renderPage();
+      fireEvent.click(screen.getByTestId(`check-${id}`));
+      fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+      await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    };
+    const pressConfirm = async () => {
+      fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+      await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1));
+    };
+    const shareMs = () => mockApi.confirmInboxDocument.mock.calls[0][3];
+    const setHidden = (hidden) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+    beforeEach(() => { mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`)); });
+    afterEach(() => setHidden(false));
+
+    it('Confirm pressed within 120 s with no interaction counts the whole gap', async () => {
+      await openDialogFor();
+      nowMs += 90_000;
+      await pressConfirm();
+      expect(shareMs()).toEqual({ shareMs: 90_000 });
+    });
+
+    it('a dialog idle for more than 120 s counts 0 and sends no timing (also a 30-minute-open dialog: no 600 s clamp)', async () => {
+      await openDialogFor();
+      nowMs += 30 * 60_000;
+      await pressConfirm();
+      expect(shareMs()).toEqual({ shareMs: 0 });
+    });
+
+    it('activity inside the dialog closes a gap: 30 s, interaction, 200 s idle, Confirm = 30 s', async () => {
+      await openDialogFor();
+      nowMs += 30_000;
+      fireEvent.pointerDown(screen.getByTestId('invoice-inbox-confirm-dialog'));
+      nowMs += 200_000;
+      await pressConfirm();
+      expect(shareMs()).toEqual({ shareMs: 30_000 });
+    });
+
+    it('a hidden tab pauses it and the hidden time never counts', async () => {
+      await openDialogFor();
+      nowMs += 10_000;
+      setHidden(true);
+      nowMs += 600_000;
+      setHidden(false);
+      nowMs += 5_000;
+      await pressConfirm();
+      expect(shareMs()).toEqual({ shareMs: 15_000 });
+    });
+
+    it('cancelling discards the clock and reopening starts fresh', async () => {
+      await openDialogFor();
+      nowMs += 100_000;
+      fireEvent.click(screen.getByTestId('invoice-inbox-confirm-cancel'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-inbox-confirm-dialog')).toBeNull());
+      fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+      await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+      nowMs += 20_000;
+      await pressConfirm();
+      expect(shareMs()).toEqual({ shareMs: 20_000 });
+    });
+
+    it('the dialog time is split by the confirmable count after the idle rule', async () => {
+      await renderPage();
+      fireEvent.click(screen.getByTestId('check-r2'));
+      fireEvent.click(screen.getByTestId('check-r3'));
+      fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+      await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+      nowMs += 60_000;
+      fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+      await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(2));
+      expect(mockApi.confirmInboxDocument.mock.calls.map((c) => c[3])).toEqual([{ shareMs: 30_000 }, { shareMs: 30_000 }]);
+    });
+  });
+
+  it('the batch confirm waits for the review-time reports in flight before confirming', async () => {
+    let release;
+    mockApi.reportReviewTime.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ applied: 1, ignored: 0, unsent: [] }); }));
+    mockApi.confirmInboxDocument.mockImplementation(async (_f, id) => confirmedAnswer(id, `FC-${id}`));
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    nowMs += 4_000;
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close')); // closing report now in flight
+    await waitFor(() => expect(mockApi.reportReviewTime).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('check-r2'));
+    fireEvent.click(screen.getByTestId('invoice-inbox-bulk-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-inbox-confirm-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('invoice-inbox-confirm-confirm'));
+    await act(async () => { await Promise.resolve(); });
+    expect(mockApi.confirmInboxDocument).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(mockApi.confirmInboxDocument).toHaveBeenCalledTimes(1));
+    mockApi.reportReviewTime.mockImplementation(async () => ({ applied: 0, ignored: 0, unsent: [] }));
   });
 });

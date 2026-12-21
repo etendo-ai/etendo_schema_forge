@@ -64,6 +64,13 @@ describe('ConversationSidebar', () => {
     expect(screen.getByLabelText('copilotNewConversation')).toBeInTheDocument();
   });
 
+  it('the new-conversation button is icon-only with an accessible name', () => {
+    render(<ConversationSidebar />);
+    const button = screen.getByLabelText('copilotNewConversation');
+    expect(button).toHaveTextContent('');
+    expect(button).toHaveAttribute('title', 'copilotNewConversation');
+  });
+
   it('calls onNew when plus button is clicked', async () => {
     const user = userEvent.setup();
     const onNew = vi.fn();

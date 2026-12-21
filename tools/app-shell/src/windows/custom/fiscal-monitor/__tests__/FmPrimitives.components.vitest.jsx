@@ -7,6 +7,7 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
   useLocale: () => ({ genericLabels: {}, statuses: {} }),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => 'en_US',
 }));
 vi.mock('@phosphor-icons/react', () => ({
   WarningIcon: () => null,
@@ -153,6 +154,13 @@ describe('StatusPill', () => {
     const pill = screen.getByTestId('status-pill');
     expect(pill).toHaveAttribute('data-status', 'success');
     expect(pill).toHaveTextContent('fiscalMonitor.status.vf.accepted');
+  });
+
+  it('renders a plain dash, not a coloured pill, when there is no status', () => {
+    render(<StatusPill estado={null} />);
+    const dash = screen.getByTestId('status-pill');
+    expect(dash).toHaveTextContent('—');
+    expect(dash).not.toHaveClass('fm-pill');
   });
 });
 

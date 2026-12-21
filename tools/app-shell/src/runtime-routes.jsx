@@ -170,8 +170,8 @@ export function buildRuntimeRoutes({ windowMap, apiBaseUrl }) {
     // point, not the route, and the backend enforces the paywall regardless.
     lazyRoute('upgrade', UpgradePage),
     lazyRoute('account', AccountSettingsPage),
-    // ETP-5734. Registered unconditionally: the `my-companies-page` flag gates the user-menu
-    // entry, not the route, and every call the page makes is authorized by the account session.
+    // ETP-5734. Every call the page makes is authorized by the account session; the user-menu
+    // entry is unconditional since ETP-6731 retired the `my-companies-page` flag.
     lazyRoute('companies', MyCompaniesPage),
     { path: 'artifacts', public: false, element: <ArtifactViewerPage data-testid="ArtifactViewerPage__e8c60d" /> },
     { path: 'artifacts/:windowName', public: false, element: <ArtifactViewerPage data-testid="ArtifactViewerPage__e8c60d" /> },

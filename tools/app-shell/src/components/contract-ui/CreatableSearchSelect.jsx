@@ -112,6 +112,10 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
  *                                      by the fetch-once/static mode (default: name substring).
  * @param {function} [chipLabel]      - `(opt) => string` — chip label for the selected option when it
  *                                      is present in the loaded options (default `displayValue`).
+ * @param {function} [optionLeading]  - `(opt) => ReactNode` — decorative node shown before the label of
+ *                                      every option row (after the committed-value check) AND of the
+ *                                      chip, when the selected option is loaded (ETP-6365: currency
+ *                                      flags). Composes with `renderOption`. Omitted = no leading node.
  * @param {function} [sortOptions]    - `(a, b) => number` comparator applied to the shown option list in
  *                                      every data mode (ETP-5826: payment terms by number of days, as
  *                                      the server orders selectors alphabetically). It sorts what has
@@ -275,7 +279,8 @@ function CreateAction({ field, createLabel, onCreateRequest, onCreate, query }) 
 function SearchSelectOptionsPanel({
   field, ui, query, showEmptyOption, emptyOptionLabel, onSelectEmpty,
   createLabel, onCreateRequest, onCreate, loading, filteredOptions, onSelect,
-  activeIndex, selectedIndex, onHoverOption, serverSearch, hasMore, renderOption, locating = false,
+  activeIndex, selectedIndex, onHoverOption, serverSearch, hasMore, renderOption, optionLeading,
+  locating = false,
 }) {
   return (
     // min-w-full + w-max: sizes this inner content wrapper to the widest option's natural
@@ -338,6 +343,11 @@ function SearchSelectOptionsPanel({
                 className="inline-block h-4 w-4 mr-2 align-text-bottom text-primary"
                 data-testid={`option-${field.key}-${opt.id}-selected-indicator`} />
             )}
+            {optionLeading && (
+              <span className="mr-2 inline-flex align-middle" data-testid={`option-${field.key}-${opt.id}-leading`}>
+                {optionLeading(opt)}
+              </span>
+            )}
             {/* ETP-5902: render-only prefix (e.g. the tax rate); never part of the saved name */}
             {renderOption ? renderOption(opt) : <>{opt.labelPrefix && `${opt.labelPrefix} - `}{opt.name}</>}
           </button>
@@ -366,14 +376,33 @@ function filterOptionsByQuery(options, query, filterFn) {
   return options.filter(o => o.name.toLowerCase().includes(q));
 }
 
+/** The selected option when it is loaded (static/fetched list or the visible list), else null. */
+function findSelectedOption({ value, options, filteredOptions }) {
+  return options.find(o => o.id === value) ?? filteredOptions.find(o => o.id === value) ?? null;
+}
+
 /** Chip label: a caller-supplied `chipLabel` formatter wins when the selected option is loaded
  * (static/fetched list or the visible list); otherwise the caller's displayValue / the resolved
  * label / the raw value. */
 function resolveChipText({ chipLabel, hasSelection, value, options, filteredOptions, displayValue, resolvedDisplay }) {
   const selectedOption = chipLabel && hasSelection
-    ? (options.find(o => o.id === value) ?? filteredOptions.find(o => o.id === value))
+    ? findSelectedOption({ value, options, filteredOptions })
     : null;
   return selectedOption ? chipLabel(selectedOption) : (displayValue || resolvedDisplay || value);
+}
+
+/** Chip leading node (ETP-6365: currency flag): the caller's `optionLeading` for the selected option
+ * when it is loaded; null without `optionLeading`, without a selection or when it is not loaded. */
+function resolveChipLeading({ optionLeading, hasSelection, value, options, filteredOptions, fieldKey }) {
+  const selectedOption = optionLeading && hasSelection
+    ? findSelectedOption({ value, options, filteredOptions })
+    : null;
+  if (!selectedOption) return null;
+  return (
+    <span className="inline-flex shrink-0" data-testid={`field-${fieldKey}-chip-leading`}>
+      {optionLeading(selectedOption)}
+    </span>
+  );
 }
 
 /** While the list is open, closes ONLY the list on Escape. Radix Dialog listens for Escape on
@@ -416,6 +445,7 @@ export function CreatableSearchSelect({
   renderOption,
   filterFn,
   chipLabel,
+  optionLeading,
   sortOptions,
   // Optional flat override for the idle-state placeholder text (e.g. a plain "Select..."),
   // replacing the default "Search {resolvedLabel}..." composition. Every existing caller
@@ -892,6 +922,9 @@ export function CreatableSearchSelect({
   const chipText = resolveChipText({
     chipLabel, hasSelection, value, options, filteredOptions, displayValue, resolvedDisplay,
   });
+  const chipLeading = resolveChipLeading({
+    optionLeading, hasSelection, value, options, filteredOptions, fieldKey: field.key,
+  });
 
   const handleSelect = (opt) => {
     isEditingRef.current = false;
@@ -1200,6 +1233,7 @@ export function CreatableSearchSelect({
           clearAriaLabel={ui('clear')}
           testId={`field-${field.key}-chip`}
           clearable={field.clearable !== false}
+          leading={chipLeading}
           data-testid={"SelectorChip__" + field.id} />
       ) : (
         <input
@@ -1348,6 +1382,7 @@ export function CreatableSearchSelect({
             onCreate={handleCreate}
             loading={panelLoading}
             renderOption={renderOption}
+            optionLeading={optionLeading}
             filteredOptions={filteredOptions}
             onSelect={handleSelect}
             activeIndex={activeIndex}

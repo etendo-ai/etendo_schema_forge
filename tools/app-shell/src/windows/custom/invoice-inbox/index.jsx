@@ -4,6 +4,8 @@ import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
 import { AccessDeniedMessage } from '@/components/access/ProcessAccessGuard.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { INVOICE_INBOX_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { useNavigate } from 'react-router-dom';
+import { InvoiceMailHistoryPage } from './InvoiceInboxEmailSettings.jsx';
 import InvoiceInboxPage from './InvoiceInboxPage.jsx';
 
 /**
@@ -30,9 +32,11 @@ export const INVOICE_INBOX_WINDOW_ID = '81AC659E93504927B459E0CAE80CE923';
  * does not publish `accessLoaded`, the maps are taken as loaded (same rule as `useRoleMenu`).
  */
 export default function InvoiceInboxRoute(props) {
+  const navigate = useNavigate();
   const capabilities = useCapabilitiesSafe();
   const tier = useWindowAccess(INVOICE_INBOX_WINDOW_ID);
-  const accessLoaded = useAuthOptional()?.accessLoaded;
+  const auth = useAuthOptional();
+  const accessLoaded = auth?.accessLoaded;
   if (accessLoaded === false) {
     return (
       <ListProgressBar
@@ -43,5 +47,17 @@ export default function InvoiceInboxRoute(props) {
   if (!isCapabilityVisible(capabilities, INVOICE_INBOX_CAPABILITY) || tier === 'none') {
     return <AccessDeniedMessage data-testid="AccessDeniedMessage__9a1bef" />;
   }
-  return <InvoiceInboxPage {...props} data-testid="InvoiceInboxPage__9a1bef" />;
+  const activeOrg = auth?.selectedOrg?.id;
+  const admin = isCapabilityVisible(capabilities, 'isAdminOrClientAdmin');
+  if (props.windowName === 'invoice-mail-history') {
+    if (!admin) return <AccessDeniedMessage data-testid="mail-history-denied" />;
+    return (
+      <InvoiceMailHistoryPage
+        key={activeOrg}
+        apiBaseUrl={props.apiBaseUrl}
+        data-testid="InvoiceMailHistoryPage__9a1bef" />
+    );
+  }
+  return <InvoiceInboxPage {...props} activeOrg={activeOrg} onHistory={admin ? () => navigate('/invoice-mail-history') : null}
+    data-testid="InvoiceInboxPage__9a1bef" />;
 }

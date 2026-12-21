@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fmtDate } from '../fmtDateUtils.js';
+import { fmtDate, csvDate } from '../fmtDateUtils.js';
 
 describe('fmtDate — falsy inputs', () => {
   it('returns em-dash for null', () => {
@@ -54,5 +54,19 @@ describe('fmtDate — invalid inputs returned as-is', () => {
 
   it('returns raw value for no separators', () => {
     expect(fmtDate('20260513')).toBe('20260513');
+  });
+});
+
+describe('csvDate — CSV export date (ETP-6598 QA CP-12)', () => {
+  it('formats ISO and DD-MM-YYYY dates the same way', () => {
+    expect(csvDate('2026-12-15')).toBe('15/12/2026');
+    expect(csvDate('15-12-2026')).toBe('15/12/2026');
+  });
+
+  it('exports missing dates as an empty cell', () => {
+    expect(csvDate(null)).toBe('');
+    expect(csvDate(undefined)).toBe('');
+    expect(csvDate('')).toBe('');
+    expect(csvDate('—')).toBe('');
   });
 });

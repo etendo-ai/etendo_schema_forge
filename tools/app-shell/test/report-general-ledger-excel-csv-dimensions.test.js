@@ -135,7 +135,7 @@ describe('report-general-ledger — template-csv.hbs dimension columns (ETP-5013
     assert.doesNotMatch(csv, /DIM COST CENTER VALUE/);
     // Same field count as the header on every data line (no trailing comma drift).
     const [headerLine, dataLine] = csv.trim().split('\n');
-    assert.equal(headerLine.split(',').length, dataLine.split(',').length);
+    assert.equal(headerLine.split(';').length, dataLine.split(';').length);
   });
 
   it('includes all 4 dimension columns (header + value) when showDimensions=true', () => {
@@ -149,7 +149,7 @@ describe('report-general-ledger — template-csv.hbs dimension columns (ETP-5013
     assert.match(csv, /DIM PROJECT VALUE/);
     assert.match(csv, /DIM COST CENTER VALUE/);
     const [headerLine, dataLine] = csv.trim().split('\n');
-    assert.equal(headerLine.split(',').length, dataLine.split(',').length);
+    assert.equal(headerLine.split(';').length, dataLine.split(';').length);
   });
 });
 
@@ -255,9 +255,10 @@ describe('report-general-ledger template.hbs — meta.ledger branch (ETP-6512)',
 describe('report-general-ledger template-excel.hbs — meta.ledger branch (ETP-6512)', () => {
   it('gives one row per line for an open account, with the raw numbers', () => {
     const out = renderHtml('template-excel.hbs', meta(ledger([account({})])));
+    assert.match(out, /<table name="General Ledger">/, 'the sheet is named after the report (ETP-6722)');
     assert.match(out, /ENTRYNO-LBL/);
     assert.match(out, /Doc INV-1/);
-    assert.match(out, /<td data-cell-type="number">100<\/td>/);
+    assert.match(out, /<td data-cell-type="number" data-cell-format-str="#,##0\.00">100<\/td>/);
     assert.equal((out.match(/<tbody>[\s\S]*<\/tbody>/)[0].match(/<tr>/g) || []).length, 2);
     assert.doesNotMatch(out, /LEGACY-ACCT/);
   });

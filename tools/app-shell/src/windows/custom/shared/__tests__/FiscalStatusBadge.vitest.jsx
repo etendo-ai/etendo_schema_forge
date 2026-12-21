@@ -1,9 +1,13 @@
+// @covers tools/app-shell/src/windows/custom/shared/FiscalStatusBadge.jsx
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
 
-import { normalizeVerifactuStatus, FiscalStatusBadge } from '../FiscalStatusBadge.jsx';
+import esES from '@/locales/es_ES.json';
+import esAR from '@/locales/es_AR.json';
+import enUS from '@/locales/en_US.json';
+import { normalizeVerifactuStatus, FiscalStatusBadge, fiscalStatusConfig } from '../FiscalStatusBadge.jsx';
 
 // ── normalizeVerifactuStatus ───────────────────────────────────────────────────
 
@@ -55,6 +59,10 @@ describe('FiscalStatusBadge — no status', () => {
 });
 
 describe('FiscalStatusBadge — known status', () => {
+  it.each(['PE', 'Pendiente', 'vf_pending'])('paints the pending status %s with the warning tone', (status) => {
+    expect(fiscalStatusConfig(status).tone).toBe('warning');
+  });
+
   it('renders the i18n key for status CO', () => {
     render(<FiscalStatusBadge status="CO" />);
     expect(screen.getByText('fiscalMonitor.status.sii.CO')).toBeTruthy();
@@ -85,5 +93,24 @@ describe('FiscalStatusBadge — unknown status', () => {
   it('renders raw status code when not in CONFIG', () => {
     render(<FiscalStatusBadge status="UNKNOWN_CODE" />);
     expect(screen.getByText('UNKNOWN_CODE')).toBeTruthy();
+  });
+});
+
+// The list, the preview and the Fiscal Monitor (`fiscalMonitor.status.*`) must name a status
+// exactly as the SIF tab does (`sifDataTabs.status.*`).
+describe('fiscal status wording matches the SIF tab', () => {
+  const SAME_STATUS = {
+    'sii.CO': 'sii.correct', 'sii.AE': 'sii.acceptedWithErrors', 'sii.IN': 'sii.incorrect',
+    'sii.PE': 'sii.pending', 'sii.EE': 'sii.sendError', 'sii.AN': 'sii.cancelled',
+    'sii.BA': 'sii.dropped', 'sii.NR': 'sii.notRegistrable',
+    'vf.accepted': 'verifactu.accepted', 'vf.partiallyAccepted': 'verifactu.acceptedWithErrors',
+    'vf.rejected': 'verifactu.rejected', 'vf.invalid': 'verifactu.invalid', 'vf.pending': 'verifactu.pending',
+  };
+
+  it.each([['es_ES', esES], ['es_AR', esAR], ['en_US', enUS]])('%s', (_locale, { genericLabels }) => {
+    for (const [monitorKey, sifKey] of Object.entries(SAME_STATUS)) {
+      expect(genericLabels[`fiscalMonitor.status.${monitorKey}`], monitorKey)
+        .toBe(genericLabels[`sifDataTabs.status.${sifKey}`]);
+    }
   });
 });

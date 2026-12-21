@@ -5,6 +5,7 @@ import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import FinPaymentTable from '../../../custom/PaymentHeaderTable';
 import FinPaymentForm from './FinPaymentForm';
 import RelatedDocuments from '../../../custom/RelatedDocuments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import PaymentBottomPanel from '../../../custom/PaymentBottomPanel';
 import PaymentConciliadoBadge from '../../../custom/PaymentConciliadoBadge';
 import PaymentDetailSidebar from '../../../custom/PaymentDetailSidebar';
@@ -277,7 +278,7 @@ export default function FinPaymentPage({ windowName, recordId, ...props }) {
         toolbarBorderBottom
         hideFormCard
         notesField="description"
-        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }]}
+        customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "payment-in", tableName: "FIN_Payment", config: {} } }]}
         bottomSection={PaymentBottomPanel}
         topbarExtra={PaymentConciliadoBadge}
         sidePanel={PaymentDetailSidebar}

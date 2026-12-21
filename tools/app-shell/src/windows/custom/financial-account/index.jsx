@@ -13,6 +13,7 @@ import { useAccountMovements } from '@/hooks/useAccountMovements';
 import { useBankStatements } from '@/hooks/useBankStatements';
 import { useReconciliations } from '@/hooks/useReconciliationList';
 import { useCsvExport } from '@/hooks/useCsvExport';
+import { serializeExportColumns } from '@/lib/importExportColumns.js';
 import { DetailTabs, getVisibleTabs } from './DetailTabs';
 import { MovementsTab } from './MovementsTab';
 import { ReconciliationTab } from './ReconciliationTab';
@@ -29,6 +30,7 @@ import {
   BankSyncProvider, useBankSync, useBankSyncDone, useBankSyncTracking,
 } from './BankSyncContext.jsx';
 import { BankSyncBanner } from './BankSyncBanner.jsx';
+import { NewAccountWizardContext } from './NewAccountWizardContext.jsx';
 import { useFinancialAccountCacheInvalidation } from './financialAccountCacheInvalidation';
 import { useBankConnectionFlow } from '@/hooks/useBankConnectionFlow';
 import { AutoMatchSuggestionModal } from '@/components/contract-ui/AutoMatchSuggestionModal';
@@ -38,6 +40,9 @@ import { splitAutoMatchGroups } from '@/components/contract-ui/bouncePairs.js';
 import { SyncStatusInline } from '@/components/financial-accounts/SyncStatusInline';
 import { RefreshButton } from '@/components/financial-accounts';
 import { ACCOUNT_TYPE } from '@/components/financial-accounts/tokens';
+import { CustomFieldsTab } from '@/components/custom-fields';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { CUSTOM_FIELDS_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 
 /** Tabs whose content `handleExport` knows how to stream as CSV. */
 const EXPORTABLE_TABS = new Set(['movements', 'statements']);
@@ -45,65 +50,57 @@ const EXPORTABLE_TABS = new Set(['movements', 'statements']);
 const STATEMENTS_API_PATH = '/sws/neo/bank-statements';
 const TRANSACTIONS_API_PATH = '/sws/neo/financial-account-transactions';
 
-// Movements CSV columns (key:Label:type). The Classic-parity transforms (type
-// /status labels, deposit/withdrawal split, synthetic "Payment", processed flag)
-// are pre-derived server-side on the transaction rows, so the generic exporter
-// stays a dumb serializer. `foreignAmount`/`foreignCurrency` are only on the rows of
-// foreign-currency transactions (ETP-5657); elsewhere the keys are absent and the cells empty.
-// ETP-5020: this whole column list is a hardcoded, unlocalized mirror of
-// Classic's own CSV export headers (by design — every label here, not just
-// "G/L Item", stays in Classic's English regardless of active UI locale).
-// Classic itself is out of scope for the "Cuenta contable"/"Accounting
-// account" rename, so `glItem:G/L Item` is deliberately left unrenamed to
-// keep byte-for-byte parity with what a Classic export produces.
+// CSV column specs consumed by the generic server-side export: [key, label key, type]. Labels follow the session
+// language (ETP-6719); `date` columns are reformatted to dd-MM-yyyy server-side and `amount` columns are written in
+// the request locale's decimal as number cells; `txns.0.documentNo` is a dotted path.
 const MOVEMENT_CSV_COLUMNS = [
-  'transactionTypeLabel:Transaction Type',
-  'paymentLabel:Payment',
-  'date:Transaction Date:date',
-  'contact:Business Partner',
-  'documentNo:Payment No.',
-  'glItem:G/L Item',
-  'description:Description',
-  'depositAmount:Deposit Amount',
-  'withdrawalAmount:Withdrawal Amount',
-  'currencyIso:Currency',
-  'statusLabel:Status',
-  'foreignAmount:Foreign  Amount',
-  'foreignCurrency:Foreign Currency',
-  'processed:Processed',
-].join('|');
+  ['transactionTypeLabel', 'TransactionType'],
+  ['paymentLabel', 'Payment'],
+  ['date', 'TransactionDate', 'date'],
+  ['contact', 'BusinessPartner'],
+  ['documentNo', 'PaymentNo'],
+  ['glItem', 'GlItem'],
+  ['description', 'Description'],
+  ['depositAmount', 'DepositAmount', 'amount'],
+  ['withdrawalAmount', 'WithdrawalAmount', 'amount'],
+  ['currencyIso', 'Currency'],
+  ['statusLabel', 'Status'],
+  ['foreignAmount', 'ForeignAmount', 'amount'],
+  ['foreignCurrency', 'ForeignCurrency'],
+  ['processed', 'Processed'],
+];
 
-// CSV column specs (key:Label:type) consumed by the generic server-side export.
-// Labels are English to match Classic's exported files; `:date` columns are
-// reformatted to dd-MM-yyyy server-side; `txns.0.documentNo` is a dotted path.
 const HEADER_CSV_COLUMNS = [
-  'documentNo:Document No.',
-  'name:Name',
-  'fileName:File Name',
-  'notes:Notes',
-  'importDate:Import Date:date',
-  'transactionDate:Transaction Date:date',
-  'lineCount:Lines',
-  'totalOut:Amount OUT',
-  'totalIn:Amount IN',
-  'status:Status',
-].join('|');
+  ['documentNo', 'DocumentNo'],
+  ['name', 'Name'],
+  ['fileName', 'FileName'],
+  ['notes', 'Notes'],
+  ['importDate', 'ImportDate', 'date'],
+  ['transactionDate', 'TransactionDate', 'date'],
+  ['lineCount', 'Lines'],
+  ['totalOut', 'AmountOut', 'amount'],
+  ['totalIn', 'AmountIn', 'amount'],
+  ['status', 'Status'],
+];
 
-// ETP-5020: same Classic-parity rationale as MOVEMENT_CSV_COLUMNS above —
-// `glItemName:G/L Item` is deliberately left unrenamed.
 const LINE_CSV_COLUMNS = [
-  'description:Description',
-  'lineNo:Line No.',
-  'date:Transaction Date:date',
-  'reference:Reference No.',
-  'bpartnerName:Business Partner Name',
-  'bpartnerFkName:Business Partner',
-  'glItemName:G/L Item',
-  'out:Amount OUT',
-  'in:Amount IN',
-  'matched:Matching Type',
-  'txns.0.documentNo:Financial account transaction',
-].join('|');
+  ['description', 'Description'],
+  ['lineNo', 'LineNo'],
+  ['date', 'TransactionDate', 'date'],
+  ['reference', 'ReferenceNo'],
+  ['bpartnerName', 'BusinessPartnerName'],
+  ['bpartnerFkName', 'BusinessPartner'],
+  ['glItemName', 'GlItem'],
+  ['out', 'AmountOut', 'amount'],
+  ['in', 'AmountIn', 'amount'],
+  ['matched', 'MatchingType'],
+  ['txns.0.documentNo', 'FinAccTransaction'],
+];
+
+/** The `columns=key:Label:type|…` spec of one of the tables above, labels in the session language. */
+function csvColumnSpec(columns, ui) {
+  return serializeExportColumns(columns.map(([key, label, type]) => ({ key, label: ui(`financeAccountExportCol${label}`), type })));
+}
 
 /**
  * The action buttons to the right of the tab strip: refresh (reconciliation only), edit, automatch
@@ -340,11 +337,17 @@ export function FinancialAccountDetail({ recordId }) {
   // ETP-4795: cash accounts close their drawer instead of matching bank-statement lines, so both
   // the Reconciliation tab body and the automatch engine branch on this.
   const isCashAccount = account?.type === ACCOUNT_TYPE.CASH;
+  // ETP-6592 — the Custom fields tab, gated like the generic DetailView one: the `customFields` capability
+  // (flag + role, fails closed), then hidden by CustomFieldsTab itself when the window has no active field.
+  const capabilities = useCapabilitiesSafe();
+  const customFieldsEnabled = isCapabilityVisible(capabilities, CUSTOM_FIELDS_CAPABILITY);
+  const [customFieldsHasDefinitions, setCustomFieldsHasDefinitions] = useState(true);
+  const showCustomFields = customFieldsEnabled && customFieldsHasDefinitions;
   // Tab visibility takes the type as THREE states — `undefined` until the account loads — so a
   // type-dependent tab never renders for a frame and then disappears (see DetailTabs.TAB_DEFS).
   const visibleTabs = useMemo(
-    () => getVisibleTabs(account ? isCashAccount : undefined),
-    [account, isCashAccount],
+    () => getVisibleTabs(account ? isCashAccount : undefined, { customFields: showCustomFields }),
+    [account, isCashAccount, showCustomFields],
   );
 
   // Guard: keep `activeTab` pointing at a tab that is actually rendered. Without it, a hidden tab
@@ -504,7 +507,7 @@ export function FinancialAccountDetail({ recordId }) {
           params: {
             action: 'lines',
             statementIds: selected.join(','),
-            columns: LINE_CSV_COLUMNS,
+            columns: csvColumnSpec(LINE_CSV_COLUMNS, ui),
           },
           filename: `${safeName}_lines`,
         });
@@ -519,7 +522,7 @@ export function FinancialAccountDetail({ recordId }) {
           params: {
             FIN_Financial_Account_ID: account?.id ?? recordId,
             ids: filtered.map((s) => s.id).join(','),
-            columns: HEADER_CSV_COLUMNS,
+            columns: csvColumnSpec(HEADER_CSV_COLUMNS, ui),
           },
           filename: `${safeName}_statements`,
         });
@@ -547,7 +550,7 @@ export function FinancialAccountDetail({ recordId }) {
         params: {
           FIN_Financial_Account_ID: account?.id ?? recordId,
           ids: rows.map((m) => m.id).join(','),
-          columns: MOVEMENT_CSV_COLUMNS,
+          columns: csvColumnSpec(MOVEMENT_CSV_COLUMNS, ui),
         },
         filename: `${safeName}_movements`,
       });
@@ -630,6 +633,7 @@ export function FinancialAccountDetail({ recordId }) {
             value={activeTab}
             onValueChange={handleTabChange}
             isCash={account ? isCashAccount : undefined}
+            showCustomFields={showCustomFields}
             badges={{
               movements: movements.length,
               reconciliation: account?.pendingCount ?? 0,
@@ -710,6 +714,20 @@ export function FinancialAccountDetail({ recordId }) {
               loading={reconciliationsLoading}
               onRefresh={reloadReconciliations}
               data-testid="ReconciliationListTab__f7dbb3" />
+          )}
+          {/* Mounted while the capability is on, active or not (as DetailView mounts its tab-placement
+              tabs), so it can report a window without active fields and hide its own trigger. */}
+          {customFieldsEnabled && (
+            <div hidden={activeTab !== 'customFields'} className="p-4" data-testid="financial-account-custom-fields">
+              <CustomFieldsTab
+                recordId={recordId}
+                data={account ?? {}}
+                spec="financial-account"
+                entity="account"
+                accessReadOnly={windowReadOnly}
+                onVisibilityChange={setCustomFieldsHasDefinitions}
+                data-testid="CustomFieldsTab__f7dbb3" />
+            </div>
           )}
         </div>
       </div>
@@ -807,39 +825,55 @@ export default function FinancialAccountWindow(props) {
   );
 }
 
+// ListView's default grid: only ACTIVE accounts (Estado = Activa). The user widens it from the
+// Estado dropdown (Archivada / Todos los estados). It is a DEFAULT, not a forced filter: a list
+// state saved by ListView's session snapshot (list -> account -> list, F5) wins over it, and an
+// explicit "Todos los estados" is saved as such. Module-level so ListView's lazy state init
+// compares against a stable object. Same mechanism as sales-invoice/index.jsx.
+const INITIAL_COLUMN_FILTERS = {
+  active: { mode: 'enumLabel', value: ['true'], originalValue: 'true' },
+};
+
+/**
+ * The list half of the window: the generated AccountPage (ListView + the AccountsHeaderTable slot,
+ * driven by decisions.json). ListView draws the whole standard bar — type tabs, Estado, "Filtros",
+ * sort, refresh, "Reglas de matcheo" and "Nueva cuenta" — so filters persist through its own
+ * session snapshot. A component of its own so the wizard's open state and `useUI` sit above the
+ * `recordId` branch.
+ */
+function FinancialAccountList(props) {
+  const ui = useUI();
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const wizard = useMemo(() => ({ open: wizardOpen, setOpen: setWizardOpen }), [wizardOpen]);
+  return (
+    <NewAccountWizardContext.Provider value={wizard}>
+      <AccountPage
+        {...props}
+        recordId={undefined}
+        // ListView pads the table region horizontally by default (`px-2`). The slot draws its own
+        // full-bleed rule between the KPI panel and the rows, which the padding would inset from
+        // both edges. The slot handles its own inner spacing instead.
+        tablePaddingX=""
+        // ETP-5111 — no `isRowDeletable` here any more (the prop is gone from ListView): the
+        // unified delete rule is "let the user try, then explain the failure", so the bulk-delete
+        // button stays enabled even when the selection includes an account with dependent
+        // records. The per-row "Eliminar cuenta" kebab item (AccountRowMenu) still reads
+        // `row.deletable` directly and is unaffected.
+        //
+        // `listViewOptions` is NOT passed: the window's options (`tableOwnsScroll`, the "Reglas de
+        // matcheo" `toolbarLinks`) come from decisions.json through the generated page. Passing
+        // one here would shadow them (`{...props}` is spread after the generated props).
+        onNew={() => setWizardOpen(true)}
+        newLabel={ui('financeAccountsNewAccount')}
+        initialColumnFilters={INITIAL_COLUMN_FILTERS}
+        data-testid="AccountPage__f7dbb3" />
+    </NewAccountWizardContext.Provider>
+  );
+}
+
 function FinancialAccountWindowBody(props) {
   if (props.recordId) {
     return <FinancialAccountDetail recordId={props.recordId} data-testid="FinancialAccountDetail__f7dbb3" />;
   }
-  // `listViewOptions` reaches ListView through AccountPage's `{...props}` spread.
-  // AccountsHeaderTable renders the window's whole toolbar itself, so ListView's
-  // native list bar must be dropped entirely — the individual hide* flags leave an
-  // empty padded strip behind (sort/refresh have no flag of their own).
-  return (
-    <AccountPage
-      {...props}
-      recordId={undefined}
-      // ListView pads the table region horizontally by default (`px-2`). This slot draws
-      // its own full-bleed rules — under the toolbar and between the KPI panel and the
-      // rows — which the padding would inset from both edges. The slot handles its own
-      // inner spacing instead.
-      tablePaddingX=""
-      // ETP-5111 — no `isRowDeletable` here any more (the prop is gone from ListView): the
-      // unified delete rule is "let the user try, then explain the failure", so the bulk-delete
-      // button stays enabled even when the selection includes an account with dependent
-      // records. The per-row "Eliminar cuenta" kebab item (AccountRowMenu) still reads
-      // `row.deletable` directly and is unaffected.
-      listViewOptions={{
-        ...(props.listViewOptions || {}),
-        // Drops the IDLE list bar only. ListView's SELECTION bar still renders on top of
-        // this slot — that is where ETP-4656's "Eliminar seleccionados" lives, and
-        // AccountsHeaderTable hides its own toolbar while rows are picked so the two read
-        // as one swap rather than two stacked bars.
-        hideListBar: true,
-        // AccountsHeaderTable pins its toolbar + KPI sidebar and scrolls only the rows,
-        // so it must not sit inside ListView's own ScrollPane.
-        tableOwnsScroll: true,
-      }}
-      data-testid="AccountPage__f7dbb3" />
-  );
+  return <FinancialAccountList {...props} data-testid="FinancialAccountList__f7dbb3" />;
 }

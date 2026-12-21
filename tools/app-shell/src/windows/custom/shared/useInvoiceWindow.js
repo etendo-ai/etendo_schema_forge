@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 // (Vite's alias resolution is unavailable there), and postedStatus.js is a
 // dependency-free leaf module, so the relative path costs nothing.
 import { isPosted as isRowPosted } from '../../../lib/postedStatus.js';
-import { joinWithConjunction, formatReactivateInRemittance } from '../../../lib/backendErrors.js';
+import { joinWithConjunction, formatReactivateInRemittance, formatReactivateVoidedPayments } from '../../../lib/backendErrors.js';
 import { SEND_VISIBLE_WHEN_CONFIRMED } from './sendActionVisibility.js';
 import { buildMenuActionExecutedHandler } from './buildDocumentRowQuickActions.js';
 // Plain (hook-free) module, never the `@/auth/api.js` barrel — see
@@ -225,6 +225,14 @@ export const makeInvoiceReactivateRowFilter = ({ apiBaseUrl, token }) => async (
       const remittances = Array.isArray(record.reactivationBlockedRemittances) ? record.reactivationBlockedRemittances : [];
       return formatReactivateInRemittance(remittances, remittances[0]?.status, ui)
         ?? ui('actionFailed');
+    }
+    // ETP-6247 CP-61: voided/returned payments — same sentence as the form view and the live 422.
+    if (record.reactivationBlockedReason === 'voidedPayments') {
+      return formatReactivateVoidedPayments(record.reactivationBlockedPayments, ui) ?? ui('actionFailed');
+    }
+    // ETP-6759: already sent to TicketBAI — same sentence as the form view and the live 422.
+    if (record.reactivationBlockedReason === 'tbaiSent') {
+      return ui('backendError.invoiceReactivateTbaiSent');
     }
     // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
     // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this

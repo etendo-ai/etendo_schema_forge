@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { StatusTag } from '@/components/ui/status-tag';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tag } from '@/components/ui/tag';
@@ -9,14 +8,16 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { getDateBounds } from '@/lib/dateRangeBounds.js';
+import { MovementsFilterBar } from '@/windows/custom/product/MovementsFilterBar.jsx';
+import { formatMovementDateTime } from '@/windows/custom/product/productMovements.js';
 import { cn } from '@/lib/utils';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
 import { sameAmount } from './drillDown.js';
 import { DrillCrumbs, Status, useDrillTiming } from './DynamicDrillPanel.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, trackReportEvent } from './reportTelemetry.js';
-import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementsSummary, movementTypes } from './stockReport.js';
-import ReportSelect from './ReportSelect.jsx';
+import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone } from './stockReport.js';
 import { REPORT_TABLE } from './reportChrome.jsx';
 
 /** The drill-down's own contract: the movements of one product between two dates (`inventory-stock-movements`). */
@@ -28,6 +29,8 @@ const DOCUMENT_REQUIRED = Object.freeze(['orgId', 'sourceTable', 'docId']);
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 const units = (v) => (v == null || v === 0 ? '' : formatGroupedNumber(v, UNITS));
 const unitsOrZero = (v) => (v == null ? '' : formatGroupedNumber(v, UNITS));
+// A movement total with its sign and tone; a zero total (no ins / no outs) is a plain neutral "0", never "+0" / "−0" in colour.
+const signedUnits = (v, sign, tone) => (Number(v) ? [`${sign}${unitsOrZero(v)}`, tone] : [unitsOrZero(v), '']);
 // ui/table cells clip on one line by default; drill cells wrap (partner detail, descriptions).
 const cell = `${REPORT_TABLE.cell} whitespace-normal`;
 const head = `${REPORT_TABLE.cell} h-auto text-xs font-semibold text-text-primary`;
@@ -49,10 +52,10 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   const cost = unitCost == null ? '—' : formatCurrency(currency ?? null, unitCost);
   const figures = [
     ['opening', openingLabel, unitsOrZero(summary.opening), ''],
-    ['ins', ui('stockReportIns'), `+${unitsOrZero(summary.ins)}`, 'text-status-success-foreground'],
-    ['outs', ui('stockReportOuts'), `−${unitsOrZero(summary.outs)}`, 'text-destructive'],
+    ['ins', ui('stockReportIns'), ...signedUnits(summary.ins, '+', 'text-status-success-foreground')],
+    ['outs', ui('stockReportOuts'), ...signedUnits(summary.outs, '−', 'text-destructive')],
     ['closing', closingLabel, unitsOrZero(summary.closing), ''],
-    ['avgCost', ui('stockReportAvgCost'), cost, ''],
+    ['avgCost', ui('stockReportCost'), cost, ''],
   ];
   return (
     <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -66,24 +69,29 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   );
 }
 
-// The type of a movement as a badge: a receipt, an issue, a transfer or a physical inventory.
-const KIND_BADGE = {
-  in: ['stockReportIn', 'green'],
-  out: ['stockReportOut', 'red'],
-  transfer: ['stockReportKindTransfer', 'blue'],
-  inventory: ['stockReportKindInventory', 'yellow'],
-};
+// The type of a movement as a badge, named like the product's Movements tab (ETP-6711): same eight types, same colours (a transfer neutral, the rest by sign).
+const TONE_VARIANT = { in: 'green', out: 'orange', neutral: 'neutral' };
 
 function KindBadge({ movement }) {
   const ui = useUI();
   const kind = movementKind(movement);
-  const [key, variant] = KIND_BADGE[kind];
-  return <Tag variant={variant} label={ui(key)} data-testid={`DynamicStockDrill__kind-${kind}`} />;
+  return <Tag variant={TONE_VARIANT[movementTone(movement)]} label={ui(movementKindLabelKey(kind))} data-testid={`DynamicStockDrill__kind-${kind}`} />;
 }
 
-function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
+/** The date of a movement and, next to it, its time: the process instant, as the product's Movements tab shows it (same helper, same zone). */
+function MovementWhen({ movement }) {
+  const { date, time } = formatMovementDateTime({ etgoProcessTime: movement.process_date, movementDate: movement.movement_date });
+  return (
+    <span className="inline-flex items-baseline gap-2">
+      <span className="font-medium tabular-nums">{date}</span>
+      {time ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="DynamicStockDrill__time">{time}</span> : null}
+    </span>
+  );
+}
+
+function MovementsTable({ rows, showWarehouse, onOpen, currency }) {
   const ui = useUI();
-  const columns = showWarehouse ? 9 : 8;
+  const columns = showWarehouse ? 8 : 7;
   return (
     <Table className="text-sm" data-testid="Table__508f54">
       <TableHeader data-testid="TableHeader__508f54">
@@ -92,11 +100,10 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
           <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportType')}</TableHead>
           <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportDocument')}</TableHead>
           {showWarehouse && <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportWarehouse')}</TableHead>}
-          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportPartnerDetail')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportIn')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportOut')}</TableHead>
-          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportBalance')}</TableHead>
-          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportUnitCost')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('productMovementsCost')}</TableHead>
+          <TableHead className={`${head} text-right`} title={ui(showWarehouse ? 'productMovementsStockAfterTotalHint' : 'productMovementsStockAfterWarehouseHint')} data-testid="TableHead__508f54">{ui('productMovementsStockAfter')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody data-testid="TableBody__508f54">
@@ -110,7 +117,7 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
             onClick={() => onOpen(r)}
             data-testid="DynamicStockDrill__row"
           >
-            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54">{dateText(r.movement_date)}</TableCell>
+            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54"><MovementWhen movement={r} data-testid="MovementWhen__508f54" /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54"><KindBadge movement={r} data-testid="KindBadge__stock" /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54">
               <Button type="button" variant="link" className="h-auto p-0" onClick={(e) => { e.stopPropagation(); onOpen(r); }} data-testid="DynamicStockDrill__openMovement">
@@ -118,16 +125,12 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
               </Button>
             </TableCell>
             {showWarehouse && <TableCell className={cell} data-testid="TableCell__508f54">{r.warehouse_name}</TableCell>}
-            <TableCell className={cell} data-testid="TableCell__508f54">
-              {r.bpartner_name}
-              {r.detail && <span className="block text-xs text-muted-foreground">{r.detail}</span>}
-            </TableCell>
             <TableCell
               className={cn(num, 'text-status-success-foreground')}
               data-testid="TableCell__508f54">{units(r.qty_in)}</TableCell>
             <TableCell className={cn(num, 'text-destructive')} data-testid="TableCell__508f54">{units(r.qty_out)}</TableCell>
+            <TableCell className={num} data-testid="TableCell__508f54">{r.transaction_cost == null ? '—' : formatCurrency(currency ?? null, r.transaction_cost)}</TableCell>
             <TableCell className={num} data-testid="TableCell__508f54">{unitsOrZero(r.running_qty)}</TableCell>
-            <TableCell className={num} data-testid="TableCell__508f54">{r.unit_cost == null ? '—' : formatCurrency(currency ?? null, r.unit_cost)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -135,22 +138,26 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
   );
 }
 
-/** The Movements step: title and period, the summary and closing check, the search and type filter, and the table (newest first). */
+/** The Movements step: title and period, the summary and closing check, the direction and period filters, and the table (newest first). */
 function Movements({ params, target, period, warehouseText, clickedUnits, showWarehouse, locale, dateText, session, currency, onOpenMovement }) {
   const ui = useUI();
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState('');
+  const [dateRange, setDateRange] = useState(null);
+  const [direction, setDirection] = useState('all');
   const { data, loading, error, errorCode, settled } = useReportQuery(MOVEMENTS_REPORT_ID, params, { locale, required: MOVEMENTS_REQUIRED, debounceMs: 0 });
   useDrillTiming(session, 'movements', settled, errorCode);
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { search, type }).reverse(), [rows, search, type]);
-  const types = useMemo(() => movementTypes(rows), [rows]);
+  const shown = useMemo(() => filterMovements(rows, { direction, range: getDateBounds(dateRange) }).reverse(), [rows, direction, dateRange]);
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
   const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}${period.sinceCompare ? ui('stockReportDrillSince') : ''}`].filter(Boolean).join(' · ');
   const title = [target.productValue, target.productTitle || target.productName].filter(Boolean).join(' · ');
+  const totalCount = formatGroupedNumber(rows.length);
+  const totalKey = rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany';
+  const countText = shown.length === rows.length
+    ? ui(totalKey, { count: totalCount })
+    : ui('stockReportMovementsCountFiltered', { shown: formatGroupedNumber(shown.length), count: totalCount });
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="DynamicStockDrill__movements">
       <div>
@@ -172,24 +179,14 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
           {ui(matches ? 'stockReportClosingMatches' : 'stockReportClosingDiffers', { closing: unitsOrZero(summary.closing), clicked: unitsOrZero(clickedUnits) })}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Input
-          className="flex-1 min-w-[10rem]"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={ui('stockReportSearchMovements')}
-          aria-label={ui('stockReportSearchMovements')}
-          data-testid="DynamicStockDrill__search"
-        />
-        <ReportSelect
-          className="w-auto min-w-40"
-          value={type}
-          onChange={setType}
-          options={[{ value: '', label: ui('stockReportAllTypes') }, ...types.map((t) => ({ value: t, label: ui(KIND_BADGE[t][0]) }))]}
-          ariaLabel={ui('stockReportDocType')}
-          testId="DynamicStockDrill__type"
-          data-testid="ReportSelect__508f54" />
-      </div>
+      <MovementsFilterBar
+        ui={ui}
+        direction={direction}
+        onDirectionChange={setDirection}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
+        bordered
+        data-testid="MovementsFilterBar__stockDrill" />
       <Status
         loading={loading}
         error={error}
@@ -202,15 +199,15 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
             <MovementsTable
               rows={shown}
               showWarehouse={showWarehouse}
-              dateText={dateText}
               onOpen={onOpenMovement}
               currency={currency}
               data-testid="MovementsTable__stock" />
           </div>
-          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. */}
-          {rows.length > 0 && (
+          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. With the
+              a filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
+          {shown.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__count">
-              {ui(rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany', { count: formatGroupedNumber(rows.length) })}
+              {countText}
             </p>
           )}
         </>
@@ -398,12 +395,12 @@ function MovementDocument({ movement, target, dateText, session, orgId, locale, 
 
 /**
  * ETP-6417 T4 — the Stock report's drill-down side panel: Stock a fecha › product · warehouse › document. The movements step
- * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the average cost;
+ * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the cost;
  * a movement (any part of its row) opens its document step: the source document with all its lines, what is related to it, and
  * a button to open it in Etendo. `clickedUnits` is the report's figure: the closing stock must equal it. Emits
  * `report_drilldown` `movements` (timed) and `document` (when the document step opens).
  */
-export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, session, onClose }) {
+export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, drillWidth = null, session, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [movement, setMovement] = useState(null);
@@ -426,7 +423,14 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
       open={Boolean(target)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__stockDrill">
-      <SheetContent side="right" className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto" data-testid="DynamicStockDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="stock-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto"
+        data-testid="DynamicStockDrillPanel">
         {/* The crumbs below are the visible header (as in the prototype): the title only names the dialog for assistive tech. */}
         <SheetTitle className="sr-only" data-testid="SheetTitle__stockDrill">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__stockDrill">
@@ -436,7 +440,7 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
             prefix="DynamicStockDrill"
             data-testid="DrillCrumbs__508f54" />
         </SheetDescription>
-        {/* Kept mounted behind the document step: going back keeps the search and the type, and asks nothing again. */}
+        {/* Kept mounted behind the document step: going back keeps the filters, and asks nothing again. */}
         {target && (
           <div hidden={Boolean(movement)}>
             <Movements

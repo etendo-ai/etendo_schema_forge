@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,7 @@ import { SelectorInput } from '@/components/contract-ui/SelectorInput.jsx';
 import {
   useSifFieldPatcher,
   VERIFACTU_INV_TYPE_OPTIONS,
+  verifactuInvTypeOptionsFor,
   SII_MOTIVO_RECTIF_OPTIONS,
   TBAI_REVERSEINVOICECODE_OPTIONS,
 } from '@/windows/custom/shared/useSifFieldPatcher.js';
@@ -16,10 +17,14 @@ import SifAttachmentsSection from '@/windows/custom/shared/SifAttachmentsSection
 import { sifOptionLabel } from '@/windows/custom/shared/InvoiceSifStep.jsx';
 import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
+// ETP-6727: TicketBAI status labels and tones, shared with the list badges and the fiscal monitor.
+import { FISCAL_TONE_CLS, fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 // The one rule that says which SIF fields are mandatory, shared with the "Datos fiscales" step.
 import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js';
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
+// ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
+import { isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
@@ -51,11 +56,13 @@ function ReadOnlyValue({ id, value }) {
   );
 }
 
+// ETP-6284: the design's status-label palette (light fill, tinted text and border), shared with
+// `FiscalStatusBadge`, so a status reads the same colour in the list, the preview and this tab.
 const PILL_CLS = {
-  pending: 'bg-status-warning text-status-warning-foreground',
-  success: 'bg-status-success text-status-success-foreground',
-  neutral: 'bg-[hsl(var(--muted))] text-foreground',
-  danger: 'bg-destructive text-destructive-foreground',
+  pending: FISCAL_TONE_CLS.warning,
+  success: FISCAL_TONE_CLS.success,
+  neutral: FISCAL_TONE_CLS.neutral,
+  danger: FISCAL_TONE_CLS.destructive,
 };
 
 const SII_STATUS = {
@@ -79,14 +86,11 @@ const VERIFACTU_STATUS = {
   PE: { key: 'sifDataTabs.status.verifactu.pending', cls: PILL_CLS.pending },
 };
 
-const VERIFACTU_DEFAULT = { key: 'sifDataTabs.status.verifactu.notSent', cls: PILL_CLS.neutral };
+// In scope but not sent yet reads "Pendiente", as in the invoice list and the preview.
+const VERIFACTU_DEFAULT = { key: 'sifDataTabs.status.verifactu.pending', cls: PILL_CLS.pending };
 
-const pillCls = (size = 'md') => {
-  const base = 'inline-flex items-center font-normal rounded-full';
-  return size === 'sm'
-    ? `${base} text-[11px] px-2 py-0.5`
-    : `${base} text-xs px-2 py-1`;
-};
+// Same size as `FiscalStatusBadge` (12px/16px, 24px tall with the border).
+const PILL_BASE = 'inline-flex items-center font-normal rounded-full whitespace-nowrap text-xs px-[7px] py-[3px]';
 
 // ETP-5432: `eligible` mirrors the not-eligible-means-dash rule already applied by
 // `PurchaseInvoiceHeaderTable.jsx`'s list column and `useFiscalStatus.js` (the invoice
@@ -95,21 +99,26 @@ const pillCls = (size = 'md') => {
 // no eligibility concept at all: any falsy/unmapped `estado` fell through to
 // `SII_DEFAULT` ("Pendiente"), so an older, pre-cutover invoice's SIF tab showed
 // "Pendiente" instead of the "—" the other two surfaces already got right.
-function SiiStatusBadge({ estado, eligible, ui, size = 'md' }) {
+function SiiStatusBadge({ estado, eligible, ui }) {
   if (!eligible) {
     return <span className="text-xs text-muted-foreground">—</span>;
   }
   const current = SII_STATUS[estado] ?? SII_DEFAULT;
   return (
-    <span className={`${pillCls(size)} ${current.cls}`}>{ui(current.key)}</span>
+    <span className={`${PILL_BASE} ${current.cls}`}>{ui(current.key)}</span>
   );
 }
 
-function VerifactuBadge({ status, sent, ui, size = 'md' }) {
+// ETP-6284: same dash rule as `SiiStatusBadge`, but only for an invoice with no stored
+// outcome: one that was really sent keeps showing its result.
+function VerifactuBadge({ status, sent, eligible, ui }) {
   const normalized = status || (sent === true || sent === 'Y' ? 'AC' : null);
+  if (!eligible && (!normalized || normalized === 'PE')) {
+    return <span className="text-xs text-muted-foreground">—</span>;
+  }
   const current = VERIFACTU_STATUS[normalized] ?? VERIFACTU_DEFAULT;
   return (
-    <span className={`${pillCls(size)} ${current.cls}`}>{ui(current.key)}</span>
+    <span className={`${PILL_BASE} ${current.cls}`}>{ui(current.key)}</span>
   );
 }
 
@@ -311,12 +320,219 @@ function isYes(value) {
 }
 
 /**
- * Modificada-error-registral follows AD readOnly logic: editable only when SII estado is CO
- * (Correcto) or AE (Aceptado con errores) and the invoice is not voided.
+ * Modificada-error-registral follows AD readOnly logic: editable only when at least one SII
+ * record is accepted (CO Correcto / AE Aceptado con errores), the registral modification was
+ * not sent yet (`aeatsiiModified`, EM_Aeatsii_Modified) and the invoice is not voided.
+ * ETP-6284: with several records (import F1 + F5) the header shows the worst one, so an
+ * accepted F5 next to a rejected F1 still enables it — same rule as the Classic auxiliary input
+ * `AEATSII_AnyRecordAccepted` and `AEATSII_REACTIVATE_INV`. Without per-record data it reads
+ * the header status, as before.
  */
 function isErrorRegistralReadOnly(data, accessReadOnly) {
   return accessReadOnly
-    || !['CO', 'AE'].includes(data?.aeatsiiEstado ?? '') || isVoidedStatus(data?.documentStatus);
+    || !isAnySiiRecordAccepted(data)
+    || isYes(data?.aeatsiiModified)
+    || isVoidedStatus(data?.documentStatus);
+}
+
+/**
+ * ETP-6284 / ETP-6727 — the send each SIF attachment belongs to. Every fiscal sub-record row
+ * (`aeatsii_facturas`, `etvfac_c_invoice_verifactu`, `tbai_syncinvoice`) is one send attempt and
+ * carries its own files, so the backend stamps the facts of every row (`aeatsiiFacturaRecords`,
+ * `invoiceVerifactuRecords`, `tbaiSyncInvoiceRecords`) and the Adjuntos table shows on each file
+ * the type and state of the send that produced it, instead of a separate table of sends.
+ *
+ * `toFields(row)` returns the row's display keys plus `error` (the authority's answer), or `null`
+ * to leave the row undecorated (no facts stored). The error is set only on the row's last file
+ * (SII's "…_Respuesta…" XML, which `SifAttachmentsSection` lists right after its request); a row
+ * with a single file (Verifactu's AEAT response, TBAI's XML, an SII request with no answer stored)
+ * shows it there. Each entry is therefore a per-file function (see `SifAttachmentsSection`'s
+ * `recordFields`). Keys are flat (`sifRecord*`) so the table's client sort can read them. Empty when
+ * the invoice has no decorated row: the table then keeps its plain columns.
+ */
+function recordFieldsById(rows, toFields) {
+  const byId = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const fields = row?.id ? toFields(row) : null;
+    if (!fields) continue;
+    const { error = '', ...keys } = fields;
+    byId[row.id] = (_file, index, recordFiles) => ({
+      ...keys,
+      sifRecordError: index === recordFiles.length - 1 ? error : '',
+    });
+  }
+  return byId;
+}
+
+/**
+ * SII: record type (F1, F5…), estado code and AEAT motivo of each `aeatsii_facturas` row. Rows
+ * written before records were identified carry neither type nor status and stay undecorated.
+ */
+export function siiRecordFieldsById(invoice) {
+  return recordFieldsById(invoice?.aeatsiiFacturaRecords, (row) => (
+    row.recordType || row.status
+      ? { sifRecordType: row.recordType || '', sifRecordStatus: row.status || '', error: row.errorMessage || '' }
+      : null
+  ));
+}
+
+/**
+ * Verifactu (ETP-6727): operation (AL alta / BA anulación, plus the subsanación flag),
+ * registration status code and AEAT error (code and reason) of each `etvfac_c_invoice_verifactu`
+ * row. Its only file is the AEAT response; the request XML hangs off C_Invoice.
+ */
+export function verifactuRecordFieldsById(invoice) {
+  return recordFieldsById(invoice?.invoiceVerifactuRecords, (row) => (
+    row.operationType || row.status
+      ? {
+        sifRecordType: row.operationType || '',
+        sifRecordSubsanation: row.subsanation === true,
+        sifRecordStatus: row.status || '',
+        error: [row.errorCode, row.errorMessage].filter(Boolean).join(' - '),
+      }
+      : null
+  ));
+}
+
+/**
+ * TicketBAI (ETP-6727): estado (Recibido / Rechazado / Error) and the Diputación's validation
+ * messages (warnings on an accepted send included) of each `tbai_syncinvoice` row. Its only file
+ * is the signed TicketBAI XML that was sent.
+ */
+export function tbaiRecordFieldsById(invoice) {
+  return recordFieldsById(invoice?.tbaiSyncInvoiceRecords, (row) => (
+    row.status ? { sifRecordStatus: row.status, error: row.errorMessage || '' } : null
+  ));
+}
+
+const TONE_PILL = {
+  success: PILL_CLS.success,
+  warning: PILL_CLS.pending,
+  destructive: PILL_CLS.danger,
+  neutral: PILL_CLS.neutral,
+};
+
+/** TicketBAI status pill, labelled from the shared fiscal status catalogue. */
+function TbaiStatusBadge({ status, ui }) {
+  const config = fiscalStatusConfig(status);
+  return (
+    <span className={`${PILL_BASE} ${TONE_PILL[config?.tone] ?? PILL_CLS.neutral}`}>
+      {config ? ui(config.key) : status}
+    </span>
+  );
+}
+
+/** Type cell: the record's invoice type (F1, F5…). */
+function SiiRecordTypeCell({ row }) {
+  if (!row.sifRecordType) return null;
+  return (
+    <span className="text-xs font-medium text-foreground" data-testid={`SiiAttachmentRecordType__${row.id}`}>
+      {row.sifRecordType}
+    </span>
+  );
+}
+
+const VERIFACTU_OPERATIONS = new Set(['AL', 'BA']);
+
+/** Operation cell: Alta / Anulación, and "Subsanación" under it when the send corrected an alta. */
+function VerifactuOperationCell({ row, ui }) {
+  if (!row.sifRecordType) return null;
+  const code = row.sifRecordType;
+  const label = VERIFACTU_OPERATIONS.has(code) ? ui(`sifDataTabs.verifactuOperation.${code}`) : code;
+  return (
+    <div className="flex flex-col items-start py-1" data-testid={`VerifactuAttachmentOperation__${row.id}`}>
+      <span className="text-xs font-medium text-foreground">{label}</span>
+      {row.sifRecordSubsanation && (
+        <span className="text-xs text-muted-foreground">{ui('sifDataTabs.verifactuOperation.subsanation')}</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Status cell: the system's badge and, on the answer file only (see `recordFieldsById`), the
+ * authority's error or warning messages under it (one per line).
+ */
+function RecordStatusCell({ row, prefix, badge, error }) {
+  if (!row.sifRecordStatus) return null;
+  return (
+    <div className="flex flex-col items-start gap-1 py-1 whitespace-normal" data-testid={`${prefix}RecordStatus__${row.id}`}>
+      {badge}
+      {error && (
+        <span className="text-xs text-muted-foreground break-words whitespace-pre-line" data-testid={`${prefix}RecordError__${row.id}`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** SII: the panel header badge; the error is hidden once the record was accepted cleanly (CO). */
+function SiiRecordStatusCell({ row, ui }) {
+  const error = row.sifRecordStatus === 'CO' ? '' : row.sifRecordError; // doc-status-ok: SII estado code, not a document status
+  return (
+    <RecordStatusCell
+      row={row}
+      prefix="SiiAttachment"
+      error={error}
+      badge={<SiiStatusBadge estado={row.sifRecordStatus} eligible ui={ui} data-testid="SiiStatusBadge__b99c8b" />}
+      data-testid="RecordStatusCell__b99c8b" />
+  );
+}
+
+function VerifactuRecordStatusCell({ row, ui }) {
+  return (
+    <RecordStatusCell
+      row={row}
+      prefix="VerifactuAttachment"
+      error={row.sifRecordError}
+      badge={<VerifactuBadge status={row.sifRecordStatus} eligible ui={ui} data-testid="VerifactuBadge__b99c8b" />}
+      data-testid="RecordStatusCell__b99c8b" />
+  );
+}
+
+function TbaiRecordStatusCell({ row, ui }) {
+  return (
+    <RecordStatusCell
+      row={row}
+      prefix="TbaiAttachment"
+      error={row.sifRecordError}
+      badge={<TbaiStatusBadge status={row.sifRecordStatus} ui={ui} data-testid="TbaiStatusBadge__b99c8b" />}
+      data-testid="RecordStatusCell__b99c8b" />
+  );
+}
+
+/** A column of the Adjuntos table that reads one of the `sifRecord*` keys. */
+function recordColumn(key, label, render) {
+  return { key, label, type: 'string', render };
+}
+
+/**
+ * The columns each panel's Adjuntos table adds after the file name: SII Tipo / Estado,
+ * Verifactu Operación / Estado, TicketBAI Estado.
+ */
+function useSifAttachmentColumns(ui) {
+  return useMemo(() => {
+    const statusLabel = ui('sifDataTabs.siiRecords.status');
+    return {
+      sii: [
+        recordColumn('sifRecordType', ui('sifDataTabs.siiRecords.type'),
+          (row) => <SiiRecordTypeCell row={row} data-testid="SiiRecordTypeCell__b99c8b" />),
+        recordColumn('sifRecordStatus', statusLabel,
+          (row) => <SiiRecordStatusCell row={row} ui={ui} data-testid="SiiRecordStatusCell__b99c8b" />),
+      ],
+      verifactu: [
+        recordColumn('sifRecordType', ui('sifDataTabs.sendRecords.operation'),
+          (row) => <VerifactuOperationCell row={row} ui={ui} data-testid="VerifactuOperationCell__b99c8b" />),
+        recordColumn('sifRecordStatus', statusLabel,
+          (row) => <VerifactuRecordStatusCell row={row} ui={ui} data-testid="VerifactuRecordStatusCell__b99c8b" />),
+      ],
+      tbai: [
+        recordColumn('sifRecordStatus', statusLabel,
+          (row) => <TbaiRecordStatusCell row={row} ui={ui} data-testid="TbaiRecordStatusCell__b99c8b" />),
+      ],
+    };
+  }, [ui]);
 }
 
 function applyCalloutMessages(messages) {
@@ -347,6 +563,7 @@ export default function SifTab({
     showVerifactu,
     showTbai,
     siiEligible,
+    verifactuEligible,
     dateReadOnly,
     siiFieldReadOnly,
     isDraft,
@@ -357,6 +574,7 @@ export default function SifTab({
     siiTaxType,
   } = useSifFieldPatcher({ data, recordId, token, apiBaseUrl, onChange, locked: accessReadOnly });
   const apiFetch = useApiFetch(apiBaseUrl);
+  const attachmentColumns = useSifAttachmentColumns(ui);
 
   // ETP-4751 (Block B): exempt-tax signal served by the invoice-header NeoHandler
   // (AbstractInvoiceHeaderHandler#enrichHasExemptTaxes). Refreshed on every line
@@ -505,12 +723,11 @@ export default function SifTab({
   const siiTypeSelectOptions = data?.isRectificative && !isPurchaseInvoice
     ? siiTypeOptions.filter(o => o.value === 'R')
     : siiTypeOptions;
-  // ETP-5747 CP-6: a rectificative invoice can only be an R1-R5 for VERI*FACTU, so the dropdown
-  // offers only those. A non-R value it may still hold (legacy or Classic) keeps its label above,
+  // ETP-5747 CP-6 / ETP-6419: a rectificative invoice can only be an R1-R5 for VERI*FACTU and an
+  // ordinary one only an F1/F2, so the dropdown offers only those (the backend refuses the rest).
+  // A value outside the set it may still hold (legacy or Classic, e.g. F3) keeps its label above,
   // looked up in the full list, so the trigger never goes blank.
-  const vfInvTypeOptions = data?.isRectificative
-    ? VERIFACTU_INV_TYPE_OPTIONS.filter(o => o.value.startsWith('R'))
-    : VERIFACTU_INV_TYPE_OPTIONS;
+  const vfInvTypeOptions = verifactuInvTypeOptionsFor(data?.isRectificative);
 
   // Report up to DetailView whether the SIF tab has anything to show at all. ETP-4888
   // reintroduces a minimal TBAI rail (Adjuntos only — see the "tbai" panel below), so a
@@ -720,6 +937,8 @@ export default function SifTab({
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}
               recordIds={data?.aeatsiiFacturaIds}
+              recordFields={siiRecordFieldsById(data)}
+              extraColumns={attachmentColumns.sii}
               token={token}
               apiBaseUrl={apiBaseUrl}
               data-testid="SifAttachmentsSection__sii" />
@@ -733,6 +952,7 @@ export default function SifTab({
             badge={<VerifactuBadge
               status={data?.etvfacInvoiceStatus}
               sent={data?.etvfacSentToVerifac}
+              eligible={verifactuEligible}
               ui={ui}
               data-testid="VerifactuBadge__b99c8b" />}
             ui={ui}
@@ -818,6 +1038,9 @@ export default function SifTab({
             <SifAttachmentsSection
               tableName="etvfac_c_invoice_verifactu"
               recordId={data?.invoiceVerifactuId}
+              recordIds={data?.invoiceVerifactuIds}
+              recordFields={verifactuRecordFieldsById(data)}
+              extraColumns={attachmentColumns.verifactu}
               token={token}
               apiBaseUrl={apiBaseUrl}
               data-testid="SifAttachmentsSection__verifactu" />
@@ -867,6 +1090,9 @@ export default function SifTab({
             <SifAttachmentsSection
               tableName="tbai_syncinvoice"
               recordId={data?.tbaiSyncInvoiceId}
+              recordIds={data?.tbaiSyncInvoiceIds}
+              recordFields={tbaiRecordFieldsById(data)}
+              extraColumns={attachmentColumns.tbai}
               token={token}
               apiBaseUrl={apiBaseUrl}
               data-testid="SifAttachmentsSection__tbai" />

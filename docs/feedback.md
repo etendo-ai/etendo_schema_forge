@@ -3490,3 +3490,17 @@ reading of which layer cleared the value.
 **Proposal (not done, shared change):** an opt-in column property `growMinWidth` read by `listTableMinWidthPx` in place of `GROW_COLUMN_MIN_PX`. Documento at 166 px or less would fit 1280 px exactly; a 200 px floor still scrolls by 34 px.
 
 **Lesson:** Fixed floors in shared table code leak into every window that has one growing column; expose them as opt-in column properties. See `docs/generated-custom-windows/invoice-inbox.md` ("Rows and cells").
+
+---
+
+## [2026-12-11] ETP-6666 — Copilot chat text lost on page reload
+
+**Component:** `tools/app-shell/src/components/copilot/useAiCopilotChat.js`, `copilotDraftStorage.js`, `auth/useLogout.js`
+
+**Symptom:** A message typed (or sent while the agent was still answering) disappeared after a reload: not in the box and not in the history.
+
+**Root cause:** The input was memory-only, and a sent message reaches the history only through `persistTurn` when the turn ends in `ready`.
+
+**Fix:** The box text is mirrored to `sessionStorage['etendo-go.copilot.draft']`; a sent message is kept in `etendo-go.copilot.pendingMessage` until its turn finishes (kept on `error` and on a tool round-trip). On reload the draft, or else the pending message, is put back in the box and is NEVER resent (agent tools write records). A new or selected conversation clears the pending key (the draft follows the box: `CopilotWidget` calls `setInput('')`); logout clears both. Only text is stored, never attachments.
+
+**Lesson:** Keep what the user typed on the client until its turn has finished (the history save is async and still best-effort). Open items are marked `follow-up:` in the hook.

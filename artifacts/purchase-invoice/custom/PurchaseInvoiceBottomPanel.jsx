@@ -6,7 +6,6 @@ import RelatedDocuments from '@/windows/custom/purchase-invoice/RelatedDocuments
 import ImportDuaLinesSection from '@/windows/custom/purchase-invoice/ImportDuaLinesSection.jsx';
 import { useSiiImportDuaEnabled } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
 import { useImportTaxSummary } from '@/windows/custom/shared/SiiImportTaxesSection.jsx';
-import { isImportDuaChecked } from '@/windows/custom/shared/importDua.js';
 import ImportFromGoodsReceiptModal from './ImportFromGoodsReceiptModal';
 import ImportFromPurchaseOrderModal from './ImportFromPurchaseOrderModal';
 import ImportFromGoodsReturnModal from './ImportFromGoodsReturnModal';
@@ -26,16 +25,18 @@ import { IMPORT_SAVE_OPTIONS } from '@/windows/custom/shared/importSaveOptions.j
  * (`ImportDuaLinesSection`, behind the `siiImportDua` capability) go first, right below the lines —
  * except on a Factura rectificativa (`getApSubtype`), where an import is out of scope.
  * The totals panel shows the tax amount of the manual (import) tax lines on its own row
- * ("Impuestos de importación (DUA)"), apart from the line taxes, and — while the check is on,
- * outside a rectificativa — the block's "Total DUA" as an informative row under the grand total
- * (`useImportTaxSummary`, the same `importDuaTotal` the block shows; it is not summed anywhere).
+ * ("Impuestos de importación (DUA)"), apart from the line taxes (`useImportTaxSummary`). The block
+ * hands the rows it re-reads after each of its writes to that hook (`onTaxRowsLoaded`), so the
+ * split is right at once after "Añadir línea compensatoria" — the same figure a reload shows
+ * (QA CP-40). The block's "Total DUA" stays inside the block only: under the grand total it read
+ * as one more amount to pay (QA CP-41).
  */
 export default function PurchaseInvoiceBottomPanel(props) {
   const ui = useUI();
   const { data, recordId, apiBaseUrl } = props;
   const importDuaEnabled = useSiiImportDuaEnabled();
   const isRectificativa = getApSubtype(data) === 'RECTIFICATIVA';
-  const { taxAmount: importTaxAmount, duaTotal } = useImportTaxSummary({
+  const { taxAmount: importTaxAmount, applyRows } = useImportTaxSummary({
     apiBaseUrl,
     recordId: data?.id || recordId || null,
     enabled: importDuaEnabled,
@@ -44,18 +45,14 @@ export default function PurchaseInvoiceBottomPanel(props) {
   const splitTaxRows = importTaxAmount
     ? [{ key: 'importDua', label: ui('importDuaTaxesTotalsRow'), amount: importTaxAmount }]
     : null;
-  const breakdownRows = importDuaEnabled && !isRectificativa && isImportDuaChecked(data) && duaTotal != null
-    ? [{ key: 'duaTotal', label: ui('sifDataTabs.importTaxes.duaTotal'), amount: duaTotal }]
-    : null;
   return (
     <>
-      {!isRectificativa && <ImportDuaLinesSection {...props} data-testid="ImportDuaLinesSection__pinv" />}
+      {!isRectificativa && <ImportDuaLinesSection {...props} onTaxRowsLoaded={applyRows} data-testid="ImportDuaLinesSection__pinv" />}
       <LinesBottomSection
         {...props}
         relatedDocuments={RelatedDocuments}
         splitTaxRows={splitTaxRows}
         taxLabelWhenSplit={ui('lineTaxesTotalsRow')}
-        breakdownRows={breakdownRows}
         data-testid="LinesBottomSection__9f9b08" />
     </>
   );

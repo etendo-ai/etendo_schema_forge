@@ -24,6 +24,7 @@ These are field-validation findings from creating a new client/org (`TaxesOrg`) 
 | A9 | Accounting | `FIN_Financial_Account_Acct.FIN_IN_CLEAR_ACCT` / `FIN_OUT_CLEAR_ACCT` ("Cleared payment account" IN/OUT) born pre-filled with the ledger asset account (`57200000`) instead of empty — a non-null cleared account is what makes `DocFINReconciliation` post a reconciliation, so reconciliations generated unwanted entries in Sumas y Saldos / Libro Mayor. NOT a missing-row gap (A2c) or a missing-account gap (A7): the row and the account both exist, the *value* is wrong | Both fronts closed: preventive in `OnboardingAccountingWiringService#FIN_FINANCIAL_ACCOUNT_ACCT_SQL` (stops selecting the two columns) + `FinancialAccountAccountingDefaultsSupport` (actively clears them after core's trigger seeds them, for the live create path); corrective data-fix (`R34`) blanks them on already-onboarded tenants, skipping accounts with posted reconciliations. CUT deliberately NOT bumped — a newborn tenant is now born correct, so `R34`'s `@check` returns 0 rows for it | ETP-5207 |
 | A10 | Accounting | Manual journals created before ETP-5682 carry **another tenant's** GLJ document type: numbered from the foreign sequence, so the tenant's own GLJ sequence fell behind and its next journal can hit `gl_journal_docno`; posted ones also carry the foreign doctype **and GL category** in `Fact_Acct` (posting copies both from the doctype) | Both fronts closed: preventive is ETP-5682 (client-scoped `manual-journals` `documentType.defaultExpr` + `NeoDefaultTenantGuard`); corrective data-fix (`R50-gl-journal-foreign-doctype`) advances the own GLJ sequences, repoints `Fact_Acct` (doctype + category) and the journal. CUT NOT bumped — not an onboarding gap: the bad rows come from a runtime default, not from provisioning | ETP-5719 |
 | A11 | Accounting | Spanish withholding, intra-community and reverse-charge child taxes post to the generic 477/472 instead of their dedicated account (4751 / 473 / 472 / 477) — onboarding copies `C_ACCTSCHEMA_DEFAULT` into every `C_TAX_ACCT` row | Both fronts closed: preventive `OnboardingAccountingWiringService.overrideSpanishTaxAccounts` (right after `TAX_ACCT_SQL`, `CHAIN_REVISION` bumped, CUT **not** moved); corrective data-fix `R53-spanish-tax-accounts` (per tenant, column-wise guard, `@report` lists only groups not on target). Future postings only — no repost | ETP-5902 |
+| A12 | Accounting | The COGS default (`99900000`) and the Invoice Price Variance default (`99904000`) are Memo (`M`) accounts under node 999: the P&L has no cost of sales, the Balance Sheet is off by their balance and the year close fails (`BalanceIsNotBalanced`) | Both fronts closed: GOClient chart XML ships both leaves as `E` under `P.G.4 Aprovisionamientos` (partly reverses A8b's Memo type); corrective data-fix `R62-cogs-ipv-expense-under-pg4`. CUT NOT bumped | ETP-6722 |
 | B1 | Organization hierarchy | "Lines org does not depend on header org" on same-org invoice | *Set Organization as Ready* — populate `AD_ORG_TREE` | — |
 | S1 | Tenant subscription | A tenant marked productive before `ETGO_SUBSCRIPTION` existed has only the legacy `AD_Preference` `ETGO_TenantPlan='productive'` marker and NO subscription row, so every consumer of the new subscription model reads a paying tenant back as unsubscribed | **Superseded (ETP-6515, 2026-12-02):** R37 is retired and replaced by `R60-tenant-subscription-backfill`, an ordinary chain fix (no `@optIn`; dated `20261202T180000Z`, after every other fix, so a full `make data-fixes` applies it once per tenant) with the same check, guards, status seeding and marker retirement, except the plan: the latest paid checkout's plan, else the plan whose `PROVIDER_PRICE_ID` matches the checkout's Stripe price, else `legacy-productive` — because tenants that bought a catalog plan while `ETGO_SubscriptionModel` was still OFF (production: plans 2026-11-06, switch ON 2026-11-24) also carry only the marker, and R37 would have put them on the grandfathered plan. R37 could not just lose `@optIn`: it was never run in production and every production watermark is already past its stamp. The text below describes R37 as originally shipped. Corrective-only data-fix (`R37-tenant-subscription-backfill`) — inserts one open row on the grandfathered `legacy-productive` plan per productive tenant with no subscription row at all (active or not, open or closed — since ETP-5047 a closed row answers for its tenant, so a canceled tenant is never backfilled back to paying, and an inactive row is an operator's deliberate switch-off that a backfill must not undo; such tenants only have the marker retired), copying the Stripe ids and the charged price id from its `ETGO_CHECKOUT_REQUEST` when one exists, seeding `STATUS` from `ETGO_SubscriptionStatus` (`PAST_DUE`→`past_due`, `EXPIRED`/`NONE`→`canceled`, else `active`) `GRACE_ANCHOR` from `ETGO_SubscriptionDueAt` and `LAST_EVENT_AT` from `ETGO_SubscriptionEventAt` (ETP-5047; the pre-ETP-5047 version wrote the anchor to `CURRENT_PERIOD_END`, still read through a fallback) so no tenant's effective access improves, and retiring the `ETGO_TenantPlan` preference in the same transaction for every tenant that has any `ETGO_SUBSCRIPTION` row (open or closed, backfilled here or not — this also removes the marker develop's `R42-paid-provisioning-commercial-metadata` re-inserts for paid tenants, R42 already below the tenant's watermark whenever R37 is allowed to run); aborts loudly (FAILED, so the tenant retries) if the plan row is missing. CUT deliberately NOT bumped — the paid upgrade never writes the marker once its row opens **while `ETGO_SubscriptionModel` is ON** (the switch decides only a tenant's first row: with it OFF — every environment's starting state — a tenant with no subscription row yet that pays still writes the marker and opens no row, so it is a backfill candidate like a legacy one; a tenant that already has any row, open or closed (`SubscriptionService#hasAnySubscription`), is always recorded on a row, whatever the switch), so `@check` is a 0-row skip for a new tenant unless R42 re-inserted the marker, which R37's retirement branch then removes. **Opt-in (`@optIn: true`, decided 2026-10-14):** a full `make data-fixes` never runs it — each environment switches to the subscription model once, when the operator chooses, by first setting the system preference `ETGO_SubscriptionModel` and then running `make data-fixes FIX=R37-tenant-subscription-backfill` (switch-first, decided 2026-10-14: once ON a new purchase opens a row instead of writing the marker, so one pass catches every tenant; if R37 runs client by client before the switch, a migrated tenant needs nothing more but the other tenants that bought while the switch was OFF wrote the marker, so run R37 once more for the whole environment after enabling it; after the module deploy — since ETP-5047, after the **ETP-5047** deploy, which adds those two columns, so run earlier it fails every tenant (`com.etendoerp.go/docs/open-and-notable-topics.md` §2.3, §3.11); only tenants whose chain is caught up to its date are processed); verify with the three checks: every tenant `APPLIED`/`SKIPPED_NOT_NEEDED` in `etgo_data_fix_history` for R37, zero active `ETGO_TenantPlan='PRODUCTIVE'` markers, and exactly ONE active, unrestricted System `ETGO_SubscriptionModel` list-property row whose trimmed value is `Y` (filtered like the go reader `SubscriptionModelSwitch`, which takes the newest such row — not on the value) (queries in R37's header). Out of the chain, R37 no longer follows R42 for a tenant that first reaches R42 after the switch (re-run R37 with `CLIENT=` for it until a subscription-aware successor of R42 ships). Design: `com.etendoerp.go/docs/plans/2026-09-18-etp-5046-plan-and-subscription-design.md` §7–§8 | ETP-5046, ETP-6515 |
 | C1 | Period control | *Open/Close Period Control* is empty; posting fails (no open periods) | Set `isperiodcontrolallowed` and calendar fields before creating periods | — |
@@ -42,14 +43,14 @@ These are field-validation findings from creating a new client/org (`TaxesOrg`) 
 | L3 | Tenant ownership | The owner `AD_User.Name` is its username — `email+<company>` for an account's additional environment — instead of the person's name, because onboarding only renamed the owner when the request carried a full name, and an additional environment never does. Shows as the person's name in Users, attachments ("uploaded by") and audit "created by" | Both fronts closed: preventive `EtendoGoJwtSupport#resolveOwnerDisplayName` (request full name → `ETGO_ACCOUNT.NAME` → email), applied once in `EtendoGoJwtServlet#prepareOnboarding` so the classic and the pooled path both get it; corrective data-fix (`R48-owner-display-name-from-account`). CUT NOT bumped — a newborn tenant is born correct, so `R48`'s `@check` returns 0 rows for it | ETP-5689 |
 | N1 | Tenant plan / fiscal test mode | A Demo/free tenant has no way to submit SII/TicketBAI/VeriFactu in test/sandbox mode without a manual `ETSG_ForceTestMode` edit in Classic — every self-registered free tenant defaults to real (production) fiscal submissions | Both fronts closed: `OnboardingForceTestModeService` (preventive, new step in `ensureOnboardingDataset`) + `R31-force-test-mode-demo-tenants` (corrective, also backfills already-existing SII/TicketBAI/VeriFactu config rows) | ETP-5117 |
 | N5 | Initial dataset configuration | No price list is flagged as default — the curated `M_PRICELIST.xml` shipped both tariffs with `ISDEFAULT='N'`, so the four consumers that disambiguate tariffs with `isdefault DESC` (the `ETGO_PRODUCT_SALE_PRICE`/`ETGO_PRODUCT_PURCHASE_PRICE` computed columns, `PriceListPicker.jsx`, `R33`'s standard-cost anchor, and ETP-5245's new default-tariff resolver) silently fall through to an arbitrary list | Both fronts closed: preventive is dataset-only (`ISDEFAULT` `N`→`Y` on both curated tariffs in `GOClient/M_PRICELIST.xml`, already in `INCLUDED_TABLES`); corrective data-fix (`R35`) marks one active list per trade direction on already-onboarded tenants. CUT deliberately NOT bumped — a newborn tenant is now born correct, so `R35`'s `@check` returns 0 rows for it | ETP-5245 |
-| N6 | Initial dataset configuration | The curated `AD_SEQUENCE.xml` ships the tenant's document series with NO prefix at all (`Purchase Order`, `Standard Order`, `AR Invoice`) or with ETP-4737's interim `REC-` (both rectificativas), and `AR Invoice` starts at 10000000 instead of 1000000 — so a tenant's invoices and orders are numbered `1000000`, indistinguishable from each other, instead of the product's `PC`/`PV`/`FV`/`FVR`/`FCR` series | Both fronts closed: preventive is dataset-only (`GOClient/AD_SEQUENCE.xml` sets the five prefixes and drops `AR Invoice` to 1000000); corrective data-fix (`R38-document-sequence-series-prefixes`) applies the same to already-onboarded tenants. CUT deliberately NOT bumped — a newborn tenant is now born correct, so `R38`'s `@check` returns 0 rows for it. The sixth series the ticket names, `FC` (Factura de compra), is NOT covered: `AP Invoice` is `IsDocNoControlled='N'` with no sequence in 76/76 doctypes, so giving it a series is a product decision, tracked separately | ETP-5285 |
-| N7 | Initial dataset configuration | `AP Invoice` ships with stock Openbravo's `IsDocNoControlled='N'` and no sequence (107 of 107 doctypes), so a purchase invoice takes its proposed number from the shared, per-doctype-agnostic `DocumentNo_C_Invoice` fallback and the tenant has no `FC` series to configure — the sixth series ETP-5285 named and could not ship | **Preventive only, dataset-only, no new service.** `GOClient/AD_SEQUENCE.xml` ships an `AP Invoice` sequence (prefix `FC`, 1000000) and `GOClient/C_DOCTYPE.xml` flips the `AP Invoice` doctype to `ISDOCNOCONTROLLED='Y'` pointing at it; `DocumentSequenceHandler.VISIBLE_SEQUENCE_NAMES` grows to six. Corrective data-fix (`R39-ap-invoice-fc-series`) creates the sequence and flips the doctype on already-onboarded tenants — **decision REVERSED on 2026-09-22**, see the detail section: the retrofit starts a numbering series over documents numbered by the fallback counter, accepted because no tenant is productive and going productive creates a NEW tenant born correct. CUT deliberately NOT bumped — a newborn tenant is born correct, so `R39`'s `@check` returns 0 rows for it | ETP-5364 |
+| N6 | Initial dataset configuration | The curated `AD_SEQUENCE.xml` ships the tenant's document series with NO prefix at all (`Purchase Order`, `Standard Order`, `AR Invoice`) or with ETP-4737's interim `REC-` (both rectificativas), and `AR Invoice` starts at 10000000 instead of 1000000 — so a tenant's invoices and orders are numbered `1000000`, indistinguishable from each other, instead of the product's `PC`/`PV`/`FV`/`FVR`/`FCR` series | Both fronts closed: preventive is dataset-only (`GOClient/AD_SEQUENCE.xml` sets the five prefixes and drops `AR Invoice` to 1000000); corrective data-fix (`R38-document-sequence-series-prefixes`) applied the same to already-onboarded tenants — **RETIRED by ETP-6876**: it rewound series that had already issued documents (see the N6 detail section; `R65-sequence-currentnext-forward-realign` raises the rewound counters). CUT deliberately NOT bumped — a newborn tenant is now born correct, so `R38`'s `@check` returns 0 rows for it. The sixth series the ticket names, `FC` (Factura de compra), is NOT covered: `AP Invoice` is `IsDocNoControlled='N'` with no sequence in 76/76 doctypes, so giving it a series is a product decision, tracked separately | ETP-5285 |
+| N7 | Initial dataset configuration | `AP Invoice` ships with stock Openbravo's `IsDocNoControlled='N'` and no sequence (107 of 107 doctypes), so a purchase invoice takes its proposed number from the shared, per-doctype-agnostic `DocumentNo_C_Invoice` fallback and the tenant has no `FC` series to configure — the sixth series ETP-5285 named and could not ship | **Preventive only, dataset-only, no new service.** `GOClient/AD_SEQUENCE.xml` ships an `AP Invoice` sequence (prefix `FC`, 1000000) and `GOClient/C_DOCTYPE.xml` flips the `AP Invoice` doctype to `ISDOCNOCONTROLLED='Y'` pointing at it; `DocumentSequenceHandler.VISIBLE_SEQUENCE_NAMES` grows to six. Corrective data-fix (`R39-ap-invoice-fc-series`) created the sequence and flipped the doctype on already-onboarded tenants — **decision REVERSED on 2026-09-22**, see the detail section: the retrofit starts a numbering series over documents numbered by the fallback counter, accepted because no tenant was productive. That premise failed and R39 is **RETIRED by ETP-6876** (`R65-sequence-currentnext-forward-realign` raises the rewound counters). CUT deliberately NOT bumped — a newborn tenant is born correct, so `R39`'s `@check` returns 0 rows for it | ETP-5364 |
 | N8 | Initial dataset configuration | Every `DocumentNo_*` sequence exists **twice** per tenant — 9888 surplus `AD_Sequence` rows across 103 of 125 clients. Openbravo's `InitialClientSetup` creates the 97 `DocumentNo_<table>` rows for a new client, and the GO dataset then imported 96 of the same names again from `GOClient/AD_SEQUENCE.xml` as fresh rows. Numbering survives by accident (`ad_sequence_doc` increments every row matching the name and reads one back non-`STRICT`), but 140 pairs have already diverged, and editing one of a pair makes the applied value non-deterministic | **Preventive only.** A new `TableCounterSequenceFilter` in `OnboardingDatasetNormalizer` drops the 96 colliding rows at IMPORT time; the source `GOClient/AD_SEQUENCE.xml` stays complete, because `install.source` seeds the GOClient sample client from it wholesale and never runs `InitialClientSetup` — deleting them there would leave the sample client unable to number a document, with no dangling FK to announce it. Same source/import split as N4b. **No corrective data-fix by decision** — the 103 existing tenants keep both copies. CUT deliberately NOT bumped: a newborn tenant is born correct and there is no fix to skip | ETP-5364 |
 | N9 | Initial dataset configuration | Three document series carry an internal, ticket-tagged `DESCRIPTION` — both rectificativas ship ETP-4737's `"ETP-4737: sequence for the unified ... rectificative invoice"` and the new purchase-invoice series briefly shipped `"ETP-5364: sequence ..."`. `artifacts/document-sequence/decisions.json` declares `description` as an **editable, grid-visible** column of the "Secuencia de documentos" window, so that engineering note is copy the tenant reads next to its own series | Both fronts closed: preventive is dataset-only (`GOClient/AD_SEQUENCE.xml` drops the `<DESCRIPTION>` element on all three rows); corrective data-fix (`R39-document-sequence-clear-descriptions`) nulls it on already-onboarded tenants. The text reaches a tenant by TWO routes — the dataset and `R17-rectificativa-doctype-sequence`, which is immutable and already applied — so the fix matches by NAME, and only on `description LIKE 'ETP-%'` so a tenant-authored description survives. CUT deliberately NOT bumped | ETP-5364 |
 | N10 | Initial dataset configuration | The sales-quotation series (`AD_Sequence` `Quotation`, referenced by the `SOO`/`OB` doctype's `DocNoSequence_ID`) ships with NO prefix, so quotations are numbered `1000000…` — the same digits as every other series before N6 — and the series was not on the "Secuencia de documentos" allowlist, so a tenant could not set one | Both fronts closed: preventive is dataset-only (`GOClient/AD_SEQUENCE.xml` sets `PREFIX=PR` on the `Quotation` row; `Quotation` joins `VISIBLE_SEQUENCE_NAMES`); corrective data-fix (`R57-quotation-sequence-pr-prefix`) sets `PR` on already-onboarded tenants **only where the prefix is empty**, and — by product decision — renumbers their existing quotations `1000000` → `PR1000000`. CUT deliberately NOT bumped — a newborn tenant is born with `PR` and holds no quotation, so `R57`'s `@check` returns 0 rows for it. Same series, `STARTNO` 10000 → 1000000: dataset row fixed, corrective `R58-quotation-sequence-startno` (only where still 10000; `CURRENTNEXT`, prefix and documents untouched) | ETP-5837 |
 | P1 | Scheduled processes | A GO-onboarded tenant has NO scheduled "Costing Background process" (`AD_PROCESS_REQUEST`, `CostingBackground`), so product costs are never calculated automatically — `M_Transaction.iscostcalculated` stays `'N'` forever unless an operator launches the process by hand. NOT the same as J1 (which was the missing `M_Costing_Rule`): here the rule exists and is validated, the engine that consumes it is simply never scheduled | **Split across two PRs.** Corrective only in ETP-5245: data-fix (`R36`) backfills already-onboarded tenants. The preventive half (an onboarding service; the `AD_PROCESS_REQUEST` dataset table is and must stay excluded) is closed by a **separate PR authored by someone else** — ETP-5245 touches `com.etendoerp.go` not at all. CUT deliberately NOT bumped: with no preventive front in this PR a newborn tenant is still born broken and must keep seeing `R36`; once the other PR lands, `R36`'s `@check` self-heals to 0 | ETP-5245 (corrective) + a separate PR (preventive) |
 | P2 | Scheduled processes | The costing schedule created by P1 runs every **5 minutes**, so a freshly onboarded user waits up to 5 minutes before their movements are costed; and some tenants carry more than one active `SCH` row for the process, so it fires twice. Target invariant: **exactly one active scheduled `CostingBackground` request per client, every 30 seconds** | Both fronts closed. Preventive: `OnboardingCostingScheduleService` builds the row as `frequency='1'` + `SECONDLY_INTERVAL=30` (the shape GOClient has run by hand since 2026-04-08). Corrective: **NOT a `.sql`** — a SQL `UPDATE` cannot change a live Quartz trigger, so it is `OnboardingCostingScheduleService#realignCadence`, run over every tenant by `CostingCadenceStartup` on application boot (the module's own deploy provides that boot, so no operator action is needed), plus the `SFCostingCadence` webhook as a per-tenant escape hatch. Re-arms the survivor with `OBScheduler.reschedule(...)`, unschedules the extras | ETP-5370 |
-| O1 | SII / Fiscal Master Data | The "Causa de exencion" (exemption cause) selector on the invoice SIF/SII tab was empty for every tenant except GOClient and one other tenant that had already received a private copy via `R17-sii-cause-exemption` (ETP-4751) — `AEATSII_CAUSE_EXEMPTION` had no `ad_client_id='0'` rows at all | **Redesigned mid-flight** (2026-09-25) from a per-tenant onboarding-dataset addition to SIX SHARED SYSTEM ROWS: preventive is `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml` (module system data, `ad_client_id='0'`, loaded independently of any tenant's onboarding run — no `OnboardingDatasetDefinition.INCLUDED_TABLES` entry); corrective is `R40-aeatsii-cause-exemption-catalog`, run once against the System pseudo-tenant (`--client 0`), never swept per-tenant. CUT not applicable — the fix targets the System client, which the watermark mechanism does not cover | ETP-5481 |
+| O1 | SII / Fiscal Master Data | The "Causa de exencion" (exemption cause) selector on the invoice SIF/SII tab was empty for every tenant except GOClient and one other tenant that had already received a private copy via `R17-sii-cause-exemption` (ETP-4751) — `AEATSII_CAUSE_EXEMPTION` had no `ad_client_id='0'` rows at all | **Redesigned mid-flight** (2026-09-25) from a per-tenant onboarding-dataset addition to SIX SHARED SYSTEM ROWS: preventive is the `com.etendoerp.go` module script `EnsureSiiExemptionCausesScript` (inserts the missing System causes on every `update.database`, independently of any tenant's onboarding run — no `OnboardingDatasetDefinition.INCLUDED_TABLES` entry); it replaced, in ETP-6720, a sourcedata XML that `update.database` never loaded; corrective was `R40-aeatsii-cause-exemption-catalog`, **retired** by ETP-6720 because a full run also seeded private copies with it; a database without the System rows gets them from `update.database` (or the one-off SQL in the O1 section). CUT not applicable — the rows belong to the System client, which the watermark mechanism does not cover. R17 retired and its per-client copies deactivated by `R61-sii-cause-exemption-dedupe` (they duplicated every cause in the selector) | ETP-5481, ETP-6720 |
 | T1 | Demo data transfer | Contacts copied by the demo-to-production transfer land with `BP_Currency_ID` NULL, so Core refuses to complete any invoice, order, shipment or payment for them (`InitBPCurrencyLnk`). The copy runs through DAL as System and bypasses the NEO hook that defaults a new contact's currency | Both fronts closed: preventive `DemoDataTransferEntityCopier#targetContactCurrency` (source currency, else the target organization's); corrective data-fix (`R49-bpartner-currency-from-org`) for **every** partner without currency, migrated or not. CUT NOT bumped — not an onboarding gap: the transfer runs after provisioning, so the watermark says nothing about it | ETP-5768 |
 | U1 | SII / Fiscal Master Data | Module `com.etendoerp.go.localization.es.data` ships two `FinancialMgmtTaxCategory` ("Standard") rows that both read "IVA Normal" in Spanish — the obsolete one (`c_taxcategory_id` `828E8E40DD3C4FA6A4F531569D26A6AF`) was renamed "OLD IVA Normal" in English but its `es_ES` translation (`FinancialMgmtTaxCategoryTrl` id `FE6B21A01CB141818AD4F1A12E60F594`) was never updated and the row was left `isactive='Y'` — so the Tax Category selector (OCR "Nuevo producto" popup, Product window) shows "IVA Normal" twice for es_ES tenants. The row is SYSTEM-owned (`ad_client_id='0'`); `C_TaxCategory` (AD_Table 252) is AccessLevel 7, so it is visible to every client. No active tax rate hangs off it — the only `FinancialMgmtTaxRate` under it (`867FFFAC82CC44069FE6497E4C5C6348`, "IVA Normal") was already deactivated by ETP-4944 ("Keep IVA Normal, live invoice reference found"), which cleaned up the tax-rate catalog but never touched the category itself | Both fronts closed, shaped like O1 (single shared System row, not per-tenant): preventive is reference-data-only — `referencedata/standard/Spanish_Fiscal_Taxes_Go.xml` (module `com.etendoerp.go.localization.es.data`) flips `<active>` to `false` on the id-828E8E… `FinancialMgmtTaxCategory` element; corrective data-fix (`R50-tax-category-old-iva-normal-deactivate`) deactivates the already-provisioned System row, run once against the System pseudo-tenant (`--client 0`), never swept per-tenant. Deactivating (not deleting) means any product that already references this category keeps a valid FK and still opens. CUT not applicable — the fix targets the System client, which the watermark mechanism does not cover | ETP-5802 |
 | U2 | SII / Fiscal Master Data | System tax "Adquisiciones intracomunitarias 2% (+2%)" (`c_tax` `79F1D421039644E1B0648B98C3349284`) ships with rate **10** instead of 2 | Both fronts closed, shaped like U1: preventive `Spanish_Fiscal_Taxes_Go.xml` `<rate>2</rate>`; corrective `R53-tax-intracom-2pct-rate`, run once with `--client 0`, never swept per tenant | ETP-5902 |
@@ -1228,6 +1229,29 @@ leak in `CreatePurchaseReturnHandler` (code fix ETP-5711), repaired by
 `R50-inout-foreign-return-doctype` (ETP-5801).
 
 ---
+
+### A12 — COGS and price-variance defaults are Memo accounts (ETP-6722, 2026-12-14)
+
+**Symptom:** the P&L shows no cost of sales; the Balance Sheet does not balance (assets differ from equity and
+liabilities by the cost of everything shipped); closing the year fails. On prod 91 of 137 tenants with postings had an
+unbalanced sheet (2026-12-14).
+
+**Root cause:** A8b (ETP-5222) wired `P_COGS_Acct` = `99900000` and `P_InvoicePriceVariance_Acct` = `99904000`, both
+Memo under node `999`, which hangs from neither report tree. The Balance Sheet books `129` as the R/E balance, so a Memo
+debit is on neither side while its credit (inventory) is; the year close (`CreateRegFactAcct`) needs the E/R/A/L/O
+balance at 0.
+
+**Preventive front:** `referencedata/sampledata/GOClient/C_ELEMENTVALUE.xml` + `AD_TREENODE.xml`: the two leaves of the
+wired element are `E` and children of `P.G.4`. The rest of `999*` and `904 Cuenta de cuadre` stay Memo.
+
+**Corrective fix:** `20261215T120000Z__R62-cogs-ipv-expense-under-pg4.sql` — per `AC` element of the tenant: the Memo
+leaves `99900000`/`99904000` (5-digit `99900`/`99904` on older charts) plus any Memo leaf a COGS/IPV default points at
+are re-parented under that element's `P.G.4`, then re-typed to `E`. `@report` lists a leaf left outside `P.G.4` (no
+`P.G.4` in the chart) and every Memo account still holding a balance (each keeps the year close failing — ETP-6723).
+Posted data is untouched; reports read the new type and parent immediately.
+
+**Report side:** an unbalanced Balance Sheet now names the accounts with a balance outside the report
+(`balance.unmapped`, core `unmappedAccounts`), so the next Memo leftover is visible in the UI.
 
 ## B — Organization Hierarchy
 
@@ -2450,6 +2474,16 @@ document type) assert real configuration, not sample data, and stay.
 and `OnboardingDatasetImportService` drops financial accounts from the seed gate and the resume
 probe.
 
+> **RETIRED by ETP-6876 (2026-12-21) — do not run, do not re-target.** R31's `@check` compares
+> `CURRENTNEXT` with a literal (1000000 or 10000000), which holds only at tenant birth, so on a
+> tenant that has issued documents it rewinds the series and the next document repeats a number.
+> The same defect in R38/R39 hit a productive tenant (run #31, 2026-12-15). The statements below that call this safe, or
+> rest on "no production environments yet", are historical. `R65-sequence-currentnext-forward-realign`
+> raises the counters it rewound (forward only, only where the ledger shows R31/R38/R39 APPLIED); it
+> does not repair the AP Payment, AR Receipt, MM Shipment, `Secuencia TICKETBAI` or `DocumentNo_*`
+> counters R31 also reset. R31 is dated at `ONBOARDING_PROVISIONED_THROUGH`, so only older tenants
+> were exposed.
+
 **② Corrective — `20260902T120000Z__R31-document-sequence-startno.sql`.** Corrects the document
 sequences on already-provisioned tenants: it sets both `STARTNO` and `CURRENTNEXT` to the target on
 the same 11 sequences the preventive front fixed, so each ends at delta 0 (the ticket's TC-6).
@@ -2689,6 +2723,14 @@ numbered, i.e. a product decision, deliberately out of scope.
 | Preventive | Dataset-only, no new service — `GOClient/AD_SEQUENCE.xml` sets `PC` / `PV` / `FV` / `FVR` / `FCR` and drops `AR Invoice` to `STARTNO`/`CURRENTNEXT` 1000000. `ONBOARDING_PROVISIONED_THROUGH` deliberately **NOT bumped**: a newborn tenant is now born correct, so `R38`'s `@check` returns 0 rows for it and the runner records a clean `SKIPPED_NOT_NEEDED` — the case that constant's contract excludes from a bump (same shape as A9/N4/N5) |
 | Corrective | `cli/src/data-fixes/sql/20260919T120000Z__R38-document-sequence-series-prefixes.sql` — three guarded `UPDATE`s (STARTNO, CURRENTNEXT, PREFIX), matched by `AD_Sequence.NAME`, scoped by `ad_client_id`, each self-guarded by `IS DISTINCT FROM` |
 
+> **R38 RETIRED by ETP-6876 (2026-12-21) — do not run.** Its `@check` and `CURRENTNEXT` statement
+> compare with a literal 1000000 (true only at birth) and its prefix statement rewrites a series that may
+> already have issued documents, so a full run rewound the FV and FC series of a productive tenant
+> (run #31, 2026-12-15) and the next purchase invoice repeated `FC1000000`. The premise quoted
+> below ("no production environments yet") no longer holds. `R65-sequence-currentnext-forward-realign`
+> raises a rewound counter (forward only, never touches a document, only where the ledger shows R38
+> APPLIED); it does not restore the prefixes R38 overwrote. The preventive dataset change stands.
+
 **R38 does not fight R31.** R31 (`20260902T120000Z__R31-document-sequence-startno`) also targets
 `AR Invoice`, `Standard Order` and `Purchase Order`, and pins `AR Invoice` at the old 10000000.
 Fixes run in lexical filename order so R31 always runs first, and a fix already in a `PROCESSED`
@@ -2702,7 +2744,7 @@ are exactly the 19 tenants that own none of the five sequences at all (partial/l
 so no tenant holding an in-scope row is skipped. 461 in-scope rows fleet-wide, none of which
 already carries any of `PC`/`PV`/`FV`/`FVR`/`FCR`.
 
-**Fiscal premise, inherited from R31 and still load-bearing.** R38 lowers `CURRENTNEXT` in either
+**Fiscal premise, inherited from R31 (no longer true, see the retirement note above).** R38 lowers `CURRENTNEXT` in either
 direction AND sets a prefix on a series that may already have issued documents — either one splits
 or duplicates a legal series on a tenant with real invoices. It rests on the premise a human
 accepted on 2026-09-02: there are no production environments yet. R38's header carries the exact
@@ -2762,6 +2804,12 @@ was weighed against:
    productive environment is born with six correct series.
 
 Argument 2 is specific to this fix and is stronger than R38's, which rests on premise 1 alone.
+
+> **R39 RETIRED by ETP-6876 (2026-12-21) — do not run.** Premise 1 below stopped holding: run #31
+> (2026-12-15) applied R39 to a productive tenant that had issued `FC1000000`-`FC1000002`, the series
+> went back to 1000000 and the next purchase invoice repeated `FC1000000`. A tenant going productive
+> does not always get a fresh, correctly provisioned environment before it issues documents.
+> `R65-sequence-currentnext-forward-realign` raises the rewound counter (forward only, only where the ledger shows R39 APPLIED).
 
 **There is no guard that makes this safe once premise 1 stops holding.** Unlike R38, which merely
 rewrites an existing series, this one starts a series over a population of documents numbered by
@@ -3114,7 +3162,7 @@ Confirmed live on the shared dev DB (2026-09-24): exactly one `ad_client_id`
 (`802509E12436405C86BA1FD5B1DF508C`, GOClient) had rows before this ticket — every other tenant's
 selector was empty.
 
-**Relationship to R17 / ETP-4751.** `R17-sii-cause-exemption` (2026-08-03) already closed a version of
+**Relationship to R17 / ETP-4751.** `R17-sii-cause-exemption` (2026-08-03; retired later, ETP-6720) already closed a version of
 this gap, but only for tenants matching its `@check` (SII-configured, proxied by `EXISTS
 aeatsii_description` for the client) that had not yet received their own copy — a **per-tenant**
 private-row design mirrored from the accounting `_acct` pattern. That fix is immutable and already
@@ -3136,45 +3184,112 @@ onboarding seed, use system rows instead") in favor of **six shared SYSTEM rows*
 3. Etendo GO ships no maintenance window for this catalog — the six causes are always identical for
    every tenant, so per-tenant copies only multiply identical rows with no customization benefit.
 
-**Preventive fix.** `modules/com.etendoerp.go/src-db/database/sourcedata/AEATSII_CAUSE_EXEMPTION.xml`
-(commit `0416e874`) — six rows, `AD_CLIENT_ID`/`AD_ORG_ID` both `'0'`, `ISDEFAULT='N'` (matching R17's
+**Preventive fix.** The module script `EnsureSiiExemptionCausesScript` (`com.etendoerp.go`,
+ETP-6720) runs on every `update.database` and inserts only the missing System causes, matched by key:
+`AD_CLIENT_ID`/`AD_ORG_ID` both `'0'`, `ISDEFAULT='N'` (matching R17's
 own no-default rationale: the legally correct cause is operation-specific, and GO ships no
-maintenance window to correct a baked-in default). This is module **system data**, loaded
-independently of any tenant's onboarding run — a newborn tenant is correct as soon as the module
-carrying the sourcedata is installed/updated, with nothing for onboarding itself to do. No
+maintenance window to correct a baked-in default). It never changes an existing row. It replaces
+`sourcedata/AEATSII_CAUSE_EXEMPTION.xml` (commit `0416e874`), deleted because `update.database` never
+loaded it: the table is not in the `AD` dataset, and it must not be added because it also holds
+runtime client rows (`com.etendoerp.go` → `docs/open-and-notable-topics.md` §2.8). The GOClient
+sampledata copy is deleted too: next to the System rows it showed each cause twice on new
+installations. A failure of the script fails `update.database`, but `install.source` only logs it, so
+check the six rows after a new installation (query below).
+
+The rows do not depend on any tenant's onboarding run. No
 `OnboardingDatasetDefinition.INCLUDED_TABLES` entry, and no `OnboardingBaselineService` /
 `ONBOARDING_PROVISIONED_THROUGH` bump — the watermark mechanism is per real tenant and does not apply
 to the System pseudo-tenant.
 
-**Corrective fix.** `20260924T120000Z__R40-aeatsii-cause-exemption-catalog.sql` — six independently
-guarded `INSERT`s (`NOT EXISTS` on `(ad_client_id, key)`), run once against the System pseudo-tenant:
+**Corrective fix — retired.** `20260924T120000Z__R40-aeatsii-cause-exemption-catalog.sql` seeded the
+six System rows when run with `--client 0`. It is in `cli/src/data-fixes/retired.json` since ETP-6720
+(2026-12-15): a full run skips it for every client and `--fix` refuses it, so it **cannot be run by
+hand**. The reason: it was neither opt-in nor retired and it binds `:client_id`, so a full run also
+applied it to every client whose watermark was older than it, new clients included
+(`ONBOARDING_PROVISIONED_THROUGH`, 2026-09-02, is older than R40), and seeded a **private** copy of
+the causes. R61 deactivates those copies later in the same chain, but if a fix in between fails the
+chain stops and the client sees each cause twice. This happened in production on 2026-12-15.
 
-```bash
-node cli/src/data-fixes/run.js --fix R40-aeatsii-cause-exemption-catalog --client 0
+<a id="o1-missing-system-rows"></a>
+**An environment without the System rows.**
+
+- **It runs `update.database`** (new installations, local, the clone the production data delta is
+  computed from): run it with the module script `EnsureSiiExemptionCausesScript` deployed.
+- **It is updated by a data delta and not by `update.database`** (production; `com.etendoerp.go` →
+  `docs/neo-headless.md` §8d.1). Production already has the six rows. Whether the delta carries this
+  table is **not confirmed**, so do not count on it for another environment: if the rows are missing
+  there, insert them with this one-off SQL. It uses the ids and values of the module script, inserts
+  only the missing causes and changes no existing row:
+
+```sql
+INSERT INTO aeatsii_cause_exemption (
+  aeatsii_cause_exemption_id, ad_client_id, ad_org_id, isactive, created, createdby,
+  updated, updatedby, key, name, isdefault, taxtype)
+SELECT c.id, '0', '0', 'Y', now(), '0', now(), '0', c.key, c.name, 'N', 'IVA'
+FROM (VALUES
+  ('F67899BE2D5A41FAA1395B6F0BDA45DB', 'E1', 'Exenta por el artículo 20 de la Ley del IVA'),
+  ('38EEB902E38842A49DA1B7CD10E55E16', 'E2', 'Exenta por el artículo 21 de la Ley del IVA'),
+  ('497304DE9B6E4CC6B44B2DA1A0E27207', 'E3', 'Exenta por el artículo 22 de la Ley del IVA'),
+  ('103EA3AD0A424D7D9A1FB06960FB3BAB', 'E4', 'Exenta por los artículos 23 y 24 de la Ley del IVA'),
+  ('AFF6CD640B954C8AA4DB67C0F46D62D8', 'E5', 'Exenta por el artículo 25 de la Ley del IVA'),
+  ('AE02FDDAFBA745AEB94167E13EEE5521', 'E6', 'Exenta por otra causa')
+) AS c (id, key, name)
+WHERE NOT EXISTS (
+  SELECT 1 FROM aeatsii_cause_exemption e
+  WHERE (e.ad_client_id = '0' AND e.key = c.key) OR e.aeatsii_cause_exemption_id = c.id);
 ```
-
-It is a safety net for any instance where the module's own sourcedata load has not (yet) reached the
-running DB — see the environment note below — and is never picked up by the default per-tenant
-sweep (the runner's tenant-universe query excludes `ad_client_id='0'`).
 
 **Environment note confirmed 2026-09-25 (local dev DB, `etendo_go_2`).** On this already-provisioned
 local instance, neither `./gradlew update.database` (default or `-Pforce=true`) nor `./gradlew
 smartbuild` caused the new sourcedata file's rows to appear at `ad_client_id='0'` — despite
 `com.etendoerp.go` being `isindevelopment='Y'` and the file being syntactically valid (confirmed via
-the module's own `xml`/`junit` build checks on commit `0416e874`). Root cause not fully isolated
-(likely: this dev DB's module-data checksums were established at an earlier `install.source` and a
-plain incremental `update.database` does not force-reapply "own module data" for tables owned by
-*another* module, `org.openbravo.module.sii`, even when the shipping module is in development). This
-is exactly the scenario `R40` exists to cover — running it directly (`--fix R40... --client 0`)
-applied cleanly (`APPLIED`, 6 rows) with no duplication of GOClient's or the second tenant's private
-rows, and a re-run correctly reports `SKIPPED_NOT_NEEDED — kept prior success state`. Verify against
-a real CI/staging build or a fresh `install.source` before treating the preventive front as proven
-end-to-end on this class of environment.
+the module's own `xml`/`junit` build checks on commit `0416e874`). The cause is in the next
+paragraph. This was the scenario `R40` covered before it was retired — running it directly with
+`--client 0` applied cleanly (`APPLIED`, 6 rows) with no duplication of GOClient's or the second
+tenant's private rows, and a re-run reported `SKIPPED_NOT_NEEDED — kept prior success state`.
 
-**Idempotency.** Two-layer, per the framework: `@check` returns rows only when the System pseudo-
-tenant is missing at least one of E1-E6; each `@apply` INSERT is independently guarded by `NOT EXISTS
-(ad_client_id, key)`, so a partial load (e.g. the module's own sourcedata load having already seeded
-some rows) converges safely to a complete six-row set.
+**Root cause (ETP-6720, 2026-12-15).** The load did not depend on the environment: `update.database`
+only loads sourcedata of tables in the `AD` dataset, and this table is not in it. The module script
+above replaces the file.
+
+**Idempotency.** The module script and the one-off SQL insert a cause only when no System row has its
+key, so a partial set converges to six rows and a second run inserts nothing.
+
+**Follow-up — duplicated causes (ETP-6720, 2026-12-14).** The System rows and R17's per-client copies
+do not coexist cleanly: the selector lists client + System rows, so in production every client with
+copies saw each cause twice. R17's `@check` looks only at the client's own rows, so it also kept
+creating copies after R40 ran. Changes:
+
+- `R17-sii-cause-exemption` is retired (`cli/src/data-fixes/retired.json`), and so is R40 (see above).
+- `20261214T150000Z__R61-sii-cause-exemption-dedupe.sql`, a per-tenant chain fix, deactivates (never
+  deletes) the client's active, non-default standard copies that have an active System row with the
+  same key, name and taxtype. Invoices and taxes keep their reference to the inactive row, whose key
+  is the same. Rows the client customised stay active and are listed in `@report`. If an
+  active System twin is missing the fix is recorded `FAILED`, which halts that client's chain (its
+  later fixes do not run) until a later run succeeds.
+
+**Before deploying R61**, check that the six active System rows exist (E1-E6):
+
+```sql
+SELECT key, name, taxtype FROM aeatsii_cause_exemption
+WHERE ad_client_id = '0' AND isactive = 'Y' ORDER BY key;
+```
+
+If one is absent, create it as described in [An environment without the System
+rows](#o1-missing-system-rows) before the full run. If all six keys exist and R61 still fails, a System
+row is inactive or differs in name or taxtype and must be corrected by hand.
+
+**R61's own instructions are obsolete on this point.** Its header and its error text (`R61: active
+System SII exemption causes missing. Run R40-aeatsii-cause-exemption-catalog with --client 0 first`)
+still name R40, and the file is immutable. Running R40 now fails with `is retired`. Follow the
+paragraph above instead, then repeat the full run: R61 is recorded `FAILED`, so it is retried.
+
+R61 ran in production on 2026-12-15 (333 clients). One client's chain had halted earlier, on the
+unrelated R41, so R61 does not reach it until that is resolved.
+
+`ONBOARDING_PROVISIONED_THROUGH` does not move: onboarding does not import this table. A new client is
+born without copies and, with R17 and R40 retired, no data-fix gives it any: R61 is recorded
+`SKIPPED_NOT_NEEDED`.
 
 ---
 
@@ -3328,7 +3443,8 @@ These areas are commonly required to provision a fully working new client but we
 |-----------|-------|
 | **ETP-4177** | NULL denormalized legal-entity columns (`AD_LegalEntity_Org_ID`, `AD_CalendarOwner_Org_ID`) on orgs provisioned via GO onboarding (finding D1) |
 | System-level taxes approach | `c_tax.ad_client_id='0'` — taxes defined at the system level are shared across all clients. With the `*_acct` tables correctly populated (A2), tax accounting resolves independently per client. |
-| **ETP-4751** | R17-sii-cause-exemption — the original PER-TENANT `AEATSII_CAUSE_EXEMPTION` seed, superseded (not replaced) by O1's shared SYSTEM rows |
+| **ETP-4751** | R17-sii-cause-exemption — the original PER-TENANT `AEATSII_CAUSE_EXEMPTION` seed, superseded by O1's shared SYSTEM rows and retired by ETP-6720 |
 | **ETP-5481** | O1 — `AEATSII_CAUSE_EXEMPTION` catalog reseeded as six shared SYSTEM rows (`ad_client_id='0'`) instead of a per-tenant copy |
+| **ETP-6720** | O1 follow-up — R17 retired; R61 deactivates the per-client copies that duplicated the System causes in the selector |
 | `../proposals/initial-organization-setup-accounting.md` | The proposal that automates A1 and A2 — introduces `resolveAccountingPackage`, `applyAccountingPackageWiring`, and `validateAccountingPackage` inside `InitialOrgSetup.java`. Its acceptance criteria require `C_ACCTSCHEMA_DEFAULT`, `C_ACCTSCHEMA_GL`, and the `*_acct` tables to be properly wired before `AD_Org_Ready` is called. |
 | `NeoAuthenticator` (E1) | A defensive guard already exists so the system resolves the correct org when `organization='0'` arrives from the JWT. The structural recommendation (E1) is to fix the root cause at user-creation time, not rely on the guard. |

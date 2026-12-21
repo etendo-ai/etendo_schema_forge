@@ -52,8 +52,11 @@ from . import decide as rule
 #: v7 (Valentin, 2026-11-04): the headline is subject Win / tasks both platforms
 #: can do (`bothPossible` = Win + Win + tie). Only-results leave the number and
 #: are listed by name in `subjectOnlyTasks` / `referenceOnlyTasks` (the notes).
-REPORT_VERSION = 8
-SUMMARY_SCHEMA_VERSION = 7
+#: v8 (ETP-6861): `execution` — whether the comparison ran every attempt it
+#: planned (`evaluation`: complete | partial | unknown), why it stopped, and the
+#: planned / started attempts per target. Fed to the KR as its partial flag.
+REPORT_VERSION = 9
+SUMMARY_SCHEMA_VERSION = 8
 STABILITY_TARGET = 0.90
 
 #: The KR2.1 target (plan 2026-10-22 §3.3).
@@ -268,14 +271,6 @@ def _catalogue_tokens(run: dict[str, Any]) -> float | None:
     cat = ((run.get("server") or {}).get("catalogue") or {})
     size = cat.get("bytes")
     return size / BYTES_PER_TOKEN if isinstance(size, (int, float)) else None
-
-
-def _catalogue(run: dict[str, Any]) -> dict[str, Any] | None:
-    """The exact tools/list size of a target (ACE-p, ETP-6649): bytes and tool count, or None."""
-    cat = ((run.get("server") or {}).get("catalogue") or {})
-    if not isinstance(cat.get("bytes"), (int, float)):
-        return None
-    return {"bytes": cat["bytes"], "toolCount": cat.get("toolCount")}
 
 
 def aggregate_side(target: TargetRecords, probe_id: str, repeat: int,
@@ -658,13 +653,14 @@ def build_summary(compare_dir: Path) -> dict[str, Any]:
         "compareId": compare.get("compareId") or compare_dir.name,
         "rule": {**descriptor, "versionAtRun": (compare.get("decision") or {}).get("ruleVersion")},
         "official": official,
+        "execution": execution_summary(compare.get("execution"), task_rows),
         "freshnessPolicy": policy,
         "freshness": freshness,
         "repeat": repeat,
         "kr": kr,
         "stumbleIndicators": stumbles,
-        # ETP-6649: exact catalogue sizes per target, for ACE-p in etendo-kpis.
-        "catalogues": {t.name: _catalogue(t.run) for t in (subject, reference)},
+        # ETP-6649: a reference side reused from an earlier comparison, and its stale probes.
+        "reference": compare.get("reference"),
         "tasks": task_rows,
         # Plan §5.5 / S5 review: success that rests on the agent's own word (a
         # refusal with no objective check) is allowed, but never hidden in the
@@ -766,6 +762,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
     lines = [
         f"# MCP comparison {summary['compareId']} — {label}",
         "",
+        *_execution_lines(summary),
         f"**{kr_name}: {_pct(kr['winRate'])} sobre {kr['bothPossible']} pruebas posibles en ambas** "
         f"(meta {_pct(kr['target'])}) — "
         + ", ".join(f"{kr['results'][key]} {_result_name(key, kr)}" for key in HEAD_TO_HEAD)
@@ -784,6 +781,13 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "## Freshness",
         "",
     ]
+    ref = summary.get("reference")
+    if ref:
+        stale = ref.get("staleProbes") or []
+        lines[-3:-3] = [f"Reference **{ref['target']}** reused from `{ref['compareId']}` "
+                        f"(measured {_fmt(ref.get('startedAt'))}): {ref.get('reused', 0)} probe(s)"
+                        + (f"; {len(stale)} stale, not evaluable until {ref['target']} is measured again: "
+                           + ", ".join(f"`{p}`" for p in stale) if stale else "") + ".", ""]
     if not summary["official"]:
         lines += ["Unofficial: an official number needs every target `fresh` (plan §5.9)"
                   + (", or `clean` with --accept-reused" if summary.get("freshnessPolicy") == FRESHNESS_POLICY_REUSED
@@ -883,6 +887,41 @@ def render_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def execution_summary(execution: dict[str, Any] | None, task_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Complete or partial evaluation (ETP-6861).
+
+    A run that stops (see cli `_stop_reason`) keeps what it measured, and the KR
+    takes it as a patch; this says it was not the whole suite. `unknown` for a
+    comparison written before `compare.json` recorded it.
+    """
+    status = lambda s: sum(1 for r in task_rows if r["status"] == s)  # noqa: E731
+    tasks = {"total": len(task_rows), "decided": status("decided"), "notEvaluable": status("notEvaluable")}
+    if not execution:
+        return {"evaluation": "unknown", "stopReason": None, "attempts": {}, "tasks": tasks}
+    attempts = execution.get("attempts") or {}
+    return {
+        "evaluation": "complete" if execution.get("complete") else "partial",
+        "stopReason": execution.get("stopReason"),
+        "attempts": attempts,
+        "plannedAttempts": sum(a.get("planned", 0) for a in attempts.values()),
+        "startedAttempts": sum(a.get("started", 0) for a in attempts.values()),
+        "tasks": tasks,
+    }
+
+
+def _execution_lines(summary: dict[str, Any]) -> list[str]:
+    """The partial-evaluation warning under the headline; nothing for a complete run."""
+    execution = summary.get("execution") or {}
+    if execution.get("evaluation") != "partial":
+        return []
+    reason = (execution.get("stopReason") or {}).get("detail") or "unknown reason"
+    tasks = execution["tasks"]
+    return [f"**Evaluación parcial**: la corrida se detuvo ({reason}). "
+            f"{execution.get('startedAttempts', 0)} de {execution.get('plannedAttempts', 0)} intentos planificados; "
+            f"{tasks['decided']} de {tasks['total']} pruebas decididas, {tasks['notEvaluable']} no evaluables. "
+            "Lo medido vale como parche; el número no es el de la suite completa.", ""]
+
+
 def write_summary(compare_dir: Path) -> dict[str, Any]:
     compare_dir = Path(compare_dir)
     summary = build_summary(compare_dir)
@@ -913,10 +952,11 @@ def official_label(summary: dict[str, Any]) -> str:
     tool some entities are checked with; the headline must say so. ETP-6649: a run
     official under --accept-reused reads `OFFICIAL (reused environment)`.
     """
+    partial = " · PARTIAL" if (summary.get("execution") or {}).get("evaluation") == "partial" else ""
     if not summary["official"]:
-        return "UNOFFICIAL"
+        return "UNOFFICIAL" + partial
     head = ("OFFICIAL (reused environment)" if summary.get("freshnessPolicy") == FRESHNESS_POLICY_REUSED
-            else "OFFICIAL")
+            else "OFFICIAL") + partial
     parts = [f"{len(f['unverifiable'])} entit{'y' if len(f['unverifiable']) == 1 else 'ies'} not verifiable on {name}"
              for name, f in summary["freshness"].items() if f.get("unverifiable")]
     return f"{head} — " + "; ".join(parts) + " (tools not offered)" if parts else head

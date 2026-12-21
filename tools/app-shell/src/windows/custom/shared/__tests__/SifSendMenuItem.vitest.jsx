@@ -239,23 +239,27 @@ describe('SifSendModalHost — send request handling', () => {
     act(() => { requestSifSendModal(specName, recordId, pendingTargets); });
   }
 
-  it('fires invoice-updated with the invoice id after a successful send and close', async () => {
+  // ETP-6759 — the header badge kept the old fiscal status behind the result dialog: the record
+  // is refreshed as soon as the send finishes, and again on close.
+  it('fires invoice-updated when the send finishes and again on close', async () => {
     renderHost();
     request(SPEC, 'INV_85', SII_ONLY);
     fireEvent.click(screen.getByRole('button', { name: 'sendToSifConfirm' }));
     await screen.findByText('sendToSifSuccessSii', {}, { timeout: 3000 });
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([{ invoiceId: 'INV_85' }]);
 
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
 
-    expect(updates).toEqual([{ invoiceId: 'INV_85' }]);
+    expect(updates).toEqual([{ invoiceId: 'INV_85' }, { invoiceId: 'INV_85' }]);
     expect(apiFetchMock).toHaveBeenCalledWith(
       '/sales-invoice/header/INV_85/action/Em_aeatsii_send',
       expect.objectContaining({ method: 'POST' }),
     );
   });
 
-  it('does not fire invoice-updated after a failed send', async () => {
+  // ETP-6759 — a refused send changes the fiscal status too (Pendiente → Error): the header
+  // stayed on «Pendiente» because only a successful send refreshed the record.
+  it('fires invoice-updated after a failed send as well', async () => {
     apiFetchMock.mockImplementation(() => Promise.resolve({
       ok: false, status: 500, json: () => Promise.resolve({ message: 'AEAT down' }),
     }));
@@ -264,9 +268,11 @@ describe('SifSendModalHost — send request handling', () => {
     fireEvent.click(screen.getByRole('button', { name: 'sendToSifConfirm' }));
     await screen.findByText('AEAT down', {}, { timeout: 3000 });
 
+    expect(updates).toEqual([{ invoiceId: 'INV_85' }]);
+
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
 
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([{ invoiceId: 'INV_85' }, { invoiceId: 'INV_85' }]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

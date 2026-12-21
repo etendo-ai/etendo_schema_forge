@@ -1,6 +1,6 @@
 # SonarQube — quick access reference
 
-Host: `https://sonar.etendo.cloud/`
+Host: `https://sonar1.etendo.cloud/`
 Auth env vars (already exported in `~/.zshrc`): `SONAR_TOKEN` (Bearer), `SONAR_HOST_URL`.
 
 ## CRITICAL: bypass RTK for any curl to Sonar
@@ -39,7 +39,7 @@ Filter syntax for `search_projects`: `filter=query=%22<word>%22` (URL-encoded do
 As of 2026-05-13, the user's `SONAR_TOKEN` can list projects but returns `Insufficient privileges` on `api/measures/component` for the Schema Forge project. Two paths forward:
 
 1. Ask admin to grant "Browse" on Schema Forge → API queries unlock.
-2. Use the local scanner fallback: `cli/sonar-check.sh <files>` runs `sonar-scanner` locally and prints issues inline — no API permissions required. See `CLAUDE.md → Static Analysis` for usage.
+2. Use the local scanner fallback: `cli/sonar-check.sh <files>` runs `sonar-scanner` locally and prints issues inline — no API permissions required. See `docs/agent-guide/static-analysis-sonar.md` for usage.
 
 ## Example: list duplication metrics (once permissions granted)
 

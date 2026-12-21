@@ -98,7 +98,7 @@ describe('BillingStatusBanner — when it shows', () => {
     expect(queryBanner()).not.toBeInTheDocument();
   });
 
-  it.each(['/account', '/account/x'])('is hidden on %s, where the payment portal already is', (path) => {
+  it.each(['/companies', '/companies/x'])('is hidden on %s, where the payment portal already is', (path) => {
     pathRef.current = path;
     render(<BillingStatusBanner />);
     expect(queryBanner()).not.toBeInTheDocument();
@@ -113,7 +113,8 @@ describe('BillingStatusBanner — when it shows', () => {
     expect(queryBanner()).not.toBeInTheDocument();
   });
 
-  it.each(['/companies', '/accounting', '/'])('is shown on %s', (path) => {
+  // The subscription no longer lives on /account (ETP-6060), so the banner has a reason to show.
+  it.each(['/account', '/accounting', '/'])('is shown on %s', (path) => {
     pathRef.current = path;
     render(<BillingStatusBanner />);
     expect(banner()).toBeInTheDocument();
@@ -121,7 +122,7 @@ describe('BillingStatusBanner — when it shows', () => {
 });
 
 describe('BillingStatusBanner — owner and member', () => {
-  it('gives the owner an Update payment CTA that navigates to /account', async () => {
+  it("gives the owner an Update payment CTA to the company's row on My companies", async () => {
     const user = userEvent.setup();
     render(<BillingStatusBanner />);
 
@@ -130,7 +131,7 @@ describe('BillingStatusBanner — owner and member', () => {
     expect(screen.queryByTestId('billing-status-banner-member-hint')).not.toBeInTheDocument();
 
     await user.click(cta);
-    expect(navigateMock).toHaveBeenCalledWith('/account');
+    expect(navigateMock).toHaveBeenCalledWith('/companies?subscription=CLIENT-1&from=billing_banner');
   });
 
   it.each([

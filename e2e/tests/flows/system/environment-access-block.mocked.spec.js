@@ -1,8 +1,10 @@
 // @covers tools/app-shell/src/App.jsx
 // @covers tools/app-shell/src/lib/environmentAccessGate.js
 // @covers tools/app-shell/src/layout/AppLayout.jsx
+// @covers tools/app-shell/src/components/upgrade/TrialExpiredScreen.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
+import { installPlansMock, PRODUCTIVE_PLAN } from '../../helpers/plan-catalog-mock.js';
 
 /**
  * Environment commercial access block — `BlockedAccessScreen` (ETP-5443 follow-up, ETP-5047).
@@ -22,16 +24,20 @@ import { login } from '../../helpers/auth.js';
  * otherwise. It detects this from the `/sws/neo/windowaccessmap` call `fetchWindowAccess()`
  * (App.jsx) makes on every session bootstrap, and `AppLayoutAccessGate` (layout/AppLayout.jsx)
  * renders `BlockedAccessScreen` instead of the normal sidebar/Outlet whenever a BLOCKING
- * decision (`DEMO_TRIAL_EXPIRED` or `SUBSCRIPTION_REQUIRED`) is recorded — except on `/account`
- * and `/upgrade`, which stay reachable because both resolve through the account's own platform
- * token, independent of the blocked tenant session, and are literally where the screen's own
- * CTA sends the user.
+ * decision (`DEMO_TRIAL_EXPIRED` or `SUBSCRIPTION_REQUIRED`) is recorded — except on `/account`,
+ * `/companies` and `/upgrade`, which stay reachable because they resolve through the account's own
+ * platform token, independent of the blocked tenant session. `/companies` (with this company's
+ * subscription unfolded) and `/upgrade` are where the screen's own CTA sends the user.
  *
  * Coverage:
  *   - every blocking decision x every body shape (structured = current backend, message-only =
  *     backward-compat fallback for a pre-ETP-5047 backend);
  *   - precedence: when the structured `decision` and the message disagree, the structured
  *     `decision` wins (mirrors the precedence case in `environmentAccessGate.vitest.js`).
+ *
+ * GT-69 — `DEMO_TRIAL_EXPIRED` no longer shows a single "Upgrade plan" button: it shows the plan
+ * catalog itself (`TrialExpiredScreen`), and choosing a plan opens /upgrade on the add-ons step
+ * with that plan chosen (`/upgrade?plan=<key>`).
  *
  * `login()`'s mocked-mode `window.fetch` monkey-patch (see auth.js) always answers
  * `/sws/neo/windowaccessmap` with full access via a Proxy, so simulating the 402 here needs a
@@ -44,6 +50,7 @@ import { login } from '../../helpers/auth.js';
 
 const ENVIRONMENT_ACCESS_PREFIX = 'Environment access is not available: ';
 const BLOCKED_SCREEN_TESTID = 'BlockedAccessScreen__488148';
+const TRIAL_EXPIRED_SCREEN_TESTID = 'trial-expired-screen';
 
 /** Current backend (ETP-5047): `EnvironmentAccessGuard.Denial.errorBody`. */
 function structuredDenialBody(decision, { message } = {}) {
@@ -70,17 +77,25 @@ const BODY_SHAPES = [
 /**
  * What each blocking decision must render. Titles are matched bilingually (the mocked locale
  * defaults to es_ES) so the assertion proves the decision-specific copy, not just "some" screen.
- * `ctaPath` / `landingTestId` are language-independent and pin which decision was recorded.
+ * `screenTestId` / `ctaPath` / `landingTestId` are language-independent and pin which decision
+ * was recorded.
  */
 const DECISIONS = {
   SUBSCRIPTION_REQUIRED: {
     title: /access suspended for non-payment|acceso suspendido por falta de pago/i,
-    ctaPath: '/account',
-    landingTestId: 'account-settings-page',
+    screenTestId: BLOCKED_SCREEN_TESTID,
+    // "Mis empresas" with the blocked company's subscription unfolded (ETP-6731).
+    ctaPath: '/companies\\?subscription=e2e-mock-client&from=blocked_screen',
+    landingTestId: 'MyCompaniesPage',
   },
   DEMO_TRIAL_EXPIRED: {
-    title: /your trial period has ended|tu período de prueba terminó/i,
-    ctaPath: '/upgrade',
+    title: /your trial has ended\. choose your plan|tu prueba (ha terminado|terminó)\. (elige|elegí) tu plan/i,
+    screenTestId: TRIAL_EXPIRED_SCREEN_TESTID,
+    // The CTA is a plan card: the checkout opens with that plan, past the Plan step.
+    cta: page => page.getByTestId(`upgrade-plan-card-${PRODUCTIVE_PLAN.planKey}`).getByTestId('upgrade-plan-select'),
+    ctaPath: `/upgrade\\?plan=${PRODUCTIVE_PLAN.planKey}`,
+    // Which step it opens on depends on the account's environments (UpgradePage.vitest.jsx pins
+    // that); here it is enough that the checkout renders past the gate.
     landingTestId: 'upgrade-page-shell',
   },
 };
@@ -132,15 +147,15 @@ async function installAccountMock(page) {
 async function expectBlockedScreenFor(page, decision) {
   const expected = DECISIONS[decision];
 
-  await expect(page.getByTestId(BLOCKED_SCREEN_TESTID)).toBeVisible();
+  await expect(page.getByTestId(expected.screenTestId)).toBeVisible();
   await expect(page.getByTestId('blocked-access-title')).toHaveText(expected.title);
   await expect(page.getByTestId('blocked-access-message')).toBeVisible();
 
-  await page.getByTestId('blocked-access-cta').click();
+  await (expected.cta ? expected.cta(page) : page.getByTestId('blocked-access-cta')).click();
   await expect(page).toHaveURL(new RegExp(`${expected.ctaPath}$`));
 
   // The CTA's target is exempt from the gate — the block must not follow the user there.
-  await expect(page.getByTestId(BLOCKED_SCREEN_TESTID)).toHaveCount(0);
+  await expect(page.getByTestId(expected.screenTestId)).toHaveCount(0);
   await expect(page.getByTestId(expected.landingTestId)).toBeVisible({ timeout: 10_000 });
 }
 
@@ -149,14 +164,15 @@ for (const shape of BODY_SHAPES) {
     test.beforeEach(async ({ page }) => {
       await login(page);
       await installAccountMock(page);
+      await installPlansMock(page);
     });
 
-    test('SUBSCRIPTION_REQUIRED shows the blocked screen with a CTA to /account, and /account still renders', async ({ page }) => {
+    test('SUBSCRIPTION_REQUIRED shows the blocked screen with a CTA to Mis empresas, and Mis empresas still renders', async ({ page }) => {
       await installEnvironmentAccessBlock(page, shape.build('SUBSCRIPTION_REQUIRED'));
       await expectBlockedScreenFor(page, 'SUBSCRIPTION_REQUIRED');
     });
 
-    test('DEMO_TRIAL_EXPIRED shows the blocked screen with a CTA to /upgrade, and /upgrade still renders', async ({ page }) => {
+    test('DEMO_TRIAL_EXPIRED shows the plans, and a chosen plan opens /upgrade past the Plan step', async ({ page }) => {
       await installEnvironmentAccessBlock(page, shape.build('DEMO_TRIAL_EXPIRED'));
       await expectBlockedScreenFor(page, 'DEMO_TRIAL_EXPIRED');
     });
@@ -167,6 +183,7 @@ test.describe('Environment access block — structured decision precedence', () 
   test.beforeEach(async ({ page }) => {
     await login(page);
     await installAccountMock(page);
+    await installPlansMock(page);
   });
 
   // Two writers record the decision: core `apiFetch`'s `observeEnvironmentAccessResponse`
@@ -178,8 +195,8 @@ test.describe('Environment access block — structured decision precedence', () 
       message: `${ENVIRONMENT_ACCESS_PREFIX}SUBSCRIPTION_REQUIRED`,
     }));
 
-    // Had the message been read, the title would say "non-payment" and the CTA would go to /account.
-    await expect(page.getByTestId(BLOCKED_SCREEN_TESTID)).toBeVisible();
+    // Had the message been read, the title would say "non-payment" and the CTA would go to /companies.
+    await expect(page.getByTestId(TRIAL_EXPIRED_SCREEN_TESTID)).toBeVisible();
     await expect(page.getByTestId('blocked-access-title'))
       .not.toHaveText(DECISIONS.SUBSCRIPTION_REQUIRED.title);
     await expectBlockedScreenFor(page, 'DEMO_TRIAL_EXPIRED');

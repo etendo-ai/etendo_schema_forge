@@ -71,6 +71,9 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
+  // GT-69: the plan key (catalog `planKey`) and its billing interval ('month' | 'year').
+  PLAN: 'plan',
+  BILLING_INTERVAL: 'billingInterval',
   TRIGGER: 'trigger',
   USERNAME: 'username',
   VALUE: 'value',
@@ -270,6 +273,25 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
+    ],
+  }),
+  // ETP-6592 (KR3.2 custom fields): a successful save of a record's custom-fields tab. Only the window and
+  // how many fields the save carried; never field names, ids or values.
+  CUSTOM_FIELD_VALUES_SAVED: defineEvent('custom_field_values_saved', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.COUNT,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-6592: an administrator created or edited a custom-field definition in Settings. `type` is the data type
+  // code (T, N, D, L); never the field name or its options.
+  CUSTOM_FIELD_DEFINITION_SAVED: defineEvent('custom_field_definition_saved', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.OPERATION,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
     ],
   }),
   QUICK_ACTION_USED: defineEvent('quick_action_used', {
@@ -820,10 +842,46 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   UPGRADE_SESSION_EXPIRED: defineEvent('upgrade_session_expired', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
   }),
+  // GT-69 — the plan funnel: plans viewed -> plan selected -> checkout submitted (payment started)
+  // -> payment completed. `source` is where the plans were shown: 'trial_expired' (the blocked
+  // screen) or 'upgrade' (the /upgrade Plan step).
+  UPGRADE_PLANS_VIEWED: defineEvent('upgrade_plans_viewed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+    ],
+  }),
+  UPGRADE_PLAN_SELECTED: defineEvent('upgrade_plan_selected', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
+    ],
+  }),
+  // `trigger` is the link clicked: 'enterprise' (the Enterprise block) or 'header'.
+  UPGRADE_SALES_CONTACT_CLICKED: defineEvent('upgrade_sales_contact_clicked', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.TRIGGER,
+    ],
+  }),
   UPGRADE_CHECKOUT_SUBMITTED: defineEvent('upgrade_checkout_submitted', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
       OBSERVABILITY_PROPERTY_KEYS.UPGRADE_ACTION,
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
+    ],
+  }),
+  // Emitted once per purchase when the backend confirms the payment (the Stripe webhook), on the
+  // return from the hosted checkout — the same moment marketing's `purchase` is pushed.
+  UPGRADE_PAYMENT_COMPLETED: defineEvent('upgrade_payment_completed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
     ],
   }),
   // Currently unreachable from the frontend: Stripe's hosted checkout page
@@ -853,8 +911,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   UPGRADE_ENTER_TENANT_FAILED: defineEvent('upgrade_enter_tenant_failed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
   }),
-  // --- "Mis empresas" page (ETP-5734, flag `my-companies-page`) --------------
-  // Rollout funnel: exposed (flag exposure) -> viewed -> entered another company.
+  // --- "Mis empresas" page (ETP-5734) ---------------------------------------
+  // Funnel: viewed -> entered another company.
   // `count` is the number of companies the account can enter (owned + invited,
   // pending invitations excluded), so the >=2-companies cohort can be isolated.
   // ETP-6060 — `source` is how the visit started: 'direct' (menu or URL), or the CTA of
@@ -954,8 +1012,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
   // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
-  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
-  // fold: a comparison with both measures on a narrow screen, ETP-6417).
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`; the Stock report too, ETP-6417). The Stock report's
+  // first version emitted 'auto_comparison' (only with both measures on a narrow screen); it no longer does.
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [

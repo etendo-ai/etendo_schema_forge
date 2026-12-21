@@ -51,6 +51,11 @@ function canHideColumn(column) {
     && column.headClass == null && column.cellClass == null;
 }
 
+/** A column no stored view mentions starts hidden when it asks to (ETP-6591 custom fields, decision D4). */
+function applyDefaultVisibility(column, id, visibility) {
+  if (column.gridDefaultHidden === true && canHideColumn(column)) visibility[id] = false;
+}
+
 function applyStoredColumn(column, id, item, visibility, sizing) {
   if (item.visible === false && canHideColumn(column)) visibility[id] = false;
   const width = clampWidth(item.width);
@@ -70,6 +75,7 @@ function normalizeView(raw, columns) {
   for (const column of columns) {
     const id = gridViewColumnId(column);
     const item = stored.get(id);
+    if (!item) applyDefaultVisibility(column, id, visibility);
     order.push(item ? applyStoredColumn(column, id, item, visibility, sizing) : id);
   }
 
@@ -86,6 +92,39 @@ function normalizeView(raw, columns) {
     delete visibility[ordered[0]];
   }
   return { columnOrder: ordered, columnVisibility: visibility, columnSizing: sizing };
+}
+
+function defaultView(columns) {
+  const visibility = {};
+  for (const column of columns) applyDefaultVisibility(column, gridViewColumnId(column), visibility);
+  return { columnOrder: columns.map(gridViewColumnId), columnVisibility: visibility, columnSizing: {} };
+}
+
+/**
+ * Folds columns that appeared after the view was loaded (ETP-6591: custom-field columns come with the first list
+ * response) into a view state: the stored entry when the saved view has one, the column's default otherwise.
+ * shortcut: such a column is appended at the end, not at its stored position; upgrade if users reorder them often.
+ */
+function withLateColumns(state, columns, raw) {
+  const known = new Set(state.columnOrder);
+  const late = columns.filter((column) => !known.has(gridViewColumnId(column)));
+  if (late.length === 0) return state;
+  const stored = isViewShape(raw)
+    ? indexStoredColumns(raw, new Map(late.map((column) => [gridViewColumnId(column), column])))
+    : new Map();
+  const visibility = { ...state.columnVisibility };
+  const sizing = { ...state.columnSizing };
+  for (const column of late) {
+    const id = gridViewColumnId(column);
+    const item = stored.get(id);
+    if (item) applyStoredColumn(column, id, item, visibility, sizing);
+    else applyDefaultVisibility(column, id, visibility);
+  }
+  return {
+    columnOrder: [...state.columnOrder, ...late.map(gridViewColumnId)],
+    columnVisibility: visibility,
+    columnSizing: sizing,
+  };
 }
 
 function serializeView(state, columns) {
@@ -133,6 +172,17 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
   const [saveState, setSaveState] = useState('idle');
   const [savedSnapshot, setSavedSnapshot] = useState('');
   const [announcement, setAnnouncement] = useState(null);
+  // The last view the backend answered, so a column that shows up later still gets its stored entry.
+  const rawViewRef = useRef(null);
+
+  // ETP-6591 — columns added after the load. Applied to the saved snapshot too, so folding them in is not an edit.
+  useEffect(() => {
+    if (readyScope !== scope || !scope) return;
+    setState((previous) => withLateColumns(previous, columnsRef.current, rawViewRef.current));
+    setSavedSnapshot((previous) => (previous
+      ? JSON.stringify(withLateColumns(JSON.parse(previous), columnsRef.current, rawViewRef.current))
+      : previous));
+  }, [ids, readyScope, scope]);
 
   useEffect(() => {
     if (!enabled || !scope) return undefined;
@@ -151,7 +201,8 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
       .then((payload) => {
         if (!active) return;
         if (payload == null || (typeof payload === 'object' && Object.keys(payload).length === 0)) {
-          const defaults = { columnOrder: [...idsRef.current], columnVisibility: {}, columnSizing: {} };
+          rawViewRef.current = null;
+          const defaults = defaultView(columnsRef.current);
           setState(defaults);
           setSavedSnapshot(JSON.stringify(defaults));
           setReadyScope(scope);
@@ -160,6 +211,7 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
         }
         const normalized = normalizeView(payload, columnsRef.current);
         if (!normalized) throw new Error('grid-view-invalid-response');
+        rawViewRef.current = payload;
         setState(normalized);
         setSavedSnapshot(JSON.stringify(normalized));
         setReadyScope(scope);
@@ -288,6 +340,17 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
     setAnnouncement({ id: sourceId, position: to + 1, count: current.length });
   }, [ready, table]);
 
+  // One clamp path for keyboard resize and fit-to-content: bounds come from the column def.
+  const setWidth = (id, px) => {
+    if (!ready || !Number.isFinite(px)) return;
+    const column = table.getColumn(id);
+    if (!column?.getCanResize()) return;
+    const min = column.columnDef.minSize ?? MIN_COLUMN_WIDTH;
+    const max = column.columnDef.maxSize ?? MAX_COLUMN_WIDTH;
+    const nextWidth = Math.round(Math.max(min, Math.min(max, px)));
+    table.setColumnSizing((previous) => ({ ...previous, [id]: nextWidth }));
+  };
+
   return {
     enabled,
     active: ready,
@@ -320,14 +383,10 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
       setRetryCount((count) => count + 1);
     },
     resizeBy: (id, delta) => {
-      if (!ready) return;
       const column = table.getColumn(id);
-      if (!column?.getCanResize()) return;
-      const min = column.columnDef.minSize ?? MIN_COLUMN_WIDTH;
-      const max = column.columnDef.maxSize ?? MAX_COLUMN_WIDTH;
-      const nextWidth = Math.max(min, Math.min(max, column.getSize() + delta));
-      table.setColumnSizing((previous) => ({ ...previous, [id]: nextWidth }));
+      if (column) setWidth(id, column.getSize() + delta);
     },
+    setWidth,
     reorderable: (id) => {
       const column = table.getColumn(id);
       return Boolean(column?.columnDef.meta?.reorderable);

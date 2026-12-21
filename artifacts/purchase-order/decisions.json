@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "publicApi": { "actions": ["complete"] },
     "category": "purchases",
     "name": "Purchase Order",

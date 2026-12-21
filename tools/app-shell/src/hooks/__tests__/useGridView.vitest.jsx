@@ -104,6 +104,35 @@ describe('useGridView', () => {
   });
 
 
+  it('sets an explicit width clamped to the column bounds and marks the view unsaved', async () => {
+    mockApiFetch.mockResolvedValue(response(null, 204));
+    const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));
+    await settleLoad(result);
+    const id = gridViewColumnId(columns[1]);
+
+    act(() => result.current.setWidth(id, 2000));
+    expect(result.current.columnSizing).toEqual({ [id]: 1200 });
+    act(() => result.current.setWidth(id, 10));
+    expect(result.current.columnSizing).toEqual({ [id]: 48 });
+    act(() => result.current.setWidth(id, 317.4));
+    expect(result.current.columnSizing).toEqual({ [id]: 317 });
+    expect(result.current.dirty).toBe(true);
+  });
+
+  it('ignores setWidth for a missing column or a non-numeric width', async () => {
+    mockApiFetch.mockResolvedValue(response(null, 204));
+    const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));
+    await settleLoad(result);
+    const id = gridViewColumnId(columns[1]);
+
+    act(() => result.current.setWidth(id, null));
+    act(() => result.current.setWidth(id, Number.NaN));
+    act(() => result.current.setWidth('missing', 200));
+    expect(result.current.columnSizing).toEqual({});
+    expect(result.current.dirty).toBe(false);
+  });
+
+
   it('moves reorderable columns by pointer-equivalent and keyboard actions but protects locked columns', async () => {
     mockApiFetch.mockResolvedValue(response(null, 204));
     const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));
@@ -211,5 +240,98 @@ describe('useGridView', () => {
     expect(result.current.active).toBe(true);
     expect(result.current.columnOrder).toEqual(columns.map(gridViewColumnId));
     expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  });
+  describe('custom-field columns (gridDefaultHidden, late columns)', () => {
+    const cfColumn = { key: 'cf:A', label: 'Color', type: 'string', gridDefaultHidden: true };
+    const cfId = gridViewColumnId(cfColumn);
+    const baseIds = columns.map(gridViewColumnId);
+    const savedView = (extra = []) => ({
+      version: 1,
+      surface: 'list',
+      columns: [...baseIds.map((id, order) => ({ id, visible: true, order })), ...extra],
+    });
+    const renderGrid = (initialColumns) => renderHook(
+      ({ cols }) => useGridView({ spec: 'sales-order', entity: 'header', columns: cols, data: [], enabled: true }),
+      { initialProps: { cols: initialColumns } },
+    );
+
+    it('hides a gridDefaultHidden column in the default view, without making it dirty', async () => {
+      mockApiFetch.mockResolvedValue(response(null, 204));
+      const { result } = renderGrid([...columns, cfColumn]);
+      await settleLoad(result);
+
+      expect(result.current.columnOrder).toEqual([...baseIds, cfId]);
+      expect(result.current.columnVisibility).toEqual({ [cfId]: false });
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('hides a gridDefaultHidden column the saved view does not mention', async () => {
+      mockApiFetch.mockResolvedValue(response(savedView()));
+      const { result } = renderGrid([...columns, cfColumn]);
+      await settleLoad(result);
+
+      expect(result.current.columnVisibility[cfId]).toBe(false);
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('shows a gridDefaultHidden column the saved view stores as visible', async () => {
+      mockApiFetch.mockResolvedValue(response(savedView([{ id: cfId, visible: true, order: 9, width: 300 }])));
+      const { result } = renderGrid([...columns, cfColumn]);
+      await settleLoad(result);
+
+      expect(result.current.columnVisibility[cfId]).toBeUndefined();
+      expect(result.current.columnSizing[cfId]).toBe(300);
+    });
+
+    it('folds a late column with no saved entry in at the end, hidden by default, without making the view dirty', async () => {
+      mockApiFetch.mockResolvedValue(response(null, 204));
+      const { result, rerender } = renderGrid(columns);
+      await settleLoad(result);
+      expect(result.current.columnOrder).toEqual(baseIds);
+
+      rerender({ cols: [...columns, cfColumn] });
+
+      await waitFor(() => expect(result.current.columnOrder).toEqual([...baseIds, cfId]));
+      expect(result.current.columnVisibility[cfId]).toBe(false);
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('applies the saved entry of a late column, without making the view dirty', async () => {
+      mockApiFetch.mockResolvedValue(response(savedView([{ id: cfId, visible: true, order: 9, width: 300 }])));
+      const { result, rerender } = renderGrid(columns);
+      await settleLoad(result);
+      expect(result.current.columnOrder).toEqual(baseIds);
+
+      rerender({ cols: [...columns, cfColumn] });
+
+      await waitFor(() => expect(result.current.columnOrder).toEqual([...baseIds, cfId]));
+      expect(result.current.columnVisibility[cfId]).toBeUndefined();
+      expect(result.current.columnSizing[cfId]).toBe(300);
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('marks the view dirty once the user shows a late column', async () => {
+      mockApiFetch.mockResolvedValue(response(null, 204));
+      const { result, rerender } = renderGrid(columns);
+      await settleLoad(result);
+      rerender({ cols: [...columns, cfColumn] });
+      await waitFor(() => expect(result.current.columnVisibility[cfId]).toBe(false));
+
+      act(() => result.current.setVisibility(cfId, true));
+
+      expect(result.current.columnVisibility[cfId]).not.toBe(false);
+      expect(result.current.dirty).toBe(true);
+    });
+
+    it('ignores the saved entry of a deactivated definition (its column never arrives)', async () => {
+      mockApiFetch.mockResolvedValue(response(savedView([{ id: cfId, visible: true, order: 0, width: 300 }])));
+      const { result } = renderGrid(columns);
+      await settleLoad(result);
+
+      expect(result.current.columnOrder).toEqual(baseIds);
+      expect(result.current.columnVisibility).toEqual({});
+      expect(result.current.columnSizing[cfId]).toBeUndefined();
+      expect(result.current.dirty).toBe(false);
+    });
   });
 });

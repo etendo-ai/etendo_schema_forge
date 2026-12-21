@@ -36,7 +36,7 @@ const COL_LABEL = Object.freeze({
 });
 /**
  * Description | Cant. | Precio | Dto. % | IVA | Importe | action — the column widths of plan 9.4(d):
- * 362px of columns plus 24px of gaps leaves the description 134px at the 560px pane (the IVA column holds
+ * 362px of columns plus 24px of gaps leaves the description 134px at the 560px pane (652px since the Figma resize) (the IVA column holds
  * the compact tax selector, ETP-6361).
  */
 const GRID = 'grid grid-cols-[minmax(0,1fr)_54px_74px_52px_72px_80px_30px] items-center gap-1';
@@ -55,7 +55,10 @@ const PRODUCT_MATCHED_BY_KEYS = Object.freeze({
   similarity: 'invoiceInboxReviewProductMatchSimilarity',
   manual: 'invoiceInboxReviewProductMatchManual',
   suggested: 'invoiceInboxReviewProductMatchSuggested',
+  history: 'invoiceInboxReviewProductMatchHistory',
 });
+/** ETP-6364: a history link made through a NEAR booked text ("(13 días)" booked, "(30 días)" printed). */
+const PRODUCT_HISTORY_SIMILAR_KEY = 'invoiceInboxReviewProductMatchHistorySimilar';
 
 let opSequence = 0;
 /** A key no other operation shares, so structural and resolution operations never coalesce in the queue. */
@@ -381,7 +384,7 @@ function CandidateSimilarity({ candidate, position }) {
 }
 
 /**
- * ETP-6051: the "Chosen by OCR · 72 %" tag of a product the OCR picked among doubtful candidates. The
+ * ETP-6051: the "Chosen by Copilot · 72 %" tag of a product the OCR picked among doubtful candidates. The
  * similarity is the search's, read from the candidate that is linked; without a number it is only the label.
  */
 function SuggestedChip({ product, position }) {
@@ -401,12 +404,13 @@ function ChipBody({ line, state, position }) {
   const product = line.product ?? {};
   if (state === 'ok') {
     const details = product.details ?? {};
-    const matchedKey = PRODUCT_MATCHED_BY_KEYS[product.matchedBy];
+    const matchedKey = product.matchedBy === 'history' && product.historyMatch === 'similar'
+      ? PRODUCT_HISTORY_SIMILAR_KEY : PRODUCT_MATCHED_BY_KEYS[product.matchedBy];
     return (
       <>
         <PackageIcon className="h-3.5 w-3.5 flex-none text-muted-foreground" aria-hidden="true" data-testid={`Package__review-line-${position}`} />
         {/* The chip is narrow (it shares its row with the tax picker). The name and key stay on one line
-            (the name truncates) and the "Chosen by OCR · 72 %" tag of ETP-6051 goes under them, so the tag
+            (the name truncates) and the "Chosen by Copilot · 72 %" tag of ETP-6051 goes under them, so the tag
             can never squeeze the name to nothing. */}
         <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           <span className="flex w-full min-w-0 items-center gap-2">

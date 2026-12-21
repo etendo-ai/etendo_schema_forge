@@ -15,11 +15,12 @@
 // ("pulling DetailView.jsx in here would put it back into this file's
 // dependency closure").
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DetailMoreActionsMenu } from '../DetailMoreActionsMenu.jsx';
+import { setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { ACCOUNTING_HIDDEN, setMockCapabilities } from '@/test/capabilitiesSafeMock.js';
 
 vi.mock('../DetailView.jsx', () => ({
@@ -340,6 +341,54 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
     await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-7'));
   });
 
+  // ETP-6247 CP-61: voided/returned payments — own sentence, no «Ver remesa», nothing un-posted.
+  it('voidedPayments block: toasts the voided-payments sentence with no action and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'voidedPayments',
+        reactivationBlockedPayments: ['1000150'],
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateVoidedPayments');
+    expect(message).toContain('"payments":"1000150"');
+    expect(options).toBeUndefined();
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+  });
+
+  // ETP-6759: an invoice already sent to TicketBAI — its own sentence, nothing saved or run (the
+  // database's TBAI_REACTIVATE_INV would refuse it after un-posting).
+  it('tbaiSent block: toasts the TicketBAI sentence and runs nothing', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'tbaiSent',
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('backendError.invoiceReactivateTbaiSent');
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+  });
+
   it('several remittances: each with its own status, button opens the first one', async () => {
     vi.mocked(toast.error).mockClear();
     renderBlockedMenu({
@@ -513,5 +562,44 @@ describe('DetailMoreActionsMenu — documentAction failure toast', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith(expected);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6876 — a neoAction refused for a duplicate document number offers Document Sequence.
+describe('DetailMoreActionsMenu — duplicate document number recovery (ETP-6876)', () => {
+  afterEach(() => setDocumentNoRecovery(null));
+
+  it('a refused neoAction with DifferentDocumentNo toasts with the Document Sequence action', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    toast.error.mockClear();
+    const neoAction = {
+      execute: vi.fn().mockResolvedValue({ success: false, message: 'x', messageKeys: ['DifferentDocumentNo'] }),
+      loading: false,
+    };
+    render(
+      <DetailMoreActionsMenu
+        apiBaseUrl="https://example.test/api"
+        customMenuContent={null}
+        data={{ id: 'rec-1' }}
+        docAction={makeDocAction()}
+        hideMoreMenu={false}
+        hook={makeHook()}
+        menuActions={[{ key: 'post', label: 'Post', labelKey: 'post', neoAction: 'post' }]}
+        neoAction={neoAction}
+        recordId="rec-1"
+        setDocsRefreshSignal={vi.fn()}
+        sqBtnSize="h-9 w-9"
+        statusField="documentStatus"
+        token="tok"
+        ui={(key) => key}
+      />,
+    );
+    await openMenuAndClickAction('post');
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+    options.action.onClick();
+    expect(navigate).toHaveBeenCalledWith('/document-sequence');
   });
 });

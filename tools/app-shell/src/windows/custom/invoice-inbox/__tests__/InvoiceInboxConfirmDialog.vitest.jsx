@@ -23,69 +23,116 @@ const tid = (id) => screen.getByTestId(id);
 const maybe = (id) => screen.queryByTestId(id);
 
 describe('InvoiceInboxConfirmDialog', () => {
-  it('one confirmable row: singular title and body, the total of that row', () => {
+  it('one confirmable row: singular title and body, no amounts or summary', () => {
     setup({ rows: [ready('a', { grandTotalAmount: 1234.5 })] });
-    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent(labels.invoiceInboxConfirmTitleOne);
-    expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmBodyOne);
-    expect(tid('invoice-inbox-confirm-total-EUR')).toHaveTextContent('1.234,50');
-    expect(tid('invoice-inbox-confirm-total-EUR')).toHaveTextContent(labels.invoiceInboxConfirmTotal);
+    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent('¿Confirmar factura?');
+    expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmSingleBody);
+    expect(maybe('invoice-inbox-confirm-totals')).toBeNull();
+    expect(maybe('invoice-inbox-confirm-single-summary')).toBeNull();
+    expect(screen.queryByText(/1\.234/)).toBeNull();
   });
 
-  it('several rows: plural title with the count and the summed total', () => {
-    setup({ rows: [ready('a', { grandTotalAmount: 0.1 }), ready('b', { grandTotalAmount: 0.2 }), ready('c', { status: 'PENDING_REVIEW', grandTotalAmount: 10 })] });
-    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent('Confirmar 3 facturas');
-    expect(tid('invoice-inbox-confirm-total-EUR')).toHaveTextContent('10,30');
+  it('several rows: plural title with the count and the plural body', () => {
+    setup({ rows: [ready('a'), ready('b'), ready('c'), ready('d', { status: 'PENDING_REVIEW' })] });
+    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent('¿Confirmar 4 facturas?');
+    expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmBatchBodyMany);
   });
 
-  it('one currency shows one line labelled without the ISO code', () => {
+  it('the batch buttons read Cancelar and Confirmar, without an icon', () => {
     setup();
-    expect(tid('invoice-inbox-confirm-totals').children).toHaveLength(1);
-    expect(tid('invoice-inbox-confirm-total-EUR').querySelector('dt').textContent).toBe(labels.invoiceInboxConfirmTotal);
+    expect(tid('invoice-inbox-confirm-cancel')).toHaveTextContent('Cancelar');
+    expect(tid('invoice-inbox-confirm-confirm')).toHaveTextContent(/^Confirmar$/);
+    expect(maybe('invoice-inbox-confirm-spinner')).toBeNull();
+    expect(tid('invoice-inbox-confirm-confirm').querySelector('svg')).toBeNull();
   });
 
-  it('several currencies: one line each, labelled with the ISO code', () => {
-    setup({ rows: [ready('a', { currency: 'USD', grandTotalAmount: 10 }), ready('b', { currency: 'EUR', grandTotalAmount: 20 })] });
-    expect(tid('invoice-inbox-confirm-totals').children).toHaveLength(2);
-    expect(tid('invoice-inbox-confirm-total-USD').querySelector('dt')).toHaveTextContent('USD');
-    expect(tid('invoice-inbox-confirm-total-EUR').querySelector('dt')).toHaveTextContent('EUR');
+  it('never shows notes about new products, payment terms or total mismatches', () => {
+    setup({ rows: [ready('a', { newProducts: 2, totalMismatch: 'Y', newPaymentTerm: 30 }), ready('b', { newProducts: 1 })] });
+    expect(maybe('invoice-inbox-confirm-new-products')).toBeNull();
+    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+    expect(maybe('invoice-inbox-confirm-payment-terms')).toBeNull();
   });
 
-  it('a row with no currency falls back to the organization currency', () => {
-    setup({ rows: [ready('a', { currency: undefined, grandTotalAmount: 5 })] });
-    expect(tid('invoice-inbox-confirm-total-EUR')).toBeInTheDocument();
-  });
-
-  it('skipped line: singular and plural, and not shown at zero', () => {
+  it('skipped note: the shared warning banner between body and buttons, singular and plural, absent at zero', () => {
     const { rerender, onConfirm, onClose } = setup({ rows: [ready('a'), { id: 'x', status: 'CONFIRMED' }] });
-    expect(tid('invoice-inbox-confirm-skipped')).toHaveTextContent(labels.invoiceInboxConfirmSkippedOne);
+    const banner = tid('invoice-inbox-confirm-skipped');
+    expect(banner).toHaveTextContent(labels.invoiceInboxConfirmSkippedOne);
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner.querySelector('button')).toBeNull();
+    const body = tid('invoice-inbox-confirm-dialog-body');
+    const footer = tid('DialogFooter__invoice-inbox-confirm');
+    expect(body.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     rerender(<InvoiceInboxConfirmDialog open rows={[ready('a'), { id: 'x', status: 'CONFIRMED' }, { id: 'y', status: 'PROCESSING' }]} onConfirm={onConfirm} onClose={onClose} />);
     expect(tid('invoice-inbox-confirm-skipped')).toHaveTextContent('2');
     rerender(<InvoiceInboxConfirmDialog open rows={[ready('a')]} onConfirm={onConfirm} onClose={onClose} />);
     expect(maybe('invoice-inbox-confirm-skipped')).toBeNull();
   });
 
-  it('new-products line: singular and plural, absent without new products', () => {
-    const { rerender, onConfirm, onClose } = setup({ rows: [ready('a', { newProducts: 1 })] });
-    expect(tid('invoice-inbox-confirm-new-products')).toHaveTextContent(labels.invoiceInboxConfirmNewProductsOne);
-    rerender(<InvoiceInboxConfirmDialog open rows={[ready('a', { newProducts: 2 }), ready('b', { newProducts: 1 })]} onConfirm={onConfirm} onClose={onClose} />);
-    expect(tid('invoice-inbox-confirm-new-products')).toHaveTextContent('3');
-    rerender(<InvoiceInboxConfirmDialog open rows={[ready('a', { newProducts: 0 })]} onConfirm={onConfirm} onClose={onClose} />);
-    expect(maybe('invoice-inbox-confirm-new-products')).toBeNull();
+  it('skipped note is hidden while the preview loads or has failed', () => {
+    const rows = [ready('a'), { id: 'x', status: 'CONFIRMED' }];
+    const { rerender, onConfirm, onClose } = setup({ rows, preview: 'loading' });
+    expect(maybe('invoice-inbox-confirm-skipped')).toBeNull();
+    rerender(<InvoiceInboxConfirmDialog open rows={rows} preview="failed" onConfirm={onConfirm} onClose={onClose} />);
+    expect(maybe('invoice-inbox-confirm-skipped')).toBeNull();
   });
 
-  it('mismatch warning: singular and plural, only counting confirmable rows', () => {
-    const { rerender, onConfirm, onClose } = setup({ rows: [ready('a', { totalMismatch: 'Y' })] });
-    expect(tid('invoice-inbox-confirm-mismatch')).toHaveTextContent(labels.invoiceInboxConfirmMismatchWarnOne);
-    rerender(<InvoiceInboxConfirmDialog open rows={[ready('a', { totalMismatch: true }), ready('b', { totalMismatch: 'Y' })]} onConfirm={onConfirm} onClose={onClose} />);
-    expect(tid('invoice-inbox-confirm-mismatch')).toHaveTextContent('2');
-    rerender(<InvoiceInboxConfirmDialog open rows={[ready('a'), { id: 'x', status: 'CONFIRMED', totalMismatch: 'Y' }]} onConfirm={onConfirm} onClose={onClose} />);
-    expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
-  });
-
-  it('count 0: Confirmar is disabled, there are no totals', () => {
-    setup({ rows: [{ id: 'x', status: 'CONFIRMED' }] });
+  it('nothing confirmable but some skipped: "Ninguna factura se puede confirmar", no body, banner shown, Confirmar disabled', () => {
+    const { onClose } = setup({ rows: [{ id: 'x', status: 'CONFIRMED' }, { id: 'y', status: 'PROCESSING' }] });
+    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent('Ninguna factura se puede confirmar');
+    expect(maybe('invoice-inbox-confirm-dialog-body')).toBeNull();
+    expect(tid('invoice-inbox-confirm-skipped')).toHaveTextContent('2');
     expect(tid('invoice-inbox-confirm-confirm')).toBeDisabled();
-    expect(maybe('invoice-inbox-confirm-totals')).toBeNull();
+    expect(tid('invoice-inbox-confirm-cancel')).toBeEnabled();
+    fireEvent.click(tid('invoice-inbox-confirm-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('preview loading: preview title and body, Confirmar disabled; failed: retry text and Reintentar', () => {
+    const { rerender, onConfirm, onClose } = setup({ preview: 'loading' });
+    expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent(labels.invoiceInboxConfirmPreviewTitle);
+    expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmPreviewLoading);
+    expect(tid('invoice-inbox-confirm-confirm')).toBeDisabled();
+    const onRetryPreview = vi.fn();
+    rerender(<InvoiceInboxConfirmDialog open rows={[ready('a')]} preview="failed" onRetryPreview={onRetryPreview} onConfirm={onConfirm} onClose={onClose} />);
+    expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmPreviewFailed);
+    fireEvent.click(tid('invoice-inbox-confirm-confirm'));
+    expect(onRetryPreview).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('count 0 with nothing skipped (empty selection): Confirmar is disabled, no summary', () => {
+    setup({ rows: [] });
+    expect(tid('invoice-inbox-confirm-confirm')).toBeDisabled();
+    expect(maybe('invoice-inbox-confirm-skipped')).toBeNull();
+  });
+
+  describe('variant single', () => {
+    it('shows the summary block with vendor and total, and the Confirmar factura button', () => {
+      setup({ variant: 'single', vendorName: 'Acme SL', rows: [ready('a', { grandTotalAmount: 1234.5 })] });
+      expect(tid('invoice-inbox-confirm-dialog-title')).toHaveTextContent('¿Confirmar factura?');
+      expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent('La factura se registrará en Etendo con los datos y las asociaciones que has revisado.');
+      expect(tid('invoice-inbox-confirm-single-summary-title')).toHaveTextContent('Resumen de la factura');
+      expect(tid('invoice-inbox-confirm-single-vendor')).toHaveTextContent('Proveedor');
+      expect(tid('invoice-inbox-confirm-single-vendor-value')).toHaveTextContent('Acme SL');
+      expect(tid('invoice-inbox-confirm-single-total')).toHaveTextContent('Total');
+      expect(tid('invoice-inbox-confirm-single-total-value')).toHaveTextContent('1.234,50');
+      expect(tid('invoice-inbox-confirm-cancel')).toHaveTextContent('Cancelar');
+      expect(tid('invoice-inbox-confirm-confirm')).toHaveTextContent('Confirmar factura');
+    });
+
+    it('is 660px wide and has no notes about new products, payment terms or a total mismatch', () => {
+      setup({ variant: 'single', vendorName: 'Acme', rows: [ready('a', { newProducts: 2, totalMismatch: 'Y' })] });
+      expect(tid('invoice-inbox-confirm-dialog').className).toContain('max-w-[660px]');
+      expect(maybe('invoice-inbox-confirm-new-products')).toBeNull();
+      expect(maybe('invoice-inbox-confirm-mismatch')).toBeNull();
+      expect(maybe('invoice-inbox-confirm-skipped')).toBeNull();
+    });
+
+    it('falls back to a dash without vendor or total', () => {
+      setup({ variant: 'single', rows: [{ id: 'a', status: 'READY' }] });
+      expect(tid('invoice-inbox-confirm-single-vendor-value')).toHaveTextContent('—');
+    });
   });
 
   it('opens with the focus on Cancel', async () => {
@@ -137,7 +184,7 @@ describe('InvoiceInboxConfirmDialog', () => {
 
     it('without progress yet it keeps the plain body', () => {
       setup({ running: true, progress: null });
-      expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmBodyOne);
+      expect(tid('invoice-inbox-confirm-dialog-body')).toHaveTextContent(labels.invoiceInboxConfirmSingleBody);
     });
   });
 
@@ -150,5 +197,24 @@ describe('InvoiceInboxConfirmDialog', () => {
   it('closed: renders nothing', () => {
     setup({ open: false });
     expect(maybe('invoice-inbox-confirm-dialog')).toBeNull();
+  });
+});
+
+describe('InvoiceInboxConfirmDialog onActivity (ETP-6615)', () => {
+  it('reports a pointer, key, wheel and scroll event inside the dialog', () => {
+    const onActivity = vi.fn();
+    setup({ onActivity });
+    const dialog = tid('invoice-inbox-confirm-dialog');
+    fireEvent.pointerDown(dialog);
+    fireEvent.keyDown(dialog, { key: 'a' });
+    fireEvent.wheel(dialog);
+    fireEvent.scroll(dialog);
+    expect(onActivity).toHaveBeenCalledTimes(4);
+  });
+
+  it('works without onActivity', () => {
+    setup();
+    fireEvent.pointerDown(tid('invoice-inbox-confirm-dialog'));
+    expect(tid('invoice-inbox-confirm-dialog')).toBeInTheDocument();
   });
 });

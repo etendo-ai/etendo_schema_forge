@@ -5,8 +5,8 @@
 Let an administrator add their own fields to a business window — a contract number on a contact, a
 delivery preference on a sales order — without a developer. This page manages the **definitions**: which
 fields a window has, of which type, in which order, and whether they are active. Filling a value on a
-record and showing the fields as grid columns are separate surfaces (the record tab, ETP-6590, and the grid
-columns, ETP-6591).
+record and showing the fields as grid columns are separate surfaces: the **Custom fields** tab of each
+window's detail (ETP-6590, see *Filling the values on a record* below) and the grid columns (ETP-6591, see *Seeing the values in the list* below).
 
 Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
 at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
@@ -14,9 +14,10 @@ etendo-ai/etendo-ai#12) on top of the backend of ETP-6587; it replaces the ETP-5
 (`/dev/configurable-attributes` and its alias `/dev/product-attributes`, deleted together with its record grid, filters and sort, which move to the
 tab and the grid).
 
-The user-facing name is **Campos personalizables** / *Custom fields*. Naming is under review by marketing:
-every string lives in an i18n key (`customFields*` in `genericLabels`, `Custom Fields` in `menus`), so a
-rename is a copy change only.
+The user-facing name is **Campos personalizados** / *Custom fields* everywhere: the Settings menu entry,
+this page and the record tab (product decision with marketing, ETP-6592; it replaced the earlier
+*Campos personalizables*). Every string lives in an i18n key (`customFields*` in `genericLabels`,
+`Custom Fields` in `menus`), so a rename is a copy change only.
 
 ---
 
@@ -36,7 +37,15 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   (`canManageCustomFields`): a skeleton while the capabilities load, then a "not available" card when either
   key is off. No request is sent in that state.
 - **Backend:** the real boundary. Every entity of the `attribute-definition` spec answers
-  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call.
+  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call. On top of
+  that grant, a write (`POST`/`PUT`/`PATCH`/`DELETE`) to a definition (`attributeDefinition`) or a list option
+  (`enumOption`) needs the same role rule as the page: System Administrator or a client admin role
+  (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
+  (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858); in `/sws/neo/batch` the whole batch rolls
+  back. Reads and the values of a record (`attributeValue`, `?attrValues=true` on the record's window) are not
+  affected. Classic datasource and `/ws/dal` writes get the same rule from the DAL observers of the definitions and
+  options (ETP-6865): the save is refused with the same `ETGO_CustomFieldsAdminOnly` text, keyed on the session
+  role even inside admin mode. Error shapes per channel: `com.etendoerp.go` `docs/product-attributes.md`.
 
 ---
 
@@ -85,18 +94,147 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   |---|---|---|---|---|
   | `> 0` | "· Con valor en N registros" | Editar, Desactivar/Reactivar — **no Eliminar** | — | type cards locked, hint "N registros ya tienen un valor…" |
   | `0` | — | Editar, Desactivar/Reactivar, Eliminar | plain: "Ningún registro tiene un valor…" | type cards open |
-  | absent (backend before ETP-6588) | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
+  | absent or unreadable | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
 
-  **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
-  not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
-  (422, keyed), which the page shows as it comes if a stale count lets the user try.
-- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
+  ETP-6588 is merged, so the backend sends `valueCount` on every definition read; the third row is only a
+  defensive fallback (`valueCountOf` answers `null` for anything that is not a non-negative number). The
+  backend also refuses deleting a definition with values (422, `ETGO_CustomFieldDefinitionInUse`), which the
+  page shows as it comes if a stale count lets the user try.
+- **Mandatory (ETP-6693)**: each mandatory field shows an *Obligatorio* badge on its row (next to *Inactivo*); a *Obligatorio* switch on create and edit, with a hint that records already saved
+  are not filled in automatically. The backend enforces it (record writes, clearing a value, completion) — see
+  `com.etendoerp.go/docs/product-attributes.md` → *Mandatory fields*. The backend refuses a mandatory list
+  without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory
+  after its options (rolling the field back if that fails), the edit marks a list mandatory after saving its
+  options, and `saveOptions` deletes removed options last so a mandatory list never drops to zero mid-save.
+  Turning a mandatory text/number/date field into a list drops mandatory in the first update; if the options then
+  fail, the page puts the type and mandatory back, and if that fails too it toasts that the field is no longer
+  mandatory (`customFieldsMandatoryCleared`).
+- **Code (ETP-6584)**: the edit dialog shows the field's code (`searchKey`, generated on create as
+  `CF_<SLUG>_<base36>`) read-only, in a monospace input with a copy button and a hint that integrations use it
+  (`customFieldsCode`, `customFieldsCodeHint`). It is the key of the field in the public API's `custom_fields`
+  (`docs/public-api.md` §4.14) and never changes: Etendo refuses a code change (`ETGO_CustomFieldCodeLocked`).
+  The create dialog does not show it (it does not exist yet); the user cannot choose it.
 
 Explicitly **not** on this page (V1 scope):
 
 - Scoping a field to a category or another subset of records: a field applies to every record of its window.
-- Mandatory fields.
-- Viewing, filtering or sorting records by their custom values (tab and grid).
+- Filling values on a record (the window's own Custom fields tab, below) and viewing, filtering or sorting
+  records by their custom values (the grid, ETP-6591).
+
+---
+
+## Filling the values on a record (ETP-6590)
+
+The values are not filled on this page. Each window opted in with `window.customFields` gets a **Campos
+personalizados** / *Custom fields* tab in its record detail, next to Attachments
+(`tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`). What a user sees:
+
+1. Define the fields here, for example *Nº de contrato* (Texto) and *Preferencia de entrega* (Lista) on
+   **Ventas › Pedido**.
+2. Open a saved sales order: the tab lists both fields, in this page's order. On a new, unsaved order the
+   tab does not appear yet; it appears once the order is saved.
+3. Type the values: **Guardar** / **Descartar** appear in the tab while it holds changes. The tab saves on its
+   own (it is not the header's Save); leaving the record with unsaved values asks first.
+4. Complete the order: the values become read-only, with a hint that the record no longer accepts changes.
+   Reactivating it makes them editable again. Whether a record can still change is the backend's answer
+   (the window's lock rule: `DOCUMENT` for documents, `PROCESSED` for payments and inventory windows, `NONE`
+   for master data — `com.etendoerp.go` `docs/product-attributes.md`).
+5. Deactivate every field of a window here: the tab disappears from that window's records.
+
+The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
+administrator gate: any role that can read the window sees the values. Windows opted in today: the 25 listed in
+`docs/decisions-reference.md` → *Custom fields*.
+
+**This page offers only windows that show the tab (ETP-6592).** The backend accepts 28 windows
+(`?attributeTargets=true`); the page keeps those whose generated contract opts into `window.customFields`
+(`tools/app-shell/src/pages/custom-fields/customFieldWindows.js`, the same flag that adds the tab), so an
+administrator cannot define a field nobody would see. `payment-term`, `return-from-customer` and `return-to-vendor`
+are therefore not listed: the backend still accepts them, so fields defined there through the API keep working and
+are read and written through the API only; the page does not list them either. Opting a window into
+`window.customFields` makes it appear here with no other change.
+
+### Manual roles and who can edit (ETP-6747)
+
+The tab reads and writes through the record's own window, never through this page's `attribute-definition`
+spec (whose window is Settings):
+
+- Read: `GET /sws/neo/<spec>/<entity>/<id>?attrValues=true` (definitions in `response.customFields`, values in the
+  row's `_customFields`, lock state in the row's `_customFieldsEditable`).
+- Save: `PATCH` of the same URL carrying only `updated`, `_customFieldsVersion` and `_customFields` (the changed
+  keys; `null` deletes a value), so the record's own fields are not touched.
+
+So access follows the window. A **manual role** (a role whose window access is granted by hand and that does not
+include Settings) that can open, say, Contacts or Sales Order reads and fills their custom fields; Settings ›
+Custom fields stays closed to it, and the tab sends no request to `attribute-definition`.
+
+What the user sees, by case:
+
+| Case | Values | Hint |
+|---|---|---|
+| Draft document, or any record of a window without lock (`NONE`), role with read-write window access | editable; **Guardar** / **Descartar** while there are changes | none |
+| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizados."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
+| Role with **read-only** access to the window | read-only, no Save | none: the record is not locked, the role just cannot write |
+
+The read-only-access row is decided by the app, not by the backend: `_customFieldsEditable` reflects only the
+window's lock rule, so a read-only role gets `true` on a draft. The tab combines it with the window's access
+level (`editable = _customFieldsEditable === true && !accessReadOnly`); an answer without the flag is read-only.
+Exact flag semantics: `com.etendoerp.go` `docs/product-attributes.md` → *the `attrValues` payload*.
+
+**Where the tab is.** It is one more tab of the record's bottom tab strip. On windows with many tabs (Contacts,
+for example) it may not fit and is folded into the strip's **Más** / **More** menu; picking it there brings it
+into the strip's last slot (generic strip behaviour, `docs/ui-customization.md` → *The "More" overflow menu of
+the Form View tab strip*).
+
+**Concurrent edits.** The save carries the record's `updated` and the values' `_customFieldsVersion` as the tab
+read them. If someone else saved the record (its header or its values) meanwhile, the backend refuses the save
+as stale (409); the tab shows the toast and reads the record again. After that re-read (and after any re-read):
+
+- a field whose stored value the other person changed shows **their** value, and the user's edit of that field
+  is dropped (saving it would silently overwrite them);
+- a field they did not change **keeps the user's edit**, ready to save again (typical when the stale came from a
+  header edit only).
+
+If the re-read finds the record locked, every draft is dropped.
+
+**Text length (ETP-6747).** A text field accepts at most **2000 characters**, the length of the value column
+(`ETGO_ATTR_RECORD_VALUE.VALUE_TEXT`). The input stops there (`maxLength`), and while a field is at the limit a
+note under the form says so (*Has alcanzado el límite de 2000 caracteres en …*, the shared `fieldMaxLengthReached`
+text). The limit lives in one SPA constant, `CUSTOM_FIELD_TEXT_MAX_LENGTH` (`customFieldsRecord.js`), because the
+record answer does not carry it; the backend reads it from its model and refuses a longer value from any client
+(the API, a batch, MCP) with 422 `invalid_value` (`ETGO_CustomFieldValueTooLong`), shown under the field as it
+comes. Before ETP-6747 such a save answered a raw 500. Change the constant together with the column.
+
+Known limitations of the tab (full list and reasons in `docs/decisions-reference.md` → *Custom fields* →
+*Known limitations*): a text value of only spaces is cleared on save; a value whose list option was
+deactivated afterwards shows the option's key instead of its label (pending a backend fix); the product
+create popup opened from a line's product selector does not offer the tab. A mandatory field shows an asterisk;
+the backend refuses a save that leaves it empty and completing the record while it is empty (ETP-6693), and the
+tab shows that refusal as it comes.
+
+---
+
+## Seeing the values in the list (ETP-6591)
+
+Each opted-in window's list can show its custom fields as columns:
+
+1. Open the list (for example **Ventas › Pedido**) and open the column chooser: every active custom field of the
+   window is there, **unticked**. The columns are hidden until the user turns them on.
+2. Tick *Nº de contrato* and save the view: the column stays for that user on that window, like any other column.
+3. Click its header to sort. Open *Filtros*: the custom fields are in the field list, with the operators of their
+   type. A list field offers its options.
+4. Custom fields only combine with *Y*: while the conditions are joined with *O* the custom fields are not offered
+   (a hint says why), and *O* cannot be picked while a condition uses one. A saved filter that already comes in *O*
+   with a custom-field condition is still applied with *Y* for that condition, and a notice next to *Filtros* says so.
+5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
+   keeps working.
+
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
+on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
+the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
+filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
+any other column offers only the values left in the filtered list (ETP-6832). List totals and the grid summary do
+not apply it yet (com.etendoerp.go `flags-registry.json` → `attr-filters-not-in-aggregates`). Full behaviour and the
+accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 
@@ -131,6 +269,10 @@ All through `useApiFetch(NEO_BASE)` (the app session, its headers and language);
 | Options | `POST`/`PUT`/`DELETE …/enumOption[/<id>]` for the added, changed and removed ones |
 | Delete | `DELETE …/attributeDefinition/<id>` |
 
+The record tab does not use this spec: it goes through the record's window (`GET /sws/neo/<spec>/<entity>/<id>?attrValues=true`,
+saved with a `PATCH` of the same URL carrying only `updated`, `_customFieldsVersion` and `_customFields`), so its access
+follows that window (ETP-6747).
+
 Reordering is two `PUT`s (no bulk endpoint); the page reloads after every write, so a half-applied swap is
 shown as the backend holds it, never as the page wished it. Creating a list is one `POST` for the field
 plus one per option; when an option is refused the new field is deleted again, so a retry leaves no
@@ -140,11 +282,10 @@ duplicate.
 
 ## Open gaps
 
+- **Roles without the Settings tab.** A manually configured role may lack the tab this page needs: ETP-6747.
+  The public API does not depend on it (it reads the definitions from each resource's own window).
 - **List limits.** The page reads at most 1000 definitions (all windows) and 500 options per field in one
   request each; beyond that the extra rows are not shown.
-- **Value count before ETP-6588.** Without `valueCount` (`attributeValue` is not readable as a list: `405 GET
-  not enabled for attributeValue`) the page cannot tell a field in use; it falls back to the warning dialog
-  described above. Closed by ETP-6588.
 
 ---
 
@@ -164,15 +305,24 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
 
 ## Verification
 
-1. With the flag off (or a non-admin role): no *Campos personalizables* entry in Settings; `/custom-fields`
+1. With the flag off (or a non-admin role): no *Campos personalizados* entry in Settings; `/custom-fields`
    shows the "not available" card and sends no request to `attribute-definition`.
 2. With the flag on and an admin: the windows are grouped like the sidebar, with readable names.
 3. Create one field of each type; a list with three options. The window's badge counts them.
 4. Edit the list: rename an option, reorder, add one. Reopen: the order and labels persist.
 5. Move a field up and down; reload: the order persists.
 6. Deactivate a field: it stays dimmed with *Reactivar*; the badge drops by one. Reactivate it.
-7. Delete a field with no values: the dialog says no record has a value (before ETP-6588, without
-   `valueCount`: it warns that its values go with it and offers *Desactivar en su lugar*). Give a list field a
-   value (tab or API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
+7. Delete a field with no values: the dialog says no record has a value. Give a list field a value (from the
+   window's Custom fields tab, or the API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
    are locked. Remove the used option: the backend's translated refusal (`ETGO_CustomFieldOptionInUse`) is
    shown in the dialog.
+8. Log in as a manual role that reaches Contacts and Sales Order (read-write) but not Settings: a contact's
+   Custom fields tab (from **Más** / **More** if it does not fit) saves a value that survives a reload, and the
+   network shows no `attribute-definition` request; a completed sales order shows the values read-only with the
+   locked hint. Automated by `e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js`
+   (`docs/e2e-testing-guide.md` → *Custom Fields — the `@custom-fields` integration specs*).
+9. With a role whose access to the window is read-only, open a draft: the values are read-only and no hint
+   is shown.
+10. Open the same record in two sessions, change a field in one and save, then change a different field in the
+    other and save: the second save is refused as stale, the tab re-reads, the first session's value appears
+    and the second session's edit of the other field is still there to save again.

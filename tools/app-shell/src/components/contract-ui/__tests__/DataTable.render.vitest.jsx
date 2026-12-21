@@ -129,6 +129,56 @@ describe('DataTable — render coverage', () => {
       const checkboxes = screen.getAllByRole('checkbox');
       expect(checkboxes[2]).toBeDisabled();
     });
+
+    describe('select-all with isRowSelectable (ETP-6361)', () => {
+      const MIXED = [{ id: 'r1', n: 'a' }, { id: 'r2', n: 'b' }, { id: 'r3', n: 'c' }];
+      const onlyR1R3 = (row) => row.id !== 'r2';
+      const lastIds = (spy) => spy.mock.calls.at(-1)[0].map((r) => r.id);
+      const header = () => screen.getAllByRole('checkbox')[0];
+
+      it('selects only the selectable rows and the header reads checked, not indeterminate', async () => {
+        const onSelectionChange = vi.fn();
+        render(<DataTable columns={SCOLS} data={MIXED} isRowSelectable={onlyR1R3} onSelectionChange={onSelectionChange} />);
+        await act(async () => { await userEvent.click(header()); });
+        expect(lastIds(onSelectionChange)).toEqual(['r1', 'r3']);
+        expect(header()).toBeChecked();
+        expect(header()).not.toBePartiallyChecked();
+      });
+
+      it('a second header click clears the selection instead of selecting again', async () => {
+        const onSelectionChange = vi.fn();
+        render(<DataTable columns={SCOLS} data={MIXED} isRowSelectable={onlyR1R3} onSelectionChange={onSelectionChange} />);
+        await act(async () => { await userEvent.click(header()); });
+        await act(async () => { await userEvent.click(header()); });
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+        expect(header()).not.toBeChecked();
+      });
+
+      it('with only some selectable rows selected the header is indeterminate, and one click selects the rest', async () => {
+        const onSelectionChange = vi.fn();
+        render(<DataTable columns={SCOLS} data={MIXED} isRowSelectable={onlyR1R3} onSelectionChange={onSelectionChange} />);
+        await act(async () => { await userEvent.click(screen.getAllByRole('checkbox')[1]); });
+        expect(header()).toBePartiallyChecked();
+        await act(async () => { await userEvent.click(header()); });
+        expect(lastIds(onSelectionChange).sort()).toEqual(['r1', 'r3']);
+      });
+
+      it('with no selectable row at all the header is not checked', () => {
+        render(<DataTable columns={SCOLS} data={MIXED} isRowSelectable={() => false} />);
+        expect(header()).not.toBeChecked();
+      });
+    });
+
+    it('without isRowSelectable the original behaviour holds: select-all picks every row and a second click clears', async () => {
+      const onSelectionChange = vi.fn();
+      render(<DataTable columns={SCOLS} data={SDATA} onSelectionChange={onSelectionChange} />);
+      const header = () => screen.getAllByRole('checkbox')[0];
+      await act(async () => { await userEvent.click(header()); });
+      expect(onSelectionChange.mock.calls.at(-1)[0].map((r) => r.id)).toEqual(['r1', 'r2']);
+      expect(header()).toBeChecked();
+      await act(async () => { await userEvent.click(header()); });
+      expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    });
   });
 
   // --- Empty / loading states ---

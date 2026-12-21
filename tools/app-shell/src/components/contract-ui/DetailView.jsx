@@ -15,7 +15,7 @@ import {
 import TabStripButton from './TabStripButton.jsx';
 import DetailTabStrip from './DetailTabStrip.jsx';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
+  Dialog, DialogContent,
 } from '@/components/ui/dialog.jsx';
 import { useEntity } from '@/hooks/useEntity';
 import { useCatalogs } from '@/hooks/useCatalogs';
@@ -32,6 +32,7 @@ import DetailProcessButtons from './DetailProcessButtons.jsx';
 import DetailDocumentButton from './DetailDocumentButton.jsx';
 import RecordToolbarRow, { RecordToolbarBadges, RecordToolbarActions } from './record-toolbar/RecordToolbarRow.jsx';
 import { translateBackendError, translateBackendErrorResponse } from '@/lib/backendErrors.js';
+import { safeBackendMessage } from '@/lib/coreValidation.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import { SummaryBar } from './SummaryBar.jsx';
@@ -62,6 +63,7 @@ const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInl
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
 import { toast } from '@/lib/notify.jsx';
 import { buildChildRowDeleteFn } from '@/lib/batchDelete.js';
+import { DeleteConfirmDialog } from './DeleteConfirmDialog.jsx';
 import { useBatchDeleteDialog } from '@/hooks/useBatchDeleteDialog.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
@@ -84,7 +86,7 @@ import {
   getAddLineWrapperStyle, buildDeleteRowHandler, getDraftModeCompleted, shouldRenderSaveActionsRow,
   onlySaveButtonForCompletedDoc, getDetailContentContainerClassName, getLinesTabsSectionClassName,
   computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons,
-  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard,
+  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard, splitCustomTabsByPlacement, belowStripTabs, isActiveBelowTab,
 } from './detailViewHelpers.jsx';
 
 // Re-exported for the suites that import these from 'DetailView.jsx'.
@@ -976,7 +978,8 @@ export function DetailView({
   const [secondaryDeleteConfirm, setSecondaryDeleteConfirm] = useState(null);
 
   // ETP-5692 — keeps the body's messageKeys, the only translatable part of the invoice write fence.
-  const extractErrorMessage = useCallback((res) => translateBackendErrorResponse(res, ui), [ui]);
+  // ETP-4557 — an untranslated body can still be raw SQL/Java; never toast that.
+  const extractErrorMessage = useCallback(async (res) => safeBackendMessage(await translateBackendErrorResponse(res, ui), ui), [ui]);
 
   const closeSecondaryLineTimeoutRef = useRef(null);
   const closeSecondaryLine = useCallback(() => {
@@ -1758,9 +1761,8 @@ export function DetailView({
   // Split customTabs by placement: 'footer' (default) keeps the existing chip rendering,
   // 'tab' promotes the item to a first-class tab next to secondaryTabs. The footer block
   // and the main tab strip therefore consume disjoint slices of customTabs and never
-  // double-render the same entry.
-  const footerCustomTabs = customTabs.filter(ct => (ct?.placement ?? 'footer') === 'footer');
-  const tabCustomTabs = customTabs.filter(ct => ct?.placement === 'tab');
+  // double-render the same entry. Capability-gated items (visibleWhenCapability) are dropped here.
+  const { footerCustomTabs, tabCustomTabs } = splitCustomTabsByPlacement(customTabs, capabilities);
   const [customTabCounts, setCustomTabCounts] = useState({});
   // Custom-tab add form to auto-open after a save-header-first navigation,
   // optionally restoring an in-progress draft (+ error) across the remount
@@ -1890,7 +1892,7 @@ export function DetailView({
           data={data}
           token={token}
           apiBaseUrl={apiBaseUrl}
-          api={api} isDocumentReadOnly={isDocumentReadOnly} accessReadOnly={menuActionsReadOnly}
+          api={api} entity={entity} isDocumentReadOnly={isDocumentReadOnly} accessReadOnly={menuActionsReadOnly}
           isActive={isActive} onHeaderRefresh={() => hook.refreshHeaderTotals?.(data?.id || recordId)}
           isNew={isNew}
           onSaveHeader={isNew ? saveHeaderForCustomTab : undefined}
@@ -2299,7 +2301,7 @@ export function DetailView({
                               selectorContext={selectorContextByEntity[entity]}
                               labelOverrides={labelOverrides}
                               registerFields={hook.registerFields}
-                              fieldErrors={hook.fieldErrors}
+                              {...hook.formErrorProps}
                               documentDateField={documentDateField}
                               onFieldBlur={autoSaveOnBlur ? handleFieldBlur : undefined}
                               trailing={inlineTrailing}
@@ -2328,7 +2330,7 @@ export function DetailView({
                                   selectorContext={selectorContextByEntity[entity]}
                                   labelOverrides={labelOverrides}
                                   registerFields={hook.registerFields}
-                                  fieldErrors={hook.fieldErrors}
+                                  {...hook.formErrorProps}
                                   documentDateField={documentDateField}
                                   onFieldBlur={autoSaveOnBlur ? handleFieldBlur : undefined}
                                   data-testid="Form__fa3275" />
@@ -2940,7 +2942,7 @@ export function DetailView({
                               apiBaseUrl={apiBaseUrl}
                               selectorContext={selectorContextByEntity[entity]}
                               labelOverrides={labelOverrides}
-                              fieldErrors={hook.fieldErrors}
+                              {...hook.formErrorProps}
                               documentDateField={documentDateField}
                               data-testid="Form__fa3275" />
                           </div>
@@ -3059,7 +3061,7 @@ export function DetailView({
                                         data={data}
                                         token={token}
                                         apiBaseUrl={apiBaseUrl}
-                                        api={api} isDocumentReadOnly={isDocumentReadOnly}
+                                        api={api} entity={entity} isDocumentReadOnly={isDocumentReadOnly}
                                         layout="chips"
                                         docsRefreshSignal={docsRefreshSignal}
                                         {...(ct.props || {})}
@@ -3086,8 +3088,8 @@ export function DetailView({
                     {customTabsAfterBottom && tabCustomTabs.length > 0 && (
                       <div className="mt-2">
                         <div className="flex items-center border-b border-border/50">
-                          {tabCustomTabs.map((ct, idx) => {
-                            const isActive = activeCustomBelowTab === idx;
+                          {belowStripTabs(tabCustomTabs, customTabVisibility, isNew).map((ct, idx, shown) => {
+                            const isActive = isActiveBelowTab(ct, shown, activeCustomBelowTab);
                             return (
                               <TabStripButton
                                 key={customTabKey(ct)}
@@ -3104,7 +3106,7 @@ export function DetailView({
                           })}
                         </div>
                         <div>
-                          {renderCustomTabPanels((ct, idx) => activeCustomBelowTab === idx)}
+                          {renderCustomTabPanels((ct) => isActiveBelowTab(ct, belowStripTabs(tabCustomTabs, customTabVisibility, isNew), activeCustomBelowTab))}
                         </div>
                       </div>
                     )}
@@ -3143,126 +3145,72 @@ export function DetailView({
           />
         )
       ) : (
-        <Dialog
+        <DeleteConfirmDialog
           open={showDeleteConfirm}
-          onOpenChange={setShowDeleteConfirm}
-          data-testid="Dialog__fa3275">
-          <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-            <DialogHeader data-testid="DialogHeader__fa3275">
-              <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-              <DialogDescription data-testid="DialogDescription__fa3275">
-                {ui('deleteConfirmMessage')}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter data-testid="DialogFooter__fa3275">
-              <DialogClose asChild data-testid="DialogClose__fa3275">
-                <Button variant="outline" size="sm" data-testid="Button__fa3275">{ui('cancel')}</Button>
-              </DialogClose>
-              <Button
-                variant="destructive"
-                size="sm"
-                data-testid="action-delete-confirm"
-                onClick={confirmHeaderDelete}
-              >
-                {ui('delete')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          count={1}
+          title={ui('deleteConfirmTitle')}
+          message={ui('deleteConfirmMessage')}
+          onConfirm={confirmHeaderDelete}
+          onClose={() => setShowDeleteConfirm(false)}
+          testIdScope="action-delete"
+          data-testid="DeleteConfirmDialog__fa3275" />
       )}
-      <Dialog
+      <DeleteConfirmDialog
         open={Boolean(secondaryDeleteConfirm)}
-        onOpenChange={(open) => { if (!open) setSecondaryDeleteConfirm(null); }}
-        data-testid="Dialog__fa3275">
-        <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-          <DialogHeader data-testid="DialogHeader__fa3275">
-            <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription data-testid="DialogDescription__fa3275">
-              {ui('deleteConfirmMessage')}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter data-testid="DialogFooter__fa3275">
-            <DialogClose asChild data-testid="DialogClose__fa3275">
-              <Button variant="outline" size="sm" data-testid="Button__fa3275">{ui('cancel')}</Button>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={async () => {
-                if (!secondaryDeleteConfirm) return;
-                setSavingSecondaryLine(true);
-                try {
-                  const secUrl = `${apiBaseUrl}/${secondaryDeleteConfirm.tabKey}/${secondaryDeleteConfirm.id}`;
-                  const res = await apiFetch(secUrl, {
-                    method: 'DELETE',
-                    token, baseUrl: '',
-                  });
-                  if (res.ok) {
-                    secondaryHooks[secondaryDeleteConfirm.tabIndex]?.handleDeleteChild(secondaryDeleteConfirm.id);
-                    toast.success('Record deleted');
-                    setSecondaryDeleteConfirm(null);
-                    closeSecondaryLine();
-                  } else {
-                    toast.error(await extractErrorMessage(res));
-                  }
-                } catch (err) {
-                  toast.error(err.message || ui('networkErrorRetry'));
-                } finally {
-                  setSavingSecondaryLine(false);
-                }
-              }}
-              data-testid="Button__fa3275">
-              {ui('delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {/* ETP-5758 — bulk delete of lines (primary + secondary tabs); see requestLineBatchDelete. */}
-      {lineBatchDeleteDialog}
-      <Dialog
-        open={Boolean(pendingDeleteConfirm)}
-        onOpenChange={(open) => {
-          if (!open && pendingDeleteConfirm) {
-            pendingDeleteConfirm.resolve(false);
-            setPendingDeleteConfirm(null);
+        count={1}
+        title={ui('deleteConfirmTitle')}
+        message={ui('deleteConfirmMessage')}
+        onClose={() => setSecondaryDeleteConfirm(null)}
+        testIdScope="secondary-delete"
+        onConfirm={async () => {
+          if (!secondaryDeleteConfirm) return;
+          setSavingSecondaryLine(true);
+          try {
+            const secUrl = `${apiBaseUrl}/${secondaryDeleteConfirm.tabKey}/${secondaryDeleteConfirm.id}`;
+            const res = await apiFetch(secUrl, {
+              method: 'DELETE',
+              token, baseUrl: '',
+            });
+            if (res.ok) {
+              secondaryHooks[secondaryDeleteConfirm.tabIndex]?.handleDeleteChild(secondaryDeleteConfirm.id);
+              toast.success('Record deleted');
+              setSecondaryDeleteConfirm(null);
+              closeSecondaryLine();
+            } else {
+              toast.error(await extractErrorMessage(res));
+            }
+          } catch (err) {
+            toast.error(err.message || ui('networkErrorRetry'));
+          } finally {
+            setSavingSecondaryLine(false);
           }
         }}
-        data-testid="Dialog__fa3275">
-        <DialogContent className="max-w-sm" data-testid="DialogContent__fa3275">
-          <DialogHeader data-testid="DialogHeader__fa3275">
-            <DialogTitle data-testid="DialogTitle__fa3275">{ui('deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription data-testid="DialogDescription__fa3275">{ui('deleteConfirmMessage')}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter data-testid="DialogFooter__fa3275">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                pendingDeleteConfirm?.resolve(false);
-                setPendingDeleteConfirm(null);
-              }}
-              data-testid="Button__fa3275">
-              {ui('cancel')}
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                pendingDeleteConfirm?.resolve(true);
-                setPendingDeleteConfirm(null);
-              }}
-              data-testid="Button__fa3275">
-              {ui('delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        data-testid="DeleteConfirmDialog__fa3275" />
+      {/* ETP-5758 — bulk delete of lines (primary + secondary tabs); see requestLineBatchDelete. */}
+      {lineBatchDeleteDialog}
+      <DeleteConfirmDialog
+        open={Boolean(pendingDeleteConfirm)}
+        count={1}
+        title={ui('deleteConfirmTitle')}
+        message={ui('deleteConfirmMessage')}
+        onClose={() => {
+          if (!pendingDeleteConfirm) return;
+          pendingDeleteConfirm.resolve(false);
+          setPendingDeleteConfirm(null);
+        }}
+        onConfirm={() => {
+          pendingDeleteConfirm?.resolve(true);
+          setPendingDeleteConfirm(null);
+        }}
+        testIdScope="line-delete"
+        data-testid="DeleteConfirmDialog__fa3275" />
       <Dialog
         open={showProcessingModal && Boolean(draftMode?.processingModal)}
         onOpenChange={() => {}}
         data-testid="Dialog__verifactu-processing">
         <DialogContent
-          className="max-w-sm [&>button]:hidden"
+          className="max-w-sm"
+          hideClose
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}

@@ -6,7 +6,7 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, csvDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { TBAI_SPEC, TBAI_ENTITY, buildCutoverCriteria } from './useFiscalMonitor.js';
 import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 
@@ -123,7 +123,7 @@ const FILTER_REJECTED = 'rejected';
 function buildTbaiExportCols(validationMap, ui) {
   // Same keys as the grid headers/badges; status carries the StatusPill label (ETP-6598).
   return [
-    { label: ui('fiscalMonitor.col.date'),          get: r => { const inv = parseIdentifier(r); return r.invoiceDate ?? inv.date ?? ''; } },
+    { label: ui('fiscalMonitor.col.date'),          get: r => { const inv = parseIdentifier(r); return csvDate(r.invoiceDate ?? inv.date); } },
     { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => parseIdentifier(r).docNo },
     { label: ui('fiscalMonitor.col.direction'),     get: r => ui(isSalesRow(r) ? 'fiscalMonitor.direction.sales' : 'fiscalMonitor.direction.purchase') },
     { label: ui('fiscalMonitor.col.description'),   get: r => r['invoice$description'] ?? r.descripcion ?? '' },
@@ -286,15 +286,17 @@ export default function TbaiMonitorSection({
             </button>
           ))}
         </div>
-        {gridColumnViews && <GridViewControls
-          gridView={gridView}
-          gridColumns={GRID_COLUMNS}
-          ui={ui}
-          t={ui}
-          data-testid="GridViewControls__dd7710" />}
-        <button className="fm-export-btn" onClick={handleExport} disabled={loading || exporting}>
-          <ExportIcon data-testid="ExportIcon__dd7710" /> {ui('fiscalMonitor.export')}
-        </button>
+        <div className="fm-bar-actions">
+          {gridColumnViews && <GridViewControls
+            gridView={gridView}
+            gridColumns={GRID_COLUMNS}
+            ui={ui}
+            t={ui}
+            data-testid="GridViewControls__dd7710" />}
+          <button className="fm-export-btn" onClick={handleExport} disabled={loading || exporting}>
+            <ExportIcon data-testid="ExportIcon__dd7710" /> {ui('fiscalMonitor.export')}
+          </button>
+        </div>
       </div>
 
       {loading && page === 1 && (

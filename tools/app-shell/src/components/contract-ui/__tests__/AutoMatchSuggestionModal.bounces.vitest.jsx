@@ -39,7 +39,7 @@ vi.mock('@/components/ui/dialog', () => ({
       {children}
     </div>
   ) : null),
-  DialogContent: ({ children, ...rest }) => <div {...rest}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...rest }) => <div {...rest}>{children}</div>,
   DialogTitle: ({ children, ...rest }) => <h2 {...rest}>{children}</h2>,
   // The close-confirmation dialog (ETP-6359) is built on these.
   DialogHeader: ({ children }) => <div>{children}</div>,

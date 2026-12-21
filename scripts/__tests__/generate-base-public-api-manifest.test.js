@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   assertNoFieldMapping,
   buildEntity,
+  customFieldsEnabled,
   decisionsEntityOf,
   enumOf,
   generateManifest,
@@ -403,6 +404,35 @@ describe('buildEntity — conservative base exposure', () => {
   });
 });
 
+describe('custom fields opt-in (window.customFields)', () => {
+  it('reads true, or an object whose enabled is not false, as opted in', () => {
+    for (const value of [true, {}, { enabled: true }, { enabled: 'yes' }]) assert.equal(customFieldsEnabled({ window: { customFields: value } }), true, JSON.stringify(value));
+    for (const value of [undefined, null, false, 'true', 1, { enabled: false }]) assert.equal(customFieldsEnabled({ window: { customFields: value } }), false, JSON.stringify(value));
+    assert.equal(customFieldsEnabled(undefined), false);
+    assert.equal(customFieldsEnabled({}), false);
+  });
+
+  const fields = [{ name: 'name', visibility: 'editable', form: true, type: 'string' }];
+  const buildCustom = (options = {}) => buildEntity({
+    specName: 'contacts', entityName: 'header', contract: contractFor('contacts', options.fields ?? fields, options.contract), functional, parent: options.parent ?? null, rawEntity: null, customFields: options.customFields ?? true,
+  });
+
+  it('adds the container only when asked, read-only on a resource without writes', () => {
+    assert.equal(buildCustom({ customFields: false }).fields.custom_fields, undefined);
+    assert.equal(buildCustom().fields.custom_fields.direction, 'inout');
+    assert.equal(buildCustom({ contract: { methods: ['GET'] } }).fields.custom_fields.direction, 'out');
+  });
+
+  it('never adds the container to a child resource', () => {
+    const parent = { resource: 'contacts', entityName: 'header', foreignKey: 'businessPartner' };
+    assert.equal(buildCustom({ parent }).fields.custom_fields, undefined);
+  });
+
+  it('fails the generation when a field already publishes the name custom_fields', () => {
+    assert.throws(() => buildCustom({ fields: [...fields, { name: 'customFields', visibility: 'editable', form: true, type: 'string' }] }), /collision.*custom_fields/);
+  });
+});
+
 describe('generateManifest — lines survive explicit child visibility', () => {
   let root;
   before(() => {
@@ -443,6 +473,23 @@ describe('generateManifest — lines survive explicit child visibility', () => {
     const { entities } = await generateManifest({ artifactsRoot: root, functionalDocsRoot: join(root, 'none') });
     assert.deepEqual(Object.keys(entities).sort(), ['sales-order', 'sales-order-lines']);
     assert.deepEqual([...entities['sales-order-lines'].operations].sort(), ['GET', 'LIST', 'PATCH', 'POST', 'PUT']);
+  });
+
+  it('publishes the custom_fields container on the top-level resource of an opted-in window, never on its lines', async () => {
+    writeFileSync(join(root, 'sales-order', 'decisions.json'), JSON.stringify({ window: { secondaryTabs: { exchangeRates: {} }, customFields: { enabled: true } } }));
+    const { entities, policy } = await generateManifest({ artifactsRoot: root, functionalDocsRoot: join(root, 'none') });
+    assert.deepEqual(entities['sales-order'].fields.custom_fields, {
+      sourceVisibility: 'editable',
+      direction: 'inout',
+      internalPath: '_customFields',
+      dataType: { type: 'object', customFields: true },
+      reference: null,
+      queryable: false,
+      description: entities['sales-order'].fields.custom_fields.description,
+    });
+    assert.match(entities['sales-order'].fields.custom_fields.description, /keyed by the code/);
+    assert.equal(entities['sales-order-lines'].fields.custom_fields, undefined);
+    assert.match(policy.customFields, /window\.customFields/);
   });
 });
 
@@ -951,6 +998,43 @@ describe('validate-base-public-api-manifest — lookup, enum and description sha
     }
   });
 
+  const customManifest = (customFields, parent) => ({
+    entities: {
+      'sales-order': { publicApi: true, operations: ['GET', 'LIST'], fields: { id: { internalPath: 'id' }, ...customFields } },
+      ...(parent ? { 'sales-order-lines': { publicApi: true, operations: ['GET', 'LIST', 'POST', 'PUT', 'DELETE'], fields: { id: { internalPath: 'id' }, ...customFields }, parent } } : {}),
+    },
+  });
+  const container = (extra = {}) => ({ direction: 'inout', internalPath: '_customFields', dataType: { type: 'object', customFields: true }, queryable: false, ...extra });
+
+  it('accepts a well-formed custom_fields container and counts it', () => {
+    const result = run(customManifest({ custom_fields: container() }));
+    assert.equal(result.ok, true, result.output);
+    assert.match(result.output, /1 with custom fields/);
+  });
+
+  it('rejects a malformed custom_fields container', () => {
+    const cases = [
+      [{ custom_fields: container({ internalPath: 'customFields' }) }, /sales-order\.custom_fields: the custom fields container must be/],
+      [{ custom_fields: container({ dataType: { type: 'object' } }) }, /sales-order\.custom_fields: the custom fields container must be/],
+      [{ custom_fields: container({ dataType: { type: 'string', customFields: true } }) }, /the custom fields container must be/],
+      [{ extras: container() }, /sales-order\.extras: the custom fields container must be/],
+      [{ notes: { internalPath: '_customFields', dataType: { type: 'object' } } }, /sales-order\.notes: the custom fields container must be/],
+      [{ custom_fields: container({ queryable: true }) }, /must be queryable: false/],
+      [{ custom_fields: container({ queryable: undefined }) }, /must be queryable: false/],
+    ];
+    for (const [fields, message] of cases) {
+      const result = run(customManifest(fields));
+      assert.equal(result.ok, false, String(message));
+      assert.match(result.output, message);
+    }
+  });
+
+  it('rejects a custom_fields container on a child resource', () => {
+    const result = run(customManifest({ custom_fields: container() }, { resource: 'sales-order', foreignKey: 'salesOrder', pathSegment: 'lines' }));
+    assert.equal(result.ok, false);
+    assert.match(result.output, /sales-order-lines\.custom_fields: a child resource cannot carry custom fields/);
+  });
+
   it('rejects a lookup on a child resource', () => {
     const result = run(manifestWith(field({ lookup: { selector: 'paymentMethod', type: 'payment-method', context: {} } }), { resource: 'sales-order', foreignKey: 'x', pathSegment: 'lines' }));
     assert.equal(result.ok, false);
@@ -968,9 +1052,12 @@ describe('committed manifest — queryable flags', () => {
     const expected = inputFieldsOf(decisions, 'locationAddress').map((input) => input.name).sort();
     assert.deepEqual(flagged, expected);
     assert.equal(expected.length, 10);
+    // Elsewhere only the custom fields container (ETP-6584) is flagged: the gateway owns its filters.
     for (const [entityName, entity] of Object.entries(manifest.entities)) {
       if (entityName === 'contacts-locationAddress') continue;
-      assert.deepEqual(Object.entries(entity.fields).filter(([, field]) => field.queryable === false), [], entityName);
+      const others = Object.entries(entity.fields)
+        .filter(([name, field]) => field.queryable === false && !(name === 'custom_fields' && field.dataType?.customFields === true));
+      assert.deepEqual(others, [], entityName);
     }
   });
 });

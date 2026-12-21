@@ -195,6 +195,7 @@ export const CONFIRM_ERROR_LABEL_KEYS = Object.freeze({
   duplicate_invoice: 'invoiceInboxConfirmReasonDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmReasonExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmReasonVendorAddress',
+  vendor_address_incomplete: 'invoiceInboxConfirmReasonVendorAddressIncomplete',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmReasonQuota',
   price_list_tax_included: 'invoiceInboxConfirmReasonPriceListTax',
   confirm_failed: 'invoiceInboxConfirmReasonFailed',
@@ -234,6 +235,8 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
+  vendor_address_incomplete: 'invoiceInboxConfirmDetailVendorAddressIncomplete',
+  vendor_address_missing: 'invoiceInboxConfirmDetailVendorAddressMissing',
 });
 
 /** The failed step of a `step_failed` / `search_key_exists` detail, by `params.step`. */
@@ -246,6 +249,79 @@ export const CONFIRM_STEP_KEYS = Object.freeze({
   paymentTerm: 'invoiceInboxConfirmStepPaymentTerm',
   creation: 'invoiceInboxConfirmStepCreation',
 });
+
+/**
+ * The names the backend gives the fields it refuses as missing (`Missing required field(s): streetName, cityName`) →
+ * the label key the person sees on the form. A name not listed is an internal one and is never shown.
+ */
+export const MISSING_FIELD_LABEL_KEYS = Object.freeze({
+  streetName: 'streetNameLabel',
+  address: 'streetNameLabel',
+  addressLine1: 'streetNameLabel',
+  cityName: 'invoiceInboxReviewFieldCity',
+  city: 'invoiceInboxReviewFieldCity',
+  buildingNumber: 'buildingNumberLabel',
+  buildingName: 'buildingNameLabel',
+  postalCode: 'invoiceInboxReviewFieldPostalCode',
+  postal: 'invoiceInboxReviewFieldPostalCode',
+  country: 'invoiceInboxReviewFieldCountry',
+  countryName: 'invoiceInboxReviewFieldCountry',
+});
+
+const MISSING_FIELDS_PREFIX = 'missing required field(s):';
+const LINE_TERMINATORS = ['\n', '\r', '\u2028', '\u2029'];
+
+/**
+ * The field list after the case-insensitive "Missing required field(s):" prefix, or null when `text` is not that sentence
+ * (also null when nothing follows the prefix or the list spans several lines). Plain string ops on purpose: a regex such as
+ * `\s*(.+)$` backtracks super-linearly (Sonar javascript:S5852).
+ */
+function missingFieldsList(text) {
+  if (typeof text !== 'string' || !text.toLowerCase().startsWith(MISSING_FIELDS_PREFIX)) return null;
+  const rest = text.slice(MISSING_FIELDS_PREFIX.length);
+  // A whitespace-only list keeps its last character, so it still reads as "the sentence with no known field".
+  const body = rest.trimStart() || rest.slice(-1);
+  return body === '' || LINE_TERMINATORS.some((ch) => body.includes(ch)) ? null : body;
+}
+
+/** The labels of the known field names of a list (`['streetName', 'x']` → `['Calle']`), without repeats. */
+function missingFieldLabels(ui, names) {
+  const labels = names.map((name) => MISSING_FIELD_LABEL_KEYS[String(name).trim()]).filter(Boolean).map((key) => ui(key));
+  return [...new Set(labels)];
+}
+
+/**
+ * ": Calle, Ciudad" (every field is needed) or " (al menos uno de: …)" (any one is enough) after a vendor address
+ * refusal; nothing when the refusal names no known field. `names` are `vendor.extracted` keys (`address`, `city`…).
+ *
+ * @param {Function} ui the `useUI()` translator
+ * @param {{fields?: string[], missing?: string[], require?: string}} [params]
+ */
+export function vendorAddressFieldsTail(ui, params = {}) {
+  const names = [...(Array.isArray(params?.fields) ? params.fields : []), ...(Array.isArray(params?.missing) ? params.missing : [])];
+  const labels = missingFieldLabels(ui, names);
+  if (labels.length === 0) return '';
+  const fields = labels.join(', ');
+  // DEFENSIVE: the backend only sends `require: 'all'`; `'any'` (and its locale key `invoiceInboxConfirmFieldsAnyOf`) is never produced today.
+  return params.require === 'any' ? ` (${ui('invoiceInboxConfirmFieldsAnyOf', { fields })})` : `: ${fields}`;
+}
+
+/** "Missing required field(s): streetName, cityName" in the user's language, never with the internal names; null when `text` is not that sentence. */
+function localizeMissingFieldsText(ui, text) {
+  const list = missingFieldsList(text);
+  if (list === null) return null;
+  const labels = missingFieldLabels(ui, list.split(','));
+  return labels.length > 0
+    ? ui('invoiceInboxConfirmDetailMissingFields', { fields: labels.join(', ') })
+    : ui('invoiceInboxConfirmDetailMissingFieldsGeneric');
+}
+
+/** The " (a, b)" tail of a failed step: the field names it lists, as labels on the vendor address step, as they came elsewhere. */
+function missingTail(ui, params) {
+  if (!Array.isArray(params.missing) || params.missing.length === 0) return '';
+  const names = params.step === 'vendorAddress' ? missingFieldLabels(ui, params.missing) : params.missing;
+  return names.length > 0 ? ` (${names.join(', ')})` : '';
+}
 
 function stepText(ui, params) {
   return ui(CONFIRM_STEP_KEYS[params.step] ?? CONFIRM_STEP_KEYS.creation, { n: params.n ?? '', name: params.name ?? '' });
@@ -272,6 +348,8 @@ function nonEmpty(value) {
  */
 export function localizeBackendReason(ui, raw, messageKeys = undefined) {
   const text = nonEmpty(raw) ?? '';
+  const missingFields = localizeMissingFieldsText(ui, text);
+  if (missingFields) return missingFields;
   const keys = Array.isArray(messageKeys) ? messageKeys.filter((key) => typeof key === 'string' && key !== '') : [];
   if (!text && keys.length === 0) return null;
   const translated = translateBackendError(text, ui, keys.length > 0 ? { messageKeys: keys } : {});
@@ -298,13 +376,28 @@ export function confirmFailedDetail(ui, info, legacy = null) {
       ?? nonEmpty(legacy);
   }
   if (code === 'step_failed' || code === 'search_key_exists') {
-    const missing = Array.isArray(params.missing) && params.missing.length > 0 ? ` (${params.missing.join(', ')})` : '';
+    const missing = missingTail(ui, params);
     const reason = localizeBackendReason(ui, params.reason, params.messageKeys) ?? '';
     return ui(key, { step: stepText(ui, params), reason, missing });
+  }
+  if (code === 'vendor_address_incomplete') {
+    return ui(key, { fields: vendorAddressFieldsTail(ui, params) });
   }
   if (code === 'step_refused_status') return ui(key, { step: stepText(ui, params), status: params.status ?? '' });
   if (code === 'refused') return ui(key, { ...params, message: localizeBackendReason(ui, params.message, params.messageKeys) ?? '' });
   return ui(key, { ...params });
+}
+
+/** ETP-6615: the sub-label of a PROCESSING row, by the server's `processingStage`. Unknown stage -> no label. */
+export const PROCESSING_STAGE_LABEL_KEYS = Object.freeze({
+  queued: 'invoiceInboxStageQueued',
+  reading: 'invoiceInboxStageReading',
+});
+
+export function processingStageLabelKey(stage) {
+  return typeof stage === 'string' && Object.hasOwn(PROCESSING_STAGE_LABEL_KEYS, stage)
+    ? PROCESSING_STAGE_LABEL_KEYS[stage]
+    : null;
 }
 
 export function statusLabelKey(status) {

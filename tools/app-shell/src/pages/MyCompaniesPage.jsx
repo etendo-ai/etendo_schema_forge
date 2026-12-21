@@ -24,6 +24,7 @@ import { SubscriptionSection } from '@/components/account/SubscriptionSection.js
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { detectBasePath } from '@/lib/neoBaseUrl.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { formatCurrency } from '@/lib/formatCurrency.js';
 import { UPGRADE_ERROR_CODES, createPortalSession } from '@/lib/upgrade/api.js';
 import {
   environmentCommercialLabel,
@@ -33,7 +34,7 @@ import {
 } from '@/lib/environmentPresentation.js';
 import { ADMIN_NAME_I18N_KEY, resolveRoleDisplayName } from '@/lib/roleNameI18n.js';
 import { fetchCompanyEnvironments, fetchMyInvitations } from '@/lib/myCompanies/api.js';
-import { groupCompanies } from '@/lib/myCompanies/companies.js';
+import { companyPlanPrice, groupCompanies } from '@/lib/myCompanies/companies.js';
 import { FROM_QUERY_PARAM, SUBSCRIPTION_QUERY_PARAM } from '@/lib/myCompanies/subscriptionPath.js';
 import {
   SUBSCRIPTION_MANAGE_SOURCES,
@@ -63,7 +64,7 @@ function roleLabel(env, ui) {
 /**
  * The renewal cell of an owned company: the renewal date of the productive environment's OWN
  * subscription, the trial countdown for a demo, plus the commercial warning (payment grace,
- * suspended) when the backend reports one. No amount.
+ * suspended) when the backend reports one. The amount lives in the plan cell (ETP-6731).
  *
  * ETP-5051 O-1b — per row, whatever environment the session is in: the date is the row's
  * `renewalAt` from `GET /sws/go/environments`, which the backend sets only while that
@@ -75,6 +76,24 @@ function roleLabel(env, ui) {
 function renewalLabel(env, ui, locale) {
   if (!isProductiveEnvironment(env)) return environmentTrialLabel(env, ui) || '—';
   return env.renewalAt ? formatCalendarDate(env.renewalAt, locale, SHORT_DATE) : '—';
+}
+
+/** Translation key of the plan price for a billing interval; an unknown one shows no period. */
+const PLAN_PRICE_KEYS = {
+  month: 'myCompaniesPlanPricePerMonth',
+  year: 'myCompaniesPlanPricePerYear',
+};
+
+/**
+ * ETP-6731 — the plan cell of an owned company: "<plan> · <price>/<interval>" from the catalog plan
+ * of its open subscription (no provider call), else the "Productive" / "Demo" label as before.
+ * The catalog price, not a live charge: promotions show in the unfolded subscription section.
+ */
+function planLabel(env, ui) {
+  const plan = companyPlanPrice(env);
+  if (!plan) return ui(environmentPlanLabelKey(env));
+  const price = formatCurrency(plan.currency, plan.value);
+  return ui(PLAN_PRICE_KEYS[plan.interval] || 'myCompaniesPlanPrice', { plan: plan.planName, price });
 }
 
 function RenewalCell({ env, ui, locale }) {
@@ -196,7 +215,7 @@ function OwnedCompaniesTable({
             <Fragment key={env.clientId}>
               <TableRow data-testid={`my-companies-owned-${env.clientId}`}>
                 <TableCell data-testid="TableCell__44c7f5"><CompanyName env={env} isCurrent={isCurrent} ui={ui} data-testid="CompanyName__44c7f5" /></TableCell>
-                <TableCell data-testid="TableCell__44c7f5">{ui(environmentPlanLabelKey(env))}</TableCell>
+                <TableCell data-testid={`my-companies-plan-${env.clientId}`}>{planLabel(env, ui)}</TableCell>
                 <TableCell data-testid="TableCell__44c7f5"><RenewalCell env={env} ui={ui} locale={locale} data-testid="RenewalCell__44c7f5" /></TableCell>
                 <TableCell data-testid="TableCell__44c7f5">{Number.isInteger(env.userCount) ? env.userCount : '—'}</TableCell>
                 <TableCell data-testid="TableCell__44c7f5">

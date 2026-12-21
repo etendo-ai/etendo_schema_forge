@@ -126,6 +126,23 @@ describe('SifAttachmentsSection', () => {
     expect(queried).toEqual(expect.arrayContaining(['sub-001', 'sub-002']));
   });
 
+  it('keeps each record\'s files together, records in recordIds order (answer under its request)', () => {
+    stubPerRecord({
+      'sub-001': [
+        { id: 'f1-resp', name: 'F1_Respuesta.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.300Z' },
+        { id: 'f1-req', name: 'F1_Envio.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.100Z' },
+      ],
+      'sub-002': [
+        { id: 'f5-resp', name: 'F5_Respuesta.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.400Z' },
+        { id: 'f5-req', name: 'F5_Envio.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.200Z' },
+      ],
+    });
+    render(<SifAttachmentsSection {...baseProps} recordIds={['sub-001', 'sub-002']} />);
+
+    const names = screen.getAllByText(/\.xml$/).map((el) => el.textContent);
+    expect(names).toEqual(['F1_Envio.xml', 'F1_Respuesta.xml', 'F5_Envio.xml', 'F5_Respuesta.xml']);
+  });
+
   it('a record without files adds nothing and no empty table', () => {
     stubPerRecord({ 'sub-002': [{ id: 'f5', name: 'F5.xml', size: 1 }] });
     render(<SifAttachmentsSection {...baseProps} recordIds={['sub-001', 'sub-002']} />);
@@ -159,6 +176,74 @@ describe('SifAttachmentsSection', () => {
     screen.getByTestId('attachments-download-all').click();
     expect(downloadAllByRecord['sub-002']).toHaveBeenCalled();
     expect(downloadAllByRecord['sub-001']).not.toHaveBeenCalled();
+  });
+
+  // ETP-6284: each file shows facts of the record it hangs from (SII type / state).
+  const recordColumn = {
+    key: 'recordTag',
+    label: 'Record',
+    type: 'string',
+    render: (row) => <span data-testid={`record-tag-${row.id}`}>{row.recordTag}</span>,
+  };
+
+  it('merges each record\'s fields into its files and shows the extra columns', () => {
+    stubPerRecord({
+      'sub-001': [{ id: 'a', name: 'a.xml', size: 1 }],
+      'sub-002': [{ id: 'b', name: 'b.xml', size: 1 }],
+    });
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordIds={['sub-001', 'sub-002']}
+        recordFields={{ 'sub-001': { recordTag: 'F1' }, 'sub-002': { recordTag: 'F5' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.getByText('Record')).toBeInTheDocument();
+    expect(screen.getByTestId('record-tag-a')).toHaveTextContent('F1');
+    expect(screen.getByTestId('record-tag-b')).toHaveTextContent('F5');
+  });
+
+  it('decorates the files of a single record too', () => {
+    hookState.items = [{ id: 'a', name: 'a.xml', size: 1 }];
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordFields={{ 'sub-001': { recordTag: 'F1' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.getByTestId('record-tag-a')).toHaveTextContent('F1');
+  });
+
+  it('accepts a per-file function that sees the record\'s files in display order', () => {
+    hookState.items = [
+      { id: 'resp', name: 'X_Respuesta.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.300Z' },
+      { id: 'req', name: 'X_Envio.xml', size: 1, uploadedAt: '2026-11-19T13:41:20.100Z' },
+    ];
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordFields={{
+          'sub-001': (file, index, files) => ({ recordTag: index === files.length - 1 ? 'last' : 'first' }),
+        }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.getByTestId('record-tag-req')).toHaveTextContent('first');
+    expect(screen.getByTestId('record-tag-resp')).toHaveTextContent('last');
+    const names = screen.getAllByText(/\.xml$/).map((el) => el.textContent);
+    expect(names).toEqual(['X_Envio.xml', 'X_Respuesta.xml']);
+  });
+
+  it('hides the extra columns when no listed file has record fields', () => {
+    stubPerRecord({ 'sub-001': [{ id: 'a', name: 'a.xml', size: 1 }] });
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordIds={['sub-001', 'sub-002']}
+        recordFields={{ 'sub-002': { recordTag: 'F5' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.queryByText('Record')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('record-tag-a')).not.toBeInTheDocument();
   });
 
   it('falls back to recordId when recordIds is empty', () => {
