@@ -13,9 +13,6 @@ import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '../../lib/capabil
 
 export const CUSTOM_FIELD_KEY_PREFIX = 'cf:';
 
-/** Every custom-field list param. `_summary` refuses them all (400). */
-export const ATTR_LIST_PARAMS = Object.freeze(['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']);
-
 /**
  * ETP-6832 — the custom-field list params a `_distinct` value fetch leaves out: the grid payload and the sort shape
  * the list page only. `attrFilters` stays, so the backend narrows the dropdown values by the custom-field filter.
