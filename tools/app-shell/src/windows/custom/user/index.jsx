@@ -1,14 +1,16 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CircleNotchIcon, PaperPlaneRightIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon, PaperPlaneRightIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
+import { COMPANY_ACTIONS, useFeatureFlag } from '@/lib/flags';
 import UserPage from '@generated/user/generated/web/user/UserPage';
 import UserRolesTab from './UserRolesTab';
 import { AttachmentsTab } from '@/components/attachments';
 import { RoleSelectionProvider } from './roleSelectionContext.js';
 import { fetchUserRoleAssignments, saveUserRoleAssignments, ROLE_WRITE_CONFLICT_CODE } from '@/lib/userRoleAssignmentsApi.js';
-import { resendInvitation } from '@/lib/resendInvitationApi.js';
+import { resendInvitation, revokeInvitation } from '@/lib/resendInvitationApi.js';
+import { ConfirmDialog } from '@/components/OAuth2ClientDialog.jsx';
 import { promoteUserToAdmin, demoteUserFromAdmin } from '@/lib/promoteUserRoleApi.js';
 import { fetchRolesOverview } from '@/lib/rolesApi.js';
 import { useViewerRole } from '@/hooks/useViewerRole.js';
@@ -26,8 +28,29 @@ import OwnerBadge from './OwnerBadge.jsx';
 // eligibility gate exactly (that method is the real boundary; this list is only for
 // deciding whether to render the button at all). REVOKED is intentionally excluded — a
 // revoked invite must not be silently resurrected by an admin who forgot it was revoked;
-// ACCEPTED is excluded because there is nothing left to resend.
-const RESENDABLE_INVITATION_STATUSES = new Set(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED']);
+// ACCEPTED is excluded because there is nothing left to resend. DECLINED and LEFT (ETP-6733)
+// are resendable only once the user is active again: declining and leaving deactivate it, and
+// the server refuses the resend (INVITED_USER_INACTIVE) until the admin switches it back on.
+const RESENDABLE_INVITATION_STATUSES = new Set(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED',
+  'DECLINED', 'LEFT', 'REVOKED']);
+// ETP-6733 — REVOKED joins them once the admin revoked it: revoking switches the user off too.
+// Behind the `company-actions` flag, like "Revoke invitation" itself: off, a revoked invitation
+// is not resendable, as before ETP-6733.
+const REACTIVATION_FIRST_STATUSES = new Set(['DECLINED', 'LEFT', 'REVOKED']);
+// ETP-6733 — invitations the invitee has not answered, expired or not: the ones "Revoke
+// invitation" withdraws (CompanyInvitationService#revokeInvitation).
+const REVOCABLE_INVITATION_STATUSES = new Set(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED']);
+
+export function isRevocable(data) {
+  return REVOCABLE_INVITATION_STATUSES.has(data?.invitationStatus);
+}
+
+function isResendable(data, companyActionsEnabled) {
+  const status = data?.invitationStatus;
+  if (!RESENDABLE_INVITATION_STATUSES.has(status)) return false;
+  if (status === 'REVOKED' && !companyActionsEnabled) return false;
+  return !REACTIVATION_FIRST_STATUSES.has(status) || data?.active === true;
+}
 
 function sameIdSet(a, b) {
   if (a.length !== b.length) return false;
@@ -126,15 +149,14 @@ function ActiveStatusToggle({ data, recordId, token, apiBaseUrl, onRefresh }) {
  * DELIVERY_FAILED all become SENT or DELIVERY_FAILED again, per the actual send
  * outcome — not assumed optimistically).
  */
-function useResendInvitationExtraActions() {
+function useResendInvitationExtraActions(companyActionsEnabled) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [sending, setSending] = useState(false);
 
   return useCallback(({ data, onRefresh }) => {
     const id = data?.id;
-    const status = data?.invitationStatus;
-    if (!id || id === 'new' || !RESENDABLE_INVITATION_STATUSES.has(status)) return [];
+    if (!id || id === 'new' || !isResendable(data, companyActionsEnabled)) return [];
 
     const handleClick = async () => {
       setSending(true);
@@ -165,7 +187,67 @@ function useResendInvitationExtraActions() {
         </span>
       ),
     }];
-  }, [sending, ui]);
+  }, [sending, ui, companyActionsEnabled]);
+}
+
+/**
+ * ETP-6733 — "Revoke invitation" on the detail header of a user whose invitation is unanswered.
+ * Asks first (the user is switched off and the link stops working), then withdraws it; the record
+ * refreshes to the REVOKED pill and the inactive switch. Returns the action producer and the
+ * confirmation dialog, which the window renders next to its page.
+ */
+function useRevokeInvitationExtraActions() {
+  const ui = useUI();
+  const [target, setTarget] = useState(null);
+  const [revoking, setRevoking] = useState(false);
+
+  const extraActions = useCallback(({ data, onRefresh }) => {
+    const id = data?.id;
+    if (!id || id === 'new' || !isRevocable(data)) return [];
+    return [{
+      key: 'revoke-invitation',
+      disabled: revoking,
+      onClick: () => setTarget({ id, email: data?.email || data?.name || '', onRefresh }),
+      label: (
+        <span className="flex items-center gap-2" data-testid="RevokeInvitationButton">
+          <ProhibitIcon className="h-5 w-5 text-[#828FA3]" data-testid="Prohibit__RevokeInvitation" />
+          <span>{ui('revokeInvitationAction')}</span>
+        </span>
+      ),
+    }];
+  }, [revoking, ui]);
+
+  const handleConfirm = async () => {
+    if (!target || revoking) return;
+    setRevoking(true);
+    try {
+      await revokeInvitation(target.id);
+      toast.success(ui('revokeInvitationSuccessToast'));
+      setTarget(null);
+      target.onRefresh?.();
+    } catch (err) {
+      toast.error(ui(err?.code === 'INVITATION_NOT_REVOCABLE'
+        ? 'revokeInvitationNotRevocable' : 'revokeInvitationErrorFallback'));
+      setTarget(null);
+      target.onRefresh?.();
+    } finally {
+      setRevoking(false);
+    }
+  };
+
+  const dialog = (
+    <ConfirmDialog
+      open={target != null}
+      onOpenChange={(open) => { if (!open && !revoking) setTarget(null); }}
+      title={ui('revokeInvitationTitle')}
+      description={ui('revokeInvitationDescription', { email: target?.email ?? '' })}
+      confirmLabel={ui('revokeInvitationConfirm')}
+      variant="destructive"
+      loading={revoking}
+      onConfirm={handleConfirm} />
+  );
+
+  return { extraActions, dialog };
 }
 
 /**
@@ -423,7 +505,12 @@ export default function UserWindow(props) {
   const ui = useUI();
   const navigate = useNavigate();
   const { isSupportMode } = useSupportSession();
-  const resendInvitationExtraActions = useResendInvitationExtraActions();
+  // ETP-6733 — "Revoke invitation" (and resending a revoked one) ships behind this flag; the
+  // backend evaluates the same key and refuses the revoke with 403 `feature_disabled`.
+  const companyActionsEnabled = useFeatureFlag(COMPANY_ACTIONS);
+  const resendInvitationExtraActions = useResendInvitationExtraActions(companyActionsEnabled);
+  const { extraActions: revokeInvitationExtraActions, dialog: revokeInvitationDialog } =
+    useRevokeInvitationExtraActions();
   const adminRoleId = useAdminRoleId();
   const viewerRole = useViewerRole();
   const [selectedRoleIds, setSelectedRoleIds] = useState([]);
@@ -466,8 +553,11 @@ export default function UserWindow(props) {
   // ETP-4999 ordering), admin promote/demote appended after it.
   const combinedExtraActions = useCallback(
     // ETP-5351 — resend and promote/demote are refused (403 SUPPORT_SESSION_FORBIDDEN) in support mode.
-    (args) => (isSupportMode ? [] : [...resendInvitationExtraActions(args), ...adminPromotionExtraActions(args)]),
-    [isSupportMode, resendInvitationExtraActions, adminPromotionExtraActions],
+    (args) => (isSupportMode ? [] : [...resendInvitationExtraActions(args),
+      ...(companyActionsEnabled ? revokeInvitationExtraActions(args) : []),
+      ...adminPromotionExtraActions(args)]),
+    [isSupportMode, resendInvitationExtraActions, revokeInvitationExtraActions,
+      companyActionsEnabled, adminPromotionExtraActions],
   );
 
   useEffect(() => {
@@ -682,6 +772,7 @@ export default function UserWindow(props) {
         saveBusy={savingRoles || adminActionWorking}
         customTabs={customTabs}
         data-testid="UserPage__853799" />
+      {revokeInvitationDialog}
     </RoleSelectionProvider>
   );
 }

@@ -27,7 +27,9 @@ import DocumentStatusPill from '@/components/contract-ui/DocumentStatusPill.jsx'
  * next to this pill, see `index.jsx`'s `TopbarExtra`) something to sit beside instead
  * of floating with no status indicator. `ACCEPTED` gets its own green/success pill
  * (ETP-4999 — a blank cell for an accepted invitation reads as "no invitation was
- * ever sent", misleading for a user who already accepted theirs). `REVOKED`, `null`,
+ * ever sent", misleading for a user who already accepted theirs). `DECLINED` (ETP-6733,
+ * the invitee turned it down from "Mis empresas") and `LEFT` (ETP-6733, the member left the
+ * company from there) get a neutral pill, and so does `REVOKED` (ETP-6733, the admin revoked it). `null`,
  * and any unrecognized string still render nothing — there is genuinely no
  * outstanding/relevant invitation state to show in those cases.
  *
@@ -70,6 +72,37 @@ export default function PendingInvitationPill({ status, compact = false, 'data-t
         status={status}
         tone="neutral"
         label={ui(compact ? 'invitationExpiredGridBadge' : 'invitationExpiredBadge')}
+        data-testid={dataTestId} />
+    );
+  }
+  // ETP-6733 — the invitee declined from "Mis empresas". Neutral, like an expired one: the admin
+  // can re-invite once the (deactivated) user is switched back on.
+  if (status === 'DECLINED') {
+    return (
+      <DocumentStatusPill
+        status={status}
+        tone="neutral"
+        label={ui(compact ? 'invitationDeclinedGridBadge' : 'invitationDeclinedBadge')}
+        data-testid={dataTestId} />
+    );
+  }
+  // ETP-6733 — the member left the company from "Mis empresas". Same treatment as a decline.
+  if (status === 'LEFT') {
+    return (
+      <DocumentStatusPill
+        status={status}
+        tone="neutral"
+        label={ui(compact ? 'invitationLeftGridBadge' : 'invitationLeftBadge')}
+        data-testid={dataTestId} />
+    );
+  }
+  // ETP-6733 — the admin revoked an unanswered invitation from the user's detail header.
+  if (status === 'REVOKED') {
+    return (
+      <DocumentStatusPill
+        status={status}
+        tone="neutral"
+        label={ui(compact ? 'invitationRevokedGridBadge' : 'invitationRevokedBadge')}
         data-testid={dataTestId} />
     );
   }

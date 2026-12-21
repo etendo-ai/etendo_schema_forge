@@ -40,3 +40,24 @@ export async function resendInvitation(userId, language) {
   }
   return result;
 }
+
+/**
+ * ETP-6733 — withdraws the invitation `userId` has not answered (`PENDING`, `SENT`,
+ * `DELIVERY_FAILED`, expired or not) and switches the user off, freeing its seat. Refused with
+ * `INVITATION_NOT_REVOCABLE` for an accepted, declined, left or already revoked one. See
+ * `CompanyInvitationService#revokeInvitation`.
+ *
+ * @param {string} userId - AD_User_ID of the invited user.
+ * @returns {Promise<{status: 'success', invitation: {email: string, status: 'REVOKED'}}>}
+ */
+export async function revokeInvitation(userId) {
+  const params = new URLSearchParams({ AdUserId: userId });
+  const url = `${NEO_BASE}/revokeinvitation?${params.toString()}`;
+  const result = await fetchNeoWebhookJson(url, 'SFRevokeInvitation', resendFallback);
+  if (result.error) {
+    const error = new Error(result.message || 'SFRevokeInvitation rejected the request');
+    error.code = result.code;
+    throw error;
+  }
+  return result;
+}
