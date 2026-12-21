@@ -593,11 +593,18 @@ describe('DynamicStockView', () => {
     expect(screen.queryByText('Proveedor')).not.toBeInTheDocument();
   });
 
-  it('the movements have the same period picker as the product Movements tab, open on every date', async () => {
+  it('the movements have the same filter bar as the product Movements tab (direction and period), without the warehouse select', async () => {
     renderView();
     fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
     await screen.findByTestId('DynamicStockDrill__row');
-    expect(screen.getByTestId('DynamicStockDrill__dateRange')).toBeInTheDocument();
+    expect(screen.getByTestId('product-movements-direction')).toBeInTheDocument();
+    expect(screen.queryByTestId('product-movements-warehouse')).not.toBeInTheDocument();
+    // The only movement is a receipt: "Salidas" leaves nothing, "Entradas" keeps it, "Todos" brings it back.
+    fireEvent.click(screen.getByText('productMovementsOut'));
+    expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0);
+    fireEvent.click(screen.getByText('productMovementsIn'));
+    expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
+    fireEvent.click(screen.getByText('all'));
     expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
   });
 

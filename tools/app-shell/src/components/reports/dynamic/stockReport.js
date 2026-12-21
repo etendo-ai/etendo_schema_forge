@@ -287,14 +287,16 @@ function inRange(movement, range) {
 }
 
 /**
- * The movements that match the search box (document, warehouse and the type as the row names it), the type filter ('' = every kind) and the date `range`.
+ * The movements that match the search box (document, warehouse and the type as the row names it), the type filter ('' = every kind), the date `range` and the `direction` ('in' = quantity above 0, 'out' = below 0, the product tab's rule).
  * `typeLabel(row)` is the visible type of the row (without it the type is not searched). `range` is `{ from, to }` local-day `Date`s (`getDateBounds`), a null side = no limit: the movements of the period picker.
  */
-export function filterMovements(rows, { search = '', type = '', typeLabel = null, range = null } = {}) {
+export function filterMovements(rows, { search = '', type = '', typeLabel = null, range = null, direction = 'all' } = {}) {
   const needle = norm(search).trim();
   return (rows || []).filter((r) => {
     if (type && movementKind(r) !== type) return false;
     if (!inRange(r, range)) return false;
+    if (direction === 'in' && !(Number(r.qty) > 0)) return false;
+    if (direction === 'out' && !(Number(r.qty) < 0)) return false;
     if (!needle) return true;
     return [r.document_no, r.warehouse_name, typeLabel ? typeLabel(r) : null].some((v) => norm(v).includes(needle));
   });

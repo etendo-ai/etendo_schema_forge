@@ -180,7 +180,7 @@ describe('stock movements', () => {
     expect(movementsSummary([], undefined)).toEqual({ opening: 0, ins: 0, outs: 0, closing: 0 });
   });
 
-  it('filterMovements: by search (document, warehouse, the type as named), by type and by date range; the partner and the date text are not searched', () => {
+  it('filterMovements: by search (document, warehouse, the type as named), by type, by direction and by date range; the partner and the date text are not searched', () => {
     const dated = [{ ...rows[0], movement_date: '2026-03-01' }, { ...rows[1], movement_date: '2026-03-02' }];
     expect(filterMovements(rows, { search: 'gs-9' })).toHaveLength(1);
     expect(filterMovements(rows, { search: 'urgent' })).toHaveLength(0);
@@ -193,6 +193,7 @@ describe('stock movements', () => {
     expect(filterMovements(dated, { range: { from: day(2026, 4, 1), to: null } })).toHaveLength(0);
     expect(filterMovements(dated, { range: { from: null, to: null } })).toHaveLength(2);
     expect(filterMovements(dated, { search: '2026-03-02' })).toHaveLength(0);
+    expect([filterMovements(rows, { direction: 'in' }).length, filterMovements(rows, { direction: 'out' }).length, filterMovements(rows, { direction: 'all' }).length]).toEqual([1, 1, 2]);
     expect(filterMovements(rows, { type: 'in' })).toHaveLength(1);
     expect(filterMovements(rows, { search: 'gr-1', type: 'out' })).toHaveLength(0);
     expect(filterMovements(rows, {})).toHaveLength(2);
