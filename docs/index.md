@@ -138,6 +138,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | File | Description |
 |------|-------------|
 | [surveys.md](surveys.md) | **In-app survey system (NPS/CSAT)**: architecture, survey types, anti-fatigue rules, localStorage schema, how to add a new survey or emit a trigger from a window |
+| [copilot-chat-composer.md](copilot-chat-composer.md) | **Copilot chat composer**: 3-line auto-growing input, Enter / Alt+Enter / Shift+Enter and IME rules, pasting images into the attachments, emoji button, and the header new-conversation button in the compact view |
 | [copilot-markdown-rendering.md](copilot-markdown-rendering.md) | **Copilot markdown renderer**: the hand-rolled renderer behind the chat bubble, the supported markdown subset and what is deliberately NOT supported, the three-class href policy (external / in-app `<Link>` / degrade to literal text), and why `assertInternalPath` normalizes `\` and TAB/LF/CR before deciding |
 | [developer-tools.md](developer-tools.md) | CLI tools used by the team: RTK (token optimization) and GWS (Google Workspace CLI) |
 | [agent-guide/agent-dispatch.md](agent-guide/agent-dispatch.md) | Agent roster, dispatch table and coordinator duties (moved out of CLAUDE.md) |
