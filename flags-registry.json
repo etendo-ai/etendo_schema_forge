@@ -1683,6 +1683,7 @@
         "tools/app-shell/src/components/reports/dynamic/stockReport.js"
       ],
       "$pathsComment": "Owned code only: the Stock view, its panel, table, KPI strip, drill panel and its pure helpers. dynamicReports.js, ReportViewerPage.jsx, reportTelemetry.js, the locale files and the stock contracts are shared toggle points, not owned.",
+      "$deferredItemsClosedComment": "CLOSED 2026-12-21 by ETP-6862 — `sync-report-helpers-check-broken` (kind: open) is retired, not deleted quietly: the tooling it described no longer exists. scripts/sync-report-helpers.mjs, templates/reports/helpers/parity.json and the make targets sync-report-helpers / sync-report-helpers-check were removed; the import rewrite the report-server assembly needs moved to scripts/relativize-report-helpers-import.mjs. The original consequence, checked rather than assumed: a helper changed or missing on one side is now caught by schema_forge_core scripts/check-cross-repo-duplicates.mjs, which registers all three helper modules under `moved` (scripts/cross-repo-duplicates.json) and fails when this repo's templates/reports/helpers copy differs from core's cli/src module beyond the report-i18n import line; the two ETP-6417 guard tests stay as a second layer. Remaining limit, not new debt of this feature: that check runs on core PRs (against the same-named etendo_schema_forge branch, else main) and daily against main, so a change made only in this repo is caught by the daily run after it lands; the schema_forge-side workflow is a separate follow-up owned by another team. Refs: schema_forge_core .github/workflows/cross-repo-duplicates.yml; docs/repo-topology.md — 'The one tree that is NOT published'.",
       "deferredItems": [
         {
           "id": "stock-kpi-definition-pending",
@@ -1708,15 +1709,6 @@
           "refs": [
             "com.etendoerp.go docs/neo-headless.md — Stock report selectors",
             "tools/app-shell/vite-plugins/report-api.js — report-selectors handler"
-          ]
-        },
-        {
-          "id": "sync-report-helpers-check-broken",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. Repo-wide tooling, not stock-specific: the stock templates are its only current consumer. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
-          "refs": [
-            "Makefile — sync-report-helpers-check",
-            "scripts/assemble-report-server-context.sh — TEMPLATE PRECEDENCE"
           ]
         },
         {
