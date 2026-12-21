@@ -17,6 +17,11 @@ name: MCP KR2.1 comparison
 # The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
 # run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
 #
+# ETP-6861: a run may stop halfway (the model's provider rejects the model, or a target's MCP keeps
+# rejecting a refreshed token). What it measured is still sent — the KR applies it as a patch — but
+# the summary says `execution.evaluation: partial`, the run gets a warning, and a partial Holded
+# side never becomes the reference.
+#
 # Secrets:
 #   ETENDO_PROXY_API_KEY        LLM gateway key (config.ci.toml api_key_env)
 #   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-prod and holded
@@ -123,11 +128,20 @@ jobs:
           fi
           echo "compare_id=$compare_id" >> "$GITHUB_OUTPUT"
           echo "official=$(jq -r .official "runs/$compare_id/summary.json")" >> "$GITHUB_OUTPUT"
+          evaluation=$(jq -r '.execution.evaluation // "unknown"' "runs/$compare_id/summary.json")
+          echo "evaluation=$evaluation" >> "$GITHUB_OUTPUT"
+          if [ "$evaluation" = partial ]; then
+            echo "::warning::run $compare_id is a PARTIAL evaluation: $(jq -r \
+              '"\(.execution.stopReason.detail // "stopped"); \(.execution.startedAttempts) of \(.execution.plannedAttempts) attempts"' \
+              "runs/$compare_id/summary.json")"
+          fi
           cat "runs/$compare_id/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the Holded reference
-        # Only a measured, official Holded side becomes the reference the weekly runs reuse.
-        if: steps.holded.outputs.measure == 'true' && steps.compare.outputs.official == 'true'
+        # Only a measured, official and complete Holded side becomes the reference the weekly runs reuse.
+        if: >-
+          steps.holded.outputs.measure == 'true' && steps.compare.outputs.official == 'true'
+          && steps.compare.outputs.evaluation == 'complete'
         env:
           GH_TOKEN: ${{ github.token }}
           COMPARE_ID: ${{ steps.compare.outputs.compare_id }}

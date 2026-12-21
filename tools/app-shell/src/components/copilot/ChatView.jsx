@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
-import { Input } from '@/components/ui/input.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
@@ -11,6 +10,56 @@ import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 import { MessageRating } from './MessageRating.jsx';
+import { EmojiPicker } from './EmojiPicker.jsx';
+
+// Same field look as the shadcn Input, as a multi-line box (the project has no Textarea primitive).
+const TEXTAREA_CLASS =
+  'flex w-full min-h-[4.5rem] max-h-44 resize-none overflow-y-auto rounded-t-xl border-0 bg-transparent px-3 py-2 text-sm leading-5 text-text-primary placeholder:text-text-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:text-text-disabled';
+
+const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
+
+// Does the file input's `accept` ("image/*,.pdf,application/pdf") allow this file? No accept = anything.
+function isAccepted(file, accept) {
+  const tokens = String(accept || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const type = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  return tokens.some((token) => {
+    if (token.startsWith('.')) return name.endsWith(token);
+    if (token.endsWith('/*')) return type.startsWith(token.slice(0, -1));
+    return type === token;
+  });
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Images pasted from the clipboard all arrive as "image.png": give them a readable, unique name.
+function nameClipboardImage(file, index, total) {
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const ext = IMAGE_EXTENSIONS[file.type] || (file.type.split('/')[1] || 'png').split('+')[0];
+  const suffix = total > 1 ? `-${index + 1}` : '';
+  return new File([file], `imagen-${stamp}${suffix}.${ext}`, { type: file.type, lastModified: file.lastModified });
+}
+
+// The accepted image files of a paste event ([] when the paste carries text or no acceptable image).
+function pastedImages(clipboardData, accept) {
+  if (!clipboardData) return [];
+  // A paste that carries text (e.g. cells copied from a spreadsheet also bring a picture) stays a text paste.
+  if (clipboardData.getData?.('text/plain')) return [];
+  let files = Array.from(clipboardData.files || []);
+  if (files.length === 0) {
+    files = Array.from(clipboardData.items || [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile?.())
+      .filter(Boolean);
+  }
+  const images = files.filter((file) => (file.type || '').startsWith('image/') && isAccepted(file, accept));
+  return images.map((file, index) => nameClipboardImage(file, index, images.length));
+}
+
+// Does this drag carry files (and not, say, a text selection)?
+const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
@@ -87,8 +136,150 @@ export function ChatView({
     onFilePick?.();
   }, [onFilePick]);
 
+  const canSend = !((!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending);
+
+  // Grow with the text up to the CSS max-height (then it scrolls).
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+  }, [input]);
+
+  // Caret bookkeeping. `lastCaret` is where the caret must be after an insertion (null = none pending).
+  // `userCaret` is the last position/selection the user actually set (typing, click, arrows); null = never
+  // (the auto-focus on mount does not count: its caret is the browser's default, often 0).
+  const lastCaret = React.useRef(null);
+  const userCaret = React.useRef(null);
+  const rememberSelection = React.useCallback((e) => {
+    const el = e.currentTarget;
+    userCaret.current = { start: el.selectionStart, end: el.selectionEnd };
+  }, []);
+
+  const applyCaret = React.useCallback(() => {
+    const el = inputRef.current;
+    if (!el || lastCaret.current == null) return;
+    el.setSelectionRange(lastCaret.current, lastCaret.current);
+  }, []);
+
+  // Once the controlled value has re-rendered, put the caret after the inserted text.
+  React.useLayoutEffect(() => {
+    applyCaret();
+  }, [input, applyCaret]);
+
+  const insertAtCursor = React.useCallback(
+    (text) => {
+      // Last selection the user made; else the live one, unless it is the untouched default (0,0):
+      // then append at the end rather than trusting the browser's default caret.
+      const el = inputRef.current;
+      const live = el ? { start: el.selectionStart, end: el.selectionEnd } : null;
+      const sel = userCaret.current || (live && (live.start || live.end) ? live : null);
+      const start = sel ? Math.min(sel.start, input.length) : input.length;
+      const end = sel ? Math.min(sel.end, input.length) : input.length;
+      lastCaret.current = start + text.length;
+      userCaret.current = { start: lastCaret.current, end: lastCaret.current };
+      onInputChange?.(input.slice(0, start) + text + input.slice(end));
+    },
+    [input, onInputChange],
+  );
+
+  // The popover returns focus after closing; set the caret again once that has settled.
+  const handleEmojiClosed = React.useCallback(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    applyCaret();
+    requestAnimationFrame(() => {
+      applyCaret();
+      lastCaret.current = null;
+    });
+  }, [applyCaret]);
+
+  const handleKeyDown = React.useCallback(
+    (e) => {
+      if (e.key !== 'Enter') return;
+      // Never send (or break a line) while an IME is composing: Enter confirms the composition.
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.shiftKey) return; // native newline
+      if (e.altKey) {
+        // Browsers do not insert a newline on Alt+Enter by themselves.
+        e.preventDefault();
+        if (!e.currentTarget.readOnly) insertAtCursor('\n');
+        return;
+      }
+      e.preventDefault();
+      if (canSend) handleSubmit(e);
+    },
+    [canSend, handleSubmit, insertAtCursor],
+  );
+
+  const handlePaste = React.useCallback(
+    (e) => {
+      if (!onFileChange || isSending) return;
+      const images = pastedImages(e.clipboardData, accept);
+      if (images.length === 0) return;
+      e.preventDefault();
+      // The same entry point as the paperclip's file input.
+      onFileChange({ target: { files: images, value: '' } });
+    },
+    [onFileChange, accept, isSending],
+  );
+
+  // Drag & drop of files anywhere over the panel. A counter copes with nested dragenter/dragleave.
+  const [dragging, setDragging] = React.useState(false);
+  const dragDepth = React.useRef(0);
+  const dropEnabled = Boolean(onFileChange) && !isSending;
+
+  React.useEffect(() => {
+    if (!dropEnabled) {
+      dragDepth.current = 0;
+      setDragging(false);
+    }
+  }, [dropEnabled]);
+
+  const handleDragEnter = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  };
+  const handleDragOver = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    e.preventDefault(); // required so the browser lets us drop
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  };
+  const handleDragLeave = (e) => {
+    if (!dropEnabled || !dragHasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  };
+  const handleDrop = (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault(); // never let the browser open the file
+    dragDepth.current = 0;
+    setDragging(false);
+    if (!dropEnabled) return;
+    const dropped = Array.from(e.dataTransfer?.files || []).filter((file) => isAccepted(file, accept));
+    if (dropped.length === 0) return;
+    // The same entry point as the paperclip's file input.
+    onFileChange({ target: { files: dropped, value: '' } });
+  };
+
   return (
-    <>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      data-testid="DropZone__61b427">
+      {dragging && (
+        <div
+          className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary"
+          data-testid="DropOverlay__61b427">
+          {ui('copilotDropFilesHere')}
+        </div>
+      )}
       {/* Message area */}
       <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-4">
         {error && (
@@ -246,7 +437,7 @@ export function ChatView({
       {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
+      <form onSubmit={handleSubmit} className="w-full p-3" data-testid="Form__61b427">
         {/* Hidden real file input */}
         <input
           ref={fileInputRef}
@@ -257,38 +448,62 @@ export function ChatView({
           onChange={onFileChange}
         />
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          onClick={handleFilePick}
-          disabled={isSending}
-          aria-label={ui('copilotAttachFile')}
-          data-testid="Button__61b427">
-          <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
-        </Button>
+        <div
+          className="flex w-full flex-col rounded-xl border border-input bg-background focus-within:ring-2 focus-within:ring-focus-ring"
+          data-testid="Composer__61b427">
+          <textarea
+            ref={inputRef}
+            rows={3}
+            value={input}
+            onChange={(e) => {
+              rememberSelection(e);
+              onInputChange?.(e.target.value);
+            }}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            onKeyUp={rememberSelection}
+            onMouseUp={rememberSelection}
+            onBlur={(e) => userCaret.current && rememberSelection(e)}
+            placeholder={inputPlaceholder || ui('askSomething')}
+            title={ui('copilotInputHint')}
+            className={TEXTAREA_CLASS}
+            disabled={isSending && !keepInputFocus}
+            readOnly={keepInputFocus && isSending}
+            data-testid="Input__61b427" />
 
-        <Input
-          ref={inputRef}
-          value={input}
-          onChange={(e) => onInputChange?.(e.target.value)}
-          placeholder={inputPlaceholder || ui('askSomething')}
-          className="flex-1 h-9"
-          disabled={isSending && !keepInputFocus}
-          readOnly={keepInputFocus && isSending}
-          data-testid="Input__61b427" />
+          <div className="flex items-center justify-between gap-2 px-2 pb-2" data-testid="Toolbar__61b427">
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={handleFilePick}
+                disabled={isSending}
+                aria-label={ui('copilotAttachFile')}
+                data-testid="Button__61b427">
+                <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
+              </Button>
 
-        <Button
-          type="submit"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
-          aria-label={ui('send')}
-          data-testid="Button__61b427">
-          <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
-        </Button>
+              <EmojiPicker
+                onSelect={insertAtCursor}
+                onClosed={handleEmojiClosed}
+                disabled={isSending}
+                data-testid="EmojiPicker__61b427" />
+            </div>
+
+            <Button
+              type="submit"
+              size="icon"
+              className="h-8 w-8 shrink-0"
+              disabled={!canSend}
+              aria-label={ui('send')}
+              data-testid="Button__61b427">
+              <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
+            </Button>
+          </div>
+        </div>
       </form>
-    </>
+    </div>
   );
 }

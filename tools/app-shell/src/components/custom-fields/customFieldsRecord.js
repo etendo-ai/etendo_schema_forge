@@ -1,8 +1,8 @@
 /**
- * ETP-6590 — pure helpers of the "Custom fields" record tab (CustomFieldsTab.jsx): turn the record answer of
- * `GET /sws/neo/attribute-definition/attributeDefinition?attrSpec&attrRecord` (ETP-6588) into the field
- * descriptors and form values `EntityForm` renders, and the user's edits back into the merge payload of
- * `POST /sws/neo/attribute-definition/attributeValue`.
+ * ETP-6590 — pure helpers of the "Custom fields" record tab (CustomFieldsTab.jsx): turn the record answer (read
+ * through the record's window with `attrValues=true` and mapped by `customFieldsApi.toRecordFields`, ETP-6747) into
+ * the field descriptors and form values `EntityForm` renders, and the user's edits back into the merge payload
+ * (`_customFields`) of the record's `PATCH`.
  *
  * Values live in the form as strings, the way EntityForm reports them: text as typed, a number as its clean
  * dot-decimal string (MaskedAmountInput), a date as `yyyy-MM-dd` (DateField), a list value as its option key.
@@ -10,6 +10,14 @@
  */
 import { formatPlainDecimal } from '../../lib/formatCurrency.js';
 import { parseCalendarDate } from '../../lib/dateOnly.js';
+
+/**
+ * ETP-6747 — the most characters a text value holds: the length of `ETGO_ATTR_RECORD_VALUE.VALUE_TEXT`. NEO reads it
+ * from its model and refuses a longer value (422 `invalid_value`, `ETGO_CustomFieldValueTooLong`); the record answer
+ * does not carry it, so the input repeats it here, in this one place, to stop typing at the limit instead of failing
+ * on save. Change it together with the column.
+ */
+export const CUSTOM_FIELD_TEXT_MAX_LENGTH = 2000;
 
 /** Definition `dataType` → EntityForm field `type`. A type outside this map is not rendered. */
 const FIELD_TYPE_BY_DATA_TYPE = Object.freeze({ T: 'string', N: 'decimal', D: 'date', L: 'select' });
@@ -40,6 +48,7 @@ export function toFormFields(definitions, locale) {
       // would drop the empty option of a list and set the native `required` attribute.
       requiredVisual: def.mandatory === true,
     };
+    if (def.dataType === 'T') field.maxLength = CUSTOM_FIELD_TEXT_MAX_LENGTH;
     if (def.dataType === 'L') {
       field.options = (Array.isArray(def.options) ? def.options : []).map(option => {
         const label = String(option?.label ?? option?.value ?? '');
@@ -48,6 +57,11 @@ export function toFormFields(definitions, locale) {
     }
     return field;
   });
+}
+
+/** The text fields whose form value reached their `maxLength` (ETP-6747): the input stops there, so say why. */
+export function textFieldsAtLimit(fields, values) {
+  return fields.filter(field => field.maxLength != null && String(values?.[field.key] ?? '').length >= field.maxLength);
 }
 
 /** A local-calendar `Date` as `yyyy-MM-dd`, read with local getters (the counterpart of parseCalendarDate). */
@@ -95,6 +109,19 @@ export function changedKeys(stored, draft, definitions) {
   return definitions
     .filter(def => Object.hasOwn(draft, def.id) && normalized(draft[def.id]) !== normalized(stored[def.id]))
     .map(def => def.id);
+}
+
+/**
+ * ETP-6747: the draft after a re-read. A drafted key whose stored value changed on the server since the previous read
+ * is dropped (another writer changed that field: saving the draft would overwrite them in silence); a key the server
+ * did not change keeps the user's edit. Returns `draft` itself when nothing is dropped.
+ */
+export function keepUnchangedDrafts(draft, before, after) {
+  const dropped = Object.keys(draft).filter(key => normalized(before[key]) !== normalized(after[key]));
+  if (dropped.length === 0) return draft;
+  const next = { ...draft };
+  for (const key of dropped) delete next[key];
+  return next;
 }
 
 /** A form string as the wire value of its type: `null` deletes, a number is sent as a JSON number. */

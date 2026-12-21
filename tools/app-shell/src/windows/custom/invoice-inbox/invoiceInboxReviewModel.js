@@ -774,7 +774,7 @@ function localSelectProduct(doc, op, hint) {
     lines: mapLine(linesOf(doc), op.index, (line) => ({
       ...line,
       product: {
-        ...omitKeys(line.product ?? {}, ['new']),
+        ...omitKeys(line.product ?? {}, ['new', 'historyMatch']),
         state: 'linked', matchedBy: 'manual', id: op.id, name: hint.name,
         details: { name: hint.name ?? '', searchKey: hint.searchKey ?? '' },
       },

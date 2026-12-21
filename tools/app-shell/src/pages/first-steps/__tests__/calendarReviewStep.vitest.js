@@ -90,3 +90,18 @@ describe('calendarReviewStep — review required', () => {
     expect(toggleableStepIds(PLAN_PRODUCTIVE)).not.toContain('calendar-review');
   });
 });
+
+describe('calendarReviewStep — mandatory flag', () => {
+  it('marks the calendar review as mandatory', () => {
+    expect(CALENDAR_REVIEW_STEP.mandatory).toBe(true);
+  });
+
+  it('leaves every catalogue step and the data-transfer step non-mandatory', () => {
+    expect(FIRST_STEPS.filter((step) => step.mandatory)).toEqual([]);
+    const transfer = visibleFirstSteps(PLAN_PRODUCTIVE,
+      demoDataTransferStepState({ available: true, status: 'NOT_REQUESTED' }), NO_CALENDAR_REVIEW)
+      .find((step) => step.action === 'dataTransfer');
+    expect(transfer).toBeDefined();
+    expect(transfer.mandatory).toBeFalsy();
+  });
+});

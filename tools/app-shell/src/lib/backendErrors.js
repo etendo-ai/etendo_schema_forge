@@ -453,6 +453,8 @@ const BACKEND_ERROR_MAP = {
 // M_MOVEMENT_POST, M_INVENTORY_POST and M_INTERNAL_CONSUMPTION_POST1, so stock movements,
 // physical inventory and internal consumption get it for free.
 const BACKEND_ERROR_KEY_MAP = {
+  // ETP-6112 - duplicate fiscal year (409 duplicate_key); messageParams.fiscalYear is interpolated.
+  ETGO_FiscalYearDuplicate: 'backendError.fiscalYearDuplicate',
   ProductNotNullAndMovementQtyZero: 'backendError.docLinesWithoutQuantity',
   InoutLineWithoutLocator: 'backendError.docLinesWithoutLocator',
   LocatorWithNotAvailableStatus: 'backendError.docLinesLocatorNotAvailable',

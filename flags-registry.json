@@ -1227,7 +1227,7 @@
     },
     {
       "id": "invoice-inbox",
-      "description": "Invoice Inbox (epic ETP-6046; ETP-6047 flag and upload, ETP-6048 background reading): incoming supplier documents uploaded, run through OCR and turned into purchase invoices. Backend-only flag for now, evaluated per account. Off refuses the inbox upload endpoint before any OCR work is enqueued, every read of the invoice-inbox spec and the discard action (ETP-6049) (403 feature_disabled); the background worker that reads each accepted document (OCR, matching, validation) is only reachable through that upload. The ETGO_INCOMING_DOCUMENT table and the Invoice Inbox window ship unconditionally: the flag gates behaviour, not schema.",
+      "description": "Invoice Inbox (epic ETP-6046; ETP-6047 flag and upload, ETP-6048 background reading): incoming supplier documents uploaded, run through OCR and turned into purchase invoices. Backend-only flag for now, evaluated per account. Off refuses the inbox upload endpoint before any OCR work is enqueued, every read of the invoice-inbox spec and the discard action (ETP-6049) (403 feature_disabled); the same gate protects organization email settings and history (ETP-6522). The ETGO_INCOMING_DOCUMENT table and the Invoice Inbox window ship unconditionally: the flag gates behaviour, not schema.",
       "owner": "ivanrobledofutit",
       "jira": "ETP-6047",
       "created": "2026-11-02",
@@ -1254,9 +1254,10 @@
           ]
         }
       },
-      "$gatingComment": "ONE evaluator, the backend (InvoiceInboxFlag), evaluated at REQUEST ENTRY. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user, via GoAccountResolver.currentAccountEmail()>).with(clientId); the targeting key, `Email` and lowercase `email` carry the account. Datadog rules are written on the lowercase `email` attribute only (never identifier, percentage or tenant attribute), because the web client and the backend use different targeting keys. With no resolvable account the context carries clientId only and the default stays off; never throws. The asynchronous OCR worker has no OBContext user, so it must NOT re-evaluate the flag; off-request callers use InvoiceInboxFlag.isEnabled(accountEmail, clientId) with values captured at request entry. Local: etendo.go.flags.invoice-inbox / ETGO_FLAG_INVOICE_INBOX (Tomcat restart). Hosted rollout: create the boolean setting `invoice-inbox` (default false) in Datadog Experimental/Production BEFORE targeting anyone. Toggle points: (1) InvoiceInboxUploadEndpoint (POST /sws/neo/invoice-inbox/upload), which refuses with 403 feature_disabled before reading the multipart; (2) since ETP-6049, SFWindowAccessMap publishes the same evaluation as capabilities.invoiceInbox, read by the SPA in two places only: the menu item (menu.json capability key) and the page guard (windows/custom/invoice-inbox/index.jsx). Still ONE evaluator: the browser never evaluates the flag. The capability is NOT access control by itself, but the API is gated too: (3) InvoiceInboxHeaderHandler, an @NeoExtension(spec=invoice-inbox, entity=header) pre-hook, refuses EVERY request on the spec (REST list/getById and MCP etendo_list/etendo_get, same NeoExtensionDispatcher READ surface) with the same 403 feature_disabled when the flag is off; flag on it returns null and the default handling runs, except for the header actions (.../header/{id}/action/<name>): discard (POST, ETP-6049), review (GET), apply and mark-reviewed (POST) (ETP-6050 S1/S2), which the same handle serves AFTER the flag check, so every action is behind the same gate with no second evaluation point; the four actions are hidden from MCP (SPA-only surface); the page itself also requires the window access. A flag change reaches the SPA on the next access-map load. ETP-6048 adds no second evaluator: everything it added is only REACHABLE through that gated upload. The worker (InvoiceInboxProcessor, which the upload endpoint feeds through InvoiceInboxProcessor.submit) and the sweeper never evaluate the flag by design: a PROCESSING row exists only because the flag was on at upload, so turning the flag off does NOT stop rows already queued or processing. Pieces that run REGARDLESS of the flag (removal cost and blast radius): (a) InvoiceInboxSweeperStartup, a SessionAwareStartup that runs at every startup and every 2 minutes and scans etgo_incoming_document for stalled PROCESSING rows, a no-op when the table has none; (b) the SHARED OCR schema ocr/ocr-config.json gained total_amount (number|null, in required) and, in ETP-6050 S2, the line keys discount_percent and discount_amount (number|null, in required), whose descriptions tell the model the unit price is the printed price BEFORE the discount; the single-invoice 'Extraer y completar' flow and the MCP OCR tools ignore the discount, so for a discounted invoice those lines may now show at the gross printed price (known effect; mapping the discount in the single-invoice flow is a follow-up), which also changes the schema served by GET /sws/neo/ocrconfig to the SPA 'Extraer y completar' of /purchase-invoice and to the MCP: verified manually and by the 577 SPA vitests, no behavior change; (c) shared OCR client changes: OcrUnavailableException.retryable (the old constructor stays retryable) and CopilotOcrServiceClient classifying HTTP failures through HttpStatusException; (d) ReceiverTaxIdCheck now delegates to the new TaxIdNormalizer; (e) PurchaseInvoiceOcrLookups has new vendorsByTaxId and vendorTaxId, organizationTaxId now reads through OBDal.getInstance(), and selector failures log WARN, while OcrLookups gained default methods vendorsByTaxId and vendorTaxId; (f) three new columns on ETGO_INCOMING_DOCUMENT (PROCESSING_ATTEMPTS, PROCESSING_LEASE, PROCESSED_AT) ship unconditionally: the flag gates behaviour, not schema.",
+      "$gatingComment": "ONE evaluator, the backend (InvoiceInboxFlag), evaluated at REQUEST ENTRY. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user, via GoAccountResolver.currentAccountEmail()>).with(clientId); the targeting key, `Email` and lowercase `email` carry the account. Datadog rules are written on the lowercase `email` attribute only (never identifier, percentage or tenant attribute), because the web client and the backend use different targeting keys. With no resolvable account the context carries clientId only and the default stays off; never throws. The asynchronous OCR worker has no OBContext user, so it must NOT re-evaluate the flag; off-request callers use InvoiceInboxFlag.isEnabled(accountEmail, clientId) with values captured at request entry. Local: etendo.go.flags.invoice-inbox / ETGO_FLAG_INVOICE_INBOX (Tomcat restart). Hosted rollout: create the boolean setting `invoice-inbox` (default false) in Datadog Experimental/Production BEFORE targeting anyone. Toggle points: (1) InvoiceInboxUploadEndpoint (POST /sws/neo/invoice-inbox/upload), which refuses with 403 feature_disabled before reading the multipart; (2) since ETP-6049, SFWindowAccessMap publishes the same evaluation as capabilities.invoiceInbox, read by the SPA in two places only: the menu item (menu.json capability key) and the page guard (windows/custom/invoice-inbox/index.jsx). Still ONE evaluator: the browser never evaluates the flag. The capability is NOT access control by itself, but the API is gated too: (3) InvoiceInboxHeaderHandler, an @NeoExtension(spec=invoice-inbox, entity=header) pre-hook, refuses EVERY request on the spec (REST list/getById and MCP etendo_list/etendo_get, same NeoExtensionDispatcher READ surface) with the same 403 feature_disabled when the flag is off; flag on it returns null and the default handling runs, except for the header actions (.../header/{id}/action/<name>): discard (POST, ETP-6049), review (GET), apply and mark-reviewed (POST) (ETP-6050 S1/S2), which the same handle serves AFTER the flag check, so every action is behind the same gate with no second evaluation point; the four actions are hidden from MCP (SPA-only surface); the page itself also requires the window access. A flag change reaches the SPA on the next access-map load. ETP-6522 gates InvoiceMailSettingsEndpoint GET and PUT at request entry. Previously activated aliases process receipts independently of the interactive session. The worker (InvoiceInboxProcessor, which the upload endpoint feeds through InvoiceInboxProcessor.submit) and the sweeper never evaluate the flag by design: turning the flag off does NOT stop rows already queued or processing. Pieces that run REGARDLESS of the flag (removal cost and blast radius): (a) InvoiceInboxSweeperStartup, a SessionAwareStartup that runs at every startup and every 2 minutes and scans etgo_incoming_document for stalled PROCESSING rows, a no-op when the table has none; (b) the SHARED OCR schema ocr/ocr-config.json gained total_amount (number|null, in required) and, in ETP-6050 S2, the line keys discount_percent and discount_amount (number|null, in required), whose descriptions tell the model the unit price is the printed price BEFORE the discount; the single-invoice 'Extraer y completar' flow and the MCP OCR tools ignore the discount, so for a discounted invoice those lines may now show at the gross printed price (known effect; mapping the discount in the single-invoice flow is a follow-up), which also changes the schema served by GET /sws/neo/ocrconfig to the SPA 'Extraer y completar' of /purchase-invoice and to the MCP: verified manually and by the 577 SPA vitests, no behavior change; (c) shared OCR client changes: OcrUnavailableException.retryable (the old constructor stays retryable) and CopilotOcrServiceClient classifying HTTP failures through HttpStatusException; (d) ReceiverTaxIdCheck now delegates to the new TaxIdNormalizer; (e) PurchaseInvoiceOcrLookups has new vendorsByTaxId and vendorTaxId, organizationTaxId now reads through OBDal.getInstance(), and selector failures log WARN, while OcrLookups gained default methods vendorsByTaxId and vendorTaxId; (f) three new columns on ETGO_INCOMING_DOCUMENT (PROCESSING_ATTEMPTS, PROCESSING_LEASE, PROCESSED_AT) ship unconditionally: the flag gates behaviour, not schema.",
       "paths": [
         "tools/app-shell/src/windows/custom/invoice-inbox/index.jsx",
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxToolbar.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxTable.jsx",
@@ -1328,6 +1329,9 @@
             "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useProcessingRowsPoll.vitest.js",
             "expected": true,
             "note": "ETP-6049 (tester-functional, fake timers): polls only with PROCESSING ids, backoff 3 s to 30 s, reset on change and resetKey, gives up after 15 min, paused while document hidden."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxEmailSettings.vitest.jsx"
           },
           {
             "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
@@ -3479,9 +3483,11 @@
         "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
         "tools/app-shell/src/pages/custom-fields/customFieldsApi.js",
         "tools/app-shell/src/pages/custom-fields/customFieldTargets.js",
-        "gateway/src/public-api/custom-fields.ts"
+        "gateway/src/public-api/custom-fields.ts",
+        "tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx",
+        "tools/app-shell/src/pages/custom-fields/customFieldWindows.js"
       ],
-      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol.",
+      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol. ETP-6592 adds the generic CustomFieldsTab (also mounted by the hand-written financial-account detail) and customFieldWindows.js (Settings offers only the windows whose contract opts into window.customFields). The financial-account index.jsx and DetailTabs.jsx are deliberately NOT listed: they are shared window files that only hold toggle points (CUSTOM_FIELDS_CAPABILITY in index.jsx, the customFields tab definition in DetailTabs.jsx), found by the symbols and counted as removal cost.",
       "testSpecs": {
         "unit": [
           {
@@ -3498,6 +3504,41 @@
           },
           {
             "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.entityForm.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldWindows.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/index.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/DetailTabs.vitest.jsx"
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/platform/custom-fields.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-mandatory.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-negative.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js"
+          },
+          {
+            "path": "gateway/e2e/custom-fields.e2e.ts"
+          },
+          {
+            "path": "gateway/e2e/custom-fields-mandatory.serial.ts"
           }
         ]
       },
@@ -3505,7 +3546,7 @@
         {
           "id": "custom-fields-or-junction",
           "kind": "precondition",
-          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. Fix before custom fields are opened to external users (ETP-6592): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
           "refs": [
             "ListView — advancedFilterPart",
             "AdvancedFilterBuilder",
@@ -3515,11 +3556,22 @@
         {
           "id": "custom-fields-global-search",
           "kind": "precondition",
-          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. Fix before custom fields are opened to external users (ETP-6592): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
           "refs": [
             "useEntity — applyFilterParams",
             "custom-fields-or-junction",
             "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-return-windows-no-tab",
+          "kind": "open",
+          "note": "ETP-6592: the return windows (return-from-customer, return-to-vendor) and payment-term do not opt into window.customFields, so they have no Custom fields tab. Settings offers only the windows that opt in, so these three are hidden there, and no UI E2E covers them; their custom fields are exercised only through the record API. On top of that, a return order cannot be created through the NEO record API (ETP-6850), so the record-API path cannot set up a return to test against. Therefore a custom field cannot be defined or filled on these windows from the app, and a regression on them would not be caught by the UI suite. Closes when those windows opt into window.customFields (with UI E2E coverage) and ETP-6850 is fixed.",
+          "refs": [
+            "customFieldWindows.js — keepTargetsWithTab",
+            "decisions.json — window.customFields",
+            "ETP-6850",
+            "ETP-6592"
           ]
         },
         {

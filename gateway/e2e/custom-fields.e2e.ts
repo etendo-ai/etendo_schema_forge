@@ -4,7 +4,8 @@
 // suite uses the ones the account already has (Settings -> Custom fields) and adapts to the flag:
 // - flag off (the product read carries no custom_fields): the flag-off shape is checked;
 // - flag on: values are written, cleared, filtered and sorted with the first active, non-mandatory
-//   definition of each type; a type the account has no definition of skips its cases;
+//   definition of each type; a type the account has none of is seeded through NEO (support/definitions.ts,
+//   CF_E2E_* codes, deactivated or deleted in `after`); only when it cannot be seeded do its cases skip;
 // The mandatory-field case lives in custom-fields-mandatory.serial.ts: it must run alone.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,8 +14,16 @@ import { cleanupCreated } from './support/cleanup.ts';
 import { RUN_PREFIX } from './support/env.ts';
 import { createProduct } from './support/fixtures.ts';
 import { readWithEtag } from './support/lifecycle.ts';
+import { seedDefinition, type SeededDefinition } from './support/definitions.ts';
 
-after(cleanupCreated);
+const seeded: SeededDefinition[] = [];
+after(async () => {
+  try {
+    await cleanupCreated();
+  } finally {
+    for (const definition of seeded) await definition.cleanup();
+  }
+});
 
 type Definition = { id: string; attributes: { code: string; data_type: string; mandatory: boolean; active: boolean; options?: Array<{ code: string }> } };
 
@@ -28,6 +37,9 @@ let definitions: Definition[] = [];
 const usable = (type: string) => definitions.find((definition) => definition.attributes.active
   && !definition.attributes.mandatory && definition.attributes.data_type === type
   && (type !== 'list' || (definition.attributes.options?.length ?? 0) > 0));
+
+/** NEO `dataType` → public API `data_type`. */
+const DATA_TYPES = { T: 'text', N: 'number', D: 'date', L: 'list' } as const;
 
 const path = () => `product/${productId}`;
 const patchCustom = (customFields: Record<string, unknown>, etag: string | undefined, extra: Record<string, unknown> = {}) => api('PATCH', path(), {
@@ -44,9 +56,25 @@ before(async () => {
   productId = (await createProduct('custom-fields')).id;
   const { res } = await readWithEtag(path());
   enabled = 'custom_fields' in res.json.data.attributes;
-  const list = await api('GET', 'custom-fields?filter[resource]=product');
-  expectStatus(list, 200);
-  definitions = list.json.data;
+  const readDefinitions = async () => {
+    const list = await api('GET', 'custom-fields?filter[resource]=product');
+    expectStatus(list, 200);
+    definitions = list.json.data;
+  };
+  await readDefinitions();
+  if (!enabled) return;
+  // Self-seeding: a fresh account has no product definitions, and every flag-on case would skip.
+  const missing = (['T', 'N', 'D', 'L'] as const).filter((type) => !usable(DATA_TYPES[type]));
+  for (const type of missing) {
+    const result = await seedDefinition('product', {
+      code: `CF_E2E_PRODUCT_${type}_${Date.now().toString(36).toUpperCase()}`,
+      name: `E2E product ${DATA_TYPES[type]}`,
+      dataType: type,
+      options: type === 'L' ? ['Alpha', 'Beta'] : undefined,
+    });
+    if ('id' in result) seeded.push(result);
+  }
+  if (seeded.length) await readDefinitions();
 });
 
 describe('custom fields — flag off', () => {
@@ -143,6 +171,24 @@ describe('custom fields — flag on', () => {
     if (!number) return;
     const wrong = expectErrorDocument(await patchCustom({ [number.attributes.code]: 'twelve' }, etag), 400, 'invalid_custom_field_value');
     assert.equal(wrong.source.pointer, `/data/attributes/custom_fields/${number.attributes.code}`);
+  });
+
+  // ETP-6747: Etendo's value column holds 2000 characters; a longer text was a raw 500 that echoed the value.
+  it('a text longer than 2000 characters is a 400 pointing at the code, 2000 is stored', async (t) => {
+    const text = usable('text');
+    if (!enabled || !text) return t.skip('needs a text custom field on product');
+    const code = text.attributes.code;
+    const { etag } = await readWithEtag(path());
+    const tooLong = expectErrorDocument(await patchCustom({ [code]: 'x'.repeat(2001) }, etag), 400, 'invalid_custom_field_value');
+    assert.equal(tooLong.source.pointer, `/data/attributes/custom_fields/${code}`);
+    assert.equal(typeof tooLong.detail, 'string');
+    assert.ok(tooLong.detail.length > 0, 'the refusal carries a translated detail');
+    const leaked = JSON.stringify(tooLong);
+    assert.doesNotMatch(leaked, /Value too long|ETGO_|textValue/);
+    assert.equal(leaked.includes(text.id), false, 'the definition id does not leak');
+    const longest = await patchCustom({ [code]: 'x'.repeat(2000) }, etag);
+    expectStatus(longest, 200);
+    assert.equal((await readWithEtag(path())).res.json.data.attributes.custom_fields[code].length, 2000);
   });
 
   it('filters and sorts by a custom field', async (t) => {

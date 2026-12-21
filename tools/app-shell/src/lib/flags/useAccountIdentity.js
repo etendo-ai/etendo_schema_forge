@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/AuthContext.jsx';
 import { getApiBase } from '@/hooks/useNeoResource.js';
 import { setSessionIdentity } from '../sessionIdentity.js';
 import { identify, group } from '../observability.js';
+import { identifyHubSpotVisitor } from '../marketing/hubspot.js';
 import { reportFlagDiagnostic } from './diagnostics.js';
 import { clearAccountIdentity, refreshAccountIdentity, setFeatureFlagContext, waitForIdentityReset } from './bootstrap.js';
 
@@ -38,6 +39,7 @@ async function publishKnownAnalytics(identity, signal) {
   if (signal.aborted) return false;
   if (identity.accountId) await identify(identity.accountId);
   if (signal.aborted) return false;
+  if (identity.accountEmail) identifyHubSpotVisitor(identity.accountEmail);
   if (identity.clientId) await group('account_id', identity.clientId);
   return !signal.aborted;
 }

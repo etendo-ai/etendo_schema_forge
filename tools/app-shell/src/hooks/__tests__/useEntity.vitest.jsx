@@ -1,7 +1,8 @@
 // @covers tools/app-shell/src/hooks/useEntity.js
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
-import { useEntity, getCoreFieldViolation, handleSaveErrorResponse } from '../useEntity';
+import { setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { useEntity, getCoreFieldViolation, handleSaveErrorResponse, SAVE_FAILURE_TOAST_DURATION_MS } from '../useEntity';
 
 // Mock dependencies
 vi.mock('sonner', () => ({
@@ -540,7 +541,7 @@ describe('useEntity', () => {
       expect(saved).toBeNull();
       expect(result.current.saveError).toBe(expected);
       expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenLastCalledWith(expected);
+      expect(toast.error).toHaveBeenLastCalledWith(expected, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
     });
 
     it('returns null when editing is null', async () => {
@@ -1785,9 +1786,29 @@ describe('handleSaveErrorResponse — structured backend validation errors (ETP-
       etgoEmail: '[sendModalInvalidEmail:{}]',
     });
     expect(setSaveError).toHaveBeenCalledWith('[fieldInvalidValue]');
-    expect(toast.error).toHaveBeenCalledWith('[fieldInvalidValue]');
+    expect(toast.error).toHaveBeenCalledWith('[fieldInvalidValue]', { duration: SAVE_FAILURE_TOAST_DURATION_MS });
     const shown = JSON.stringify([setFieldErrors.mock.calls, setSaveError.mock.calls, toast.error.mock.calls]);
     expect(shown).not.toContain('duplicate key');
     expect(shown).not.toContain('hibernate');
+  });
+
+  it('keeps the period recovery action AND applies the save-failure duration', async () => {
+    const go = vi.fn();
+    setPeriodRecovery({ labelKey: 'periodNotAvailableOpenCalendar', go });
+    const body = { error: { message: 'No open period', messageKeys: ['PeriodNotAvailable'] } };
+    const res = { ok: false, status: 400, clone: () => ({ json: async () => body }), json: async () => body };
+    toast.error.mockClear();
+
+    try {
+      await handleSaveErrorResponse(res, ui, vi.fn(), vi.fn());
+    } finally {
+      setPeriodRecovery(null);
+    }
+
+    const [, options] = toast.error.mock.calls[0];
+    expect(options.duration).toBe(SAVE_FAILURE_TOAST_DURATION_MS);
+    expect(options.action.label).toBe('[periodNotAvailableOpenCalendar]');
+    options.action.onClick();
+    expect(go).toHaveBeenCalled();
   });
 });

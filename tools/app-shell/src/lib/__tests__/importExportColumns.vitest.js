@@ -259,7 +259,7 @@ describe('header parity with the import template (app-shell-core)', () => {
   )('%s matches buildTemplateCsv in %s', (spec, _name, headerFor) => {
     const config = loadImportConfig(spec);
     const headers = buildExportColumns(config, { headerFor }).map((c) => c.label);
-    expect(headers.join(',')).toBe(
+    expect(headers.join(';')).toBe(
       buildTemplateCsv(config.fields, { headerFor, includeExampleRow: false }),
     );
   });

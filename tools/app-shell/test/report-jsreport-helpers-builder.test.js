@@ -467,7 +467,7 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
       ['Total = 1+1'], ['texto, con coma'], ['con "comillas"'], ['line\nbreak'],
       ['=1+1,extra'], [''], [null], [undefined], [0], [42], ['a;b'], ['=a;b'],
     ],
-    // ETP-6719: the CSV separator and number cell follow meta.locale (es* -> ';' and ',' decimal).
+    // ETP-6719: the CSV separator is always ';' and the number cell always has a decimal comma, whatever meta.locale.
     csvSep: [
       [{ data: { root: { meta: { locale: 'es_ES' } } } }], [{ data: { root: { meta: { locale: 'es_AR' } } } }],
       [{ data: { root: { meta: { locale: 'en_US' } } } }], [{ data: { root: { meta: {} } } }],

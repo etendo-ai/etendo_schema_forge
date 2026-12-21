@@ -2182,7 +2182,7 @@ Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qty
   tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
   first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
   block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
-  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader.
+  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader. The Java twin the MCP uses (`OcrProductMatch.classify`) additionally refuses this auto-assignment when the candidate's numbers or codes differ from the line's (number guard, ETP-6364); this SPA reader has no such guard.
 - **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
   exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
   (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the

@@ -591,6 +591,12 @@ regen-check-help: ## Show usage and examples for `make regen-check`
 	@echo "  - Outputs are under tmp/regen-check/<spec>/ (gitignored)."
 	@echo "  - To refresh the AD cache when AD changes: make regen ONLY=<spec> CACHE_DB=1, then commit $(SF_CACHE_PATH)."
 
+# ETP-6817: contract field `validation` vs the exported ETGO_SF_FIELD.MCP_CONFIG `validation`.
+# Fails for the windows in ENFORCED_SPECS (scripts/check-neo-validation-drift.js), reports the rest.
+.PHONY: check-neo-validation-drift
+check-neo-validation-drift: ## Compare contract field validation with exported MCP_CONFIG (XML_DIR=<sourcedata>, VERBOSE=1)
+	node scripts/check-neo-validation-drift.js $(if $(XML_DIR),--xml-dir $(XML_DIR)) $(if $(VERBOSE),--verbose)
+
 .PHONY: regen-check-clean
 regen-check-clean: ## Remove tmp/regen-check/ outputs
 	rm -rf $(REGEN_CHECK_OUT_ROOT)

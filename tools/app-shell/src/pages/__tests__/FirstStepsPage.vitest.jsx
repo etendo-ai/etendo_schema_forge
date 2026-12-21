@@ -9,7 +9,7 @@
  * sidebar's progress badge and this page cannot disagree — the write allowlist now lives in
  * `FirstStepsProvider`, which is where that contract is asserted.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -436,6 +436,60 @@ describe('FirstStepsPage — accounting calendar review (ETP-5577)', () => {
     expect(screen.getByTestId('first-steps-done-calendar-review')).toBeInTheDocument();
     expect(screen.queryByTestId('first-steps-calendar-review-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('first-steps-calendar-review-open-calendar')).toBeInTheDocument();
+  });
+});
+
+describe('FirstStepsPage — mandatory group above the initial setup', () => {
+  const PENDING = { required: true, year: '2026', startDate: '2026-01-01', endDate: '2026-12-31',
+    periodCount: 12, fiscalYearStart: 'JANUARY' };
+  const mandatory = () => screen.getByTestId('first-steps-group-mandatory');
+  const setup = () => screen.getByTestId('first-steps-group-setup');
+
+  it('puts the pending calendar review in the mandatory group, the rest in the setup group', () => {
+    setHook({ calendarReview: PENDING });
+    render(<FirstStepsPage />);
+    expect(within(mandatory()).getByTestId('first-steps-step-calendar-review')).toBeInTheDocument();
+    expect(screen.getByTestId('first-steps-group-mandatory-badge')).toHaveTextContent('firstStepsMandatory');
+    expect(screen.getByText('firstStepsMandatoryHint')).toBeInTheDocument();
+    expect(within(setup()).getByTestId('first-steps-step-company-data')).toBeInTheDocument();
+    expect(within(setup()).queryByTestId('first-steps-step-calendar-review')).not.toBeInTheDocument();
+    expect(screen.getByTestId('first-steps-group-setup-badge')).toHaveTextContent('firstStepsInitialSetup');
+  });
+
+  it.each([['productive', PLAN_PRODUCTIVE], ['trial', 'free']])(
+    'shows no group labels when no review is required (%s plan)', (_name, plan) => {
+      setHook({ plan });
+      render(<FirstStepsPage />);
+      expect(screen.queryByTestId('first-steps-group-mandatory')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('first-steps-group-mandatory-badge')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('first-steps-group-setup-badge')).not.toBeInTheDocument();
+      expect(within(setup()).getByTestId('first-steps-step-company-data')).toBeInTheDocument();
+    });
+
+  it('keeps the reviewed calendar row in the mandatory group, rendered done', async () => {
+    const user = userEvent.setup();
+    setHook({ calendarReview: { ...PENDING, reviewed: true } });
+    render(<FirstStepsPage />);
+    const row = within(mandatory()).getByTestId('first-steps-step-calendar-review');
+    await user.click(within(row).getByTestId('first-steps-title-calendar-review'));
+    expect(within(row).getByTestId('first-steps-done-calendar-review')).toBeInTheDocument();
+    expect(within(row).getByTestId('first-steps-title-calendar-review').className).toMatch(/line-through/);
+  });
+
+  it('no longer highlights the pending calendar row with the warning style', () => {
+    setHook({ calendarReview: PENDING });
+    render(<FirstStepsPage />);
+    const row = screen.getByTestId('first-steps-step-calendar-review');
+    const iconWrapper = within(row).getByTestId('first-steps-step-icon-calendar-review').parentElement;
+    expect(row.className).not.toMatch(/status-warning/);
+    expect(iconWrapper.className).not.toMatch(/status-warning/);
+  });
+
+  it('still opens company-data by default while the review is pending', () => {
+    setHook({ calendarReview: PENDING });
+    render(<FirstStepsPage />);
+    expect(screen.getByTestId('first-steps-toggle-company-data')).toBeInTheDocument();
+    expect(screen.queryByTestId('first-steps-calendar-review-confirm')).not.toBeInTheDocument();
   });
 });
 
