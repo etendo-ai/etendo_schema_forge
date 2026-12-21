@@ -20,6 +20,7 @@ describe('promoteUserRoleApi', () => {
     const [url] = fetchNeoWebhookJson.mock.calls[0];
     expect(url).toContain('UserId=u1');
     expect(url).toContain('Mode=promote');
+    expect(fetchNeoWebhookJson.mock.calls[0][3]).toEqual({ method: 'POST' });
   });
 
   it('demoteUserFromAdmin calls the webhook with Mode=demote', async () => {
@@ -27,6 +28,7 @@ describe('promoteUserRoleApi', () => {
     await demoteUserFromAdmin('u1');
     const [url] = fetchNeoWebhookJson.mock.calls[0];
     expect(url).toContain('Mode=demote');
+    expect(fetchNeoWebhookJson.mock.calls[0][3]).toEqual({ method: 'POST' });
   });
 
   it('throws when the webhook returns success:false', async () => {
