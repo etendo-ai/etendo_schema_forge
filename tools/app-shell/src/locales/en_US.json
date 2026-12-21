@@ -17019,6 +17019,7 @@
     "moveGridColumn": "Move {column} column",
     "moveGridColumnHint": "Use Alt+Shift+Left or Right Arrow to move this column.",
     "resizeGridColumn": "Resize {column} column",
+    "fitGridColumnHint": "Double-click or press Enter to fit the column to its content.",
     "acctProcessPageTitle": "Accounting Process",
     "acctProcessPageSubtitle": "Status and execution history of the scheduled accounting server process.",
     "acctProcessNoAccessTitle": "You don't have access to this view",
