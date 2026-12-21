@@ -16,6 +16,9 @@ export const TYPE_ORDER_PARAM = 'typeLabelOrder';
 // panel keeps its own 12-month window; "Ver movimientos" still prefilters the period it was opened with.
 export const DEFAULT_MOVEMENTS_PERIOD = Object.freeze({ presetId: 'last7' });
 
+/** The opt-in presets of the movements period picker, on top of the default ones (shared with the stock report's drill). */
+export const MOVEMENTS_EXTRA_PRESETS = Object.freeze(['last3m', 'last6m']);
+
 // Minimum height (px) of the movements table box. The box takes the room left below it, never less than
 // this: when that room is smaller the whole form column scrolls and the table keeps this height. Shared by
 // the tab (inline minHeight) and the `useRemainingHeight` default so the two cannot drift apart.
@@ -211,7 +214,7 @@ export const MOVEMENT_BUCKETS = Object.freeze([
   'transfer', 'internal-consumption', 'inventory-in', 'inventory-out',
 ]);
 
-const BUCKET_LABELS = {
+export const BUCKET_LABELS = {
   'vendor-receipt': 'productMovementsTypeVendorReceipt',
   'vendor-return': 'movTypeVendorReturn',
   'customer-shipment': 'productMovementsTypeCustomerShipment',

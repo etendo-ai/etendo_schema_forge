@@ -18,6 +18,8 @@ import {
   isBankIbanRequired,
   isCancelModifyDebitRequested,
   withBox111NonZeroFlag,
+  getRectifyingDebitMismatch,
+  isRectifyingDebitResultNegative,
 } from '../fiscalModelsUtils.js';
 
 // ── STATUSES ──────────────────────────────────────────────────────────────────
@@ -1332,6 +1334,97 @@ describe('applyIdentParams — Cancel_Modify_Debit reaches AEAT as "Y" (ETP-5431
     const params = new URLSearchParams();
     applyIdentParams(params, { tipo_declaracion: 'C', baja_domiciliacion: true });
     expect(params.getAll('Cancel_Modify_Debit')).toEqual(['Y']);
+  });
+});
+
+// ── ETP-6871 — boxes (A)/(B) of the 2027 design ────────────────────────────────
+// Sent as PreviousPeriodResult / PreviousDirectDebitsAmount only for an exercise >= 2027 whose
+// rectificativa marks the direct-debit cancellation; [70] must then equal A - B.
+describe('applyIdentParams — 2027 boxes (A)/(B) (ETP-6871)', () => {
+  const ident = (extra = {}) => ({
+    tipo_declaracion: 'C', rectificativa: true, baja_domiciliacion: true,
+    previous_period_result: '-12.5', previous_direct_debits_amount: '40', ...extra,
+  });
+
+  it('sends both for 2027 with the mark, signed values verbatim', () => {
+    const params = new URLSearchParams();
+    applyIdentParams(params, ident(), { year: 2027 });
+    expect(params.get('PreviousPeriodResult')).toBe('-12.5');
+    expect(params.get('PreviousDirectDebitsAmount')).toBe('40');
+  });
+
+  it.each([
+    ['2026', ident(), { year: 2026 }],
+    ['no year', ident(), {}],
+    ['no mark', ident({ baja_domiciliacion: false }), { year: 2027 }],
+    ['no rectificativa', ident({ rectificativa: false }), { year: 2027 }],
+  ])('sends neither (%s)', (_label, identChecks, opts) => {
+    const params = new URLSearchParams();
+    applyIdentParams(params, identChecks, opts);
+    expect(params.get('PreviousPeriodResult')).toBeNull();
+    expect(params.get('PreviousDirectDebitsAmount')).toBeNull();
+  });
+
+  it('skips a blank value', () => {
+    const params = new URLSearchParams();
+    applyIdentParams(params, ident({ previous_direct_debits_amount: ' ' }), { year: 2027 });
+    expect(params.get('PreviousPeriodResult')).toBe('-12.5');
+    expect(params.has('PreviousDirectDebitsAmount')).toBe(false);
+  });
+});
+
+describe('getRectifyingDebitMismatch (ETP-6871)', () => {
+  const ident = { rectificativa: true, baja_domiciliacion: true, previous_period_result: '100.10', previous_direct_debits_amount: '40.05' };
+
+  it('is null when [70] equals A - B (number or exact string)', () => {
+    expect(getRectifyingDebitMismatch(2027, ident, 60.05)).toBeNull();
+    expect(getRectifyingDebitMismatch(2027, ident, '60.05')).toBeNull();
+  });
+
+  it('reports both figures as exact decimal strings when they differ', () => {
+    expect(getRectifyingDebitMismatch(2027, ident, 60)).toEqual({ box70: '60.00', expected: '60.05' });
+  });
+
+  it('a blank [70] reads as 0, so A = B holds and A != B does not', () => {
+    expect(getRectifyingDebitMismatch(2027, { ...ident, previous_direct_debits_amount: '100.1' }, undefined)).toBeNull();
+    expect(getRectifyingDebitMismatch(2027, ident, null)).toEqual({ box70: '0.00', expected: '60.05' });
+  });
+
+  it('handles a negative A - B', () => {
+    expect(getRectifyingDebitMismatch(2027, { ...ident, previous_period_result: '-10' }, 0))
+      .toEqual({ box70: '0.00', expected: '-50.05' });
+  });
+
+  it('is exact at the Lon-17 edge, where float64 is not', () => {
+    const big = { ...ident, previous_period_result: '999999999999999.99', previous_direct_debits_amount: '0.01' };
+    expect(getRectifyingDebitMismatch(2027, big, '999999999999999.98')).toBeNull();
+  });
+
+  it.each([
+    ['2026', 2026, ident],
+    ['no year', undefined, ident],
+    ['no mark', 2027, { ...ident, baja_domiciliacion: false }],
+    ['no rectificativa', 2027, { ...ident, rectificativa: false }],
+  ])('does not apply (%s)', (_label, year, identChecks) => {
+    expect(getRectifyingDebitMismatch(year, identChecks, 1)).toBeNull();
+  });
+});
+
+describe('isRectifyingDebitResultNegative (ETP-6871 QA BUG-1)', () => {
+  const ident = { rectificativa: true, baja_domiciliacion: true };
+
+  it('is true only while A - B < 0, in exact cents', () => {
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '10', previous_direct_debits_amount: '10.01' })).toBe(true);
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '10', previous_direct_debits_amount: '10' })).toBe(false);
+    expect(isRectifyingDebitResultNegative(2027, { ...ident, previous_period_result: '-5', previous_direct_debits_amount: '' })).toBe(true);
+  });
+
+  it.each([
+    ['2026', 2026, { ...ident, previous_period_result: '1', previous_direct_debits_amount: '9' }],
+    ['no mark', 2027, { ...ident, baja_domiciliacion: false, previous_period_result: '1', previous_direct_debits_amount: '9' }],
+    ['not a number', 2027, { ...ident, previous_period_result: 'x', previous_direct_debits_amount: '9' }],
+  ])('is false when it does not apply (%s)', (_label, year, identChecks) => {
+    expect(isRectifyingDebitResultNegative(year, identChecks)).toBe(false);
   });
 });
 

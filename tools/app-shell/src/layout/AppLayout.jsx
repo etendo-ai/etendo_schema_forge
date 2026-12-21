@@ -62,7 +62,7 @@ import { handleWalkthroughFinish } from '@/lib/walkthrough/walkthrough-events.js
 import { SupportSessionBanner } from '@/components/layout/SupportSessionBanner.jsx';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { SUPPORT_ACCOUNT_EMAIL, hideSupportRestrictedMenuItems } from '@/lib/supportSession.js';
-import { periodRecoveryFor, setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { periodRecoveryFor, setPeriodRecovery, documentNoRecoveryFor, setDocumentNoRecovery } from '@/lib/periodNotAvailable.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
 import { detectBaseUrl } from '@/components/copilot/copilotApi.js';
@@ -875,6 +875,11 @@ function AppLayoutAccessGate({ menuGroups }) {
         firstStepsDismissed: firstStepsDismissed === true }, navigate, loadPeriods));
     return () => setPeriodRecovery(null);
   }, [calendarReviewPending, calendarReviewOwner, firstStepsDismissed, navigate, loadPeriods]);
+  // ETP-6876 — "go to Document Sequence" on a duplicate document number, only for a role that reaches it.
+  useEffect(() => {
+    setDocumentNoRecovery(documentNoRecoveryFor(allowedIds, navigate));
+    return () => setDocumentNoRecovery(null);
+  }, [allowedIds, navigate]);
 
   // ETP-5402 QA follow-up — the caller's own Informes-subsection report access
   // (`fetchMyReportAccess()`), used only as a FALLBACK inside `filterMenuGroupsByAccess`'s

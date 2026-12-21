@@ -8,6 +8,9 @@ import {
   periodNotAvailableToastOptions,
   periodRecoveryFor,
   setPeriodRecovery,
+  documentNoRecoveryFor,
+  setDocumentNoRecovery,
+  DOCUMENT_SEQUENCE_WINDOW_ID,
 } from '../periodNotAvailable.js';
 
 const ui = (key) => `t:${key}`;
@@ -131,5 +134,69 @@ describe('the "Ir al calendario" action with a document date', () => {
       await periodNotAvailableToastOptions(['PeriodNotValid'], ui, { date }).action.onClick();
       assert.deepEqual(visited, ['/calendar'], String(date));
     }
+  });
+});
+
+// ETP-6876 — a duplicate document number refusal offers the Document Sequence window.
+describe('documentNoRecoveryFor', () => {
+  it('navigates to /document-sequence when the role reaches window 112', () => {
+    const visited = [];
+    const recovery = documentNoRecoveryFor(new Set([DOCUMENT_SEQUENCE_WINDOW_ID, '108']), (p) => visited.push(p));
+    assert.equal(recovery.labelKey, 'duplicateDocumentNoOpenSequences');
+    recovery.go();
+    assert.deepEqual(visited, ['/document-sequence']);
+  });
+
+  it('offers nothing when the role does not reach window 112', () => {
+    assert.equal(documentNoRecoveryFor(new Set(['108']), () => {}), null);
+    assert.equal(documentNoRecoveryFor(new Set(), () => {}), null);
+  });
+
+  it('offers nothing while the menu is loading (undefined)', () => {
+    assert.equal(documentNoRecoveryFor(undefined, () => {}), null);
+  });
+
+  it('offers the action when the menu could not be read (null, unfiltered sidebar)', () => {
+    const visited = [];
+    const recovery = documentNoRecoveryFor(null, (p) => visited.push(p));
+    assert.equal(recovery.labelKey, 'duplicateDocumentNoOpenSequences');
+    recovery.go();
+    assert.deepEqual(visited, ['/document-sequence']);
+  });
+});
+
+describe('periodNotAvailableToastOptions — DifferentDocumentNo', () => {
+  afterEach(() => { setDocumentNoRecovery(null); setPeriodRecovery(null); });
+
+  it('offers the Document Sequence action when registered', () => {
+    const visited = [];
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), (p) => visited.push(p)));
+    const { action, className } = periodNotAvailableToastOptions(['DifferentDocumentNo'], ui);
+    assert.equal(className, 'toast-stacked-action');
+    assert.equal(action.label, 't:duplicateDocumentNoOpenSequences');
+    action.onClick();
+    assert.deepEqual(visited, ['/document-sequence']);
+  });
+
+  it('adds nothing when not registered', () => {
+    assert.deepEqual(periodNotAvailableToastOptions(['DifferentDocumentNo'], ui), {});
+    setPeriodRecovery(periodRecoveryFor({ pending: false }, () => {}));
+    assert.deepEqual(periodNotAvailableToastOptions(['DifferentDocumentNo'], ui), {});
+  });
+
+  it('gives each key its own action when both recoveries are registered, matching by key not text', async () => {
+    const visited = [];
+    setPeriodRecovery(periodRecoveryFor({ pending: false }, (p) => visited.push(p)));
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), (p) => visited.push(p)));
+    const dup = periodNotAvailableToastOptions(['DifferentDocumentNo'], ui);
+    const period = periodNotAvailableToastOptions(['PeriodNotAvailable'], ui);
+    assert.equal(dup.action.label, 't:duplicateDocumentNoOpenSequences');
+    assert.equal(period.action.label, 't:periodNotAvailableOpenCalendar');
+    dup.action.onClick();
+    await period.action.onClick();
+    assert.deepEqual(visited, ['/document-sequence', '/calendar']);
+    // Text alone never matches: no keys, no action.
+    assert.deepEqual(periodNotAvailableToastOptions(undefined, ui), {});
+    assert.deepEqual(periodNotAvailableToastOptions(['OtherKey'], ui), {});
   });
 });
