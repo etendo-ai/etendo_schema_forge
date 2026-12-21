@@ -67,4 +67,8 @@ const SequenceHeaderTable = forwardRef(function SequenceHeaderTable({ data, ...p
   return <SequenceTable ref={ref} {...props} data={rows} data-testid="SequenceHeaderTable__docseq" />;
 });
 
+// ETP-6676 — only the rows are re-ordered; the columns are the generated table's own, so its
+// static `listColumns` is exactly what DataTable receives and ListView can read it up front.
+SequenceHeaderTable.listColumns = SequenceTable.listColumns;
+
 export default SequenceHeaderTable;

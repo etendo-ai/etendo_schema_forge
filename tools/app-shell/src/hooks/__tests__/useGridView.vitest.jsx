@@ -104,6 +104,35 @@ describe('useGridView', () => {
   });
 
 
+  it('sets an explicit width clamped to the column bounds and marks the view unsaved', async () => {
+    mockApiFetch.mockResolvedValue(response(null, 204));
+    const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));
+    await settleLoad(result);
+    const id = gridViewColumnId(columns[1]);
+
+    act(() => result.current.setWidth(id, 2000));
+    expect(result.current.columnSizing).toEqual({ [id]: 1200 });
+    act(() => result.current.setWidth(id, 10));
+    expect(result.current.columnSizing).toEqual({ [id]: 48 });
+    act(() => result.current.setWidth(id, 317.4));
+    expect(result.current.columnSizing).toEqual({ [id]: 317 });
+    expect(result.current.dirty).toBe(true);
+  });
+
+  it('ignores setWidth for a missing column or a non-numeric width', async () => {
+    mockApiFetch.mockResolvedValue(response(null, 204));
+    const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));
+    await settleLoad(result);
+    const id = gridViewColumnId(columns[1]);
+
+    act(() => result.current.setWidth(id, null));
+    act(() => result.current.setWidth(id, Number.NaN));
+    act(() => result.current.setWidth('missing', 200));
+    expect(result.current.columnSizing).toEqual({});
+    expect(result.current.dirty).toBe(false);
+  });
+
+
   it('moves reorderable columns by pointer-equivalent and keyboard actions but protects locked columns', async () => {
     mockApiFetch.mockResolvedValue(response(null, 204));
     const { result } = renderHook(() => useGridView({ spec: 'sales-order', entity: 'header', columns, data: [], enabled: true }));

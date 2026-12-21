@@ -247,7 +247,6 @@ function ListTableRegion({
         // Filters button still counts it.
         // ETP-6654 — only when the columns are not known statically (`initialColumns` /
         // `Table.listColumns`): then ListView already holds them and no probe is needed.
-        // follow-up: Declare listColumns on the custom list tables
         <div hidden aria-hidden="true" data-testid="list-columns-probe">
           <Table {...tableProps} data={[]} data-testid="Table__620cbc" />
         </div>
@@ -680,7 +679,8 @@ export function ListView({
   // in the first request: the explicit `initialColumns` prop wins, then the columns the Table
   // component declares (`Table.listColumns`, emitted by the generator). A Table that declares
   // none keeps the previous path: it reports them through `onColumnsReady` and the list reloads.
-  // follow-up: Declare listColumns on the custom list tables
+  // ETP-6676 — hand-written tables declare it only when their array is static; the ones that build
+  // their columns at render time are listed in docs/ui-customization.md (custom list table).
   const staticColumns = initialColumns ?? Table?.listColumns ?? null;
   const hasStaticColumns = Array.isArray(staticColumns);
   const [reportedColumns, setTableColumns] = useState(staticColumns ?? []);

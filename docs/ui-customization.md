@@ -189,7 +189,7 @@ One lookup (`tools/app-shell/src/lib/linesColumnWidth.js`) sizes **and** expands
 | `multiField` | 240 (list only) | no | media + title + chip |
 | anything else | 120 | no | safe fallback |
 
-**List header floor (ETP-5833 QA) — no list header is ever truncated.** A plain-list header never wraps (`whitespace-nowrap` + ellipsis), so in list mode a column's width is `max(type basis or col.minWidth, rendered header)`. The rendered header is the label the header actually shows — resolved in `DataTable` with the same `resolveColumnLabel(col, locale, t)` as the header cell (often an AD label from `useLabel`, not `col.label`; for a `multiField`, the joined part labels) — measured by `measureHeaderLabelPx` (`OffscreenCanvas` `measureText` with the header font, `600 12px` + the body font family, resolved once per render pass; a deterministic 7px/char estimate where there is no `OffscreenCanvas` — jsdom, node — or the canvas measures 0. A width is cached only once `document.fonts.check(font)` passes: while Inter is still swapping in, the fallback face is measured but not cached, and `DataTable` re-measures exactly once when `document.fonts.ready` resolves) plus `LIST_HEADER_CHROME_PX` = 42 (cell padding 24 + the sort arrow 14, reserved even when unsorted so a click never resizes, + 4 slack), plus 18 when the computed-freshness clock renders. `DataTable` stores it as `col.headerMinWidthPx` on its list columns only, and `columnMinWidthPx` folds it in, so the header `<th>`, the body `<col>`/cells and `listTableMinWidthPx` agree. Opt-outs: `headClass` (pinned width) and `headerWrap` (the header wraps onto two lines — the default for `percent`; `AttachmentsTable` uses it to keep its 130px dates). The lines grid is not affected: its headers are flex cells that wrap, and its widths come from `columnFlex`, which ignores the floor.
+**List header floor (ETP-5833 QA) — no list header is ever truncated.** A plain-list header never wraps (`whitespace-nowrap` + ellipsis), so in list mode a column's width is `max(type basis or col.minWidth, rendered header)`. The rendered header is the label the header actually shows — resolved in `DataTable` with the same `resolveColumnLabel(col, locale, t)` as the header cell (often an AD label from `useLabel`, not `col.label`; for a `multiField`, the joined part labels) — measured by `measureHeaderLabelPx` (`OffscreenCanvas` `measureText` with the header font, `600 12px` + the body font family, resolved once per render pass; a deterministic 7px/char estimate where there is no `OffscreenCanvas` — jsdom, node — or the canvas measures 0. A width is cached only once `document.fonts.check(font)` passes: while Inter is still swapping in, the fallback face is measured but not cached, and `DataTable` re-measures exactly once when `document.fonts.ready` resolves) plus `LIST_HEADER_CHROME_PX` = 42 (cell padding 24 + the sort arrow 14, reserved even when unsorted so a click never resizes, + 4 slack), plus 18 when the computed-freshness clock renders. `DataTable` stores it as `col.headerMinWidthPx` on its list columns only, and `columnMinWidthPx` folds it in, so the header `<th>`, the body `<col>`/cells and `listTableMinWidthPx` agree. Opt-outs: `headClass` (pinned width) and `headerWrap` (the header wraps onto two lines — the default for `percent`; `AttachmentsTable` uses it to keep its 130px dates). The lines grid is not affected: its headers are flex cells that wrap, and its widths come from `columnFlex`, which ignores the floor. Default widths are still never measured from content: the only content-based width is the explicit user gesture of double-clicking a column separator under `grid-column-views` (ETP-6796, `lib/gridFitWidth.js`), stored as a personal width.
 
 **The absorber is descriptive, not a code.** `withImplicitGrowColumn` / `withLinesAbsorberColumn` skip columns whose AD column (`col.column`) is `DocumentNo` or `Value` (a document number or a search key is a short code) while another descriptive column exists — so on Sales Invoice the business partner, not "Nº documento", takes the leftover width. A code column only absorbs when it is the only descriptive column. The test is structural (the AD column name), never a window or spec name.
 
@@ -3831,7 +3831,27 @@ view mode (capability gating is applied by `ListView` on top), and a table that 
 at render time (for example `UserHeaderTable`) must NOT declare it. Without `listColumns` the list
 still works: columns arrive through `onColumnsReady`, page 0 is reloaded with the resolved query
 and every later page extends it. See `docs/list-filters.md` (State persistence).
-follow-up: Declare listColumns on the custom list tables
+
+A wrapper that only hands a constant to a generated table (`<HeaderTable columns={LIST_COLUMNS} {...props} />`)
+declares that constant; a wrapper that only re-orders rows reuses the generated table's own
+(`SequenceHeaderTable.listColumns = SequenceTable.listColumns`).
+
+State of the hand-written list tables (ETP-6676):
+
+| Declares `listColumns` | Table |
+|---|---|
+| Yes | `ProductCustomTable` (product), `YearTableWithCloseStatus` (calendar), `WarehouseCustomTable` (warehouse), `SequenceHeaderTable` (document-sequence), the `Table=` wrappers of sales-order, purchase-order, goods-receipt, goods-shipment and physical-inventory |
+| Not needed | amortization and price-list render the generated table, which already declares it |
+| No: columns built at render time | `UserHeaderTable` (flags, capabilities), `BpCategoryTable` (`contact-category-type` flag), `ContactsTable` (labels and inline-edit state), `AccountsHeaderTable` (labels, locale, handlers), `AccountTreeView` (labels), `PaymentHeaderTableBase` for payment-in/out (labels, locale), sales-invoice `InvoiceHeaderTable` and purchase-invoice `PurchaseInvoiceHeaderTable` (fiscal-config columns), the sales-quotation `Table=` wrapper (translated status labels) |
+
+The tables in the last row keep the `onColumnsReady` path. Making one of them static means moving
+everything it computes at render time out of the column array first; declaring a constant that
+only approximates the rendered columns is not allowed. The `Yes` declarations are guarded by
+`tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`, which
+renders each table and checks that DataTable receives that very array; add a new declaration there.
+The one exception is `YearTableWithCloseStatus` (calendar): it swaps the Fiscal Year cell's `render`
+per render to mark the current year. Keys, AD columns and types are those of its static array, so
+the resolved list query is the same and the list is not requested twice.
 
 ## Custom `headerTable` toolbar & column hooks (ETP-5188, not `decisions.json` options)
 
