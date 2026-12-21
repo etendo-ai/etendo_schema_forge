@@ -850,6 +850,9 @@ left (`PoCheckboxCard` and the inline overlay/card styles were removed).
   pending invoice amount. A single pending action is the single-option mode (no checkbox, primary
   «Crear» live on open, question `soGenerateDocsImplied`); both pending → checkboxes, primary
   disabled until one is ticked (ETP-5381).
+  Card texts mirror Sales (QA pass 1, CP-8): units read «X / total uds. recibidas · Y pendientes» (or «Y uds.
+  pendientes de recepción» with nothing received yet) and the invoice card shows only the pending amount
+  («Y pendientes de facturar», `poAmountPendingInvoice`), never an «invoiced» prefix.
 - **«Datos fiscales» step (ETP-6179)** is now a dialog of its own (`InvoiceSifStepModal`) in both
   popups, as in Sales: Cancelar / Atrás / the same primary label as the choice popup. «Atrás» returns
   to the choice popup with the ticks kept.
