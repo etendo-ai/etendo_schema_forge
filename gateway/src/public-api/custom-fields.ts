@@ -137,10 +137,17 @@ function customFieldError(code: string, detail: string, customField?: string): J
   };
 }
 
+/**
+ * The detail of every refusal while custom fields are off. Etendo evaluates the flag for the
+ * tenant of the key (its owner's account), never for the key's own user, so every key of a tenant
+ * gets the same answer (ETP-6831).
+ */
+export const CUSTOM_FIELDS_DISABLED_DETAIL = 'Custom fields are not enabled for this tenant.';
+
 /** The 400 of a write that sends `custom_fields` while the tenant has none (flag off). */
 export function customFieldsDisabled(): HttpException {
   return new BadRequestException({
-    errors: [customFieldError('custom_fields_disabled', 'Custom fields are not enabled for this account.')],
+    errors: [customFieldError('custom_fields_disabled', CUSTOM_FIELDS_DISABLED_DETAIL)],
   });
 }
 
