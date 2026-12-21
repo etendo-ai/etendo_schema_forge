@@ -1702,7 +1702,9 @@ periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
   `vizcaya_2027` "Bizkaia"). 2026 and earlier keep their labels and never show (A)/(B). [43]
   already read "Regularización bienes de inversión"; unchanged.
 - **Rendering:** they are ordinary box cells. An `identificacion`-typed section renders its
-  `rows` after its fields with the grid row markup (`fm-aeat-row--labeled`) and `renderRowCell` →
+  `rows` after its fields, wrapped in `fm-aeat-section--compact` (same `--fm-aeat-cell-w` × 40px cells
+  and column as the compact grid sections), with the grid row markup (`fm-aeat-row--labeled`) and
+  `renderRowCell` →
   `renderBoxCell`, so (A)/(B) get the same badge, € value (`formatAmount`), pencil editor
   (`MaskedAmountInput`, grouping) and alignment as [70]/[109]/[111]. A cell id may be a string:
   `formatBoxId` zero-pads numbers only, so the badge reads "A"/"B" (also in the pencil

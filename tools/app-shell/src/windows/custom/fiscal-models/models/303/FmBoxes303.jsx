@@ -566,13 +566,19 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                 })}
               </div>
               {/* Box rows of a meta section (the 2027 rectificativa boxes (A)/(B), ETP-6871): the
-                  same row + box cell markup the grid sections use, so they read like any other box. */}
-              {section.rows?.filter(row => !row.rowVisibleWhen || matchesSvw(row.rowVisibleWhen)).map(row => (
-                <div key={row.id} className="fm-aeat-row fm-aeat-row--labeled" data-testid={`FmBoxes303__row_${row.id}`}>
-                  <span className="fm-aeat-row__label">{row.labelKey ? t(row.labelKey) : ''}</span>
-                  {(row.cells ?? []).map((_, ci) => renderRowCell(row, section, ci))}
+                  same row + box cell markup the grid sections use, inside the compact modifier so
+                  the cells take the same width/height (`--fm-aeat-cell-w`, 40px) and column as
+                  [70]/[109]/[111]. */}
+              {section.rows?.length > 0 && (
+                <div className="fm-aeat-section--compact" data-testid={`FmBoxes303__rows_${section.id}`}>
+                  {section.rows.filter(row => !row.rowVisibleWhen || matchesSvw(row.rowVisibleWhen)).map(row => (
+                    <div key={row.id} className="fm-aeat-row fm-aeat-row--labeled" data-testid={`FmBoxes303__row_${row.id}`}>
+                      <span className="fm-aeat-row__label">{row.labelKey ? t(row.labelKey) : ''}</span>
+                      {(row.cells ?? []).map((_, ci) => renderRowCell(row, section, ci))}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           );
         }

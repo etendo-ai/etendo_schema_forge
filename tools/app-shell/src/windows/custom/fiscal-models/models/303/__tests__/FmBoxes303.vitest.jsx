@@ -2593,6 +2593,8 @@ describe('FmBoxes303 — 2027 rectificativa boxes (A)/(B)', () => {
     expect(a.querySelector('.fm-aeat-cell__num').textContent).toBe('A');
     expect(b.querySelector('.fm-aeat-cell__num').textContent).toBe('B');
     expect(screen.getByTestId('FmBoxes303__row_rect_previous_period_result').className).toContain('fm-aeat-row--labeled');
+    // Same cell size and column as the compact grid boxes ([70]/[109]/[111]).
+    expect(screen.getByTestId('FmBoxes303__rows_rectificativa').className).toContain('fm-aeat-section--compact');
     expect(screen.getByText('fm.ident.previous_period_result')).toBeTruthy();
     expect(screen.getByText('fm.ident.baja_domiciliacion_2027')).toBeTruthy();
   });
