@@ -89,6 +89,18 @@ describe('contacts and their location address', () => {
     await expectMissingIfMatchRefused(contact);
   });
 
+  // docs/public-api.md 4.10 "Inactive records": active is read-only everywhere but product-category.
+  it('contact: active is read-only, a PATCH that sends it is 400 and the contact is unchanged', async () => {
+    const path = `contacts/${contact.id}`;
+    const { res: before, etag } = await readWithEtag(path);
+    assert.equal(before.json.data.attributes.active, true, 'a contact reads back active');
+    const error = expectErrorDocument(await patch(contact, { active: false }, etag), 400);
+    assert.match(error.detail, /Field "active" is not writable by the public API/);
+    const { res: after, etag: afterEtag } = await readWithEtag(path);
+    assert.deepEqual(after.json.data.attributes, before.json.data.attributes, 'a refused write leaves the contact as it was');
+    assert.equal(afterEtag, etag, 'the version did not change');
+  });
+
   it('deletes the address and the contact, and both answer 404 afterwards', async () => {
     await expectDeleted(address);
     await expectDeleted(contact);

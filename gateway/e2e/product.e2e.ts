@@ -3,6 +3,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, createRecord, expectErrorDocument, expectStatus, MISSING_ID, resource } from './support/client.ts';
 import { cleanupCreated, scoped } from './support/cleanup.ts';
+import { RUN_PREFIX } from './support/env.ts';
 import { createProduct, createProductCategory } from './support/fixtures.ts';
 import {
   expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
@@ -106,6 +107,63 @@ describe('product category', () => {
 
   it('deletes the category and it answers 404 afterwards', async () => {
     await expectDeleted(category);
+  });
+});
+
+// docs/public-api.md 4.10 "Inactive records": a write that SETS a link to an inactive record is refused
+// with 422 inactive_reference_value naming the field; a write that leaves an inactive link untouched passes.
+describe('product: links to an inactive product category', () => {
+  async function deactivateCategory(id: string): Promise<void> {
+    const { etag } = await readWithEtag(`product-category/${id}`);
+    expectStatus(await api('PATCH', `product-category/${id}`, {
+      body: resource('product-category', { active: false }, undefined, id), headers: { 'If-Match': etag },
+    }), 200);
+  }
+  const expectInactiveReference = (error: any) => {
+    assert.equal(error.code, 'inactive_reference_value');
+    assert.match(`${error.meta?.field ?? ''} ${error.detail}`, /category/i, 'the refusal names the category field');
+  };
+
+  it('setting the category to an inactive one answers 422 inactive_reference_value and the product keeps its category', async () => {
+    const inactive = await createProductCategory('inactive-target');
+    await deactivateCategory(inactive.id);
+    const product = await createProduct('inactive-link');
+    const { res: before, etag } = await readWithEtag(`product/${product.id}`);
+    expectInactiveReference(expectErrorDocument(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', {}, { category: ['product-category', inactive.id] }, product.id), headers: { 'If-Match': etag },
+    }), 422));
+    const { res: after, etag: afterEtag } = await readWithEtag(`product/${product.id}`);
+    assert.deepEqual(after.json.data.relationships, before.json.data.relationships, 'the refused link did not land');
+    assert.equal(afterEtag, etag, 'the version did not change');
+  });
+
+  it('creating a product in an inactive category answers 422 inactive_reference_value', async () => {
+    const inactive = await createProductCategory('inactive-create');
+    await deactivateCategory(inactive.id);
+    await scoped(async () => {
+      expectInactiveReference(expectErrorDocument(await api('POST', 'product', {
+        body: resource('product', { search_key: `${RUN_PREFIX}-in-inactive`, name: `${RUN_PREFIX}-in-inactive` }, {
+          category: ['product-category', inactive.id],
+        }),
+      }), 422));
+    });
+  });
+
+  it('a PATCH that leaves an already-inactive category untouched answers 200', async () => {
+    const category = await createProductCategory('inactive-kept');
+    const product = await createProduct('inactive-kept');
+    const { etag: linkEtag } = await readWithEtag(`product/${product.id}`);
+    expectStatus(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', {}, { category: ['product-category', category.id] }, product.id), headers: { 'If-Match': linkEtag },
+    }), 200);
+    await deactivateCategory(category.id);
+    const { etag } = await readWithEtag(`product/${product.id}`);
+    expectStatus(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', { description: 'still in an inactive category' }, undefined, product.id), headers: { 'If-Match': etag },
+    }), 200);
+    const { res } = await readWithEtag(`product/${product.id}`);
+    assert.equal(res.json.data.attributes.description, 'still in an inactive category');
+    assert.equal(res.json.data.relationships.category.data.id, category.id, 'the inactive category is kept');
   });
 });
 
