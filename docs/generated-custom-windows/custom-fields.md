@@ -43,7 +43,9 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
   (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858); in `/sws/neo/batch` the whole batch rolls
   back. Reads and the values of a record (`attributeValue`, `?attrValues=true` on the record's window) are not
-  affected. Classic UI and `/ws/dal` writes are not gated yet (follow-up ETP-6865).
+  affected. Classic datasource and `/ws/dal` writes get the same rule from the DAL observers of the definitions and
+  options (ETP-6865): the save is refused with the same `ETGO_CustomFieldsAdminOnly` text, keyed on the session
+  role even inside admin mode. Error shapes per channel: `com.etendoerp.go` `docs/product-attributes.md`.
 
 ---
 
@@ -229,8 +231,10 @@ Each opted-in window's list can show its custom fields as columns:
 The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
-filters, because that list filters with its own toolbar. Full behaviour and the accepted gaps (column-filter options,
-print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
+filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
+any other column offers only the values left in the filtered list (ETP-6832). List totals and the grid summary do
+not apply it yet (com.etendoerp.go `flags-registry.json` → `attr-filters-not-in-aggregates`). Full behaviour and the
+accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 

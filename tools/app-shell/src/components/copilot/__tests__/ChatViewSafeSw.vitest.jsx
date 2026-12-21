@@ -30,6 +30,24 @@ describe('ChatView input while sending (safe-sw-update)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it.each(['altKey', 'shiftKey'])('flag on: %s+Enter does not change the read-only field while sending', (modifier) => {
+    flag.on = true;
+    const onSubmit = vi.fn();
+    const onInputChange = vi.fn();
+    render(<ChatView messages={[]} input="hola" isSending onSubmit={onSubmit} onInputChange={onInputChange} />);
+    fireEvent.keyDown(screen.getByTestId('Input__61b427'), { key: 'Enter', [modifier]: true });
+    expect(onInputChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('flag on: Enter does not send while sending', () => {
+    flag.on = true;
+    const onSubmit = vi.fn();
+    render(<ChatView messages={[]} input="hola" isSending onSubmit={onSubmit} />);
+    fireEvent.keyDown(screen.getByTestId('Input__61b427'), { key: 'Enter' });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('flag on: idle input is editable', () => {
     flag.on = true;
     render(<ChatView messages={[]} input="hola" />);

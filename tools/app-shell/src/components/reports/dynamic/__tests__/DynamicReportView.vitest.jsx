@@ -51,6 +51,7 @@ import DynamicReportView from '../DynamicReportView.jsx';
 vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
+import DynamicResultPanel from '../DynamicResultPanel.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
 import { ReportOpeningContext, filterTypeOf } from '../reportTelemetry.js';
@@ -2510,5 +2511,45 @@ describe('filterTypeOf — the Tax Report filters', () => {
     ['transactionType', 'transaction_type'], ['dateType', 'date_type'], ['currencyId', 'currency'],
   ])('maps %s to %s', (key, type) => {
     expect(filterTypeOf({ [key]: 'x' })).toBe(type);
+  });
+});
+
+describe('DynamicResultPanel — scope of the result (ETP-6405)', () => {
+  const CAL = [
+    { id: 'Y26', startDate: '2026-01-01', endDate: '2026-12-31' },
+    { id: 'Y25', startDate: '2025-01-01', endDate: '2025-12-31' },
+  ];
+  const panel = (result) => render(
+    <DynamicResultPanel
+      info={{ row: { value: '120', name: 'Remanente', cells: [{ result }] }, pos: 0, which: 'current', mode: 'none', range: { from: '2026-01-01', to: '2026-06-15' } }}
+      years={CAL}
+      state={{ dateTo: '2026-06-15', orgId: 'O1' }}
+      pickers={[]}
+      onClose={() => {}}
+    />,
+  );
+  const hrefOf = () => new URL(screen.getByTestId('DynamicResultPanel__openPnl').getAttribute('href'), 'http://x');
+
+  afterEach(cleanup);
+
+  it("scope 'prior' uses the prior intro and note keys, and links the P&L of the earlier years", () => {
+    panel({ onTheFly: 30, posted: 10, scope: 'prior', from: '2025-01-01' });
+    expect(screen.getByTestId('SheetDescription__result')).toHaveTextContent('dynamicReportResultIntroPrior');
+    expect(screen.getByText('dynamicReportResultNotePrior')).toBeInTheDocument();
+    expect(Object.fromEntries(hrefOf().searchParams)).toMatchObject({ dateFrom: '2025-01-01', dateTo: '2025-12-31', orgId: 'O1' });
+  });
+
+  it('no scope keeps the intro / note and the P&L of the fiscal year of "to"', () => {
+    panel({ onTheFly: 30, posted: 10 });
+    expect(screen.getByTestId('SheetDescription__result')).toHaveTextContent('dynamicReportResultIntro:');
+    expect(screen.getByTestId('SheetDescription__result')).not.toHaveTextContent('dynamicReportResultIntroPrior');
+    expect(screen.getByText('dynamicReportResultNote')).toBeInTheDocument();
+    expect(Object.fromEntries(hrefOf().searchParams)).toMatchObject({ dateFrom: '2026-01-01', dateTo: '2026-06-15' });
+  });
+
+  it('does not render the open-P&L button when the prior range is empty', () => {
+    panel({ onTheFly: 30, posted: 10, scope: 'prior', from: '2026-01-01' });
+    expect(screen.getByTestId('DynamicResultPanel')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicResultPanel__openPnl')).toBeNull();
   });
 });
