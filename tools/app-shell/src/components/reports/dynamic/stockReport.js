@@ -7,6 +7,7 @@
  * Every date is a local calendar day `yyyy-MM-dd` built through `dateOnly.js` (never `new Date(string)`).
  */
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
+import { parseInstant } from '@/lib/instant.js';
 import { BUCKET_LABELS, MOVEMENT_BUCKETS, resolveMovementBucket } from '@/windows/custom/product/productMovements.js';
 
 /** `report.tree` of a grouped-listing report: the groups view opens it, not the account-tree view. */
@@ -278,12 +279,12 @@ export function movementsSummary(rows, openingRows) {
 
 const norm = (s) => String(s ?? '').toLowerCase();
 
-/** Whether a movement's calendar day falls in `range` (`{ from, to }` local-day bounds, a null side or no range = no limit). */
+/** Whether a movement falls in `range` (`{ from, to }` local-day bounds, a null side or no range = no limit): by its process instant, as the row shows it. */
 function inRange(movement, range) {
   if (!range?.from && !range?.to) return true;
-  const day = parseCalendarDate(movement?.movement_date);
-  if (!day) return false;
-  return (!range.from || day >= range.from) && (!range.to || day <= range.to);
+  const at = parseInstant(movement?.process_date) ?? parseCalendarDate(movement?.movement_date);
+  if (!at) return false;
+  return (!range.from || at >= range.from) && (!range.to || at <= range.to);
 }
 
 /**

@@ -2,7 +2,7 @@
   {
     "transaction_id": "T1",
     "movement_date": "2026-01-01",
-    "process_date": "2026-01-01 10:00:00",
+    "process_date": "2026-01-01T10:00:00-03:00",
     "movement_type": "V+",
     "movement_type_name": "Vendor Receipts",
     "doc_type_name": "Goods Receipt",
@@ -20,6 +20,7 @@
     "unit_cost": 6.6,
     "source_table": "M_InOut",
     "source_doc_id": "D1",
-    "source_line_id": "L1"
+    "source_line_id": "L1",
+    "transaction_cost": 7920.0
   }
 ]

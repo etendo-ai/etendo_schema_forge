@@ -193,6 +193,10 @@ describe('stock movements', () => {
     expect(filterMovements(dated, { range: { from: day(2026, 4, 1), to: null } })).toHaveLength(0);
     expect(filterMovements(dated, { range: { from: null, to: null } })).toHaveLength(2);
     expect(filterMovements(dated, { search: '2026-03-02' })).toHaveLength(0);
+    // The range follows the process instant the row shows, not the movement date: processed on the 3rd, dated the 1st.
+    const processed = [{ ...rows[0], movement_date: '2026-03-01', process_date: '2026-03-03T10:00:00-03:00' }];
+    expect(filterMovements(processed, { range: { from: new Date(2026, 2, 3), to: new Date(2026, 2, 3, 23, 59, 59) } })).toHaveLength(1);
+    expect(filterMovements(processed, { range: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 1, 23, 59, 59) } })).toHaveLength(0);
     expect([filterMovements(rows, { direction: 'in' }).length, filterMovements(rows, { direction: 'out' }).length, filterMovements(rows, { direction: 'all' }).length]).toEqual([1, 1, 2]);
     expect(filterMovements(rows, { type: 'in' })).toHaveLength(1);
     expect(filterMovements(rows, { search: 'gr-1', type: 'out' })).toHaveLength(0);

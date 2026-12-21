@@ -11,6 +11,7 @@ import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { getDateBounds } from '@/lib/dateRangeBounds.js';
 import { MovementsFilterBar } from '@/windows/custom/product/MovementsFilterBar.jsx';
+import { formatMovementDateTime } from '@/windows/custom/product/productMovements.js';
 import { cn } from '@/lib/utils';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
 import { sameAmount } from './drillDown.js';
@@ -79,6 +80,17 @@ function KindBadge({ movement }) {
   return <Tag variant={TONE_VARIANT[movementTone(movement)]} label={ui(movementKindLabelKey(kind))} data-testid={`DynamicStockDrill__kind-${kind}`} />;
 }
 
+/** The date of a movement and, next to it, its time: the process instant, as the product's Movements tab shows it (same helper, same zone). */
+function MovementWhen({ movement }) {
+  const { date, time } = formatMovementDateTime({ etgoProcessTime: movement.process_date, movementDate: movement.movement_date });
+  return (
+    <span className="inline-flex items-baseline gap-2">
+      <span className="font-medium tabular-nums">{date}</span>
+      {time ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="DynamicStockDrill__time">{time}</span> : null}
+    </span>
+  );
+}
+
 function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
   const ui = useUI();
   const columns = showWarehouse ? 8 : 7;
@@ -92,8 +104,8 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
           {showWarehouse && <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportWarehouse')}</TableHead>}
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportIn')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportOut')}</TableHead>
-          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportBalance')}</TableHead>
-          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportUnitCost')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('productMovementsCost')}</TableHead>
+          <TableHead className={`${head} text-right`} title={ui(showWarehouse ? 'productMovementsStockAfterTotalHint' : 'productMovementsStockAfterWarehouseHint')} data-testid="TableHead__508f54">{ui('productMovementsStockAfter')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody data-testid="TableBody__508f54">
@@ -107,7 +119,7 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
             onClick={() => onOpen(r)}
             data-testid="DynamicStockDrill__row"
           >
-            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54">{dateText(r.movement_date)}</TableCell>
+            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54"><MovementWhen movement={r} /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54"><KindBadge movement={r} data-testid="KindBadge__stock" /></TableCell>
             <TableCell className={cell} data-testid="TableCell__508f54">
               <Button type="button" variant="link" className="h-auto p-0" onClick={(e) => { e.stopPropagation(); onOpen(r); }} data-testid="DynamicStockDrill__openMovement">
@@ -119,8 +131,8 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
               className={cn(num, 'text-status-success-foreground')}
               data-testid="TableCell__508f54">{units(r.qty_in)}</TableCell>
             <TableCell className={cn(num, 'text-destructive')} data-testid="TableCell__508f54">{units(r.qty_out)}</TableCell>
+            <TableCell className={num} data-testid="TableCell__508f54">{r.transaction_cost == null ? '—' : formatCurrency(currency ?? null, r.transaction_cost)}</TableCell>
             <TableCell className={num} data-testid="TableCell__508f54">{unitsOrZero(r.running_qty)}</TableCell>
-            <TableCell className={num} data-testid="TableCell__508f54">{r.unit_cost == null ? '—' : formatCurrency(currency ?? null, r.unit_cost)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

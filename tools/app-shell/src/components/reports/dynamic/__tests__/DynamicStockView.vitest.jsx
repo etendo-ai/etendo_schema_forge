@@ -593,6 +593,21 @@ describe('DynamicStockView', () => {
     expect(screen.queryByText('Proveedor')).not.toBeInTheDocument();
   });
 
+  it('the movements table has the product Movements tab columns: transaction cost and resulting stock, with the time of the movement', async () => {
+    movementsAnswer = { ...MOVEMENTS, rows: [{ ...MOVEMENTS.rows[0], process_date: '2026-03-01T10:30:00+00:00', transaction_cost: 50, running_qty: 5 }] };
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__row');
+    const heads = [...document.querySelectorAll('[data-testid="TableHead__508f54"]')].map((h) => h.textContent);
+    expect(heads.slice(-2)).toEqual(['productMovementsCost', 'productMovementsStockAfter']);
+    expect(heads).not.toContain('stockReportBalance');
+    expect(heads).not.toContain('stockReportUnitCost');
+    expect(screen.getByTestId('DynamicStockDrill__time')).toBeInTheDocument();
+    const cells = [...screen.getByTestId('DynamicStockDrill__row').querySelectorAll('td')].map((c) => c.textContent);
+    expect(cells.at(-1)).toBe('5');
+    expect(cells.at(-2)).toMatch(/50/);
+  });
+
   it('the movements have the same filter bar as the product Movements tab (direction and period), without the warehouse select', async () => {
     renderView();
     fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
