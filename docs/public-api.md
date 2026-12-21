@@ -922,9 +922,11 @@ own user (ETP-6831): it targets the account of the tenant's owner (the one user 
 `EM_ETGO_IS_OWNER`, set when the tenant is provisioned) plus the tenant (`CustomFieldsFlag#isEnabled`,
 `GoAccountResolver#tenantOwnerAccountEmail`). Every key of a tenant therefore gets the same contract,
 whoever its user is. To open custom fields to a tenant's integrations, the flag's ring must hold the owner's
-email; a ring member who is not the owner of a tenant does not turn it on for that tenant's keys. A tenant
-whose owner does not resolve (no owner flagged, an inactive owner user or account) reads as off. The app and
-MCP keep evaluating the flag per person.
+account email (the `ETGO_ACCOUNT` email, without the `+suffix` a later environment's username carries); a
+ring member who is not the owner of a tenant does not turn it on for that tenant's keys. A tenant whose owner
+does not resolve (no owner flagged, an inactive owner user or account) is evaluated with no account, which no
+ring matches, so it reads as off; it never falls back to the key's user. The app and MCP keep evaluating the
+flag per person. Rollout steps: the `feature-flag-rollout` skill.
 
 **Limits in v1.** No definition writes through the API. Not on MCP (Etendo `neo-headless.md` §4.12.9).
 A key whose role lacks the Settings window still reads and writes custom fields, since the definitions come
