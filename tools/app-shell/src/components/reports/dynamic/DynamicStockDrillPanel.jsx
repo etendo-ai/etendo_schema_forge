@@ -85,7 +85,7 @@ function KindBadge({ movement }) {
 
 function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
   const ui = useUI();
-  const columns = showWarehouse ? 9 : 8;
+  const columns = showWarehouse ? 8 : 7;
   return (
     <Table className="text-sm" data-testid="Table__508f54">
       <TableHeader data-testid="TableHeader__508f54">
@@ -94,7 +94,6 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
           <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportType')}</TableHead>
           <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportDocument')}</TableHead>
           {showWarehouse && <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportWarehouse')}</TableHead>}
-          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportPartnerDetail')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportIn')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportOut')}</TableHead>
           <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportBalance')}</TableHead>
@@ -120,10 +119,6 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
               </Button>
             </TableCell>
             {showWarehouse && <TableCell className={cell} data-testid="TableCell__508f54">{r.warehouse_name}</TableCell>}
-            <TableCell className={cell} data-testid="TableCell__508f54">
-              {r.bpartner_name}
-              {r.detail && <span className="block text-xs text-muted-foreground">{r.detail}</span>}
-            </TableCell>
             <TableCell
               className={cn(num, 'text-status-success-foreground')}
               data-testid="TableCell__508f54">{units(r.qty_in)}</TableCell>
