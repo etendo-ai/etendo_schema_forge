@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   RobotIcon,
   ClockCounterClockwiseIcon,
+  PlusIcon,
   CircleNotchIcon,
   ArrowsOutIcon,
   ArrowsInIcon,
@@ -247,9 +248,20 @@ function PageHelpLayer({ open, state, actions }) {
   );
 }
 
-function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
+function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
   return (
     <div className="flex items-center gap-1">
+      {showNew && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={onNew}
+          aria-label={ui('copilotNewConversation')}
+          data-testid="Button__bbc4ba">
+          <PlusIcon className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
+        </Button>
+      )}
       {showHistory && (
         <Button
           variant="ghost"
@@ -607,6 +619,8 @@ export function CopilotWidget({ hideTrigger = false }) {
               </div>
             </div>
             <HeaderActions
+              showNew={Boolean(state.selectedAssistant) && !wide}
+              onNew={handleNewConversation}
               showHistory={Boolean(state.selectedAssistant) && !wide}
               maximized={maximized}
               toggleSidebar={toggleSidebar}
