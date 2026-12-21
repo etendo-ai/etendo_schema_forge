@@ -1005,7 +1005,7 @@ describe('PurchaseOrderActions', () => {
       const fn = new Function('qtyOrdered', 'qtyDelivered', 'qtyPending', 'ui', 'fmtNum', `${block}\nreturn receiptSubtitle;`);
       const result = fn(-5, 0, 5, mockUi, fmtNum);
       assert.notEqual(result, 'poCreateReceiptCheckDesc');
-      assert.match(result, /poPendingReceipt/);
+      assert.match(result, /poQtyPendingReceipt/);
     });
 
     it('RED: invoiceSubtitle shows the quantified pending message, not the generic fallback, for negative totalOrder', async () => {
@@ -1018,7 +1018,7 @@ describe('PurchaseOrderActions', () => {
       );
       const result = fn(-100, 0, -100, 'EUR', mockUi, fmtNum, formatCurrency);
       assert.notEqual(result, 'poCreateInvoiceCheckDesc');
-      assert.match(result, /poPendingInvoice/);
+      assert.match(result, /poAmountPendingInvoice/);
     });
   });
 });

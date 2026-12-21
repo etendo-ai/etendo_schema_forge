@@ -716,7 +716,7 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const {
     needsReceipt, needsInvoice,
     qtyOrdered, qtyDelivered, qtyPending,
-    totalOrder, totalInvoiced, totalPending,
+    totalOrder, totalPending,
     lineCount,
   } = derived;
 
@@ -732,13 +732,12 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const receiptSubtitle = qtyOrdered !== 0
     ? (qtyDelivered > 0
         ? ui('poQtyReceivedOf', { received: fmtNum(qtyDelivered, 0), total: fmtNum(qtyOrdered, 0), pending: fmtNum(qtyPending, 0) })
-        : `${fmtNum(qtyPending, 0)} ${ui('poPendingReceipt')}`)
+        : ui('poQtyPendingReceipt', { pending: fmtNum(qtyPending, 0) }))
     : ui('poCreateReceiptCheckDesc');
 
+  // Same as the sales card: only the pending figure, never an «X invoiced» prefix (ETP-6760).
   const invoiceSubtitle = totalOrder !== 0
-    ? (totalInvoiced > 0
-        ? ui('poAmountInvoicedOf', { invoiced: formatCurrency(currency, totalInvoiced), pending: formatCurrency(currency, totalPending) })
-        : `${formatCurrency(currency, totalPending)} ${ui('poPendingInvoice')}`)
+    ? ui('poAmountPendingInvoice', { pending: formatCurrency(currency, totalPending) })
     : ui('poCreateInvoiceCheckDesc');
 
   // ETP-5381: with only ONE action left the tick confirms a confirmation — the dialog's only
