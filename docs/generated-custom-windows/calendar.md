@@ -76,6 +76,13 @@ keep every spec single-window, and let the custom frontend do the aggregation.
    e.g. `Description` is never rejected for a field it didn't send. The calendar FK injection
    remains create-only by design (the calendar is set once, from the organization, never
    re-derived on update).
+   **ETP-6112 — duplicate year refused server-side:** `YearCloseHandler` also checks the
+   `C_YEAR_NAME` unique constraint (calendar + Fiscal Year) before writing, on create and on an
+   update that carries `fiscalYear` (the update excludes its own record and takes the calendar
+   from the stored year). A duplicate answers `409 duplicate_key`, `messageKeys:
+   ["ETGO_FiscalYearDuplicate"]`, `messageParams.fiscalYear`, rendered as «El año 2026 ya existe.»
+   (`backendError.fiscalYearDuplicate`). The INSERT never runs, so Hibernate no longer logs the
+   `23505` as `SqlExceptionHelper` ERROR. The trimmed `fiscalYear` is persisted on create and update.
    **Known residual risk, NOT fixed by this cycle:** a manual live retest after the original
    fix still reproduced the wrong-calendar symptom. Investigation traced the NEO JWT's
    `organization` claim (read by `NeoAuthenticator.authenticateJwt`, the sole input to every
@@ -177,8 +184,13 @@ keep every spec single-window, and let the custom frontend do the aggregation.
   requires every period to be closed. It closes every not-yet-closed period of the year (Open, and
   never-opened) and then runs the year-end accounting; Permanently Closed periods are left alone.
   **Deshacer Cierre de Año** (Undo Close Year) reverses it as Classic does, with no guard.
+  With a retained-earnings account on the schema (ETP-6405: onboarding sets 120, data-fix
+  `R64-retained-earning-acct` for existing tenants), the close also posts a divide-up entry
+  (`FactAcctType = 'D'`, year end) moving the result from 129 to 120, so the next year opens it on
+  120; undo removes it. Undo does not reopen the periods the close closed.
 - **New productive tenants start with every period never-opened (ETP-5577).** Which periods to
-  open is the owner's decision: the "Revisar calendario contable" First Steps row (confirm the
+  open is the owner's decision: the "Revisar calendario contable" First Steps row, shown at the
+  top under an **Obligatorio** tag (ETP-6378) (confirm the
   calendar, or regenerate it with another fiscal-year start while nothing depends on it — see
   `com.etendoerp.go/docs/onboarding-flow.md`, "Accounting calendar review") ends here, on
   `/calendar`. Opening any period also completes that row. The MCP cannot regenerate the calendar: the `fiscal-calendar` `year` agent prompt tells
@@ -475,7 +487,7 @@ both bulk buttons are disabled. A failure opens the result dialog with the trans
 
 | Field | Type | Visibility | Grid | Form | Notes |
 |-------|------|------------|------|------|-------|
-| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5) |
+| fiscalYear | string | editable | yes | yes | Required four-digit value from 1900 through 2999, e.g. "2027"; enforced server-side on both create and update (ETP-4948 Issue 5); unique per calendar (`C_YEAR_NAME`), checked server-side on create and update (ETP-6112) |
 | etgoIsClosed | boolean | readOnly | no | no | Stored computed `EM_Etgo_Is_Closed`: Close Year ran (core `AD_Org_Closing`). Drives the "Año cerrado" tag and the kebab (ETP-5592) |
 | etgoPeriodStatus | status | readOnly | yes | no | Stored computed `EM_Etgo_Period_Status` (N/O/C/P/M, NULL without periods), kept by the engine on every period open/close (ETP-5592 CP-1) |
 | description | string | editable | yes | yes | Optional |
@@ -646,6 +658,9 @@ applies to the GET/list path; the `openClose` ACTION on an individual row is unt
 17. Open an existing year and edit its Fiscal Year to a non-numeric value (e.g. `asd`) or an
     out-of-range one (e.g. `1800`); confirm the save is rejected with a 400 error, not silently
     accepted (ETP-4948 Issue 5).
+    Then create a year that already exists in the calendar (e.g. 2026): the toast reads «El año
+    2026 ya existe.», the form stays open and the server log has no `SqlExceptionHelper` ERROR.
+    Editing 2027 to 2026 shows the same message (ETP-6112).
 18. Open a July-June year with an adjustment period (Create Periods with **Fiscal Year Range =
     July - June** and **Create adjustment period? = Yes**), switch to the **Periods** tab, and
     confirm the 13th period's row shows an **Adjustment Period** badge next to its name while the

@@ -821,6 +821,15 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   per environment: an owner who dismissed First Steps (e.g. on the demo, before upgrading) never
   sees this row. Their refusal toast offers **Ir al calendario** instead, so they can still open
   periods, but they cannot regenerate the calendar from the UI.
+- **Mandatory group (ETP-6378).** A step with `mandatory: true` (only the calendar review row)
+  renders in its own card at the top, under a red **Obligatorio** tag and the hint "Completa este
+  requisito para poder operar con normalidad en Etendo."; every other step goes in a second card
+  under a grey **Configuración inicial** tag. The split is render-only (`FirstStepsPage.jsx`):
+  `steps` keeps its order, so the `N/total` counter, the sidebar badge and the row opened by
+  default (still the first incomplete step in catalogue order, normally Datos de tu empresa) are
+  unchanged. The row stays in the mandatory group once reviewed, shown as done. Without a
+  mandatory step (no review required, or a trial plan) the page shows a single card with no tags,
+  as before. The orange highlight ETP-5577 put on the pending row was removed.
 - **Gated row (`gateQuestionKey`).** The row asks a yes/no question that REPLACES its description
   and its action until it is answered. The only one today is **Configuración Fiscal** (a
   `productiveOnly` row, so a trial tenant never sees it): *"¿Debe informar las facturas a algún
@@ -845,12 +854,14 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
     only `fiscal-config` declares a gate, and that the team row points at `/user`.
   - `tools/app-shell/src/pages/__tests__/FirstStepsPage.vitest.jsx` — the gate's yes / no /
     failed-write / re-ask-after-untick paths.
-  - `e2e/tests/flows/first-steps-onboarding.mocked.spec.js` — the gate in a real browser
+  - `e2e/tests/flows/onboarding/first-steps-onboarding.mocked.spec.js` — the gate in a real browser
     (Sí → navigation, No → completion persisted, un-tick → asked again).
   - ETP-5577: `pages/first-steps/__tests__/calendarReviewStep.vitest.js` (splice, totals, done
     state), `FirstStepsPage.vitest.jsx` (panel actions, refusals, Ver guía) and
     `first-steps-onboarding.mocked.spec.js` (row shown, Confirmar → `/calendar`, hidden without
     the marker).
+  - ETP-6378: `FirstStepsPage.vitest.jsx` (mandatory / setup groups, tags, no tags without a
+    mandatory step) and `first-steps-onboarding.mocked.spec.js` (row inside the mandatory group).
 - **Manual verification path:**
   1. On a productive tenant, open Primeros pasos → "Configuración Fiscal" and confirm it opens
      with the SIF question instead of the Configurar button.
@@ -866,6 +877,12 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
      year. Sign in as a non-owner and confirm Confirmar answers "only the owner", and that a
      refused document offers **Ir al calendario**. Create next year's periods in Calendar as that
      non-owner and confirm the owner can no longer regenerate (409, calendar in use).
+  7. (ETP-6378) On a productive tenant with the review pending, confirm "Revisar calendario
+     contable" sits alone at the top under a red **Obligatorio** tag and its hint, the other steps
+     sit below under a grey **Configuración inicial** tag, Datos de tu empresa is still the row
+     opened by default, and the counter reads N/8. Confirm the calendar: the row stays at the top,
+     done. On a tenant without the review (or a trial plan) confirm a single card with no tags.
+     Repeat in English (Mandatory / Initial setup).
 
 ### 4. Entity list/detail data flow
 
@@ -1443,7 +1460,9 @@ optional data columns, reorder them and adjust their widths, then explicitly sav
 for their own user/spec/entity. Selection checkboxes and action columns remain
 available outside the saved data-column list. Required/locked columns keep the
 existing useGridView restrictions. Filters, sort order, selection and business
-records are unaffected by saving a view.
+records are unaffected by saving a view. Double-clicking a column's resize separator (or
+pressing Enter on it) fits the column to its widest visible value on the loaded page; the
+new width is unsaved until the user clicks Save view.
 
 Generated/custom entry points use explicit source classification plus loaded
 contract checks; unknown/custom layouts and unaudited custom header tables do not acquire

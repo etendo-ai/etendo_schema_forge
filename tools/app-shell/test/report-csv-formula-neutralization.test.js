@@ -175,3 +175,65 @@ describe('template-csv.hbs renders neutralized cells end to end', () => {
     assert.match(renderCsv('=1+1', { locale: 'es_ES' }), /;'=1\+1;/);
   });
 });
+
+// A date-only report value ('YYYY-MM-DD') is a calendar date: under a negative UTC
+// offset, `new Date('2026-06-10')` is 9 June local time, so formatDate rendered the day
+// before. CI runs in UTC and never saw it; pinning TZ makes every runner see it.
+describe('formatDate keeps the calendar day under a negative UTC offset', () => {
+  /** Runs `fn` with the process timezone pinned, restoring it afterwards. */
+  function withTZ(tz, fn) {
+    const original = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      return fn();
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  }
+  const TZ_MINUS_3 = 'America/Argentina/Buenos_Aires';
+
+  function liveFormatDate() {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb);
+    return hb.helpers.formatDate;
+  }
+  function emittedFormatDate() {
+    return new Function(`${buildJsreportHelpersString()}\nreturn formatDate;`)();
+  }
+
+  for (const [label, getFn] of [['live helper', liveFormatDate], ["jsreport's emitted copy", emittedFormatDate]]) {
+    it(`${label}: a date-only value renders its own day`, () => {
+      const formatDate = getFn();
+      withTZ(TZ_MINUS_3, () => {
+        assert.equal(formatDate('2026-06-10'), '10/06/2026');
+        assert.equal(formatDate('2026-01-01'), '01/01/2026');
+      });
+    });
+
+    it(`${label}: a zone-less midnight datetime (parsed as local time) renders its own day`, () => {
+      const formatDate = getFn();
+      withTZ(TZ_MINUS_3, () => {
+        assert.equal(formatDate('2026-06-10T00:00:00'), '10/06/2026');
+      });
+    });
+
+    it(`${label}: empty and invalid input keep their behaviour`, () => {
+      const formatDate = getFn();
+      assert.equal(formatDate(null), '');
+      assert.equal(formatDate(''), '');
+      assert.equal(formatDate('not a date'), 'not a date');
+    });
+  }
+
+  it('the CSV export keeps the row date under a negative UTC offset', () => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb);
+    const template = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'));
+    const csv = withTZ(TZ_MINUS_3, () => template({
+      meta: { labels: {}, params: {} },
+      rows: [{ value: '10000', name: 'Talleres', dateacct: '2026-06-10', amtacctdr: '1', amtacctcr: '0' }],
+    }));
+    assert.match(csv.trim().split('\n')[1], /;10\/06\/2026;/);
+  });
+});

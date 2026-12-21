@@ -79,6 +79,7 @@ Legacy override: `make deploy LEGACY_DEPLOY=1 MODULE_WEB={path}`. No Tomcat rest
 ## NEO Headless
 
 After running `sf-push-neo` (or `make regen PUSH_TO_NEO=1`), always remind to run `./gradlew export.database` in Etendo root. Without this, NEO config only lives in DB and won't survive rebuild.
+The export carries each field's `MCP_CONFIG` (including the `validation` NEO enforces on writes), so commit the `ETGO_SF_FIELD.xml` diff in com.etendoerp.go; `make check-neo-validation-drift` verifies the exported validation matches `contract.json` (see `pipeline-validation-and-guardrails.md`).
 
 
 ## Etendo AD Database Conventions

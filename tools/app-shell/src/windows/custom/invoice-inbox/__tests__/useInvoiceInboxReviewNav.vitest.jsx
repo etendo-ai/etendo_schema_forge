@@ -74,6 +74,17 @@ describe('useInvoiceInboxReviewNav — opening and walking', () => {
     expect(result.current.openId).toBe('b');
   });
 
+  it.each([
+    ['next', 'b', 'c'],
+    ['prev', 'c', 'b'],
+  ])('two %s activations before a re-render move ONE document', (control, start, expected) => {
+    const { result } = setup({ rows: [row('a'), row('b'), row('c'), row('d')] });
+    act(() => result.current.open(row(start)));
+    const go = control === 'next' ? result.current.goNext : result.current.goPrev;
+    act(() => { go(); go(); });
+    expect(result.current.openId).toBe(expected);
+  });
+
   it('position is null when the open document is not in the loaded rows', () => {
     const utils = setup();
     act(() => utils.result.current.open(row('b')));

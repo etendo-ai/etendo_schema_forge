@@ -2182,7 +2182,7 @@ Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qty
   tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
   first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
   block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
-  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader.
+  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader. The Java twin the MCP uses (`OcrProductMatch.classify`) additionally refuses this auto-assignment when the candidate's numbers or codes differ from the line's (number guard, ETP-6364); this SPA reader has no such guard.
 - **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
   exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
   (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the
@@ -3406,3 +3406,5 @@ desde una remesa. …»), shown by the dialog as a toast (not the inline red lin
 «Pendiente de ejecución» (amber, neutral amount) in the payments modal and the preview card, never «Pago
 depositado», and does not count as paid; it keeps its Reactivar. The «Ver remesa» block toast stays until it is
 closed. Details: `sales-invoice.md` (same dialog and rules) and `payment-out.md`.
+
+**Duplicate document number on Confirm (ETP-6876).** Completing an invoice whose number is already used in the fiscal year (core `C_INVOICE_POST`, `@DifferentDocumentNo@`) is refused with a reworded message (`ClassicMessageRemap`, `neo_hints_{es,en}.properties`) that says what to do: check the next number in Document Sequence and create the invoice again (`documentNo` is read-only, so the existing draft keeps the duplicate number). The refusal is identified by `messageKeys: ["DifferentDocumentNo"]`; the toast and the modal error line offer a «Ir a Secuencias de documentos» / "Go to Document Sequence" action to `/document-sequence`, shown only when the role reaches the Document Sequence window (AD window 112; in bulk confirm the button appears only when a single selected invoice failed, several duplicates show the shared text without a button; `documentNoRecoveryFor` in `lib/periodNotAvailable.js`, registered by `AppLayout`). Same recovery helper as the closed-period toast. Shared with sales-invoice.

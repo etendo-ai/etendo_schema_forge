@@ -53,7 +53,7 @@ const LABEL_OVERRIDES = {
   },
 };
 
-function CustomHeaderTable(props) {
+export function CustomHeaderTable(props) {
   return (
     <GoodsReceiptTable
       columns={HEADER_COLUMNS}
@@ -61,6 +61,10 @@ function CustomHeaderTable(props) {
       data-testid="GoodsReceiptTable__bf4f23" />
   );
 }
+
+// ETP-6676 — exactly the array DataTable receives, so ListView reads it on its first render and a
+// restored sort/filter travels in the first list request.
+CustomHeaderTable.listColumns = HEADER_COLUMNS;
 
 function GoodsReceiptBulkAction(props) {
   return (

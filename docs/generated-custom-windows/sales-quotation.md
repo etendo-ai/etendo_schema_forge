@@ -187,6 +187,10 @@ See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#
 - `orderedQuantity` and `listPrice` no longer declare `min: 0` in `decisions.json`. Both the add-line row and inline grid edit now accept negative values — needed for returns and credit adjustments modeled as negative-quantity or negative-price lines. `discount` is unaffected and keeps its `min: 0, max: 100` range.
 - The `listPrice` (AD `PriceList` column) label is now overridden to **"Precio"** in Spanish via `window.labelOverrides.es_ES.PriceList` in `decisions.json` (English label unchanged). Same declarative mechanism already used for `C_BPartner_ID`, `C_Reject_Reason_ID`, and `DateOrdered` on this window.
 
+### Server-side enforcement of the contract validation — ETP-6817
+
+NEO enforces the window's contract field validation (`minimum`/`maximum`, `required`, `maxLength`, ...) on REST, batch and MCP writes, not only the UI: `discount` outside `0..100` on a line answers `400 VALIDATION_FAILED` and is not saved. NEO reads it from the exported `ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, so a validation change in `decisions.json` takes effect only after `make regen ONLY=sales-quotation PUSH_TO_NEO=1` + `./gradlew export.database` and the committed XML; `make check-neo-validation-drift` fails while they disagree (rules: `{etendo_root}/modules/com.etendoerp.go/docs/neo-declarative-validation.md`, check: [pipeline validation](../agent-guide/pipeline-validation-and-guardrails.md#neo-validation-drift-contract-vs-exported-mcp_config)).
+
 ## Automated evidence
 
 - App-shell route loading for generated/custom windows is documented in `docs/generated-custom-windows/app-shell-functional-flows.md`.

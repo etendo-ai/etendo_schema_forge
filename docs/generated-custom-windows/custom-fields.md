@@ -14,9 +14,10 @@ etendo-ai/etendo-ai#12) on top of the backend of ETP-6587; it replaces the ETP-5
 (`/dev/configurable-attributes` and its alias `/dev/product-attributes`, deleted together with its record grid, filters and sort, which move to the
 tab and the grid).
 
-The user-facing name is **Campos personalizables** / *Custom fields*. Naming is under review by marketing:
-every string lives in an i18n key (`customFields*` in `genericLabels`, `Custom Fields` in `menus`), so a
-rename is a copy change only.
+The user-facing name is **Campos personalizados** / *Custom fields* everywhere: the Settings menu entry,
+this page and the record tab (product decision with marketing, ETP-6592; it replaced the earlier
+*Campos personalizables*). Every string lives in an i18n key (`customFields*` in `genericLabels`,
+`Custom Fields` in `menus`), so a rename is a copy change only.
 
 ---
 
@@ -36,7 +37,15 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   (`canManageCustomFields`): a skeleton while the capabilities load, then a "not available" card when either
   key is off. No request is sent in that state.
 - **Backend:** the real boundary. Every entity of the `attribute-definition` spec answers
-  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call.
+  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call. On top of
+  that grant, a write (`POST`/`PUT`/`PATCH`/`DELETE`) to a definition (`attributeDefinition`) or a list option
+  (`enumOption`) needs the same role rule as the page: System Administrator or a client admin role
+  (`NeoAccessHelper.isAdminOrClientAdmin`); any other role gets `403 access_denied`
+  (`ETGO_CustomFieldsAdminOnly`) on every NEO channel (ETP-6858); in `/sws/neo/batch` the whole batch rolls
+  back. Reads and the values of a record (`attributeValue`, `?attrValues=true` on the record's window) are not
+  affected. Classic datasource and `/ws/dal` writes get the same rule from the DAL observers of the definitions and
+  options (ETP-6865): the save is refused with the same `ETGO_CustomFieldsAdminOnly` text, keyed on the session
+  role even inside admin mode. Error shapes per channel: `com.etendoerp.go` `docs/product-attributes.md`.
 
 ---
 
@@ -117,7 +126,7 @@ Explicitly **not** on this page (V1 scope):
 ## Filling the values on a record (ETP-6590)
 
 The values are not filled on this page. Each window opted in with `window.customFields` gets a **Campos
-personalizables** / *Custom fields* tab in its record detail, next to Attachments
+personalizados** / *Custom fields* tab in its record detail, next to Attachments
 (`tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`). What a user sees:
 
 1. Define the fields here, for example *Nº de contrato* (Texto) and *Preferencia de entrega* (Lista) on
@@ -134,9 +143,15 @@ personalizables** / *Custom fields* tab in its record detail, next to Attachment
 
 The tab follows the same feature flag as this page (`capabilities.customFields`), but **not** the
 administrator gate: any role that can read the window sees the values. Windows opted in today: the 25 listed in
-`docs/decisions-reference.md` → *Custom fields*; `payment-term`, `return-from-customer` and `return-to-vendor`
-are offered on this page (the backend accepts them) but have no tab yet, so their values are reachable only
-through the API.
+`docs/decisions-reference.md` → *Custom fields*.
+
+**This page offers only windows that show the tab (ETP-6592).** The backend accepts 28 windows
+(`?attributeTargets=true`); the page keeps those whose generated contract opts into `window.customFields`
+(`tools/app-shell/src/pages/custom-fields/customFieldWindows.js`, the same flag that adds the tab), so an
+administrator cannot define a field nobody would see. `payment-term`, `return-from-customer` and `return-to-vendor`
+are therefore not listed: the backend still accepts them, so fields defined there through the API keep working and
+are read and written through the API only; the page does not list them either. Opting a window into
+`window.customFields` makes it appear here with no other change.
 
 ### Manual roles and who can edit (ETP-6747)
 
@@ -157,7 +172,7 @@ What the user sees, by case:
 | Case | Values | Hint |
 |---|---|---|
 | Draft document, or any record of a window without lock (`NONE`), role with read-write window access | editable; **Guardar** / **Descartar** while there are changes | none |
-| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizables."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
+| Completed / processed record (`_customFieldsEditable: false`) | read-only, no Save | *"Este registro ya no admite cambios en sus campos personalizados."* / *"This record no longer accepts changes to its custom fields."* (`customFieldsTabLockedHint`) |
 | Role with **read-only** access to the window | read-only, no Save | none: the record is not locked, the role just cannot write |
 
 The read-only-access row is decided by the app, not by the backend: `_customFieldsEditable` reflects only the
@@ -216,8 +231,10 @@ Each opted-in window's list can show its custom fields as columns:
 The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
-filters, because that list filters with its own toolbar. Full behaviour and the accepted gaps (column-filter options,
-print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
+filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
+any other column offers only the values left in the filtered list (ETP-6832). List totals and the grid summary do
+not apply it yet (com.etendoerp.go `flags-registry.json` → `attr-filters-not-in-aggregates`). Full behaviour and the
+accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 
@@ -288,7 +305,7 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
 
 ## Verification
 
-1. With the flag off (or a non-admin role): no *Campos personalizables* entry in Settings; `/custom-fields`
+1. With the flag off (or a non-admin role): no *Campos personalizados* entry in Settings; `/custom-fields`
    shows the "not available" card and sends no request to `attribute-definition`.
 2. With the flag on and an admin: the windows are grouped like the sidebar, with readable names.
 3. Create one field of each type; a list with three options. The window's badge counts them.
@@ -303,7 +320,7 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
    Custom fields tab (from **Más** / **More** if it does not fit) saves a value that survives a reload, and the
    network shows no `attribute-definition` request; a completed sales order shows the values read-only with the
    locked hint. Automated by `e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js`
-   (`docs/e2e-testing-guide.md` → *Custom Fields Tab — Manual Role*).
+   (`docs/e2e-testing-guide.md` → *Custom Fields — the `@custom-fields` integration specs*).
 9. With a role whose access to the window is read-only, open a draft: the values are read-only and no hint
    is shown.
 10. Open the same record in two sessions, change a field in one and save, then change a different field in the

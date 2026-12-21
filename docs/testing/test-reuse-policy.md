@@ -51,6 +51,24 @@ that has to be justified.
    Alex checks it. A new file with no valid justification, or one where an existing file covering
    the same unit could have been extended, is a REVIEW rejection.
 
+## Which layer
+
+Extending an existing file is not enough: the case also has to be in the right layer. Each
+behavior is tested once, in one layer.
+
+- **One component or hook → Vitest only.** Rendering, payload shape, error translation, disabled
+  states, and variants by flag, country, locale or error code are tested in Vitest. They do not
+  get a mocked E2E test as well.
+- **Mocked E2E is for flows and for what only a real browser shows.** A flow across screens, or
+  layout at a given width, real sizes, hover and focus, `pagehide`, the browser time zone.
+- **A new case in a mocked spec is a `test.step` or an assertion in an existing flow test** of
+  that spec, not a new `test()`. A new `test()` needs the same one-line justification as a new
+  file.
+- **No parameterized copies in mocked E2E** (by flag, locale, width, error code) when Vitest
+  already covers the variants.
+
+The report line counts a new `test()` in a mocked spec as **New**, with its justification.
+
 ## `@covers` format
 
 One structured line per covered production file, with the path **from the repo root**.
@@ -117,6 +135,7 @@ it by opening the test.
 | `@covers` pointing to a missing file or class | yes | yes (class looked up under `src/` and `src-util/*/src/`) |
 | New test file named `etp-?\d{4}` (case-insensitive) | yes | yes |
 | New Vitest `it`/`test` block with no `expect(` (heuristic) | yes | — |
+| New `test()` in a `*.mocked.spec.js` whose title repeats a Vitest test title (heuristic) | yes | — |
 
 **Rollout:** annotate-only (warnings, the job passes) until **2026-10-10**, then blocking. Each
 workflow has one switch, `TEST_HYGIENE_MODE: annotate` → `block`, next to a dated comment.
@@ -132,10 +151,18 @@ The assertion heuristic accepts any `expect…(` / `assert…(` call in the bloc
 helpers such as `expectRow(...)`. If the assertion lives in a helper with another name, the
 warning is a false positive; rename the helper or assert in the block.
 
+The duplicate-title heuristic (`mocked-duplicates-vitest`) compares the title of each new mocked
+`test()` with every Vitest `it`/`test` title in the repo: same words, ignoring case, punctuation
+and interpolations, or at least 85% of the words in common. Titles under three words are not
+compared. It only catches a test copied with its title; a duplicate under another title still
+needs the review (see [Which layer](#which-layer)).
+
 ### Known limits
 
 - The no-assertion heuristic scans the raw block body, comments included, so a commented-out
   `expect()` hides the finding.
+- The duplicate-title heuristic reads Vitest titles one line at a time, so a title split across
+  lines, or built from a variable, is not compared.
 - In `com.etendoerp.go`, `make find-tests` only resolves Java classes; for scripts or other
   non-Java files, use `grep`.
 - A path assembled from variables (`join(__dirname, '..', FIX_FILE)`) or from a constant defined in

@@ -18,7 +18,7 @@ export const FEATURES_TIMEOUT_MS = 8_000;
 const MAX_FEATURES = 50;
 
 const GUIDANCE = {
-  found: 'Each feature says whether it is available (enabled true) or not (enabled false) in THIS user\'s account. Use it only to answer whether the user has a feature. When it is available, say plainly that they already have it and, briefly, where or how to use it. Never mention flags, switches, beta programs, rollouts or internal names to the user.',
+  found: 'Each feature says whether it is available (enabled true) or not (enabled false) in THIS user\'s account. Use it only to answer whether the user has a feature. When it is NOT available (enabled false), do not explain how to use it. When it is available, say plainly that they already have it and, briefly, where or how to use it. Never mention flags, switches, beta programs, rollouts or internal names to the user.',
   unavailable: 'The list could not be read right now. Do not claim anything about what the user has or does not have: check the app with the read tools before saying a feature does not exist.',
 };
 
@@ -35,6 +35,24 @@ export function normalizeFeatures(payload) {
     ? { status: 'found', features, guidance: GUIDANCE.found }
     : { status: 'unavailable', features: [], guidance: GUIDANCE.unavailable };
 }
+
+/**
+ * A compact, model-only note of the account's features for the server-side pre-lookup (preLookup.js): the titles the
+ * user does NOT have and the ones they have, in product words (`title` is all the core gives; no flag key, no Jira key).
+ * `null` when the list could not be read: the turn then goes on without a note, never with a guess.
+ */
+export function featuresNote(result) {
+  if (!result || result.status !== 'found' || !Array.isArray(result.features) || !result.features.length) return null;
+  const titles = on => result.features.filter(f => f.enabled === on).map(f => f.title);
+  return {
+    status: 'found',
+    not_available_in_this_account: titles(false),
+    available_in_this_account: titles(true),
+    guidance: NOTE_GUIDANCE,
+  };
+}
+
+const NOTE_GUIDANCE = 'Looked up for you before this turn. A feature in not_available_in_this_account is NOT enabled for this user, even if the manual describes it: if the question is about it (match by meaning), do not say it can be done and do not give its steps; say it is not yet available in their account and offer to pass a request to the team. Never mention flags, switches, beta programs or internal names. A feature in available_in_this_account: answer normally.';
 
 const UNAVAILABLE = () => ({ status: 'unavailable', features: [], guidance: GUIDANCE.unavailable });
 

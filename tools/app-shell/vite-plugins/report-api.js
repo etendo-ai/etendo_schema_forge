@@ -29,6 +29,8 @@ const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderA
 const { applyPlaceholders } = await loadReportCli('report-sql');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
 const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportCli('report-branding');
+
+const LOGO_DB_TIMEOUT_MS = 3000;
 const { resolveReportSession, reportAuthErrorBody, assertReportOrgAccess, assertReportAccess } = await loadReportCli('report-auth');
 // isChartTreeRender defaults off until the published core carries ETP-6084.
 // ETP-6417: the same for the grouped listing (`tree: 'groups'`, the Stock report) and the access id a contract may borrow.
@@ -258,8 +260,12 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     // Stock Report) — the logo silently never resolved for any of them. Opens
     // a short-lived pool just for this lookup, same per-request-Pool pattern
     // every other branch already uses.
+    // The logo is optional and the DB is used for nothing else here: a failed
+    // lookup (e.g. a gradle.properties pointing at a stopped DB) renders without
+    // a logo instead of failing the whole report. A DB that accepts the
+    // connection but never answers times out instead of hanging (ETP-6864).
     let companyLogoDataUrl;
-    {
+    try {
       const gradlePath = findGradleProps();
       if (gradlePath) {
         const gradle = parseGradleProps(gradlePath);
@@ -271,6 +277,9 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
           password: gradle['bbdd.password'],
           database: gradle['bbdd.sid'],
           max: 1,
+          // A DB that never answers must not hang the render: cap both the connect and the query.
+          connectionTimeoutMillis: LOGO_DB_TIMEOUT_MS,
+          query_timeout: LOGO_DB_TIMEOUT_MS,
         });
         try {
           companyLogoDataUrl = await resolveCompanyLogoDataUrl(logoPool, {
@@ -280,6 +289,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
           await logoPool.end();
         }
       }
+    } catch (err) {
+      console.warn(`[report-api] company logo lookup failed, rendering without a logo: ${err.message}`);
     }
 
     return { rows, contract, neoMeta, companyLogoDataUrl };

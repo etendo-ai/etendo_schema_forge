@@ -216,6 +216,37 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(summary["official"])
         self.assertIn("OFFICIAL", report.render_markdown(summary).splitlines()[0])
 
+    def test_a_stopped_run_is_a_partial_evaluation_in_the_summary_and_the_headline(self):
+        # ETP-6861: what a stopped run measured still counts, but it says it is not the whole suite.
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(freshnessPolicy="reused", execution={
+            "complete": False,
+            "stopReason": {"kind": "mcpAuth", "target": "holded", "status": 401,
+                           "detail": "holded's MCP server rejected the token (401) and refreshing it did not help"},
+            "attempts": {"local": {"planned": 30, "started": 20, "replacements": 1},
+                         "holded": {"planned": 30, "started": 12, "replacements": 0}}}))
+        summary = report.build_summary(cmp_dir)
+        execution = summary["execution"]
+        self.assertEqual(execution["evaluation"], "partial")
+        self.assertEqual((execution["plannedAttempts"], execution["startedAttempts"]), (60, 32))
+        self.assertEqual(execution["tasks"]["notEvaluable"], len(summary["notEvaluable"]))
+        self.assertTrue(summary["official"], "partial is apart from official")
+        md = report.render_markdown(summary).splitlines()
+        self.assertTrue(md[0].endswith(" — OFFICIAL (reused environment) · PARTIAL"), md[0])
+        self.assertTrue(md[2].startswith("**Evaluación parcial**: la corrida se detuvo (holded's MCP server"), md[2])
+        self.assertIn("32 de 60 intentos planificados", md[2])
+
+    def test_a_complete_run_and_a_legacy_one_carry_no_partial_flag(self):
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(execution={"complete": True, "stopReason": None, "attempts": {}}))
+        summary = report.build_summary(cmp_dir)
+        self.assertEqual(summary["execution"]["evaluation"], "complete")
+        self.assertNotIn("PARTIAL", report.render_markdown(summary))
+        # The fixture predates the field: nothing says how far it ran.
+        legacy = report.build_summary(FIXTURE)["execution"]
+        self.assertEqual(legacy["evaluation"], "unknown")
+        self.assertNotIn("Evaluación parcial", report.render_markdown(report.build_summary(FIXTURE)))
+
     def test_a_reused_run_counts_clean_as_official_but_never_dirty(self):
         # ETP-6649: --accept-reused (the weekly CI) takes `clean`; `dirty` stays unofficial.
         cmp_dir = _copy_fixture()

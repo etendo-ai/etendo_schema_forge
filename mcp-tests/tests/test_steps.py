@@ -162,8 +162,8 @@ class InterpolateTest(unittest.TestCase):
 
     def test_date_tokens_bound_the_attempt_s_day_month_and_year(self):
         kw = {**self.KW, "timestamp": "2026-11-05T15:07:13Z"}
-        self.assertEqual(interpolate("{{today}} {{monthStart}} {{yearStart}}", **kw),
-                         "2026-11-05 2026-11-01 2026-01-01")
+        self.assertEqual(interpolate("{{today}} {{monthStart}} {{yearStart}} {{lastYear}}", **kw),
+                         "2026-11-05 2026-11-01 2026-01-01 2025")
 
 
 class ResolveRefsTest(unittest.TestCase):

@@ -12,7 +12,9 @@
       never 0 and never "—": the user agreed with the functional owner to leave the value empty, replacing "Valor 0" of Jira comment
       152491). A value is empty whenever the item has no cost or no quantity (core value rule); 0 only when both exist.
       The header stays in row 1 (the xlsx opt-in reads it there).
-      Column widths come from the explicit widths on the header cells. --}}
+      Column widths come from the explicit widths on the header cells: html-to-xlsx reads each cell's laid-out clientWidth, and a
+      table wider than the render viewport is squeezed by the browser (ETP-6417 CP-35: Warehouse and Code came out ~8 characters
+      wide, Cost and Value too narrow for their figures), so every width is also a min-width, which the layout never shrinks below. --}}
 <!DOCTYPE html>
 <html><head><meta charset="UTF-8">
 <style>
@@ -24,37 +26,37 @@
 <body>
   <table name="{{sheetName meta.title}}">
     <thead><tr>
-      {{#if (eq meta.groupsGroupBy 'category')}}<th style="width: 180px">{{meta.labels.hdrCategory}}</th>{{/if}}
-      <th style="width: 180px">{{meta.labels.hdrWarehouse}}</th>
-      <th style="width: 110px">{{meta.labels.hdrCode}}</th>
-      <th style="width: 260px">{{meta.labels.hdrProduct}}</th>
+      {{#if (eq meta.groupsGroupBy 'category')}}<th style="width: 180px; min-width: 180px">{{meta.labels.hdrCategory}}</th>{{/if}}
+      <th style="width: 180px; min-width: 180px">{{meta.labels.hdrWarehouse}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.hdrCode}}</th>
+      <th style="width: 260px; min-width: 260px">{{meta.labels.hdrProduct}}</th>
       {{#if meta.groupsCompare}}
       {{#unless (eq meta.groupsMeasure 'value')}}
-      <th style="width: 70px">{{meta.labels.groupsUom}}</th>
-      <th style="width: 150px">{{meta.groupsHeaders.unitsCur}}</th>
-      <th style="width: 150px">{{meta.groupsHeaders.unitsRef}}</th>
-      <th style="width: 110px">{{meta.labels.groupsUnitsVar}}</th>
+      <th style="width: 70px; min-width: 70px">{{meta.labels.groupsUom}}</th>
+      <th style="width: 150px; min-width: 150px">{{meta.groupsHeaders.unitsCur}}</th>
+      <th style="width: 150px; min-width: 150px">{{meta.groupsHeaders.unitsRef}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.groupsUnitsVar}}</th>
       {{/unless}}
       {{#if (eq meta.groupsMeasure 'both')}}
-      <th style="width: 140px">{{meta.labels.groupsAvgCost}} ({{formatDateLocale meta.params.dateTo meta.locale}})</th>
-      <th style="width: 140px">{{meta.labels.groupsAvgCostRef}} ({{formatDateLocale meta.params.compareDate meta.locale}})</th>
+      <th style="width: 140px; min-width: 140px">{{meta.labels.groupsAvgCost}} ({{formatDateLocale meta.params.dateTo meta.locale}})</th>
+      <th style="width: 140px; min-width: 140px">{{meta.labels.groupsAvgCostRef}} ({{formatDateLocale meta.params.compareDate meta.locale}})</th>
       {{/if}}
       {{#unless (eq meta.groupsMeasure 'units')}}
-      <th style="width: 140px">{{meta.groupsHeaders.valueCur}}</th>
-      <th style="width: 140px">{{meta.groupsHeaders.valueRef}}</th>
-      <th style="width: 110px">{{meta.labels.groupsValueVar}}</th>
-      <th style="width: 110px">{{meta.labels.groupsValueVarPct}}</th>
+      <th style="width: 140px; min-width: 140px">{{meta.groupsHeaders.valueCur}}</th>
+      <th style="width: 140px; min-width: 140px">{{meta.groupsHeaders.valueRef}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.groupsValueVar}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.groupsValueVarPct}}</th>
       {{/unless}}
       {{else}}
       {{#unless (eq meta.groupsMeasure 'value')}}
-      <th style="width: 110px">{{meta.labels.groupsUnits}}</th>
-      <th style="width: 70px">{{meta.labels.groupsUom}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.groupsUnits}}</th>
+      <th style="width: 70px; min-width: 70px">{{meta.labels.groupsUom}}</th>
       {{/unless}}
       {{#if (eq meta.groupsMeasure 'both')}}
-      <th style="width: 110px">{{meta.labels.groupsAvgCost}}</th>
+      <th style="width: 110px; min-width: 110px">{{meta.labels.groupsAvgCost}}</th>
       {{/if}}
       {{#unless (eq meta.groupsMeasure 'units')}}
-      <th style="width: 120px">{{meta.labels.groupsValue}}</th>
+      <th style="width: 120px; min-width: 120px">{{meta.labels.groupsValue}}</th>
       {{/unless}}
       {{/if}}
     </tr></thead>

@@ -94,6 +94,16 @@ describe('InlineLinesPanel personal grid views', () => {
     expect(screen.getByTestId('inline-lines-panel')).not.toContainElement(controls);
   });
 
+  it('does not offer fit-to-content on the lines grid separator', async () => {
+    const { container } = panel({});
+    await waitFor(() => expect(screen.getByTestId('grid-view-columns-trigger')).toBeEnabled());
+    const separator = within(screen.getByTestId('column-header-quantity')).getByRole('separator');
+    expect(separator).not.toHaveAttribute('title');
+    const before = container.querySelectorAll('[data-grid-column]').length;
+    fireEvent.doubleClick(separator);
+    expect(container.querySelectorAll('[data-grid-column]').length).toBe(before);
+  });
+
   it('saves keyboard reorder, resize and user visibility explicitly while preserving row editing', async () => {
     const user = userEvent.setup();
     const onUpdateRow = vi.fn().mockResolvedValue();

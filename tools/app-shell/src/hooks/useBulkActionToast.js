@@ -228,6 +228,10 @@ function sharedFailureReason(failed, ui) {
   const identity = (f) => JSON.stringify([f.messageKeys ?? [], f.messageParams ?? {}]);
   const first = identity(failed[0]);
   if (!failed.every((f) => identity(f) === first)) return null;
+  // ETP-6876: a keyed message may still carry a row's own data in its text (a tax name) with no
+  // params, so the reason is shared only when what the user would read is the same too.
+  const text = failureText(ui, failed[0]);
+  if (!failed.every((f) => failureText(ui, f) === text)) return null;
   return translateBackendError(failed[0].message, ui, {
     messageKeys: failed[0].messageKeys,
     messageParams: failed[0].messageParams,
