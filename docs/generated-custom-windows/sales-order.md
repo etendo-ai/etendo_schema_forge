@@ -1023,3 +1023,15 @@ could not keep a sales order's cost center as data. They are now exposed exactly
   `CreateDraftInvoiceHandler.createInvoiceHeaderFromShipment` builds that header without them.
 
 Backend reference: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Processed sales orders").
+
+## List columns known on the first render — ETP-6676
+
+The list table (`CustomHeaderTable` in `tools/app-shell/src/windows/custom/sales-order/index.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

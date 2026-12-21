@@ -574,3 +574,15 @@ which is immutable and already applied — so the fix matches by `NAME`. It is g
 `description LIKE 'ETP-%'` rather than the exact strings: the column is editable, so a
 tenant-authored description has to survive, and a tenant does not start one with a ticket key.
 `@risk: low` — it touches no prefix, no counter and no document.
+
+## List columns known on the first render — ETP-6676
+
+The list table (`SequenceHeaderTable` in `artifacts/document-sequence/custom/SequenceHeaderTable.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

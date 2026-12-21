@@ -856,3 +856,15 @@ left (`PoCheckboxCard` and the inline overlay/card styles were removed).
   `purchase-order-docs-receipt-card`, `purchase-order-docs-invoice-card`, `action-confirm-modal`
   (primary). Gone: `purchase-order-confirm-sif-back`, `purchase-order-docs-sif-back` (the Back button is
   now `invoice-sif-step-modal-back`).
+
+## List columns known on the first render — ETP-6676
+
+The list table (`CustomHeaderTable` in `tools/app-shell/src/windows/custom/purchase-order/index.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.
