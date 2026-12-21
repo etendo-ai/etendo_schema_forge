@@ -43,6 +43,7 @@ import { PresentModal, FileGenModal, NewDeclModal, newDeclYearOptions, defaultNe
 import { toast } from 'sonner';
 import { RECEIPT_ATTACHMENT_CONFIG } from '../fiscalModelsUtils.js';
 import { SELECTABLE_YEARS } from '../models/303/fm303Layouts';
+import { getModel } from '../modelRegistry.js';
 
 // ── PresentModal ──────────────────────────────────────────────────────────────
 
@@ -1218,7 +1219,7 @@ describe('NewDeclModal', () => {
       );
     });
 
-    it('offers exactly one selectable year (SELECTABLE_YEARS), never a prior filing year like 2025', () => {
+    it('offers the SELECTABLE_YEARS (2027, 2026), never a prior filing year like 2025', () => {
       // Regression guard for ETP-5391's SELECTABLE_YEARS/SUPPORTED_YEARS split: a new
       // declaration must only ever be created for the current filing year, even though
       // SUPPORTED_YEARS (layout resolution for existing declarations) still spans back
@@ -1227,8 +1228,8 @@ describe('NewDeclModal', () => {
       const { container } = render(<NewDeclModal onConfirm={vi.fn()} onClose={vi.fn()} activeModels={{ '349': true }} />);
       openYearMenu(container);
       const options = getYearOptions(container);
-      expect(options).toHaveLength(1);
-      expect(options[0].textContent.trim()).toBe('2026');
+      // ETP-6871: 2027 opened; most recent first.
+      expect(options.map(o => o.textContent.trim())).toEqual(['2027', '2026']);
       expect(options.map(o => o.textContent.trim())).not.toContain('2025');
     });
   });
@@ -1505,8 +1506,9 @@ describe('NewDeclModal', () => {
 // ── NewDeclModal — annual-only model (ETP-5716, Modelo 390) ───────────────────
 describe('NewDeclModal — annual model (390)', () => {
   const only390 = { '390': true };
-  // The modal's default (and only) selectable year.
-  const YEAR = SELECTABLE_YEARS[SELECTABLE_YEARS.length - 1];
+  // The modal's default year for the 390: its own `selectableYears` hook (2026, 2025), not the
+  // shared SELECTABLE_YEARS, which also holds 2027 since ETP-6871.
+  const YEAR = defaultNewDeclYear(newDeclYearOptions(getModel('390')));
 
   it('asks for the year only (no Frecuencia / Período) and previews "Anual <year>"', () => {
     const { container } = render(<NewDeclModal onConfirm={vi.fn()} onClose={vi.fn()} activeModels={only390} />);
@@ -1657,18 +1659,18 @@ describe('NewDeclModal — annual model (390)', () => {
     openModelMenu(container);
     fireEvent.click(getModelOption(container, '349'));
     openYearMenu(container);
-    expect(getYearOptions(container).map(o => o.textContent.trim())).toEqual(['2026']);
+    expect(getYearOptions(container).map(o => o.textContent.trim())).toEqual(['2027', '2026']);
     fireEvent.click(getYearOption(container, 2026));
     fireEvent.click(getCreateBtn(container));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ model: '349', year: 2026 }));
   });
 
   // ETP-5716 — the 303 hook offers 2025 too (2025 303s to test the 390 2025 preload / cuadre).
-  it('the 303 offers 2026 and 2025 and creates quarterly and monthly 2025 declarations', () => {
+  it('the 303 offers 2027, 2026 and 2025 and creates quarterly and monthly 2025 declarations', () => {
     const onConfirm = vi.fn();
     const { container } = render(<NewDeclModal onConfirm={onConfirm} onClose={vi.fn()} activeModels={{ '303': true }} />);
     openYearMenu(container);
-    expect(getYearOptions(container).map(o => o.textContent.trim())).toEqual(['2026', '2025']);
+    expect(getYearOptions(container).map(o => o.textContent.trim())).toEqual(['2027', '2026', '2025']);
     fireEvent.click(getYearOption(container, 2025));
     fireEvent.click(getPeriodBtn(container, 'T4'));
     // T4 of a 303 (2025 too) shows the IAE year-end reminder.
@@ -1676,6 +1678,22 @@ describe('NewDeclModal — annual model (390)', () => {
     fireEvent.click(getCreateBtn(container));
     expect(onConfirm).toHaveBeenLastCalledWith({ model: '303', year: 2025, period: 'T4', status: 'draft' });
   });
+  // ETP-6871 — 2027 opened for the 303 (DR303e27); the 390 has no 2027 design and stays on 2026/2025.
+  it('the 303 creates a 2027 declaration, and a 2027 picked there is not kept by the 390', () => {
+    const onConfirm = vi.fn();
+    const { container } = render(
+      <NewDeclModal onConfirm={onConfirm} onClose={vi.fn()} activeModels={{ '303': true, '390': true }} />,
+    );
+    selectYear(container, 2027);
+    fireEvent.click(getPeriodBtn(container, 'T1'));
+    fireEvent.click(getCreateBtn(container));
+    expect(onConfirm).toHaveBeenLastCalledWith({ model: '303', year: 2027, period: 'T1', status: 'draft' });
+    openModelMenu(container);
+    fireEvent.click(getModelOption(container, '390'));
+    openYearMenu(container);
+    expect(getYearOptions(container).map(o => o.textContent.trim())).toEqual(['2026', '2025']);
+  });
+
   it('a 303 2025 keeps its year when switching to the 390 (both offer it)', () => {
     const onConfirm = vi.fn();
     const { container } = render(

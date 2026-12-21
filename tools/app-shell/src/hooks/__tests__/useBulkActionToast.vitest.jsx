@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/hooks/useBulkActionToast.js
 import { renderHook, act } from '@testing-library/react';
 import { toast } from 'sonner';
+import { setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { useBulkActionToast, persistBulkActionResult, showBulkActionToast } from '../useBulkActionToast';
 
 vi.mock('sonner', () => ({
@@ -136,6 +137,61 @@ describe('useBulkActionToast', () => {
     });
     expect(toast.warning).toHaveBeenCalledWith('1 processed, 2 failed',
       { description: 'Document disabled for accounting' });
+  });
+
+  // ETP-6876 — a single refused record with a duplicate document number offers Document Sequence.
+  it('a single DifferentDocumentNo failure toasts with the Document Sequence action', () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    try {
+      const { result } = renderHook(() => useBulkActionToast());
+      act(() => {
+        result.current.showResult({
+          ok: 0,
+          failed: [{ documentNo: 'INV-9', message: 'Document number already used', messageKeys: ['DifferentDocumentNo'] }],
+        });
+      });
+      const [, options] = toast.error.mock.calls[0];
+      expect(options.action.label).toBe('duplicateDocumentNoOpenSequences');
+      options.action.onClick();
+      expect(navigate).toHaveBeenCalledWith('/document-sequence');
+    } finally {
+      setDocumentNoRecovery(null);
+    }
+  });
+
+  // ETP-6876 — same key, but the TEXT carries each row's own data (a tax name) and no params: not a shared reason.
+  it('keeps the plain count when the failures share a key but their text differs', () => {
+    const { result } = renderHook(() => useBulkActionToast());
+    act(() => {
+      result.current.showResult({
+        ok: 0,
+        failed: [
+          { documentNo: 'DOC-3', message: 'Tax IVA 21 has no exemption cause', messageKeys: ['TBAI_EmptyExemptionCause'] },
+          { documentNo: 'DOC-4', message: 'Tax IVA 10 has no exemption cause', messageKeys: ['TBAI_EmptyExemptionCause'] },
+        ],
+      });
+    });
+    expect(toast.error.mock.calls[0]).toEqual(['0 processed, 2 failed']);
+  });
+
+  it('still shows the shared text for two DifferentDocumentNo failures with the same text, without a button', () => {
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), vi.fn()));
+    try {
+      const { result } = renderHook(() => useBulkActionToast());
+      act(() => {
+        result.current.showResult({
+          ok: 0,
+          failed: [
+            { documentNo: 'INV-1', message: 'Number already used', messageKeys: ['DifferentDocumentNo'] },
+            { documentNo: 'INV-2', message: 'Number already used', messageKeys: ['DifferentDocumentNo'] },
+          ],
+        });
+      });
+      expect(toast.error).toHaveBeenCalledWith('0 processed, 2 failed', { description: 'Number already used' });
+    } finally {
+      setDocumentNoRecovery(null);
+    }
   });
 
   it('keeps the plain count when the failures have different reasons', () => {

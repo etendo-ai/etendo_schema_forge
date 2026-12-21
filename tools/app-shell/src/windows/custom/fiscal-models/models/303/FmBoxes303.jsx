@@ -23,6 +23,20 @@ function formatCell(val, colType) {
   return colType === 'percent' ? formatPercent(val) : formatAmount(val);
 }
 
+// The identifier badge of a box cell: a numeric AEAT box is zero-padded ("07"); a lettered
+// identifier (the 2027 rectificativa boxes 'A'/'B', ETP-6871) is shown as is.
+function formatBoxId(boxId) {
+  return typeof boxId === 'number' ? String(boxId).padStart(2, '0') : String(boxId);
+}
+
+// A value stored in `identification` (an `identField` cell) is the clean string the editor
+// reported ("-12.5", or '' once cleared): blank or not a number shows no value.
+function identCellValue(raw) {
+  if (raw == null || String(raw).trim() === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
 // Radix Select item value standing for "no value" (Radix forbids '' as an item value).
 /** Pencil button that puts one AEAT box into edit mode; shared by the generic and the compact grids. */
 function CellEditButton({ boxNum, onEdit, t }) {
@@ -30,7 +44,7 @@ function CellEditButton({ boxNum, onEdit, t }) {
     <button
       type="button"
       className="fm-aeat-cell__edit-btn"
-      aria-label={t('fm.box.edit_aria', { box: String(boxNum).padStart(2, '0') })}
+      aria-label={t('fm.box.edit_aria', { box: formatBoxId(boxNum) })}
       onClick={() => onEdit(boxNum)}
       data-testid={`FmBoxes303__edit_${boxNum}`}
     >
@@ -159,14 +173,18 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
   // wiping a previously saved value on a pure no-op edit. The draft is always cleared after a
   // commit attempt (whether it fired or not) so the NEXT edit session for this box starts clean
   // too — see startEditingCell/clearPendingValue above.
-  const commitCellEdit = (boxNum, isPercent = false) => {
+  // `identField` (ETP-6871): the cell belongs to a row whose value lives in `identification`
+  // (boxes (A)/(B) of the 2027 rectificativa block), so the edit is committed through
+  // onIdentChange instead of onBoxChange.
+  const commitCellEdit = (boxNum, isPercent = false, identField = null) => {
     // ETP-5716 (review W3) — a draft with no number in it (a lone "-" or decimal separator left
     // behind) parses to null, and committing null would silently delete the stored value: the
     // edit is dropped and the previous value stays. A deliberate clear ('') still commits.
     if (Object.prototype.hasOwnProperty.call(pendingValues, boxNum)
         && !isUnparseableDraft(pendingValues[boxNum])) {
       const raw = pendingValues[boxNum];
-      onBoxChange?.(boxNum, isPercent ? clampPercentValue(raw) : raw);
+      if (identField) onIdentChange?.(identField, raw);
+      else onBoxChange?.(boxNum, isPercent ? clampPercentValue(raw) : raw);
     }
     clearPendingValue(boxNum);
     setEditingCell(null);
@@ -185,7 +203,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
   // at most one ".") through onChange; that string is what `pendingValues`/onBoxChange carry, and
   // FmModel303Page's parseBoxInput reads it with the same parseLocaleNumber the component uses, so
   // what is shown and what is stored always agree.
-  const renderCellInput = (boxNum, val, colType = 'amount') => {
+  const renderCellInput = (boxNum, val, colType = 'amount', identField = null) => {
     const isPercent = colType === 'percent';
     return (
       <MaskedAmountInput
@@ -208,7 +226,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
         // `isAllowed` veto keeps the refused text off screen.
         isAllowed={clean => isPercent || !(exceedsTypedIntegerDigits(boxNum, clean) || exceedsTypedDecimalDigits(clean))}
         onChange={clean => setPendingValues(prev => ({ ...prev, [boxNum]: clean }))}
-        onBlur={() => commitCellEdit(boxNum, isPercent)}
+        onBlur={() => commitCellEdit(boxNum, isPercent, identField)}
         onKeyDown={e => { if (e.key === 'Escape') { clearPendingValue(boxNum); setEditingCell(null); } }}
         autoFocus
         disabled={readOnly}
@@ -341,7 +359,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
     const display = computeDerivedValue(dv);
     return (
       <div key={ci} className="fm-aeat-cell">
-        {boxNum != null && <span className="fm-aeat-cell__num">{String(boxNum).padStart(2, '0')}</span>}
+        {boxNum != null && <span className="fm-aeat-cell__num">{formatBoxId(boxNum)}</span>}
         <span className="fm-aeat-cell__value">{display != null && display !== 0 ? formatCell(display, colType) : ''}</span>
         {unit && <span className="fm-aeat-cell__unit">{unit}</span>}
       </div>
@@ -355,9 +373,11 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
     const isCellEditable = resolveEditable(row) || row.editableCells?.includes(boxNum);
     const isFixed = !isCellEditable && row.fixedValues != null &&
       Object.prototype.hasOwnProperty.call(row.fixedValues, boxNum);
-    let val = isFixed
-      ? row.fixedValues[boxNum]
-      : (valueMap[boxNum] ?? row.defaultValues?.[boxNum] ?? null);
+    // ETP-6871 — an `identField` row (2027 boxes (A)/(B)) reads its value from `identification`.
+    let val;
+    if (row.identField) val = identCellValue(identification?.[row.identField]);
+    else if (isFixed) val = row.fixedValues[boxNum];
+    else val = valueMap[boxNum] ?? row.defaultValues?.[boxNum] ?? null;
     // Fallback for a real box that has no backend/manual value but declares a derivedValue
     // formula (e.g. box 87 = box 110 - box 78, computed entirely client-side) — see
     // computeDerivedValue above. Never overrides a real value; only fills the gap when the box
@@ -375,8 +395,8 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
         className={`fm-aeat-cell${isFixed ? ' fm-aeat-cell--fixed' : ''}${isCellEditable ? ' fm-aeat-cell--editable' : ''}${disabledTitle ? ' fm-aeat-cell--disabled' : ''}`}
         title={disabledTitle}
         data-testid={`FmBoxes303__cell_${boxNum}`}>
-        <span className="fm-aeat-cell__num">{String(boxNum).padStart(2, '0')}</span>
-        {isCellEditing ? renderCellInput(boxNum, val, colType) : (
+        <span className="fm-aeat-cell__num">{formatBoxId(boxNum)}</span>
+        {isCellEditing ? renderCellInput(boxNum, val, colType, row.identField) : (
           <>
             <span className="fm-aeat-cell__value">{val != null ? formatCell(val, colType) : ''}</span>
             {unit && <span className="fm-aeat-cell__unit">{unit}</span>}
@@ -545,6 +565,20 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                   );
                 })}
               </div>
+              {/* Box rows of a meta section (the 2027 rectificativa boxes (A)/(B), ETP-6871): the
+                  same row + box cell markup the grid sections use, inside the compact modifier so
+                  the cells take the same width/height (`--fm-aeat-cell-w`, 40px) and column as
+                  [70]/[109]/[111]. */}
+              {section.rows?.length > 0 && (
+                <div className="fm-aeat-section--compact" data-testid={`FmBoxes303__rows_${section.id}`}>
+                  {section.rows.filter(row => !row.rowVisibleWhen || matchesSvw(row.rowVisibleWhen)).map(row => (
+                    <div key={row.id} className="fm-aeat-row fm-aeat-row--labeled" data-testid={`FmBoxes303__row_${row.id}`}>
+                      <span className="fm-aeat-row__label">{row.labelKey ? t(row.labelKey) : ''}</span>
+                      {(row.cells ?? []).map((_, ci) => renderRowCell(row, section, ci))}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         }
@@ -631,7 +665,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                               <p className="fm-aeat-infobox__text">{t(box.labelKey)}</p>
                               {boxNum != null && (
                                 <div className={`fm-aeat-cell${isCellEditable ? ' fm-aeat-cell--editable' : ''}`}>
-                                  <span className="fm-aeat-cell__num">{String(boxNum).padStart(2, '0')}</span>
+                                  <span className="fm-aeat-cell__num">{formatBoxId(boxNum)}</span>
                                   {isCellEditing ? (
                                     renderCellInput(boxNum, val)
                                   ) : (
@@ -673,7 +707,7 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
                             <div key={terr.id} className="fm-aeat-terrbox__row">
                               <span className="fm-aeat-terrbox__label">{t(terr.labelKey)}</span>
                               <div className="fm-aeat-cell">
-                                <span className="fm-aeat-cell__num">{String(terr.cell).padStart(2, '0')}</span>
+                                <span className="fm-aeat-cell__num">{formatBoxId(terr.cell)}</span>
                                 <span className="fm-aeat-cell__value">{val != null ? formatPercent(val) : ''}</span>
                               </div>
                               <span className="fm-aeat-terrbox__unit">%</span>

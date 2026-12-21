@@ -62,9 +62,9 @@ const MODELS = Object.freeze([
     siiWarningOnActivate: false,
     singleOrdinaryPerYear: false,
     newDeclWarning: null,
-    // ETP-5716: 2025 303s, to test the 390 2025 preload / cuadre. Revert to `null` to go back to the
-    // shared SELECTABLE_YEARS (current filing year only).
-    selectableYears: () => [2026, 2025],
+    // ETP-5716: 2025 303s, to test the 390 2025 preload / cuadre. ETP-6871: 2027 opened (DR303e27).
+    // Revert to `null` to go back to the shared SELECTABLE_YEARS.
+    selectableYears: () => [2027, 2026, 2025],
     duplicatePeriodType: 'rectificative',
   }),
   Object.freeze({

@@ -294,7 +294,7 @@ export const AEAT_SUBMIT_303 = Object.freeze({
   },
   submitPath({ decl, localData, identChecks, manualOverrides }) {
     const params = new URLSearchParams({ year: decl.year, period: decl.period, tipo: tipoOf(localData, decl), id: decl.id });
-    if (identChecks) applyIdentParams(params, identChecks);
+    if (identChecks) applyIdentParams(params, identChecks, { year: decl.year });
     // ETP-5431 — mirrors generate303File (fiscalModelsUtils.js): without this, any
     // manually-overridden box (111, 70, 108, 109, ...) reached "Generar fichero 303" but
     // never the actual AEAT telematic submission, so the file the user reviewed and the

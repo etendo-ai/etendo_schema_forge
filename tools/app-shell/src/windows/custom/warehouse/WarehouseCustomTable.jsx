@@ -122,4 +122,8 @@ const WarehouseCustomTable = forwardRef(function WarehouseCustomTable(props, ref
   );
 });
 
+// ETP-6676 — the module-level array is the whole column set (no props, flags or view mode), so
+// ListView reads it on its first render and a restored sort/filter travels in the first request.
+WarehouseCustomTable.listColumns = columns;
+
 export default WarehouseCustomTable;
