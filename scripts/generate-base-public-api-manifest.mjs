@@ -578,6 +578,17 @@ export function buildEntity({
         reference: null,
       };
     }
+    // Lists include inactive rows, as in the app (ETP-6823): publish the flag read-only so
+    // clients can see it and filter[active]=true. A curated writable `active` is kept as is.
+    if (rawField.name === 'active' && rawField.type === 'boolean' && !fields.active) {
+      fields.active = {
+        sourceVisibility: rawField.visibility,
+        direction: 'out',
+        internalPath: rawField.name,
+        dataType: { type: 'boolean' },
+        reference: null,
+      };
+    }
   }
 
   // Some legacy artifacts do not include schema-raw.json. Their NEO
