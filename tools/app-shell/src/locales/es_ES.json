@@ -27974,6 +27974,7 @@
     "dynamicReportClosingMatches": "El saldo final ({closing}) coincide con el importe del informe.",
     "dynamicReportClosingDiffers": "El saldo final ({closing}) no coincide con el importe del informe ({clicked}).",
     "dynamicReportResultIntro": "Resultado no regularizado hasta {date}, repartido entre lo contabilizado y lo calculado.",
+    "dynamicReportResultTitlePrior": "Resultado de ejercicios anteriores pendiente de aplicación",
     "dynamicReportResultIntroPrior": "Resultado de ejercicios anteriores aún sin regularizar hasta {date}, repartido entre lo contabilizado y lo calculado.",
     "dynamicReportResultPosted": "Contabilizado",
     "dynamicReportResultOnTheFly": "Calculado (aún sin regularizar)",

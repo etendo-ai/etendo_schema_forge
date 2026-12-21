@@ -27736,6 +27736,7 @@
     "dynamicReportClosingMatches": "The closing balance ({closing}) matches the amount in the report.",
     "dynamicReportClosingDiffers": "The closing balance ({closing}) does not match the amount in the report ({clicked}).",
     "dynamicReportResultIntro": "Result not yet regularized up to {date}, split into what is posted and what is calculated.",
+    "dynamicReportResultTitlePrior": "Result of earlier fiscal years pending application",
     "dynamicReportResultIntroPrior": "Result of earlier fiscal years not yet regularized up to {date}, split into what is posted and what is calculated.",
     "dynamicReportResultPosted": "Posted",
     "dynamicReportResultOnTheFly": "Calculated (not yet regularized)",

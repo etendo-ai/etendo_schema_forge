@@ -24,7 +24,8 @@ export function resultParts(row, { pos = 0, which = 'current', mode = 'none' } =
  * not yet regularized, calculated on the fly from the P&L accounts. This panel says which is which, as of the date of
  * the clicked cell, and opens the P&L for that year so the calculated part can be checked against it.
  * ETP-6405: the retained-earnings row (`scope: 'prior'`) holds the earlier fiscal years not yet regularized; its P&L
- * covers those years (`resultRange`), and no link is offered when that range is empty.
+ * covers those years (`resultRange`), and no link is offered when that range is empty. Its title names that result, not
+ * the account: the account name (e.g. Remanente) stays for what is already posted on it.
  */
 export default function DynamicResultPanel({ info, years = [], state, pickers = [], onOpenLedger, onClose }) {
   const ui = useUI();
@@ -45,7 +46,7 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()} data-testid="Sheet__result">
       <SheetContent side="right" className="w-[90vw] sm:max-w-md flex flex-col gap-3" data-testid="DynamicResultPanel">
-        <SheetTitle className="text-base" data-testid="SheetTitle__result">{info ? `${info.row.value} - ${info.row.name}` : ''}</SheetTitle>
+        <SheetTitle className="text-base" data-testid="SheetTitle__result">{info ? `${info.row.value} - ${prior ? ui('dynamicReportResultTitlePrior') : info.row.name}` : ''}</SheetTitle>
         <SheetDescription className="text-xs" data-testid="SheetDescription__result">
           {ui(prior ? 'dynamicReportResultIntroPrior' : 'dynamicReportResultIntro', { date: fmt(to) })}
         </SheetDescription>
