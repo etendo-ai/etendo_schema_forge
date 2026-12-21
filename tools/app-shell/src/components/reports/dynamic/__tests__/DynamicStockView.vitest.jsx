@@ -585,6 +585,18 @@ describe('DynamicStockView', () => {
     expect(screen.queryByTestId('DynamicStockDrill__count')).toBeNull();
   });
 
+  // CP-36: a period with receipts only has no outs — a neutral "0", not a red "−0".
+  it('a movement total of zero is a plain neutral "0" while a real total keeps its sign and colour', async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__movements');
+    await waitFor(() => expect(screen.getByTestId('DynamicStockDrill__ins')).toHaveTextContent('+5'));
+    expect(screen.getByTestId('DynamicStockDrill__ins')).toHaveClass('text-status-success-foreground');
+    const outs = screen.getByTestId('DynamicStockDrill__outs');
+    expect(outs).toHaveTextContent(/^0$/);
+    expect(outs).not.toHaveClass('text-destructive');
+  });
+
   it('"Agotado" only for stock at the compared date and exactly none now: 30 to 0 is, 30 to -10 shows the ordinary change', async () => {
     const cmp = { qty_ref: 30, value_ref: 300 };
     stockAnswer = {

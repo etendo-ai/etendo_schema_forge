@@ -8,14 +8,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  buildTitleIndex,
   checkFile,
   findAssertionlessBlocks,
   findClosingParen,
+  findSimilarTitle,
   formatAnnotation,
+  isMockedSpec,
   isTestFile,
   isTicketNamed,
   isVitestFile,
+  listTestTitles,
   main,
+  normalizeTitle,
   parseAddedLines,
   parseCoversWithLines,
   parseNameStatus,
@@ -277,6 +282,109 @@ describe('checkFile', () => {
   });
 });
 
+describe('isMockedSpec', () => {
+  it('accepts *.mocked.spec.* only', () => {
+    assert.equal(isMockedSpec('e2e/tests/flows/finance/a.mocked.spec.js'), true);
+    assert.equal(isMockedSpec('e2e/tests/flows/finance/a.integration.spec.js'), false);
+    assert.equal(isMockedSpec('tools/app-shell/src/lib/__tests__/a.spec.js'), false);
+  });
+});
+
+describe('listTestTitles', () => {
+  it('returns the title and line of every it/test block', () => {
+    const src = "test('opens the modal', async () => {});\nit(\"sends the payload\", () => {});\n";
+    assert.deepEqual(listTestTitles(src), [
+      { line: 1, name: 'opens the modal' },
+      { line: 2, name: 'sends the payload' },
+    ]);
+  });
+
+  it('ignores test.step, test.describe, skipped blocks and non-literal titles', () => {
+    const src = [
+      "test.describe('group', () => {",
+      "  test('the flow', async () => { await test.step('a step', async () => {}); });",
+      "  test.skip('skipped one', () => {});",
+      '  test(TITLE, () => {});',
+      '});',
+    ].join('\n');
+    assert.deepEqual(listTestTitles(src), [{ line: 2, name: 'the flow' }]);
+  });
+
+  it('with addedLines, returns only blocks that start on an added line', () => {
+    const src = "test('old one', () => {});\ntest('new one', () => {});\n";
+    assert.deepEqual(listTestTitles(src, new Set([2])), [{ line: 2, name: 'new one' }]);
+  });
+});
+
+describe('normalizeTitle', () => {
+  it('lowercases, drops punctuation, interpolations and printf placeholders', () => {
+    assert.equal(normalizeTitle('"Excluir" is DISABLED — with %s (${code})'), 'excluir is disabled with');
+  });
+
+  it('keeps accented letters and digits', () => {
+    assert.equal(normalizeTitle('a 409 stale answer: conciliación'), 'a 409 stale answer conciliación');
+  });
+});
+
+describe('findSimilarTitle', () => {
+  const index = buildTitleIndex([
+    'a PROCESSING row does not open it',
+    'opening, navigating and closing fire no write request',
+    'renders it',
+  ]);
+
+  it('matches the same title regardless of case and punctuation', () => {
+    assert.equal(findSimilarTitle('A processing row does not open it.', index), 'a PROCESSING row does not open it');
+  });
+
+  it('matches a title with almost every word in common, not one with several words changed', () => {
+    assert.equal(
+      findSimilarTitle('opening, navigating and closing fire no write requests at all', index),
+      null,
+    );
+    assert.equal(
+      findSimilarTitle('opening, navigating and then closing fire no write request', index),
+      'opening, navigating and closing fire no write request',
+    );
+  });
+
+  it('does not match a different behavior of the same component', () => {
+    assert.equal(findSimilarTitle('a PROCESSING row shows a spinner in the status cell', index), null);
+  });
+
+  it('ignores titles under three words on either side', () => {
+    assert.equal(findSimilarTitle('renders it', index), null);
+    assert.equal(buildTitleIndex(['renders it']).entries.length, 0);
+  });
+});
+
+describe('checkFile: mocked-duplicates-vitest', () => {
+  const exists = () => true;
+  const vitestTitles = buildTitleIndex(['a PROCESSING row does not open it']);
+  const spec = [
+    '// @covers tools/app-shell/src/x.jsx',
+    "test('the review flow', async () => { expect(1).toBe(1); });",
+    "test('a processing row does not open it', async () => { expect(1).toBe(1); });",
+  ].join('\n');
+
+  it('flags a new mocked test() whose title repeats a Vitest title', () => {
+    const findings = checkFile({ path: 'e2e/tests/flows/a.mocked.spec.js', status: 'A', src: spec }, exists, { vitestTitles });
+    assert.deepEqual(findings.map((f) => [f.rule, f.line]), [['mocked-duplicates-vitest', 3]]);
+    assert.match(findings[0].message, /repeats the Vitest test "a PROCESSING row does not open it"/);
+  });
+
+  it('in a modified spec, flags only the test() blocks on added lines', () => {
+    const file = { path: 'e2e/tests/flows/a.mocked.spec.js', status: 'M', src: spec };
+    assert.equal(checkFile({ ...file, addedLines: new Set([2]) }, exists, { vitestTitles }).length, 0);
+    assert.equal(checkFile({ ...file, addedLines: new Set([3]) }, exists, { vitestTitles }).length, 1);
+  });
+
+  it('checks only mocked specs, and only when an index is given', () => {
+    assert.equal(checkFile({ path: 'e2e/tests/flows/a.integration.spec.js', status: 'A', src: spec }, exists, { vitestTitles }).length, 0);
+    assert.equal(checkFile({ path: 'e2e/tests/flows/a.mocked.spec.js', status: 'A', src: spec }, exists).length, 0);
+  });
+});
+
 describe('parseNameStatus', () => {
   it('keeps added, modified and renamed test files, using the new path of a rename', () => {
     const out = [
@@ -349,6 +457,7 @@ describe('main', () => {
     let base;
     let dirty;
     let clean;
+    let mocked;
 
     const git = (...args) => execFileSync('git', args, { cwd: tmp, encoding: 'utf8', env: isolatedGitEnv() }).trim();
     const write = (rel, content) => {
@@ -370,6 +479,10 @@ describe('main', () => {
       clean = commit('clean');
       write('src/__tests__/etp-1234-bad.test.js', '// no tag\n');
       dirty = commit('dirty');
+      git('checkout', '-q', '-b', 'mocked', base);
+      write('src/__tests__/real.vitest.jsx', "// @covers src/real.js\nit('a processing row does not open the panel', () => { expect(1).toBe(1); });\n");
+      write('e2e/a.mocked.spec.js', "// @covers src/real.js\ntest('A processing row does not open the panel', async () => { expect(1).toBe(1); });\n");
+      mocked = commit('mocked');
     });
 
     after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -424,6 +537,13 @@ describe('main', () => {
       const res = spawnSync(process.execPath, [link, '--base', base, '--head', dirty], { cwd: tmp, env, encoding: 'utf8' });
       assert.equal(res.status, 0, res.stderr);
       assert.match(res.stdout, /test-hygiene: 2 changed test file\(s\)/);
+    });
+
+    it('flags a mocked test() that repeats a Vitest title found at head', () => {
+      const res = run(['--base', base, '--head', mocked]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.stdout, /::warning file=e2e\/a\.mocked\.spec\.js,line=2,title=test-hygiene\/mocked-duplicates-vitest::/);
+      assert.match(res.stdout, /test-hygiene: 2 changed test file\(s\), 1 finding\(s\)/);
     });
 
     it('block mode exits 0 when the range is clean', () => {
