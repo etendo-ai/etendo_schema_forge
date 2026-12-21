@@ -102,6 +102,7 @@ Every transition is the same loop; the checklists say what must be true before i
 
 ```bash
 make flags ARGS="show <key>"                 # current stage, rings, sync
+make flags ARGS="create <key> --yes"         # only once: a registered flag Datadog does not have yet
 make flags ARGS="stage <key> <stage>"        # or: ring <key> <alpha|beta> add|rm <email|@group>
 make flags ARGS="plan <key>"                 # show the human who gains / loses
 make flags ARGS="apply <key> --yes"          # pushes to Datadog and runs check
@@ -112,9 +113,28 @@ make flags ARGS="notify <key>"               # dry run: recipient list for the h
 make flags ARGS="notify <key> --yes"
 ```
 
+### Whose email goes in the ring
+
+A ring email matches the **account email** the backend targets (`ETGO_ACCOUNT`, lowercase), which
+is normally the person using the app or the MCP. One exception today:
+
+- **`custom-fields` on the public API is per tenant** (ETP-6831). A public API key's request is
+  evaluated for the tenant **owner's** account email (`GoAccountResolver#tenantOwnerAccountEmail`:
+  the user flagged `EM_ETGO_IS_OWNER` at provisioning, then its active account), never for the
+  key's own user. To give a tenant's API keys custom fields, the ring must hold that owner's
+  account email (without the `+suffix` a later environment's username carries); adding the key's
+  user does nothing for the API. A tenant with no owner, an inactive owner user or an owner
+  without an active account stays off. Adding the owner also turns the feature on for the owner
+  in the app and the MCP (per person there), and `notify` emails them as a tester: tell the human
+  before adding a customer's owner. Details: `docs/public-api.md` §4.14 and `com.etendoerp.go`
+  `docs/feature-flags-and-tenant-upgrade.md` (custom-fields, *Public API*).
+
 ### Off → Alpha (internal team)
 
 - [ ] Flag registered in `flags-registry.json` with owner, Jira and TTL (`feature-debt`).
+- [ ] Flag exists in Datadog: `show <key>` knows it and lists its `datadog <env>` lines. Otherwise
+      `create <key>` (dry run), then `create <key> --yes` after the human's OK (`feature-debt`
+      Step 5b). Do this before the code reaches `main`, even if alpha waits.
 - [ ] Owner and team set in the panel; type confirmed (`type <key> <type>`): it sets the TTL target.
 - [ ] Usage measurement decided (table below) and, for a front-end feature, the event name saved
       in the panel's "Evento de uso" field.
@@ -131,6 +151,9 @@ make flags ARGS="notify <key> --yes"
       existing page, or `draft`, review it with the human, `preview`, then `propose --yes`. Both
       open a PR in etendo-docs and need the human's OK.
 - [ ] Beta ring defined with groups (`@etendo-ai`, a customer group). Beta always includes alpha.
+- [ ] A pilot customer who uses the feature through the public API: the ring holds the email the
+      flag targets there (`custom-fields`: the tenant owner's account email, *Whose email goes in
+      the ring* above).
 - [ ] Email: **Beta invitation** template. Alpha testers already notified are not emailed again.
 
 ### Beta → GA (everyone)
@@ -341,6 +364,11 @@ Equipo Etendo
   2026-11-26). Until it is fixed, a beta flag cannot be edited from the panel. The workaround
   (beta → alpha, apply, back to beta, apply) briefly removes access from every beta tester: ask
   the human first.
+- The panel reads `flags-registry.json` from its own schema_forge checkout (`server.cjs`
+  `registry()`), not from `origin/main`. When that checkout is behind, a registered flag that is
+  not in Datadog yet shows as `Unknown flag` and `create` cannot see it (seen 2026-12-11 with
+  `mcp-batch-steps` and `custom-fields`). Ask the panel owner to update the checkout, or create the
+  flag by hand in Datadog Feature Flags (boolean, the code default, no rules).
 - The panel's AI writer (`comms <key> draft`, `docs <key> draft`) fails with
   `Command failed: claude -p …` (seen 2026-12-01). Write the text yourself from the templates and
   save it (`comms <key> save`, or `docs <key> propose --file`).
