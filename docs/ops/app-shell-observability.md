@@ -276,7 +276,8 @@ Route tracking ignores query-string and hash-only changes.
 | Event | When |
 |-------|------|
 | `onboarding_auth_submitted` | Login or registration is submitted. |
-| `onboarding_auth_succeeded` | Login or registration succeeds. |
+| `onboarding_auth_succeeded` | Login, SSO or an invitation's registration succeeds: a session was opened. |
+| `onboarding_register_check_email` | The email sign-up form was accepted and the answer is "check your inbox" (ETP-6782). It replaces `onboarding_auth_succeeded` for that registration, because no session is opened and the answer is the same for a taken address; it feeds GTM `sign_up` (method `email`). |
 | `onboarding_auth_failed` | Login or registration fails. |
 | `onboarding_auth_logout` | The user logs out from onboarding. |
 | `onboarding_setup_step_completed` | A setup step is completed. |

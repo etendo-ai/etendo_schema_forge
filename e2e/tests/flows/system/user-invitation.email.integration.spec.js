@@ -98,9 +98,17 @@ async function createStandaloneAccount(request, email) {
     },
   });
   const responseText = await response.text();
-  expect(response.status(), responseText).toBe(201);
-  const body = JSON.parse(responseText);
-  expect(body.status).toBe('success');
+  // ETP-6782: registering answers 202 check_email and opens no session, so there is no token here.
+  expect(response.status(), responseText).toBe(202);
+  expect(JSON.parse(responseText)).toEqual({ status: 'check_email' });
+  // The account was created with a password, so the legacy login gives the token the callers
+  // need. If a later change makes login refuse an unconfirmed account, follow the mailed link.
+  const loginResponse = await request.post('/sws/go/login', {
+    data: { email, password: invitationCredential },
+  });
+  const loginText = await loginResponse.text();
+  expect(loginResponse.status(), loginText).toBe(200);
+  const body = JSON.parse(loginText);
   expect(body.token).toEqual(expect.any(String));
   return body;
 }
