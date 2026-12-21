@@ -4008,7 +4008,8 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
 - **2026-12-21 — Retained earnings account (ETP-6405, R64).** GO onboarding left
   `C_AcctSchema_GL.RetainedEarning_Acct` empty. Production 2026-12-21 (read replica, aggregates): 350
   rows, 2 already set (non-PGC charts, 3100 / 33100, left alone), 346 schemas have the `12000000` leaf and
-  2 the `12000` one, each with exactly one active valid combination; 4 have neither (listed by `@report`).
+  2 the `12000` one, each with exactly one active valid combination; the 2 already set have neither (a schema
+  without one would be listed by `@report`).
   R64 only fills empty rows, preferring `12000000` (`ORDER BY length(value) DESC`). Preventive front:
   GOClient `C_ACCTSCHEMA_GL.xml` (VC `525E6EFEEB6E469C95F706806488F5E8`); `ONBOARDING_PROVISIONED_THROUGH`
   not moved (a new tenant's `@check` returns 0 rows). Effects: the Balance Sheet shows earlier unclosed
