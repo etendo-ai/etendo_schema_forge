@@ -96,6 +96,7 @@ With the flag on, `balance-sheet` is in `DYNAMIC_REPORT_IDS` and opens `componen
 15c. Export the PDF with the default single Total column: Concepto is 80 mm wide (45 mm when two period groups share a page), so names do not wrap onto 3–4 lines.
 16. Epígrafe level: a heading whose accounts form one code range opens a ledger whose closing equals the row; one that interleaves codes (e.g. Deudores comerciales with 44) stays plain.
 17. Export PDF / XLSX / CSV with and without a comparison: the PDF reads "a <Hasta>", does not print *Fecha de inicio*, and a comparison adds Variación / Variación %.
+18. Retained earnings (ETP-6405), on a tenant with the 120 account set and a prior year not closed: at a date of the current year, 129 equals that year's P&L and **120** the earlier years' one (their sum is the old 129); the 120 panel uses the earlier-years text and its P&L link covers those years. Close the prior year: 120 is posted (calculated 0) and offers no P&L link; at the prior year end the sheet still shows the pre-close view; undo restores the previous view. Without the account, 129 keeps every unclosed year as before.
 
 ## Automated evidence
 - `artifacts/balance-sheet/report-contract.json` declares the report id, SQL, parameters, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "Balance Sheet", es_ES: "Balance de situación" }`.

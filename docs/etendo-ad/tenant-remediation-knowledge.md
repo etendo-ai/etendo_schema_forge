@@ -4005,3 +4005,13 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
   `c_invoice_id`) are read through `to_regclass` + `query_to_xml` dynamic SQL so a fix does not fail
   when a module is absent (do not write `:client_id` inside such a string: the runner inlines it
   textually). The before-values table `etgo_r63_line_gross_backup` lives outside the AD model.
+- **2026-12-21 — Retained earnings account (ETP-6405, R64).** GO onboarding left
+  `C_AcctSchema_GL.RetainedEarning_Acct` empty. Production 2026-12-21 (read replica, aggregates): 350
+  rows, 2 already set (non-PGC charts, 3100 / 33100, left alone), 346 schemas have the `12000000` leaf and
+  2 the `12000` one, each with exactly one active valid combination; 4 have neither (listed by `@report`).
+  R64 only fills empty rows, preferring `12000000` (`ORDER BY length(value) DESC`). Preventive front:
+  GOClient `C_ACCTSCHEMA_GL.xml` (VC `525E6EFEEB6E469C95F706806488F5E8`); `ONBOARDING_PROVISIONED_THROUGH`
+  not moved (a new tenant's `@check` returns 0 rows). Effects: the Balance Sheet shows earlier unclosed
+  years on 120 instead of 129, and Close Year (`CreateRegFactAcct`) now posts the divide-up entry
+  (`FactAcctType = 'D'`) 129 -> 120; product accepted it (2026-12-21). Local: 135 of 137 schemas filled,
+  0 left; live probe and a real close/undo on one tenant matched the P&L.
