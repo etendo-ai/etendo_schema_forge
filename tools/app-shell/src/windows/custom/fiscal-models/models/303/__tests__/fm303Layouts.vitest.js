@@ -920,15 +920,24 @@ describe('getLayout303 — 2027 rectificativa boxes (A)/(B) (ETP-6871)', () => {
     { field: 'baja_domiciliacion', in: [true, 'Y'] },
   ] };
 
-  it('2027 adds (A) and (B) right after the direct-debit cancellation mark, as amount fields', () => {
-    const ids = rectFields(2027).map(f => f.id);
-    const i = ids.indexOf('baja_domiciliacion');
-    expect(ids.slice(i, i + 3)).toEqual(['baja_domiciliacion', 'previous_period_result', 'previous_direct_debits_amount']);
-    for (const id of ['previous_period_result', 'previous_direct_debits_amount']) {
-      const f = rectFields(2027).find(x => x.id === id);
-      expect(f.type).toBe('amount');
-      expect(f.visibleWhen).toEqual(VISIBLE);
+  const rectRows = (year, period = 'T2') =>
+    getLayout303(year, period).sections.find(s => s.id === 'rectificativa').rows;
+
+  it('2027 adds (A) and (B) as box rows (cells A/B) backed by identification fields', () => {
+    expect(rectRows(2027).map(r => [r.cells, r.identField])).toEqual([
+      [['A'], 'previous_period_result'],
+      [['B'], 'previous_direct_debits_amount'],
+    ]);
+    for (const row of rectRows(2027)) {
+      expect(row.editable).toBe(true);
+      expect(row.rowVisibleWhen).toEqual(VISIBLE);
     }
+    expect(rectFields(2027).map(f => f.id)).not.toContain('previous_period_result');
+  });
+
+  it('the 2027 rows never leak into the BASE (2026) section', () => {
+    getLayout303(2027, 'T2');
+    expect(rectRows(2026)).toEqual([]);
   });
 
   it('2027 rewords the mark; 2026 keeps its own label and has no (A)/(B)', () => {

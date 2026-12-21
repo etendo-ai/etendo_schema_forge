@@ -27,6 +27,7 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
 }));
 
 import FmBoxes303 from '../FmBoxes303.jsx';
+import { formatAmount } from '../../../fiscalModelsUtils.js';
 
 const BASE_PROPS = {
   year: 2026,
@@ -2577,42 +2578,60 @@ describe('FmBoxes303 — lockRectificativaChecked (ETP-5725)', () => {
 });
 
 // ── ETP-6871 — 2027 boxes (A)/(B) in the rectificativa block ─────────────────
-describe('FmBoxes303 — 2027 rectificativa amounts (A)/(B)', () => {
+// Rendered as box cells (identifier badge 'A'/'B', formatted amount, pencil editor) like every
+// other amount box, with the value kept in `identification` (rows with an `identField`).
+describe('FmBoxes303 — 2027 rectificativa boxes (A)/(B)', () => {
   const RECT_MARKED = { rectificativa: true, baja_domiciliacion: true };
-  const amountInputs = () => [
-    screen.queryByTestId('fm-aeat-ident-amount-previous_period_result'),
-    screen.queryByTestId('fm-aeat-ident-amount-previous_direct_debits_amount'),
-  ];
+  const cells = () => [screen.queryByTestId('FmBoxes303__cell_A'), screen.queryByTestId('FmBoxes303__cell_B')];
+  const renderRect = (props = {}) => render(
+    <FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} {...props} />);
 
-  it('shows both for 2027 when the rectificativa marks the direct-debit cancellation', () => {
-    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} />);
-    for (const el of amountInputs()) expect(el).not.toBeNull();
+  it('shows both as box cells badged A and B for 2027 when the rectificativa marks the cancellation', () => {
+    renderRect();
+    const [a, b] = cells();
+    expect(a.className).toContain('fm-aeat-cell--editable');
+    expect(a.querySelector('.fm-aeat-cell__num').textContent).toBe('A');
+    expect(b.querySelector('.fm-aeat-cell__num').textContent).toBe('B');
+    expect(screen.getByTestId('FmBoxes303__row_rect_previous_period_result').className).toContain('fm-aeat-row--labeled');
+    expect(screen.getByText('fm.ident.previous_period_result')).toBeTruthy();
     expect(screen.getByText('fm.ident.baja_domiciliacion_2027')).toBeTruthy();
   });
 
   it.each([
     ['2027 without the mark', 2027, { rectificativa: true, baja_domiciliacion: false }],
+    ['2027 without rectificativa', 2027, { rectificativa: false, baja_domiciliacion: true }],
     ['2026 with the mark', 2026, RECT_MARKED],
   ])('hides both (%s)', (_label, year, identification) => {
-    render(<FmBoxes303 year={year} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={identification} />);
-    for (const el of amountInputs()) expect(el).toBeNull();
+    renderRect({ year, identification });
+    for (const el of cells()) expect(el).toBeNull();
   });
 
-  // QA BUG-2 — both rows carry the amount modifier, so the label takes the free width and both
-  // inputs line up at the right edge with the same width (fiscal-models.css).
-  it('lays both rows out with the amount modifier class', () => {
-    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} />);
-    for (const id of ['previous_period_result', 'previous_direct_debits_amount']) {
-      expect(screen.getByTestId(`fm-aeat-ident-amount-row-${id}`).className).toContain('fm-aeat-ident-inline-field--amount');
-    }
+  it('shows the stored identification value formatted as an amount', () => {
+    renderRect({ identification: { ...RECT_MARKED, previous_period_result: '-12.5', previous_direct_debits_amount: '' } });
+    const [a, b] = cells();
+    expect(a.querySelector('.fm-aeat-cell__value').textContent).toBe(formatAmount(-12.5));
+    expect(b.querySelector('.fm-aeat-cell__value').textContent).toBe('');
   });
 
-  it('reports a typed signed amount through onIdentChange as the clean value', () => {
+  it('commits a typed signed amount through onIdentChange (never onBoxChange)', () => {
     const onIdentChange = vi.fn();
-    render(<FmBoxes303 year={2027} period="T2" boxes={{}} sectionIds={['rectificativa']} identification={RECT_MARKED} onIdentChange={onIdentChange} />);
-    const input = screen.getByTestId('fm-aeat-ident-amount-previous_period_result');
-    const el = input.tagName === 'INPUT' ? input : input.querySelector('input');
-    fireEvent.change(el, { target: { value: '-12' } });
+    const onBoxChange = vi.fn();
+    renderRect({ onIdentChange, onBoxChange });
+    fireEvent.click(screen.getByTestId('FmBoxes303__edit_A'));
+    const input = screen.getByTestId('fm-aeat-cell-input-A');
+    fireEvent.change(input, { target: { value: '-12' } });
+    fireEvent.blur(input);
     expect(onIdentChange).toHaveBeenCalledWith('previous_period_result', '-12');
+    expect(onBoxChange).not.toHaveBeenCalled();
+  });
+
+  it('labels the pencil with the letter, not a zero-padded number', () => {
+    renderRect();
+    expect(screen.getByTestId('FmBoxes303__edit_B')).toBeInTheDocument();
+  });
+
+  it('readOnly hides the pencil', () => {
+    renderRect({ readOnly: true });
+    expect(screen.queryByTestId('FmBoxes303__edit_A')).toBeNull();
   });
 });

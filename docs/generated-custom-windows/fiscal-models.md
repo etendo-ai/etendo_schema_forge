@@ -1693,19 +1693,27 @@ periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
 | (A) | `previous_period_result` | `PreviousPeriodResult` | Resultado a ingresar de la autoliquidación anterior del mismo periodo ([69] − [112] de la anterior) |
 | (B) | `previous_direct_debits_amount` | `PreviousDirectDebitsAmount` | Importe de todas las domiciliaciones anteriores no anuladas previamente |
 
-- **Layout:** `PATCHES['2027']` in `fm303Layouts.js` replaces the rectificativa fields with
-  `_RECTIFICATIVA_FIELDS_2027`: the mark relabelled (`fm.ident.baja_domiciliacion_2027`) followed
-  by (A) and (B) as `type: 'amount'` fields, `visibleWhen` rectificativa AND mark. The same patch
-  relabels casillas 89–91 to the official names (`fm.box.terr.alava_2027` "Araba/Álava",
-  `guipuzcoa_2027` "Gipuzkoa", `vizcaya_2027` "Bizkaia"). 2026 and earlier keep their labels and
-  never show (A)/(B). [43] already read "Regularización bienes de inversión"; unchanged.
-- **Input:** `FmBoxes303` renders an `amount` field with `MaskedAmountInput` (grouping, instance
-  separators) and the same keystroke hard-stops as an amount cell; signed, so 15 integer digits,
-  14 once negative, 2 decimals. The clean value ("-12.5") is stored in `identification` and saved
-  with the rest of `manualData.identification`. Both rows carry
-  `fm-aeat-ident-inline-field--amount`: the label takes the free width and the input keeps the
-  180px width of the text ident inputs, so (A) and (B) line up at the right edge however long (or
-  wrapped) each label is.
+- **Layout:** `PATCHES['2027']` in `fm303Layouts.js` relabels the mark in the rectificativa
+  fields (`_RECTIFICATIVA_FIELDS_2027`, `fm.ident.baja_domiciliacion_2027`) and inserts two box
+  rows (`_RECTIFYING_DEBIT_AMOUNT_ROWS`): `rect_previous_period_result` with `cells: ['A']` and
+  `rect_previous_direct_debits` with `cells: ['B']`, both `editable`, `rowVisibleWhen`
+  rectificativa AND mark, and each naming its `identField`. The same patch relabels casillas 89–91
+  to the official names (`fm.box.terr.alava_2027` "Araba/Álava", `guipuzcoa_2027` "Gipuzkoa",
+  `vizcaya_2027` "Bizkaia"). 2026 and earlier keep their labels and never show (A)/(B). [43]
+  already read "Regularización bienes de inversión"; unchanged.
+- **Rendering:** they are ordinary box cells. An `identificacion`-typed section renders its
+  `rows` after its fields with the grid row markup (`fm-aeat-row--labeled`) and `renderRowCell` →
+  `renderBoxCell`, so (A)/(B) get the same badge, € value (`formatAmount`), pencil editor
+  (`MaskedAmountInput`, grouping) and alignment as [70]/[109]/[111]. A cell id may be a string:
+  `formatBoxId` zero-pads numbers only, so the badge reads "A"/"B" (also in the pencil
+  `aria-label` and the `FmBoxes303__cell_A` / `fm-aeat-cell-input-A` testids). 'A'/'B' are not
+  `NEGATIVE_NOT_ALLOWED_BOXES` members, so the editor keeps the signed ceiling: 15 integer digits,
+  14 once negative, 2 decimals.
+- **Storage:** a row with `identField` reads its value from `identification[identField]` and the
+  editor commits through `onIdentChange(identField, clean)` instead of `onBoxChange`, so the clean
+  value ("-12.5") is saved with the rest of `manualData.identification` under the same keys as
+  before (`previous_period_result`, `previous_direct_debits_amount`). Nothing to migrate: values
+  saved by the earlier ident-field version are read as is.
 - **Sending:** `applyIdentParams(params, identChecks, { year })` sends both (non-blank only) when
   `isRectifyingDebitAmountsApplicable(year, identChecks)`: year ≥ 2027, `rectificativa` and the
   mark. `generate303File` and `AeatSubmitFlow` pass `decl.year`.
