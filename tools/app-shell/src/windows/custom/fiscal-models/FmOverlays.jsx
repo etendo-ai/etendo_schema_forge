@@ -815,7 +815,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
   const canCreateNow = canCreate && !existingOrdinary;
   // Most-recent-first for the Año dropdown, per model (`newDeclYearOptions`): the entry's
   // `selectableYears` hook when it has one (390: 2026 and 2025), otherwise the shared
-  // SELECTABLE_YEARS (current filing year only).
+  // SELECTABLE_YEARS (2026 and 2027, ETP-6871).
   const yearOptions = useMemo(() => newDeclYearOptions(modelEntry), [model]);
 
   // Periods that already carry a declaration for the currently selected model+year.
