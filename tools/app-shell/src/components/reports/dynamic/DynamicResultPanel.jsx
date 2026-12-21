@@ -39,6 +39,7 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
   const range = open ? resultRange(years, to, parts) : null;
   const href = range ? resultReportUrl({ basePath, from: range.from, to: range.to, orgId: state.orgId, bPartnerId: pickerValue('bPartnerId'), productId: pickerValue('productId') }) : '#';
   const prior = parts?.scope === 'prior';
+  const title = prior ? ui('dynamicReportResultTitlePrior') : info?.row.name;
   const rows = parts ? [
     ['posted', 'dynamicReportResultPosted', parts.posted],
     ['onTheFly', 'dynamicReportResultOnTheFly', parts.onTheFly],
@@ -46,7 +47,7 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()} data-testid="Sheet__result">
       <SheetContent side="right" className="w-[90vw] sm:max-w-md flex flex-col gap-3" data-testid="DynamicResultPanel">
-        <SheetTitle className="text-base" data-testid="SheetTitle__result">{info ? `${info.row.value} - ${prior ? ui('dynamicReportResultTitlePrior') : info.row.name}` : ''}</SheetTitle>
+        <SheetTitle className="text-base" data-testid="SheetTitle__result">{info ? `${info.row.value} - ${title}` : ''}</SheetTitle>
         <SheetDescription className="text-xs" data-testid="SheetDescription__result">
           {ui(prior ? 'dynamicReportResultIntroPrior' : 'dynamicReportResultIntro', { date: fmt(to) })}
         </SheetDescription>
