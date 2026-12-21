@@ -70,6 +70,7 @@ for (const { name, attributes, change } of resources) {
     it(`every ${name} record carries a boolean active, and filter[active] splits the list in two`, async (t) => {
       const all = await api('GET', `${name}?page[size]=100`);
       expectStatus(all, 200);
+      if (all.json.meta.page.total === 0) return t.skip(`the tenant has no ${name} record at all: there is no active flag to read or filter`);
       for (const row of all.json.data) assert.equal(typeof row.attributes.active, 'boolean', `${name} ${row.id} carries active`);
       const active = await api('GET', `${name}?filter[active]=true&page[size]=100`);
       expectStatus(active, 200);
@@ -83,17 +84,18 @@ for (const { name, attributes, change } of resources) {
       if (inactive.json.meta.page.total === 0) t.skip(`the tenant has no inactive ${name}: filter[active]=false matched nothing to check`);
     });
 
-    it(`sorts ${name} by active both ways and refuses a non-boolean active filter`, async () => {
+    it(`sorts ${name} by active both ways and refuses a non-boolean active filter`, async (t) => {
+      const error = expectErrorDocument(await api('GET', `${name}?filter[active]=yes`), 400, 'invalid_query_parameter');
+      assert.equal(error.source?.parameter, 'filter[active]', 'source.parameter names the offending filter');
       for (const sort of ['active', '-active']) {
         const res = await api('GET', `${name}?sort=${sort}&page[size]=100`);
         expectStatus(res, 200);
+        if (res.json.meta.page.total < 2) return t.skip(`the tenant has fewer than two ${name} records: the order by active cannot be checked`);
         // The first page of a sorted list is itself in order, whatever the total.
         const flags = (res.json.data as any[]).map((row) => row.attributes.active);
         const expected = [...flags].sort((a, b) => Number(a) - Number(b));
         assert.deepEqual(flags, sort === 'active' ? expected : expected.reverse(), `sort=${sort} orders by active`);
       }
-      const error = expectErrorDocument(await api('GET', `${name}?filter[active]=yes`), 400, 'invalid_query_parameter');
-      assert.equal(error.source?.parameter, 'filter[active]', 'source.parameter names the offending filter');
     });
   });
 }

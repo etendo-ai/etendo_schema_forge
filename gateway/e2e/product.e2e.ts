@@ -44,6 +44,20 @@ describe('product', () => {
     await expectPutWithEtag(product, { description: 'put' }, { name: 'stale put must not land' }, ['search_key', 'name']);
   });
 
+  it('active is writable, as in the app: a deactivated product reads back inactive and is listed by filter[active]=false', async () => {
+    const path = `product/${product.id}`;
+    const setActive = async (active: boolean) => {
+      const { etag } = await readWithEtag(path);
+      expectStatus(await api('PATCH', path, { body: resource('product', { active }, undefined, product.id), headers: { 'If-Match': etag } }), 200);
+      assert.equal((await readWithEtag(path)).res.json.data.attributes.active, active, `reads back active=${active}`);
+    };
+    await setActive(false);
+    const listed = await api('GET', `product?filter[id]=${product.id}&filter[active]=false`);
+    expectStatus(listed, 200);
+    assert.deepEqual(listed.json.data.map((r: any) => r.id), [product.id], 'filter[active]=false lists the deactivated product');
+    await setActive(true);
+  });
+
   it('deletes the product and it answers 404 afterwards', async () => {
     await expectDeleted(product);
   });
@@ -198,6 +212,7 @@ describe('product costing (child of product)', () => {
     assert.ok(attributes.ending_date, 'an omitted ending_date reads back as the far-future default');
     assert.ok(String(attributes.ending_date).slice(0, 4) >= '9999', 'the default end date is 31-12-9999');
     assert.equal(attributes.is_manual, true, 'a cost created through the API is manual');
+    assert.equal(attributes.active, true, 'a new cost reads back active');
     assert.equal(attributes.cost_type, 'STA', 'a cost created through the API is a standard cost');
     assert.ok(attributes.currency, 'the currency is set by Etendo on create');
     await expectListed(costing);

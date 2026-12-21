@@ -247,6 +247,7 @@ describe('contact categories', () => {
     assert.equal(attributes.description, 'initial');
     assert.equal(attributes.is_customer, true);
     assert.equal(attributes.default, false);
+    assert.equal(attributes.active, true, 'a new contact category reads back active');
   });
 
   it('lists the contact category', async () => {
