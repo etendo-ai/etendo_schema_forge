@@ -128,7 +128,7 @@ export const RowActionBtn = ({ onClick, title }) => (
 
 export { PAGE_SIZE };
 
-export { fmtDate } from './fmtDateUtils.js';
+export { fmtDate, csvDate } from './fmtDateUtils.js';
 
 export const ExportIcon = () => <UploadSimpleIcon size={13} data-testid="UploadSimpleIcon__29f91c" />;
 

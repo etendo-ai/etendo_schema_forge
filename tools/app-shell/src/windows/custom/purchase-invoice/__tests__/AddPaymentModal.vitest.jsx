@@ -1,3 +1,4 @@
+/** @covers tools/app-shell/src/windows/custom/purchase-invoice/AddPaymentModal.jsx */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,10 +11,6 @@ vi.mock('@/i18n', () => ({
 const mockToast = vi.fn();
 vi.mock('sonner', () => ({
   toast: (...args) => mockToast(...args),
-}));
-
-vi.mock('@/components/ui/button.jsx', () => ({
-  Button: ({ children, ...props }) => <button {...props}>{children}</button>,
 }));
 
 vi.mock('@/components/ui/date-field', () => ({

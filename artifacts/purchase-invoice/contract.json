@@ -1,8 +1,8 @@
 {
   "version": "0.16.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
-  "updatedAt": "2026-12-14T15:27:25.437Z",
-  "checksum": "7d216a8009b02314",
+  "updatedAt": "2026-12-17T02:15:10.922Z",
+  "checksum": "91a32fb1dc8cbf29",
   "frontendContract": {
     "window": {
       "id": "183",
@@ -89,6 +89,18 @@
           "OutstandingAmt": "Saldo pendiente",
           "C_UOM_ID": "Unidad"
         }
+      },
+      "listViewOptions": {
+        "toolbarLinks": [
+          {
+            "key": "go-to-inbox",
+            "menuItem": "invoice-inbox",
+            "icon": "tray",
+            "labelKey": "listToolbarInvoiceInbox",
+            "tooltipKey": "listToolbarInvoiceInboxTooltip",
+            "testId": "purchase-invoice-go-to-inbox"
+          }
+        ]
       },
       "subsetFilters": [
         {
@@ -5401,6 +5413,18 @@
           "OutstandingAmt": "Saldo pendiente",
           "C_UOM_ID": "Unidad"
         }
+      },
+      "listViewOptions": {
+        "toolbarLinks": [
+          {
+            "key": "go-to-inbox",
+            "menuItem": "invoice-inbox",
+            "icon": "tray",
+            "labelKey": "listToolbarInvoiceInbox",
+            "tooltipKey": "listToolbarInvoiceInboxTooltip",
+            "testId": "purchase-invoice-go-to-inbox"
+          }
+        ]
       },
       "subsetFilters": [
         {

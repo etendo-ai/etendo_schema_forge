@@ -32,6 +32,7 @@ import SendDocumentModal from './SendDocumentModal.jsx';
 import { ListFilterBar } from './ListFilterBar.jsx';
 import { buildDatePresetFilter } from './datePresetFilter.js';
 import { ListSortPopover } from './ListSortPopover.jsx';
+import ListToolbarLinks from './ListToolbarLinks.jsx';
 import { ListProgressBar } from './ListProgressBar.jsx';
 import { GridViewControls } from './GridViewControls.jsx';
 import SelectionToolbar from './SelectionToolbar.jsx';
@@ -1193,7 +1194,10 @@ export function ListView({
   const t = useLabel(labelOverrides);
   const ui = useUI();
   const gridHeaderFont = listHeaderFont();
-  const gridColumns = useMemo(() => tableColumns.map((column) => {
+  // A `filterOnly` column is never drawn as a grid cell, so it has nothing to reorder, hide or resize and
+  // must not appear in the personal grid view (or its "Columns" menu); it still reaches the filter bar
+  // through `onColumnsReady`.
+  const gridColumns = useMemo(() => tableColumns.filter((column) => column.filterOnly !== true).map((column) => {
     const explicitWidth = Number(column.minWidth);
     const headerMinWidthPx = listHeaderMinWidthPx(
       column,
@@ -1832,6 +1836,8 @@ export function ListView({
                       <PrinterIcon className="h-5 w-5" data-testid="Printer__620cbc" />
                     </Button>
                   )}
+                  {/* Declarative navigation buttons (`listViewOptions.toolbarLinks`), left of New */}
+                  <ListToolbarLinks links={listViewOptions?.toolbarLinks} data-testid="list-toolbar-links" />
                   {/* Split "New" button */}
                   {canCreate && (
                     <div className={newButtonGroupClass(isSplitNew)} data-testid="action-new-group">
@@ -1941,7 +1947,7 @@ export function ListView({
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
+          // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
           sortColumn={printableSort.sortColumn}
           sortDirection={printableSort.sortDirection}
           data-testid="ReportDrawer__620cbc" />

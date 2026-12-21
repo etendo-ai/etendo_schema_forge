@@ -109,6 +109,38 @@ describe('DataTable — col.headClass', () => {
   });
 });
 
+describe('DataTable — col.headerIndentPx', () => {
+  // `gridProportionalGrow` keeps the lone column from becoming the implicit width-less absorber, so the
+  // header keeps the width style under test.
+  const headStyleFor = (col) => {
+    const { unmount } = render(<DataTable columns={[{ ...col, gridProportionalGrow: true }]} data={DATA} />);
+    const th = document.querySelectorAll('thead th')[1];
+    const style = { paddingLeft: th.style.paddingLeft, width: th.style.width };
+    unmount();
+    return style;
+  };
+
+  it('insets the header label by calc(0.75rem + Npx) and keeps the column width', () => {
+    const style = headStyleFor({ ...STRING_COL, headerIndentPx: 28 });
+
+    // jsdom reorders the calc() operands, so match both terms rather than their order.
+    expect(style.paddingLeft).toMatch(/^calc\(.*0\.75rem.*\)$/);
+    expect(style.paddingLeft).toContain('28px');
+    expect(style.width).toBe('100px');
+  });
+
+  it.each([[0], [undefined], [-4]])('adds no paddingLeft when headerIndentPx is %s', (indent) => {
+    const style = headStyleFor({ ...STRING_COL, headerIndentPx: indent });
+
+    expect(style.paddingLeft).toBe('');
+    expect(style.width).toBe('100px');
+  });
+
+  it('keeps the width of the column that is not indented identical to the baseline', () => {
+    expect(headStyleFor(STRING_COL)).toEqual(headStyleFor({ ...STRING_COL, headerIndentPx: 0 }));
+  });
+});
+
 describe('DataTable — col.cellClass', () => {
   it('appends cellClass to the body cell', () => {
     const { td } = classesFor({ ...STRING_COL, cellClass: 'w-[480px]' });

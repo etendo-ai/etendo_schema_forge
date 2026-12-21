@@ -266,6 +266,15 @@ describe('PeriodsExpandablePanel', () => {
     expect(received).toEqual([{ recordId: 'year1', name: 'processNow' }]);
   });
 
+  it('renders the empty-state "Create Periods" as the primary button with a calendar icon (CP-20)', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
+    render(<PeriodsExpandablePanel parentId="year1" apiBaseUrl="https://api.test" />);
+    const button = await screen.findByTestId('periods-empty-create');
+    expect(within(button).getByTestId('periods-empty-create-icon')).toBeInTheDocument();
+    // The Button mock forwards props to the DOM: no `variant` means the default (primary), not outline.
+    expect(button).not.toHaveAttribute('variant');
+  });
+
   it('offers no "Create Periods" in the empty state to a read-only role', async () => {
     apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
     render(<PeriodsExpandablePanel parentId="year1" apiBaseUrl="https://api.test" readOnly />);
@@ -413,7 +422,7 @@ describe('PeriodsExpandablePanel — row actions (ETP-5592)', () => {
     expect(screen.getByTestId('periods-bulk-confirm-body')).toHaveTextContent(
       enUS.genericLabels.periodsBulkConfirmPermanentBody,
     );
-    expect(screen.getByTestId('periods-bulk-confirm-ok')).toHaveAttribute('variant', 'destructive');
+    expect(screen.getByTestId('periods-bulk-confirm-ok').style.background).toBe('hsl(var(--destructive))');
   });
 
   it.each([

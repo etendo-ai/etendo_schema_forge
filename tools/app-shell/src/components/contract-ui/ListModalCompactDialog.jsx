@@ -1,17 +1,12 @@
 import { FloppyDiskIcon, XIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.jsx';
 import { EntityForm } from './EntityForm.jsx';
+import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 
 // Figma "Editar condición de pago" elevation: a 1px ring plus four soft layers, all in the ink
 // colour (the `--foreground` token) at the design's opacities.
 const DIALOG_SHADOW =
   'shadow-[0_0_0_1px_hsl(var(--foreground)/0.1),0_24px_48px_hsl(var(--foreground)/0.03),0_10px_18px_hsl(var(--foreground)/0.03),0_5px_8px_hsl(var(--foreground)/0.04),0_2px_4px_hsl(var(--foreground)/0.04)]';
-
-// Footer pills (Figma "Botones"): 40px, 8px/12px padding, fully rounded.
-const PILL_BASE =
-  'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-medium leading-6 transition-colors disabled:cursor-not-allowed';
-const CANCEL_PILL = `${PILL_BASE} border border-border-control bg-card text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.05)] hover:bg-muted disabled:opacity-50`;
-const SAVE_PILL = `${PILL_BASE} bg-primary text-primary-foreground hover:bg-[var(--primary-hover)] disabled:bg-[hsl(var(--border-control))]`;
 
 // Body gaps (Figma): 20px between field blocks, 16px between the rows of a checkbox group.
 const FIELD_GAP = 20;
@@ -64,7 +59,8 @@ export function ListModalCompactDialog({
       onOpenChange={(o) => { if (!o) onClose(); }}
       data-testid="Dialog__c0a1d4">
       <DialogContent
-        className={`flex max-h-[90vh] w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2 overflow-hidden rounded-lg border-0 bg-card p-0 py-2 [&>button]:hidden ${DIALOG_SHADOW}`}
+        className={`flex max-h-[90vh] w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2 overflow-hidden rounded-lg border-0 bg-card p-0 py-2 ${DIALOG_SHADOW}`}
+        hideClose
         data-testid="list-modal-compact-dialog">
         <DialogHeader className="space-y-0.5 px-7 py-3 pr-12 text-left" data-testid="DialogHeader__c0a1d4">
           <DialogTitle
@@ -108,40 +104,27 @@ export function ListModalCompactDialog({
         </div>
 
         <div className={`flex items-center ${footerAlign} gap-3 px-7 py-3`}>
-          <button
-            type="button"
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             disabled={submitting}
-            data-testid="list-modal-cancel"
-            className={CANCEL_PILL}>
+            data-testid="list-modal-cancel">
             {readOnly ? ui('close') : ui('cancel')}
-          </button>
+          </PopupButton>
           {!readOnly && (
-            <button
-              type="button"
+            <PopupButton
               onClick={onSubmit}
               disabled={submitDisabled}
               data-testid="list-modal-submit"
-              className={SAVE_PILL}>
-              <FloppyDiskIcon className="h-5 w-5" aria-hidden="true" data-testid="Save__c0a1d4" />
+              icon={<FloppyDiskIcon className="h-5 w-5" aria-hidden="true" data-testid="Save__c0a1d4" />}>
               {submitting ? ui('saving') : submitLabel}
-            </button>
+            </PopupButton>
           )}
         </div>
 
         {/* Last in the DOM so the dialog's initial focus lands on the first field, not here.
-            Wrapped, never a direct child: `[&>button]:hidden` above hides every DIRECT child
-            button — that is how the base dialog's own X is removed — and hid this one too. */}
-        <div className="absolute right-1 top-1">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={ui('close')}
-            data-testid="list-modal-close"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-icon-secondary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-            <XIcon className="h-5 w-5" aria-hidden="true" data-testid="X__c0a1d4" />
-          </button>
-        </div>
+            The dialog's own X is removed with `hideClose`; this is the dialog's real close. */}
+        <PopupCloseButton onClick={onClose} data-testid="list-modal-close" />
       </DialogContent>
     </Dialog>
   );

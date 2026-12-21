@@ -37,6 +37,8 @@ export const CALENDAR_REVIEW_STEP = Object.freeze({
   productiveOnly: true,
   gateQuestionKey: null,
   alwaysDone: false,
+  // ETP-6378: rendered in the «Obligatorio» group — without an open period nothing can be posted.
+  mandatory: true,
 });
 
 /** Collapses the hook's state into what the catalogue needs: is the row shown, is it done. */

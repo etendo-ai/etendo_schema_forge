@@ -88,6 +88,31 @@ The cookie is set on the parent domain (`.etendo.ai`), shared with the website's
 marketing asked. `feature_flag_evaluated` and `feature_flags_diagnostic` no longer go to Mixpanel
 (they were 72 % of the project's volume); Datadog keeps them.
 
+### HubSpot identifies the signed-in account (ETP-6736)
+
+HubSpot ties a browser to a contact only through its `hubspotutk` cookie, and the sign-up sends the
+cookie of the browser it ran in (ETP-6363). Whoever opens the "environment ready" mail on another
+device or browser, or signs in there with a password, was an anonymous visitor: the mail is sent by
+our backend, so its link carries no HubSpot tracking parameters.
+
+Once the signed-in account resolves, `src/lib/marketing/hubspot.js` queues HubSpot's
+`identify` with the account's address, then `setPath` (the path only: the query string may carry a
+login link or invitation token) and `trackPageView`, which sends it. It is called from both places
+that publish the account to analytics (`useAccountIdentity.js` and `bootstrap.js`); the sign-out
+(`useLogout.js`) forgets it. Rules:
+
+- Only where GTM loaded (`app.etendo.ai`; never a portal page), and never in a support session,
+  even one started after the page loaded: that browser is the support agent's.
+- Only after the visitor accepts the **Analytics** category of the cookie banner, the same
+  listener Mixpanel waits for. A visitor who never accepts is never identified.
+- Once per address and page load: one extra HubSpot page view per sign-in or reload.
+- The address goes only to HubSpot, which already holds it as the contact's. It never enters the
+  dataLayer, Google Analytics or Mixpanel (see [Privacy Rules](#privacy-rules)).
+
+It cannot be checked on a developer machine (GTM loads only on the production host); in
+production, the contact's timeline shows the visit after signing in on a new browser and accepting
+the banner.
+
 | Variable | Description |
 |----------|-------------|
 | `VITE_MIXPANEL_ALLOW_LOCAL` | Set to `true` to let Mixpanel emit from a non-production host (local validation only). Off by default. |
@@ -315,6 +340,16 @@ The rating events fire only after the rating endpoint answered 200, and only whe
 changes: rating the same thumb again, or adding the optional comment to a thumbs down, sends nothing
 new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
 is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
+
+### Custom fields events (ETP-6592, flag `custom-fields`)
+
+Usage signal of KR3.2 (custom fields without development). Defined in `observability/events.js`;
+both carry only the window and counts or codes: never a field name, id, option or value.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `custom_field_values_saved` | A record's custom-fields tab saved successfully (`CustomFieldsTab`); a refused save or a save with nothing changed sends none | `specName` (the record's window), `count` (fields the save carried) |
+| `custom_field_definition_saved` | An administrator created or edited a field in Settings → Custom fields (`CustomFieldsSettingsPage`), after the write succeeded | `operation` (`create`, `update`), `specName` (the field's window), `type` (data type code `T`, `N`, `D`, `L`) |
 
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
@@ -545,6 +580,10 @@ Payloads are normalized before providers receive them:
 - Record-detail paths such as `/sales-order/ABC123` are emitted as
   `/sales-order/:recordId`.
 - Nested opaque IDs are emitted as `:id`.
+
+The one place an address leaves the app for a marketing tool is HubSpot's `identify`
+(see [HubSpot identifies the signed-in account](#hubspot-identifies-the-signed-in-account-etp-6736)),
+which never goes through the gateway or the dataLayer.
 
 Do not pass free-form user-entered values to `track`, `page`, or future business
 events. Add new event fields to the allowlist only when they are stable,

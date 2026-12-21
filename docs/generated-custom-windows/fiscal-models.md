@@ -2503,8 +2503,14 @@ autoliquidación rectificativa. Their `resultado_final` rows changed from `edita
 
 | Layouts | Gate |
 |---|---|
-| BASE (2025/2026) and `PATCHES['2024']` (2024 from October: T4, M10–M12) | `editableWhen: { field: 'rectificativa', equals: true }` |
-| 2021/2022 (`_PRE2023_BICOLUMN_OP`, box 70 only — no box 109 row) and 2023 + 2024 T1–M9 (`_2024_COMPLEMENTARIA_OPS`) | `editableWhen: { field: 'complementaria', equals: true }` — those layouts have a "complementaria" check instead of the rectificativa one, and Classic gates box 70 on `IsComplementary` |
+| BASE (2025/2026) and `PATCHES['2024']` (2024 from October: T4, months 10–12) | `editableWhen: { field: 'rectificativa', equals: true }` |
+| 2021/2022 (`_PRE2023_BICOLUMN_OP`, box 70 only — no box 109 row) and 2023 + 2024 T1–T3 / months 01–09 (`_2024_COMPLEMENTARIA_OPS`) | `editableWhen: { field: 'complementaria', equals: true }` — those layouts have a "complementaria" check instead of the rectificativa one, and Classic gates box 70 on `IsComplementary` |
+
+The 2024 period keys use the declaration's period codes (`T1`–`T4`, `'01'`–`'12'`,
+`fiscalPeriods.js`): `PATCHES['2024_01']` … `PATCHES['2024_09']`. They used to be
+`2024_M1` … `2024_M9`, which no period code matched, so an existing January–September 2024
+monthly declaration opened with the October 2024 layout (rectificativa check, rows 165/168)
+instead of the complementaria one (ETP-6598).
 
 - `FmBoxes303.renderBoxCell` now uses `resolveEditable(row)` (the same `editableWhen` contract the
   bicolumn infoboxes already used), so grid rows can be conditionally editable too.
@@ -2543,7 +2549,7 @@ rectificativa check is set**: it gets the red asterisk (`isFieldRequired` in
 **"Registrar/Presentar"**, appearing in the missing-fields toast next to the other required fields
 (`fm.ident.motivo_heading` label). Unchecked, it is hidden and never reported.
 
-Per-design difference: the pre-October-2024 layouts (2021–2023 and 2024 T1–M9) replace the whole
+Per-design difference: the pre-October-2024 layouts (2021–2023 and 2024 T1–T3 / months 01–09) replace the whole
 section with `_COMPLEMENTARIA_RECTIF_OP` ("Complementaria" check + `nro_justificante`), which has
 **no rectification-reason field** — so, unlike boxes 70/109 (item 3), there is no
 "complementaria" equivalent to gate and nothing becomes required there.

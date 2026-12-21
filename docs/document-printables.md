@@ -430,13 +430,14 @@ Both delegate to `templates/reports/helpers/report-html-helpers.js`.
 > ⚠️ **That helper file exists in BOTH repos and the copies must stay identical** apart from the
 > `report-i18n` import specifier. The core copy lives at **`cli/src/report-html-helpers.js`** in
 > `schema_forge_core` (it moved there with ETP-4980; the report server registers helpers from it).
-> Two guards hold the pair together: this repo's `templates/reports/helpers/parity.json` (one
-> sha256 per module, checked by `tools/app-shell/test/report-template-helpers-contract.test.js`, so
-> update the hash when the file changes), and core's cross-repo duplicates check
+> The guard that holds the pair together is core's cross-repo duplicates check
 > (`scripts/check-cross-repo-duplicates.mjs`, CI workflow `cross-repo-duplicates.yml`, registry entry
 > under `moved` in `scripts/cross-repo-duplicates.json`), which fails when the two copies differ
-> beyond that import line. `make sync-report-helpers` still exists here but has been stale since
-> ETP-4980 (it targets the pre-move layout): do not use it. Verify with `diff` after touching it. Do **not** sync by copying the whole file in either direction:
+> beyond that import line. It runs on core PRs (against the `etendo_schema_forge` branch with the
+> same name when one exists) and daily against `main`; run it locally from core with
+> `node scripts/check-cross-repo-duplicates.mjs <schema_forge checkout>`. The old
+> `make sync-report-helpers` / `parity.json` sync targeted the pre-ETP-4980 layout and was retired
+> in ETP-6862. After touching either copy of `report-html-helpers.js`, `diff` it against the other. Do **not** sync by copying the whole file in either direction:
 > the copies have drifted before, and a wholesale copy silently reverts whatever the other side
 > fixed (it deleted ETP-4898's `-0,00` guard during ETP-4912; five tests caught it). Port hunks.
 
@@ -585,9 +586,10 @@ never "IVA%"; `labels.tax` / `labels.subtotal` read "Impuestos" /
    generated output.
 3. If the change touches the shared report helpers, change **schema_forge_core**
    (`cli/src/report-html-helpers.js`) first, port the hunk to
-   `templates/reports/helpers/report-html-helpers.js` here, `diff` the two files, and refresh the
-   sha256 in `templates/reports/helpers/parity.json`. Commit both repos in the same change (ETP-6598
-   is an example: `cbb6e9386` in core, `bdf6e709c` here).
+   `templates/reports/helpers/report-html-helpers.js` here, `diff` the two files, and run core's
+   `node scripts/check-cross-repo-duplicates.mjs <schema_forge checkout>`. Commit both repos in the
+   same change, on branches with the same name so core's CI checks the pair (ETP-6598 is an
+   example: `cbb6e9386` in core, `bdf6e709c` here).
 4. Extend the mirrored suites: `tools/app-shell/test/report-qr.test.js` here and
    `cli/test/report-qr.test.js` in core.
 5. Run `node --test 'tools/app-shell/test/*.test.js'`, `npx vitest run`, and

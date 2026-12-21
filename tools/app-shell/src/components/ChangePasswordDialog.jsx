@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { CircleNotchIcon, LockIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
-import { Button } from '@/components/ui/button';
+import { PopupButton, PopupCloseButton, PopupFooter } from '@/components/contract-ui/PopupButton.jsx';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
@@ -90,7 +89,8 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess, hasPasswor
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       data-testid="Dialog__c015d3">
-      <DialogContent className="sm:max-w-md" data-testid="change-password-dialog">
+      <DialogContent className="sm:max-w-md" hideClose data-testid="change-password-dialog">
+        <PopupCloseButton onClick={close} data-testid="change-password-close" />
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader data-testid="DialogHeader__c015d3">
             <DialogTitle className="flex items-center gap-2" data-testid="DialogTitle__c015d3">
@@ -150,29 +150,24 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess, hasPasswor
             </div>
           )}
 
-          <DialogFooter className="gap-2 sm:gap-2" data-testid="DialogFooter__c015d3">
-            <Button
-              type="button"
-              variant="ghost"
+          <PopupFooter data-testid="DialogFooter__c015d3">
+            <PopupButton
+              variant="secondary"
               onClick={close}
               disabled={loading}
               data-testid="Button__c015d3">
               {ui('cancel')}
-            </Button>
-            <Button
+            </PopupButton>
+            <PopupButton
               type="submit"
-              disabled={loading || !isStrongPassword(form.newPassword)}
+              loading={loading}
+              disabled={!isStrongPassword(form.newPassword)}
+              icon={loading ? <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__c015d3" /> : null}
+              labelOnly={!loading}
               data-testid="change-password-submit">
-              {loading ? (
-                <>
-                  <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="Loader2__c015d3" />
-                  {ui('onboardingSavingPassword')}
-                </>
-              ) : (
-                submitLabel
-              )}
-            </Button>
-          </DialogFooter>
+              {loading ? ui('onboardingSavingPassword') : submitLabel}
+            </PopupButton>
+          </PopupFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -139,8 +139,7 @@ describe('NameCell', () => {
   // ETP-4921 inverted this guard. NameCell used to open with a 44px drag-grip slot, but the
   // grip was purely decorative — aria-hidden, no draggable attribute, no handlers, and the
   // repo has no drag-and-drop library — so it advertised a row reordering that does not
-  // exist. It is gone, along with its slot; COLUMN_CHROME.name's left padding in
-  // AccountsHeaderTable mirrors this cell's leading offset and dropped from 84px to 40px.
+  // exist. It is gone, along with its slot.
   it('renders no drag grip, since row reordering is not implemented', () => {
     render(<NameCell account={ACCOUNT} ui={ui} />);
 

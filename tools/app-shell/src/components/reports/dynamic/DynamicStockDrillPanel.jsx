@@ -28,6 +28,8 @@ const DOCUMENT_REQUIRED = Object.freeze(['orgId', 'sourceTable', 'docId']);
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 const units = (v) => (v == null || v === 0 ? '' : formatGroupedNumber(v, UNITS));
 const unitsOrZero = (v) => (v == null ? '' : formatGroupedNumber(v, UNITS));
+// A movement total with its sign and tone; a zero total (no ins / no outs) is a plain neutral "0", never "+0" / "−0" in colour.
+const signedUnits = (v, sign, tone) => (Number(v) ? [`${sign}${unitsOrZero(v)}`, tone] : [unitsOrZero(v), '']);
 // ui/table cells clip on one line by default; drill cells wrap (partner detail, descriptions).
 const cell = `${REPORT_TABLE.cell} whitespace-normal`;
 const head = `${REPORT_TABLE.cell} h-auto text-xs font-semibold text-text-primary`;
@@ -49,8 +51,8 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   const cost = unitCost == null ? '—' : formatCurrency(currency ?? null, unitCost);
   const figures = [
     ['opening', openingLabel, unitsOrZero(summary.opening), ''],
-    ['ins', ui('stockReportIns'), `+${unitsOrZero(summary.ins)}`, 'text-status-success-foreground'],
-    ['outs', ui('stockReportOuts'), `−${unitsOrZero(summary.outs)}`, 'text-destructive'],
+    ['ins', ui('stockReportIns'), ...signedUnits(summary.ins, '+', 'text-status-success-foreground')],
+    ['outs', ui('stockReportOuts'), ...signedUnits(summary.outs, '−', 'text-destructive')],
     ['closing', closingLabel, unitsOrZero(summary.closing), ''],
     ['avgCost', ui('stockReportCost'), cost, ''],
   ];
@@ -409,7 +411,7 @@ function MovementDocument({ movement, target, dateText, session, orgId, locale, 
  * a button to open it in Etendo. `clickedUnits` is the report's figure: the closing stock must equal it. Emits
  * `report_drilldown` `movements` (timed) and `document` (when the document step opens).
  */
-export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, session, onClose }) {
+export default function DynamicStockDrillPanel({ reportTitle, target, period, orgId, scopeWarehouses = '', scopeWarehouseNames = '', currency = null, clickedUnits = null, drillWidth = null, session, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [movement, setMovement] = useState(null);
@@ -432,7 +434,14 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
       open={Boolean(target)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__stockDrill">
-      <SheetContent side="right" className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto" data-testid="DynamicStockDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="stock-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[95vw] sm:max-w-3xl flex flex-col overflow-y-auto"
+        data-testid="DynamicStockDrillPanel">
         {/* The crumbs below are the visible header (as in the prototype): the title only names the dialog for assistive tech. */}
         <SheetTitle className="sr-only" data-testid="SheetTitle__stockDrill">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__stockDrill">

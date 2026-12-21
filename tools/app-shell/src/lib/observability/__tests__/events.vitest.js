@@ -310,3 +310,22 @@ describe('invoice_inbox_opened event', () => {
     expect(Object.keys(properties).sort()).toEqual(Object.keys(declared).sort());
   });
 });
+
+// ETP-6592 — custom-fields usage (KR3.2): the window and counts only, never field names or values.
+describe('custom field events', () => {
+  it('custom_field_values_saved keeps the window and the field count only', () => {
+    const { name, properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_VALUES_SAVED, {
+      specName: 'sales-order', count: 2, values: { T1: 'secret' }, name: 'Ref', recordId: 'ABC',
+    });
+    expect(name).toBe('custom_field_values_saved');
+    expect(properties).toEqual({ specName: 'sales-order', count: 2 });
+  });
+
+  it('custom_field_definition_saved keeps operation, window and data type, never the name or options', () => {
+    const { name, properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.CUSTOM_FIELD_DEFINITION_SAVED, {
+      operation: 'create', specName: 'sales-order', type: 'L', name: 'Canal', options: ['Web'],
+    });
+    expect(name).toBe('custom_field_definition_saved');
+    expect(properties).toEqual({ operation: 'create', specName: 'sales-order', type: 'L' });
+  });
+});

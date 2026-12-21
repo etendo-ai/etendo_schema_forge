@@ -5,6 +5,7 @@ import {
 } from '@/components/ui/dialog.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { useUI } from '@/i18n';
+import { PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /** Radix dismissal events (Escape, click outside) are cancelled outright while the batch runs. */
 function preventWhile(locked) {
@@ -50,13 +51,15 @@ export default function InvoiceInboxDiscardDialog({ open, count, running = false
       onOpenChange={(next) => { if (!next && !running) onClose?.(); }}
       data-testid="Dialog__invoice-inbox-discard">
       <DialogContent
-        className={running ? 'max-w-sm [&>button]:hidden' : 'max-w-sm'}
+        className="max-w-sm"
+        hideClose
         aria-busy={running || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
         data-testid="invoice-inbox-discard-dialog">
+        {!running && <PopupCloseButton onClick={onClose} data-testid="invoice-inbox-discard-dialog-close" />}
         <DialogHeader data-testid="DialogHeader__invoice-inbox-discard">
           <DialogTitle data-testid="invoice-inbox-discard-dialog-title">{copy.title}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid="invoice-inbox-discard-dialog-body">

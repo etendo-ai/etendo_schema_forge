@@ -151,19 +151,34 @@ describe('AccountingPanel — unsaved year, column order and totals (ETP-5592)',
     expect(screen.getByTestId('column-header-credit')).toHaveTextContent('dynamicReportCredit');
   });
 
-  it('shows the Total line with an unbalanced badge when debit differs from credit (CP-18)', async () => {
+  it('totals in the table footer for one currency: Total label + unbalanced badge, amounts summed (CP-18)', async () => {
     render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
-    const line = await screen.findByTestId('accounting-total-EUR');
-    expect(within(line).getByTestId('accounting-balance-error')).toBeInTheDocument();
-    expect(within(line).queryByTestId('accounting-balance-ok')).not.toBeInTheDocument();
-    expect(within(line).getByTestId('accounting-total-debit')).toHaveTextContent(/1[.,]?234[.,]50/);
+    const label = await screen.findByTestId('accounting-total-label');
+    expect(label).toHaveTextContent('total');
+    expect(label.closest('tfoot')).not.toBeNull();
+    expect(within(label).getByTestId('accounting-balance-error')).toBeInTheDocument();
+    expect(within(label).queryByTestId('accounting-balance-ok')).not.toBeInTheDocument();
+    const footerText = label.closest('tfoot').textContent.replace(/\u00a0/g, ' ');
+    expect(footerText).toMatch(/1[.,]?234[.,]50/);
+    expect(screen.queryByTestId('accounting-totals')).not.toBeInTheDocument();
   });
 
-  it('shows the balanced badge when debit equals credit', async () => {
+  it('shows the balanced badge in the footer when debit equals credit', async () => {
     apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW, { ...ROW, id: 'f2', debit: 0, credit: 1234.5 }] }) }));
     render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
-    const line = await screen.findByTestId('accounting-total-EUR');
-    expect(within(line).getByTestId('accounting-balance-ok')).toBeInTheDocument();
+    const label = await screen.findByTestId('accounting-total-label');
+    expect(within(label).getByTestId('accounting-balance-ok')).toBeInTheDocument();
+  });
+
+  it('with two currencies the footer is off and a Total line per currency renders under the table', async () => {
+    apiFetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [ROW, { ...ROW, id: 'f2', 'currency$_identifier': 'USD', debit: 5, credit: 5 }] }) }));
+    render(<AccountingPanel parentId="year1" apiBaseUrl="https://api.test" />);
+    const eur = await screen.findByTestId('accounting-total-EUR');
+    expect(within(eur).getByTestId('accounting-balance-error')).toBeInTheDocument();
+    expect(within(screen.getByTestId('accounting-total-USD')).getByTestId('accounting-balance-ok')).toBeInTheDocument();
+    expect(screen.getByTestId('accounting-totals')).toBeInTheDocument();
+    expect(screen.queryByTestId('accounting-total-label')).not.toBeInTheDocument();
+    expect(document.querySelector('tfoot')).toBeNull();
   });
 
   it('shows no Total line when there are no rows', async () => {

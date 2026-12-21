@@ -392,7 +392,7 @@ export function productView(line) {
 /**
  * The similarity (0-100) the search gave the linked product of a line, read from its candidate (the
  * backend sends it as text: "72", "96.7" or "96.7%"), or `null` when it is missing or not a number.
- * ETP-6051: shown next to "Chosen by OCR" so the user can judge how safe the pick is.
+ * ETP-6051: shown next to "Chosen by Copilot" so the user can judge how safe the pick is.
  */
 export function linkedProductSimilarity(product) {
   const candidates = Array.isArray(product?.candidates) ? product.candidates : [];
@@ -774,7 +774,7 @@ function localSelectProduct(doc, op, hint) {
     lines: mapLine(linesOf(doc), op.index, (line) => ({
       ...line,
       product: {
-        ...omitKeys(line.product ?? {}, ['new']),
+        ...omitKeys(line.product ?? {}, ['new', 'historyMatch']),
         state: 'linked', matchedBy: 'manual', id: op.id, name: hint.name,
         details: { name: hint.name ?? '', searchKey: hint.searchKey ?? '' },
       },

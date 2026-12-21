@@ -1006,7 +1006,9 @@ describe('BulkDocumentAction — refreshes the list in place instead of reloadin
       rowFilter,
     });
 
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('1 ok, 1 omitted, 0 failed'));
+    // ETP-6759 — the toast also says WHY the row was skipped: the row filter's reason.
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('1 ok, 1 omitted, 0 failed',
+      expect.objectContaining({ description: expect.stringContaining('bulkRowAlreadyPosted') })));
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(reloadSpy).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();

@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import CreateRejectReasonModal from './CreateRejectReasonModal';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 /**
  * Reject confirmation for Sales Quotation in Under Evaluation (UE).
@@ -146,15 +146,7 @@ export default function RejectQuotationModal({
     <div onClick={onClose} style={overlayStyle}>
       <div onClick={(e) => e.stopPropagation()} style={cardStyle}>
 
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={loading}
-          style={{ ...closeBtnStyle, opacity: loading ? 0.5 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
-          aria-label={ui('cancel')}
-        >
-          <XIcon size={20} />
-        </button>
+        <PopupCloseButton onClick={onClose} disabled={loading} style={{ top: 6, right: 6 }} data-testid="reject-quotation-close" />
 
         <div style={headerStyle}>
           <div style={titleStyle}>{ui('rejectQuotationTitle')}</div>
@@ -200,6 +192,7 @@ export default function RejectQuotationModal({
                 <path d="M6 9l6 6 6-6" />
               </svg>
               {selected && !loading && (
+                // popup-button-ok: in-field clear control of the reason combo, not a footer action
                 <button
                   type="button"
                   onMouseDown={(e) => { e.preventDefault(); handleClear(); }}
@@ -212,6 +205,7 @@ export default function RejectQuotationModal({
 
               {open && (
                 <div style={dropdownStyle}>
+                  {/* popup-button-ok: dropdown option of the reason combo (create a reason) */}
                   <button
                     type="button"
                     onMouseDown={(e) => { e.preventDefault(); handleOpenCreate(); }}
@@ -221,6 +215,7 @@ export default function RejectQuotationModal({
                     + {ui('createRejectReason')}
                   </button>
                   {filteredReasons.map((r) => (
+                    // popup-button-ok: dropdown option of the reason combo
                     <button
                       key={r.id}
                       type="button"
@@ -247,36 +242,24 @@ export default function RejectQuotationModal({
         )}
 
         <div style={buttonsRowStyle}>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            style={{
-              ...btnSecondary,
-              opacity: loading ? 0.5 : 1,
-              cursor: loading ? 'not-allowed' : 'pointer',
-            }}
-          >
+          <PopupButton variant="secondary" onClick={onClose} disabled={loading} data-testid="reject-quotation-cancel">
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
             onClick={handleConfirm}
+            loading={loading}
             disabled={!canSubmit}
-            style={{
-              ...(canSubmit ? btnPrimary : btnPrimaryDisabled),
-              cursor: canSubmit ? 'pointer' : 'not-allowed',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-            }}
-          >
-            {loading && (
-              <svg style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }}
+            labelOnly={!loading}
+            icon={loading ? (
+              <svg style={{ width: 20, height: 20, animation: 'spin 1s linear infinite' }}
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
               </svg>
-            )}
+            ) : null}
+            data-testid="reject-quotation-confirm"
+          >
             {loading ? ui('soProcessing') : ui('rejectQuotationConfirm')}
-          </button>
+          </PopupButton>
           <style>{`
             @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
             #reject-reason-search::placeholder { color: hsl(var(--muted-foreground)); opacity: 1; font-family: Inter, sans-serif; font-size: 14px; line-height: 24px; font-weight: 400; }
@@ -317,14 +300,6 @@ const cardStyle = {
   boxShadow: '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 24px 48px hsl(var(--foreground) / 0.03), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 5px 8px hsl(var(--foreground) / 0.04), 0px 2px 4px hsl(var(--foreground) / 0.04)',
   borderRadius: 8,
   fontFamily: 'Inter, sans-serif',
-};
-
-const closeBtnStyle = {
-  position: 'absolute', top: 6, right: 6,
-  width: 24, height: 24, borderRadius: 360,
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  background: 'transparent', border: 'none', padding: 2,
-  color: 'hsl(var(--icon-secondary))',
 };
 
 const headerStyle = {
@@ -443,35 +418,4 @@ const buttonsRowStyle = {
   alignItems: 'center', gap: 12, padding: '12px 20px', alignSelf: 'stretch',
 };
 
-// Button widths match the Figma frame "PopUps" (ETP-5398): Cancelar = 132×40,
-// Rechazar presupuesto sizes to its label at 40px high. Both centered.
-// Palette mirrors EntityCreationModal / CreateRejectReasonModal.
-const btnSecondary = {
-  width: 132, height: 40,
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  fontSize: 14, fontWeight: 500, lineHeight: '24px', padding: '8px 12px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  border: '1px solid hsl(var(--border-control))', background: 'hsl(var(--card))', color: 'hsl(var(--foreground))',
-  boxShadow: '0px 1px 2px hsl(var(--foreground) / 0.05)',
-};
-
-const btnPrimary = {
-  height: 40,
-  fontSize: 14, fontWeight: 500, lineHeight: '24px', padding: '8px 20px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  border: 'none', background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
-};
-
-const btnPrimaryDisabled = {
-  height: 40,
-  fontSize: 14, fontWeight: 500, lineHeight: '24px', padding: '8px 20px',
-  borderRadius: 360, fontFamily: 'Inter, sans-serif',
-  // ETP-5378 QA follow-up — the disabled fill is `border-control`, NOT `card`.
-  // ETP-4554 (commit 1538c6d1a) migrated this file off hex literals by replacing every
-  // the Figma grey with `hsl(var(--card))` — but that grey is a light neutral and `--card` is
-  // the pure white of the surface this button sits on. Since the label is `--card` too,
-  // background and text became the same colour and the button vanished — the user saw an empty
-  // gap next to "Cancelar". `--border-control` is the structural role closest to that grey
-  // and, unlike the literal it replaces, it also resolves per theme (light neutral / mid grey).
-  border: 'none', background: 'hsl(var(--border-control))', color: 'hsl(var(--card))',
-};
+// Footer buttons and the corner close are the shared PopupButton / PopupCloseButton (ETP-6721).

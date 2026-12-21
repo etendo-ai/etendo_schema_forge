@@ -1,8 +1,9 @@
 # Secret scanning and push protection
 
-> **Status:** enabled on 2026-12-15 (ETP-6729) in etendo-ai/etendo_schema_forge and etendo-ai/com.etendoerp.go
+> **Status:** enabled on 2026-12-15 (ETP-6729) in etendo-ai/etendo_schema_forge, etendo-ai/com.etendoerp.go,
+> etendo-ai/etendo_core and etendo-ai/schema_forge_core
 
-Both repositories are public, so GitHub's secret scanning is free for them. It is pattern based: it
+The four repositories are public, so GitHub's secret scanning is free for them. It is pattern based: it
 matches the token formats that providers register with GitHub (AWS keys, GitHub tokens, Stripe keys…).
 No AI is involved.
 
@@ -39,5 +40,5 @@ Close an alert as a false positive or as used in tests only after checking the v
 ## Changing the settings
 
 Repository Settings → Code security, or the API (`PATCH /repos/{owner}/{repo}` with
-`security_and_analysis`). Keep both repositories with the same settings, and update this page when they
+`security_and_analysis`). Keep the four repositories with the same settings, and update this page when they
 change.

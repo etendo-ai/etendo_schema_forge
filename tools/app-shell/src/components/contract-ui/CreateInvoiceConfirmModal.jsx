@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -215,8 +216,7 @@ export default function CreateInvoiceConfirmModal({
             onClick={dismiss}
             disabled={loading}
             aria-label={ui('close')}
-            style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px' }}
-            data-testid="PopupButton__e6fb8b">&times;</PopupButton>
+            data-testid="PopupButton__e6fb8b"><XIcon size={20} aria-hidden="true" data-testid="XIcon__e6fb8b" /></PopupButton>
         </div>
 
         {sif.active && (

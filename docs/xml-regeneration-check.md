@@ -164,6 +164,8 @@ Replace the old `install + make regen + push-to-neo + ./gradlew export.database 
 
 The check requires only Node.js 22 and a checkout — no Etendo, no PostgreSQL, no Gradle.
 
+The **Offline Regen Check** workflow (`.github/workflows/offline-regen-check.yml`, mirrored in com.etendoerp.go) also runs `make check-neo-validation-drift` before it, against the same committed XML: it compares each contract field's `validation` with the exported `ETGO_SF_FIELD.MCP_CONFIG` (ETP-6817, see `agent-guide/pipeline-validation-and-guardrails.md`).
+
 ## Testing
 
 ```bash

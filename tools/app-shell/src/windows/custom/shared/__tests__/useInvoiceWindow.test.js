@@ -762,6 +762,33 @@ describe('useInvoiceWindow', () => {
       assert.equal(await rowFilter({ id: 'inv-1' }, 'RE', paramUi), 'actionFailed');
     });
 
+    // Already sent to TicketBAI: the bulk Reactivar skips the row with the same sentence as the
+    // form view and the live 422, and never the rectified-invoice sentence.
+    it('returns the TicketBAI-sent sentence for a tbaiSent-blocked record', async () => {
+      stubFetch(() => jsonResponse({
+        response: {
+          data: [{
+            id: 'inv-1',
+            reactivationBlocked: true,
+            reactivationBlockedReason: 'tbaiSent',
+          }],
+        },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      const result = await rowFilter({ id: 'inv-1' }, 'RE', paramUi);
+      assert.equal(result, 'backendError.invoiceReactivateTbaiSent');
+    });
+
+    it('lets a record with no blocking reason through, even when it carries a tbaiSent reason', async () => {
+      stubFetch(() => jsonResponse({
+        response: {
+          data: [{ id: 'inv-1', reactivationBlocked: false, reactivationBlockedReason: 'tbaiSent' }],
+        },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      assert.equal(await rowFilter({ id: 'inv-1' }, 'RE', paramUi), true);
+    });
+
     it('falls back to a generic failure text when the remittance list is missing', async () => {
       stubFetch(() => jsonResponse({
         response: { data: [{ id: 'inv-1', reactivationBlocked: true, reactivationBlockedReason: 'remittance' }] },

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxMessages.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxFilters.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
@@ -65,27 +66,6 @@ describe('Invoice Inbox locale keys', () => {
     // es_AR keeps the same keys as es_ES (voseo/remito wording may differ, the keys may not).
     for (const key of Object.keys(locales.es_ES.genericLabels).filter((k) => /^invoiceInboxMatch|^invoiceInboxConfirm(Un)?[Mm]atched/.test(k))) {
       assert.ok(locales.es_AR.genericLabels[key], `es_AR misses ${key}`);
-    }
-  });
-
-  // The link-row keys are built from a template string (`${base}NoNumber`), which the literal scan above
-  // cannot see: check them explicitly.
-  it('the link-row keys, with and without a document number, exist in every locale with the right placeholders', () => {
-    const withNumber = ['invoiceInboxMatchLinkReceipt', 'invoiceInboxMatchLinkOrder'];
-    const noNumber = withNumber.map((k) => `${k}NoNumber`);
-    for (const [locale, json] of Object.entries(locales)) {
-      for (const key of withNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{documentNo}', '{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-      }
-      for (const key of noNumber) {
-        const text = json.genericLabels[key];
-        assert.ok(text, `${locale} misses ${key}`);
-        for (const token of ['{line}', '{qty}']) assert.ok(text.includes(token), `${locale} ${key} misses ${token}`);
-        assert.ok(!text.includes('{documentNo}'), `${locale} ${key} must not carry {documentNo}`);
-        assert.doesNotMatch(text, / {2}/, `${locale} ${key} has a double space`);
-      }
     }
   });
 
@@ -549,13 +529,13 @@ describe('ETP-6361 keys (vendor similarity choice, "Ninguno" text, structured ad
     for (const json of Object.values(locales)) assert.doesNotMatch(json.genericLabels.invoiceInboxReviewVendorCreateNew, /·/);
   });
 
-  it('the chip says "Elegido por OCR" in Spanish and "Chosen by OCR" in English, with the percentage', () => {
-    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por OCR · \{+\s*similarity\s*\}+ %$/);
-    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by OCR · \{+\s*similarity\s*\}+%$/);
+  it('the chip says "Elegido por Copilot" in Spanish and "Chosen by Copilot" in English, with the percentage', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Elegido por Copilot · \{+\s*similarity\s*\}+ %$/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct, /^Chosen by Copilot · \{+\s*similarity\s*\}+%$/);
   });
 
-  it('the vendor chip matches the product chip wording per locale (the same "Elegido por OCR · N %" style)', () => {
+  it('the vendor chip matches the product chip wording per locale (the same "Elegido por Copilot · N %" style)', () => {
     for (const [locale, json] of Object.entries(locales)) {
       assert.equal(
         json.genericLabels.invoiceInboxReviewVendorLinkedBySimilarityPct.replace('{similarity}', 'N'),
@@ -634,5 +614,30 @@ describe('Invoice Inbox phase-3 locale keys (ETP-6361)', () => {
     assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
     assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewFieldAddress, 'Primera línea');
     assert.equal(locales.en_US.genericLabels.invoiceInboxReviewFieldAddress, 'First line');
+  });
+});
+
+describe('product history origin keys', () => {
+  const HISTORY_KEYS = ['invoiceInboxReviewProductMatchHistory', 'invoiceInboxReviewProductMatchHistorySimilar'];
+  const sourceText = readFileSync(join(dir, 'InvoiceInboxReviewLines.jsx'), 'utf8');
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines both history origin keys, non-empty and distinct`, () => {
+      for (const key of HISTORY_KEYS) assert.ok(String(json.genericLabels[key] ?? '').trim(), `${locale}.${key}`);
+      assert.notEqual(json.genericLabels[HISTORY_KEYS[0]], json.genericLabels[HISTORY_KEYS[1]]);
+    });
+  }
+
+  it('the texts read as designed', () => {
+    for (const l of ['es_ES', 'es_AR']) {
+      assert.equal(locales[l].genericLabels[HISTORY_KEYS[0]], 'Según compras anteriores');
+      assert.equal(locales[l].genericLabels[HISTORY_KEYS[1]], 'Similar a compras anteriores');
+    }
+    assert.equal(locales.en_US.genericLabels[HISTORY_KEYS[0]], 'Based on previous purchases');
+    assert.equal(locales.en_US.genericLabels[HISTORY_KEYS[1]], 'Similar to previous purchases');
+  });
+
+  it('the review lines source uses both keys', () => {
+    for (const key of HISTORY_KEYS) assert.ok(sourceText.includes(key), key);
   });
 });

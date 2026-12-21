@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   tableProps: null,
   reportProps: null,
   refresh: null,
+  gridViewColumns: null,
+  filterBarColumns: null,
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -40,6 +42,7 @@ vi.mock('@/lib/listViewSession.js', async (importOriginal) => ({
 vi.mock('@/hooks/useGridView.js', () => ({
   gridViewColumnId: (column) => `list:field:${column.key}`,
   useGridView: (options) => {
+    state.gridViewColumns = options.columns;
     const columns = options.columns.map((column) => ({ ...column, gridViewId: `list:field:${column.key}` }));
     return {
       enabled: options.enabled,
@@ -124,7 +127,12 @@ vi.mock('../ReportDrawer.jsx', () => ({
   },
 }));
 vi.mock('../DocumentPrintDrawer.jsx', () => ({ default: () => null, printDocuments: vi.fn() }));
-vi.mock('../ListFilterBar.jsx', () => ({ ListFilterBar: () => <div data-testid="list-filter-bar" /> }));
+vi.mock('../ListFilterBar.jsx', () => ({
+  ListFilterBar: (props) => {
+    state.filterBarColumns = props.columns;
+    return <div data-testid="list-filter-bar" />;
+  },
+}));
 vi.mock('@/hooks/useWindowFilterPresets', () => ({
   useWindowFilterPresets: () => ({ presets: {}, savePreset: vi.fn(), deletePreset: vi.fn() }),
 }));
@@ -190,6 +198,8 @@ beforeEach(() => {
     hook: null,
     tableProps: null,
     reportProps: null,
+    gridViewColumns: null,
+    filterBarColumns: null,
     refresh: vi.fn(),
   });
 });
@@ -469,6 +479,43 @@ describe('ListView — custom-field columns', () => {
 
       expect(state.reportProps.sortColumn).toBe('name');
       expect(state.reportProps.sortDirection).toBe('desc');
+    });
+  });
+
+  describe('filter-only columns', () => {
+    function FilterOnlyTable(props) {
+      state.tableProps = props;
+      return <table data-testid="mock-table"><tbody /></table>;
+    }
+    FilterOnlyTable.listColumns = [
+      { key: 'name', column: 'Name', label: 'Name' },
+      { key: 'roleFilter', column: 'Role', label: 'Role', filterOnly: true },
+      { key: 'active', column: 'Isactive', label: 'Active', type: 'status', filterOnly: true },
+    ];
+
+    it('keeps them out of the personal grid view and its "Columns" menu', () => {
+      renderList({ Table: FilterOnlyTable });
+
+      expect(state.gridViewColumns.map((c) => c.key)).toEqual(['name']);
+      expect(state.tableProps.gridView.availableKeys).toEqual(['name']);
+      expect(state.tableProps.gridView.availableIds).toEqual(['list:field:name']);
+    });
+
+    it('still offers them to the filter bar', () => {
+      renderList({ Table: FilterOnlyTable });
+
+      expect(state.filterBarColumns.map((c) => c.key)).toEqual(['name', 'roleFilter', 'active']);
+    });
+
+    it('does not enable the grid view when every column is filter-only', () => {
+      function OnlyFilters(props) {
+        state.tableProps = props;
+        return <table data-testid="mock-table"><tbody /></table>;
+      }
+      OnlyFilters.listColumns = [{ key: 'active', column: 'Isactive', filterOnly: true }];
+      renderList({ Table: OnlyFilters });
+
+      expect(state.gridViewColumns).toEqual([]);
     });
   });
 });

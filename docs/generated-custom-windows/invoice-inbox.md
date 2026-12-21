@@ -26,12 +26,26 @@ Not in this story:
 - there is no row menu (the design's hover state has no kebab): Confirm exists in the batch bar and in the review panel's header;
 - "Mark for review" batch action — logic not in this story. The button is in the batch bar, shown
   disabled ("Próximamente"), as in the design;
-- inbound e-mail — out of phase 1. The e-mail card is a mockup (example address, Copy disabled);
 - purge of discarded documents — ETP-6361 adds the 90-day purge on the server (Log Clean Up); this SPA only shows the
   expiry (see "Discard"). The purge runs ONLY when an administrator has scheduled the "Log Clean Up" process (Process
   Request, any recurrence, e.g. daily); until then discarded documents are never deleted and the "Se eliminará el ..."
   date is only an expectation. The purge deletes the whole row and its attachments and keeps NO audit record (owner
   decision, a deliberate deviation from the task text). See "Discard" for the server side.
+
+## Organization email (ETP-6522)
+
+The backend `invoice-inbox` flag controls both the window and its email settings API.
+The email card beside Upload shows the saved organization address and copy action.
+Configure opens a dialog for enablement, alias and allowed senders in the active session organization.
+The server determines the organization for every read. Save includes its ID to reject stale edits after a session switch.
+The domain is fixed. Existing addresses remain in place until Save. Only organizations without an address get a prefilled alias. A saved rename retires the old address.
+Settings → Email History (`/invoice-mail-history`) opens a dedicated administrator page.
+The inbox card links to it. Both locations open the same configuration dialog.
+The menu and route require the Invoice Inbox window, the invoiceInbox capability
+and isAdminOrClientAdmin. The independent Settings page provides a refresh action and 50-row table pages. Each receipt lists sender, date, delivery state and attachment outcomes. The server
+checks organization access. Delivery stays pending until Platform assigns the
+organization's technical user. Accepted attachments enter the same OCR and review
+flow as manual uploads. See the [email pilot](../ops/invoice-inbox-email-pilot.md).
 
 ## Access gate
 
@@ -62,6 +76,7 @@ Two independent axes, both required, checked by the menu AND by the page:
 
 ## Menu entry, breadcrumb & i18n
 
+- A second entry point: the Purchase Invoice list toolbar has an outlined "Bandeja de facturas" button (`purchase-invoice-go-to-inbox`, `window.listViewOptions.toolbarLinks`) that navigates here. It reads the same two axes as this page (the `invoiceInbox` capability and the role's window access) from this menu entry, so it is shown only to a user who can open the inbox.
 - Last item of the existing Purchases ("Compras") group, after "Relación albarán-factura"
   (`menu-item-invoice-inbox`). Like its siblings it has no icon of its own.
 - The item uses `windowId` (and no `accessWindowId`). The window has an active `AD_Menu` node
@@ -336,8 +351,9 @@ Client rules (`invoiceInboxUploadPolicy.js`), mirroring the endpoint limits:
   "O selecciona los archivos desde tu equipo.", "PDF, JPG o PNG · Hasta 20 archivos por carga") carries the ONE primary
   "Cargar facturas" button on its right (`invoice-inbox-upload-button`, a real `<button>`, the keyboard way to open
   the picker; the card itself is not clickable, only dropping files on the page works); the e-mail card is on the right
-  (about 60 / 40 split from the large breakpoint). The toolbar no longer repeats the button: the tabs are alone in their
+  (50 / 50 split from the large breakpoint; the drop card keeps its icon and text on the left and the button on the right). The toolbar no longer repeats the button: the tabs are alone in their
   row and "Actualizar" (icon plus text, `invoice-inbox-refresh`) closes the filter row on the right.
+  The upload panel ("Carga de facturas") shows at most 3 rows of file cards (`max-h-[158px]`: 3 x 42 px + 2 gaps + the list padding) and scrolls beyond that (`invoice-inbox-upload-tray-list`, a focusable region); its header, counter and notice stay fixed outside the scroll.
 - **Upload operation time (ETP-6615):** an operation runs from the first file queued while the queue was idle until
   it drains (files dropped meanwhile extend it; a retried file starts or extends one too). Its duration T is split
   equally among the N documents it delivered (`accepted` with an id; refused, failed, aborted and unconfirmed files
@@ -689,8 +705,9 @@ What the SPA shows:
 
 - **Confirm from the review panel (one document):** after the plain success toast ("Factura confirmada correctamente") and
   while the panel closes (ETP-6361), `InvoiceInboxMatchingResultDialog.jsx` opens over the page (it is page-level, so it
-  survives the panel closing) with one row per invoice line: product, invoiced quantity, each link as
-  "Albarán|Pedido {documentNo} · línea {n} · {qty}", and the unlinked quantity highlighted when greater than 0 (the units
+  survives the panel closing) with one row per invoice line: product, each link as the
+  native related-documents pill ("Recibo #{documentNo}" / "Pedido #{documentNo}" plus the "Completado" badge; no line, no
+  quantity and no invoiced quantity on the card), and the unlinked quantity highlighted when greater than 0 (the units
   left pending to link). A line with no links at all shows a neutral "Sin vincular a ningún albarán ni pedido". The
   dialog opens ONLY when at least one line has a link (also on the `alreadyConfirmed` replay); when nothing was linked only the plain toast shows (the panel's toast carries no matching aggregate; the dialog has the detail). Its summary line uses the same singular/plural keys as the toast. Quantities use `formatGroupedNumber` (up to 2 decimals), never money formatting.
 - **Bulk confirm from the batch bar:** the toast keeps its text and appends a short aggregate when something was linked
@@ -703,15 +720,14 @@ What the SPA shows:
   The footer shows "Ver factura {nº}" (`invoiceInboxMatchViewInvoice*`) when the confirm answer has the invoice id
   (`answer.invoice.id`), which goes to `/purchase-invoice/{id}` the same way, next to "Cerrar"; it is the blue `PopupButton` variant `brand` (`--primary`, the same colour as the Inbox's other primary buttons). Test ids:
   `invoice-inbox-match-pill-{lineNo}-{i}` (`data-navigable`), `invoice-inbox-matching-view-invoice`.
-- The dialog's own pills say "Albarán" (its `invoiceInboxMatchLink*` keys); the related-documents chip label `receiptDoc`
-  ("Recibo #n" in `es_ES` / `es_AR`) is not read by the dialog and was left as it was.
+- The pills are exactly the native ones (`docChipProps`, no title override): `es_ES`/`es_AR` "Recibo #n" / "Pedido #n" + "Completado", `en_US` "Receipt #n" / "Order #n" + "Completed". The status is always the completed one (`DOC_STATUS.COMPLETED`) because the backend only matches completed documents; no amount is passed.
 - The "Cerrar" button is the shared pop-up pill (`PopupButton` variant `secondary` in a `PopupFooter`, ETP-6575; precedent: the result state of `SifSendingModal`), no icon.
-- A link whose document has no number (some receipts have an empty `documentno`) uses the `...NoNumber` key variants ("Albarán · línea {n} · {qty}"); no number is invented.
+- A link whose document has no number (some receipts have an empty `documentno`) renders the native chip with an empty number ("Recibo #" + badge); no number is invented.
 - Logic lives in `invoiceInboxConfirmModel.js` (`normalizeMatching` (drops a link of unknown kind), `matchingCounts`, `matchingLineState`, `hasMatchingLinks`, `matchingSummaryText`); the entry
   built by `confirmRow` carries the normalized `matching`; the page normalizes the panel's answer itself (`normalizeMatching`) before opening the dialog.
 - Keys: `invoiceInboxMatch*` (no summary key: the summary reuses the toast ones) and `invoiceInboxConfirm{Matched,Unmatched}{One,Many}` in `en_US`, `es_ES`, `es_AR`.
 - Test ids: `invoice-inbox-matching-dialog`, `-title`, `-summary`, `-lines`, `-close`; per line
-  `invoice-inbox-match-line-{lineNo}` (`data-state` = `linked`|`partial`|`unlinked`), `-product-`, `-invoiced-`,
+  `invoice-inbox-match-line-{lineNo}` (`data-state` = `linked`|`partial`|`unlinked`), `-product-`,
   `-link-{lineNo}-{i}`, `-unlinked-`, `-none-`.
 
 ## Review panel (ETP-6050, S1 and S2)
@@ -781,7 +797,7 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
   - Proveedor (`InvoiceInboxReviewVendor.jsx`): linked (card: 36px building avatar, name, mono
     "{taxId} · {city}", the "Vinculado por NIF / nombre" tag inline, ghost "Cambiar"); linked BY NAME SIMILARITY
     (ETP-6361, `matchedBy: 'similarity'`, the best candidate of the server's name-similarity search, >= 70 %): the card
-    carries the AI chip "Elegido por OCR · {n} %" (`invoiceInboxReviewVendorLinkedBySimilarityPct`; only "Elegido por OCR" when the
+    carries the AI chip "Elegido por Copilot · {n} %" (`invoiceInboxReviewVendorLinkedBySimilarityPct`; only "Elegido por Copilot" when the
     vendor has no number) instead of the green tag, and the choice is shown among its candidates (`vendor.candidates`, up to 3, sorted
     by similarity desc then name; the first is the chosen one, `probable: true`, and the chosen id is `vendor.id`). The initial state of the
     candidate list depends on the BEST similarity (`vendorSimilarityPick`, `VENDOR_EXPANDED_MAX_SIMILARITY` = 80): 70-80 inclusive =
@@ -955,8 +971,12 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
     icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta"; no "saved equivalence",
     decision 2; collapsed by default). A product resolved from invoice history displays its name and key
-    in the linked chip. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
-    (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por OCR · {n} %"
+    in the linked chip with the origin label next to it, like "· Coincidencia exacta" (ETP-6364): "· Según compras anteriores"
+    (`matchedBy: history`, identical booked text; en "Based on previous purchases") or "· Similar a compras anteriores" (`matchedBy: history`
+    plus `product.historyMatch: 'similar'`, a near booked text; en "Similar to previous purchases"). genericLabels keys
+    `invoiceInboxReviewProductMatchHistory` / `invoiceInboxReviewProductMatchHistorySimilar` (en_US, es_ES, es_AR). Picking another product
+    turns it `manual` ("Elegido por ti") and drops `historyMatch`, locally (`localSelectProduct`) and on the server. A product the OCR could not settle can arrive linked with `matchedBy: suggested`
+    (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por Copilot · {n} %"
     (the similarity of the linked candidate, read from the candidate list; only the label when it has
     none). Opening it lists the candidates with the chosen one checked, each with its own similarity under
     the name ("63 %" in es, "63%" in en; nothing when the candidate has none; `candidateSimilarity`, the
@@ -964,7 +984,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     line into "Elegido por ti" and marks the document adjusted, choosing the same one changes nothing.
     ETP-6361: the 90 % auto-link is REMOVED, so new data no longer carries `matchedBy: similarity` ("Por similitud");
     a stored row that has it is still rendered ("· Por similitud"). A `suggested` product (best candidate with whole-string
-    similarity >= 70 %, preselected by the server) starts COLLAPSED with the "Elegido por OCR · {n} %" chip; opening it lists
+    similarity >= 70 %, preselected by the server) starts COLLAPSED with the "Elegido por Copilot · {n} %" chip; opening it lists
     up to 3 candidates with the chosen one checked.
     ambiguous (AI chip "{n} productos posibles" ("1 producto posible" for one) + "Elige uno" in warning colour;
     since ETP-6361 the inbox matcher produces it again: candidates exist but the best is below 70 % (floor 50 %): the line starts
@@ -1134,6 +1154,14 @@ History assigns the product only if the eligible lines agree on one active produ
 Catalog matching handles absent or conflicting history. A history match is displayed as a
 linked product in the review drawer, and the reviewer can still choose another product.
 
+When the identical text was never booked, the vendor's booked texts are compared by proximity:
+a number followed by a time unit (days, months, weeks, years) is masked, and a text at least 90 %
+similar with the same codes and numbers counts ("(13 días)" booked, "(30 días)" printed). One product
+links with `historyMatch: 'similar'` ("Similar a compras anteriores"); several are listed to choose from.
+The catalog suggestion from 70 % is preselected ("Elegido por Copilot") unless its numbers or codes differ
+from the line's (number guard), in which case the line asks the reviewer to choose. The full decision
+order is in `docs/plans/ETP-6364-ocr-memory.md`.
+
 To verify, confirm an OCR invoice after changing both a line description and its product.
 Upload a second invoice from the same supplier with a different document number and the
 original text. Check that its product is linked and the first invoice displays the edited
@@ -1279,8 +1307,7 @@ The list was aligned with her Figma. These points are NOT settled and must be as
 - **3. Toolbar text search.** Removed on purpose. The top-bar contextual search does NOT cover the inbox today: only windows
   whose contract declares `window.vectorSearch.target` get the scoped chip, and the inbox is a custom window without one.
   Until that is decided, the inbox has no free-text search.
-- **4. Known small differences vs the Figma.** The card icon is slightly smaller; "Copiar correo" is disabled (the e-mail
-  feature is a mockup); a secondary text grey differs slightly.
+- **4. Known small differences vs the Figma.** The card icon is slightly smaller; a secondary text grey differs slightly.
 - **5. Header badge vs "Todas".** The badge counts what needs work (Pendientes + Con errores); Todas also counts Confirmadas (see
   "Filters, counters and order"). Figma frames disagree with each other; confirm which one is meant.
 - **6. List vs the Figma, remaining differences.** Consolidated in "Questions and decisions to discuss with Alexandra" below (items (i) and (j) of that table).
@@ -1294,7 +1321,6 @@ the e-mail conversations was KEPT on purpose, until Alexandra decides.
 | Item | What we kept | Source | Status / who must decide |
 |---|---|---|---|
 | Panel "Resultado de tus cargas" | REMOVED (it was Valeria's design, not in the Figma; it duplicated the tabs and its numbers were unreliable) | Not in the Figma | Ask Alexandra whether an end-of-batch toast is wanted |
-| "Copiar correo" | Shown and disabled with a "Próximamente" tooltip; the address is a translated example | The e-mail feature is a mockup in Valeria's design; the Figma draws the button without defining behavior | Alexandra / product, when the e-mail intake exists |
 | Estado column | Visible, the 6th data column: after Fecha factura, before Total (the last); status tag plus a secondary line (reason, created invoice or purge date) | The Figma frames show it in that position; the Figma note about "evaluating" this column is to confirm | To confirm with Alexandra whether the column stays |
 | Funnel / advanced-filters button | Not added | The Figma draws it, undefined by Alexandra | Alexandra defines it first |
 | Toolbar free-text search | Removed (vendor, upload date and origin filters remain) | Figma premise: the top-bar search covers it; that search is not available for the inbox (needs `window.vectorSearch.target`, see open design question 3 above) | Product / Alexandra |
@@ -1310,7 +1336,6 @@ is verifiable in code or in this guide is stated; anything else is marked "to co
 | Item | Figma (Alexandra) | What we built | Why | Question / decision needed |
 |---|---|---|---|---|
 | (a) Panel "Resultado de tus cargas" | Not in the Figma | REMOVED: the tabs (Pendientes, Con errores, Confirmadas, Descartadas) already show what became of an upload; the panel's numbers were unreliable (carried-over counts on a fresh load, old and new batches mixed). The per-file progress stays in the upload tray | Product decision after live QA | Does she want a short end-of-batch notice (toast) after uploads? |
-| (b) "Copiar correo" and the e-mail address | A real address and a working copy button | Button shown, DISABLED ("Próximamente"); the address is a translated example, `facturas.<empresa>@in.etendo.ai` (`invoiceInboxEmailExample`) | E-mail intake is a mockup: no mailbox exists yet | When does e-mail intake exist, and what is the real address pattern? |
 | (c) Top-bar scoped chip "Bandeja de facturas x" vs the general search | The chip scopes the top-bar search to the inbox; there is no search box in the list toolbar | Neither the chip nor a toolbar search; the list has vendor, upload date and origin filters | The chip needs a contract with `window.vectorSearch.target` (the inbox, a custom window, has none) and, to confirm, a backend vector index | Is the scoped search wanted for the inbox? Product / backend scope to confirm |
 | (d) Funnel / advanced filters button | Drawn next to the filters, behavior undefined | NOT added | Nothing to implement | Define what it opens |
 | (e) Title badge vs the "Todas" counter | Frames disagree with each other (22 / 23 in some, 25 / 25 in others) | Badge = `workCount` = Pendientes + Con errores (24 in the example); "Todas" counts every status (27 in the example) | The badge means "what needs work" | Which number does the badge mean? Align the frames |
@@ -1473,7 +1498,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 
 `tools/app-shell/src/windows/custom/invoice-inbox/`: `index.jsx` (route guard), `InvoiceInboxPage.jsx`,
 `InvoiceInboxToolbar.jsx` (tabs only), `InvoiceInboxTable.jsx`, `InvoiceInboxCells.jsx`, `InvoiceInboxDropZone.jsx`
-(drop card, hidden input, e-mail mockup), `InvoiceInboxDragOverlay.jsx`, `InvoiceInboxUploadTray.jsx`,
+(drop card, hidden input), `InvoiceInboxEmailSettings.jsx`, `InvoiceInboxDragOverlay.jsx`, `InvoiceInboxUploadTray.jsx`,
 `InvoiceInboxSelectionBar.jsx`, `InvoiceInboxRowActions.jsx`, `InvoiceInboxDiscardDialog.jsx`, `InvoiceInboxViewBar.jsx`, `InvoiceInboxReprocessDialog.jsx`, `useInvoiceInboxReprocess.js`,
 `invoiceInboxFilters.js`, `invoiceInboxApi.js`, `invoiceInboxMessages.js`,
 `invoiceInboxUploadPolicy.js`, `useInvoiceInboxList.js`, `useInvoiceInboxUpload.js` (also `freshIds` / `dismissFresh`, the "new" bar),
@@ -1493,7 +1518,7 @@ evaluated only by the backend, so the browser never emits `feature_flag_evaluate
 
 `invoice-inbox-page`, `invoice-inbox-dropzone`, `invoice-inbox-file-input` (use `setInputFiles()`),
 `invoice-inbox-upload-button`, `invoice-inbox-drag-overlay`, `invoice-inbox-email-card`,
-`invoice-inbox-email-copy`, `invoice-inbox-upload-tray`, `invoice-inbox-upload-title`, `invoice-inbox-upload-progress` ("N de M cargados" chip), `invoice-inbox-upload-errors`, `invoice-inbox-upload-complete`,
+`invoice-inbox-upload-tray`, `invoice-inbox-upload-title`, `invoice-inbox-upload-progress` ("N de M cargados" chip), `invoice-inbox-upload-errors`, `invoice-inbox-upload-complete`,
 `invoice-inbox-upload-item-{index}` (with `data-status`), `invoice-inbox-upload-item-name-{index}`, `invoice-inbox-upload-item-message-{index}` (the reason of a failed or unconfirmed file; tooltips: `…-tooltip`), `invoice-inbox-upload-item-percent-{index}` (`aria-hidden`: the ring carries the value), `-ring-{index}` (`role=progressbar`, named `aria-label` "Cargando {file}" (`invoiceInboxUploadProgressAria`); `aria-valuenow` and `data-indeterminate="false"` when the percentage is known, `data-indeterminate="true"` and no number otherwise), `-size-{index}`, `-queued-{index}`, `-chip-{index}`, `-remove-{index}` (the X), `-retry-{index}`, `invoice-inbox-upload-close`,
 `invoice-inbox-upload-stay-notice`,
 `invoice-inbox-refresh`, `invoice-inbox-filter-{all|pending|error|confirmed|discarded}`,
@@ -1556,7 +1581,7 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
 
 1. Admin with the flag on: "Bandeja de facturas" as the last item of Compras; flag off or a Ventas role: no entry, and
    `/invoice-inbox` typed by hand shows the access-denied screen.
-2. Title and breadcrumb "Bandeja de facturas"; e-mail card with Copy disabled.
+2. Title and breadcrumb "Bandeja de facturas". Verify email settings using the pilot linked above.
 3. Pick 3 files: panel "N de 3 cargados" with a card per file (percentage, ring, size, X), one `POST …/upload` per file in Network, close button only at
    the end (chip "Completada"), three `PROCESSING` rows with placeholders. X on a sending card: the request is cancelled in Network and the card goes away; X on a queued one: it is never sent.
    The three new rows have a blue bar on the left (grey placeholders, not tinted); closing the upload panel, "Actualizar", a new sort or another tab keeps them; opening one row removes only that row's bar; a reload removes all.
@@ -1626,9 +1651,9 @@ Prerequisites: `etendo.go.flags.invoice-inbox=true` (Tomcat restart) and the spe
     - Purge: `SELECT * FROM obulog_config` has one row for `ETGO_INCOMING_DOCUMENT`; a discarded document older than 90
       days (edit `discarded_at`) disappears with its attachment only after the Log Clean Up process request runs
       (it must be scheduled by an admin; run it once from Process Request to test).
-    - Review panel (ETP-6361 thresholds): a vendor chosen by name similarity shows "Elegido por OCR · N %" with its candidate list
+    - Review panel (ETP-6361 thresholds): a vendor chosen by name similarity shows "Elegido por Copilot · N %" with its candidate list
       expanded at 70-80 % and collapsed above 80 % ("N otros proveedores probables"); every vendor list ends with "Ninguno - crear nuevo
-      proveedor o elegir existente"; a product with best similarity >= 70 % is "Elegido por OCR · N %" and collapsed, below 70 % (floor 50)
+      proveedor o elegir existente"; a product with best similarity >= 70 % is "Elegido por Copilot · N %" and collapsed, below 70 % (floor 50)
       the line starts expanded with nothing preselected; the new-vendor form shows Región (disabled until a country is known) and,
       with the structured-address flag ON, "Calle" + a Número / Nombre del edificio row; the patch carries `buildingNumber`, `buildingName`, `region`.
     - Review panel (ETP-6361 address): with the flag ON, filling only Número / Nombre del edificio (or clearing Calle / Ciudad) paints Calle and

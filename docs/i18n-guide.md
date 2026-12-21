@@ -556,6 +556,10 @@ and picks the `…Inactive` sentence (with the "Reactívala en Condiciones de pa
 `paymentTermActive` is false. Both the Payment Term window's save and the "+ Crear condición de
 pago" inline-create modal go through this one translator — see `docs/ui-customization.md` §19c.
 
+**Fiscal-year duplicate (ETP-6112).** `ETGO_FiscalYearDuplicate` is a key-only identity with no
+AD_MESSAGE row; it is a plain `BACKEND_ERROR_KEY_MAP` entry (`backendError.fiscalYearDuplicate`,
+interpolating `{fiscalYear}`).
+
 `translateBackendError` tries the message keys first (they are a stable identity; the text is not),
 then the exact-match map, then the parameterized matchers, and returns the original (untranslated)
 message if none matches — never throws and never silently swallows an unrecognized backend error.

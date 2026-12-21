@@ -1,4 +1,6 @@
 import { useState, useMemo } from 'react';
+import { XIcon } from '@phosphor-icons/react';
+import { PopupButton } from './PopupButton.jsx';
 import { useUI } from '@/i18n';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -223,7 +225,11 @@ export default function InvoicePickerModal({
       >
         <div style={{ padding: '14px 16px', borderBottom: '2px solid hsl(var(--border))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: 'hsl(var(--foreground))' }}>{title || ui('rectPickerTitle')}</span>
-          <button type="button" onClick={onClose} aria-label={ui('cancel')} style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4, background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))' }}>&times;</button>
+          <PopupButton
+            variant="close"
+            onClick={onClose}
+            aria-label={ui('close')}
+            data-testid="PopupButton__fba652"><XIcon size={20} aria-hidden="true" data-testid="XIcon__fba652" /></PopupButton>
         </div>
         <div style={{ padding: '10px 16px 0' }}>
           <input

@@ -35,7 +35,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ open, children }) => (open ? <div data-testid="dialog">{children}</div> : null),
-  DialogContent: ({ children, ...rest }) => <div {...rest}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...rest }) => <div {...rest}>{children}</div>,
   DialogTitle: ({ children, ...rest }) => <h2 {...rest}>{children}</h2>,
 }));
 

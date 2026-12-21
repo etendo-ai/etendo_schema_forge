@@ -27,7 +27,7 @@ const CONTROL_RE = /[\x00-\x08\x0b-\x1f\x7f]/g;
 // The blocks must not be able to close themselves or fake another one.
 const DELIMITER_RE = /<\/?(?:errores_conocidos|log_servidor|issues_abiertas|roadmap|contexto)\s*>?/gi;
 
-function clean(value, limit) {
+export function clean(value, limit) {
   if (typeof value !== 'string') return '';
   const text = value.replace(CONTROL_RE, ' ').replace(DELIMITER_RE, '').trim();
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
@@ -74,12 +74,14 @@ export function normalizeDiagnostics(payload) {
  * the raw `supportContext` of the turn (sanitized here; the core validates it again). Never rejects:
  * resolves null when there is nothing or anything failed.
  */
-export async function fetchDiagnostics({ credentialHeaders, baseUrl, question, appContext, fetchImpl = fetch, timeoutMs = DIAGNOSTICS_TIMEOUT_MS }) {
+export async function fetchDiagnostics({ credentialHeaders, baseUrl, question, appContext, skipRoadmap = false, fetchImpl = fetch, timeoutMs = DIAGNOSTICS_TIMEOUT_MS }) {
   try {
     const context = sanitizeAppContext(appContext);
     const body = {
       question: typeof question === 'string' ? question.slice(0, MAX_QUESTION) : '',
       ...(context ? { context } : {}),
+      // Flag `support-roadmap-tool`: the roadmap is asked for through check_roadmap, not looked up every turn.
+      ...(skipRoadmap ? { skipRoadmap: true } : {}),
     };
     const response = await fetchImpl(`${baseUrl}/diagnostics`, {
       method: 'POST',
@@ -144,10 +146,10 @@ function knownErrorsText(known) {
 
 /**
  * The per-turn blocks appended to the native system prompt: known errors, server log, then
- * roadmap and issues. Empty when there is nothing. The placeholders are replaced with functions so a
+ * roadmap and issues (not with `roadmapTool`: see check_roadmap). Empty when there is nothing. The placeholders are replaced with functions so a
  * `$` in the data is never special.
  */
-export function diagnosticsBlock(diagnostics) {
+export function diagnosticsBlock(diagnostics, { roadmapTool = false } = {}) {
   if (!diagnostics) return '';
   const blocks = [];
   if (diagnostics.knownErrors?.length) {
@@ -156,7 +158,9 @@ export function diagnosticsBlock(diagnostics) {
   if (diagnostics.serverLog) {
     blocks.push(SERVER_LOG_PROMPT.replace('{{LOG}}', () => diagnostics.serverLog));
   }
-  if (diagnostics.roadmap?.length || diagnostics.issues?.length) {
+  // With the roadmap tool the model asks for the roadmap itself (check_roadmap): no per-turn block, and so
+  // none of its "lo estamos evaluando" wording, which would contradict the tool's rules.
+  if (!roadmapTool && (diagnostics.roadmap?.length || diagnostics.issues?.length)) {
     const issues = (diagnostics.issues || []).map(i => `- ${i.titulo}${i.extracto ? `: ${i.extracto}` : ''}`).join('\n') || '(ninguna)';
     const roadmap = (diagnostics.roadmap || []).map(r => `- ${r.titulo}: ${r.estado}`).join('\n') || ROADMAP_UNAVAILABLE;
     blocks.push(ROADMAP_PROMPT.replace('{{ISSUES}}', () => issues).replace('{{ROADMAP}}', () => roadmap));
