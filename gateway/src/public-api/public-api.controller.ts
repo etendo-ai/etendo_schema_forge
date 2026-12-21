@@ -48,6 +48,7 @@ import {
 import { MAX_FILTERS, neoListParams, neoLookupParams, pagination, parseListQuery, parseLookupQuery, type ListQuery } from './json-api-query.ts';
 import {
   ATTR_VALUES_PARAM,
+  CUSTOM_FIELDS_DISABLED_DETAIL,
   CUSTOM_FIELDS_PATH,
   CUSTOM_FIELDS_VERSION_PATH,
   VERSION_PATTERN,
@@ -853,7 +854,7 @@ export class PublicApiController {
     if (list?.custom) {
       definitions = await this.customFieldDefinitions(entityName, req);
       if (!definitions) {
-        throw invalidQueryParameter(list.custom.filters[0]?.parameter ?? 'sort', 'Custom fields are not enabled for this account.');
+        throw invalidQueryParameter(list.custom.filters[0]?.parameter ?? 'sort', CUSTOM_FIELDS_DISABLED_DETAIL);
       }
       params.push(...neoCustomFieldParams(list.custom.filters, list.custom.sort, definitions));
     }

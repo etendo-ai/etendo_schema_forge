@@ -111,6 +111,22 @@ make flags ARGS="notify <key>"               # dry run: recipient list for the h
 make flags ARGS="notify <key> --yes"
 ```
 
+### Whose email goes in the ring
+
+A ring email matches the **account email** the backend targets (`ETGO_ACCOUNT`, lowercase), which
+is normally the person using the app or the MCP. One exception today:
+
+- **`custom-fields` on the public API is per tenant** (ETP-6831). A public API key's request is
+  evaluated for the tenant **owner's** account email (`GoAccountResolver#tenantOwnerAccountEmail`:
+  the user flagged `EM_ETGO_IS_OWNER` at provisioning, then its active account), never for the
+  key's own user. To give a tenant's API keys custom fields, the ring must hold that owner's
+  account email (without the `+suffix` a later environment's username carries); adding the key's
+  user does nothing for the API. A tenant with no owner, an inactive owner user or an owner
+  without an active account stays off. Adding the owner also turns the feature on for the owner
+  in the app and the MCP (per person there), and `notify` emails them as a tester: tell the human
+  before adding a customer's owner. Details: `docs/public-api.md` §4.14 and `com.etendoerp.go`
+  `docs/feature-flags-and-tenant-upgrade.md` (custom-fields, *Public API*).
+
 ### Off → Alpha (internal team)
 
 - [ ] Flag registered in `flags-registry.json` with owner, Jira and TTL (`feature-debt`).
@@ -133,6 +149,9 @@ make flags ARGS="notify <key> --yes"
       existing page, or `draft`, review it with the human, `preview`, then `propose --yes`. Both
       open a PR in etendo-docs and need the human's OK.
 - [ ] Beta ring defined with groups (`@etendo-ai`, a customer group). Beta always includes alpha.
+- [ ] A pilot customer who uses the feature through the public API: the ring holds the email the
+      flag targets there (`custom-fields`: the tenant owner's account email, *Whose email goes in
+      the ring* above).
 - [ ] Email: **Beta invitation** template. Alpha testers already notified are not emailed again.
 
 ### Beta → GA (everyone)
