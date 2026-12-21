@@ -593,6 +593,14 @@ describe('DynamicStockView', () => {
     expect(screen.queryByText('Proveedor')).not.toBeInTheDocument();
   });
 
+  it('the movements have the same period picker as the product Movements tab, open on every date', async () => {
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__row');
+    expect(screen.getByTestId('DynamicStockDrill__dateRange')).toBeInTheDocument();
+    expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
+  });
+
   // CP-36: a period with receipts only has no outs — a neutral "0", not a red "−0".
   it('a movement total of zero is a plain neutral "0" while a real total keeps its sign and colour', async () => {
     renderView();

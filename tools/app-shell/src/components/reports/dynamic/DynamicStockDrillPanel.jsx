@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
+import { DateRangePopover } from '@/components/ui/date-range-popover.jsx';
 import { Input } from '@/components/ui/input';
 import { StatusTag } from '@/components/ui/status-tag';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -9,6 +10,8 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
+import { getDateBounds } from '@/lib/dateRangeBounds.js';
+import { MOVEMENTS_EXTRA_PRESETS } from '@/windows/custom/product/productMovements.js';
 import { cn } from '@/lib/utils';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
 import { sameAmount } from './drillDown.js';
@@ -131,12 +134,13 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const ui = useUI();
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
+  const [dateRange, setDateRange] = useState(null);
   const { data, loading, error, errorCode, settled } = useReportQuery(MOVEMENTS_REPORT_ID, params, { locale, required: MOVEMENTS_REQUIRED, debounceMs: 0 });
   useDrillTiming(session, 'movements', settled, errorCode);
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { search, type, typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))), dateLabel: (r) => dateText(r.movement_date) }).reverse(), [rows, search, type, ui, dateText]);
+  const shown = useMemo(() => filterMovements(rows, { search, type, range: getDateBounds(dateRange), typeLabel: (r) => ui(movementKindLabelKey(movementKind(r))) }).reverse(), [rows, search, type, dateRange, ui]);
   const types = useMemo(() => movementTypes(rows), [rows]);
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
@@ -177,6 +181,12 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
           aria-label={ui('stockReportSearchMovements')}
           data-testid="DynamicStockDrill__search"
         />
+        <DateRangePopover
+          value={dateRange}
+          onChange={setDateRange}
+          extraPresets={MOVEMENTS_EXTRA_PRESETS}
+          testId="DynamicStockDrill__dateRange"
+          data-testid="DateRangePopover__stockDrill" />
         <ReportSelect
           className="w-auto min-w-40"
           value={type}

@@ -20,6 +20,7 @@ import { useRemainingHeight } from './useRemainingHeight';
 import {
   DEFAULT_MOVEMENTS_PERIOD,
   MOVEMENTS_DEFAULT_SORT,
+  MOVEMENTS_EXTRA_PRESETS,
   MOVEMENTS_PAGE_SIZE,
   MOVEMENTS_TABLE_MIN_HEIGHT,
   MOVEMENTS_TABLE_COMPACT_MIN_HEIGHT,
@@ -45,7 +46,6 @@ import {
 // each movement (`etgoStockAfter`).
 
 // Opt-in presets of the period filter: they map 1:1 to the side panel's 3M / 6M (12M is a default one).
-const MOVEMENTS_EXTRA_PRESETS = ['last3m', 'last6m'];
 
 // `min-w-[1014px]` is the real width of the grid: the column minimums (150 + 220 + 140 + 100 + 170 + 130 = 910)
 // + 5 gaps of `gap-x-4` (80) + the `px-3` of each row (24). It must stay equal to that sum: a smaller literal
