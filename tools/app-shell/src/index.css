@@ -429,3 +429,18 @@ h6 {
 [data-sonner-toaster][data-x-position='center'] [data-sonner-toast][data-styled='false'] > * {
   pointer-events: auto;
 }
+
+/* ETP-6876 — a toast with a long message and an action (periodNotAvailableToastOptions, duplicate
+   document number): the text takes the full width next to the icon and the button sits on its own
+   row, aligned with the start of the text. The extra class beats sonner's own specificity. */
+[data-sonner-toast].toast-stacked-action[data-styled='true'] {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+[data-sonner-toast].toast-stacked-action[data-styled='true'] [data-content] {
+  flex: 1 1 calc(100% - 28px);
+}
+[data-sonner-toast].toast-stacked-action[data-styled='true'] [data-button] {
+  margin-left: 22px;
+  margin-top: 4px;
+}

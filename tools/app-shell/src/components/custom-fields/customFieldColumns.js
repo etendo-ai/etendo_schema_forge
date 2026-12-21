@@ -13,8 +13,11 @@ import { isCapabilityVisible, CUSTOM_FIELDS_CAPABILITY } from '../../lib/capabil
 
 export const CUSTOM_FIELD_KEY_PREFIX = 'cf:';
 
-/** The list params that only the list GET (and its export) may carry: `_distinct` / `_summary` refuse them (400). */
-export const ATTR_LIST_PARAMS = Object.freeze(['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']);
+/**
+ * ETP-6832 — the custom-field list params a `_distinct` value fetch leaves out: the grid payload and the sort shape
+ * the list page only. `attrFilters` stays, so the backend narrows the dropdown values by the custom-field filter.
+ */
+export const ATTR_NON_FILTER_PARAMS = Object.freeze(['attrGrid', 'attrSortDef', 'attrSortDir']);
 
 const ATTR_FILTERS = 'attrFilters';
 
@@ -164,7 +167,7 @@ export function hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns,
   return [...hiddenColumns, ...customFieldColumns.map(column => column.key)];
 }
 
-/** The print fetch sends `_sortBy` raw, which cannot name a custom field: such a sort falls back to the window's. */
+/** The print fetch sorts only through `_sortBy`, which cannot name a custom field: such a sort falls back to the window's. */
 export function resolvePrintableSort(sortColumn, sortDirection, windowSortColumn, windowSortDirection) {
   return isCustomFieldKey(sortColumn)
     ? { sortColumn: windowSortColumn, sortDirection: windowSortDirection }

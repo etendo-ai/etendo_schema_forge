@@ -29,6 +29,8 @@
 # comma-separated. E2E_FILE is accepted as a singular alias.
 # E2E_LAST_FAILED=1 passes --last-failed to Playwright and reruns only the
 # failed tests recorded by the previous run for the selected project.
+# E2E_GREP (ETP-6592) passes --grep to the integration run, e.g. '@custom-fields' for the
+# CI pass with the custom-fields flag on. Dependency projects (onboarding-setup) still run whole.
 #
 # No --workers CLI flag: each project in playwright.config.js sets its own,
 # non-overridable via CLI, driven by E2E_WORKERS. mocked defaults to 4 (every
@@ -298,6 +300,10 @@ if [ "$SUITE" != "mocked" ]; then
     echo "==> Note: provisioning-failure integration spec skipped under Jenkins (set E2E_PROVISIONING_FAILURE=1 to force)"
   else
     provisioning_failure=1
+  fi
+  if [ -n "${E2E_GREP:-}" ]; then
+    integration_test_args+=(--grep "$E2E_GREP")
+    selection_note="${selection_note} — grep: $E2E_GREP"
   fi
   echo "==> Playwright E2E — integration specs (${integration_workers} workers${integration_note}${selection_note})..."
   # ETP-4798: the email sink is on by default for the integration suite. Registration now stops at

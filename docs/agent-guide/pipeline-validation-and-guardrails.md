@@ -20,6 +20,31 @@ fixing what it reports IS the task; if the hook itself is broken, say so and sto
 `git push --no-verify` is blocked outright for agents — see **Agent Guardrails**
 below. A human can always run either bypass in their own terminal.
 
+## NEO validation drift (contract vs exported MCP_CONFIG)
+
+NEO enforces a field's declarative `validation` (ETP-4558) only from the exported
+`ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, not from `contract.json`. A contract constraint
+that was never pushed and exported is silently unenforced (ETP-6817: discount 150 accepted on order
+lines). `make check-neo-validation-drift` (`scripts/check-neo-validation-drift.js`, no DB) compares,
+per window, each contract field's `validation` with the `validation` section exported for the same
+column (spec by name, entity by tab, field by column via the AD cache; columns with no
+`ETGO_SF_FIELD` row are skipped, as `sf-push-neo` skips them). If two SF rows share a column, every
+one is compared. A validated contract field with no resolved row in an entity that has rows whose
+`AD_COLUMN_ID` the AD cache does not know is reported as `AD cache missing column` (unverifiable,
+not OK): refresh `cli/cache/ad-snapshot`.
+
+- Windows in `ENFORCED_SPECS` (`sales-order`, `sales-quotation`, `purchase-order`) fail it (exit 1);
+  every other window is a `WARN` line with a count (`VERBOSE=1` lists the fields). ETP-6839 grows
+  the list to all windows. An enforced window also fails when its `contract.json` is missing or has
+  no `backendContract.entities`, or when its spec has no exported `ETGO_SF_SPEC` row.
+- Exit 2 when the `ETGO_SF_*.xml` files are not found, or when `--xml-dir` is given without a value
+  (usage line).
+- Runs in the **Offline Regen Check** workflow of both repos (shared section, mirrored with
+  `make sync-regen-check-workflow`). Locally it finds `../modules/com.etendoerp.go` or takes
+  `XML_DIR=<sourcedata>`.
+- Fix a failure with `npx sf-push-neo <spec>` + `./gradlew export.database`, then commit the
+  `ETGO_SF_FIELD.xml` diff in com.etendoerp.go.
+
 ## Agent Guardrails (committed Claude hooks)
 
 `.claude/settings.json` is versioned and ships repo-wide Claude Code hooks. Every

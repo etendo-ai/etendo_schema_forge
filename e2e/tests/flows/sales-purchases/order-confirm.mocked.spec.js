@@ -149,8 +149,7 @@ const ORDER_CONFIRM_CASES = [
       dirtyField: 'scheduledDeliveryDate',
       invoiceWord: 'purchase invoice',
       confirmButton: (page) => page.getByTestId('action-confirm-modal'),
-      // These were regex-on-translated-label until ETP-5255 gave `PoCheckboxCard` a `testId`
-      // prop it actually applies. Locale-independent now.
+      // Locale-independent: the option cards of the ActionChoiceModal carry these test ids (ETP-6760).
       docCard: (page) => page.getByTestId('purchase-order-confirm-receipt-card'),
       invoiceCard: (page) => page.getByTestId('purchase-order-confirm-invoice-card'),
     },

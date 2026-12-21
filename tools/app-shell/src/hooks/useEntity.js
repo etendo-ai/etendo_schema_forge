@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
-import { ATTR_LIST_PARAMS, isCustomFieldKey } from '../components/custom-fields/customFieldColumns.js';
+import { ATTR_NON_FILTER_PARAMS, isCustomFieldKey } from '../components/custom-fields/customFieldColumns.js';
 import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode, paymentInRemittanceToastOptions } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
 import { toast } from '@/lib/notify.jsx';
@@ -1832,9 +1832,9 @@ export function useEntity(entity, childEntity, {
         }
         const queryParams = new URLSearchParams();
         applyFilterParams(queryParams, baseFilter, filters, columnDefs, trailingFilter);
-        // ETP-6591 (decision D2, accepted debt): a `_distinct` fetch refuses attribute params with a 400, so the
-        // options of a column filter ignore the custom-field conditions of the view.
-        for (const key of ATTR_LIST_PARAMS) queryParams.delete(key);
+        // ETP-6832: the backend narrows `_distinct` values by `attrFilters` as it narrows the list, so the
+        // custom-field filter stays; the grid payload and the sort only shape the list page.
+        for (const key of ATTR_NON_FILTER_PARAMS) queryParams.delete(key);
         return queryParams.toString();
     }, [baseFilter, columnFilters, columnDefs, trailingFilter]);
 

@@ -99,6 +99,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowLeftIcon: (p) => <span {...p} />,
   RobotIcon: (p) => <span {...p} />,
   ClockCounterClockwiseIcon: (p) => <span {...p} />,
+  PlusIcon: (p) => <span {...p} />,
   ArrowsOutIcon: (p) => <span {...p} />,
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
@@ -134,8 +135,12 @@ vi.mock('../copilot/ConversationSidebar.jsx', () => ({
   ConversationSidebar: (props) => <div data-testid="conversation-sidebar">Sidebar</div>,
 }));
 
+let lastChatProps = null;
 vi.mock('../copilot/ChatView.jsx', () => ({
-  ChatView: (props) => <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>,
+  ChatView: (props) => {
+    lastChatProps = props;
+    return <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>;
+  },
 }));
 
 // ── Import under test ───────────────────────────────────────────────────────
@@ -359,5 +364,59 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
       expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
     });
+  });
+});
+
+describe('CopilotWidget — new conversation button and pasted files', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsOpen = true;
+    mockState.selectedAssistant = { app_id: 'a1', name: 'Assistant' };
+    delete mockActions.attachFiles;
+  });
+  afterEach(() => {
+    mockIsOpen = false;
+    mockState.selectedAssistant = null;
+    delete mockActions.attachFiles;
+  });
+
+  it('compact view with an assistant: the header starts a new conversation and shows the chat', () => {
+    render(<CopilotWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'copilotConversations' }));
+    expect(screen.queryByTestId('conversation-sidebar')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'copilotNewConversation' }));
+    expect(mockActions.startNewConversation).toHaveBeenCalledTimes(1);
+    expect(mockActions.setInput).toHaveBeenCalledWith('');
+    expect(screen.queryByTestId('conversation-sidebar')).toBeNull();
+    expect(screen.queryByTestId('chat-view')).not.toBeNull();
+  });
+
+  it('maximized: no new-conversation button in the header (the sidebar has its own)', () => {
+    render(<CopilotWidget />);
+    fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+    expect(screen.queryByRole('button', { name: 'copilotNewConversation' })).toBeNull();
+  });
+
+  it('no assistant selected: no new-conversation button', () => {
+    mockState.selectedAssistant = null;
+    render(<CopilotWidget />);
+    expect(screen.queryByRole('button', { name: 'copilotNewConversation' })).toBeNull();
+  });
+
+  it('pasted or dropped files go to attachFiles together in the agent chat', async () => {
+    mockActions.attachFiles = vi.fn();
+    render(<CopilotWidget />);
+    const files = [new File(['x'], 'a.png', { type: 'image/png' })];
+    await lastChatProps.onFileChange({ target: { files, value: '' } });
+    expect(mockActions.attachFiles).toHaveBeenCalledWith(files);
+    expect(mockActions.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('pasted or dropped files are uploaded one by one in the classic chat', async () => {
+    render(<CopilotWidget />);
+    const files = [new File(['x'], 'a.png', { type: 'image/png' }), new File(['y'], 'b.png', { type: 'image/png' })];
+    await lastChatProps.onFileChange({ target: { files, value: '' } });
+    expect(mockActions.uploadFile).toHaveBeenCalledTimes(2);
+    expect(mockActions.uploadFile).toHaveBeenNthCalledWith(1, files[0]);
   });
 });

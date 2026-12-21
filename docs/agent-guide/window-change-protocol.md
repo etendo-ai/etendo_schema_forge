@@ -37,7 +37,7 @@ npx sf-pipeline --menu-name "..." --skip-to resolve-curated --skip-interactive
 npx sf-push-neo <spec> [--dry-run]                         # push only (after a regen without it)
 npx sf-extract-db --menu-name "..."                        # re-extract raw schema only
 ```
-Reach for these when debugging a single phase, dry-running, or using flags `make regen` does not expose (e.g. `--dry-run`, custom `--skip-to`). After any direct `sf-push-neo`, remind the user to run `./gradlew export.database` in Etendo root — `make regen PUSH_TO_NEO=1` follows the same rule.
+Reach for these when debugging a single phase, dry-running, or using flags `make regen` does not expose (e.g. `--dry-run`, custom `--skip-to`). After any direct `sf-push-neo`, remind the user to run `./gradlew export.database` in Etendo root — `make regen PUSH_TO_NEO=1` follows the same rule. The export must carry the pushed `ETGO_SF_FIELD.MCP_CONFIG` (the `validation` NEO enforces lives there): commit the `ETGO_SF_FIELD.xml` diff in com.etendoerp.go and run `make check-neo-validation-drift` to confirm it matches `contract.json` (`pipeline-validation-and-guardrails.md`).
 
 ### Step 3 — Verify contract integrity (MANDATORY after every --write)
 Run this and confirm **no field shows `false` for readOnly when it should be locked**:

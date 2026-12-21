@@ -109,6 +109,38 @@ describe('DataTable — col.headClass', () => {
   });
 });
 
+describe('DataTable — col.headerIndentPx', () => {
+  // `gridProportionalGrow` keeps the lone column from becoming the implicit width-less absorber, so the
+  // header keeps the width style under test.
+  const headStyleFor = (col) => {
+    const { unmount } = render(<DataTable columns={[{ ...col, gridProportionalGrow: true }]} data={DATA} />);
+    const th = document.querySelectorAll('thead th')[1];
+    const style = { paddingLeft: th.style.paddingLeft, width: th.style.width };
+    unmount();
+    return style;
+  };
+
+  it('insets the header label by calc(0.75rem + Npx) and keeps the column width', () => {
+    const style = headStyleFor({ ...STRING_COL, headerIndentPx: 28 });
+
+    // jsdom reorders the calc() operands, so match both terms rather than their order.
+    expect(style.paddingLeft).toMatch(/^calc\(.*0\.75rem.*\)$/);
+    expect(style.paddingLeft).toContain('28px');
+    expect(style.width).toBe('100px');
+  });
+
+  it.each([[0], [undefined], [-4]])('adds no paddingLeft when headerIndentPx is %s', (indent) => {
+    const style = headStyleFor({ ...STRING_COL, headerIndentPx: indent });
+
+    expect(style.paddingLeft).toBe('');
+    expect(style.width).toBe('100px');
+  });
+
+  it('keeps the width of the column that is not indented identical to the baseline', () => {
+    expect(headStyleFor(STRING_COL)).toEqual(headStyleFor({ ...STRING_COL, headerIndentPx: 0 }));
+  });
+});
+
 describe('DataTable — col.cellClass', () => {
   it('appends cellClass to the body cell', () => {
     const { td } = classesFor({ ...STRING_COL, cellClass: 'w-[480px]' });
@@ -207,6 +239,7 @@ describe('DataTable — headless grid-view interaction and presentation order', 
       widthBounds: vi.fn(() => ({ min: 100, max: 1200 })),
       resizeHandler: vi.fn(() => vi.fn()),
       resizeBy: vi.fn(),
+      setWidth: vi.fn(),
       ...overrides,
     };
   }
@@ -302,6 +335,34 @@ describe('DataTable — headless grid-view interaction and presentation order', 
     expect(resizeHandle.querySelector('[aria-hidden="true"]')).toHaveClass('bg-border', 'group-hover:bg-muted-foreground', 'group-focus-visible:bg-primary');
     fireEvent.keyDown(resizeHandle, { key: 'ArrowLeft' });
     expect(gridView.resizeBy).toHaveBeenCalledWith(viewId('Name'), -10);
+  });
+
+  it('fits a column to its content on double-click or Enter without sorting or reordering', () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 150 });
+    const gridView = createGridView();
+    const onSort = vi.fn();
+    render(<DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} gridView={gridView} onSort={onSort} />);
+
+    const handle = screen.getAllByRole('separator', { name: 'resizeGridColumn' })[0];
+    expect(handle).toHaveAttribute('title', 'fitGridColumnHint');
+    fireEvent.doubleClick(handle);
+    expect(gridView.setWidth).toHaveBeenLastCalledWith(viewId('Total'), expect.any(Number));
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    expect(gridView.setWidth).toHaveBeenCalledTimes(2);
+    expect(onSort).not.toHaveBeenCalled();
+    expect(gridView.moveColumn).not.toHaveBeenCalled();
+    rect.mockRestore();
+  });
+
+  it('marks body and total cells for measuring only while a personal view is active', () => {
+    const { container, unmount } = render(
+      <DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} gridView={createGridView()} showFooterTotals />,
+    );
+    expect(container.querySelectorAll('tbody [data-grid-column]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('tfoot [data-grid-column]').length).toBeGreaterThan(0);
+    unmount();
+    const off = render(<DataTable columns={[STRING_COL, AMOUNT_COL]} data={DATA} showFooterTotals />);
+    expect(off.container.querySelector('[data-grid-column]')).toBeNull();
   });
 
   it('cancels native header dragging while forwarding the resize mouse gesture', () => {

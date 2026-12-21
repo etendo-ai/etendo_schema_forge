@@ -21,6 +21,8 @@ process.env.ETGO_SUPPORT_BFF_SECRET = 'bff-test-secret';
 
 const BASE = 'http://etendo/etendo/sws/support';
 const HEADERS = { Cookie: '__Host-go_session=abc', 'X-Go-CSRF': 'csrf', Origin: 'https://app' };
+// The user's own request to pass an idea on: a suggestion ticket needs it (suggestionIntent.js).
+const ASKED = [{ role: 'user', parts: [{ type: 'text', text: 'Pásale al equipo esta sugerencia: que las cuentas financieras admitan ARS' }] }];
 const CHAT = '1f8fad5b-d9cb-469f-a165-70867728950e';
 
 function fakeFetch(responses) {
@@ -55,11 +57,14 @@ test('a found answer keeps title, real status, description, fields and issues, a
   assert.match(out.guidance, /tipo fecha or iteracion/);
 });
 
-test('nothing found, only issues, or unavailable: the guidance says to tell the user and pass it to support (kind suggestion)', () => {
+test('nothing found, only issues, or unavailable: the guidance says to tell the user and NOT to file anything unless the user asks (kind suggestion)', () => {
   for (const status of ['not_found', 'issues_only', 'unavailable']) {
     const out = normalizeRoadmap({ status, items: [], issues: [] });
     assert.equal(out.status, status);
     assert.match(out.guidance, /escalate_to_person \(kind "suggestion"\)/);
+    assert.match(out.guidance, /Do NOT file anything/);
+    assert.match(out.guidance, /only call escalate_to_person \(kind "suggestion"\) if the user asks/);
+    assert.doesNotMatch(out.guidance, /and pass the request to support with/);
   }
 });
 
@@ -183,7 +188,7 @@ function escalate(options = {}) {
   // A suggestion only goes through after check_roadmap looked it up and found nothing.
   if (options.userReports) recordRoadmapCheck(CHAT, 'cuentas financieras admitan', options.checkStatus || 'not_found');
   const { impl, calls } = fakeFetch(options.responses || [{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
-  const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: options.userReports, log: () => {} }).escalate_to_person;
+  const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: options.userReports, uiMessages: options.uiMessages ?? ASKED, log: () => {} }).escalate_to_person;
   return { tool, calls };
 }
 
@@ -280,11 +285,14 @@ test('flag on: it is forbidden to claim "el equipo ya conoce" anything the tool 
   assert.match(on, /NEVER state that "el equipo ya conoce" a limitation or a request[\s\S]*unless check_roadmap returned it in this conversation/);
 });
 
-test('flag on: nothing found or a failed lookup is said plainly and passed to support with escalate_to_person (kind suggestion), in the same turn', () => {
+test('flag on: nothing found is said plainly and only OFFERED as a suggestion; escalate_to_person (kind suggestion) only when the user asks or accepts', () => {
   const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
-  assert.match(on, /status "not_found", "issues_only" or "unavailable", or it fails/);
-  assert.match(on, /pass the request to support yourself in the same turn: call escalate_to_person with kind "suggestion"/);
-  assert.match(on, /Then say briefly that you have passed it on\. This is NOT a hand-off: the chat stays with you/);
+  assert.match(on, /status "not_found" or "issues_only", say it plainly/);
+  assert.match(on, /OFFER in one short line to pass the idea to the team as a suggestion/);
+  assert.match(on, /Do NOT file anything on your own initiative and do not say that you passed anything on: a question about what the product can do is never a request/);
+  assert.match(on, /Call escalate_to_person with kind "suggestion" ONLY when the user explicitly asks you to pass it on[^\n]*or accepts your offer in their next message/);
+  assert.match(on, /reason "not_requested"/);
+  assert.doesNotMatch(on, /pass the request to support yourself in the same turn/);
   assert.doesNotMatch(on, /Then say that a person from the support team will answer in this same chat/);
   assert.doesNotMatch(on, /do not call escalate_to_person/);
 });
@@ -303,7 +311,7 @@ test('flag on: "pass this suggestion to the team" and "report this failure" crea
   assert.doesNotMatch(on, /Product feedback:/);
   assert.doesNotMatch(on, /call etendo_feedback ONCE \(silently/);
   assert.doesNotMatch(on, /send it for real as described in "Product feedback"/);
-  assert.match(on, /; \(5\) the user asks you to pass a suggestion on or to report a failure, or check_roadmap found nothing or failed/);
+  assert.match(on, /; \(5\) the user asks you to pass a suggestion on \(or accepts your offer to\) or to report a failure/);
 });
 
 test('flag on: what the other rules say is still there (manual, discretion, privacy, security)', () => {
@@ -368,7 +376,7 @@ test('flag on: a failed suggestion or bug is "could not register it right now", 
 test('a suggestion without a roadmap lookup is refused with check_first and never reaches the core', async () => {
   resetRoadmapChecks();
   const { impl, calls } = fakeFetch([{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
-  const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person;
+  const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, uiMessages: ASKED, log: () => {} }).escalate_to_person;
   const out = await tool.execute({ reason: 'Que el agente pueda consultar el roadmap', kind: 'suggestion' });
   assert.equal(out.ok, false);
   assert.equal(out.reason, 'check_first');
@@ -383,7 +391,7 @@ test('the exact sentence "Pasale al equipo esta sugerencia: que el agente pueda 
   const reason = 'que el agente pueda consultar el roadmap';
   const build = () => {
     const { impl, calls } = fakeFetch([{ status: 200, payload: { ticket: 'EGS-9', alreadyEscalated: false } }]);
-    return { calls, tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person };
+    return { calls, tool: escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, uiMessages: ASKED, log: () => {} }).escalate_to_person };
   };
   resetRoadmapChecks();
   let { tool, calls } = build();
@@ -400,7 +408,7 @@ test('a genuinely new idea: check_roadmap came back not_found or issues_only for
   for (const status of ['not_found', 'issues_only']) {
     resetRoadmapChecks();
     const { impl, calls } = fakeFetch([{ status: 202, payload: { status: 'pending', requestId: 'r1' } }]);
-    const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, log: () => {} }).escalate_to_person;
+    const tool = escalateTools({ credentialHeaders: HEADERS, sessionKey: CHAT, baseUrl: BASE, fetchImpl: impl, userReports: true, uiMessages: ASKED, log: () => {} }).escalate_to_person;
     recordRoadmapCheck('otro-chat', 'exportar facturas hojas calculo', 'not_found');
     assert.equal((await tool.execute({ reason: 'Poder exportar las facturas a hojas de calculo', kind: 'suggestion' })).reason, 'check_first', 'another chat does not count');
     recordRoadmapCheck(CHAT, 'exportar facturas hojas de calculo', status);

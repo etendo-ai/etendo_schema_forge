@@ -3989,3 +3989,57 @@ ETP-5711 in com.etendoerp.go, CUT not bumped). Sibling of `R50-gl-journal-foreig
   keeps issuing from there. R58 leaves that as is, and the window shows a "next number" below its
   "starting number" for that tenant. R58 is dated after R57 (`20261112T120000Z`), so the watermark
   of a tenant that already ran R57 does not skip it.
+- **2026-12-17 — Summary-tax line gross (ETP-6323, R63, gap N11).** `C_Tax` cascade flag is column
+  `cascade` (not `iscascade`); `baseamount` and `c_taxbase_id` complete the "complex" test. 155 of 163
+  local summary taxes are simple (children `LNA`, no cascade): for them
+  `round(net + net*SUM(child.rate)/100, stdprecision)` equals `TaxAmountCalculator.lineRate`
+  exactly (Postgres `round` on numeric == Java HALF_UP); the 8 others (REAGYP sobre bruto, IEPS,
+  Super Tax, 4 inactive Entregas IVA+RE) are never touched and are listed by `@report`. Inactive
+  children are INCLUDED (core loops them with no `IsActive` filter). `Line_Gross_Amount = 0` is the
+  dominant legacy state (8,912/8,928 order lines of one tenant): "not maintained", never rewritten.
+  UPDATing `Line_Gross_Amount` is NOT inert: `C_OrderLine_Trg`, `C_InvoiceLine_Before_Trg` (tax-included
+  price lists recompute net) and `C_*Line_Trg2` (rebuild `C_*LineTax` on non-processed headers) fire, so
+  the fix wraps it in `ad_disable_triggers()`/`ad_enable_triggers()`. Header grand totals, `C_InvoiceTax`
+  and payment schedules do not derive from the line gross on tax-excluded documents. Optional-module
+  tables (`aeatsii_facturas`, `etvfac_c_invoice_verifactu`, `tbai_syncinvoice`, all keyed by
+  `c_invoice_id`) are read through `to_regclass` + `query_to_xml` dynamic SQL so a fix does not fail
+  when a module is absent (do not write `:client_id` inside such a string: the runner inlines it
+  textually). The before-values table `etgo_r63_line_gross_backup` lives outside the AD model.
+- **2026-12-21 — Retained earnings account (ETP-6405, R64).** GO onboarding left
+  `C_AcctSchema_GL.RetainedEarning_Acct` empty. Production 2026-12-21 (read replica, aggregates): 350
+  rows, 2 already set (non-PGC charts, 3100 / 33100, left alone), 346 schemas have the `12000000` leaf and
+  2 the `12000` one, each with exactly one active valid combination; the 2 already set have neither (a schema
+  without one would be listed by `@report`).
+  R64 only fills empty rows, preferring `12000000` (`ORDER BY length(value) DESC`). Preventive front:
+  GOClient `C_ACCTSCHEMA_GL.xml` (VC `525E6EFEEB6E469C95F706806488F5E8`); `ONBOARDING_PROVISIONED_THROUGH`
+  not moved (a new tenant's `@check` returns 0 rows). Effects: the Balance Sheet shows earlier unclosed
+  years on 120 instead of 129, and Close Year (`CreateRegFactAcct`) now posts the divide-up entry
+  (`FactAcctType = 'D'`) 129 -> 120; product accepted it (2026-12-21). Local: 135 of 137 schemas filled,
+  0 left; live probe and a real close/undo on one tenant matched the P&L.
+- **2026-12-21 — Sequence-rewinding fixes retired, scoped forward-only realign (ETP-6876, R65, gap N6).**
+  Symptom: production run #31 (2026-12-15) applied R38/R39 to a productive tenant that had issued
+  `FC1000000`-`FC1000002` and `FV1000000`-`FV1000002`; both series went back to 1000000 and the next
+  purchase invoice was proposed as `FC1000000` (a draft, no duplicate completed). Cause: the
+  `@check` of R31, R38 and R39 compares `CURRENTNEXT` with a literal (1000000; 10000000 for some R31
+  series), true only at tenant birth, so it fires on every tenant that has issued a document. R38 and
+  R39 are newer than `ONBOARDING_PROVISIONED_THROUGH` (2026-09-02T12:00:00Z), so a new tenant evaluates
+  them on its first pass; R31 is dated exactly at it and the runner skips `<=` watermark, so only
+  older tenants were exposed to R31. Apply: R31/R38/R39 are retired in `retired.json` (`.sql`
+  untouched, `supersededBy` empty). Rule for every future fix: never lower `CURRENTNEXT`, never change
+  the prefix of a series that already issued documents, write the `@check` for misconfigured data
+  (`sql/README.md` rule 5). Users edit prefix/start/next in Settings > Document Sequence on purpose,
+  so a repair is limited to what a fix broke.
+  `R65-sequence-currentnext-forward-realign` sets `currentnext = max issued + 1` only where
+  `currentnext <= max issued`, per `ad_sequence_id`, and only when BOTH hold: (1) the System-owned
+  ledger (`etgo_data_fix_history`, filter `remediated_client_id`) has `APPLIED` for a fix that wrote
+  THAT series (R31: AR Invoice, Standard Order, Purchase Order; R38: those plus both rectificativas;
+  R39: AP Invoice; Quotation is in none, so it is out of scope); (2) only issued numbers of the same
+  width as the counter count (`length(documentno) = length(prefix) + length(currentnext::text)`), so
+  a restart at 1 or a jump to `FV2026000001` is not read as a rewind. Issued = `c_invoice`/`c_order`
+  joined to `c_doctype` on `c_doctypetarget_id` (drafts keep `c_doctype_id = '0'`), drafts included;
+  prefix matched literally; a number above 9999999998 ignored (`currentnext` is `DECIMAL(10,0)`).
+  Limits: a deliberate same-width change on an affected tenant still matches, so the production
+  simulation is reviewed tenant by tenant; a series with a suffix is not repaired; R65 does not repair
+  what R31 also reset (AP Payment, AR Receipt, MM Shipment, `Secuencia TICKETBAI`, `DocumentNo_*`) nor
+  the prefixes R38 overwrote. Verified locally: no local tenant matches; rolled-back transaction cases
+  (incident, no ledger row, restart at 41, `FV2026000001`, SKIPPED-only ledger) behave as above.

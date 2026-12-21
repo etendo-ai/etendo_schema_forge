@@ -44,7 +44,7 @@ vi.mock('@/components/ui/select', () => ({
 
 import ConfirmInOutModal from '../ConfirmInOutModal.jsx';
 import * as backendErrorsModule from '@/lib/backendErrors.js';
-import { setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { setPeriodRecovery, setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { inlineFontFamiliesUpToBody } from './fontInheritance.js';
 
 const BASE_PROPS = {
@@ -203,6 +203,28 @@ describe('ConfirmInOutModal', () => {
       expect(go).toHaveBeenCalledWith('2027-01-15');
     } finally {
       setPeriodRecovery(null);
+    }
+  });
+
+  // ETP-6876 — a duplicate document number offers the Document Sequence window inline.
+  it('offers Document Sequence on a DifferentDocumentNo refusal', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({ message: 'Document number already used', messageKeys: ['DifferentDocumentNo'] }),
+      }));
+      const onClose = vi.fn();
+      render(<ConfirmInOutModal {...BASE_PROPS} defaultCreateInvoice={false} onClose={onClose} />);
+      fireEvent.click(screen.getByText('Confirm'));
+      const link = await screen.findByTestId('PeriodRecoveryLink');
+      expect(link).toHaveTextContent('duplicateDocumentNoOpenSequences');
+      fireEvent.click(link);
+      expect(onClose).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith('/document-sequence');
+    } finally {
+      setDocumentNoRecovery(null);
     }
   });
 

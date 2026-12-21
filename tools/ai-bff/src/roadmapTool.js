@@ -31,9 +31,9 @@ const ITEM_KINDS = new Set(['roadmap', 'pr']);
 
 const GUIDANCE = {
   found: 'Answer with the real status of the item(s) that are clearly the same feature, in plain words, and what the description says it covers. An item with tipo "pr" means a change for it is already being developed ("en desarrollo"), even if another item says otherwise: say it in product terms ("ya está en desarrollo una mejora para ..."). Dates only from a field of tipo fecha or iteracion ("previsto para ..., sujeto a cambios"), never otherwise. Never list other items. Never mention tickets, issue or pull request numbers, links, GitHub, repositories, code, teams or people: only what the feature does for the user.',
-  issues_only: 'The roadmap has nothing about this; only open requests or reports exist. Do not claim anything about the plan. Tell the user you have no registered information about it and pass the request to support with escalate_to_person (kind "suggestion").',
-  not_found: 'Nothing about this was found. Do not claim it is or is not planned. Tell the user you have no registered information about it and pass the request to support with escalate_to_person (kind "suggestion").',
-  unavailable: 'The lookup could not be done right now. Do not claim anything about the plan. Tell the user you could not check it and pass the request to support with escalate_to_person (kind "suggestion").',
+  issues_only: 'The roadmap has nothing about this; only open requests or reports exist. Do not claim anything about the plan. Tell the user plainly that nothing is registered about it in the plan. Do NOT file anything: at most offer to pass the idea to the team as a suggestion, and only call escalate_to_person (kind "suggestion") if the user asks for it or accepts the offer in their next message.',
+  not_found: 'Nothing about this was found. Tell the user plainly that nothing is registered about it in the plan. Do NOT file anything: a question is not a request. At most offer to pass the idea to the team as a suggestion, and only call escalate_to_person (kind "suggestion") if the user asks for it or accepts the offer in their next message.',
+  unavailable: 'The lookup could not be done right now. Do not claim anything about the plan. Tell the user you could not check it. Do NOT file anything: only call escalate_to_person (kind "suggestion") if the user asks you to pass something to the team.',
 };
 
 /** Flag `support-user-features`: added only when an item says whether the user has it. */

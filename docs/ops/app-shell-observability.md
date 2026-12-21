@@ -341,6 +341,16 @@ changes: rating the same thumb again, or adding the optional comment to a thumbs
 new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
 is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
 
+### Custom fields events (ETP-6592, flag `custom-fields`)
+
+Usage signal of KR3.2 (custom fields without development). Defined in `observability/events.js`;
+both carry only the window and counts or codes: never a field name, id, option or value.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `custom_field_values_saved` | A record's custom-fields tab saved successfully (`CustomFieldsTab`); a refused save or a save with nothing changed sends none | `specName` (the record's window), `count` (fields the save carried) |
+| `custom_field_definition_saved` | An administrator created or edited a field in Settings → Custom fields (`CustomFieldsSettingsPage`), after the write succeeded | `operation` (`create`, `update`), `specName` (the field's window), `type` (data type code `T`, `N`, `D`, `L`) |
+
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
 The six events `report_opened`, `report_filter_applied`, `report_group_toggled`, `report_drilldown`,

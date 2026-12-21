@@ -220,6 +220,38 @@ the same `summary.json`) and opens a PR. MARI and ACE-p are not loaded from the 
 run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 
+**A run that stops is a partial evaluation (ETP-6861).** Two failures stop a run, because every
+probe after them would fail the same way: the model's provider answering 401/403/404 (a misconfigured
+model), and a target's MCP server rejecting its OAuth token. The second is told apart by the request's
+URL (the target's own `url`), never by the status code alone: on 2026-12-15 Holded's MCP answered 401
+mid-run, the runner read it as "the provider rejected the model" and the whole run stopped with a
+third of its attempts never started. Now an MCP 401/403 is an `auth` harness error: the token is
+refreshed (`mcp_client.refresh_after_rejection`) and the attempt is replaced; the run stops only when
+no refresh is possible or the refreshed token is rejected too. Attempts already running finish, queued
+ones never start. `compare.json` records it as `execution` (`complete`, `stopReason`, and per target
+the `planned` / `started` / `replacements` attempts), and the report carries it as
+`summary.execution.evaluation`: `complete`, `partial` or `unknown` (a comparison written before the
+field). A partial run is still official if its targets were, still sent to etendo-kpis — which
+applies what it decided as a patch and flags the KR `EVALUACIÓN PARCIAL` — and gets a `::warning::`
+in the workflow; its headline reads `… · PARTIAL`. A partial Holded side never becomes the reference.
+
+**A fresh Etendo demo without a human (ETP-6861, not wired into the workflow yet).**
+`python -m runner.fresh_env --config config.ci.toml --target ci-prod --account-id <id>` (with
+`ETGO_SIGNUP_API_KEY` set) replaces the account's demo through the signup API
+(`POST /accounts/{id}/demo/replace`, com.etendoerp.go `docs/signup-api.md`), waits until the new one
+is ready, spends a one-time login link, and authorizes the MCP from that session — `POST
+/oauth2/authorize` takes JSON and answers the redirect URL as JSON, so no browser is involved. The
+tokens land in `.auth/<target>.json` as after `make mcp-login`, and it prints the instant the demo
+became ready. The account must be one the signup API created, internal and verified, and the key's
+channel must be allowed to replace demos. From the same session it uploads the supplier document
+`q-invoice-inbox` reads (the account needs the `invoice-inbox` flag; the MCP cannot upload one).
+What else `okr` needs beyond the sample data — the service "Hora de instalación" at 50 € and the
+subaccount 55500001 — is `python -m runner.prepare --target <t>`, through the MCP and only when
+missing. `e-closed-period` no longer needs a month closed by hand: it closes March of `{{lastYear}}`
+and reopens it. Still to do before `mcp-kpis.yml` runs it: the account's per-account flags
+(`invoice-inbox`, `sepa-remittances`, `contact-category-type`, `product-movements-tab`,
+`bp-portal-link`) set once, then `fresh_env` → `prepare` → `seed --snapshot` → compare.
+
 ### Files handed to the agent (ETP-5850)
 
 A v2 probe may list `files: [<name>, …]`: files under `fixtures/files/` that the user "hands

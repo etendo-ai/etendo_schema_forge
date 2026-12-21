@@ -1215,7 +1215,9 @@ test.describe('Purchase Order — Full flow with receipt and invoice (integratio
     // bind to any earlier element in the DOM carrying the same words.
     const receiptCard = page.getByTestId('purchase-order-confirm-receipt-card');
     await expect(receiptCard).toBeVisible({ timeout: 5_000 });
-    const confirmCard = receiptCard.locator('xpath=ancestor::div[contains(@style,"width")][1]');
+    // ETP-6760: the popup is the generic ActionChoiceModal; its dialog has its own test id (the old
+    // inline-width ancestor no longer exists).
+    const confirmCard = page.getByTestId('purchase-order-confirm-modal');
 
     // [ETP-4567 frontend fix] The literal '0,00' fallback text must be gone —
     // a legitimate formatted amount always carries the currency symbol

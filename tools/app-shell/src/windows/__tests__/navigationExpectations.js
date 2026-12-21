@@ -24,7 +24,7 @@ const groups = {
   // Report, and Configuración fiscal (moved from Settings).
   Taxes: 'tax tax-category fiscal-monitor fiscal-config fiscal-models report-viewer-taxes',
   Connections: 'authorize',
-  Settings: 'organization document-sequence business-partner-category user roles custom-fields api-keys document-templates conversion-rates',
+  Settings: 'organization document-sequence business-partner-category user roles invoice-mail-history custom-fields api-keys document-templates conversion-rates',
 };
 
 // Composition aliases documented in calendar/fiscal-monitor/fiscal-config guides.
@@ -51,6 +51,7 @@ const exceptions = {
   'document-templates': { capability: 'isAdminOrClientAdmin', flag: 'doc-template-selection' },
   // ETP-6051 — a real AD_Menu node under Procurement > Transactions (com.etendoerp.go AD_MENU.xml),
   // so it is identified by `windowId` (membership in the role menu), not by `accessWindowId`.
+  'invoice-mail-history': { windowId: '81AC659E93504927B459E0CAE80CE923', capability: ['invoiceInbox', 'isAdminOrClientAdmin'] },
   'invoice-inbox': { windowId: '81AC659E93504927B459E0CAE80CE923', capability: 'invoiceInbox' },
   // ETP-6148 — SEPA remittances: the Classic Remittance window, behind the per-account
   // sepa-remittances flag (capability) and the window grant, like invoice-inbox above.
