@@ -305,4 +305,42 @@ describe('the country list cache (ETP-6361, NEW-1)', () => {
     await waitFor(() => expect(ok.result.current.id).toBe('100'));
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
   });
+
+  // ETP-6843: "República Argentina" (printed with its political dressing) resolves to the Argentina option of the selector.
+  describe('a country printed with its dressing, "República Argentina" (ETP-6843)', () => {
+    const AR_LIST = [{ id: 'C-AR', label: 'Argentina' }, { id: 'C-ES', label: 'España' }, { id: 'C-DO', label: 'República Dominicana' }];
+
+    it.each([['República Argentina'], ['Rep. Argentina'], ['Republic of Argentina'], ['Buenos Aires, Argentina']])('%s picks the Argentina option', (printed) => {
+      expect(matchCountryOption(AR_LIST, printed, 'es_ES')?.id).toBe('C-AR');
+    });
+
+    it('matchCountryOption: an option whose label is exactly the printed text wins over the tolerant reading', () => {
+      expect(matchCountryOption(AR_LIST, 'República Dominicana', 'es_ES')?.id).toBe('C-DO');
+    });
+
+    it('matchCountryOption: a dressed name of a country that is not in the list is null', () => {
+      expect(matchCountryOption([{ id: 'C-ES', label: 'España' }], 'República Argentina', 'es_ES')).toBeNull();
+      expect(matchCountryOption(AR_LIST, 'República Atlantis', 'es_ES')).toBeNull();
+    });
+
+    it('the hook resolves the id of República Argentina in es_ES, asking the selector for "Argentina" first', async () => {
+      mockApiFetch.mockImplementation(async () => okResponse(AR_LIST));
+      const { result } = renderHook(() => useCountryByName({ apiBaseUrl: API, name: 'República Argentina', locale: 'es_ES', enabled: true }));
+      await waitFor(() => expect(result.current.id).toBe('C-AR'));
+      expect(result.current.label).toBe('Argentina');
+      expect(queryOf(mockApiFetch.mock.calls[0])).toBe('Argentina');
+    });
+
+    it('the hook resolves it in en_US against an English selector', async () => {
+      mockApiFetch.mockImplementation(async () => okResponse([{ id: 'C-AR', label: 'Argentina' }, { id: 'C-ES', label: 'Spain' }]));
+      const { result } = renderHook(() => useCountryByName({ apiBaseUrl: API, name: 'Republic of Argentina', locale: 'en_US', enabled: true }));
+      await waitFor(() => expect(result.current.id).toBe('C-AR'));
+    });
+
+    it('useCountryIdByName gives the id', async () => {
+      mockApiFetch.mockImplementation(async () => okResponse(AR_LIST));
+      const { result } = renderHook(() => useCountryIdByName({ apiBaseUrl: API, name: 'República Argentina', locale: 'es_ES', enabled: true }));
+      await waitFor(() => expect(result.current).toBe('C-AR'));
+    });
+  });
 });

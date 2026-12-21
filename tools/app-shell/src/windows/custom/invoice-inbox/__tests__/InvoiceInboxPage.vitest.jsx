@@ -73,7 +73,7 @@ const mockSetPageMeta = vi.fn();
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: (meta) => mockSetPageMeta(meta) }));
 vi.mock('@/components/layout/FavoritesContext', () => ({ useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }) }));
 vi.mock('@/hooks/useCurrency', () => ({ useCurrency: () => 'EUR' }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock('@/components/contract-ui/SelectionToolbar.jsx', () => ({
   default: ({ visible, children, 'data-testid': id }) => (visible ? <div data-testid={id}>{children}</div> : null),
 }));
@@ -413,20 +413,89 @@ describe('InvoiceInboxPage — uploads', () => {
     expect(mockApi.uploadInboxFile.mock.calls.map(([, f]) => f.name)).toEqual(['a.pdf', 'b.pdf', 'b.pdf']);
   });
 
-  it('mixed selection: uploads the pdf and the toast names the .webp', async () => {
+  // ETP-6843: every refusal toast lasts 10 s and has a close button (the default ~5 s vanished before it was read).
+  const PROBLEM_TOAST = { duration: 10000, closeButton: true };
+  const errorToastsWith = (text) => toast.error.mock.calls.filter(([message]) => String(message).includes(text));
+
+  it('mixed selection: uploads the pdf and the toast names the .webp, with the problem duration and a close button', async () => {
     mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
     await renderPage();
     pick(['ok.pdf', 'pic.webp']);
     await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(1));
     expect(mockApi.uploadInboxFile.mock.calls[0][1].name).toBe('ok.pdf');
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('pic.webp'));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('pic.webp'), PROBLEM_TOAST);
   });
 
-  it('21 files: warns and uploads none', async () => {
+  it('21 files: warns once (with the problem duration) and uploads none', async () => {
     await renderPage();
     pick(Array.from({ length: 21 }, (_, i) => `f${i}.pdf`));
-    expect(toast.error).toHaveBeenCalledWith('invoiceInboxErrorTooMany');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('invoiceInboxErrorTooMany', PROBLEM_TOAST);
     expect(mockApi.uploadInboxFile).not.toHaveBeenCalled();
+  });
+
+  it('21 files that are also invalid give ONLY the too-many toast (no per-file reasons)', async () => {
+    await renderPage();
+    pick(Array.from({ length: 21 }, (_, i) => `f${i}.webp`));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error.mock.calls[0][0]).toBe('invoiceInboxErrorTooMany');
+    expect(mockApi.uploadInboxFile).not.toHaveBeenCalled();
+  });
+
+  it('exactly 20 files is not too many: all are uploaded and no toast shows', async () => {
+    mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
+    await renderPage();
+    pick(Array.from({ length: 20 }, (_, i) => `f${i}.pdf`));
+    await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(20));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('3 pdfs and 1 .docx: the 3 pdfs are uploaded in order and ONE toast names the .docx', async () => {
+    mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
+    await renderPage();
+    pick(['a.pdf', 'b.pdf', 'informe.docx', 'c.pdf']);
+    await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(3));
+    expect(mockApi.uploadInboxFile.mock.calls.map(([, f]) => f.name)).toEqual(['a.pdf', 'b.pdf', 'c.pdf']);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('invoiceInboxRejectedFormatOne:{"count":1,"files":"informe.docx"}', PROBLEM_TOAST);
+  });
+
+  it('several invalid formats: one plural toast naming every file, in selection order, and nothing uploaded', async () => {
+    await renderPage();
+    pick(['a.docx', 'b.xlsx', 'c.webp']);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('invoiceInboxRejectedFormatMany:{"count":3,"files":"a.docx, b.xlsx, c.webp"}', PROBLEM_TOAST);
+    expect(mockApi.uploadInboxFile).not.toHaveBeenCalled();
+  });
+
+  it('format + empty + oversize together: one toast per reason, each with ITS file names, plus the valid one uploaded', async () => {
+    mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
+    await renderPage();
+    const files = [
+      new File([new Uint8Array(10)], 'ok.pdf'),
+      new File([new Uint8Array(10)], 'bad.docx'),
+      new File([], 'empty.pdf'),
+      new File([new Uint8Array(1)], 'huge.pdf'),
+    ];
+    Object.defineProperty(files[3], 'size', { value: 50 * 1024 * 1024 });
+    fireEvent.change(screen.getByTestId('invoice-inbox-file-input'), { target: { files } });
+    await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(1));
+    expect(mockApi.uploadInboxFile.mock.calls[0][1].name).toBe('ok.pdf');
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(errorToastsWith('bad.docx')).toHaveLength(1);
+    expect(errorToastsWith('empty.pdf')).toHaveLength(1);
+    expect(errorToastsWith('huge.pdf')).toHaveLength(1);
+    const keys = toast.error.mock.calls.map(([message]) => String(message).split(':')[0]);
+    expect(new Set(keys)).toEqual(new Set(['invoiceInboxRejectedFormatOne', 'invoiceInboxRejectedEmptyOne', 'invoiceInboxRejectedTooLargeOne']));
+    for (const [, options] of toast.error.mock.calls) expect(options).toEqual(PROBLEM_TOAST);
+  });
+
+  it('a refused file is reported even with the review panel open (the toast is global, not part of the covered page)', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    pick(['pic.webp']);
+    expect(toast.error).toHaveBeenCalledWith('invoiceInboxRejectedFormatOne:{"count":1,"files":"pic.webp"}', PROBLEM_TOAST);
   });
 
   it('refreshes the list once after accepted uploads', async () => {
@@ -456,6 +525,57 @@ describe('InvoiceInboxPage — uploads', () => {
     await act(async () => { finish({ status: 'accepted', id: 'D' }); });
     await new Promise((r) => setTimeout(r, 800));
     expect(mockApi.fetchNextPage).not.toHaveBeenCalled();
+  });
+});
+
+describe('InvoiceInboxPage — a drop while the panel or a dialog covers the page (ETP-6843)', () => {
+  const dropFiles = (names) => {
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    event.dataTransfer = { types: ['Files'], files: names.map((n) => new File([new Uint8Array(10)], n)) };
+    fireEvent(screen.getByTestId('invoice-inbox-page'), event);
+    return event;
+  };
+
+  it('with the panel open a file drop shows ONE info toast (10 s, close button), uploads nothing and leaves the event to the window guard (the browser never opens the file)', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    const event = dropFiles(['a.pdf']);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith('invoiceInboxDropBlockedPanelOpen', { duration: 10000, closeButton: true });
+    expect(mockApi.uploadInboxFile).not.toHaveBeenCalled();
+    // Not cancelled by the zone itself (the hook test covers that) but by the window-level guard, so the browser never opens the file.
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('with the panel closed the same drop uploads and shows no info toast', async () => {
+    mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
+    await renderPage();
+    dropFiles(['a.pdf']);
+    await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(1));
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('a drag that carries no files (text) with the panel open shows no toast', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    event.dataTransfer = { types: ['text/plain'], files: [] };
+    fireEvent(screen.getByTestId('invoice-inbox-page'), event);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('closing the panel turns the zone back on: the next drop uploads', async () => {
+    mockApi.uploadInboxFile.mockResolvedValue({ status: 'accepted', id: 'D' });
+    await renderPage();
+    fireEvent.click(screen.getByTestId('row-r3'));
+    await screen.findByTestId('invoice-inbox-review-form');
+    fireEvent.click(screen.getByTestId('invoice-inbox-review-close'));
+    await waitFor(() => expect(screen.queryByTestId('invoice-inbox-review-drawer')).toBeNull());
+    dropFiles(['b.pdf']);
+    await waitFor(() => expect(mockApi.uploadInboxFile).toHaveBeenCalledTimes(1));
+    expect(toast.info).not.toHaveBeenCalled();
   });
 });
 

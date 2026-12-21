@@ -431,6 +431,61 @@ test.describe('Invoice Inbox', () => {
     expect(state.uploads[0]).not.toContain('photo.webp');
   });
 
+  // ETP-6843: one notice per refusal reason, naming the file, long enough to read (10 s), with a close button.
+  test('several files with a wrong format: ONE toast in Spanish names every refused file, the valid ones still upload', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles([
+      pdf('ok1.pdf'), pdf('ok2.pdf'),
+      { name: 'carta.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('docx') },
+      { name: 'foto.webp', mimeType: 'image/webp', buffer: Buffer.from('webp') },
+    ]);
+    const toast = page.locator('[data-sonner-toast][data-type="error"]').filter({ hasText: 'archivos no se han cargado' });
+    await expect(toast).toHaveCount(1);
+    await expect(toast).toContainText('2 archivos no se han cargado (carta.docx, foto.webp): solo se aceptan archivos PDF, JPG o PNG.');
+    await expect.poll(() => state.uploads.length).toBe(2);
+    expect(state.uploads.join('')).not.toContain('carta.docx');
+    // Still readable after the old 4 s default.
+    await page.waitForTimeout(5_000);
+    await expect(toast).toBeVisible();
+    await expect(toast.getByRole('button', { name: /close|cerrar/i })).toBeVisible();
+  });
+
+  test('one wrong-format file among valid ones names it in the singular form', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-input').setInputFiles([
+      pdf('ok.pdf'), { name: 'carta.docx', mimeType: 'application/msword', buffer: Buffer.from('doc') },
+    ]);
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'carta.docx' });
+    await expect(toast).toContainText('carta.docx no se ha cargado: solo se aceptan archivos PDF, JPG o PNG.');
+    await expect.poll(() => state.uploads.length).toBe(1);
+  });
+
+  // ETP-6843: the review panel is a modal over the page; a file dropped behind it used to be ignored in silence
+  // (and, without a guard, the browser would open the file). Now an info toast says why and nothing is uploaded.
+  test('a file dropped while the review panel is open shows an info toast, uploads nothing and the page stays put', async ({ page }) => {
+    await openInbox(page, state);
+    await page.getByTestId('invoice-inbox-file-name-ready1').click();
+    await expect(page.getByTestId('invoice-inbox-review-drawer')).toBeVisible();
+    const startUrl = page.url();
+    const dataTransfer = await page.evaluateHandle(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['%PDF-1.4 dropped'], 'soltado.pdf', { type: 'application/pdf' }));
+      return dt;
+    });
+    await page.getByTestId('invoice-inbox-dropzone').dispatchEvent('drop', { dataTransfer });
+    const toast = page.locator('[data-sonner-toast][data-type="info"]').filter({ hasText: 'Cierra el panel para cargar archivos.' });
+    await expect(toast).toHaveCount(1);
+    expect(state.uploads).toHaveLength(0);
+    await expect(page.getByTestId('invoice-inbox-upload-tray')).toHaveCount(0);
+    await expect(page.getByTestId('invoice-inbox-review-drawer')).toBeVisible();
+    expect(page.url()).toBe(startUrl);
+    // Closing the panel turns the drop zone back on.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('invoice-inbox-review-drawer')).toHaveCount(0);
+    await page.getByTestId('invoice-inbox-dropzone').dispatchEvent('drop', { dataTransfer });
+    await expect.poll(() => state.uploads.length).toBe(1);
+  });
+
   test('21 files: a toast warns and no request is sent', async ({ page }) => {
     await openInbox(page, state);
     await page.getByTestId('invoice-inbox-file-input').setInputFiles(Array.from({ length: 21 }, (_, i) => pdf(`f${i}.pdf`)));

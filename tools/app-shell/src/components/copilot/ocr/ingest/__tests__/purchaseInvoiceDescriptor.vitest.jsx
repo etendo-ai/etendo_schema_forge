@@ -414,6 +414,93 @@ describe('purchaseInvoiceDescriptor', () => {
       expect(header.body.partnerAddress).toBe('$ref:loc');
     });
 
+    // ETP-6843 (CP-30): the location the descriptor creates carries the name the Contacts editor stores, "city, address line 1".
+    describe('the name of the location it creates (ETP-6843)', () => {
+      const locationOpFor = async (location) => {
+        globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: [] } }) });
+        simSearchMock.mockResolvedValue([{ id: 'prod-1', name: 'Widget' }]);
+        const result = await buildPurchaseInvoiceBatch(
+          { vendor_name: 'New Co', line_items: [{ description: 'X', quantity: 1, unit_price: 5 }] },
+          { token: 'tok', apiBaseUrl: 'http://test/neo/purchase-invoice', askUserForBp: async () => ({ name: 'New Co', searchKey: 'NEWCO', location }) },
+        );
+        return result.ops.find(o => o.id === 'loc');
+      };
+
+      it('is "city, address line 1" when the caller gave none', async () => {
+        const locOp = await locationOpFor({ addressLine1: '123 Main', city: 'Test' });
+        expect(locOp.body.name).toBe('Test, 123 Main');
+        expect(locOp.body.businessPartner).toBe('$ref:bp');
+        expect(locOp.parentRef).toBe('bp');
+      });
+
+      it('accepts the line under address1 or address as well', async () => {
+        expect((await locationOpFor({ address1: 'Calle Mayor 1', city: 'Madrid' })).body.name).toBe('Madrid, Calle Mayor 1');
+        expect((await locationOpFor({ address: 'Calle Mayor 1', city: 'Madrid' })).body.name).toBe('Madrid, Calle Mayor 1');
+      });
+
+      it('keeps the whole line as printed, commas included', async () => {
+        const locOp = await locationOpFor({ addressLine1: 'Pol\u00edgono La Cerrada, parcela, 9', city: 'Malia\u00f1o' });
+        expect(locOp.body.name).toBe('Malia\u00f1o, Pol\u00edgono La Cerrada, parcela, 9');
+      });
+
+      it('has only the part that is printed: no leading or trailing separator', async () => {
+        expect((await locationOpFor({ addressLine1: 'Calle Mayor 1' })).body.name).toBe('Calle Mayor 1');
+        expect((await locationOpFor({ city: 'Madrid' })).body.name).toBe('Madrid');
+        expect((await locationOpFor({ addressLine1: '  ', city: ' Madrid ' })).body.name).toBe('Madrid');
+      });
+
+      it('keeps the name the caller gave, and sends none when there is neither city nor line', async () => {
+        expect((await locationOpFor({ name: 'Sede central', addressLine1: 'Calle 1', city: 'Madrid' })).body.name).toBe('Sede central');
+        const bare = await locationOpFor({ postal: '28001' });
+        expect(bare.body).not.toHaveProperty('name');
+      });
+
+      it('derives it when the caller\'s name is blank', async () => {
+        expect((await locationOpFor({ name: '   ', addressLine1: 'Calle 1', city: 'Madrid' })).body.name).toBe('Madrid, Calle 1');
+      });
+
+      // The 60 characters of the name column: the same rule as the server's `locationName`.
+      describe('is capped at the 60 characters of the name column', () => {
+        const nameOf = async (location) => (await locationOpFor(location)).body.name;
+
+        it('leaves a name that fits untouched, exactly 60 included', async () => {
+          expect(await nameOf({ addressLine1: 'Calle 1', city: 'Madrid' })).toBe('Madrid, Calle 1');
+          const exactly60 = await nameOf({ addressLine1: 'a'.repeat(52), city: 'Madrid' });
+          expect(exactly60).toHaveLength(60);
+          expect(exactly60).toBe(`Madrid, ${'a'.repeat(52)}`);
+        });
+
+        it('keeps the city and cuts the line to what is left, with no dangling separator', async () => {
+          // room = 60 - 6 - 2 = 52 characters of line
+          expect(await nameOf({ addressLine1: `${'a'.repeat(51)},bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)}`);
+          expect(await nameOf({ addressLine1: `${'a'.repeat(50)} ,zz`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(50)}`);
+          expect(await nameOf({ addressLine1: `${'a'.repeat(51)} bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)}`);
+          expect(await nameOf({ addressLine1: 'a'.repeat(80), city: 'Madrid' })).toHaveLength(60);
+        });
+
+        it('cuts a city that alone fills the column to 60 and drops the line', async () => {
+          expect(await nameOf({ addressLine1: 'Calle 1', city: 'c'.repeat(70) })).toBe('c'.repeat(60));
+          expect(await nameOf({ addressLine1: 'Calle 1', city: 'c'.repeat(58) })).toBe('c'.repeat(58));
+          expect(await nameOf({ addressLine1: 'Calle 1', city: `${'c'.repeat(59)} d` })).toBe('c'.repeat(59));
+        });
+
+        it('drops a line that the cut leaves empty, with its separator', async () => {
+          expect(await nameOf({ addressLine1: ','.repeat(11), city: 'c'.repeat(52) })).toBe('c'.repeat(52));
+        });
+
+        it('cuts the line to 60 when there is no city, and never starts with a dot or a space', async () => {
+          expect(await nameOf({ addressLine1: `${'a'.repeat(58)}  ${'b'.repeat(10)}` })).toBe('a'.repeat(58));
+          expect(await nameOf({ addressLine1: 'a'.repeat(90) })).toHaveLength(60);
+          expect(await nameOf({ addressLine1: '..Calle' })).toBe('Calle');
+          expect(await nameOf({ addressLine1: 'Calle 1', city: '.Madrid' })).toBe('Madrid, Calle 1');
+        });
+
+        it('keeps a trailing semicolon: only spaces and commas are dropped', async () => {
+          expect(await nameOf({ addressLine1: `${'a'.repeat(51)};bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)};`);
+        });
+      });
+    });
+
     it('uses reviewedHeader.vendor when present', async () => {
       simSearchMock.mockResolvedValue([{ id: 'prod-1', name: 'Widget' }]);
 

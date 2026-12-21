@@ -56,6 +56,20 @@ describe('confirmReasonKey / CONFIRM_STOPPING_CODES', () => {
     assert.equal(confirmReasonKey('price_list_tax_included'), 'invoiceInboxConfirmReasonPriceListTax');
     assert.equal(confirmReasonKey('QUOTA_EXCEEDED'), 'invoiceInboxConfirmReasonQuota');
   });
+  it('vendor_exists and product_exists (ETP-6843) have their own batch reason and do not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_exists'), 'invoiceInboxConfirmReasonVendorExists');
+    assert.equal(confirmReasonKey('product_exists'), 'invoiceInboxConfirmReasonProductExists');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_exists'), false);
+    assert.equal(CONFIRM_STOPPING_CODES.has('product_exists'), false);
+  });
+  it('vendor_address_not_bill_to (ETP-6843) has its own batch reason and does not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_address_not_bill_to'), 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_ERROR_LABEL_KEYS.vendor_address_not_bill_to, 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_address_not_bill_to'), false);
+    // and the two address refusals that came before keep theirs
+    assert.equal(confirmReasonKey('vendor_address_missing'), 'invoiceInboxConfirmReasonVendorAddress');
+    assert.equal(confirmReasonKey('vendor_address_incomplete'), 'invoiceInboxConfirmReasonVendorAddressIncomplete');
+  });
   it('falls back for unknown, invalid_request and null codes', () => {
     for (const code of ['weird', 'invalid_request', null, undefined]) assert.equal(confirmReasonKey(code), CONFIRM_FALLBACK_KEY, String(code));
     assert.notEqual(CONFIRM_SEVERAL_KEY, CONFIRM_FALLBACK_KEY);

@@ -361,7 +361,12 @@ Client rules (`invoiceInboxUploadPolicy.js`), mirroring the endpoint limits:
   events the container left un-handled (`defaultPrevented`) and are removed on unmount. (b) The zone is OFF
   (`enabled: false`: no overlay, nothing accepted, the same window-level refusal applies) while the review
   panel, the discard, reprocess or confirm dialog is open, because those render inside the container's
-  React tree and their drag events would otherwise bubble into it.
+  React tree and their drag events would otherwise bubble into it. ETP-6843: a file dropped on the page while the zone is
+  OFF is still cancelled (the browser never opens it) and now also shows the info toast "Cierra el panel para cargar archivos."
+  (`invoiceInboxDropBlockedPanelOpen`, `onBlockedDrop` of `useInboxFileDrop`), so the drop is not silently ignored. While OFF the
+  container still cancels `dragover` WITHOUT setting `dropEffect = 'none'` (it sets `'copy'`) and cancels the `drop` itself: a drag whose effect is
+  `none` makes a real browser fire `dragleave` instead of `drop`, so `onBlockedDrop` would never run (synthetic test events hide this). The
+  window-level guard only handles what the container left un-handled.
 - One request per file, two at a time (`useInvoiceInboxUpload`), so "N de M cargados" counts the files
   delivered. Each file (a card of the "Carga de facturas" panel, ETP-6361, per the UI/UX Figma): En cola →
   sending with its REAL percentage → "Cargado", or "Error al cargar" with its reason. Accessibility: only the header
@@ -412,7 +417,10 @@ Client rules (`invoiceInboxUploadPolicy.js`), mirroring the endpoint limits:
   reasons) until the user closes it (X) (before ETP-6361 it was replaced by a result panel and the tray kept only the failed
   files; that panel was REMOVED, see "Open design questions"); a new upload adds cards. Each card's file name and reason are
   truncated with the full text in a tooltip (hover and keyboard focus). Files the client refuses before sending
-  (format, empty, over 10 MB, more than 20) never get a card: they are toasts, as before. The skeleton cells of
+  (format, empty, over 10 MB, more than 20) never get a card: they are toasts, as before, naming the refused files and, since
+  ETP-6843 (QA CP-17: a `.docx` among three PDFs showed its notice for the global default of about 4 s, and was gone before it
+  could be read), lasting 10 s with a close button like every other inbox toast (`toastOptions('error')` in
+  `useInboxFileIntake`); one toast per refusal reason, the accepted files upload as usual. The skeleton cells of
   `PROCESSING` rows and the blue "new" bar are built (see "Rows and cells"). Deferred (needs backend stage
   information, see "Known limitations"): the animated stage texts ("Leyendo documento…").
 
@@ -456,11 +464,39 @@ confirmation (`InvoiceInboxDiscardDialog.jsx`):
 
 `POST /sws/neo/invoice-inbox/header/{id}/action/confirm` (optional `{updated}`; `confirmInboxDocument` in
 `invoiceInboxApi.js`), one request per document. Answer 200 `{id, status: 'CONFIRMED', invoice: {id,
-documentNo, identifier}, adjusted, createdVendor, createdProducts, alreadyConfirmed}`. Errors (by
+documentNo, identifier}, adjusted, createdVendor, createdProducts, alreadyConfirmed, linkedAtConfirm?, createdVendorAddress?}`
+(`linkedAtConfirm {vendor, products}`, ETP-6843, only when the server linked the document to a supplier or products another
+document had created meanwhile; the SPA does not read it). Errors (by
 `error.code`, translated by the SPA, the backend text is never shown): 403 `feature_disabled`,
 `org_not_allowed`, `QUOTA_EXCEEDED` (and a code-less 403 = no access); 404 `not_found`; 409
-`not_confirmable`, `stale_document`; 422 `not_valid` (+ `missing`), `duplicate_invoice`,
-`missing_exchange_rate`, `vendor_address_missing`, `price_list_tax_included`, `confirm_failed` (+ `detail`).
+`not_confirmable`, `stale_document`, `vendor_exists`, `product_exists`; 422 `not_valid` (+ `missing`), `duplicate_invoice`,
+`missing_exchange_rate`, `vendor_address_missing`, `vendor_address_not_bill_to` (ETP-6843), `price_list_tax_included`, `confirm_failed` (+ `detail`).
+**Supplier or product created meanwhile (ETP-6843, CP-10).** Two documents of the same NEW supplier uploaded together both
+say "Proveedor nuevo" (and their products "nuevo"). Confirming the first creates them; when the second is confirmed the
+server asks again, under a lock per supplier and product, and never creates a second copy. What the person sees:
+(a) the supplier and the products of the second document are still the ones the reader proposed (nobody chose
+"Crear nuevo"): it is confirmed as usual, linked to the supplier and products the first one created (the result says
+no supplier or product was created for them); (b) a product the person created on purpose ("Crear nuevo", the
+`userCreated` mark) is respected: it is created as they asked, whatever exists with that name; (c) the person created the
+NEW SUPPLIER by hand and that supplier exists now, or several suppliers share the tax id, or a stale new product matches
+several products of the system: the confirm is NOT done and the server answers 409 `vendor_exists` / `product_exists`
+(a supplier created by hand is refused each time: the way out is choosing the existing one or another tax id). In the panel
+that is a reload code (`isReloadCode`): the document is re-read (the server has already stored the link to the existing
+supplier, or leaves the choice open when there are several), the unsaved local edits are dropped and the warning notice
+(same `InvoiceInboxReviewNotice` as `stale_document`) says "El proveedor de este documento ya existe en el sistema. Se ha
+recargado el documento con los datos actuales: revisa el proveedor y confirma de nuevo." (`invoiceInboxSaveErrorVendorExists`;
+`...ProductExists`: "Un producto nuevo de este documento coincide con varios productos que ya existen en el sistema...
+revisa los productos, elige el correcto en la línea y confirma de nuevo."). The panel stays open on the same document and the person
+confirms again. When the server linked silently and a later check refuses the confirm (for example a duplicate invoice
+number of the now-linked supplier), the refusal banner shows as usual and the answer carries the new `updated` token: the
+editor re-reads the document (`handleConfirmRefusal` refreshes when the answer has `updated`), so the panel shows the linked
+supplier and the next save is not refused as stale. In a batch the document counts as failed with the reason "el proveedor
+ya existe en el sistema, abre el documento para revisarlo" (`invoiceInboxConfirmReasonVendorExists` / `...ProductExists`) and
+does not stop the run. Also, right after a document that created a supplier is confirmed, the server re-links the other
+PENDING documents with the same tax id: the supplier, and only the products that are certain (the supplier's own history
+or the one product of that exact name; never one that is merely similar). The open panel of one of them gets a stale token,
+so its next save reloads it with the supplier already linked; a document marked "Lista para confirmar" stays so while it
+still validates; the adjusted mark is not set.
 **Confirm timing (ETP-6615):** the body is `{updated?, timing?: {shareMs}}`. The batch confirm sends `timing.shareMs`
 = `round(dialogMs / N)` with every request, `dialogMs` being the time the user spent in the confirmation dialog (opened by
 "Confirmar" in the selection bar, until the user presses Confirm; "Reintentar" on a failed preview does not restart
@@ -545,8 +581,8 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   different cause and gives "varios motivos, revisa los documentos con errores". Stopping refusals and
   network errors are unchanged.
   **Duration:** the confirm and discard result toasts last 6 s on success and 10 s on warning or error, and
-  carry a close button (`toastOptions` in `InvoiceInboxPage.jsx`). Only those call sites: every other toast
-  keeps the global default (about 4 s).
+  carry a close button (`toastOptions` in `InvoiceInboxPage.jsx`). Also (ETP-6843) the toasts of files refused before sending and the
+  "close the panel to upload" notice. Other call sites keep the global default (about 4 s).
 - **Single, from the review panel** (header, ETP-6361: it moved from the footer to the right of the header, before the
   close X, next to "Marcar como revisada"): "Confirmar factura" is enabled on a PENDING_REVIEW or READY
   document with no required field pending and nothing saving (`canConfirm`; marking as reviewed is NOT
@@ -612,6 +648,43 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   `MISSING_FIELDS`. They show as a destructive banner (`confirmBlockers`, exact codes) and count in the
   pending counter, so Confirm stays disabled. `canConfirm` also accepts an ERROR / `MISSING_FIELDS`
   document once nothing is pending.
+  **Where each blocker is fixed (ETP-6843).** The banner says it and links to it (`InvoiceInboxWindowLink.jsx`, pure helpers in
+  `invoiceInboxLinks.js`; the link opens in a NEW tab so the panel keeps what is being typed; it shows only when the role can open the
+  window, `windowAccess` `read-only` / `full`, else the path stays as plain bold text):
+  - **Exchange rate** (`invoiceInboxBlockerExchangeRateBody`, also the confirm refusal `invoiceInboxConfirmErrorExchangeRate` and the red
+    line under the currency field `invoiceInboxReviewCurrencyNoRateError`): "Añádelo en {path} y pulsa «Volver a comprobar»…", `{path}` being
+    the menu path of the Conversion Rates window (route `/conversion-rates`, window 116), read from the menu labels (`useMenuLabel`, so it
+    follows the language) and the capability `currencyConversionV2` (the per-account flag `currency-conversion-v2`): flag OFF →
+    "Finanzas › Rangos de conversión" (menu entry `conversion-rates-legacy`), flag ON → "Configuración › Conversión de divisas"
+    (entry `conversion-rates`). The batch reason text (`invoiceInboxConfirmReasonExchangeRate`) is a plain toast line and has no link.
+  - **Vendor already in Etendo without a usable address** (`vendor.state === 'linked'`; ETP-6843, CP-01). The review answer carries the LIVE
+    address verdict of the vendor: `addressState`, `addressMissingKind` (`noLocation`: no address at all; `notBillTo`: it has addresses but none is
+    a billing one; absent while it has a usable one), `addressCreatable` (no address at all AND the document printed one) and `addressDraft`
+    (that printed address, the keys of the new-vendor form). `validation.missing` holds `vendorAddress` only while the vendor really lacks a usable
+    address (`missingDetail.vendorAddress` lists the draft's gaps with the structured flag on). What the person sees:
+    - `addressCreatable`: the vendor's card shows the SAME address form as a new vendor (`NewVendorAddress`: structured Calle / Número / Edificio
+      or the flat lines by the `structuredAddressForSepa` flag, postal code, city, country, region), PRE-FILLED from `addressDraft`, editable, with a
+      note: the address will be created on the vendor's Contacts record when the invoice is confirmed (`invoiceInboxReviewVendorAddressCreateNote`).
+      The tax id shown in it is the vendor's own and read only. Edits are `linkedVendorAddress` operations (`buildOp.linkedVendorAddress`, keys
+      `vendor:address:field:<key>` and `vendor:address:location` for country + region as ONE patch, like the new vendor's), through the same
+      apply / write queue; the optimistic copy merges them into `addressDraft`. Without write access the form is read only; a confirmed or discarded
+      document (`locked`) shows no form. No banner unless the draft is incomplete: then "La dirección del proveedor está incompleta" and the form marks
+      the missing fields from `missingDetail`.
+    - `notBillTo`: banner "El proveedor no tiene dirección de facturación" (`...NotBillToTitle` / `...NotBillToBody`): mark one address as billing in
+      Contacts, then re-check.
+    - `noLocation` without `addressCreatable` (the document printed no usable address, or an older answer without the verdict): banner "El proveedor
+      no tiene dirección" (`invoiceInboxBlockerVendorAddressTitle` / `...NoDocumentBody`): add one in Contacts, then re-check.
+    - The two Contacts banners have a link "Abrir proveedor en Contactos" (`/contacts/{vendorId}`, window 123, hidden without access) and the button
+      "Volver a comprobar", which waits for the saves in flight and re-reads the document (`recheck` of the editor = `flush` + the same re-read as
+      `retry`; no new endpoint) so the server re-validates the live address and the banner goes away once it is fixed; while it is still missing a line
+      says so (`...StillMissing`). The exchange-rate banner has the same button. The actions live in `BlockerActions`.
+    - Confirm refusals: `vendor_address_missing` and `vendor_address_not_bill_to` (422) re-read the document (so the right banner shows; the refusal
+      banner stays above it until the next check; `invoiceInboxConfirmErrorVendorAddressNotBillTo`, batch reason `...ReasonVendorAddressNotBillTo`);
+      `vendor_address_incomplete` of a LINKED vendor also re-reads it (fields marked) and says "La dirección que se creará en el proveedor está
+      incompleta{fields}" (`...IncompleteLinked`); the apply refusal `address_not_editable` (the vendor got an address meanwhile) is a reload code: the
+      document is re-read and the notice `invoiceInboxSaveErrorAddressNotEditable` shows. `unknown_region` / `region_country_mismatch` / `invalid_value`
+      use the existing texts. A 409 `vendor_exists` of a vendor without address reloads as before and lands on one of these banners (or the form), so there
+      is no loop. `createdVendorAddress` in the confirm answer needs no UI.
 - **Total mismatch policy (warn, do not block)**: a printed total that differs from the lines total never
   blocks a confirm; the invoice is created with the lines total. The panel keeps its existing
   "El total no coincide con el documento" banner. `totalMismatch` (read-only `header` field, Y/N column; Y or
@@ -771,6 +844,12 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
   load (a deploy, a dropped network) only the pane shows `invoiceInboxReviewViewerFailed` and a
   "Reintentar" button (`invoice-inbox-review-viewer-retry`); the form, lines, totals and confirm keep
   working. Retry remounts the boundary and creates a fresh `React.lazy` (a rejected one is cached).
+  A file that cannot be opened as a PDF (ETP-6843, QA CP-16: a corrupt or renamed file) no longer shows pdf.js's raw English message
+  ("Invalid PDF structure.") under the invoice heading: the shared `PdfViewer` takes an optional `errorMessage` prop (the heading;
+  omitted, it keeps `invoicePdfError` for every other consumer) and the inbox passes `invoiceInboxReviewViewerPdfError` ("No se pudo
+  mostrar el documento."). Under it a translated cause chosen by pdf.js's error name: `InvalidPDFException` →
+  `pdfViewerInvalidFile` ("El archivo está dañado o no es un PDF válido."), `PasswordException` → `pdfViewerPasswordProtected`,
+  `MissingPDFException` → `pdfViewerMissingFile`; any other error shows only the heading. The raw message goes to `console.warn`.
 - **Form** (`InvoiceInboxReviewForm.jsx` and its sections; all `readOnly` in S1; sections 22px
   apart, a 11px uppercase letter-spaced bold section title, 12px below it):
   - Banners at the TOP (`InvoiceInboxReviewBanners.jsx`, rules in `reviewBanners`): confirmed
@@ -844,8 +923,22 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       shape needs no SPA release; do not rely on them in QA.
     - Blocker banner of the `vendorAddress` code: a NEW vendor shows "La dirección del proveedor nuevo está incompleta" /
       "Completa la dirección para poder crear la factura." (`invoiceInboxBlockerVendorAddressIncompleteTitle` / `…Body`); a LINKED vendor
-      without address (server `addressState` MISSING) shows "El proveedor no tiene dirección" / "Completa la dirección del proveedor para
-      poder crear la factura." (`invoiceInboxBlockerVendorAddressTitle` / `…Body`, the original texts).
+      without address shows the form or the banners of "Vendor already in Etendo without a usable address" above (the original
+      `invoiceInboxBlockerVendorAddressBody` "Completa la dirección del proveedor…" stays only for a vendor that is neither new nor linked).
+    - "Clave NIF País Residencia" (ETP-6843, `InvoiceInboxReviewTaxIdKey.jsx`, `invoiceInboxTaxIdKey.js`): always shown for a NEW vendor (never for a
+      linked one), as a row right under the NIF/CIF | address row (`invoice-inbox-review-vendor-new-taxidkey`). An editable select over the AD list
+      `OBTIK_TaxIDKey`: 1 NIF, 2 NOI (IVA intracomunitario), 3 Pasaporte, 4 Documento oficial de identificación expedido por el país, 5 Certificado de
+      residencia fiscal, 6 Otro documento probatorio, 7 No censado (locale keys `invoiceInboxReviewTaxIdKey1..7`, label `invoiceInboxReviewFieldTaxIdKey`).
+      Prefilled from `vendor.extracted.taxIdKey` (`vendorView().taxIdKey`, "1" when the server sent none or an unknown code); a pick is autosaved as
+      `newVendor {fields: {taxIdKey}}` under the queue key `vendor:field:taxIdKey`. Read only without write access (the label as plain text).
+      The SPA never suggests a key itself: a country pick (or a tax id edit) sends ONLY that write; the server re-seeds the key while the stored one
+      still equals the seed of the old values (a key the person set is kept), and its answer (`replace(outcome.review)`) carries the new
+      `extracted.taxIdKey`, which the select shows (contract §7.3.1). At most ONE non-blocking hint shows under the row (`taxIdKeyHintKey`):
+      `invoiceInboxReviewTaxIdKeyHint` while the key is "1" and the tax id has the shape of no Spanish NIF / CIF / NIE (`getTaxIdError` of
+      `lib/taxIdValidation.js` answers the format error; a wrong check digit does not warn; a leading `ES` is ignored), or
+      `invoiceInboxReviewTaxIdKeySpanishHint` ("La clave no es NIF, pero el identificador fiscal parece español. Revisa la clave.") while the key is
+      2, 4, 5 or 6, the vendor reads as Spanish (country blank, resolving to Spain, or a printed text nobody recognises; never a country stored by id) and
+      the tax id is a VALID Spanish NIF / CIF / NIE (`invoice-inbox-review-vendor-new-taxidkey-hint`).
     - Country and region are saved as ONE `newVendor` patch under ONE queue key (`vendor:field:location`, `fields: {countryName, region}`):
       the server checks a region against the country of the same patch, and the write queue keeps one slot per key, so separate keys
       could replay a region before its country (`region_country_mismatch`). `countryName` is omitted only when nothing is stored (Spain by
@@ -887,6 +980,12 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       (`invoiceInboxCountry.js`, only officially assigned ISO 3166-1 codes, a name two countries share is dropped) and the selector is asked
       for the country's name in the UI language, then in English, then as printed; the option whose label is any known name of that ISO
       code wins (BUG-2). No backend change is needed.
+      ETP-6843 (QA CP-19): a printed country that is not exactly a code or a known name is also read tolerantly (`countryIso` falls back to
+      `tolerantCountryIso`, mirror of the server's resolver): the name without a leading "República [Federal|Oriental|Bolivariana|Islámica]
+      [de|del|de la…]" / "Rep." / "Republic of [the]" / "Reino de…" / "Kingdom of…", over the whole text and then over its last segment after a
+      comma or "·" ("República Argentina", "Buenos Aires, Argentina" → AR), case and accents ignored, accepted ONLY when it is exactly one known
+      country (never fuzzy; "Republic of China" is deliberately not read as China, it is Taiwan). The exact match is always tried first, so real
+      names ("República Dominicana", "República Democrática del Congo") are unchanged. The select then shows the country's name and the region unlocks.
     - Stored-value rule of `countryName` (`countryValueToStore(label, id)`): (1) the ISO code when the browser can name the picked country
       (`"ES"`); (2) else `id:<c_country_id>` of the picked option, for ANY non-empty option id (core ids are legacy numeric: `id:100` US,
       `id:105` NL, `id:106` ES; only a few are 32-hex), for the ~25 Etendo labels with no `Intl.DisplayNames` match such as "Estados Unidos
@@ -953,7 +1052,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     order breaks the field silently.
     Confirmed / discarded: the fields are disabled.
   - Líneas · {n} (`InvoiceInboxReviewLines.jsx`): columns Descripción | Cant. 62 | Precio 84 |
-    IVA 78 | Importe 86 | 34, header 12/600; each line has a second full-width row: the product
+    Impuesto 78 | Importe 86 | 34, header 12/600; each line has a second full-width row: the product
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
     icon, name, search key (tabular digits; ETP-6361 dropped the monospace face from the window: Inter only), "· Coincidencia exacta"; no "saved equivalence",
     decision 2; collapsed by default). A product resolved from invoice history displays its name and key
@@ -978,14 +1077,14 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     linked). A missing tax shows "—" in red. A NEW product's form (ETP-6361) has Nombre, Categoría and Unidad de
     medida (each picker becomes a search box "Buscar categoría…" / "Buscar unidad de medida…" when opened — opt-in
     `searchPlaceholder` of the shared `InlineSearchCombo`, no "+ Crear" entry) and, under them, a DISABLED "Impuesto"
-    field: "IVA {rate} % · el de la línea", or "Asigna el IVA en la línea" while the line has no tax. ONE red line below the table joins the active errors
+    field: "Impuesto {rate} % · el de la línea", or "Asigna el impuesto en la línea" while the line has no tax (es_AR: "Asigná el impuesto en la línea"). ONE red line below the table joins the active errors
     (unresolved products, missing tax, "La factura no tiene importe") with " · "; with no lines the
     table shows only its header. "Añadir línea" (ghost, plus
     icon) and each line's trash (the `DataTable` row-delete pattern, decision 5: visible on hover
     and keyboard focus) are inert. Confirmed / discarded: the compact list (description, muted
-    "{searchKey} · {qty} × {price} · IVA {rate}%", amount).
-  - Totals card (`InvoiceInboxReviewTotals.jsx`): base and one "IVA {rate}% s/ {base}" row per
-    rate at 14px, then the Total on a muted band with top border ("Total" 15/700, a red asterisk,
+    "{searchKey} · {qty} × {price} · Impuesto {rate}%", amount).
+  - Totals card (`InvoiceInboxReviewTotals.jsx`): base and one "Impuesto {rate}% s/ {base}" row per
+    rate (with a per-line tax: "Impuesto {rate}% por línea s/ {base}") at 14px, then the Total on a muted band with top border ("Total" 15/700, a red asterisk,
     the amount at 20px extra-bold), from the lines (`computeTotals`); always shown, with zeros when
     there are no lines. The Total is ALWAYS the lines total (`documentTotal`), also when the document printed
     another one (the banner below carries that gap); on a CONFIRMED row it is the grand total of the created
@@ -1016,7 +1115,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
   SPA never computes `adjusted` or the verdict, it shows what the server answers):
   - Save model (`useInvoiceInboxReviewEditor.js`, wraps `useInvoiceInboxReview`): every edit is ONE
     operation (`setHeader`, `setLine`, `addLine`, `removeLine`, `selectVendor`, `newVendor`,
-    `selectProduct`, `newProduct`; builders in `buildOp`) sent by `applyOperations`
+    `linkedVendorAddress` (ETP-6843), `selectProduct`, `newProduct`; builders in `buildOp`) sent by `applyOperations`
     (`POST .../header/{id}/action/apply`, body `{updated, operations}`, `timeout: 0`) through
     `useRecordWriteQueue` keyed by the document: one write in flight, field edits coalesce by key
     (`header:documentNo`, `line:<index>:<field>`, last value wins), structural / resolution operations
@@ -1032,7 +1131,7 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
     (`flush`) and stay put if one failed. A `beforeunload` guard is armed while saving.
   - Header: Nº factura (text, over 20 characters the server reports `REFERENCE_TOO_LONG`, shown under the
     field) and the date (shared `DateField`; the printed raw date is shown as a hint when it could not be parsed).
-  - Lines: Descripción | Cant. | Precio | **Dto. %** | IVA | Importe | trash, grid
+  - Lines: Descripción | Cant. | Precio | **Dto. %** | Impuesto | Importe | trash, grid
     `minmax(0,1fr) 54 74 52 72 80 30` (description 134px at the 560px pane; ETP-6361 widened IVA from 56 to 72 for its selector). Below 460px of inner width
     (ResizeObserver) each line stacks: description + trash, then the five numbers in a row with small
     visible labels (the header row is hidden). The VAT cell (ETP-6361) is the ONE compact tax selector of the line: it shows the effective rate (`taxRate`, else the resolved tax's `rate`), its menu lists the full tax names with a check on the chosen one (see "Tax by id"); a read-only panel shows the rate as plain text. The tax is

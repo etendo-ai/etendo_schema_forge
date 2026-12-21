@@ -23,6 +23,8 @@ import { join } from 'node:path';
 
 const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es_ES.json'), 'utf8')).genericLabels;
 const L = (key, params = {}) => String(labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => params[k] ?? '');
+// ETP-6843: the menu path a rate text names (no flag, no window access in these tests: plain bold text, not a link).
+const RATES_PATH = 'Finance \u203A Conversion Rates';
 
 vi.mock('@/i18n', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -359,7 +361,7 @@ describe('editing — negative tax rates (withholding)', () => {
     }));
     const ids = screen.getAllByTestId(/^invoice-inbox-review-total-tax-.*$/).filter((el) => !el.dataset.testid.endsWith('-label')).map((el) => el.dataset.testid);
     expect(ids).toEqual(['invoice-inbox-review-total-tax--10', 'invoice-inbox-review-total-tax--5', 'invoice-inbox-review-total-tax-21']);
-    expect(tid('invoice-inbox-review-total-tax--10-label')).toHaveTextContent('IVA -10%');
+    expect(tid('invoice-inbox-review-total-tax--10-label')).toHaveTextContent('Impuesto -10%');
     expect(tid('invoice-inbox-review-total-tax--10')).toHaveTextContent(M(-10));
     expect(tid('invoice-inbox-review-total-tax--5')).toHaveTextContent(M(-5));
     expect(tid('invoice-inbox-review-total-tax-21')).toHaveTextContent(M(21));
@@ -1559,7 +1561,7 @@ describe('editing — D and L tax rows (ETP-6050 S2)', () => {
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['invoice-inbox-review-total-tax-10', 'invoice-inbox-review-total-tax-10-L']);
     expect(tid('invoice-inbox-review-total-tax-10')).toHaveTextContent(M(10));
     expect(tid('invoice-inbox-review-total-tax-10-L')).toHaveTextContent(M(5));
-    expect(tid('invoice-inbox-review-total-tax-10-label')).toHaveTextContent(`IVA 10% s/ ${M(100)}`);
+    expect(tid('invoice-inbox-review-total-tax-10-label')).toHaveTextContent(`Impuesto 10% s/ ${M(100)}`);
     expect(tid('invoice-inbox-review-total-tax-10-L-label')).toHaveTextContent(L('invoiceInboxReviewTotalTaxLine', { rate: '10', base: M(50) }));
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(165));
   });
@@ -2298,7 +2300,7 @@ describe('editing — currency field (ETP-6051)', () => {
     withFlag.unmount();
     await mountLoaded(makeReview({}, { validation: { missing: ['exchangeRate'] } }));
     expect(tid('invoice-inbox-review-banner-blocker-exchangeRate')).toHaveTextContent(L('invoiceInboxBlockerExchangeRateTitle'));
-    expect(tid('invoice-inbox-review-banner-blocker-exchangeRate-body')).toHaveTextContent(L('invoiceInboxBlockerExchangeRateBody'));
+    expect(tid('invoice-inbox-review-banner-blocker-exchangeRate-body')).toHaveTextContent(L('invoiceInboxBlockerExchangeRateBody', { path: RATES_PATH }));
   });
 
   it('the ambiguous-symbol notice shows ONCE per symbol with the used ISO code', async () => {
@@ -2343,7 +2345,7 @@ describe('editing — currency field (ETP-6051)', () => {
       await mountLoaded(makeReview({}, { validation: { missing: ['exchangeRate'] } }));
       expect(wrap()).toHaveAttribute('aria-invalid', 'true');
       expect(wrap().className).toContain('[&_[data-testid=currency-rate-trigger]]:border-destructive');
-      expect(err()).toHaveTextContent(L('invoiceInboxReviewCurrencyNoRateError'));
+      expect(err()).toHaveTextContent(L('invoiceInboxReviewCurrencyNoRateError', { path: RATES_PATH }));
       expect(wrap()).toContainElement(err());
     });
 
@@ -2351,7 +2353,7 @@ describe('editing — currency field (ETP-6051)', () => {
       await mountLoaded(makeReview({}, { header: { currencyUnavailable: 'CHF' }, validation: { missing: ['exchangeRate'] } }));
       expect(wrap()).toHaveAttribute('aria-invalid', 'true');
       expect(err()).toHaveTextContent(L('invoiceInboxReviewCurrencyUnavailableError', { code: 'CHF' }));
-      expect(err()).not.toHaveTextContent(L('invoiceInboxReviewCurrencyNoRateError'));
+      expect(err()).not.toHaveTextContent(L('invoiceInboxReviewCurrencyNoRateError', { path: RATES_PATH }));
     });
 
     it('currencyUnavailable as a boolean uses the printed currencyRaw as the code', async () => {

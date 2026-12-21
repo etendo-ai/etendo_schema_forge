@@ -344,6 +344,41 @@ async function requestDefaultTax({ token, apiBaseUrl, taxContext, partnerAddress
 }
 
 /**
+ * ETP-6843 (CP-30): the `name` of a location to create — what the contacts location editor stores ("city, address1",
+ * see `LocationEditorModal.buildSavePayload`). The location a caller hands over may carry none (the descriptor
+ * does not control that form); the create is refused without a name, so it is derived here. Blank when there is
+ * neither city nor address line (the caller's own value, if any, was kept before reaching this).
+ *
+ * Same rule as the server's `InvoiceInboxConfirmSeeds.locationName` (docs/plans/ETP-6361-api-contract.md, 7.3): when
+ * "<city>, <line>" exceeds the 60 characters of the name column, the city is kept and the line is cut to
+ * 60 - len(city) - 2 characters, then trailing spaces and commas (only those) are dropped; a line that leaves
+ * nothing is dropped with its separator; a city of 58+ characters is cut to 60 the same way; with no city the line
+ * is cut to 60. The name never starts with a dot or a space.
+ */
+const LOCATION_NAME_MAX_LENGTH = 60;
+const LOCATION_NAME_SEPARATOR = ', ';
+
+function stripTrailing(text) {
+  return text.replace(/[ ,]+$/, '');
+}
+
+function shortenedLocationName(city, line) {
+  if (!city) return stripTrailing(line.slice(0, LOCATION_NAME_MAX_LENGTH));
+  const room = LOCATION_NAME_MAX_LENGTH - city.length - LOCATION_NAME_SEPARATOR.length;
+  if (room <= 0) return stripTrailing(city.slice(0, LOCATION_NAME_MAX_LENGTH));
+  const cut = stripTrailing(line.slice(0, room));
+  return cut ? `${city}${LOCATION_NAME_SEPARATOR}${cut}` : city;
+}
+
+function locationName(location) {
+  const address1 = location?.addressLine1 ?? location?.address1 ?? location?.address;
+  const [city, line] = [location?.city, address1].map((part) => (nonBlank(part) ? String(part).trim() : ''));
+  const joined = [city, line].filter(Boolean).join(LOCATION_NAME_SEPARATOR);
+  const name = joined.length <= LOCATION_NAME_MAX_LENGTH ? joined : shortenedLocationName(city, line);
+  return name.replace(/^[. ]+/, '');
+}
+
+/**
  * Resolve the vendor BP. Returns one of:
  *   - { bpId, bpCreate: null, locationCreate: null }   — existing BP found
  *   - { bpId: null, bpCreate, locationCreate? }        — user filled the popup
@@ -377,7 +412,11 @@ async function resolveBpOrAskUser({ token, apiBaseUrl, safe, askUserForBp }) {
       spec: 'contacts',
       entity: 'locationAddress',
       parentRef: 'bp',
-      body: { ...location, businessPartner: '$ref:bp' },
+      body: {
+        ...location,
+        ...(nonBlank(location.name) || !locationName(location) ? {} : { name: locationName(location) }),
+        businessPartner: '$ref:bp',
+      },
     }
     : null;
   return { bpId: null, bpCreate, locationCreate };

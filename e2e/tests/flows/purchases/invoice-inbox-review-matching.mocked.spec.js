@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendor.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendorAddress.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewTaxIdKey.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxTaxIdKey.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useCountryIdByName.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPickers.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx
@@ -28,6 +30,9 @@ const tid = (page, id) => page.getByTestId(id);
 const applied = (state) => (state.applied ?? []).filter((w) => w.kind === 'apply');
 const ops = (state) => applied(state).flatMap((w) => w.body.operations);
 const vendorOps = (state) => ops(state).filter((o) => o.op === 'selectVendor' || o.op === 'newVendor');
+/** The new-vendor writes of the country / region patch, and those of the "Clave NIF País Residencia" (its own op, never mixed). */
+const locationOps = (state) => vendorOps(state).filter((o) => o.fields && ('countryName' in o.fields || 'region' in o.fields));
+const keyOps = (state) => vendorOps(state).filter((o) => o.fields && 'taxIdKey' in o.fields);
 
 const row = (id, status) => ({ id, status, fileName: `${id}.pdf`, source: 'UPLOAD', created: '2026-08-10T09:30:00Z' });
 
@@ -133,6 +138,11 @@ function applyOp(doc, op, state) {
       if (op.fields && 'countryName' in op.fields && !('region' in op.fields) && op.fields.countryName !== extracted.countryName) {
         delete next.region;
         delete next.regionName;
+      }
+      // A server that re-seeds the "Clave NIF País Residencia" from the country id (`state.reseedKey`: country id -> key).
+      if (state.reseedKey && op.fields && 'countryName' in op.fields && !('taxIdKey' in op.fields)) {
+        const reseeded = state.reseedKey[String(next.countryName).replace(/^id:/, '')];
+        if (reseeded) next.taxIdKey = reseeded;
       }
       if (op.fields && 'region' in op.fields) {
         const country = state.catalog.countries.find((c) => c.id === String(next.countryName ?? '').replace(/^id:/, '') || c.name === (next.countryName || 'España'));
@@ -485,8 +495,8 @@ for (const [label, flag] of [['flag ON', true], ['flag OFF', false]]) {
       await openDoc(page, state, flag);
       await expect(regionChip(page)).toHaveText('Madrid');
       await pickCountry(page, 'FR');
-      await expect.poll(() => vendorOps(state).length).toBe(1);
-      expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'FR', region: '' } }]);
+      await expect.poll(() => locationOps(state).length).toBe(1);
+      expect(locationOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'FR', region: '' } }]);
       await expect(regionChip(page)).toHaveCount(0);
       await regionCombo(page).click();
       await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-IDF')).toBeVisible();
@@ -627,8 +637,8 @@ test.describe('Invoice Inbox review — new vendor country as ISO code', () => {
     const state = newVendorState();
     await openDoc(page, state, true);
     await pickCountry(page, 'DE');
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'DE' } }]);
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    expect(locationOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'DE' } }]);
   });
 
   test('a vendor stored with the label "España" reopens with Región enabled and its region chip', async ({ page }) => {
@@ -666,6 +676,116 @@ test.describe('Invoice Inbox review — new vendor country as ISO code', () => {
   });
 });
 
+test.describe('Invoice Inbox review — new vendor, "Clave NIF País Residencia"', () => {
+  const KEY = 'invoice-inbox-review-vendor-new-taxidkey';
+  const keyTrigger = (page) => tid(page, KEY);
+  const keyHint = (page) => tid(page, 'invoice-inbox-review-vendor-new-taxidkey-hint');
+  async function pickKey(page, code) {
+    await keyTrigger(page).click();
+    await tid(page, `${KEY}-option-${code}`).click();
+  }
+
+  for (const flag of [true, false]) {
+    test(`is a select under the tax id, prefilled from the server's seed (structured address ${flag ? 'ON' : 'OFF'})`, async ({ page }) => {
+      const state = newVendorState({ taxId: '30-71564823-3', taxIdKey: '4' });
+      await openDoc(page, state, flag);
+      await expect(keyTrigger(page)).toBeVisible();
+      await expect(keyTrigger(page)).toHaveAttribute('data-value', '4');
+      await expect(keyTrigger(page)).toContainText('Documento oficial de identificación expedido por el país');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-taxidkey-field')).toContainText('Clave NIF País Residencia');
+      expect(applied(state)).toHaveLength(0);
+    });
+  }
+
+  test('a document the server seeded no key for shows the NIF key', async ({ page }) => {
+    const state = newVendorState();
+    await openDoc(page, state, true);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '1');
+    await expect(keyTrigger(page)).toContainText('NIF');
+  });
+
+  test('is not shown for a vendor that is linked', async ({ page }) => {
+    const state = seed(undefined);
+    await openDoc(page, state);
+    await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
+    await expect(keyTrigger(page)).toHaveCount(0);
+  });
+
+  test('lists the seven keys, and picking one sends it as a newVendor field and shows it', async ({ page }) => {
+    const state = newVendorState();
+    await openDoc(page, state, true);
+    await keyTrigger(page).click();
+    for (const code of ['1', '2', '3', '4', '5', '6', '7']) await expect(tid(page, `${KEY}-option-${code}`)).toBeVisible();
+    await tid(page, `${KEY}-option-3`).click();
+    await expect.poll(() => keyOps(state).length).toBe(1);
+    expect(keyOps(state)).toEqual([{ op: 'newVendor', fields: { taxIdKey: '3' } }]);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '3');
+    await expect(keyTrigger(page)).toContainText('Pasaporte');
+  });
+
+  test('a country pick sends the country alone; the select follows the key the server re-seeds (EU 2, then Spain 1)', async ({ page }) => {
+    const state = newVendorState();
+    state.reseedKey = { FR: '2', ES: '1' };
+    await openDoc(page, state, true);
+    await pickCountry(page, 'FR');
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '2');
+    await pickCountry(page, 'ES');
+    await expect.poll(() => locationOps(state).length).toBe(2);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '1');
+    expect(keyOps(state)).toEqual([]);
+  });
+
+  test('a key the person picked is never replaced by a later country pick', async ({ page }) => {
+    const state = newVendorState();
+    await openDoc(page, state, true);
+    await pickKey(page, '3');
+    await expect.poll(() => keyOps(state).length).toBe(1);
+    await pickCountry(page, 'FR');
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '3');
+    expect(keyOps(state)).toEqual([{ op: 'newVendor', fields: { taxIdKey: '3' } }]);
+  });
+
+  test('a country the browser cannot name (Holanda) sends no key op; the select shows the key the server answered', async ({ page }) => {
+    const state = newVendorState();
+    state.reseedKey = { [NL_ID]: '2' };
+    await openDoc(page, state, true);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '1');
+    await pickCountry(page, NL_ID);
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '2');
+    expect(locationOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(NL_ID) } }]);
+    expect(keyOps(state)).toEqual([]);
+  });
+
+  test('with the key NIF and a tax id that is no Spanish one it warns; changing the key takes the warning away', async ({ page }) => {
+    const state = newVendorState({ taxId: 'FR64443061841', taxIdKey: '1', address: 'Rue de Rivoli 1', city: 'Paris', postalCode: '75001', countryName: 'FR' });
+    await openDoc(page, state, true);
+    await expect(keyHint(page)).toContainText('La clave es NIF, pero el identificador fiscal no parece un NIF, CIF o NIE español');
+    await pickKey(page, '2');
+    await expect(keyHint(page)).toHaveCount(0);
+    // The warning never blocks: the document stays confirmable (no key-related pending piece).
+    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+  });
+
+  test('a Spanish vendor with a key that is not NIF warns, never blocks, and the warning goes with the key', async ({ page }) => {
+    const state = newVendorState({ taxId: 'B12345674', taxIdKey: '4', address: 'Calle Mayor 1', city: 'Madrid', postalCode: '28001', countryName: 'ES' });
+    await openDoc(page, state, true);
+    await expect(keyHint(page)).toContainText('La clave no es NIF, pero el identificador fiscal parece español. Revisa la clave.');
+    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+    await pickKey(page, '1');
+    await expect(keyHint(page)).toHaveCount(0);
+  });
+
+  test('the Spanish-id hint is not shown for a vendor of another country', async ({ page }) => {
+    const state = newVendorState({ taxId: 'B12345674', taxIdKey: '2', countryName: 'FR' });
+    await openDoc(page, state, true);
+    await expect(keyTrigger(page)).toHaveAttribute('data-value', '2');
+    await expect(keyHint(page)).toHaveCount(0);
+  });
+});
+
 test.describe('Invoice Inbox review — country then region during an open save', () => {
   test('a quick region pick right after a country pick ends as ONE op {countryName, region}, with no refusal', async ({ page }) => {
     const state = newVendorState();
@@ -675,8 +795,8 @@ test.describe('Invoice Inbox review — country then region during an open save'
     await regionCombo(page).click();
     await tid(page, 'inline-add-option-inbox-vendor-region-R-BY').click();
     await expect(regionChip(page)).toHaveText('Baviera');
-    await expect.poll(() => (state.applied ?? []).at(-1)?.body.operations.at(-1)?.fields?.region).toBe('R-BY');
-    expect(vendorOps(state).at(-1)).toEqual({ op: 'newVendor', fields: { countryName: 'DE', region: 'R-BY' } });
+    await expect.poll(() => locationOps(state).at(-1)?.fields?.region).toBe('R-BY');
+    expect(locationOps(state).at(-1)).toEqual({ op: 'newVendor', fields: { countryName: 'DE', region: 'R-BY' } });
     expect((state.applied ?? []).every((w) => w.status === 200)).toBe(true);
     await expect(regionChip(page)).toHaveText('Baviera');
   });
@@ -757,13 +877,13 @@ test.describe('Invoice Inbox review — country stored by its id', () => {
     const state = newVendorState({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
     await openDoc(page, state, true);
     await pickCountry(page, US_ID);
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: '' } }]);
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    expect(locationOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: '' } }]);
     await expect(regionChip(page)).toHaveCount(0);
     await regionCombo(page).click();
     await tid(page, 'inline-add-option-inbox-vendor-region-R-NY').click();
-    await expect.poll(() => vendorOps(state).length).toBe(2);
-    expect(vendorOps(state)[1]).toEqual({ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: 'R-NY' } });
+    await expect.poll(() => locationOps(state).length).toBe(2);
+    expect(locationOps(state)[1]).toEqual({ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: 'R-NY' } });
     await expect(regionChip(page)).toHaveText('Nueva York');
   });
 
@@ -806,8 +926,9 @@ test.describe('Invoice Inbox review — country stored by its id', () => {
     await expect(regionCombo(page)).toBeVisible();
     expect(applied(state)).toHaveLength(0);
     await pickCountry(page, NL_ID);
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(NL_ID) } }]);
+    await expect.poll(() => locationOps(state).length).toBe(1);
+    expect(locationOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(NL_ID) } }]);
+    expect(keyOps(state)).toEqual([]);
   });
 });
 
