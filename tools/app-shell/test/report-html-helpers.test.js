@@ -1,3 +1,4 @@
+// @covers templates/reports/helpers/report-html-helpers.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReportHelpers } from '../../../templates/reports/helpers/report-html-helpers.js';
@@ -80,5 +81,45 @@ describe('report-html-helpers — formatNumber', () => {
   it('respects a custom numberFormat option (e.g. 2 fixed decimals for tax-report percentages)', () => {
     const { formatNumber } = createReportHelpers({ numberFormat: { minimumFractionDigits: 2, maximumFractionDigits: 2 } });
     assert.equal(formatNumber(21), '21,00');
+  });
+});
+
+// ETP-6719 — csvSep / csvNum / csvField(';') on the live helper set
+describe('report-html-helpers — csvSep / csvNum (ETP-6719)', () => {
+  const { csvSep, csvNum, csvField } = createReportHelpers();
+  const opt = (locale) => ({ data: { root: { meta: { locale } } } });
+
+  it('csvSep is always ";", whatever the locale or a missing one', () => {
+    for (const o of [opt('es_ES'), opt('es_AR'), opt('en_US'), opt(undefined), {}, undefined]) {
+      assert.equal(csvSep(o), ';');
+    }
+  });
+
+  it('csvNum writes a plain number with a decimal comma in every locale, unquoted and not neutralized', () => {
+    assert.equal(csvNum(-57.27, opt('es_ES')), '-57,27');
+    assert.equal(csvNum('2504.85', opt('es_ES')), '2504,85');
+    assert.equal(csvNum(3, opt('es_ES')), '3');
+    assert.equal(csvNum(-57.27, opt('en_US')), '-57,27');
+    assert.equal(csvNum('2504.85', opt('en_US')), '2504,85');
+    assert.equal(csvNum(-57.27), '-57,27');
+  });
+
+  it('csvNum sends anything that is not a plain number through csvField', () => {
+    assert.equal(csvNum('=1+1', opt('es_ES')), "'=1+1");
+    assert.equal(csvNum('-1+1', opt('es_ES')), "'-1+1");
+    assert.equal(csvNum('-1+1', opt('en_US')), "'-1+1");
+    assert.equal(csvNum('a;b', opt('es_ES')), '"a;b"');
+    assert.equal(csvNum('1.2.3', opt('es_ES')), '1.2.3');
+  });
+
+  it('csvNum is empty for null, undefined and the empty string', () => {
+    assert.equal(csvNum(null, opt('es_ES')), '');
+    assert.equal(csvNum(undefined, opt('es_ES')), '');
+    assert.equal(csvNum('', opt('es_ES')), '');
+  });
+
+  it('csvField quotes a value containing ";"', () => {
+    assert.equal(csvField('a;b'), '"a;b"');
+    assert.equal(csvField('plain'), 'plain');
   });
 });

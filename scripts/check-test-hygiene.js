@@ -5,6 +5,8 @@
 //   2. `@covers` pointing to a path that does not exist
 //   3. a NEW test file named after a ticket (etp-?\d{4})
 //   4. heuristic: a new Vitest `it`/`test` block with no assertion
+//   5. heuristic: a new `test()` in a `*.mocked.spec.js` whose title repeats a Vitest test title
+//      (the behavior belongs to one layer only: see "Which layer" in the policy)
 //
 // Usage:
 //   node scripts/check-test-hygiene.js --base <sha> --head <sha> [--mode annotate|block]
@@ -166,12 +168,81 @@ export function findAssertionlessBlocks(src, addedLines = null) {
   return found.sort((a, b) => a.line - b.line);
 }
 
+const MOCKED_SPEC_RE = /\.mocked\.spec\.[cm]?[jt]sx?$/;
+// Below this many words a shared title is too generic ("renders", "shows the error") to mean
+// the same behavior.
+const MIN_TITLE_TOKENS = 3;
+// Share of words two titles must have in common (Dice coefficient) to count as the same one.
+const TITLE_SIMILARITY = 0.85;
+
+export function isMockedSpec(path) {
+  return MOCKED_SPEC_RE.test(path);
+}
+
+/**
+ * Title of every `it`/`test` block, from its first string argument, with its line.
+ * `.skip` and `.each` blocks are ignored; so is a title that is not a string literal.
+ * With `addedLines`, only blocks that start on an added line are returned.
+ */
+export function listTestTitles(src, addedLines = null) {
+  const found = [];
+  const starts = lineStarts(src);
+  for (const m of src.matchAll(TEST_CALL_RE)) {
+    if (/\.skip/.test(m[3])) continue;
+    const callStart = m.index + m[1].length;
+    const line = lineOf(starts, callStart);
+    if (addedLines && !addedLines.has(line)) continue;
+    const open = src.indexOf('(', callStart);
+    const name = (src.slice(open + 1).match(/^\s*(['"`])((?:\\.|(?!\1).)*)\1/) || [])[2];
+    if (name) found.push({ line, name });
+  }
+  return found;
+}
+
+/** Lowercase words of a title, with interpolations and printf placeholders dropped. */
+export function normalizeTitle(title) {
+  return title
+    .toLowerCase()
+    .replace(/\$\{[^}]*\}|%[sdifjo#%]|\$\w+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/** Lookup structure for {@link findSimilarTitle}, built from Vitest test titles. */
+export function buildTitleIndex(titles) {
+  const exact = new Map();
+  const entries = [];
+  for (const title of titles) {
+    const norm = normalizeTitle(title);
+    const tokens = new Set(norm.split(' ').filter(Boolean));
+    if (tokens.size < MIN_TITLE_TOKENS || exact.has(norm)) continue;
+    exact.set(norm, title);
+    entries.push({ title, tokens });
+  }
+  return { exact, entries };
+}
+
+/** The indexed title equal or nearly equal to `title`, or null. */
+export function findSimilarTitle(title, index) {
+  const norm = normalizeTitle(title);
+  const tokens = new Set(norm.split(' ').filter(Boolean));
+  if (tokens.size < MIN_TITLE_TOKENS) return null;
+  if (index.exact.has(norm)) return index.exact.get(norm);
+  for (const entry of index.entries) {
+    let shared = 0;
+    for (const token of tokens) if (entry.tokens.has(token)) shared += 1;
+    if ((2 * shared) / (tokens.size + entry.tokens.size) >= TITLE_SIMILARITY) return entry.title;
+  }
+  return null;
+}
+
 /**
  * Pure core: findings for one changed test file.
  * @param {object} file { path, status: 'A'|'M'|'R', src, addedLines?: Set<number> }
  * @param {(path: string) => boolean} pathExists repo-relative existence check
+ * @param {object} [context] { vitestTitles?: index from buildTitleIndex }
  */
-export function checkFile({ path, status, src, addedLines = null }, pathExists) {
+export function checkFile({ path, status, src, addedLines = null }, pathExists, { vitestTitles = null } = {}) {
   const findings = [];
   const isNew = status === 'A' || status === 'R';
   const covers = parseCoversWithLines(src);
@@ -190,6 +261,18 @@ export function checkFile({ path, status, src, addedLines = null }, pathExists) 
   if (isVitestFile(path)) {
     for (const { line, name } of findAssertionlessBlocks(src, isNew ? null : addedLines)) {
       findings.push({ path, line, rule: 'no-assertion', message: `test block has no expect()/assert call${name ? `: "${name}"` : ''} (heuristic)` });
+    }
+  }
+  if (vitestTitles && isMockedSpec(path)) {
+    for (const { line, name } of listTestTitles(src, isNew ? null : addedLines)) {
+      const twin = findSimilarTitle(name, vitestTitles);
+      if (!twin) continue;
+      findings.push({
+        path,
+        line,
+        rule: 'mocked-duplicates-vitest',
+        message: `mocked test "${name}" repeats the Vitest test "${twin}": test it in Vitest only, or as a step of a flow test (heuristic)`,
+      });
     }
   }
   return findings;
@@ -225,6 +308,24 @@ function git(args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
+// Same file sets as isVitestFile, as git pathspecs.
+const VITEST_PATHSPECS = [
+  ':(glob)**/*.vitest.js', ':(glob)**/*.vitest.jsx', ':(glob)**/*.vitest.ts', ':(glob)**/*.vitest.tsx',
+  ':(glob)tools/app-shell/src/**/*.spec.js', ':(glob)tools/app-shell/src/**/*.spec.jsx',
+  ':(glob)tools/app-shell/src/**/*.spec.ts', ':(glob)tools/app-shell/src/**/*.spec.tsx',
+];
+
+/** Titles of the Vitest tests at `rev`, read one line at a time (multi-line titles are missed). */
+function vitestTitlesAt(rev) {
+  let out = '';
+  try {
+    out = git(['grep', '-h', '-E', '(^|[^.$[:alnum:]_])(it|test)[.a-z]*[[:space:]]*\\([[:space:]]*[\'"`]', rev, '--', ...VITEST_PATHSPECS]);
+  } catch (error) {
+    if (error.status !== 1) throw error; // 1 = no match
+  }
+  return out.split('\n').flatMap((line) => listTestTitles(line).map(({ name }) => name));
+}
+
 function parseArgs(argv) {
   const opts = { mode: process.env.TEST_HYGIENE_MODE || 'annotate' };
   for (let i = 0; i < argv.length; i += 1) {
@@ -248,10 +349,11 @@ export function main(argv) {
   let findings;
   try {
     files = parseNameStatus(git(['diff', '--name-status', '-M', range]));
+    const vitestTitles = files.some(({ path }) => isMockedSpec(path)) ? buildTitleIndex(vitestTitlesAt(head)) : null;
     findings = files.flatMap(({ path, status }) => {
       const src = git(['show', `${head}:${path}`]);
       const addedLines = status === 'M' ? parseAddedLines(git(['diff', '-U0', range, '--', path])) : null;
-      return checkFile({ path, status, src, addedLines }, pathExists);
+      return checkFile({ path, status, src, addedLines }, pathExists, { vitestTitles });
     });
   } catch (error) {
     // A git failure (shallow clone, missing ref) is an infrastructure problem, not a

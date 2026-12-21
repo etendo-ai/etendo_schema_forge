@@ -64,6 +64,17 @@ describe('useInvoiceInboxConfirmPreview', () => {
     });
   });
 
+  it('totalMismatch comes from the live review, not from the (stale) list row flag', async () => {
+    const lines = [{ quantity: 1, unitPrice: 100, taxRate: 21 }];
+    mockFetchReview
+      .mockResolvedValueOnce(okReview({ document: { header: { totalSource: 'printed', totalAmount: 121 }, lines } }))
+      .mockResolvedValueOnce(okReview({ document: { header: { totalSource: 'printed', totalAmount: 150 }, lines } }));
+    const { result } = renderHook(() => useInvoiceInboxConfirmPreview(apiFetch));
+    await act(async () => { await result.current.open([row('A', 'READY', { totalMismatch: 'Y' }), row('B', 'READY', { totalMismatch: 'N' })]); });
+    expect(result.current.preview.rows[0].totalMismatch).toBe(false);
+    expect(result.current.preview.rows[1].totalMismatch).toBe(true);
+  });
+
   it('blocks a row the live review finds not confirmable', async () => {
     mockFetchReview.mockResolvedValue(okReview({ status: 'CONFIRMED' }));
     const { result } = renderHook(() => useInvoiceInboxConfirmPreview(apiFetch));

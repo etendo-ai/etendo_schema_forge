@@ -68,6 +68,13 @@ body { font-family: var(--font-sans); font-size: 13px; line-height: 18px; color:
 .inv-verifactu-qr-img { width:151px; height:151px; padding:23px; box-sizing:content-box; background:#fff; display:block; margin:0 auto; }
 .inv-verifactu-qr-caption { font-size:13px; color:var(--fg-1); line-height:17px; }
 
+/* TicketBAI QR (ETP-6598): an ISO/IEC 18004 symbol at level M, 30x30 to 40x40mm, with the
+   TicketBAI identifier printed above it (as classic's TBAI_Invoice.jrxml does). Same 40mm
+   geometry and quiet zone as the Verifactu block, which sits inside that range. */
+.inv-tbai-qr { text-align:center; }
+.inv-tbai-qr-id { font-size:13px; color:var(--fg-1); line-height:17px; word-break:break-all; }
+.inv-tbai-qr-img { width:151px; height:151px; padding:23px; box-sizing:content-box; background:#fff; display:block; margin:0 auto; }
+
 /* Shared company atom */
 .inv-company-name { font-weight:700; font-size:16px; line-height:22px; letter-spacing:-0.01em; color:var(--fg-1); }
 .inv-company-lines { color:var(--fg-2); font-size:12px; line-height:18px; }
@@ -161,7 +168,16 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
        legal literals (they match classic's AD messages ETVFAC_fiscal_QR /
        ETVFAC_verifiable_AEAT, whose en_US translation is identical), so they are NOT
        routed through {{labels}}. --}}
-  {{#if verifactuQrDataUrl}}
+  {{!-- TicketBAI QR (ETP-6598) — the Diputacion Foral URL (EM_Tbai_Url) with the TicketBAI
+       identifier above it, as classic's TBAI_Invoice.jrxml prints them. The data builders
+       (buildInvoiceData / SalesInvoicePrintableData) fill at most ONE of ticketbaiQrDataUrl
+       and verifactuQrDataUrl (TicketBAI first); the else-chain keeps it one block even so. --}}
+  {{#if ticketbaiQrDataUrl}}
+  <div class="inv-tbai-qr">
+    {{#if ticketbaiId}}<div class="inv-tbai-qr-id">{{ticketbaiId}}</div>{{/if}}
+    <img class="inv-tbai-qr-img" src="{{ticketbaiQrDataUrl}}" alt="TicketBAI">
+  </div>
+  {{else if verifactuQrDataUrl}}
   <div class="inv-verifactu-qr">
     <div class="inv-verifactu-qr-label">QR Tributario:</div>
     <img class="inv-verifactu-qr-img" src="{{verifactuQrDataUrl}}" alt="QR Tributario">

@@ -228,6 +228,7 @@ vi.mock('@phosphor-icons/react', () => ({
   WarningIcon: () => <svg data-testid="icon-alert-triangle" />,
   XIcon: () => <svg data-testid="icon-x" />,
   InfoIcon: () => <svg data-testid="icon-info" />,
+  CircleNotchIcon: () => <svg data-testid="icon-spinner" />,
 }));
 
 // DropdownMenu: stub out Radix primitives so the content renders only when the
@@ -626,26 +627,75 @@ describe('FiscalConfigPage — profile: tbai', () => {
     expect(screen.getByTestId('FiscalConfigPage__addComplementary')).toBeInTheDocument();
   });
 
-  it('calls createComplementary when "Add SII" button is clicked', async () => {
-    const { useFiscalConfig: mockUseFiscalConfig } = await import('../useFiscalConfig.js');
+  // ETP-6759 — "Añadir SII" activated SII (in production when TicketBAI is) on a single click. The
+  // kebab item now only opens a confirmation dialog; the activation runs from its Confirm.
+  it('opens a confirmation dialog and does not activate SII until it is confirmed', async () => {
     const createComplementaryMock = vi.fn().mockResolvedValue({ id: 'new-sii-1' });
-    vi.mocked(mockUseFiscalConfig).mockReturnValue({
+    const refetch = vi.fn();
+    vi.mocked(useFiscalConfig).mockReturnValue({
       loading: false,
       error: null,
       profile: 'tbai',
       siiRecord: null,
       tbaiRecord: { id: 'tbai-1' },
       verifactuRecord: null,
-      refetch: vi.fn(),
+      refetch,
       createComplementary: createComplementaryMock,
     });
     renderPage();
-    // Open the kebab dropdown, then click the menu item.
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
-    await waitFor(() => {
-      expect(createComplementaryMock).toHaveBeenCalledWith('org-1');
+
+    expect(await screen.findByTestId('AddSiiDialog__content')).toBeInTheDocument();
+    expect(createComplementaryMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('AddSiiDialog__confirm'));
+    await waitFor(() => expect(createComplementaryMock).toHaveBeenCalledWith('org-1'));
+    // The page then re-reads the configuration without the loading skeleton.
+    await waitFor(() => expect(refetch).toHaveBeenCalledWith({ silent: true }));
+    await waitFor(() => expect(screen.queryByTestId('AddSiiDialog__content')).not.toBeInTheDocument());
+  });
+
+  it('cancelling the confirmation dialog does not activate SII', async () => {
+    const createComplementaryMock = vi.fn();
+    vi.mocked(useFiscalConfig).mockReturnValue({
+      loading: false, error: null, profile: 'tbai',
+      siiRecord: null, tbaiRecord: { id: 'tbai-1' }, verifactuRecord: null,
+      refetch: vi.fn(), createComplementary: createComplementaryMock,
     });
+    renderPage();
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__cancel'));
+
+    await waitFor(() => expect(screen.queryByTestId('AddSiiDialog__content')).not.toBeInTheDocument());
+    expect(createComplementaryMock).not.toHaveBeenCalled();
+  });
+
+  it('warns in the dialog that SII is activated in production when TicketBAI is in production', async () => {
+    vi.mocked(useFiscalConfig).mockReturnValue({
+      loading: false, error: null, profile: 'tbai',
+      siiRecord: null, tbaiRecord: { id: 'tbai-1', productionEnv: 'Y' }, verifactuRecord: null,
+      refetch: vi.fn(), createComplementary: vi.fn(),
+    });
+    renderPage();
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    expect(await screen.findByText('fiscal.addComplementary.confirm.production')).toBeInTheDocument();
+  });
+
+  // ETP-6759 — the warning follows the TicketBAI record's production flag; it is not always on.
+  it('does not warn about production when TicketBAI is a test configuration', async () => {
+    vi.mocked(useFiscalConfig).mockReturnValue({
+      loading: false, error: null, profile: 'tbai',
+      siiRecord: null, tbaiRecord: { id: 'tbai-1', productionEnv: 'N' }, verifactuRecord: null,
+      refetch: vi.fn(), createComplementary: vi.fn(),
+    });
+    renderPage();
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
+    fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    expect(await screen.findByTestId('AddSiiDialog__content')).toBeInTheDocument();
+    expect(screen.queryByText('fiscal.addComplementary.confirm.production')).not.toBeInTheDocument();
   });
 
   // ETP-6053 — createComplementary calls the configureFiscalSystem action and throws the server's
@@ -666,12 +716,15 @@ describe('FiscalConfigPage — profile: tbai', () => {
     renderPage();
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__confirm'));
 
     const banner = await screen.findByText(
       'fiscal.addComplementary.err.createFailed El modo prueba está forzado: no se puede activar SII.',
     );
     expect(banner).toBeInTheDocument();
-    // Refused: no SII section was mounted and the layout stays TicketBAI-only.
+    // Refused: the dialog stays open with the reason, no SII section was mounted and the layout
+    // stays TicketBAI-only.
+    expect(screen.getByTestId('AddSiiDialog__error')).toBe(banner);
     expect(screen.queryByTestId('sii-section')).not.toBeInTheDocument();
     expect(screen.getByTestId('tbai-section')).toBeInTheDocument();
   });
@@ -692,13 +745,14 @@ describe('FiscalConfigPage — profile: tbai', () => {
     renderPage();
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__confirm'));
 
     expect(await screen.findByText('fiscal.addComplementary.err.createFailed fiscal.err.noPermission')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(RAW);
     expect(screen.queryByTestId('sii-section')).not.toBeInTheDocument();
   });
 
-  it('closes the "Add SII" error banner with its dismiss button', async () => {
+  it('clears the "Add SII" failure when the dialog is closed', async () => {
     vi.mocked(useFiscalConfig).mockReturnValue({
       loading: false,
       error: null,
@@ -712,10 +766,11 @@ describe('FiscalConfigPage — profile: tbai', () => {
     renderPage();
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__confirm'));
 
-    const banner = await screen.findByText('fiscal.addComplementary.err.createFailed');
-    fireEvent.click(banner.parentElement.querySelector('button'));
-    expect(screen.queryByText('fiscal.addComplementary.err.createFailed')).not.toBeInTheDocument();
+    await screen.findByText('fiscal.addComplementary.err.createFailed');
+    fireEvent.click(screen.getByTestId('AddSiiDialog__cancel'));
+    await waitFor(() => expect(screen.queryByText('fiscal.addComplementary.err.createFailed')).not.toBeInTheDocument());
   });
 });
 
@@ -756,13 +811,20 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
     vi.mocked(useFiscalConfig).mockImplementation(realHook.useFiscalConfig);
     vi.mocked(detectProfile).mockImplementation(realUtils.detectProfile);
 
-    actionAnswer = () => jsonResponse({
-      response: { data: { system: 'SII+TBAI', territory: 'gipuzkoa', created: [{ system: 'SII', id: 'sii-new' }] } },
-    });
+    // The server stores the SII record when the action succeeds: from then on the organization's
+    // SII list read returns it (the page re-reads it silently after the activation, ETP-6759).
+    let siiStored = false;
+    actionAnswer = () => {
+      siiStored = true;
+      return jsonResponse({
+        response: { data: { system: 'SII+TBAI', territory: 'gipuzkoa', created: [{ system: 'SII', id: 'sii-new' }] } },
+      });
+    };
     mockApiFetch.mockReset();
     mockApiFetch.mockImplementation((path) => {
       if (path.includes('/action/configureFiscalSystem')) return actionAnswer();
       if (path === '/sii-config/siiConfiguration/sii-new') return jsonResponse({ response: { data: [SII] } });
+      if (path.startsWith('/sii-config/siiConfiguration?')) return jsonResponse({ response: { data: siiStored ? [SII] : [] } });
       if (path.startsWith('/tbai-config/header?')) return jsonResponse({ response: { data: [TBAI] } });
       return jsonResponse({ response: { data: [] } });
     });
@@ -784,30 +846,52 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
     expect(screen.getByTestId('FiscalStatusSummary__row-national')).toHaveTextContent('fiscal.onboarding.applied.national.na');
   }
 
-  function clickAddSii() {
+  async function clickAddSii() {
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__confirm'));
   }
 
   it('shows SII + TicketBAI in the "Estado" panel as soon as the call resolves, title unchanged', async () => {
     await renderTbaiOnly();
-    const readsBefore = listReads();
 
-    clickAddSii();
+    await clickAddSii();
 
     await waitFor(() => expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI'));
     expect(lastPageTitle()).toBe('fiscal.title');
     expect(screen.getByTestId('FiscalStatusSummary__row-national')).toHaveTextContent('fiscal.onboarding.applied.national.active');
-    // No reload: the lists were not read again and no loading skeleton replaced the form.
-    expect(listReads()).toBe(readsBefore);
+    // No loading skeleton replaced the form, and the SII tab shows the stored record.
     expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
     expect(screen.getByTestId('tab-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('sii-section')).toBeInTheDocument();
+  });
+
+  // ETP-6759 — after the activation the page re-reads the configuration from the server (a silent
+  // refetch: no skeleton), so it reflects what was stored even when the created record could not be
+  // read back by id.
+  it('reconciles with the server after activating, without a loading skeleton', async () => {
+    await renderTbaiOnly();
+    const readsBefore = listReads();
+    mockApiFetch.mockImplementation((path) => {
+      if (path.includes('/action/configureFiscalSystem')) return actionAnswer();
+      if (path === '/sii-config/siiConfiguration/sii-new') return jsonResponse({}, { ok: false, status: 500 });
+      if (path.startsWith('/sii-config/siiConfiguration?')) return jsonResponse({ response: { data: [SII] } });
+      if (path.startsWith('/tbai-config/header?')) return jsonResponse({ response: { data: [TBAI] } });
+      return jsonResponse({ response: { data: [] } });
+    });
+
+    await clickAddSii();
+
+    await waitFor(() => expect(listReads()).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI'));
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('AddSiiDialog__content')).not.toBeInTheDocument();
   });
 
   it('no longer offers "Añadir SII" once SII has been added', async () => {
     await renderTbaiOnly();
 
-    clickAddSii();
+    await clickAddSii();
 
     await waitFor(() => expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI'));
     const menu = screen.queryByTestId('FiscalConfigPage__actionsMenu');
@@ -822,7 +906,7 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
     );
     await renderTbaiOnly();
 
-    clickAddSii();
+    await clickAddSii();
 
     await screen.findByText('fiscal.addComplementary.err.createFailed Ya hay un SIF activo');
     expect(lastPageTitle()).toBe('fiscal.title');
@@ -1195,37 +1279,9 @@ describe('FiscalConfigPage — actions kebab menu', () => {
     expect(screen.queryByTestId('FiscalConfigPage__actionsMenu')).not.toBeInTheDocument();
   });
 
-  it('kebab trigger is NOT rendered when addingComplementary is active (complementary already in progress)', async () => {
-    // addingComplementary state is set to 'sii' after clicking "Add SII".
-    // We simulate this by using a tbai profile and clicking "Add SII" so that
-    // the state transitions — after the click the trigger disappears.
-    setupAuth();
-    const createComplementary = vi.fn().mockResolvedValue({ id: 'new-sii-1' });
-    vi.mocked(useFiscalConfig).mockReturnValue({
-      loading: false,
-      error: null,
-      profile: 'tbai',
-      siiRecord: null,
-      tbaiRecord: { id: 'tbai-1' },
-      verifactuRecord: null,
-      refetch: vi.fn(),
-      createComplementary,
-    });
-    renderPage();
-    // Trigger is visible initially (canAddComplementary true)
-    expect(screen.getByTestId('FiscalConfigPage__actionsMenu')).toBeInTheDocument();
-    // Open the kebab and click "Add SII" — sets addingComplementary='sii' after the promise resolves
-    fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
-    fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
-    // The condition `!addingComplementary` gates the whole dropdown — wait for the async state update
-    await waitFor(() => {
-      expect(screen.queryByTestId('FiscalConfigPage__actionsMenu')).not.toBeInTheDocument();
-    });
-  });
-
-  // ETP-5831 — adding a complementary SIF must be finishable with "Guardar" even with no field
-  // edited: the save is what closes the "adding" state.
-  it('enables Save while a complementary SIF is being added, even with no field edited', async () => {
+  // ETP-6759 — the SII record is stored active by the action; there is no "adding" state left to
+  // finish with "Guardar", so Save stays disabled until a field is edited.
+  it('keeps Save disabled after "Añadir SII" is confirmed (nothing left to save)', async () => {
     setupAuth();
     vi.mocked(useFiscalConfig).mockReturnValue({
       loading: false, error: null, profile: 'tbai',
@@ -1233,10 +1289,11 @@ describe('FiscalConfigPage — actions kebab menu', () => {
       refetch: vi.fn(), createComplementary: vi.fn().mockResolvedValue({ id: 'new-sii-1' }),
     });
     renderPage();
-    expect(screen.getByText('fiscal.save').closest('button')).toBeDisabled();
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
-    await waitFor(() => expect(screen.getByText('fiscal.save').closest('button')).not.toBeDisabled());
+    fireEvent.click(await screen.findByTestId('AddSiiDialog__confirm'));
+    await waitFor(() => expect(screen.queryByTestId('AddSiiDialog__content')).not.toBeInTheDocument());
+    expect(screen.getByText('fiscal.save').closest('button')).toBeDisabled();
   });
 
   it('kebab trigger IS rendered when canChangeSif is true (sii profile)', () => {

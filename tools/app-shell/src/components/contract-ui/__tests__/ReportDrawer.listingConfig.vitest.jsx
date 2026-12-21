@@ -12,6 +12,7 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => t,
   useLocale: () => ({}),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => 'en_US',
 }));
 vi.mock('@/lib/useAnimatedOpen.js', () => ({ useAnimatedOpen: (open) => ({ shouldRender: open, isClosing: false }) }));
 vi.mock('@/lib/resolveIdentifier.js', () => ({ resolveIdentifier: (row, key) => row?.[key] ?? '' }));

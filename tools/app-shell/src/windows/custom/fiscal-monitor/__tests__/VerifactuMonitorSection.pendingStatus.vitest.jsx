@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/VerifactuMonitorSection.jsx
 // Regression: the VERI*FACTU 'PE' raw code must resolve to the Verifactu pending
 // entry, never to the same-letter SII 'PE' entry in FmPrimitives' STATUS_CONFIG.
 // The section used to keep its own copy of the code -> key map without a 'PE'
@@ -7,7 +8,7 @@
 
 const stableApiFetch = vi.hoisted(() => vi.fn());
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@phosphor-icons/react', () => ({
@@ -114,14 +115,21 @@ describe('VerifactuMonitorSection — PE status in the CSV export', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('exports the mapped key instead of the bare PE code', async () => {
+  // ETP-6598: the status cell carries the StatusPill label, not the mapVfStatus key, and the
+  // headers come from ui() like the grid's.
+  it('exports the translated pending label and headers instead of the bare PE code', async () => {
     render(<VerifactuMonitorSection {...baseProps} />);
     await screen.findByTestId('status-pill');
     const btn = await screen.findByRole('button', { name: /fiscalMonitor\.export/ });
     await userEvent.click(btn);
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
     const text = await csvText.text();
-    expect(text).toContain('"vf_pending"');
+    expect(text).toContain('"fiscalMonitor.status.vf.pending"');
+    expect(text).not.toContain('"vf_pending"');
     expect(text).not.toContain('"PE"');
+    expect(text.replace(/^\uFEFF/, '').split('\n')[0]).toBe([
+      'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.col.operationType', 'fiscalMonitor.col.csv',
+      'fiscalMonitor.col.status', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
+    ].map((h) => `"${h}"`).join(';'));
   });
 });

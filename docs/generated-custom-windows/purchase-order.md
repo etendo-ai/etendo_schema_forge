@@ -42,6 +42,7 @@ The current evidence shows a purchase-order-specific experience rather than a ge
 - New-record behavior evidenced by Playwright coverage: opening `New Order` should immediately show the header form, the order-line tab, and `Save` / `Save draft` / `Cancel` controls without forcing a first intermediate save.
 - First lines on a new order (ETP-5771): the document totals are not header form fields (rendered by `DocumentTotalsPanel` in the bottom section), so they do not gate "+ Añadir líneas". The button appears as soon as the required header fields are filled, and clicking it saves the header itself — no manual Guardar first.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - Top-bar interaction: on draft orders the detail page exposes confirmation, delete, and clone actions; Send/"Enviar" is not shown yet at this stage. On confirmed orders it exposes a management action according to whether receipt and/or invoice follow-up is still pending — read since ETP-5295 from the backend's `needsPrimaryDoc` / `needsInvoiceDoc` GET annotations, with the component's own fetch of receipts/invoices/lines kept as the fallback for an unannotated record and as the source of the modal's quantity/amount breakdown — and Send becomes available; related draft/completion chips can also appear in the top bar.
 - **Button order (ETP-5260):** Copy link → Clone → Send render to the LEFT of Save/Confirm via `PurchaseOrderSecondaryActions.jsx` (wired as `topbarSecondary`, a thin adapter around the shared `DocumentSecondaryActions`); `PurchaseOrderActions.jsx` (`topbarRight`) keeps only the PRIMARY "Gestionar recepción y factura" action and status chips, to the RIGHT of Save/Confirm. Clone still auto-navigates to `/purchase-order/{newId}` on success (unchanged UX). Send stays gated to `isCompleted` (ETP-4717); clicking it dispatches a `purchase-order:open-send-modal` window event that `PurchaseOrderActions.jsx` listens for, since only that component carries the client-rendered PDF/documentType context `SendDocumentModal` needs. See `docs/ui-customization.md` §3b for the general slot-classification rule.
 - **Clone result verification (ETP-5547):** clone results are verified per row by the shared `CloneOrderModal` — a clone that cannot be found is shown as a failed row instead of a link. See `docs/ui-customization.md` §3b, "Clone result verification".
@@ -158,6 +159,10 @@ The `discount` field keeps a `min: 0` constraint and shows a red border when the
 - The `listPrice` (AD `PriceList` column) label is now overridden to **"Precio"** in Spanish via `window.labelOverrides.es_ES.PriceList` in `decisions.json` (English label unchanged). Same declarative mechanism already used for `C_BPartner_ID`, `DatePromised`, `DeliveryStatusPurchase`, and `InvoiceStatus` on this window.
 
 See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#shared-validation--ux-changes--etp-4005) for behaviors common to all document windows (required field validation, single confirmation toast, callout message sanitization).
+
+### Server-side enforcement of the contract validation — ETP-6817
+
+NEO enforces the window's contract field validation (`minimum`/`maximum`, `required`, `maxLength`, ...) on REST, batch and MCP writes, not only the UI: `discount` outside `0..100` on a line answers `400 VALIDATION_FAILED` and is not saved. NEO reads it from the exported `ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, so a validation change in `decisions.json` takes effect only after `make regen ONLY=purchase-order PUSH_TO_NEO=1` + `./gradlew export.database` and the committed XML; `make check-neo-validation-drift` fails while they disagree (rules: `{etendo_root}/modules/com.etendoerp.go/docs/neo-declarative-validation.md`, check: [pipeline validation](../agent-guide/pipeline-validation-and-guardrails.md#neo-validation-drift-contract-vs-exported-mcp_config)).
 
 ## Automated evidence
 
@@ -606,7 +611,7 @@ A confirm that creates no document still shows the `poConfirmedTitle` toast inst
 «Cerrar» + «Ver factura».
 
 **Automated evidence.** `artifacts/purchase-order/custom/__tests__/PurchaseOrderActions.test.js`,
-`e2e/tests/flows/purchases/purchase-order-confirm-idempotency.mocked.spec.js`.
+`e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`.
 
 ## Related documents — form and list preview share one definition — ETP-5539
 
@@ -809,3 +814,49 @@ for the shared rate rules, completed-document lock, line conversion and pricing 
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) and the payment-details **Exchange Rate** (`finaccTxnConvertRate`, `Finacc_Txn_Convert_Rate`, read-only) are now `decimal` in the contract (`tsType: number`); the latter renders as a number field, without the former 12-character `maxLength`.
+
+## Inactive accounting dimensions on REST and MCP — ETP-6709
+
+The UI hides `project` / `costcenter` (header and lines) when the dimension is deactivated in the
+accounting schema. With the dimension inactive for the caller's client and organization,
+`etendo_schema` omits both fields on `header` and `lines`, and a create or update that sets either to
+a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDimensionInactive`,
+`fields` names them). Sending the stored value, `null` or blank still passes, reads are unchanged and
+active dimensions behave as before. Document base type `POO`. A missing field in `etendo_schema`
+means the dimension is deactivated in *Accounting schema > Dimensions*. The processed-order lock of the
+sales order is not part of it. Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29.
+
+## Confirm and "Gestionar" popups on the shared `ActionChoiceModal` — ETP-6760
+
+`ConfirmModal` («Confirmar pedido #…») and `CreateDocsModal` («Gestionar recepción y factura» /
+«Gestionar recepción» / «Gestionar factura») in `PurchaseOrderActions.jsx` use the same design as the
+Sales Order popups ([sales-order.md → Confirm and "Gestionar" popups on the shared `ActionChoiceModal`](sales-order.md#confirm-and-gestionar-popups-on-the-shared-actionchoicemodal-etp-6575)):
+the shared `ActionChoiceModal` in multiple-selection mode, with no purchases-specific modal markup
+left (`PoCheckboxCard` and the inline overlay/card styles were removed).
+
+- **Summary**: 5 columns (Pedido, Contacto, Líneas, Subtotal, Total) from the shared
+  `windows/custom/shared/orderSummary.js` (`orderSummary` / `orderSummaryAmounts`), the same module
+  Sales uses — the discount and rounding rules (ETP-4006 / ETP-5132) are unchanged. The Total keeps
+  `data-testid="purchase-order-confirm-grand-total"`. Purchase additionally reads `grandTotal` when
+  `grandTotalAmount` is absent (`grossFallbackKey`). «Líneas» comes from the `/lines` fetch the
+  window already did (`derived.lineCount`; «…» while it is pending or if it failed).
+- **Confirm popup**: cards «Crear albarán» (package icon) and «Crear factura» (receipt icon), the
+  yellow warning banner `poConfirmWarning`, both optional (no documents / receipt only / invoice only
+  / both). A document already created on a partially failed confirm is a `locked` card («Ya creado»).
+  The primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» /
+  «Confirmar + albarán + factura» (no trailing arrow now; `poConfirmOrderActionReceipt` /
+  `poConfirmOrderActionBoth`, plus the shared `soConfirmOrderActionInvoice` / `…Only`).
+- **«Gestionar» popup**: one card per pending action, descriptions keep the pending receipt units /
+  pending invoice amount. A single pending action is the single-option mode (no checkbox, primary
+  «Crear» live on open, question `soGenerateDocsImplied`); both pending → checkboxes, primary
+  disabled until one is ticked (ETP-5381).
+- **«Datos fiscales» step (ETP-6179)** is now a dialog of its own (`InvoiceSifStepModal`) in both
+  popups, as in Sales: Cancelar / Atrás / the same primary label as the choice popup. «Atrás» returns
+  to the choice popup with the ticks kept.
+- **Unchanged**: which documents are generated and how (endpoints, order, error accumulation, retry,
+  the `purchase-order:document-created` events, close routing through `onConfirmed`, result modal, the
+  period-recovery link under a refused invoice, ETP-5255 / 5063 / 5315 / 4779 behaviours).
+- Stable test ids kept: `purchase-order-confirm-receipt-card`, `purchase-order-confirm-invoice-card`,
+  `purchase-order-docs-receipt-card`, `purchase-order-docs-invoice-card`, `action-confirm-modal`
+  (primary). Gone: `purchase-order-confirm-sif-back`, `purchase-order-docs-sif-back` (the Back button is
+  now `invoice-sif-step-modal-back`).

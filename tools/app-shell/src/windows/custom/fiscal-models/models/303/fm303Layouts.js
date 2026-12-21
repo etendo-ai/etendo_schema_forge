@@ -563,6 +563,14 @@ const BASE = {
             { id: 'resultado_69',          labelKey: 'fm.box.row.resultado_69',          cells: [69],  total: true },
             { id: 'a_deducir',             labelKey: 'fm.box.row.a_deducir',             cells: [70], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
             { id: 'devoluciones_at',       labelKey: 'fm.box.row.devoluciones_at',       cells: [109], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
+            // ETP-5716 — casilla 112 (2026 design on, DR303e26v101 page 3 position 391): "Pago a
+            // cuenta de entregas de gasolinas, gasóleos y biocarburantes ..." = Σ casilla 36 of
+            // the period's modelos 319, which Etendo does not keep, so it is a manual, unsigned
+            // box (`NEGATIVE_NOT_ALLOWED_BOXES`). It comes off casilla 71 (`recomputeDerivedBoxes`:
+            // 71 = 69 - 70 + 109 - 112), is sent as `303FUEL_ADVANCE_PAYMENT` (BOX_PARAM_MAP) and
+            // the 390 preloads the year's sum into its own [112]. Removed for 2025 and earlier
+            // (`_RESULTADO_ROWS_PRE2026` below), whose designs have no such box.
+            { id: 'pago_cuenta_hidrocarburos', labelKey: 'fm.box.row.pago_cuenta_hidrocarburos', cells: [112], editable: true },
             { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion', cells: [71],  total: true },
             { id: 'importe_devolucion',    labelKey: 'fm.box.row.importe_devolucion',    cells: [null], rowVisibleWhen: { field: 'tipo_declaracion', in: ['D', 'V', 'X', 'C'] }, derivedValue: { box: 71, abs: true, subtractBox: 70, clampMin: 0 } },
             // ETP-5431 pt.2 — no longer editable: autocompleted by `computeBox111` above, applied
@@ -669,6 +677,13 @@ const BASE = {
   },
 };
 
+// ETP-5716 — the BASE (2026) bicolumn result rows without casilla 112, which only the 2026 design
+// has; casilla 71 then reads "69 - 70 + 109". Used by PATCHES['2025'].
+const _RESULTADO_ROWS_PRE2026 = BASE.sections.resultado_final.rows
+  .find(r => r.id === 'bicolumn_resultado').rows
+  .filter(r => r.id !== 'pago_cuenta_hidrocarburos')
+  .map(r => (r.id === 'resultado_declaracion' ? { ...r, labelKey: 'fm.box.row.resultado_declaracion_pre2026' } : r));
+
 // ── Shared identificacion field arrays ───────────────────────────
 // Declared before PATCHES so they can be referenced inside the object literal.
 
@@ -708,7 +723,7 @@ const _PRE2023_BICOLUMN_OP = { op: 'patchRow', section: 'resultado_final', row: 
 }};
 
 // 2023 / pre-Oct 2024 complementaria ops — identical layout, shared array.
-// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_M9'].
+// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_T3'] / PATCHES['2024_01'] … PATCHES['2024_09'].
 const _2024_COMPLEMENTARIA_OPS = [
   { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
   { op: 'deleteRow', section: 'iva_devengado', row: '165' },
@@ -779,14 +794,16 @@ const PATCHES = {
     _COMPLEMENTARIA_RECTIF_OP,
   ],
 
-  // 2025: structurally identical to BASE (2026) — all rows and bicolumn boxes present.
-  //       Empty patch required so SUPPORTED_YEARS includes 2025 in the year selector.
+  // 2025: identical to BASE (2026) except casilla 112 (fuel advance payments, new in the 2026
+  //       design): no row 112, and casilla 71 = 69 - 70 + 109.
   //       Source: official AEAT Modelo 303 2025 form.
-  '2025': [],
+  '2025': [
+    { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: { rows: _RESULTADO_ROWS_PRE2026 } },
+  ],
 
-  // 2024 T4/M10/M11 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
+  // 2024 T4 / months 10-12 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
   //       resultado_final: has reg_anual (68) + otros_ajustes (108) but no importe_devolucion / rectificacion_importe (111).
-  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–M9 only).
+  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–T3 and months 01–09 only).
   '2024': [
     { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
     { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: {
@@ -798,7 +815,7 @@ const PATCHES = {
         { id: 'resultado_69',          labelKey: 'fm.box.row.resultado_69',          cells: [69],  total: true },
         { id: 'a_deducir',             labelKey: 'fm.box.row.a_deducir',             cells: [70],  editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
         { id: 'devoluciones_at',       labelKey: 'fm.box.row.devoluciones_at',       cells: [109], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
-        { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion', cells: [71],  total: true },
+        { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion_pre2026', cells: [71],  total: true },
       ],
     }},
   ],
@@ -810,8 +827,10 @@ const PATCHES = {
 
 // ── 2024 period-specific assignments ─────────────────────────────
 // Pre-October 2024 periods use the same ops as 2023 (declared above as _2024_COMPLEMENTARIA_OPS).
-// Oct+ 2024 (T4, M10, M11) falls through to PATCHES['2024'].
-['T1', 'T2', 'T3', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'].forEach(p => {
+// Oct+ 2024 (T4, months 10-12) falls through to PATCHES['2024']. Months use the declaration's
+// period codes '01'..'12' (fiscalPeriods.js); the former 'M1'..'M9' keys never matched, so
+// January-September 2024 monthly declarations got the Oct+ layout (ETP-6598).
+['T1', 'T2', 'T3', '01', '02', '03', '04', '05', '06', '07', '08', '09'].forEach(p => {
   PATCHES[`2024_${p}`] = _2024_COMPLEMENTARIA_OPS;
 });
 
@@ -1109,6 +1128,44 @@ export function getMissingRequiredFields(year, period, identification) {
   return missing;
 }
 
+/** Period code of a monthly January declaration (`fiscalPeriods.js`: '01'..'12' are months). */
+const MONTHLY_JANUARY = '01';
+/** Quarterly period codes ('T1'..'T4'). */
+const QUARTER_PERIOD = /^T[1-4]$/;
+/** First exercise whose 303 design has casilla 112 (DR303e26v101). */
+const BOX_112_FIRST_YEAR = 2026;
+
+/**
+ * ETP-5716 — casilla 112 only exists for a MONTHLY declaration of periods 02-12 (DR303e26v101
+ * page 3 [112] Nota 2 "Sólo para periodo 02 y siguientes"; page 1 position 130 Nota 8 "0 = Para los
+ * periodos 1T, 2T, 3T, 4T y 01"), so a quarter or a monthly January cannot carry it. Single rule
+ * read by the layout (locks the cell), `recomputeDerivedBoxes` (keeps a stored value off casilla
+ * 71) and `applyBoxParams` (does not send it; the backend answers 400 INVALID_BOX_INPUT for an
+ * amount there, classic throws, and the 390 preload drops it too). Only canonical period codes
+ * count: a bare number is ambiguous between month and quarter. `year` (optional) also makes it
+ * unavailable for an exercise before 2026, whose design has no casilla 112 (the backend drops it
+ * there too); omitted, only the period decides.
+ */
+export function isBox112Unavailable303(period, year) {
+  if (year != null && Number(year) < BOX_112_FIRST_YEAR) return true;
+  return period === MONTHLY_JANUARY || QUARTER_PERIOD.test(String(period ?? ''));
+}
+
+// Locks casilla 112 (shown, no pencil, reason on hover) wherever the layout carries it.
+function lockBox112(section) {
+  if (!section.rows) return section;
+  const rows = section.rows.map(row => {
+    if (row.type !== 'bicolumn') return row;
+    return {
+      ...row,
+      rows: row.rows.map(r => (r.cells?.includes(112)
+        ? { ...r, editable: false, disabledTitleKey: 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period' }
+        : r)),
+    };
+  });
+  return { ...section, rows };
+}
+
 export function getLayout303(year, period) {
   const ops =
     PATCHES[`${year}_${period}`] ??
@@ -1128,7 +1185,8 @@ export function getLayout303(year, period) {
     .map(sec => {
       if (isLastPeriod || sec.id !== 'iva_deducible' || !sec.rows) return sec;
       return { ...sec, rows: sec.rows.filter(r => r.id !== 'prorrata_definitiva') };
-    });
+    })
+    .map(sec => (isBox112Unavailable303(period) ? lockBox112(sec) : sec));
 
   return { sections: filteredSections };
 }

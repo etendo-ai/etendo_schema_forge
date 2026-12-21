@@ -366,8 +366,15 @@ export default function FmBoxes303({ boxes, year, period, sectionIds, identifica
     const colType = row.cellTypes?.[ci] ?? section.colTypes?.[ci] ?? 'amount';
     const unit = row.cellUnits?.[ci];
     const isCellEditing = isCellEditable && editingCell === boxNum;
+    // ETP-5716 — a box the layout locks for this period (casilla 112 in a monthly January) says
+    // why on hover instead of just missing its pencil.
+    const disabledTitle = row.disabledTitleKey ? t(row.disabledTitleKey) : undefined;
     return (
-      <div key={ci} className={`fm-aeat-cell${isFixed ? ' fm-aeat-cell--fixed' : ''}${isCellEditable ? ' fm-aeat-cell--editable' : ''}`}>
+      <div
+        key={ci}
+        className={`fm-aeat-cell${isFixed ? ' fm-aeat-cell--fixed' : ''}${isCellEditable ? ' fm-aeat-cell--editable' : ''}${disabledTitle ? ' fm-aeat-cell--disabled' : ''}`}
+        title={disabledTitle}
+        data-testid={`FmBoxes303__cell_${boxNum}`}>
         <span className="fm-aeat-cell__num">{String(boxNum).padStart(2, '0')}</span>
         {isCellEditing ? renderCellInput(boxNum, val, colType) : (
           <>

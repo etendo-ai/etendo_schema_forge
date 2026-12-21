@@ -178,11 +178,10 @@ describe('review drawer — shell, loading and the header', () => {
     expect(findIcon(tid('invoice-inbox-review-header'), ImageIcon)).toBe(tid('FileIcon__review-header'));
   });
 
-  it('header: "{n} de {total}" never wraps, and prev / next call the nav', async () => {
+  it('header: there is no "N de M" position counter, and prev / next call the nav', async () => {
     const { nav } = await renderLoaded(makeReview());
-    const position = tid('invoice-inbox-review-position');
-    expect(position).toHaveTextContent('2 de 5');
-    expect(position.className).toMatch(/whitespace-nowrap/);
+    expect(maybe('invoice-inbox-review-position')).toBeNull();
+    expect(screen.queryByText(/\b2 de 5\b/)).toBeNull();
     fireEvent.click(tid('invoice-inbox-review-prev'));
     fireEvent.click(tid('invoice-inbox-review-next'));
     // Moving on first waits for the pending saves (`flush`), so the nav call is async.
@@ -190,9 +189,27 @@ describe('review drawer — shell, loading and the header', () => {
     await waitFor(() => expect(nav.goNext).toHaveBeenCalledTimes(1));
   });
 
-  it('header: no position text when the document is not among the loaded rows; chevrons disable at the ends', async () => {
+  it('header: prev / next sit right after the file name, on the left cluster; the actions on the right in the design order', async () => {
+    await renderLoaded(makeReview({}, { validation: { missing: [] } }), { onReprocess: vi.fn(), onConfirmed: vi.fn() });
+    const follows = (a, b) => Boolean(tid(a).compareDocumentPosition(tid(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows('invoice-inbox-review-prev', 'invoice-inbox-review-next')).toBe(true);
+    expect(follows('invoice-inbox-review-title', 'invoice-inbox-review-prev')).toBe(true);
+    expect(follows('invoice-inbox-review-next', 'invoice-inbox-review-header-actions')).toBe(true);
+    const actions = tid('invoice-inbox-review-header-actions');
+    const order = ['confirm', 'mark-reviewed', 'reprocess', 'discard'].map((n) => tid(`invoice-inbox-review-${n}`));
+    order.forEach((el) => expect(actions).toContainElement(el));
+    for (let i = 0; i < order.length - 1; i += 1) {
+      expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(follows('invoice-inbox-review-discard', 'invoice-inbox-review-close')).toBe(true);
+    expect(tid('invoice-inbox-review-discard').textContent.trim()).toBe('');
+    // No action button lives in the footer any more.
+    const footer = maybe('invoice-inbox-review-footer');
+    if (footer) expect(footer.querySelector('button')).toBeNull();
+  });
+
+  it('header: chevrons disable at the ends', async () => {
     await renderLoaded(makeReview(), { nav: { position: null, canPrev: false, canNext: false } });
-    expect(maybe('invoice-inbox-review-position')).toBeNull();
     expect(tid('invoice-inbox-review-prev')).toBeDisabled();
     expect(tid('invoice-inbox-review-next')).toBeDisabled();
   });
@@ -323,7 +340,8 @@ describe('review drawer — supplier', () => {
   it('none: the vendor search and, when missing, the red error', async () => {
     await renderLoaded(makeReview({}, { header: { vendor: { state: 'none' } }, validation: { missing: ['vendor'] } }));
     expect(tid('invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'none');
-    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Selecciona un proveedor de Etendo…')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByTestId('invoice-inbox-review-vendor-search')).toBeInTheDocument();
+    expect(within(tid('invoice-inbox-review-vendor-none')).getByPlaceholderText('Buscar proveedor…')).toBeInTheDocument();
     expect(tid('invoice-inbox-review-vendor-error')).toHaveTextContent('Indica el proveedor');
   });
 
@@ -356,6 +374,79 @@ describe('review drawer — lines and products', () => {
     expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('Coincidencia exacta');
   });
 
+  it('shows a product linked by invoice history as a resolved line', async () => {
+    await renderLoaded(withProduct({
+      state: 'linked',
+      matchedBy: 'history',
+      details: { name: 'Remembered product', searchKey: 'H-1' },
+    }, { description: 'Original OCR line' }));
+
+    const chip = tid('invoice-inbox-review-line-0-product');
+    expect(chip).toHaveAttribute('data-state', 'ok');
+    expect(chip).toHaveTextContent('Remembered product');
+    expect(chip).toHaveTextContent('H-1');
+    expect(chip).not.toHaveTextContent('Coincidencia exacta');
+    expect(chip).not.toHaveTextContent('Elegido por Copilot');
+  });
+
+  describe('product origin tag for history links', () => {
+    const histProduct = (extra = {}) => ({ state: 'linked', id: 'h1', details: { name: 'Remembered', searchKey: 'H-1' }, ...extra });
+
+    it('a history link reads "· Según compras anteriores"', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('· Según compras anteriores');
+      expect(chip).not.toHaveTextContent('Similar a compras anteriores');
+    });
+
+    it('a history link with historyMatch "similar" reads "· Similar a compras anteriores"', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('· Similar a compras anteriores');
+      expect(chip).not.toHaveTextContent('Según compras anteriores');
+    });
+
+    it('a history link with a non-"similar" historyMatch falls back to the plain history label', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'history', historyMatch: 'exact' })));
+      expect(tid('invoice-inbox-review-line-0-product')).toHaveTextContent('· Según compras anteriores');
+    });
+
+    it('a manual product carrying a stray historyMatch shows no history label', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'manual', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).not.toHaveTextContent('compras anteriores');
+      expect(chip).toHaveTextContent('· Elegido por ti');
+    });
+
+    it('an exact product with a stray historyMatch keeps "Coincidencia exacta" only', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'exact', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('Coincidencia exacta');
+      expect(chip).not.toHaveTextContent('compras anteriores');
+    });
+
+    it('a suggested product keeps the Copilot chip and shows no history text', async () => {
+      await renderLoaded(withProduct({
+        state: 'linked', id: 'p0', matchedBy: 'suggested', historyMatch: 'similar', details: { name: 'Prod 0' },
+        candidates: [{ id: 'p0', name: 'Prod 0', similarity: '72' }],
+      }));
+      expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
+      expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('compras anteriores');
+    });
+
+    it('an unknown matchedBy shows no origin text', async () => {
+      await renderLoaded(withProduct(histProduct({ matchedBy: 'mystery', historyMatch: 'similar' })));
+      const chip = tid('invoice-inbox-review-line-0-product');
+      expect(chip).toHaveTextContent('Remembered');
+      expect(chip).not.toHaveTextContent('·');
+    });
+
+    it('a history product that became "new" (user chose Create new) shows no history label', async () => {
+      await renderLoaded(withProduct({ state: 'new', matchedBy: 'history', historyMatch: 'similar', new: { name: 'X' } }));
+      expect(tid('invoice-inbox-review-line-0-product')).not.toHaveTextContent('compras anteriores');
+    });
+  });
+
   const suggestedProduct = (similarity) => ({
     state: 'linked', id: 'p0', matchedBy: 'suggested', details: { name: 'Prod 0', searchKey: 'K0' },
     candidates: [
@@ -364,24 +455,24 @@ describe('review drawer — lines and products', () => {
     ],
   });
 
-  it('ETP-6051: chosen by OCR shows the name, key and the similarity tag, closed by default and not pending', async () => {
+  it('ETP-6051: chosen by Copilot shows the name, key and the similarity tag, closed by default and not pending', async () => {
     await renderLoaded(withProduct(suggestedProduct('72')));
     const chip = tid('invoice-inbox-review-line-0-product');
     expect(chip).toHaveAttribute('data-state', 'ok');
     expect(chip).toHaveAttribute('aria-expanded', 'false');
     expect(tid('invoice-inbox-review-line-0-product-name')).toHaveTextContent('Prod 0');
     expect(chip).toHaveTextContent('K0');
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 72 %');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 72 %');
     expect(chip).not.toHaveTextContent('Elige uno');
     expect(maybe('invoice-inbox-review-line-0-panel')).toBeNull();
   });
 
-  it('ETP-6051: chosen by OCR with a text similarity ("96.7%") rounds it, and without one shows only the label', async () => {
+  it('ETP-6051: chosen by Copilot with a text similarity ("96.7%") rounds it, and without one shows only the label', async () => {
     const { unmount } = await renderLoaded(withProduct(suggestedProduct('96.7%')));
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por OCR · 97 %');
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent('Elegido por Copilot · 97 %');
     unmount();
     await renderLoaded(withProduct(suggestedProduct()));
-    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent(/^Elegido por OCR$/);
+    expect(tid('invoice-inbox-review-line-0-product-suggested')).toHaveTextContent(/^Elegido por Copilot$/);
   });
 
   it('ETP-6051: opening a chosen-by-OCR line lists the candidates with the chosen one checked and "Más probable" on the first', async () => {
@@ -447,9 +538,9 @@ describe('review drawer — lines and products', () => {
 
   it('a line without tax shows "—" in an invalid red cell', async () => {
     await renderLoaded(makeReview({}, { lines: [line({ taxRate: null })], validation: { missing: ['line[0].tax'] } }));
-    const tax = tid('invoice-inbox-review-line-0-tax');
-    expect(tax).toHaveValue('—');
-    expect(tax).toHaveAttribute('aria-invalid', 'true');
+    const picker = tid('invoice-inbox-review-line-0-tax-picker');
+    expect(within(picker).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveAttribute('placeholder', '—');
+    expect(picker).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('numeric cells carry the full value in title, and the amount is quantity x price', async () => {
@@ -459,9 +550,8 @@ describe('review drawer — lines and products', () => {
       expect(input.title).toBe(input.value);
       expect(input.title).not.toBe('');
     }
-    // The VAT cell is a read-only display of the effective rate (the tax is chosen with the selector).
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveValue('21%');
-    expect(tid('invoice-inbox-review-line-0-tax')).toHaveAttribute('readonly');
+    // The VAT cell is ONE compact picker that shows the effective rate (the tax is chosen with the selector).
+    expect(within(tid('invoice-inbox-review-line-0-tax-picker')).getByTestId('inline-add-field-inbox-line-0-tax')).toHaveValue('21%');
     expect(tid('invoice-inbox-review-line-0-amount')).toHaveTextContent(M(12653.63));
     expect(tid('invoice-inbox-review-line-0-amount').title).toBe(tid('invoice-inbox-review-line-0-amount').textContent);
   });
@@ -881,19 +971,18 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
-  it('says the individual confirmation reactivates an inactive term instead of creating one (D24)', async () => {
+  it('the individual confirmation says nothing about reactivating an inactive term (D24)', async () => {
     await withConfirm(makeReview({}, { header: {
       dueDate: '2026-08-31',
       proposedPaymentTerms: { name: '45 Días', days: 45, scopeKey: 'ORG1', reactivate: true },
     } }));
     fireEvent.click(confirmBtn());
-    expect(await screen.findByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toHaveTextContent(
-      L('invoiceInboxConfirmReactivatePaymentTermOne', { count: 1 }),
-    );
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+    expect(maybe('invoice-inbox-confirm-reactivated-payment-terms')).toBeNull();
     expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
   });
 
-  it('shows the deferred payment term in the individual confirmation before sending the request', async () => {
+  it('the individual confirmation shows no payment-term note and sends nothing until accepted', async () => {
     await withConfirm(makeReview({}, { header: {
       mixedPaymentSchedule: true,
       printedDueDate: '2026-08-30',
@@ -907,9 +996,8 @@ describe('review drawer — confirm', () => {
       L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
     );
     fireEvent.click(confirmBtn());
-    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent(
-      L('invoiceInboxConfirmNewPaymentTermOne', { count: 1 }),
-    );
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+    expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
     expect(confirmCalls()).toHaveLength(0);
     fireEvent.click(tid('invoice-inbox-confirm-cancel'));
     expect(maybe('invoice-inbox-confirm-confirm')).toBeNull();
@@ -928,7 +1016,7 @@ describe('review drawer — confirm', () => {
     expect(onConfirmed.mock.calls[0][1]).toMatchObject({ id: 'D1' });
   });
 
-  it('while the request is in flight the button is locked with a spinner, navigation and discard are blocked, and a second click sends nothing', async () => {
+  it('while the request is in flight the button is locked with a spinner, navigation, discard and mark-reviewed are blocked, and a second click sends nothing', async () => {
     let release;
     confirmAnswer = () => new Promise((resolve) => { release = () => resolve({ status: 200, body: CONFIRMED_BODY }); });
     const { nav, onClose, onDiscard } = await withConfirm(makeReview({ updated: 'T0' }));
@@ -938,15 +1026,30 @@ describe('review drawer — confirm', () => {
     expect(tid('invoice-inbox-review-next')).toBeDisabled();
     expect(tid('invoice-inbox-review-prev')).toBeDisabled();
     expect(tid('invoice-inbox-review-discard')).toBeDisabled();
+    expect(tid('invoice-inbox-review-mark-reviewed')).toBeDisabled();
     fireEvent.click(tid('invoice-inbox-review-close'));
     fireEvent.click(confirmBtn());
     fireEvent.click(tid('invoice-inbox-review-discard'));
+    fireEvent.click(tid('invoice-inbox-review-mark-reviewed'));
     await act(async () => { await Promise.resolve(); });
     expect(onClose).not.toHaveBeenCalled();
     expect(onDiscard).not.toHaveBeenCalled();
     expect(nav.goNext).not.toHaveBeenCalled();
     expect(confirmCalls()).toHaveLength(1);
+    expect(apiFetch.mock.calls.filter(([url]) => /\/action\/mark-reviewed$/.test(url))).toHaveLength(0);
     await act(async () => { release(); });
+  });
+
+  it('the confirmation shows the Total the panel shows now, not the stale list-row total', async () => {
+    // 3 x 50 = 150 + 21 % = 181,50 in the panel; the list row still says 100.
+    await withConfirm(makeReview({ updated: 'T0' }, { lines: [line({ quantity: 3 })] }), {
+      row: { id: 'D1', fileName: 'factura.pdf', status: 'PENDING_REVIEW', source: 'EMAIL', grandTotalAmount: 100 },
+    });
+    expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(181.5));
+    fireEvent.click(confirmBtn());
+    await screen.findByTestId('invoice-inbox-confirm-dialog');
+    expect(tid('invoice-inbox-confirm-single-total-value')).toHaveTextContent(M(181.5));
+    expect(tid('invoice-inbox-confirm-single-total-value')).not.toHaveTextContent(M(100));
   });
 
   it('while mark-reviewed runs both footer buttons are locked from the first instant, and a click on either sends nothing more', async () => {
@@ -1046,10 +1149,29 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
-  it('the footer keeps 76px of right padding clear of the chat bubble and its actions wrap in their own group', async () => {
-    await withConfirm(makeReview());
-    expect(tid('invoice-inbox-review-footer').className).toContain('pr-[76px]');
-    expect(within(tid('invoice-inbox-review-footer-actions')).getByTestId('invoice-inbox-review-confirm')).toBeInTheDocument();
+  it('the vendorAddress blocker of a NEW vendor says its address is incomplete, not that the vendor has none', async () => {
+    await withConfirm(makeReview({}, { header: { vendor: { state: 'new', candidates: [], extracted: { name: 'Nuevo SL' } } }, validation: { missing: ['vendorAddress'] } }));
+    expect(tid('invoice-inbox-review-banner-blocker-vendorAddress-title')).toHaveTextContent(L('invoiceInboxBlockerVendorAddressIncompleteTitle'));
+    expect(tid('invoice-inbox-review-banner-blocker-vendorAddress-body')).toHaveTextContent(L('invoiceInboxBlockerVendorAddressIncompleteBody'));
+    expect(confirmBtn()).toBeDisabled();
+  });
+
+  it('the footer keeps 76px of right padding clear of the chat bubble and holds only the counter text, no buttons', async () => {
+    await withConfirm(makeReview({}, { validation: { missing: ['vendor', 'invoiceDate'] } }));
+    const footer = tid('invoice-inbox-review-footer');
+    expect(footer.className).toContain('pr-[76px]');
+    expect(footer).toHaveTextContent('2 obligatorios pendientes');
+    expect(footer.querySelector('button')).toBeNull();
+    expect(maybe('invoice-inbox-review-footer-actions')).toBeNull();
+  });
+
+  it('the footer renders nothing for a document with no pending field that is not READY, and "Revisada por ti" for a READY one', async () => {
+    const plain = await withConfirm(makeReview());
+    expect(maybe('invoice-inbox-review-footer')).toBeNull();
+    plain.unmount();
+    await withConfirm(makeReview({ status: 'READY' }));
+    expect(tid('invoice-inbox-review-footer')).toHaveTextContent('Revisada por ti');
+    expect(tid('invoice-inbox-review-footer').querySelector('button')).toBeNull();
   });
 
   it('the duplicate banner says the confirm is blocked until it is resolved', async () => {
@@ -1067,5 +1189,116 @@ describe('review drawer — confirm', () => {
   it('a CONFIRMED document without an invoice id shows no link', async () => {
     await renderLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { documentNo: '10000007' } }));
     expect(maybe('invoice-inbox-review-invoice-link')).toBeNull();
+  });
+});
+
+// ── ETP-6615: review-time activity capture and the confirm hand-off ─────────────────────────────
+describe('review drawer — review time hooks (ETP-6615)', () => {
+  const CONFIRMED_BODY = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+
+  it('reports an activity for a pointer, key, wheel and scroll event inside the panel', async () => {
+    const onActivity = vi.fn();
+    await renderLoaded(makeReview(), { onActivity });
+    const form = tid('invoice-inbox-review-form');
+    fireEvent.pointerDown(form);
+    expect(onActivity).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(form, { key: 'a' });
+    expect(onActivity).toHaveBeenCalledTimes(2);
+    fireEvent.wheel(form);
+    expect(onActivity).toHaveBeenCalledTimes(3);
+    fireEvent.scroll(form);
+    expect(onActivity).toHaveBeenCalledTimes(4);
+  });
+
+  it('reports the activity of a picker panel opened from inside the drawer (capture reaches nested and portaled content)', async () => {
+    const onActivity = vi.fn();
+    await renderLoaded(makeReview(), { onActivity });
+    fireEvent.click(tid('invoice-inbox-review-vendor-change'));
+    onActivity.mockClear();
+    const panel = tid('invoice-inbox-review-vendor-change-panel');
+    fireEvent.keyDown(panel, { key: 'b' });
+    fireEvent.pointerDown(panel);
+    expect(onActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('works without onActivity (nothing to call, nothing breaks)', async () => {
+    await renderLoaded(makeReview());
+    fireEvent.pointerDown(tid('invoice-inbox-review-form'));
+    expect(tid('invoice-inbox-review-form')).toBeInTheDocument();
+  });
+
+  it('awaits onBeforeConfirm before the confirm request is sent', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const onBeforeConfirm = vi.fn(() => gate);
+    confirmAnswer = { body: CONFIRMED_BODY };
+    await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(onBeforeConfirm).toHaveBeenCalledTimes(1));
+    const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+    expect(confirmCalls()).toHaveLength(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the panel confirm sends no timing', async () => {
+    confirmAnswer = { body: CONFIRMED_BODY };
+    await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm: vi.fn(async () => {}) });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => /\/action\/confirm$/.test(url))).toBe(true));
+    const [, init] = apiFetch.mock.calls.find(([url]) => /\/action\/confirm$/.test(url));
+    expect(JSON.parse(init.body)).toEqual({ updated: 'T0' });
+  });
+});
+
+describe('review drawer — the confirm wait is a locked state (ETP-6615)', () => {
+  const CONFIRMED_BODY = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
+  const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+
+  async function startHeldConfirm(props = {}) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const onBeforeConfirm = vi.fn(() => gate);
+    confirmAnswer = { body: CONFIRMED_BODY };
+    const utils = await renderLoaded(makeReview({ updated: 'T0' }), { onConfirmed: vi.fn(), onBeforeConfirm, onReprocess: vi.fn(), ...props });
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
+    await waitFor(() => expect(onBeforeConfirm).toHaveBeenCalledTimes(1));
+    return { ...utils, release, onBeforeConfirm };
+  }
+
+  it('during the wait close, previous, next, discard and reprocess do nothing and the confirm is not repeated', async () => {
+    const { release, onBeforeConfirm, onClose, onDiscard, nav } = await startHeldConfirm();
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(tid('invoice-inbox-review-close'));
+    fireEvent.click(tid('invoice-inbox-review-prev'));
+    fireEvent.click(tid('invoice-inbox-review-next'));
+    fireEvent.click(tid('invoice-inbox-review-discard'));
+    fireEvent.click(tid('invoice-inbox-review-reprocess'));
+    fireEvent.click(tid('invoice-inbox-review-confirm'));
+    await act(async () => { await Promise.resolve(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(nav.goPrev).not.toHaveBeenCalled();
+    expect(nav.goNext).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onBeforeConfirm).toHaveBeenCalledTimes(1);
+    expect(confirmCalls()).toHaveLength(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the confirm still goes out when the wait ends (it resolves, never rejects)', async () => {
+    const { release } = await startHeldConfirm();
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+  });
+
+  it('the request that follows the wait carries the document token', async () => {
+    const { release } = await startHeldConfirm();
+    await act(async () => { release(); });
+    await waitFor(() => expect(confirmCalls()).toHaveLength(1));
+    expect(JSON.parse(confirmCalls()[0][1].body)).toEqual({ updated: 'T0' });
   });
 });

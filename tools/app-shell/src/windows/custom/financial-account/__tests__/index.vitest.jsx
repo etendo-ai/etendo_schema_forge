@@ -1,4 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/financial-account/index.jsx
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { forwardRef, useImperativeHandle } from 'react';
 import { normalizeBreadcrumb } from '../../../../components/layout/TopBar/breadcrumb.js';
@@ -140,7 +143,10 @@ vi.mock('@/hooks/useBankConnectionFlow', () => ({
 // ETP-4658: FinancialAccountWindow is now gated by useWindowAccess — default to 'full' so this
 // suite keeps exercising the window as before.
 let currentWindowAccessTier = 'full';
+// ETP-6592 — capabilities served to the detail (Custom fields tab gate), set per test.
+let mockCapabilities = {};
 vi.mock('@/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({ capabilities: mockCapabilities }),
   useWindowAccess: () => currentWindowAccessTier,
   WindowAccessGuard: () => <div data-testid="window-access-guard" />,
 }));
@@ -150,6 +156,21 @@ const importSettingsFlag = { on: false };
 vi.mock('@/hooks/usePsd2ImportSettingsFlag', () => ({
   usePsd2ImportSettingsFlag: () => importSettingsFlag.on,
 }));
+
+// ETP-6592 — the generic Custom fields tab, stubbed: its own suites cover the read/write. The stub
+// reports "no active definitions" when `mockCustomFieldsDefinitions` is false, as the real tab does.
+let mockCustomFieldsDefinitions = true;
+const customFieldsTabProps = vi.fn();
+vi.mock('@/components/custom-fields', async () => {
+  const { useEffect } = await import('react');
+  return {
+    CustomFieldsTab: (props) => {
+      customFieldsTabProps(props);
+      useEffect(() => { props.onVisibilityChange?.(mockCustomFieldsDefinitions); }, [props]);
+      return <div data-testid="custom-fields-tab-stub" />;
+    },
+  };
+});
 
 import FinancialAccountWindow from '../index.jsx';
 
@@ -183,6 +204,55 @@ describe('FinancialAccountWindow', () => {
     useBankStatementsMock.mockReset();
     useReconciliationsMock.mockReset();
     importSettingsFlag.on = false;
+    mockCapabilities = {};
+    mockCustomFieldsDefinitions = true;
+    customFieldsTabProps.mockClear();
+  });
+
+  // ETP-6592 — the detail is hand-written, so the generated page's capability-gated Custom fields tab
+  // never reached it: the account had no Custom fields tab at all with the flag on.
+  describe('Custom fields tab (ETP-6592)', () => {
+    it('shows the tab and mounts CustomFieldsTab for the account when the capability is on', () => {
+      mockCapabilities = { customFields: true };
+      setHooks();
+      render(<FinancialAccountWindow recordId="acc-1" />);
+
+      fireEvent.click(screen.getByTestId('tab-custom:customFields'));
+
+      expect(screen.getByTestId('financial-account-custom-fields')).toBeVisible();
+      expect(customFieldsTabProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        recordId: 'acc-1', spec: 'financial-account', entity: 'account', accessReadOnly: false,
+      }));
+    });
+
+    it('neither shows the tab nor mounts CustomFieldsTab when the capability is off', () => {
+      setHooks();
+      render(<FinancialAccountWindow recordId="acc-1" />);
+
+      expect(screen.queryByTestId('tab-custom:customFields')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('custom-fields-tab-stub')).not.toBeInTheDocument();
+    });
+
+    it('hides the tab when the window has no active custom fields', () => {
+      mockCapabilities = { customFields: true };
+      mockCustomFieldsDefinitions = false;
+      setHooks();
+      render(<FinancialAccountWindow recordId="acc-1" />);
+
+      expect(screen.queryByTestId('tab-custom:customFields')).not.toBeInTheDocument();
+    });
+
+    it('passes the read-only tier as accessReadOnly', () => {
+      mockCapabilities = { customFields: true };
+      currentWindowAccessTier = 'read-only';
+      try {
+        setHooks();
+        render(<FinancialAccountWindow recordId="acc-1" />);
+        expect(customFieldsTabProps).toHaveBeenLastCalledWith(expect.objectContaining({ accessReadOnly: true }));
+      } finally {
+        currentWindowAccessTier = 'full';
+      }
+    });
   });
 
   it('passes the recordId to all three data hooks', () => {
@@ -274,8 +344,17 @@ describe('FinancialAccountWindow', () => {
     expect(opts.path).toBe('/sws/neo/financial-account-transactions');
     expect(opts.params.FIN_Financial_Account_ID).toBe('acc-1');
     expect(opts.params.ids).toBe('m1,m2');
-    expect(opts.params.columns).toContain('transactionTypeLabel:Transaction Type');
-    expect(opts.params.columns).toContain('depositAmount:Deposit Amount');
+    // ETP-6719: labels are session-language keys (the mock `ui` returns the key); amounts carry the `amount` type
+    // and dates the `date` type, so the backend writes them as number cells / dd-MM-yyyy.
+    const cols = opts.params.columns.split('|');
+    expect(cols).toHaveLength(14);
+    expect(cols).toContain('transactionTypeLabel:financeAccountExportColTransactionType');
+    expect(cols).toContain('date:financeAccountExportColTransactionDate:date');
+    expect(cols).toContain('depositAmount:financeAccountExportColDepositAmount:amount');
+    expect(cols).toContain('withdrawalAmount:financeAccountExportColWithdrawalAmount:amount');
+    expect(cols).toContain('foreignAmount:financeAccountExportColForeignAmount:amount');
+    expect(cols).toContain('glItem:financeAccountExportColGlItem');
+    expect(cols).toContain('processed:financeAccountExportColProcessed');
     expect(opts.filename).toBe('BBVA_movements');
     expect(toastSuccessFn).toHaveBeenCalledWith('financeAccountDetailExportDone');
   });
@@ -294,7 +373,13 @@ describe('FinancialAccountWindow', () => {
     expect(opts.params.FIN_Financial_Account_ID).toBe('acc-1');
     expect(opts.params.ids).toBe('s1,s2');
     expect(opts.params.action).toBeUndefined();
-    expect(opts.params.columns).toContain('documentNo:Document No.');
+    const cols = opts.params.columns.split('|');
+    expect(cols).toHaveLength(10);
+    expect(cols).toContain('documentNo:financeAccountExportColDocumentNo');
+    expect(cols).toContain('importDate:financeAccountExportColImportDate:date');
+    expect(cols).toContain('totalOut:financeAccountExportColAmountOut:amount');
+    expect(cols).toContain('totalIn:financeAccountExportColAmountIn:amount');
+    expect(cols).toContain('lineCount:financeAccountExportColLines');
     expect(opts.filename).toBe('BBVA_statements');
     expect(toastSuccessFn).toHaveBeenCalledWith('financeAccountDetailExportDone');
   });
@@ -311,7 +396,12 @@ describe('FinancialAccountWindow', () => {
     const opts = exportCsvMock.mock.calls[0][0];
     expect(opts.params.action).toBe('lines');
     expect(opts.params.statementIds).toBe('s1,s2');
-    expect(opts.params.columns).toContain('lineNo:Line No.');
+    const cols = opts.params.columns.split('|');
+    expect(cols).toHaveLength(11);
+    expect(cols).toContain('lineNo:financeAccountExportColLineNo');
+    expect(cols).toContain('out:financeAccountExportColAmountOut:amount');
+    expect(cols).toContain('in:financeAccountExportColAmountIn:amount');
+    expect(cols).toContain('txns.0.documentNo:financeAccountExportColFinAccTransaction');
     expect(opts.filename).toBe('BBVA_lines');
     expect(toastSuccessFn).toHaveBeenCalledWith('financeAccountDetailExportDone');
   });
@@ -451,4 +541,27 @@ describe('FinancialAccountWindow', () => {
       expect(reloadStatements).toHaveBeenCalledTimes(1);
     });
   });
+});
+
+// ETP-6719 — every label key the export column tables use exists in every shipped locale, so no CSV header
+// falls back to a raw key.
+describe('FinancialAccount export column labels — i18n keys (ETP-6719)', () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'locales');
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.jsx'), 'utf8');
+  const labels = [...source.matchAll(/^\s*\['[\w.]+', '(\w+)'(?:, '\w+')?\],?$/gm)].map((m) => m[1]);
+
+  it('the tables declare 35 columns over 27 distinct labels', () => {
+    expect(labels).toHaveLength(35);
+    expect(new Set(labels).size).toBe(27);
+  });
+
+  for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+    it(`${locale} carries a non-empty translation for each`, () => {
+      const messages = JSON.parse(readFileSync(join(dir, `${locale}.json`), 'utf8')).genericLabels;
+      for (const label of new Set(labels)) {
+        expect(typeof messages[`financeAccountExportCol${label}`], label).toBe('string');
+        expect(messages[`financeAccountExportCol${label}`].trim(), label).not.toBe('');
+      }
+    });
+  }
 });

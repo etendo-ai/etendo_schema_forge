@@ -15,6 +15,7 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { map } from 'rxjs';
+import { serializeError } from '../logging/json-logger.ts';
 
 // HTTP-level JSON:API behavior of the public API: media-type negotiation, the
 // error document and the response Content-Type. It is registered on
@@ -321,9 +322,9 @@ export function upstreamException(status: number, body: unknown): HttpException 
 }
 
 /** Maps any exception to a JSON:API error document and its HTTP status. */
-export function toErrorDocument(exception: unknown): { status: number; errors: JsonApiError[] } {
+export function toErrorDocument(exception: unknown, requestId?: string): { status: number; errors: JsonApiError[] } {
   if (!(exception instanceof HttpException)) {
-    log.error(exception instanceof Error ? (exception.stack ?? exception.message) : String(exception));
+    log.error({ msg: 'unhandled exception', request_id: requestId, error: serializeError(exception) });
     return {
       status: 500,
       errors: [{ status: '500', title: titleFor(500), detail: 'Unexpected error.' }],
@@ -353,7 +354,8 @@ export function toErrorDocument(exception: unknown): { status: number; errors: J
 export class JsonApiExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const res = host.switchToHttp().getResponse<ResponseLike & { status(code: number): { json(body: unknown): unknown } }>();
-    const { status, errors } = toErrorDocument(exception);
+    const requestId = host.switchToHttp().getRequest<{ requestId?: string }>()?.requestId;
+    const { status, errors } = toErrorDocument(exception, requestId);
     setJsonApiContentType(res);
     res.status(status).json({ errors });
   }

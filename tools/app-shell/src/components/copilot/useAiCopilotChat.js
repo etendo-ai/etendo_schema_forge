@@ -2,14 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useFeatureFlag, SAFE_SW_UPDATE } from '@/lib/flags';
+import { beginWork, endWork } from '@/lib/workInProgress.js';
 import { buildWriteHeaders } from '@/auth/api.js';
 import { getStoredLocale, useMenuLabel, useUI } from '@/i18n';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
 import { buildSupportContext } from '@/lib/supportContext.js';
 import { createAgentConversation, appendAgentMessages, getAgentConversationMessages, rateAgentMessage } from './agentChatApi.js';
-import { ATTACHED_NOTE, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
+import { ATTACHED_NOTE, TEXT_PARTS_SEPARATOR, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilotTelemetry.js';
 import { useAgentConversations } from './useAgentConversations.js';
+import {
+  COPILOT_DRAFT_KEY,
+  COPILOT_PENDING_KEY,
+  promoteRestoredCopilotInput,
+  readRestoredCopilotInput,
+  writeStoredText,
+} from './copilotDraftStorage.js';
 import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
 import { FIELD_TESTID_PREFIX, accessibleElementName, fieldAccessibleName, isOrContainsPassword, isVisibleElement } from './domVisibility.js';
@@ -294,7 +303,8 @@ function messageText(message) {
   return (message.parts || [])
     .filter(part => part.type === 'text')
     .map(part => part.text)
-    .join('');
+    .filter(text => text && text.trim())
+    .join(TEXT_PARTS_SEPARATOR);
 }
 
 /** One sentence on the files that could not be attached (Spanish, like the rest of this hook's messages). */
@@ -353,6 +363,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   // One id per chat: it is the conversation's external_id in the Copilot history AND the
   // x-opencode-session sent to the BFF, so token-usage records and history correlate. A new
   // chat gets a fresh id; a resumed conversation reuses its own.
+  // follow-up: Reopen the active Copilot conversation after a page reload (a reload starts a new chat).
   const conversationIdRef = useRef(null);
   if (!conversationIdRef.current) {
     conversationIdRef.current = createOpencodeSessionId();
@@ -530,8 +541,15 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       body: { ...body, id, messages: withoutEarlierFileData(messages), trigger, messageId },
     }),
   }), []);
-  const [input, setInput] = useState('');
+  // ETP-6666: restored after a reload. A draft wins; else the message sent whose turn never finished
+  // (put back in the box, never resent: the agent's tools write records).
+  const [restored] = useState(readRestoredCopilotInput);
+  const [input, setInput] = useState(restored.text);
+  useEffect(() => { writeStoredText(COPILOT_DRAFT_KEY, input); }, [input]);
+  // The restored text now lives as the draft, so deleting it from the box is final.
+  useEffect(() => { promoteRestoredCopilotInput(restored); }, [restored]);
   // Files picked for the next message (native support): { type: 'file', mediaType, filename, url, size }.
+  // follow-up: Keep queued Copilot attachments across a page reload (files are lost on reload; only text is kept).
   const [pendingFiles, setPendingFiles] = useState([]);
   const pendingFilesRef = useRef(pendingFiles);
   pendingFilesRef.current = pendingFiles;
@@ -599,6 +617,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
 
   const startNewConversation = useCallback(() => {
     selectSeqRef.current += 1;
+    writeStoredText(COPILOT_PENDING_KEY, '');
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
@@ -677,21 +696,52 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (turnAbortedRef.current) {
       turnAbortedRef.current = false;
       discardAssistantMessages();
+      writeStoredText(COPILOT_PENDING_KEY, '');
       return;
     }
     const last = chat.messages[chat.messages.length - 1];
     // A tool round-trip is still in flight: the SDK is about to send the tool outputs back.
     if (last?.role === 'assistant'
       && (hasPendingTool(last) || lastAssistantMessageIsCompleteWithToolCalls({ messages: chat.messages }))) return;
+    writeStoredText(COPILOT_PENDING_KEY, '');
+    // follow-up: Save the Copilot user message before the agent turn finishes (it is saved only here).
     persistTurn(chat.messages);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on status transitions only
   }, [chat.status]);
+
+  // safe-sw-update: save the user's message as soon as it is sent (not only when the answer
+  // ends), so a reload mid-answer does not lose the question.
+  const safeSwUpdate = useFeatureFlag(SAFE_SW_UPDATE);
+  const isResponding = chat.status === 'submitted' || chat.status === 'streaming';
+  useEffect(() => {
+    if (!safeSwUpdate || chat.status !== 'submitted') return;
+    persistTurn(chat.messages.filter(message => message.role === 'user'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on status transitions only
+  }, [safeSwUpdate, chat.status]);
+
+  // safe-sw-update: while answering, block automatic reloads/full navigations and ask the
+  // browser to confirm before the user leaves the page.
+  useEffect(() => {
+    if (!safeSwUpdate || !isResponding) return undefined;
+    beginWork('copilot-responding');
+    const guard = (event) => {
+      event.preventDefault();
+      event.returnValue = 'copilot-responding';
+      return 'copilot-responding';
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => {
+      window.removeEventListener('beforeunload', guard);
+      endWork('copilot-responding');
+    };
+  }, [safeSwUpdate, isResponding]);
 
   const selectConversation = useCallback(async conv => {
     const id = conv?.conversation_id;
     if (!id) return;
     selectSeqRef.current += 1;
     const sequence = selectSeqRef.current;
+    writeStoredText(COPILOT_PENDING_KEY, '');
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
@@ -805,6 +855,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     // Native support: the files picked with attachFiles (any type support can use) travel with the message.
     const nativeFiles = attachmentsEnabled ? pendingFilesRef.current.map(toFilePart) : [];
     if (nativeFiles.length > 0) {
+      writeStoredText(COPILOT_PENDING_KEY, value);
       setInput('');
       const sentFiles = pendingFilesRef.current;
       const epoch = filesEpochRef.current;
@@ -828,6 +879,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     setFileError('');
     const pending = files;
     if (!pending.length) {
+      writeStoredText(COPILOT_PENDING_KEY, value);
       setInput('');
       trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
       await chat.sendMessage({ text: value });
@@ -853,6 +905,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       setFileError(ui('copilotRequestTooLarge'));
       return;
     }
+    writeStoredText(COPILOT_PENDING_KEY, value);
     setInput('');
     setFiles([]);
     trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);

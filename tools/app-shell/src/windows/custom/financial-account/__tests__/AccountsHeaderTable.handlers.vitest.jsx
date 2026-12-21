@@ -85,16 +85,12 @@ vi.mock('@/hooks/useBankConnectionFlow.js', () => ({
   },
 }));
 
-// Sidebar/toolbar are exercised by the sibling suite; stub them so the DOM stays small.
-// AccountTypeFilter is a real enum consumed by filterAccounts — keep the real module.
+// The sidebar is exercised by the sibling suite; stub it so the DOM stays small.
 vi.mock('@/components/financial-accounts', async () => {
   const actual = await vi.importActual('@/components/financial-accounts');
   return {
-    AccountTypeFilter: actual.AccountTypeFilter,
+    ...actual,
     AccountsSidebar: () => <div data-testid="sidebar" />,
-    AccountsToolbar: (props) => (
-      <button type="button" data-testid="toolbar-new-account" onClick={props.onNewAccount}>new</button>
-    ),
   };
 });
 
@@ -164,6 +160,7 @@ vi.mock('react-router-dom', () => ({
 }));
 
 import AccountsHeaderTable from '@generated/financial-account/custom/AccountsHeaderTable.jsx';
+import { NewAccountWizardContext } from '@/windows/custom/financial-account/NewAccountWizardContext.jsx';
 import {
   BankSyncProvider, BANK_SYNC_POLL_INTERVAL_MS,
 } from '@/windows/custom/financial-account/BankSyncContext.jsx';
@@ -553,16 +550,28 @@ describe('AccountsHeaderTable — delete', () => {
   });
 });
 
+// "Nueva cuenta" is ListView's New button (the wrapper's `onNew`); the wizard open state reaches
+// this slot through NewAccountWizardContext.
 describe('AccountsHeaderTable — new account wizard', () => {
-  it('opens from the toolbar and refreshes the list on create', () => {
-    renderTable();
-    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'false');
-
-    fireEvent.click(screen.getByTestId('toolbar-new-account'));
+  it('is open while the shared wizard state says so, closes through it and refreshes the list on create', () => {
+    const setOpen = vi.fn();
+    render(
+      <NewAccountWizardContext.Provider value={{ open: true, setOpen }}>
+        <AccountsHeaderTable data={[CONNECTED, OFFLINE]} meta={{ summary: null }} onDataMutated={onDataMutated} />
+      </NewAccountWizardContext.Provider>,
+    );
 
     expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'true');
+    wizardProps.onClose();
+    expect(setOpen).toHaveBeenCalledWith(false);
     wizardProps.onCreated();
     expect(onDataMutated).toHaveBeenCalled();
+  });
+
+  it('stays closed without a provider', () => {
+    renderTable();
+
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-open', 'false');
   });
 });
 

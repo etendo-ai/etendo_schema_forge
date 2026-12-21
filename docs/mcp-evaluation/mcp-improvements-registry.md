@@ -74,6 +74,11 @@ leverage.
 
 ### 2.1 MARI — the single headline number
 
+> **ETP-6649 (2026-12-14):** the weekly CI comparison (`mcp-tests`, `.github/workflows/mcp-kpis.yml`)
+> publishes only the comparisons against Holded — KR2.1 and ACE-v (§2.6: the median response-bytes
+> ratio over tasks both sides solved; the T2-only series ends at 0.41). MARI stays as defined here and
+> is still recomputed by `/mcp-comparison`, by hand.
+
 **MARI (MCP Agent Readiness Index)** is a 0–100 composite. It exists because every count-based
 metric in this file shares one defect: **discovering a new IMP makes it worse**, and discovery is
 the work. A percentage whose denominator you are still finding cannot be a target.

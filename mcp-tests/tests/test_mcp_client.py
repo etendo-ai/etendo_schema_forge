@@ -294,3 +294,48 @@ class ChallengeResourceMetadataTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefreshAfterRejectionTest(unittest.TestCase):
+    """ETP-6861: a token the MCP server rejects mid-run is refreshed once, never in a loop."""
+
+    def setUp(self):
+        mcp_client._REFRESHED_AFTER_REJECTION.clear()
+        self.addCleanup(mcp_client._REFRESHED_AFTER_REJECTION.clear)
+        self.target = {"name": "holded", "auth": "oauth"}
+
+    def _with(self, cache, refreshed):
+        calls = []
+
+        def fake_refresh(name, _cache):
+            calls.append(name)
+            return refreshed
+
+        patches = (mock.patch.object(mcp_client, "_load_cache", lambda _name: dict(cache)),
+                   mock.patch.object(mcp_client, "_refresh", fake_refresh))
+        return patches, calls
+
+    def _run(self, cache, refreshed, rejected):
+        (load, refresh), calls = self._with(cache, refreshed)
+        with load, refresh:
+            return mcp_client.refresh_after_rejection(self.target, rejected), calls
+
+    def test_a_rejected_token_is_refreshed(self):
+        ok, calls = self._run({"access_token": "old", "expires_at": 9e12}, "new", "old")
+        self.assertTrue(ok)
+        self.assertEqual(calls, ["holded"], "the cache still says `old` is valid: refresh anyway")
+
+    def test_a_token_a_sibling_already_refreshed_is_not_refreshed_again(self):
+        ok, calls = self._run({"access_token": "new", "expires_at": 9e12}, "newer", "old")
+        self.assertTrue(ok)
+        self.assertEqual(calls, [])
+
+    def test_a_refreshed_token_rejected_again_says_refreshing_does_not_help(self):
+        self.assertTrue(self._run({"access_token": "old", "expires_at": 9e12}, "new", "old")[0])
+        ok, calls = self._run({"access_token": "new", "expires_at": 9e12}, "newer", "new")
+        self.assertFalse(ok)
+        self.assertEqual(calls, [])
+
+    def test_no_refresh_possible_and_bearer_targets_answer_false(self):
+        self.assertFalse(self._run({"access_token": "old"}, None, "old")[0])
+        self.assertFalse(mcp_client.refresh_after_rejection({"name": "t", "auth": "bearer"}, "x"))

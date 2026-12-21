@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "agentPrompt": "#REF#agent-prompts/contacts/spec.md",
     "category": "contact",
     "name": "Contacts",
@@ -428,6 +429,7 @@
         },
         "etgoPhone": {
           "visibility": "editable",
+          "maxLength": 15,
           "form": true,
           "grid": true,
           "label": "Phone",

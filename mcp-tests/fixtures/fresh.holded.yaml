@@ -14,7 +14,9 @@
 # `fresh`.
 schemaVersion: 1
 platform: holded
-allowlistCaptured: false
+# Captured 2026-12-11 (ETP-6649) from a newly created account: contacts and products empty (both
+# read through tools the catalogue does not offer yet, so the capture is all the check has).
+allowlistCaptured: true
 
 documents:
   - { name: invoices,         tool: list_invoices,         args: { limit: 200 } }

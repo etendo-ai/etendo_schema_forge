@@ -38,7 +38,6 @@ const LEGACY_KEYS = ['sf_auth_token', 'sf_platform_token', 'sf_admin_token'];
 // tracked set — the whole-src scan below would pass either way.
 const REVIEWED_FILES = [
   'components/ChangePasswordDialog.jsx',
-  'windows/custom/user/InviteUserDialog.jsx',
   'lib/neoWebhookClient.js',
   'lib/menuTree.js',
   'lib/flags/useAccountIdentity.js',

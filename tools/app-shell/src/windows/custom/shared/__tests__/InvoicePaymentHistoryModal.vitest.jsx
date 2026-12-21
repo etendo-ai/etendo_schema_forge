@@ -1265,6 +1265,20 @@ describe('InvoicePaymentHistoryModal', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/payment-in/r1');
     });
 
+    // ETP-6247 CP-54: RPAE is processed (no edit, no delete) but nothing moved: its own pill.
+    it('shows an RPAE payment as awaiting execution, with no delete button', async () => {
+      useApiFetch.mockReturnValue(makeApiFetchWithPlan(
+        [{ id: 'i1', outstandingAmount: '500.00' }],
+        [{ id: 'e1', documentNo: 'PAY-E', paymentDate: '2026-01-01', amount: '500.00', status: 'RPAE', processed: true }],
+      ));
+      renderModal();
+
+      await screen.findByTestId('InvoicePaymentHistoryModal__row');
+      expect(screen.getByTestId('PaymentStateTag__awaitingExecution')).toHaveTextContent('statusAwaitingExecution');
+      expect(screen.queryByTestId('PaymentStateTag__deposited')).toBeNull();
+      expect(screen.queryByTestId('InvoicePaymentHistoryModal__delete-btn')).toBeNull();
+    });
+
     it('names the remittance and its status in a banner whose «Ver remesa» opens it', async () => {
       const onClose = vi.fn();
       useApiFetch.mockReturnValue(makeApiFetchWithPlan(

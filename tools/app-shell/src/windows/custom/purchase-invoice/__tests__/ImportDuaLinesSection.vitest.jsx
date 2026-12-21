@@ -20,18 +20,34 @@ vi.mock('@/windows/custom/fiscal-config/useFiscalConfig.js', () => ({
 vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, children }) => createElement('section', {
+    default: ({ duaRequired, step, dateReference, readOnly, children }) => createElement('section', {
       'data-testid': 'stub-dua-block', 'data-required': String(duaRequired), 'data-step': String(step),
+      'data-date-field': dateReference?.field, 'data-read-only': String(readOnly),
     }, children),
+    // The real checkbox is covered in SiiImportDuaSection.vitest.js; here only its wiring.
+    SiiMultiDuaCheckbox: ({ checked, onChange, readOnly }) => createElement('input', {
+      type: 'checkbox', 'data-testid': 'Checkbox__siiMultiDua', checked, disabled: readOnly,
+      onChange: e => onChange?.('aeatsiiMultiDua', e.target.checked),
+    }),
     useSiiImportDuaEnabled: () => caps.importDua,
+    duaDateReference: sii => (sii
+      ? { field: 'aeatsiiFechaRegCont', hintKey: 'sifDataTabs.dua.dateAfterAccountingDate' }
+      : { field: 'accountingDate', hintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii' }),
   };
 });
+const importTaxesProps = { last: null };
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step }) => createElement('div', {
+    default: (props) => {
+      importTaxesProps.last = props;
+      const { duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst, readOnly } = props;
+      return createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
-    }),
+      'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
+      'data-save-header-first': String(saveHeaderFirst), 'data-read-only': String(readOnly),
+      });
+    },
     useSiiDeferredVat: () => false,
   };
 });
@@ -96,6 +112,13 @@ describe('ImportDuaLinesSection — one block, DUA required only for SII', () =>
   beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
 
   const checked = { ...draft, etgoImportDua: true, accountingDate: '2026-11-01' };
+
+  // QA CP-40: the rows the import tax block re-reads reach the totals panel through this prop.
+  it('passes onTaxRowsLoaded through to the import tax lines', () => {
+    const onTaxRowsLoaded = vi.fn();
+    renderSection(checked, vi.fn(), { onTaxRowsLoaded });
+    expect(importTaxesProps.last.onTaxRowsLoaded).toBe(onTaxRowsLoaded);
+  });
 
   it('renders the import tax lines inside the DUA block, with no step numbers', () => {
     renderSection(checked);
@@ -163,6 +186,32 @@ describe('ImportDuaLinesSection — check on, availability and read-only', () =>
   });
 });
 
+describe('ImportDuaLinesSection — registral-error correction (QA CP-27)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; caps.importDua = true; });
+
+  it('lets a reactivated draft flagged with registral error edit its tax rows, header DUA stays locked', () => {
+    const { switchEl } = renderSection({
+      ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: true,
+    });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'false');
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-read-only', 'true');
+    expect(switchEl).toBeDisabled();
+  });
+
+  it('keeps the tax rows locked on a sent draft without the registral-error flag', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: false });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
+  });
+
+  it('keeps the tax rows locked on a completed invoice flagged with registral error', () => {
+    renderSection({
+      ...draft, etgoImportDua: true, documentStatus: 'CO', processed: true, aeatsiiIssent: 'Y',
+      aeatsiiErrorRegistral: 'Y',
+    }, vi.fn(), { isDocumentReadOnly: true });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
+  });
+});
+
 describe('ImportDuaLinesSection — uncheck edge cases', () => {
   beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; caps.importDua = true; });
 
@@ -204,5 +253,118 @@ describe('ImportDuaLinesSection — DUA required boundaries', () => {
     fiscal.earliestSiiCutoverDate = undefined;
     renderSection({ ...draft, etgoImportDua: true, accountingDate: '2026-11-01' });
     expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-required', 'false');
+  });
+});
+
+describe('ImportDuaLinesSection — Fecha DUA reference date (QA obs a)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; });
+
+  const dated = { ...draft, etgoImportDua: true, accountingDate: '2026-11-10', aeatsiiFechaRegCont: '2026-11-20' };
+
+  it('an organization in SII checks the DUA date against Fecha registro contable', () => {
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'aeatsiiFechaRegCont');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-20');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDate');
+  });
+
+  it('an organization not in SII checks it against the header Fecha contable', () => {
+    fiscal.profile = 'unconfigured';
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'accountingDate');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-10');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDateNoSii');
+  });
+});
+
+// FC1000070: the import tax rows save on their own, so they must wait for the check to be saved.
+describe('ImportDuaLinesSection — import taxes wait for the saved check', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
+
+  const edited = { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' };
+
+  it('keeps the tax block waiting while the check is on only in the unsaved form', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'true');
+  });
+
+  it('lets the tax block edit once the saved record has the check on', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('a saved legacy F5 counts as saved import', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F5' }, vi.fn(),
+      { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F5' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('does not wait when the caller does not pass the saved record', () => {
+    renderSection(edited);
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+});
+
+describe('ImportDuaLinesSection — grey container header: Múltiples DUA checkbox and collapse chevron', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
+
+  const checked = { ...draft, etgoImportDua: true, accountingDate: '2026-11-01' };
+
+  it('switch off: the grey bar shows the switch and an inert chevron, no checkbox, no body', () => {
+    renderSection({ ...draft, etgoImportDua: false });
+    const container = screen.getByTestId('ImportDuaLinesSection__container');
+    expect(container).toContainElement(screen.getByTestId('Switch__importDua'));
+    const chevron = screen.getByTestId('Button__importDuaCollapse');
+    expect(container).toContainElement(chevron);
+    expect(chevron).toBeDisabled();
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('Checkbox__siiMultiDua')).toBeNull();
+    expect(screen.queryByTestId('ImportDuaLinesSection__body')).toBeNull();
+  });
+
+  it('switch on: header carries the Múltiples DUA checkbox bound to aeatsiiMultiDua', () => {
+    const { onFieldChange } = renderSection({ ...checked, aeatsiiMultiDua: 'N' });
+    const header = screen.getByTestId('ImportDuaLinesSection__header');
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(header).toContainElement(box);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    expect(onFieldChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
+  });
+
+  it('shows the checkbox checked for a stored Y and read-only on a sent invoice', () => {
+    renderSection({ ...checked, aeatsiiMultiDua: 'Y', aeatsiiIssent: 'Y' });
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+  });
+
+  it('the chevron folds and unfolds the body without writing, and keeps it mounted', () => {
+    const { onFieldChange } = renderSection(checked);
+    const chevron = screen.getByTestId('Button__importDuaCollapse');
+    const body = screen.getByTestId('ImportDuaLinesSection__body');
+    expect(chevron).not.toBeDisabled();
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    expect(chevron).toHaveAttribute('aria-controls', body.id);
+    expect(body).not.toHaveAttribute('hidden');
+    const collapseLabel = chevron.getAttribute('aria-label');
+    expect(collapseLabel).toBeTruthy();
+
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    expect(chevron.getAttribute('aria-label')).toBeTruthy();
+    expect(chevron.getAttribute('aria-label')).not.toBe(collapseLabel);
+    expect(body).toHaveAttribute('hidden');
+    // Folded, not unmounted: unsaved import tax rows survive; the switch stays on.
+    expect(screen.getByTestId('stub-import-taxes')).toBeInTheDocument();
+    expect(screen.getByTestId('Switch__importDua')).toBeChecked();
+    expect(screen.getByTestId('Checkbox__siiMultiDua')).toBeInTheDocument();
+
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    expect(body).not.toHaveAttribute('hidden');
+    expect(onFieldChange).not.toHaveBeenCalled();
   });
 });

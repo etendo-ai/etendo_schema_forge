@@ -57,6 +57,11 @@
     {{#each meta.filters}}
     <div><span>{{this.label}}: </span><strong>{{this.value}}</strong></div>
     {{/each}}
+    {{!-- ETP-6722 CP-12: the interactive view compares through compareMode (sly / prev), never the compareTo toggle,
+          so the range it compares with is named here from the whole-range tuple (idx 0) of `periods`. --}}
+    {{#with (periodCompared meta.params.periods 0 meta.params.compareMode meta.params.columns meta.locale) as |against|}}
+    <div><span>{{@root.meta.labels.comparedWith}}: </span><strong>{{against}}</strong></div>
+    {{/with}}
   </div>
   {{/if}}
 

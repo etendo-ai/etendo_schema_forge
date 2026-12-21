@@ -1,8 +1,8 @@
 {
-  "version": "0.3.0",
+  "version": "0.5.0",
   "generatedAt": "2026-08-13T18:05:12.953Z",
-  "updatedAt": "2026-08-13T18:36:29.182Z",
-  "checksum": "89386212b4f8a290",
+  "updatedAt": "2026-12-14T15:27:23.619Z",
+  "checksum": "c108ca0da690a213",
   "frontendContract": {
     "window": {
       "id": "79FC23AB84F04384B4B7CCCADCDD2942",
@@ -20,6 +20,7 @@
         }
       },
       "noHeaderBorder": true,
+      "customFields": true,
       "layoutType": "default"
     },
     "entities": {
@@ -114,8 +115,7 @@
               }
             },
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -151,7 +151,8 @@
           "Isactive": "Activo"
         }
       },
-      "noHeaderBorder": true
+      "noHeaderBorder": true,
+      "customFields": true
     },
     "entities": {
       "costCenter": {
@@ -165,7 +166,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "searchKey",
@@ -173,7 +177,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -181,7 +189,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -189,7 +201,10 @@
             "column": "Description",
             "type": "textarea",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "summaryLevel",
@@ -205,7 +220,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -213,7 +231,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -221,7 +242,10 @@
             "column": "C_Costcenter_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -229,7 +253,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -237,7 +264,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -245,7 +275,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -253,7 +286,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

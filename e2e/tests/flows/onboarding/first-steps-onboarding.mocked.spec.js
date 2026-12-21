@@ -1,3 +1,6 @@
+// @covers tools/app-shell/src/pages/FirstStepsPage.jsx
+// @covers tools/app-shell/src/pages/DashboardPage.jsx
+// @covers tools/app-shell/src/components/layout/SideMenu/SideMenu.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -97,7 +100,7 @@ const progress = (page) => page.getByTestId('first-steps-progress');
  * popover that mounts on hover, and the `x/8` badge is replaced by a different element
  * (`menu-first-steps-progress-collapsed`, just the outstanding count — `3/7` does not fit in a
  * 40px tile). So neither `menu-first-steps-progress` nor `menu-item-first-steps` is in the DOM
- * until this runs. Same helper as `window-visibility-etp4249.mocked.spec.js`, kept local for
+ * until this runs. Same helper as `system/window-visibility.mocked.spec.js`, kept local for
  * the same reason it is there: it is two lines and anchoring it on the translated aria-label
  * is the only stable handle.
  */
@@ -434,6 +437,17 @@ test.describe('First Steps — accounting calendar review (ETP-5577)', () => {
     await expect(row.getByTestId('first-steps-toggle-calendar-review')).toHaveCount(0);
   });
 
+  test('the pending row sits in the mandatory group, under its badge', async ({ page }) => {
+    await setupFirstSteps(page);
+    await installCalendarReviewMock(page);
+    await page.goto('/first-steps');
+    const group = page.getByTestId('first-steps-group-mandatory');
+    await expect(page.getByTestId('first-steps-group-mandatory-badge')).toBeVisible();
+    await expect(group.getByTestId('first-steps-step-calendar-review')).toBeVisible();
+    await expect(page.getByTestId('first-steps-group-setup')
+      .getByTestId('first-steps-step-calendar-review')).toHaveCount(0);
+  });
+
   test('Confirmar marks it reviewed and sends the owner to Calendar', async ({ page }) => {
     const mock = await setupFirstSteps(page);
     const calendar = await installCalendarReviewMock(page);
@@ -445,6 +459,11 @@ test.describe('First Steps — accounting calendar review (ETP-5577)', () => {
     expect(calendar.posts[0].url).toContain('/calendar-review/confirm');
     // Server-owned: nothing goes to the per-account checklist store.
     expect(mock.writes).toHaveLength(0);
+    // Back on the checklist the reviewed row stays in the mandatory group, rendered done.
+    await page.goto('/first-steps');
+    const row = page.getByTestId('first-steps-group-mandatory').getByTestId('first-steps-step-calendar-review');
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('first-steps-done-calendar-review')).toBeVisible();
   });
 
   test('a tenant without the review marker never sees the row', async ({ page }) => {

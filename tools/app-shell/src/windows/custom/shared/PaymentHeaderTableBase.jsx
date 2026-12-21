@@ -8,8 +8,10 @@ import PaymentLifecycleConfirmModal from './PaymentLifecycleConfirmModal';
 import PaymentEditModalLauncher from './PaymentEditModalLauncher';
 import { AmountText, CurrencyBreakdown, InfoTooltipButton, buildBalanceDisplay } from '@/components/currency-summary';
 import { buildPeriodSubtitle } from './paymentSummaryPeriod.js';
-import { DEPOSITED_STATUSES, DEPOSITED_STATUSES_LIST, PAYMENT_STATUS_ERROR, STATUS_PAYMENT_MADE } from './paymentStatuses';
+import { DEPOSITED_STATUSES, DEPOSITED_STATUSES_LIST, PAYMENT_STATUS_ERROR, STATUS_AWAITING_EXECUTION, STATUS_PAYMENT_MADE } from './paymentStatuses';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
+import { translateBackendErrorBody, extractPaymentInRemittanceId } from '@/lib/backendErrors.js';
 
 const ENTITY_BY_SPEC = { 'payment-in': 'finPayment', 'payment-out': 'header' };
 
@@ -40,6 +42,8 @@ function buildColumns(dir, ui, locale) {
       enumLabels: {
         ...depositedEnum,
         RPPC: 'conciliado',
+        // ETP-6247 CP-54 — confirmed but not executed: its own label, never "depositado".
+        [STATUS_AWAITING_EXECUTION]: 'statusAwaitingExecution',
         ...(isOut ? {
           [STATUS_PAYMENT_MADE]: 'cpPaymentStateInProgress',
           // Without this the grid printed the raw code: ETGOERR is this module's own status and
@@ -389,8 +393,27 @@ export default function PaymentHeaderTableBase({ dir, specName, data, onNavigate
   const rootRef = useRef(null);
   const token = props.token;
   const apiFetch = useApiFetch(apiBaseUrl);
+  const navigate = useOptionalNavigate();
   const entity = ENTITY_BY_SPEC[specName];
   const columns = useMemo(() => buildColumns(dir, ui, locale), [dir, ui, locale]);
+
+  // A failed action: the backend's refusal translated by its identity (messageKeys/params), and for
+  // ETGO_PaymentInRemittance (the payment belongs to a remittance, ETP-6247) a «Ver remesa» action
+  // that opens the remittance it names.
+  const toastActionFailure = async (res, fallback) => {
+    const body = await res.json().catch(() => ({}));
+    const remittanceId = extractPaymentInRemittanceId(body);
+    const message = translateBackendErrorBody(body, ui, fallback);
+    if (!remittanceId || !navigate) {
+      toast.error(message);
+      return;
+    }
+    toast.error(message, {
+      duration: Infinity,
+      closeButton: true,
+      action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${remittanceId}`) },
+    });
+  };
 
   const runAction = async (row, action, okKey, errorKey) => {
     try {
@@ -404,8 +427,7 @@ export default function PaymentHeaderTableBase({ dir, specName, data, onNavigate
         props.onDataMutated?.();
         return true;
       }
-      const body = await res.json().catch(() => ({}));
-      toast.error(body.message || body.error || ui(errorKey));
+      await toastActionFailure(res, ui(errorKey));
       return false;
     } catch {
       toast.error(ui(errorKey));
@@ -437,8 +459,7 @@ export default function PaymentHeaderTableBase({ dir, specName, data, onNavigate
         window.dispatchEvent(new CustomEvent('neo:processSuccess'));
         props.onDataMutated?.();
       } else {
-        const body = await res.json().catch(() => ({}));
-        toast.error(body.message || body.error || ui('networkError'));
+        await toastActionFailure(res, ui('networkError'));
       }
     } catch {
       toast.error(ui('networkError'));
@@ -470,7 +491,9 @@ export default function PaymentHeaderTableBase({ dir, specName, data, onNavigate
     if (row.pisLocked === true) {
       return [];
     }
-    if (DEPOSITED_STATUSES.has(status)) {
+    // RPAE is processed but no longer "deposited" (ETP-6247 CP-54): it keeps its Reactivar, the one
+    // way a manual payment registered with the wrong method can be taken back.
+    if (DEPOSITED_STATUSES.has(status) || status === STATUS_AWAITING_EXECUTION) {
       return [{
         key: 'etprReactivatePayment',
         label: ui('reactivar'),

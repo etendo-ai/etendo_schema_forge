@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "$comment": "The FEATURE is the unit of accounting; the flag is a temporary attribute of it. Registry format v3 (ETP-4697): this repo's registry holds the HEADERS (id, description, flag object with ttl/defaultValue, bundled deferredItems) and this repo's own paths/testSpecs; com.etendoerp.go and schema_forge_core hold CONTRIBUTIONS (id + flagKey + their own symbols/paths/testSpecs). Durable facts live on the feature and survive flag retirement. Retiring a flag = delete its `flag` object (after removing the code per the playbook), never the feature entry; a contribution drops its `flagKey` the same way. A flag with `scope: backend` is read only by com.etendoerp.go and is absent from FLAG_DEFAULTS. Debt is always DERIVED from these files by sf-flag-debt (schema_forge_core cli/src/flag-debt.js) — never stored here. See docs/flag-debt.md.",
+  "$comment": "The FEATURE is the unit of accounting; the flag is a temporary attribute of it. Registry format v3 (ETP-4697): this repo's registry holds the HEADERS (id, description, flag object with ttl/defaultValue, bundled deferredItems) and this repo's own paths/testSpecs; com.etendoerp.go and schema_forge_core hold CONTRIBUTIONS (id + flagKey + their own symbols/paths/testSpecs). Durable facts live on the feature and survive flag retirement. Retiring a flag = pass `make flag-retire-check FLAG=<key>` first (open items resolved with evidence or accepted by a named human, recorded in the feature's `retirement` object, which the gate reads and the scorer ignores; docs/flag-retirement.md), then delete its `flag` object (after removing the code per the playbook), never the feature entry; a contribution drops its `flagKey` the same way. A flag with `scope: backend` is read only by com.etendoerp.go and is absent from FLAG_DEFAULTS. Debt is always DERIVED from these files by sf-flag-debt (schema_forge_core cli/src/flag-debt.js) — never stored here. See docs/flag-debt.md.",
   "sonarProject": "schema-forge",
   "conventions": {
     "frameworkPaths": [
@@ -213,12 +213,14 @@
         {
           "id": "manual-trigger-runtime-verification",
           "kind": "open",
-          "note": "The trigger mechanism is verified from core source and from existing DB evidence (OBScheduler.schedule(ProcessBundle) inserts a fresh request with null timing, TriggerProvider maps that to IMMEDIATE, ProcessMonitor writes the AD_PROCESS_RUN row for any Quartz job regardless of channel, and AcctServerProcess.doExecute processes a single client when the bundle context's client is not '0'), but no manual run has been executed against a deployed build yet — the Java was compile-checked only. QA must press the button on a real instance and confirm: a new AD_PROCESS_RUN row appears tagged with the CALLER's ad_client_id; only that client's documents were posted; AD_PROCESS_REQUEST 9B2B32C0BAF146F783A50C6F69251BC4 is unchanged apart from its scheduler-owned next_fire_time; and the run did NOT take the pinstance-dependent isDirect path (strOrg must stay '0').",
+          "note": "Partly observed, still open. OBSERVED on a live instance during ETP-5269 QA (two manual runs from the deployed build, on an instance with zero unposted documents): each manual run was scoped to the caller's client (AcctServerProcess logged one 'Starting background process' marker per manual run versus three for the System cadence), the recurring AD_PROCESS_REQUEST stayed byte-identical across all 47 columns, another tenant's run inside the returned window was absent from the response, the log column never crossed the wire, and the page converged without a manual refresh. NOT OBSERVED at runtime, so these still rest on SFAcctProcessMonitorTest and the mocked E2E spec only: (1) a run with pending documents in two companies, confirming that a manual run from company A posts A's documents while B's stay pending; (2) denial for a restricted role through every entry point — menu, Favorites, command palette, the direct URL /acct-process-monitor, and the webhook GET /sws/neo/acctprocessmonitor with and without Action=trigger (the instance held a single Etendo GO account, so no restricted session existed); (3) the systemClientNotScopable rejection from a System-context session, with nothing scheduled; (4) the alreadyRunning rejection for a concurrent run or an already-queued one-shot (runs finish in about 85 ms, so the race was not won by hand). Therefore the two claims that matter most — a manual run posts ONLY the caller's documents, and a non-admin is refused at runtime — are not yet proven against a deployed build; close this item only after all four are recorded in Production (ETP-6425: a QA, staging or local run is not evidence).",
           "refs": [
             "org.openbravo.scheduling.OBScheduler#schedule(ProcessBundle)",
             "org.openbravo.scheduling.trigger.TriggerProvider#getTimingOption",
             "org.openbravo.scheduling.ProcessMonitor#jobToBeExecuted",
-            "org.openbravo.erpCommon.ad_process.AcctServerProcess#doExecute — the client-scope branch"
+            "org.openbravo.erpCommon.ad_process.AcctServerProcess#doExecute — the client-scope branch",
+            "docs/generated-custom-windows/acct-process-monitor.md — sections 'Automated evidence' and 'What QA could NOT verify on the reference instance'",
+            "com.etendoerp.go src-test/src/com/etendoerp/go/schemaforge/webhooks/SFAcctProcessMonitorTest.java — SFAcctProcessMonitorTest"
           ]
         }
       ],
@@ -246,7 +248,83 @@
       },
       "$scopeChangeComment": "2026-09-10, human decision: a manual run must post ONLY the triggering client's accounting, not the instance-wide System scope the automatic cadence uses. Implemented by building the one-shot bundle from the CALLING session's client instead of the recurring row's stored ob_context; AcctServerProcess.doExecute already branches to a single-client path when the context client is not '0', so no change to core was needed. This closed the system-scope-of-a-tenant-triggered-run item, which is why it no longer appears above.",
       "$defectFoundComment": "Reading AcctServerProcess for the scope change surfaced a defect in the first implementation: it used Channel.DIRECT, and AcctServerProcess sets isDirect from the channel and then loads its table/org/date parameters from AD_PINSTANCE_PARA. A scheduled one-shot has no pinstance, and those generated finders return \"\" rather than null, so strOrg would have been silently overwritten from \"0\" to \"\" and the run would have reported success while posting nothing. Now Channel.BACKGROUND, which keeps isDirect false and takes the same path as the automatic run. Trade-off accepted: a BACKGROUND one-shot interrupted between INSERT and firing is re-fired once after a restart (DIRECT rows are marked SYR and skipped) — harmless, since AcctServer only posts still-unposted documents.",
-      "$coverageComment": "The unit-and-e2e-coverage deferred item was CLOSED on 2026-09-10: it was written while DEV had shipped implementation only, and the branch now carries the frontend vitest specs and the two JUnit suites listed in testSpecs below. It was charging 3 pts of debt that no longer existed."
+      "$coverageComment": "The unit-and-e2e-coverage deferred item was CLOSED on 2026-09-10: it was written while DEV had shipped implementation only, and the branch now carries the frontend vitest specs and the two JUnit suites listed in testSpecs below. It was charging 3 pts of debt that no longer existed.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (acct-process-monitor) was removed in ETP-6425, not the entry: the feature keeps scoring its paths, specs and open items. The monitor menu item, favorites and command palette no longer evaluate the flag; visibility rests on the catalog capability isAdminOrClientAdmin and the webhook still authorizes on the server. The route, page, API client, SFAcctProcessMonitor webhook, the acctprocessmonitor dispatcher case and the acctProcess* translations stay. Re-grepped after removal: the remaining matches are the feature's own names (route, menu item name, files, tests, docs). The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6425",
+        "key": "acct-process-monitor",
+        "symbols": [
+          "acct-process-monitor",
+          "ACCT_PROCESS_MONITOR",
+          "AcctProcessMonitorPage",
+          "acctProcessMonitorApi",
+          "useAcctProcessMonitor",
+          "SFAcctProcessMonitor",
+          "acctprocessmonitor",
+          "acctProcess"
+        ],
+        "evidence": {
+          "userDocs": "https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/"
+        },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "schema_forge",
+              "sha": "696b8cbb528a27281e38bad4a4f23152e5bc5cb2"
+            },
+            {
+              "repo": "com.etendoerp.go",
+              "sha": "17c5027228da2947778a115240209def94772c41"
+            }
+          ],
+          "deployRun": "https://github.com/etendo-ai/etendo_schema_forge/actions/runs/45870296027",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=150838"
+        },
+        "ticketItems": [
+          {
+            "id": "datadog-activation",
+            "note": "Datadog evidence of the effective activation for the whole production audience, reviewed with Platform"
+          },
+          {
+            "id": "prod-manual-run-two-companies",
+            "note": "Manual run in Production with pending documents in two companies: A posted, B still pending, one AD_PROCESS_RUN for the caller's client, recurring request unchanged"
+          },
+          {
+            "id": "prod-denials",
+            "note": "Denials observed in Production: restricted role via menu, favorites, palette, direct URL and webhook (with and without trigger); System context; running or queued job"
+          },
+          {
+            "id": "docs-in-production",
+            "note": "etendo-docs#106 (features: [acct-process-monitor]) merged to main and published on help.etendo.ai"
+          },
+          {
+            "id": "registry-docs-in-production",
+            "note": "etendo_schema_forge#64 merged to main and deployed"
+          },
+          {
+            "id": "datadog-archive",
+            "note": "Flag archived in Datadog in every environment, after the removal is in Production"
+          },
+          {
+            "id": "acceptance-5-visibility-and-denial",
+            "note": "An admin finds and opens the monitor from menu and palette with no overrides; a restricted role is denied by URL and webhook; unit and E2E tests pass"
+          },
+          {
+            "id": "acceptance-7-flag-debt-audit",
+            "note": "make flag-debt FLAG=acct-process-monitor is clean and the git grep audit of the three repos is classified"
+          },
+          {
+            "id": "acceptance-8-production-smoke",
+            "note": "Production smoke test after deploy (discovery and read with an authorized session) and the rollback condition if it fails, keeping the Datadog configuration available to the previous version"
+          },
+          {
+            "id": "manual-trigger-runtime-verification-closed",
+            "note": "manual-trigger-runtime-verification closed with linked evidence (test users, scope, channel, document processing, rejection results)"
+          }
+        ],
+        "ttlNote": "Removal target once the manual trigger has been exercised against a real accounting backlog and the page is accepted as permanent."
+      }
     },
     {
       "id": "bp-self-service-portal",
@@ -607,11 +685,39 @@
       "owner": "fran-roig",
       "jira": "ETP-5734",
       "created": "2026-10-13",
-      "flag": {
+      "paths": [
+        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
+        "tools/app-shell/src/lib/myCompanies/"
+      ],
+      "$pathsComment": "Owned code only. UserAvatarButton.jsx (the user-menu entry), runtime-routes.jsx, AccountSettingsPage.jsx (the pointer to the page), lib/myCompanies/subscriptionPath.js callers (BillingStatusBanner, QuotaStatusBanner, AppLayout) and the three locale files are touch points; none evaluates a flag since ETP-6731. The backend is authorized by the account session: EnvironmentDetails appends userCount and, since ETP-6731, the catalog plan and price of an owned company's open subscription (planName, planDisplayPrice, planCurrency, planBillingInterval) to GET /sws/go/environments?details=true. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js declares the MY_COMPANIES_* events.",
+      "$measurementComment": "Usage measurement (lib/myCompanies/telemetry.js, Mixpanel): my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. The feature_flag_evaluated exposure of my-companies-page ended with the flag (ETP-6731).",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
+            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+          }
+        ],
+        "e2e": []
+      },
+      "$deferredItemsClosedComment": "2026-12-15, ETP-6731: per-company-amount CLOSED — each owned row now reads '<plan> · <price>/<interval>' from the catalog plan of its open subscription (EnvironmentDetails + MyCompaniesPage planLabel, no Stripe call; a live charge such as a promotion still shows only in the unfolded subscription section). company-row-actions and invitation-answer-in-app were RE-HOMED to ETP-6733 by the owner's decision (see retirement.accepted); they no longer score here.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (my-companies-page) was removed in ETP-6731, not the entry. The user-menu entry, the billing banners' and the blocked screen's CTAs and the /account pointer no longer evaluate the flag: the subscription lives on \"Mis empresas\" for everyone, /account only points there and no longer hosts SubscriptionSection. Re-grepped after removal: the remaining matches of the flag key are historical comments naming ETP-6731. The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
         "key": "my-companies-page",
-        "defaultValue": false,
-        "ttl": "2026-12-31",
-        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
         "symbols": [
           "my-companies-page",
           "MY_COMPANIES_PAGE",
@@ -619,57 +725,41 @@
           "menu-my-companies",
           "myCompanies"
         ],
-        "$symbolsComment": "MyCompaniesPage is how runtime-routes.jsx references the feature without naming the flag; menu-my-companies is the user-menu item test id in UserAvatarButton.jsx; myCompanies is the prefix of every genericLabels key this feature adds to the three locale files, none of which contains the flag key."
-      },
-      "paths": [
-        "tools/app-shell/src/pages/MyCompaniesPage.jsx",
-        "tools/app-shell/src/lib/myCompanies/"
-      ],
-      "$pathsComment": "Owned code only. UserAvatarButton.jsx, runtime-routes.jsx, flag-keys.js, lib/flags/index.js and the three locale files are shared toggle points. The backend is NOT gated by the flag (frontend-only flag, see targeting-key-divergence): EnvironmentDetails and the extra /company-invitations/mine fields are additive, authorized by the account session, and would stay if the page is kept. EtendoGoJwtServlet.java and CompanyInvitationService.java are touch points. lib/observability/events.js is a touch point too: it declares the MY_COMPANIES_* events.",
-      "$measurementComment": "Rollout measurement (lib/myCompanies/telemetry.js, Mixpanel): exposure is feature_flag_evaluated (flagKey my-companies-page, enabled true); my_companies_viewed {count: companies the account can enter} once per visit; my_companies_enter_clicked {type: owner|guest} before the switch and my_companies_enter_failed {type} when it is refused. A successful switch navigates away from inside the hook, so successes are clicked minus failed. KPI targets and the rollout decision are tracked outside this repo.",
-      "testSpecs": {
-        "unit": [
+        "ttlNote": "Visual gate for a first iteration. By this date the entry is shown to everyone (delete the flag and its two toggle points) or the page is removed with its owned paths.",
+        "evidence": {
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx",
-            "expected": true
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/companies.vitest.js",
-            "expected": true
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
           },
           {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/api.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/myCompanies/__tests__/telemetry.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/__tests__/UserAvatarButton.vitest.jsx",
-            "expected": true,
-            "note": "Shared spec; covers the flag on/off cases of the user-menu entry."
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
           }
         ],
-        "e2e": []
-      },
-      "deferredItems": [
-        {
-          "id": "company-row-actions",
-          "kind": "scope",
-          "note": "The design's row menu also offers Renombrar, Transferir propiedad, Eliminar empresa (owner) and Abandonar empresa (invitee). None has a backend yet; left out of this iteration by scope decision. Each needs its own ticket, and delete/transfer need explicit confirmation plus a server-side permission check independent of this flag."
-        },
-        {
-          "id": "invitation-answer-in-app",
-          "kind": "scope",
-          "note": "Pending invitations are listed only. Accepting still needs the emailed token (acceptExistingAccount takes the raw token, which the list cannot return) and there is no decline endpoint. Answering from the page needs an accept-by-id endpoint that checks the invitation email against the account, and a decline status."
-        },
-        {
-          "id": "per-company-amount",
-          "kind": "scope",
-          "note": "The design shows a plan name and an amount per company. The model has one Stripe subscription per account and only free/productive plans, so the page shows the plan and the stored renewal date without an amount."
-        }
-      ]
+        "accepted": [
+          {
+            "item": "company-row-actions",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          },
+          {
+            "item": "invitation-answer-in-app",
+            "by": "fran-roig",
+            "date": "2026-12-15",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6733",
+            "rehomedTo": "ETP-6733"
+          }
+        ]
+      }
     },
     {
       "id": "billing-reconciliation-schedule",
@@ -1137,7 +1227,7 @@
     },
     {
       "id": "invoice-inbox",
-      "description": "Invoice Inbox (epic ETP-6046; ETP-6047 flag and upload, ETP-6048 background reading): incoming supplier documents uploaded, run through OCR and turned into purchase invoices. Backend-only flag for now, evaluated per account. Off refuses the inbox upload endpoint before any OCR work is enqueued, every read of the invoice-inbox spec and the discard action (ETP-6049) (403 feature_disabled); the background worker that reads each accepted document (OCR, matching, validation) is only reachable through that upload. The ETGO_INCOMING_DOCUMENT table and the Invoice Inbox window ship unconditionally: the flag gates behaviour, not schema.",
+      "description": "Invoice Inbox (epic ETP-6046; ETP-6047 flag and upload, ETP-6048 background reading): incoming supplier documents uploaded, run through OCR and turned into purchase invoices. Backend-only flag for now, evaluated per account. Off refuses the inbox upload endpoint before any OCR work is enqueued, every read of the invoice-inbox spec and the discard action (ETP-6049) (403 feature_disabled); the same gate protects organization email settings and history (ETP-6522). The ETGO_INCOMING_DOCUMENT table and the Invoice Inbox window ship unconditionally: the flag gates behaviour, not schema.",
       "owner": "ivanrobledofutit",
       "jira": "ETP-6047",
       "created": "2026-11-02",
@@ -1164,9 +1254,10 @@
           ]
         }
       },
-      "$gatingComment": "ONE evaluator, the backend (InvoiceInboxFlag), evaluated at REQUEST ENTRY. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user, via GoAccountResolver.currentAccountEmail()>).with(clientId); the targeting key, `Email` and lowercase `email` carry the account. Datadog rules are written on the lowercase `email` attribute only (never identifier, percentage or tenant attribute), because the web client and the backend use different targeting keys. With no resolvable account the context carries clientId only and the default stays off; never throws. The asynchronous OCR worker has no OBContext user, so it must NOT re-evaluate the flag; off-request callers use InvoiceInboxFlag.isEnabled(accountEmail, clientId) with values captured at request entry. Local: etendo.go.flags.invoice-inbox / ETGO_FLAG_INVOICE_INBOX (Tomcat restart). Hosted rollout: create the boolean setting `invoice-inbox` (default false) in Datadog Experimental/Production BEFORE targeting anyone. Toggle points: (1) InvoiceInboxUploadEndpoint (POST /sws/neo/invoice-inbox/upload), which refuses with 403 feature_disabled before reading the multipart; (2) since ETP-6049, SFWindowAccessMap publishes the same evaluation as capabilities.invoiceInbox, read by the SPA in two places only: the menu item (menu.json capability key) and the page guard (windows/custom/invoice-inbox/index.jsx). Still ONE evaluator: the browser never evaluates the flag. The capability is NOT access control by itself, but the API is gated too: (3) InvoiceInboxHeaderHandler, an @NeoExtension(spec=invoice-inbox, entity=header) pre-hook, refuses EVERY request on the spec (REST list/getById and MCP etendo_list/etendo_get, same NeoExtensionDispatcher READ surface) with the same 403 feature_disabled when the flag is off; flag on it returns null and the default handling runs, except for the header actions (.../header/{id}/action/<name>): discard (POST, ETP-6049), review (GET), apply and mark-reviewed (POST) (ETP-6050 S1/S2), which the same handle serves AFTER the flag check, so every action is behind the same gate with no second evaluation point; the four actions are hidden from MCP (SPA-only surface); the page itself also requires the window access. A flag change reaches the SPA on the next access-map load. ETP-6048 adds no second evaluator: everything it added is only REACHABLE through that gated upload. The worker (InvoiceInboxProcessor, which the upload endpoint feeds through InvoiceInboxProcessor.submit) and the sweeper never evaluate the flag by design: a PROCESSING row exists only because the flag was on at upload, so turning the flag off does NOT stop rows already queued or processing. Pieces that run REGARDLESS of the flag (removal cost and blast radius): (a) InvoiceInboxSweeperStartup, a SessionAwareStartup that runs at every startup and every 2 minutes and scans etgo_incoming_document for stalled PROCESSING rows, a no-op when the table has none; (b) the SHARED OCR schema ocr/ocr-config.json gained total_amount (number|null, in required) and, in ETP-6050 S2, the line keys discount_percent and discount_amount (number|null, in required), whose descriptions tell the model the unit price is the printed price BEFORE the discount; the single-invoice 'Extraer y completar' flow and the MCP OCR tools ignore the discount, so for a discounted invoice those lines may now show at the gross printed price (known effect; mapping the discount in the single-invoice flow is a follow-up), which also changes the schema served by GET /sws/neo/ocrconfig to the SPA 'Extraer y completar' of /purchase-invoice and to the MCP: verified manually and by the 577 SPA vitests, no behavior change; (c) shared OCR client changes: OcrUnavailableException.retryable (the old constructor stays retryable) and CopilotOcrServiceClient classifying HTTP failures through HttpStatusException; (d) ReceiverTaxIdCheck now delegates to the new TaxIdNormalizer; (e) PurchaseInvoiceOcrLookups has new vendorsByTaxId and vendorTaxId, organizationTaxId now reads through OBDal.getInstance(), and selector failures log WARN, while OcrLookups gained default methods vendorsByTaxId and vendorTaxId; (f) three new columns on ETGO_INCOMING_DOCUMENT (PROCESSING_ATTEMPTS, PROCESSING_LEASE, PROCESSED_AT) ship unconditionally: the flag gates behaviour, not schema.",
+      "$gatingComment": "ONE evaluator, the backend (InvoiceInboxFlag), evaluated at REQUEST ENTRY. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user, via GoAccountResolver.currentAccountEmail()>).with(clientId); the targeting key, `Email` and lowercase `email` carry the account. Datadog rules are written on the lowercase `email` attribute only (never identifier, percentage or tenant attribute), because the web client and the backend use different targeting keys. With no resolvable account the context carries clientId only and the default stays off; never throws. The asynchronous OCR worker has no OBContext user, so it must NOT re-evaluate the flag; off-request callers use InvoiceInboxFlag.isEnabled(accountEmail, clientId) with values captured at request entry. Local: etendo.go.flags.invoice-inbox / ETGO_FLAG_INVOICE_INBOX (Tomcat restart). Hosted rollout: create the boolean setting `invoice-inbox` (default false) in Datadog Experimental/Production BEFORE targeting anyone. Toggle points: (1) InvoiceInboxUploadEndpoint (POST /sws/neo/invoice-inbox/upload), which refuses with 403 feature_disabled before reading the multipart; (2) since ETP-6049, SFWindowAccessMap publishes the same evaluation as capabilities.invoiceInbox, read by the SPA in two places only: the menu item (menu.json capability key) and the page guard (windows/custom/invoice-inbox/index.jsx). Still ONE evaluator: the browser never evaluates the flag. The capability is NOT access control by itself, but the API is gated too: (3) InvoiceInboxHeaderHandler, an @NeoExtension(spec=invoice-inbox, entity=header) pre-hook, refuses EVERY request on the spec (REST list/getById and MCP etendo_list/etendo_get, same NeoExtensionDispatcher READ surface) with the same 403 feature_disabled when the flag is off; flag on it returns null and the default handling runs, except for the header actions (.../header/{id}/action/<name>): discard (POST, ETP-6049), review (GET), apply and mark-reviewed (POST) (ETP-6050 S1/S2), which the same handle serves AFTER the flag check, so every action is behind the same gate with no second evaluation point; the four actions are hidden from MCP (SPA-only surface); the page itself also requires the window access. A flag change reaches the SPA on the next access-map load. ETP-6522 gates InvoiceMailSettingsEndpoint GET and PUT at request entry. Previously activated aliases process receipts independently of the interactive session. The worker (InvoiceInboxProcessor, which the upload endpoint feeds through InvoiceInboxProcessor.submit) and the sweeper never evaluate the flag by design: turning the flag off does NOT stop rows already queued or processing. Pieces that run REGARDLESS of the flag (removal cost and blast radius): (a) InvoiceInboxSweeperStartup, a SessionAwareStartup that runs at every startup and every 2 minutes and scans etgo_incoming_document for stalled PROCESSING rows, a no-op when the table has none; (b) the SHARED OCR schema ocr/ocr-config.json gained total_amount (number|null, in required) and, in ETP-6050 S2, the line keys discount_percent and discount_amount (number|null, in required), whose descriptions tell the model the unit price is the printed price BEFORE the discount; the single-invoice 'Extraer y completar' flow and the MCP OCR tools ignore the discount, so for a discounted invoice those lines may now show at the gross printed price (known effect; mapping the discount in the single-invoice flow is a follow-up), which also changes the schema served by GET /sws/neo/ocrconfig to the SPA 'Extraer y completar' of /purchase-invoice and to the MCP: verified manually and by the 577 SPA vitests, no behavior change; (c) shared OCR client changes: OcrUnavailableException.retryable (the old constructor stays retryable) and CopilotOcrServiceClient classifying HTTP failures through HttpStatusException; (d) ReceiverTaxIdCheck now delegates to the new TaxIdNormalizer; (e) PurchaseInvoiceOcrLookups has new vendorsByTaxId and vendorTaxId, organizationTaxId now reads through OBDal.getInstance(), and selector failures log WARN, while OcrLookups gained default methods vendorsByTaxId and vendorTaxId; (f) three new columns on ETGO_INCOMING_DOCUMENT (PROCESSING_ATTEMPTS, PROCESSING_LEASE, PROCESSED_AT) ship unconditionally: the flag gates behaviour, not schema.",
       "paths": [
         "tools/app-shell/src/windows/custom/invoice-inbox/index.jsx",
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxToolbar.jsx",
         "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxTable.jsx",
@@ -1207,7 +1298,9 @@
         "tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewModel.js",
         "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReview.js",
         "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReviewNav.js",
-        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxOpenedTracking.js"
+        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxOpenedTracking.js",
+        "tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewClock.js",
+        "tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxReviewTimer.js"
       ],
       "$pathsComment": "Owned code only. ETP-6050 covers two separate pieces of work: (1) the review panel, whose owned and shared files are described above, and (2) the adoption telemetry. For the telemetry, the owned file is the hook useInvoiceInboxOpenedTracking.js; lib/observability/events.js (INVOICE_INBOX_OPENED) and lib/productUsageTelemetry.js (trackInvoiceInboxOpened) are shared, not owned, and stay after retirement. Frontend (ETP-6049): the invoice-inbox custom window; the page ships with the feature and stays after flag retirement (only the capability check in index.jsx is a toggle point). Shared SPA files the flag merely touches, not listed: menu.json (the Purchases item with accessWindowId + capability), lib/capabilityVisibility.js (INVOICE_INBOX_CAPABILITY), windows/registry.js (customLoaders entry), components/contract-ui/SegmentedTabs.jsx (optional count), the three locale files; backend SFWindowAccessMap.java (capability) is shared too. GoFeatureFlags.java is framework. The ONE toggle point is InvoiceInboxUploadEndpoint (the flag check at the top of handle(), at request entry); InvoiceInboxIntake and InvoiceInboxMessages are the endpoint's per-file work and texts. Shared code that only delegates, listed for removal cost: NeoBuiltInEndpointHandler.java (the one `invoice-inbox` / `upload` / POST branch, which stays after retirement because it is the route), NeoServlet.java (maxRequestSize 210 MB, stays). Also a touch point (shared, removal cost none): src/com/etendoerp/go/roles/TemplateRoleWindowAccess.java and src-util/modulescript/.../EnsureSystemRoleTemplatesScript.java carry the Invoice Inbox window grant (full for Compras and Financiero); the grant stays after retirement. NeoAttachmentPolicy.java holds the 210 MB request constants and stays. ETP-6048 owned files are the worker (InvoiceInboxProcessor, InvoiceInboxWorkStore), the validator and status policy (InvoiceInboxValidator, InvoiceInboxStatusPolicy, InvoiceInboxSummary), the matchers and tax id normalizer under schemaforge/ocr/, and InvoiceInboxSweeperStartup under startup/. They carry no flag check of their own: the only toggle point stays InvoiceInboxUploadEndpoint, which also hands each accepted row to InvoiceInboxProcessor.submit. Shared files ETP-6048 touched (NOT owned, they stay after retirement, listed for removal cost): ocr/ocr-config.json, ocr/OcrLookups.java, ocr/OcrUnavailableException.java, ocr/CopilotOcrServiceClient.java, ocr/ReceiverTaxIdCheck.java, schemaforge/PurchaseInvoiceOcrLookups.java, schemaforge/NeoAttachmentsHelper.java (new copyMainAttachmentToTemp), schemaforge/InvoiceInboxIntake.java (processingAttempts starts at 0). ETP-6050 (review panel) owns InvoiceInboxReview.java and the SPA InvoiceInboxReview* components, hooks and model; the review is a GET action served by InvoiceInboxHeaderHandler (hidden from MCP) that carries the same flag gate. Shared files ETP-6050 touched (NOT owned, they stay after retirement, listed for removal cost): ocr/OcrLookups.java (new default methods), schemaforge/PurchaseInvoiceOcrLookups.java, schemaforge/InvoiceInboxProcessor.java (SPEC_BY_TARGET visibility), schemaforge/InvoiceInboxMessages.java, schemaforge/InvoiceInboxHeaderHandler.java (the review action), and in the SPA the three locale files, the invoice-inbox InvoiceInboxPage / Table / RowActions / Cells wiring and invoiceInboxFilters / invoiceInboxApi.",
       "testSpecs": {
@@ -1236,6 +1329,9 @@
             "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useProcessingRowsPoll.vitest.js",
             "expected": true,
             "note": "ETP-6049 (tester-functional, fake timers): polls only with PROCESSING ids, backoff 3 s to 30 s, reset on change and resetKey, gives up after 15 min, paused while document hidden."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxEmailSettings.vitest.jsx"
           },
           {
             "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
@@ -1346,6 +1442,15 @@
           "note": "ETP-6050 S2 delivers editing with autosave, ADJUSTED, line discount, supplier/product resolution and mark-as-reviewed (the revalidate-on-edit commitment is closed: every edit recomputes and persists the verdict). What is left is the confirm (ETP-6051): the panel only STORES a new supplier (vendor.extracted: name, taxId, address, postalCode, city, countryName, email, phone) and a new product (product.new: name, category, unit); ETP-6051 must create them applying the single-invoice OCR seed (header seed + address child seed, category by document nature, country by name with the Spain fallback, and inbox unitPrice -> listPrice with discount -> etgoDiscount) or the two flows diverge again (ETP-5654). Not in S2 either: document-level discount (etgoTotalDiscount), remembered equivalences, batch 'Marcar para revisión'.",
           "refs": [
             "ETP-6050"
+          ]
+        },
+        {
+          "id": "batch-confirm-time-excludes-confirm-roundtrip",
+          "kind": "open",
+          "note": "ETP-6615 (D1b): in a batch confirm each document gets dialogMs / N (browser-measured, from opening the confirm dialog to pressing Confirm) plus the server-measured duration of its own confirm; the network round trip of the confirm request itself (about 0.1-0.5 s per document, under 1 percent of the 36 s target, always an underestimate) is NOT counted, so the processing-time KPI of batch-confirmed documents is slightly low. The exact alternative (freeze all events when the batch ends) was rejected because it changes the sibling backend_invoice_inbox_document_confirmed KPI event and loses documents if the tab closes. Acceptance as relayed by the coordinator on 2026-12-13: the product owner accepted this limitation explicitly; the acceptance is reported, not recorded by a human in this repo, so confirm it before treating the item as closed.",
+          "refs": [
+            "docs/plans/ETP-6615-processing-time-kpi.md - Follow-up decisions, D1b",
+            "docs/generated-custom-windows/invoice-inbox.md - Confirm (ETP-6051), Confirm timing (ETP-6615)"
           ]
         }
       ]
@@ -1460,7 +1565,7 @@
     },
     {
       "id": "dynamic-reports",
-      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. ETP-6417 adds the Stock report (inventory-stock-report): stock at a date as a grouped listing (tree: 'groups') with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen.",
+      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. The General Ledger (ETP-6512) has its own account-block view (DynamicLedgerView): one block per account with its opening, each line's running balance and its closing, open by default, filtered by an account list, searched, sorted by date or amount and grouped by a dimension within the account; a line opens the drill panel at its entry, and the other reports' ledger step links to it (\"Abrir mayor completo\"). Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. The Stock report (inventory-stock-report, ETP-6417) moved to its own flag, dynamic-stock-report.",
       "owner": "Gremiger",
       "jira": "ETP-6080",
       "created": "2026-11-03",
@@ -1488,67 +1593,6 @@
         "tools/app-shell/src/components/reports/dynamic/"
       ],
       "$pathsComment": "Owned code only: the dynamic view and its query hook. ReportViewerPage.jsx (the one switch; PopupMultiSelector and buildReportFilename live in components/reports and the page only re-exports them), flag-keys.js, the observability event catalog and the locale files are shared toggle points. The /query route (core report-query.js, dev engine report-api.js), the contract changes and the export templates serve every caller and are not gated.",
-      "deferredItems": [
-        {
-          "id": "stock-kpi-definition-pending",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. The Stock report's telemetry KPI definition (D4) is still open with QA: its events use specName 'stock_report' instead of the report id and the etendo-kpis eng_report_* formulas only cover the three accounting reports. And therefore the Stock usage cannot be read from the existing KPIs until the definition is settled.",
-          "refs": [
-            "docs/ops/app-shell-observability.md — Stock report telemetry (ETP-6417)",
-            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — D4"
-          ]
-        },
-        {
-          "id": "stock-mcp-handler-divergence",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. InventoryStockReportHandler (MCP and classic viewer) answers current stock from m_storage_detail with no date, while the dynamic SQL answers stock at a date. And therefore an agent asking the MCP for stock at a date silently gets today's stock; only today agrees to the cent. Declared, not closed.",
-          "refs": [
-            "com.etendoerp.go docs/neo-headless.md — Declared divergence: Stock report, SQL contract vs InventoryStockReportHandler"
-          ]
-        },
-        {
-          "id": "stock-selector-twin-manual-sync",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. The dev SPA selector twin (vite-plugins/report-api.js) and ReportSelectorsServlet implement the same rules (ids, categoryIds, natural-tree org scope, role orgs from the session) with no test tying them together beyond a source-reading test. And therefore a change on one side shows only on one environment.",
-          "refs": [
-            "com.etendoerp.go docs/neo-headless.md — Stock report selectors",
-            "tools/app-shell/vite-plugins/report-api.js — report-selectors handler"
-          ]
-        },
-        {
-          "id": "sync-report-helpers-check-broken",
-          "kind": "open",
-          "note": "PROPOSED, not accepted. make sync-report-helpers-check expects templates/reports/helpers in schema_forge_core, but the report server now registers helpers from core's cli/src/report-html-helpers.js. And therefore the parity check cannot catch a helper missing in core; the two ETP-6417 guard tests (core report-stock-templates, functional report-stock-templates-core-helpers) are the only protection.",
-          "refs": [
-            "Makefile — sync-report-helpers-check",
-            "scripts/assemble-report-server-context.sh — TEMPLATE PRECEDENCE"
-          ]
-        },
-        {
-          "id": "stock-production-drill-untested",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. The M_Production source has no document contract and its drill was not tested for lack of data. And therefore a production movement shows only its own line and the path may misbehave on real data.",
-          "refs": [
-            "artifacts/inventory-stock-document/report-contract.json — sourceTable"
-          ]
-        },
-        {
-          "id": "stock-silent-product-pruning",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted (BUG-13). Choosing categories silently removes already picked products outside them, with no message. And therefore a user can lose a product filter without noticing.",
-          "refs": [
-            "tools/app-shell/src/components/reports/dynamic/usePruneProductsToCategories.js"
-          ]
-        },
-        {
-          "id": "environment-picker-lists-unenterable-orgs",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. Out of scope of ETP-6417: the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
-          "refs": [
-            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
-          ]
-        }
-      ],
       "testSpecs": {
         "unit": [
           {
@@ -1587,7 +1631,105 @@
           {
             "path": "tools/app-shell/test/report-api-selector-ids.test.js",
             "note": "ETP-6239: the dev engine mirror of the selector ids lookup (source-reading)."
-          },
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
+          }
+        ]
+      },
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: schema_forge_core cli/test/report-query.test.js. The Stock report's tests moved to dynamic-stock-report.",
+      "deferredItems": [
+        {
+          "id": "environment-picker-lists-unenterable-orgs",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. Generic picker defect, not stock-specific (found in ETP-6417 QA): the environment picker lists orgs the role cannot enter and the resulting 403 shows no message. And therefore the user sees a dead end with no explanation.",
+          "refs": [
+            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — QA round 4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dynamic-stock-report",
+      "description": "Interactive Stock report (inventory-stock-report, ETP-6417, Warehouse cell) on the dynamic report engine: stock at a date as a grouped listing (tree: 'groups', DynamicStockView) with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen. Frontend-only flag: InventoryStockReportHandler and the /query route answer the same whatever it says. Off (the default): today's classic viewer, byte for byte. Visual gating only: access is enforced by the report routes. Decoupled from dynamic-reports so the Stock report and the other dynamic reports roll out independently.",
+      "owner": "Gremiger",
+      "jira": "ETP-6417",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "dynamic-stock-report",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; the owner sets the real date when the Warehouse rollout starts. Retirement (ship it): make 'inventory-stock-report' open DynamicStockView unconditionally (drop its REPORT_FLAG entry or key it on an always-true flag), delete DYNAMIC_STOCK_REPORT from flag-keys.js and useDynamicReportFlags, delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "dynamic-stock-report",
+          "DYNAMIC_STOCK_REPORT",
+          "DynamicStockView",
+          "DynamicStockPanel",
+          "DynamicStockTable",
+          "DynamicStockKpis",
+          "DynamicStockDrillPanel",
+          "stockReport"
+        ],
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG keyed on inventory-stock-report) and ReportViewerPage.jsx (useDynamicReportFlags, dynamicViewFor for tree 'groups')."
+      },
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockView.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockTable.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicStockDrillPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/stockReport.js"
+      ],
+      "$pathsComment": "Owned code only: the Stock view, its panel, table, KPI strip, drill panel and its pure helpers. dynamicReports.js, ReportViewerPage.jsx, reportTelemetry.js, the locale files and the stock contracts are shared toggle points, not owned.",
+      "$deferredItemsClosedComment": "CLOSED 2026-12-21 by ETP-6862 — `sync-report-helpers-check-broken` (kind: open) is retired, not deleted quietly: the tooling it described no longer exists. scripts/sync-report-helpers.mjs, templates/reports/helpers/parity.json and the make targets sync-report-helpers / sync-report-helpers-check were removed; the import rewrite the report-server assembly needs moved to scripts/relativize-report-helpers-import.mjs. The original consequence, checked rather than assumed: a helper changed or missing on one side is now caught by schema_forge_core scripts/check-cross-repo-duplicates.mjs, which registers all three helper modules under `moved` (scripts/cross-repo-duplicates.json) and fails when this repo's templates/reports/helpers copy differs from core's cli/src module beyond the report-i18n import line; the two ETP-6417 guard tests stay as a second layer. Remaining limit, not new debt of this feature: that check runs on core PRs (against the same-named etendo_schema_forge branch, else main) and daily against main, so a change made only in this repo is caught by the daily run after it lands; the schema_forge-side workflow is a separate follow-up owned by another team. Refs: schema_forge_core .github/workflows/cross-repo-duplicates.yml; docs/repo-topology.md — 'The one tree that is NOT published'.",
+      "deferredItems": [
+        {
+          "id": "stock-kpi-definition-pending",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The Stock report's telemetry KPI definition (D4) is still open with QA: its events use specName 'stock_report' instead of the report id and the etendo-kpis eng_report_* formulas only cover the three accounting reports. And therefore the Stock usage cannot be read from the existing KPIs until the definition is settled.",
+          "refs": [
+            "docs/ops/app-shell-observability.md — Stock report telemetry (ETP-6417)",
+            "docs/plans/2026-11-30-etp-6417-dynamic-stock-report.md — D4"
+          ]
+        },
+        {
+          "id": "stock-mcp-handler-divergence",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. InventoryStockReportHandler (MCP and classic viewer) answers current stock from m_storage_detail with no date, while the dynamic SQL answers stock at a date. And therefore an agent asking the MCP for stock at a date silently gets today's stock; only today agrees to the cent. Declared, not closed.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — Declared divergence: Stock report, SQL contract vs InventoryStockReportHandler"
+          ]
+        },
+        {
+          "id": "stock-selector-twin-manual-sync",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The dev SPA selector twin (vite-plugins/report-api.js) and ReportSelectorsServlet implement the same rules (ids, categoryIds, natural-tree org scope, role orgs from the session) with no test tying them together beyond a source-reading test. And therefore a change on one side shows only on one environment.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — Stock report selectors",
+            "tools/app-shell/vite-plugins/report-api.js — report-selectors handler"
+          ]
+        },
+        {
+          "id": "stock-production-drill-untested",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. The M_Production source has no document contract and its drill was not tested for lack of data. And therefore a production movement shows only its own line and the path may misbehave on real data.",
+          "refs": [
+            "artifacts/inventory-stock-document/report-contract.json — sourceTable"
+          ]
+        },
+        {
+          "id": "stock-silent-product-pruning",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted (BUG-13). Choosing categories silently removes already picked products outside them, with no message. And therefore a user can lose a product filter without noticing.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/usePruneProductsToCategories.js"
+          ]
+        }
+      ],
+      "testSpecs": {
+        "unit": [
           {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicStockView.vitest.jsx",
             "note": "ETP-6417: the Stock view, panel, table, KPIs and drill."
@@ -1611,15 +1753,12 @@
         ],
         "e2e": [
           {
-            "path": "e2e/tests/flows/accounting/dynamic-profit-loss.mocked.spec.js"
-          },
-          {
             "path": "e2e/tests/flows/inventory/dynamic-stock-report.mocked.spec.js",
             "note": "ETP-6417: date, scope, grouping, comparison, drill and export, mocked."
           }
         ]
       },
-      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-reports contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js, report-query.test.js."
+      "$testSpecsComment": "Not listed because they live in other repos, whose registries carry no dynamic-stock-report contribution: ETP-6417 JUnit costAt* cases in com.etendoerp.go StorageDetailCostColumnsIntegrationTest (ETGO_PRODUCT_COST_AT) and schema_forge_core cli/test/report-stock-templates.test.js, report-groups.test.js."
     },
     {
       "id": "bank-bounce-suggestions",
@@ -2110,23 +2249,44 @@
     {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5389",
       "created": "2026-09-24",
-      "flag": {
-        "key": "onboarding-tenant-pool",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
-        "symbols": [
-          "onboarding-tenant-pool",
-          "ONBOARDING_TENANT_POOL"
-        ]
-      },
       "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []
+      },
+      "$ownerComment": "2026-12-15, ETP-6731: ownership moved from sebastianbarrozo to fran-roig with sebastianbarrozo's agreement, to carry the retirement.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (onboarding-tenant-pool) was removed in ETP-6731, not the entry: the pool is permanent. com.etendoerp.go dropped GoFeatureFlags.FLAG_ONBOARDING_TENANT_POOL, TenantPoolConfig.isEnabled and the flag-off branches of PooledTenantClaimService and TenantPoolFillProcess; its registry entry is now a contribution. A pool size of 0 (etendo.go.onboarding.pool.size / ETGO_ONBOARDING_POOL_SIZE) keeps an instance's pool empty. Re-grepped after removal: the remaining matches are comments naming ETP-6731.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6731",
+        "key": "onboarding-tenant-pool",
+        "symbols": [
+          "onboarding-tenant-pool",
+          "ONBOARDING_TENANT_POOL"
+        ],
+        "ttlNote": "No TTL declared: registered by ETP-4697 so the key-sync checks cover it. Set a ttl when the pool becomes the only path.",
+        "evidence": {
+          "datadog": "https://flags.jc.proxy.vpn.etendo.cloud/#/flag/onboarding-tenant-pool/launch — Production allocation 'Everyone -> true' (onboarding-tenant-pool-production-everyone) since 2026-10-14T17:50Z, unchanged; Datadog marks it STALE / FULLY_ROLLED_OUT",
+          "userDocs": "not-user-visible: backend provisioning path; the signup sees the same onboarding, only faster",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6731"
+        },
+        "ticketItems": [
+          {
+            "id": "always-active",
+            "note": "ETP-6731 acceptance 1: the feature is always active, with no flag evaluation"
+          },
+          {
+            "id": "flag-checks-removed",
+            "note": "ETP-6731 acceptance 2: every evaluation of the flag and the branches left unused are removed from the code"
+          },
+          {
+            "id": "flag-archived",
+            "note": "ETP-6731 acceptance 3: the flag is archived in the flags manager, after the removal is deployed to Production"
+          }
+        ]
       }
     },
     {
@@ -2137,6 +2297,29 @@
       "created": "2026-08-27",
       "$flagRetiredComment": "SHIPPED — the `flag` object was removed after ETP-6424 promoted the Etendo AI chat and WebMCP to GA (WEBMCP_AGENT_CHAT deleted from flag-keys.js and FLAG_DEFAULTS, the CopilotContext and WebMcpEtendoGoTools gates unwrapped), not the entry. Re-grepped after removal: the only remaining match of the old key is a scope note in docs/plans/2026-09-23-usage-events-plan.md.",
       "paths": [],
+      "testSpecs": {
+        "unit": [],
+        "e2e": []
+      }
+    },
+    {
+      "id": "safe-sw-update",
+      "description": "Safe service-worker updates: a new app version no longer reloads the page by itself. It is marked pending and loaded with a full navigation on the user's next screen change, never while work is in progress (the Copilot answering, unsaved changes); Vite preload recovery also waits. The Copilot saves the user's message when it is sent and warns before leaving mid-answer, and its input is no longer disabled while sending. Off: reload on controllerchange as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "safe-sw-update",
+        "defaultValue": false,
+        "ttlNote": "PLACEHOLDER, not a commitment: set the TTL once the first account is targeted; retire when the rollout to every account is done.",
+        "symbols": [
+          "safe-sw-update",
+          "SAFE_SW_UPDATE"
+        ]
+      },
+      "paths": [
+        "tools/app-shell/src/lib/workInProgress.js"
+      ],
       "testSpecs": {
         "unit": [],
         "e2e": []
@@ -2298,6 +2481,92 @@
           "refs": [
             "com.etendoerp.go docs/feature-flags-and-tenant-upgrade.md -- section 'currency-conversion-v2 (ETP-6365)'"
           ]
+        }
+      ]
+    },
+    {
+      "id": "dynamic-tax-report",
+      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), taxType (always the deductible taxes: istaxundeductable ones excluded) and currencyId (always the organization's currency), with transactionType defaulting to S, and the SPA opens DynamicTaxView (no Tipo Impuesto / Moneda selects). Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: every report multi-picker (Finanzas, Stock, classic viewer, Tax Report) paging as it scrolls (limit/offset, no dependency on this flag), the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the tax / tax-category selectors listing active rows only (QA pass 1; an ids lookup still resolves an inactive row), the additive identifier key (the contact's tax id only, empty when it has none, never the search key) of the bpartner selector, which every report receives and only the Tax Report picker shows, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
+      "owner": "IrinaUrri",
+      "jira": "ETP-6618",
+      "created": "2026-12-07",
+      "flag": {
+        "key": "dynamic-tax-report",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, to be set by product once the view is validated with real clients. Retirement (ship it): in the SPA make 'tax-report' open unconditionally (REPORT_FLAG entry keyed on a flag that is always true, or drop the capability from useDynamicReportFlags) and delete DYNAMIC_TAX_REPORT_CAPABILITY; in the artifacts delete the classic branches of template.hbs / template-excel.hbs / template-csv.hbs and the bpNameType parameter; in com.etendoerp.go delete TaxReportFlag, FLAG_DYNAMIC_TAX_REPORT, the dynamicViewEnabled() seam (the view always built), the bpNameType parameter and its legal branch, the dynamicTaxReport capability of SFWindowAccessMap and the docs sections; delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "dynamic-tax-report",
+          "FLAG_DYNAMIC_TAX_REPORT",
+          "ETGO_FLAG_DYNAMIC_TAX_REPORT",
+          "etendo.go.flags.dynamic-tax-report",
+          "TaxReportFlag",
+          "dynamicViewEnabled",
+          "dynamicTaxReport",
+          "DYNAMIC_TAX_REPORT_CAPABILITY",
+          "DynamicTaxView",
+          "meta.taxes",
+          "buildRenderTaxes"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail is the capability: useDynamicReportFlags (ReportViewerPage.jsx) reads capabilities.dynamicTaxReport (DYNAMIC_TAX_REPORT_CAPABILITY in lib/capabilityVisibility.js) and opensDynamicView keys 'tax-report' on it. meta.taxes is the export's trail (templates of artifacts/tax-report). Per-account enablement leaves no grep trail: it is a targeting rule on the hosted control plane.",
+        "capability": {
+          "field": "dynamicTaxReport",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.dynamicTaxReport, ETP-6618) -- TaxReportFlag.isEnabledFor(account email) evaluated per account, admins included"
+          ]
+        }
+      },
+      "$gatingComment": "ONE evaluator, the backend (TaxReportFlag), evaluated at REQUEST ENTRY of TaxReportHandler (executeReport and reportParameters, both through the dynamicViewEnabled() seam). Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email via GoAccountResolver.currentAccountEmail()>). With no resolvable account the default stays off; never throws. Local: etendo.go.flags.dynamic-tax-report / ETGO_FLAG_DYNAMIC_TAX_REPORT (Tomcat restart). Hosted rollout: create the boolean setting dynamic-tax-report (default false) BEFORE targeting anyone. Toggle points: (1) TaxReportHandler (@NeoExtension(spec=tax-report, entity=tax-report)) -- executeReport adds data.view and forces bpNameType=commercial; reportParameters() declares the view parameters instead of bpNameType, so NeoReportCallability builds the MCP generate_tax_report schema from the same answer; (2) SFWindowAccessMap publishes capabilities.dynamicTaxReport; (3) the SPA: dynamicReports.js REPORT_FLAG['tax-report'] + NEEDS_DESCRIPTOR ['body','taxes'] (an older core without body keeps the classic viewer); (4) exports: core resolveReportData renders meta.taxes only when the view sent expandedGroups AND the answer carries view.",
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicTaxView.jsx"
+      ],
+      "$pathsComment": "Owned frontend code only; the com.etendoerp.go owned files (TaxReportFlag.java, TaxReportView.java) are listed in that repo's contribution, and core's buildRenderTaxes ships in schema_forge_core. Shared toggle points, not listed (removal cost): dynamicReports.js, ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS), lib/capabilityVisibility.js, artifacts/tax-report (report-contract.json body/taxIds/taxCategoryIds/hidden view params/labels, the three templates' meta.taxes branches), vite-plugins/report-api.js (buildRenderTaxes dispatch). Generic additions that stay after retirement: DynamicReportPanel selects / groupByNone, useReportQuery endpoint, reportTelemetry filter types, PICKER_SELECTORS tax / tax-category.",
+      "testSpecs": {
+        "$testSpecsComment": "Frontend specs only (tester-functional). The JUnit specs live in com.etendoerp.go's contribution; buildRenderTaxes / taxViewRows tests live in schema_forge_core (cli/test/report-grouping.test.js).",
+        "unit": [
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicTaxView.vitest.jsx",
+            "expected": true,
+            "note": "New (tester-functional): POSTs its state to /sws/neo/tax-report (default current quarter up to today, transactionType S, groupBy tax, sort date asc); renders sides, groups and KPIs from response.data.view, invoices collapsed by default, carets / expand all / collapse all, withholding KPI labels, Diferencia disclaimer, Nº Doc. opens sales-invoice or purchase-invoice by side, export sends expandedGroups (base or open keys), groupBy change refolds, no 'Sin agrupar' option."
+          },
+          {
+            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
+            "expected": true,
+            "note": "Extension: tax-report opens DynamicTaxView only with capabilities.dynamicTaxReport true AND descriptor body 'taxes'; independent of dynamic-reports / dynamic-balance-reports (the id list assertion was already updated)."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js",
+            "expected": true,
+            "note": "Extension: endpoint option (url, baseUrl, body, select) keeps the debounce and abort contract; absent, the request is unchanged."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": [
+        {
+          "id": "tax-view-url-state",
+          "kind": "open",
+          "refs": ["DynamicTaxView.jsx, initialState"],
+          "note": "The grouping, sort, dateType and transactionType are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
+        },
+        {
+          "id": "core-pin-bump",
+          "kind": "precondition",
+          "refs": ["package.json, @etendo-ai/schema-forge-cli", "DynamicTaxView.jsx, report-grouping.js import"],
+          "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
+        },
+        {
+          "id": "classic-fallback-scope-selects",
+          "kind": "open",
+          "refs": ["ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams", "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"],
+          "note": "Flag on but the capability map fails (reads off): the classic viewer opens and its panel still offers Tipo Impuesto and Moneda, which the handler (flag on) ignores, so the user picks a value that changes nothing. Its export prints the view with its default fold (classicRenderParams sends expandedGroups 'default'), and if the panel sends taxType=withholding, core taxKpiLabel can print the withholding KPI labels over deductible-tax figures. Therefore that fallback shows inert selects and possibly wrong KPI labels until the classic viewer hides them when the answer carries view."
+        },
+        {
+          "id": "withholding-predicate",
+          "kind": "scope",
+          "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
+          "note": "PO decision (QA pass 1): the dynamic view drops Tipo Impuesto (taxType is neither declared nor read with the flag on) and always applies the 'tax' predicate, so non-deductible taxes (istaxundeductable: RE in purchases, REBU, IGIC implicito) are excluded. Withholdings proper (iswithholdingtax, e.g. IRPF) are out of this report's scope: a separate bug. Flag off keeps Tipo Impuesto = Retencion on istaxundeductable, as before."
         }
       ]
     },
@@ -2574,6 +2843,966 @@
         "e2e": []
       },
       "deferredItems": []
+    },
+    {
+      "id": "support-roadmap-tool",
+      "description": "The Copilot's own roadmap lookup and tickets for ideas and reports (native support, Epic ETP-3504, 12-14). On: the Copilot gets the tool check_roadmap, which the core serves (POST /sws/support/roadmap): the whole GitHub Projects v2 roadmap (paged) and the related open issues, matched by topic with ES/EN synonyms, with the real status of each item in plain words (disponible, en pruebas, en desarrollo, planificado, en evaluación), a short description and the date / iteration / text fields the project has; a date is told, as a plan that can change, only when the project carries one. The lookup also searches the open issues and the open pull requests of the whole organization (an open pull request that matches means 'en desarrollo'; each match is returned with its kind, title, state and a short plain summary, never a number, link or repository, and the prompt says to describe it in product terms with no ticket or GitHub reference). A suggestion or bug ticket does NOT hand the chat to a person: the agent keeps answering (only kinds person and system_failure hand over); each one is its own new ticket, never the case's ticket, without 'Work in progress' or assignee. The endpoint is for the BFF only: it needs the shared secret ETGO_SUPPORT_BFF_SECRET (header X-Support-Bff-Secret; core 404 without it configured, 403 when wrong), and the tool input and output never reach the browser stream (only {status, matches}). The prompt asks the Copilot to call it for any question about the future, never to claim anything about the plan the tool did not return, and, when nothing is found (or the lookup fails) or the user asks to pass a suggestion on or to report a failure, to open the EGS support ticket with escalate_to_person (kind suggestion: support request type; kind bug: bug request type); etendo_feedback stays internal telemetry and is never a promise. The per-turn roadmap block of the diagnostics is not sent. Only meaningful on top of copilot-native-support. Off: the roadmap is the short per-turn prefetch of the diagnostics (never a date), ideas go through etendo_feedback, and the escalation refuses the two new kinds.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-roadmap-tool",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-roadmap-tool",
+          "FLAG_SUPPORT_ROADMAP_TOOL",
+          "ETGO_FLAG_SUPPORT_ROADMAP_TOOL",
+          "etendo.go.flags.support-roadmap-tool",
+          "supportRoadmapTool",
+          "CAPABILITY_SUPPORT_ROADMAP_TOOL",
+          "roadmapTool",
+          "check_roadmap",
+          "ROADMAP_TOOL_RULES",
+          "NATIVE_ROADMAP_PROMPT"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags.supportRoadmapTool: native AND this flag) and publishes it as supportRoadmapTool in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-roadmap-tool=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_ROADMAP_TOOL=true.",
+        "capability": {
+          "field": "supportRoadmapTool",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportRoadmapTool, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportRoadmapTool, SupportRoadmapEndpoint (404 off), SupportDiagnosticsEndpoint (skipRoadmap honoured only on), SupportEscalationEndpoint (kinds suggestion and bug only on), AI BFF supportTool.js (supportToolSet registers check_roadmap; escalateTools userReports adds the two kinds), server.js (supportMode roadmapTool, skipRoadmap, buildSystemPrompt), systemPrompt.js (NATIVE_ROADMAP_PROMPT; off = NATIVE_SUPPORT_PROMPT byte for byte) and diagnostics.js (no roadmap block).",
+      "paths": [
+        "tools/ai-bff/src/roadmapTool.js",
+        "tools/ai-bff/src/bffSecret.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/diagnostics.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportRoadmapTest, SupportFeatureFlagsTest, SupportConversationsServletTest, SupportJiraEscalationTest) live in that repo's contribution to this feature, in its own flags-registry.json.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/roadmapTool.test.js",
+            "expected": true,
+            "note": "check_roadmap answer validation, the tool set only with the flag, suggestion and bug kinds, the roadmap prompt rules, flag off identical."
+          },
+          {
+            "path": "tools/ai-bff/test/roadmapTool.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the tool and the rules only with the flag; nothing found leads to a suggestion ticket."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-answer-quality",
+      "description": "Answer-quality rules in the Copilot's native-support prompt (Epic ETP-3504, 12-14), from what a manager saw in the production test: read the whole message (text in quotes or after 'pregunta:' is the question; never claim a message was lost when its text is in the conversation), check the current configuration with the read tools before recommending a change and never contradict an earlier statement, do not close every answer with an offer (only when it clearly helps), and never state what the team knows or plans unless a tool returned it. Only meaningful on top of copilot-native-support. Off: the prompt is byte for byte the old one.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-answer-quality",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-answer-quality",
+          "FLAG_SUPPORT_ANSWER_QUALITY",
+          "ETGO_FLAG_SUPPORT_ANSWER_QUALITY",
+          "etendo.go.flags.support-answer-quality",
+          "supportAnswerQuality",
+          "supportAnswerQuality",
+          "CAPABILITY_SUPPORT_ANSWER_QUALITY",
+          "answerQuality",
+          "ANSWER_QUALITY_RULES"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportAnswerQuality in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-answer-quality=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_ANSWER_QUALITY=true.",
+        "capability": {
+          "field": "supportAnswerQuality",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportAnswerQuality, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportAnswerQuality, AI BFF supportTool.js (readSupportCapabilities answerQuality), server.js (supportMode, buildSystemPrompt) and systemPrompt.js (extraRules appends ANSWER_QUALITY_RULES; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "Off: the prompt is the old one byte for byte; on: the rules are appended after it."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the rules reach the model only with the flag."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-turn-logging",
+      "description": "One structured JSON log line per chat turn in the AI BFF (Epic ETP-3504, 12-14), to diagnose slow or wrong turns in CloudWatch: msg 'turn' with chat id, the model actually used, duration, finish reason, steps and the list of tool calls (name, duration in ms, ok or error and, for check_roadmap and search_code, the status found / issues_only / not_found / unavailable and the number of matches). Never the user's message or the answer, tool arguments or results, emails or tokens. Only meaningful on top of copilot-native-support. Off: no extra line, no tool wrapping.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-turn-logging",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-turn-logging",
+          "FLAG_SUPPORT_TURN_LOGGING",
+          "ETGO_FLAG_SUPPORT_TURN_LOGGING",
+          "etendo.go.flags.support-turn-logging",
+          "supportTurnLogging",
+          "supportTurnLogging",
+          "CAPABILITY_SUPPORT_TURN_LOGGING",
+          "turnLogging",
+          "createTurnLog"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportTurnLogging in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-turn-logging=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_TURN_LOGGING=true.",
+        "capability": {
+          "field": "supportTurnLogging",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportTurnLogging, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportTurnLogging, AI BFF supportTool.js (readSupportCapabilities turnLogging), server.js (supportMode, createTurnLog wraps the tools and writes the line on finish, error or abort) and turnLog.js.",
+      "paths": [
+        "tools/ai-bff/src/turnLog.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "The turn line, durations and outcomes of each tool, once only, errors still thrown, no arguments or messages in it."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: exactly one turn line with the model used and the tool calls, and no user text, email, token or answer in the log."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-strong-model",
+      "description": "The Copilot's native support runs on a stronger model (Epic ETP-3504, 12-14): with the flag on and the environment variable SUPPORT_STRONG_MODEL set (intended value anthropic/claude-sonnet-5-5, no default in code), the agent uses that model id instead of OPENCODE_MODEL; the usage record and the turn log carry the model actually used. The flag on without the variable logs a warning and keeps the default model. Only meaningful on top of copilot-native-support; page help never uses it. Off: OPENCODE_MODEL, as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-strong-model",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-strong-model",
+          "FLAG_SUPPORT_STRONG_MODEL",
+          "ETGO_FLAG_SUPPORT_STRONG_MODEL",
+          "etendo.go.flags.support-strong-model",
+          "supportStrongModel",
+          "supportStrongModel",
+          "CAPABILITY_SUPPORT_STRONG_MODEL",
+          "strongModel",
+          "SUPPORT_STRONG_MODEL",
+          "agentModelId"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportStrongModel in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-strong-model=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_STRONG_MODEL=true.",
+        "capability": {
+          "field": "supportStrongModel",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportStrongModel, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportStrongModel, AI BFF supportTool.js (readSupportCapabilities strongModel) and server.js (supportMode, agentModelId picks the model of the turn, also for the usage record).",
+      "paths": [
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/supportTool.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportQuality.test.js",
+            "expected": true,
+            "note": "The model id: strong only with the flag and the variable; otherwise the default."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: the model request carries SUPPORT_STRONG_MODEL with the flag, the default without it, and a warning when the variable is missing."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-code-search",
+      "description": "Read-only code access for the Copilot's native support (Epic ETP-3504, 12-14). On: the AI BFF gets the internal tool search_code, served by the core (POST /sws/support/code-search: GitHub code search restricted to the product organization, at most 5 results as repo, path and a short fragment, credentials and secret-looking files masked, same token ETGO_SUPPORT_GITHUB_TOKEN as the other GitHub lookups; a 401 / 403 / 422 reads unavailable and logs a warning, the token may lack contents:read). The endpoint is for the BFF only: it needs the shared secret ETGO_SUPPORT_BFF_SECRET (header X-Support-Bff-Secret; core 404 without it configured, 403 when wrong), and the tool input and output never reach the browser stream (only {status, matches}). The prompt rules say the agent uses it only to understand how a feature behaves (which values or currencies are allowed, whether a behaviour is a failure) and NEVER shows code, paths, repositories or class names to the user: it translates what it learned into plain product language. Only meaningful on top of copilot-native-support. Off: no tool, no rules, and the endpoint answers 404.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "support-code-search",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-14). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-code-search",
+          "FLAG_SUPPORT_CODE_SEARCH",
+          "ETGO_FLAG_SUPPORT_CODE_SEARCH",
+          "etendo.go.flags.support-code-search",
+          "supportCodeSearch",
+          "supportCodeSearch",
+          "CAPABILITY_SUPPORT_CODE_SEARCH",
+          "codeSearch",
+          "search_code",
+          "CODE_SEARCH_RULES"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportCodeSearch in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode) and the browser never sees or evaluates it. Locally: etendo.go.flags.support-code-search=true in Openbravo.properties (with copilot-native-support and unified-support-copilot) or ETGO_FLAG_SUPPORT_CODE_SEARCH=true.",
+        "capability": {
+          "field": "supportCodeSearch",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportCodeSearch, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportCodeSearch, SupportCodeSearchEndpoint (404 off), AI BFF supportTool.js (supportToolSet registers search_code; readSupportCapabilities codeSearch), server.js (supportMode, buildSystemPrompt), codeSearchTool.js and systemPrompt.js (CODE_SEARCH_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/codeSearchTool.js",
+        "tools/ai-bff/src/bffSecret.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/codeNudge.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/codeNudge.test.js",
+            "expected": true,
+            "note": "Behaviour questions (what happens if, is it reused, why this error) are told from how-to ones; one forced search_code step after a manual lookup, never two forced steps in a row with the roadmap nudge."
+          },
+          {
+            "path": "tools/ai-bff/test/codeNudge.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the invoice-number question gets one forced search_code step; how-to, flag off and no read tool are left alone."
+          },
+          {
+            "path": "tools/ai-bff/test/codeSearchTool.test.js",
+            "expected": true,
+            "note": "Answer validation, unavailable on every failure (warning on 401/403/422), the tool set and capability only with the flag, the rules only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/supportFlags.server.test.js",
+            "expected": true,
+            "note": "End to end: the tool and its rules exist only with the flag and the query reaches the core."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-user-features",
+      "description": "The product features the user already has, for the Copilot's native support (Epic ETP-3504, 12-15). The roadmap board says \"in progress\" or \"beta\" for features that already work in the user's app (remittances behind sepa-remittances, the product movements tab) and the agent cannot see product flags, so it trusted the board. On: the core answers POST /sws/support/features (AI BFF only, shared secret) with the state of every PRODUCT flag for the caller's account and tenant (evaluated as the app does; support, Copilot, provisioning, billing, kill-switch and MCP-tooling flags are never listed: product-features.json, internalPrefixes), the roadmap answer carries flag and enabledForUser on the items it can link to a flag (Jira key first, then a strict name match), and the BFF gives the agent the internal tool my_features plus prompt rules: an item that is in development or testing but enabledForUser true means the user already has it; false, the roadmap status; unknown, check the app with the read tools before saying it does not exist. The agent never mentions flags, beta programs or internal names. Off, the endpoint answers 404, the roadmap answer is unchanged and the prompt is the old one byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-user-features",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-user-features",
+          "FLAG_SUPPORT_USER_FEATURES",
+          "ETGO_FLAG_SUPPORT_USER_FEATURES",
+          "etendo.go.flags.support-user-features",
+          "supportUserFeatures",
+          "CAPABILITY_SUPPORT_USER_FEATURES",
+          "userFeatures",
+          "my_features",
+          "USER_FEATURES_RULES",
+          "enabledForUser"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: native AND this flag) and publishes it as supportUserFeatures in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode); the browser never sees it.",
+        "capability": {
+          "field": "supportUserFeatures",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportUserFeatures, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportUserFeatures, SupportFeaturesEndpoint (404 off), SupportRoadmapEndpoint (adds flag and enabledForUser only on), AI BFF supportTool.js (supportToolSet registers my_features; readSupportCapabilities userFeatures), server.js (supportMode, buildSystemPrompt, the stream redaction of my_features), systemPrompt.js (USER_FEATURES_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/myFeaturesTool.js",
+        "tools/ai-bff/src/roadmapTool.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/myFeaturesTool.test.js",
+            "expected": true,
+            "note": "The list is cut down to {title, enabled}, unavailable on every failure, enabledForUser on roadmap items without the flag name, the tool set, capability, prompt rules and the stream redaction only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/userFeatures.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: the tool and its rules exist only with the flag, the core is asked with the BFF secret, the model never sees a flag or Jira key and the browser only a neutral {status, matches}."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-code-index",
+      "description": "Local code index for the Copilot's native support (Epic ETP-3504, 12-15). GitHub code search does not index etendo_core nor com.etendoerp.go, so the agent could not see backend business rules (numbering, taxes, payments, bank statements, periods). On: search_code searches a directory with shallow copies of the source trees (etendo_core src, src-core, model and allowed sourcedata XML of src-db and modules_core; com.etendoerp.go src, src-test and src-db; the relevant parts of schema_forge) with ripgrep, ranked like the core ranker (source and model XML over docs over tests, weighted distinct-term coverage in path and text, area hint, term density), and returns the best five with a numbered excerpt of the densest cluster of terms (plus or minus 6 lines), credentials, tokens, long opaque strings, e-mails, links and ticket keys masked and secret-looking files left out. A second tool, read_code, reads a line range (at most 200 lines) of a file a result named (the path must be in the index manifest: no .., no absolute path, no link out of the index). The prompt (CODE_INDEX_RULES instead of CODE_SEARCH_RULES) says: search, read the whole function with read_code before answering, state only what the code read shows, never show code, paths or names, and when the code does not settle it say it cannot be confirmed and offer a person; the step after a search that found something is forced to read_code once for a behaviour question. The tool input and output never reach the browser stream (answerSanitizer INTERNAL_RESULT_TOOLS: only {status, matches}). Built by scripts/build-code-index.sh (local clones or shallow sparse git URLs at the deployed commit); the Dockerfile builds it at image build time from build args (CODE_INDEX_*_URL and _REF) and installs ripgrep. Only meaningful on top of support-code-search. Off (variable unset, a directory without the manifest, or no ripgrep): search_code is the GitHub search through the core, exactly as before, and there is no read_code.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-code-index",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire together with support-code-search once the code index is the only code lookup.",
+        "symbols": [
+          "support-code-index",
+          "AI_BFF_CODE_INDEX_DIR",
+          "AI_BFF_RG_BIN",
+          "codeIndex",
+          "codeIndexDir",
+          "read_code",
+          "CODE_INDEX_RULES",
+          "build-code-index",
+          "AI_BFF_PRELOOKUP",
+          "preLookup",
+          "runPreLookups",
+          "planLookups",
+          "classifyTurn"
+        ],
+        "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose: a new capability would need a core change (SupportFeatureFlags and GET /sws/support/capabilities in com.etendoerp.go) and the index lives with the BFF image, so the switch is the BFF environment variable AI_BFF_CODE_INDEX_DIR (a directory with the manifest .code-index-manifest.txt that build-code-index writes last) together with ripgrep being runnable (AI_BFF_RG_BIN or rg in the PATH), AND the existing support-code-search capability (codeSearch, read from the core with the user's own credential). Nothing in the browser evaluates it. Locally: build the index with tools/ai-bff/scripts/build-code-index.sh and start the BFF with AI_BFF_CODE_INDEX_DIR pointing at it. Hosted: the image sets AI_BFF_CODE_INDEX_DIR=/app/code-index, and the index is there only when the image was built with the CODE_INDEX_* build args; account targeting is still support-code-search's."
+      },
+      "$gatingComment": "Toggle points: codeIndex.js codeIndexDir (variable, manifest, ripgrep), codeSearchTool.js codeSearchTools (index tools instead of the GitHub one), server.js (buildSystemPrompt codeIndex), systemPrompt.js (CODE_INDEX_RULES instead of CODE_SEARCH_RULES; off = CODE_SEARCH_RULES byte for byte), codeNudge.js readNudge (only when read_code is in the tool set), answerSanitizer.js (read_code redacted like search_code), turnLog.js (read_code status only), Dockerfile (code-index stage, ripgrep, AI_BFF_CODE_INDEX_DIR). Server-side lookup of the ROADMAP only (preLookup.js, under support-roadmap-tool; kill switch AI_BFF_PRELOOKUP=off) replaces the forced check_roadmap choice; the code is NEVER looked up up front (with support-code-strong-model it is the consult_code escalation, otherwise the model's own search_code/read_code); the nudges stay as the fallback.",
+      "paths": [
+        "tools/ai-bff/src/codeIndex.js",
+        "tools/ai-bff/src/codeSearchTool.js",
+        "tools/ai-bff/src/codeNudge.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/turnLog.js",
+        "tools/ai-bff/scripts/build-code-index.sh",
+        "tools/ai-bff/scripts/build-code-index.mjs",
+        "tools/ai-bff/scripts/code-index-rules.mjs",
+        "tools/ai-bff/scripts/sparse-patterns.mjs",
+        "tools/ai-bff/Dockerfile",
+        "tools/ai-bff/src/preLookup.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/codeIndex.test.js",
+            "expected": true,
+            "note": "Index rules (what is copied and what never is), builder and manifest, ripgrep search and ranking, masking, read_code path safety (.., absolute, links out, files outside the manifest, 200-line cap), the tool set with and without the index, the prompt rules with and without it."
+          },
+          {
+            "path": "tools/ai-bff/test/codeIndex.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model: with an index search_code and read_code run locally, the core is not asked, the step after a found search is forced to read_code, the browser stream carries no code; without it the GitHub tool through the core and the old rules."
+          },
+          {
+            "path": "tools/ai-bff/test/codeNudge.test.js",
+            "expected": true,
+            "note": "readNudge: read_code forced once after a found search for a behaviour question; never in GitHub mode."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.test.js",
+            "expected": true,
+            "note": "Server-side lookups before the first step: rule-question detection, turn classification, plan parsing, the lookups run and become a tool exchange, failures are absent, nudge skip."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "End to end: check_roadmap, search_code and read_code run server-side and the first step has them; none of it reaches the browser; a failed plan call and AI_BFF_PRELOOKUP=off fall back to the forced-choice nudges."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-prompt-cache",
+      "description": "Prompt caching for the Copilot's native support (Epic ETP-3504, 12-15). A native support turn sent 176k to 240k input tokens with none cached, because every step re-sends the tools, the system prompt and the history. With the flag the stable prefix (tool definitions and system prompt) and the growing conversation are marked with Anthropic cache_control (ephemeral) through llm.etendo.software, and what changes per turn (app context, diagnostics) goes after the prefix so the cache hits across turns and users. The usage event and the turn log record the cached and written tokens. Default off: the request is the old one, byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-prompt-cache",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once prompt caching is on for every account (delete the flag and keep the code).",
+        "symbols": [
+          "support-prompt-cache",
+          "AI_BFF_PROMPT_CACHE",
+          "promptCache",
+          "promptCacheOn",
+          "cachedSystem",
+          "withCacheOptions",
+          "cache_control_injection_points",
+          "buildSystemPromptParts",
+          "cacheWriteInputTokens"
+        ],
+        "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose: a new capability would need a core change (SupportFeatureFlags and GET /sws/support/capabilities in com.etendoerp.go), so the switch is the BFF environment variable AI_BFF_PROMPT_CACHE=on, on top of native support (the cache applies to native support chats only). The core value capabilities.promptCache is also read if the core ever serves it. Nothing in the browser evaluates it."
+      },
+      "$gatingComment": "Toggle points: promptCache.js promptCacheOn; server.js (system as cachedSystem(parts) and the call options with the flag, the plain string without); systemPrompt.js buildSystemPromptParts (stable and per-turn parts; buildSystemPrompt is the two joined); usage.js and turnLog.js (cached and written token counters, always reported when the provider reports them; turn-log fields only with the flag).",
+      "paths": [
+        "tools/ai-bff/src/promptCache.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/usage.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/promptCache.test.js",
+            "expected": true,
+            "note": "Flag reading, cachedSystem, call options merged with the reasoning effort, stable prefix identical across turns, cached and written tokens in the usage event and the turn log."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "End to end: the first system message carries cache_control, the per-turn part follows it, the call carries the injection point on the last message; off, the request has none."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-code-strong-model",
+      "description": "The code as an escalation step on the strong model (Epic ETP-3504, 12-15). The turn runs on the base model (OPENCODE_MODEL, claude-haiku-5-5) with the manual, the app data tools, my_features and the roadmap. When those do not settle a behaviour or rule question it may call ONE tool, consult_code({question, context}), at most once per answer; its implementation is a bounded sub-call (at most 4 steps) on SUPPORT_STRONG_MODEL (claude-sonnet-5-5) with the internal search_code and read_code, which returns a short plain-language finding with a confidence (confirmed / not_confirmed), never code or paths. The base model answers from that finding. Without SUPPORT_STRONG_MODEL the sub-call runs on the base model. The sub-call's tokens and cost are counted in the usage event and the turn log. Independent of support-strong-model, which puts every turn on the strong model. Default off: the base model keeps search_code and read_code directly.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-code-strong-model",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once the model routing is decided.",
+        "symbols": [
+          "support-code-strong-model",
+          "AI_BFF_CODE_STRONG_MODEL",
+          "codeStrongModelOn",
+          "codeStrong",
+          "isCodeQuestion",
+          "isRuleQuestion",
+          "consult_code",
+          "consultCodeTool",
+          "CONSULT_CODE_RULES"
+        ],
+        "$symbolsComment": "BFF-only flag, not evaluated by the core on purpose (a new capability would need a core change): the switch is AI_BFF_CODE_STRONG_MODEL=on together with SUPPORT_STRONG_MODEL set, on top of native support and the existing support-code-search capability. The core value capabilities.codeStrongModel is also read if the core ever serves it."
+      },
+      "$gatingComment": "Toggle points: server.js (codeStrongModelOn and consultMode: supportToolSet gets a consultCode factory that replaces search_code and read_code with consult_code, the prompt gets CONSULT_CODE_RULES and, for a question that looks like a code one, a hint after the cache prefix; turn model stays agentModelId({strongModel})); consultCode.js (the bounded sub-call); supportTool.js supportToolSet; answerSanitizer.js (consult_code redacted like the other internal tools); usage.js and turnLog.js (the sub-call counted); codeNudge.js isCodeQuestion (only the hint and the fallback nudge for the direct tools).",
+      "paths": [
+        "tools/ai-bff/src/server.js",
+        "tools/ai-bff/src/consultCode.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/codeNudge.js",
+        "tools/ai-bff/src/usage.js",
+        "tools/ai-bff/src/turnLog.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "AI BFF specs only (nothing of this flag lives in the core).",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/preLookup.server.test.js",
+            "expected": true,
+            "note": "Manual answers: no consult_code, no strong model. Inconclusive: consult_code runs a bounded sub-call on the strong model with the code tools, the base model answers; nothing reaches the browser; the sub-call is counted in the usage event. Strong model absent, once per turn, not confirmed, flag off, prompt cache in the sub-call."
+          },
+          {
+            "path": "tools/ai-bff/test/consultCode.test.js",
+            "expected": true,
+            "note": "The finding is cleaned, the sub-call is bounded, once per turn, fail-soft; the consult rules and the hint."
+          },
+          {
+            "path": "tools/ai-bff/test/preLookup.test.js",
+            "expected": true,
+            "note": "Rule and code question detection."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-jira-create-verify",
+      "description": "Verified creation of the support ticket (Epic ETP-3504, 12-15). Jira sometimes creates the ticket but its answer does not arrive within the core's 8 s create timeout, and the user was told the escalation failed (and a retry duplicated it). On: the core waits up to 15 s for the create (escalation budget 35 s, under the 60 s the AI BFF waits for escalate_to_person), puts a unique reference line (etgoreq...) at the end of the ticket description and, when the create times out, fails in transport or answers 5xx, looks the ticket up by that reference (JQL text search, up to three tries) before reporting a failure; with the flag the escalate endpoint answers 202 {status:pending, requestId} at once for every kind and makes the ticket in the background (up to three attempts with backoff, each looking the ticket up by its reference before creating another, plus one late retry), then adds a message with the case key to the same chat (sender system; if every attempt fails, one message says it is being retried and an ERROR is logged); the same escalation repeated within five minutes returns the same request id. The BFF turns a pending answer into guidance for the agent (say the case number will appear in the chat in a moment, never invent one). The prompt (support-roadmap-tool rules) tells the agent that when a report fails it could not register it right now (never that it was not sent). Only meaningful on top of copilot-native-support. Off: the old 8 s create and the old failure answer.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-3504",
+      "created": "2026-12-15",
+      "flag": {
+        "key": "support-jira-create-verify",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 12-15). Retire once the longer create timeout and the lookup are the default for every account.",
+        "symbols": [
+          "support-jira-create-verify",
+          "FLAG_SUPPORT_JIRA_CREATE_VERIFY",
+          "ETGO_FLAG_SUPPORT_JIRA_CREATE_VERIFY",
+          "etendo.go.flags.support-jira-create-verify",
+          "supportJiraCreateVerify"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Only the core evaluates it (SupportFeatureFlags: native AND this flag, in the escalation endpoint); the AI BFF and the browser never read it. Locally: etendo.go.flags.support-jira-create-verify=true in Openbravo.properties or ETGO_FLAG_SUPPORT_JIRA_CREATE_VERIFY=true."
+      },
+      "$gatingComment": "Toggle points (all in com.etendoerp.go): SupportFeatureFlags.supportJiraCreateVerify, SupportEscalationEndpoint (createVerify, recent reports), SupportJiraEscalation (Request.createVerify: create timeout, reference, recoverByReference). The AI BFF has no toggle: only the failure wording of the roadmap rules, which exist under support-roadmap-tool.",
+      "paths": [
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/app-shell/src/components/copilot/unifiedConversations.js"
+      ],
+      "testSpecs": {
+        "$testSpecsComment": "The JUnit specs of com.etendoerp.go (SupportJiraEscalationTest, SupportConversationsServletTest, SupportFeatureFlagsTest) live in that repo's contribution to this feature, in its own flags-registry.json.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/roadmapTool.test.js",
+            "expected": true,
+            "note": "The prompt says a failed report was not registered right now (not that it was not sent)."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "psd2-sync-refresh",
+      "description": "Refresh first on the manual bank sync (\"Sync now\") of PSD2-connected financial accounts in Etendo (ETP-6500). Off: the sync only reads what Salt Edge already stored, which the bank updates once a night, so a payment of today shows about 24 h later. On: the sync first asks Salt Edge to refresh the connection (a user-requested refresh is not charged and does not count against the PSD2 limit of 4 per day), waits at most 20 s inside the account's sync lock, then imports what Salt Edge holds. A refresh that is refused (cooldown), already running, still running after 20 s, failed or that needs a reconnect never blocks the import; the answer adds importedCount, refreshOutcome and nextRefreshInMinutes and a translated message with a code (BANK_SYNC_NO_NEW_TRANSACTIONS, BANK_REFRESH_IN_PROGRESS, BANK_REFRESH_COOLDOWN, BANK_REFRESH_FAILED, BANK_RECONNECT_REQUIRED). Each manual sync writes one PSD2_FINACC_LOG row with source MS (Manual sync). NOT gated: the five PSD2 module messages reworded by ClassicMessageRemap (group D) on every NEO and MCP exit whether the flag is on or off (intended), the scheduled process and Classic's Get Bank Statement (never refresh), duplicate detection (unchanged), pending movements (not imported), and the MS list value and the log row of the PSD2 module, which only a refresh-first sync writes. The MCP's syncBank calls the same endpoint, so it refreshes too.",
+      "owner": "Agustin-Calderon",
+      "jira": "ETP-6500",
+      "created": "2026-12-09",
+      "flag": {
+        "key": "psd2-sync-refresh",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027. Revisit once the refresh-first sync is validated against real banks (the 20 s wait and the cooldown wording). Retirement means every manual sync refreshes first: unwrap the Psd2SyncRefreshFlag check in FinancialAccountBankConnectionHandler.handleSync (always call fetchAccountTransactionsWithResult with refreshFirst true and drop the two-argument branch), delete Psd2SyncRefreshFlag.java (and its test), FLAG_PSD2_SYNC_REFRESH from GoFeatureFlags and the com.etendoerp.go docs section; the refreshFirst parameter of the PSD2 module's AccountTransactionsSync can then become unconditional.",
+        "symbols": [
+          "psd2-sync-refresh",
+          "PSD2_SYNC_REFRESH",
+          "Psd2SyncRefreshFlag"
+        ],
+        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_PSD2_SYNC_REFRESH and its one evaluator Psd2SyncRefreshFlag (com.etendoerp.go); retiring the flag is a grep for that class."
+      },
+      "$gatingComment": "Toggle point in com.etendoerp.go: FinancialAccountBankConnectionHandler.handleSync passes refreshFirst = Psd2SyncRefreshFlag.isEnabled() to the PSD2 module (com.etendoerp.psd2.bank.integration, which does not know the flag). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
+      "paths": [],
+      "$pathsComment": "Owned files are in com.etendoerp.go (see its contribution). The PSD2 module's ConnectionRefresher, SaltEdgeApiException and AccountTransactionsSync.refreshFirst are in another repo and read no flag."
+    },
+    {
+      "id": "custom-fields",
+      "description": "Custom fields (etendo-ai/etendo-ai#12, epic ETP-3504; built on the ETP-5977 configurable attributes PoC): an admin defines extra fields (text, number, date, list) on the main windows, users fill them per record, and they show as a tab and as grid columns. Backend-only flag, evaluated per account. ETP-6587 registers it and gates the backend; ETP-6589 (settings page), ETP-6590 (tab), ETP-6591 (grid columns) and ETP-6592 (E2E, rollout) build on it. The ETGO_ATTR_* tables and their AD ship unconditionally: the flag gates behaviour, not schema.",
+      "owner": "RomanMagnoli",
+      "jira": "ETP-6587",
+      "created": "2026-12-04",
+      "flag": {
+        "key": "custom-fields",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, set on 2026-12-04 when the flag was registered; to be confirmed with product once ETP-6592 plans the alpha rollout. Retirement means custom fields ship to everyone: unwrap the toggle points that read the flag (the refusalIfDisabled call in the three attribute-definition handlers, the refusalForListParameters call in NeoServletSupport.handleWithDefaultStep and the customFields capability in SFWindowAccessMap), delete CustomFieldsFlag and its test and the ETGO_CustomFieldsDisabled catalog key, delete FLAG_CUSTOM_FIELDS from GoFeatureFlags, drop customFields from the menu.json item's capability list (keep isAdminOrClientAdmin), unwrap canManageCustomFields in CustomFieldsSettingsPage and delete CUSTOM_FIELDS_CAPABILITY, delete the hosted Datadog setting, delete the flag object and keep this entry.",
+        "symbols": [
+          "custom-fields",
+          "customFields",
+          "FLAG_CUSTOM_FIELDS",
+          "CustomFieldsSettingsPage",
+          "CUSTOM_FIELDS_CAPABILITY"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail will be the capability name customFields read off SFWindowAccessMap (ETP-6587 adds it, ETP-6589 reads it in the menu item). The backend trail is CustomFieldsFlag. CustomFieldsSettingsPage finds the Settings page (ETP-6589), which reads the flag only through CUSTOM_FIELDS_CAPABILITY; the PoC workbench (ConfigurableAttributes, dev/configurable-attributes) was deleted in ETP-6589. ETGO_FLAG_CUSTOM_FIELDS is the local env arm, only spelled in docs and javadoc. The hosted Datadog setting does not exist yet.",
+        "capability": {
+          "field": "customFields",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.customFields, ETP-6587), evaluated per account with the tenant as clientId"
+          ]
+        }
+      },
+      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user>).with(clientId), same pattern as invoice-inbox. Off answers 403 feature_disabled (messageKeys [ETGO_CustomFieldsDisabled]) on every entity of the attribute-definition spec (attributeDefinition incl. attributeTargets=true, attributeValue, enumOption: @NeoExtension pre-hooks calling CustomFieldsFlag.refusalIfDisabled) and on any NEO CRUD request of any spec carrying attrGrid, attrFilters, attrFilterDef/Min/Max/Prefix/Eq, attrSortDef or attrSortDir (one shared toggle point, CustomFieldsFlag.refusalForListParameters in NeoServletSupport.handleWithDefaultStep; requests without those parameters are untouched and do not evaluate the flag), and publishes capabilities.customFields false. Exception on REST writes: NeoWritePreflight runs before the pre-hooks, so off a POST/PUT carrying a reference (spec/table of a definition, attributeDefinition of a value or an option) answers 422 REFERENCE_NOT_ALLOWED before the 403 (its selector is itself behind the gate), a missing row 404 and an unknown reference 400 unknown_reference; nothing is persisted on any path, clients read capabilities.customFields, never a write's status. CustomFieldsFlag (com.etendoerp.go.attributes) is the only reader of the key.",
+      "paths": [
+        "tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx",
+        "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
+        "tools/app-shell/src/pages/custom-fields/customFieldsApi.js",
+        "tools/app-shell/src/pages/custom-fields/customFieldTargets.js",
+        "gateway/src/public-api/custom-fields.ts",
+        "tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx",
+        "tools/app-shell/src/pages/custom-fields/customFieldWindows.js"
+      ],
+      "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol. ETP-6592 adds the generic CustomFieldsTab (also mounted by the hand-written financial-account detail) and customFieldWindows.js (Settings offers only the windows whose contract opts into window.customFields). The financial-account index.jsx and DetailTabs.jsx are deliberately NOT listed: they are shared window files that only hold toggle points (CUSTOM_FIELDS_CAPABILITY in index.jsx, the customFields tab definition in DetailTabs.jsx), found by the symbols and counted as removal cost.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/CustomFieldsSettingsPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/CustomFieldDialog.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldsApi.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldTargets.test.js"
+          },
+          {
+            "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/components/custom-fields/__tests__/CustomFieldsTab.entityForm.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldWindows.vitest.js"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/index.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/financial-account/__tests__/DetailTabs.vitest.jsx"
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/platform/custom-fields.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-mandatory.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/platform/custom-fields-negative.integration.spec.js"
+          },
+          {
+            "path": "e2e/tests/flows/sales/custom-fields-manual-role.integration.spec.js"
+          },
+          {
+            "path": "gateway/e2e/custom-fields.e2e.ts"
+          },
+          {
+            "path": "gateway/e2e/custom-fields-mandatory.serial.ts"
+          }
+        ]
+      },
+      "deferredItems": [
+        {
+          "id": "custom-fields-or-junction",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
+          "refs": [
+            "ListView — advancedFilterPart",
+            "AdvancedFilterBuilder",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-global-search",
+          "kind": "precondition",
+          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
+          "refs": [
+            "useEntity — applyFilterParams",
+            "custom-fields-or-junction",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "custom-fields-return-windows-no-tab",
+          "kind": "open",
+          "note": "ETP-6592: the return windows (return-from-customer, return-to-vendor) and payment-term do not opt into window.customFields, so they have no Custom fields tab. Settings offers only the windows that opt in, so these three are hidden there, and no UI E2E covers them; their custom fields are exercised only through the record API. On top of that, a return order cannot be created through the NEO record API (ETP-6850), so the record-API path cannot set up a return to test against. Therefore a custom field cannot be defined or filled on these windows from the app, and a regression on them would not be caught by the UI suite. Closes when those windows opt into window.customFields (with UI E2E coverage) and ETP-6850 is fixed.",
+          "refs": [
+            "customFieldWindows.js — keepTargetsWithTab",
+            "decisions.json — window.customFields",
+            "ETP-6850",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-fields-needs-grid-column-views",
+          "kind": "precondition",
+          "note": "ETP-6591 (decision D4; Román kept this dependency on 2026-12-14): custom-field columns are hidden by default and the column chooser is the only way to show them, so ListView adds them only where the grid-column-views flag is on for the user. Therefore, if custom-fields is turned on alone, the grid columns silently never show (the Custom fields tab still works). The ETP-6592 rollout must turn grid-column-views on for the same users/tenants as custom-fields; this item closes when that is part of the rollout plan, or when grid-column-views is retired.",
+          "refs": [
+            "ListView — customFieldsEnabled",
+            "useGridView — gridDefaultHidden",
+            "ETP-6592"
+          ]
+        },
+        {
+          "id": "custom-field-list-distinct-400",
+          "kind": "cosmetic",
+          "note": "ETP-6591: the advanced-filter value picker of a list custom field requests _distinct=cf:<id>; the backend answers 400 (unknown field) and the picker falls back to the column's declared options. Therefore the user sees the right options, but every time the picker opens it sends one failing request, which is noise in logs and monitoring. Fix in core (the picker skips _distinct when the column declares enumLabels) or in the backend (_distinct understands cf:<id>).",
+          "refs": [
+            "AdvancedFilterBuilder — DistinctEnumPicker",
+            "customFieldColumns — buildCustomFieldColumns",
+            "ETP-6591"
+          ]
+        },
+        {
+          "id": "public-api-flag-per-key-owner",
+          "kind": "precondition",
+          "note": "ETP-6584 (decision 3, Román 2026-12-15): on the public API (gateway/src/public-api/custom-fields.ts) the custom-fields flag is resolved by Etendo for the API key OWNER's account, plus the tenant. Therefore two keys of the same tenant owned by different accounts can see different contracts: one gets custom_fields and may write it, the other never sees the member and gets 400 custom_fields_disabled when it sends it. Accepted for alpha. Fix before beta: resolve the flag per tenant for public API tokens (or target the flag per tenant), so every key of a tenant sees the same contract. Mirrored in com.etendoerp.go flags-registry.json.",
+          "refs": [
+            "gateway/src/public-api/custom-fields.ts — definitionsOf",
+            "CustomFieldsFlag#isEnabled (com.etendoerp.go)",
+            "ETP-6584"
+          ]
+        },
+        {
+          "id": "custom-fields-version-check-race",
+          "kind": "open",
+          "note": "ETP-6584 (W4, decided by Román on 2026-12-15, accepted for V1): two concurrent custom-only PATCHes carrying the same _customFieldsVersion (the same composite ETag) both pass and the last one wins. On the public API (gateway composite ETag) and the app, CustomFieldValuesPayload (com.etendoerp.go) compares the version and AttributeRecordValues.write then writes, with no lock between check and write (check-then-write). It mirrors the existing stale check on the record's `updated`, which has the same window. Fix: lock the header row (or the value rows) before comparing, e.g. SELECT ... FOR UPDATE on the record inside the write transaction. Mirrored in com.etendoerp.go flags-registry.json.",
+          "refs": [
+            "gateway/src/public-api/custom-fields.ts — composite ETag",
+            "CustomFieldValuesPayload, CustomFieldsWriteContributor#afterWrite (com.etendoerp.go)",
+            "ETP-6584"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "treasury-aging-reports",
+      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. Antigüedad de Pagos (aging-payable, ETP-6632, same view, same flag) joins it by declaration only (dynamicReports.js tables and its contract), so the flag covers both aging reports.",
+      "owner": "Agustin-Calderon",
+      "jira": "ETP-6631",
+      "created": "2026-12-09",
+      "flag": {
+        "key": "treasury-aging-reports",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "treasury-aging-reports",
+          "TREASURY_AGING_REPORTS",
+          "DynamicAgingView",
+          "DynamicAgingPanel",
+          "DynamicAgingTable",
+          "agingReport",
+          "AGING_FILTER_TYPES"
+        ],
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable and aging-payable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
+      },
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingTable.jsx",
+        "tools/app-shell/src/components/reports/dynamic/agingReport.js"
+      ],
+      "$pathsComment": "Owned code only: the aging view, its panel, its table, and its pure helpers (shared by aging-receivable and aging-payable, ETP-6632). dynamicReports.js, ReportViewerPage.jsx, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
+      "deferredItems": [
+        {
+          "id": "aging-single-call-response-size",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The view asks the handler for the documents on every request (showDetails true) so expanding is instant. That costs the second SQL of the handler (getOpenReceivablesAgingScheduleDetails) and about 200 bytes per open document on each filter change: estimated from the handler's row shape, ~0.1 MB for 600 open documents, ~1 MB for 5,000, ~4 MB for 20,000; the local DB holds at most 40 open receivables, so it could not be measured. And therefore a tenant with thousands of open documents pays that on every change; the fallback is to request the documents of one contact when it expands.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingRequestBody"
+          ]
+        },
+        {
+          "id": "aging-descriptor-drops-neo-and-docwindow",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The report descriptor (core buildReportDescriptor, pinned by report-descriptor.test.js) forwards body, layout and parameters but not neo or docWindow, so the view derives the endpoint as /sws/neo/<report id>, sends no neo.body (the receivables handler defaults to receivables) and receives the invoice window through a hidden dynamicOnly parameter docWindow of the contract. And therefore a report whose NEO endpoint is not named after it cannot reuse the view until core forwards neo and docWindow; then the hidden parameter goes.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingSource"
+          ]
+        },
+        {
+          "id": "aging-bracket-filter-type-undefined",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The KPI definition of report_filter_applied (etendo-kpis idea #20) has no filter type for the bracket limits, so a change of column1..4 sends its request but emits no report_filter_applied, and the Solo vencido toggle (a request carrying overdueOnly) emits none either. And therefore bracket usage is invisible to the filter-usage KPI until product defines a type.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/reportTelemetry.js — AGING_FILTER_TYPES"
+          ]
+        }
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicAgingView.vitest.jsx",
+            "expected": true,
+            "note": "ETP-6631: opens with today and no report_filter_applied; a filter change sends one request and one event; reset sends no event; brackets from meta; footer is the sum of the rows; expanding shows the documents; the invoice link uses docWindow; export params equal the query's."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/agingReport.vitest.js",
+            "expected": true,
+            "note": "ETP-6631: the pure aging helpers (query params, bracket columns, totals, search, sort, fold, export showDetails)."
+          },
+          {
+            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
+            "note": "The flag switch: aging-receivable and aging-payable open the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631, ETP-6632)."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",
+            "note": "ETP-6239: what a report persists in the URL; ETP-6631 adds the aging date (dateTo) and the bracket defaults not written."
+          }
+        ]
+      },
+      "$testSpecsComment": "No Playwright spec on purpose (product preference); the layout and the live behaviour are validated by hand per ETP-6631."
+    },
+    {
+      "id": "purchase-invoice-auto-matching",
+      "description": "Completing a purchase invoice (window, Invoice Inbox, REST, MCP) links its stocked-item lines to completed goods receipts first and then purchase orders, oldest first, splitting a line that consumes several sources; the Invoice Inbox confirm also returns the per-line result and shows it in a dialog only when at least one line was linked (otherwise the toast alone carries the unlinked count). Off: the matching engine is inert (no matching, and the confirm answer carries `matching: []`), but ONE change is NOT behind the flag: a refused or failed completion (any non-200, any invoice, sales included, via REST/MCP/Inbox) now discards what the request wrote before the refusal instead of committing it (batches keep owning their transaction).",
+      "owner": "jortolano",
+      "jira": "ETP-6520",
+      "created": "2026-12-14",
+      "flag": {
+        "key": "purchase-invoice-auto-matching",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-04-30",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (ETP-6520, 2026-12-14). Revisit once the first account is targeted; retire when the rollout to every account is done and the deferred items below are resolved or accepted.",
+        "symbols": [
+          "purchase-invoice-auto-matching",
+          "FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "ETGO_FLAG_PURCHASE_INVOICE_AUTO_MATCHING",
+          "etendo.go.flags.purchase-invoice-auto-matching",
+          "InvoiceCompletionMatchingHook",
+          "PurchaseInvoiceMatchingService",
+          "PurchaseInvoiceMatchingPlanner",
+          "PurchaseInvoiceMatchingReport",
+          "InvoiceLineSplitSupport",
+          "InvoiceInboxMatchingResultDialog",
+          "normalizeMatching",
+          "hasMatchingLinks",
+          "matchingSummaryText"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Evaluated only in com.etendoerp.go, per ETGO_ACCOUNT email (forAccount), by the completion hook on every channel. The SPA does not read it: with the flag off the confirm answer carries `matching: []` (an older backend sends none, read as empty) and the Invoice Inbox shows nothing extra. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle point: InvoiceCompletionMatchingHook (com.etendoerp.go) is a no-op for an account with the flag off. SPA: invoiceInboxConfirmModel.js and InvoiceInboxPage.jsx are shared files and only read `matching` defensively (missing = []).",
+      "paths": [
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxMatchingResultDialog.jsx"
+      ],
+      "$pathsComment": "Owned paths of THIS repo only. The Java classes (InvoiceCompletionMatchingHook, PurchaseInvoiceMatchingService, PurchaseInvoiceMatchingPlanner, InvoiceLineSplitSupport, PurchaseInvoiceMatchingReport) and their JUnit specs belong to com.etendoerp.go's contribution (same id, flagKey). invoiceInboxConfirmModel.js, InvoiceInboxPage.jsx and useInvoiceInboxConfirm.js are shared touch points, not owned.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxMatchingResultDialog.vitest.jsx",
+            "note": "The dialog: per-line product, invoiced quantity, receipt/order links, highlighted unlinked quantity, neutral not-linked state, singular/plural summary."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/invoiceInboxConfirmModel.test.js",
+            "note": "hasMatchingLinks (true only when some line has a link, false for []/non-array), matchingSummaryText, normalizeMatching and the toast tail."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx",
+            "note": "A single panel confirm whose answer links nothing opens NO matching dialog (toast only, with the unlinked count); one with at least one link opens it."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/useInvoiceInboxConfirm.vitest.jsx",
+            "note": "The confirm entry carries the normalized matching."
+          }
+        ],
+        "e2e": [
+          {
+            "path": "e2e/tests/flows/purchases/invoice-inbox-review-panel.mocked.spec.js",
+            "note": "Mocked: the matching dialog after a panel confirm."
+          }
+        ]
+      },
+      "deferredItems": [
+        {
+          "id": "ungated-completion-rollback",
+          "kind": "precondition",
+          "note": "NOT behind the flag: InvoiceCompletionService.discardUnlessCompleted now rolls back on ANY non-200 completion (any invoice, sales included, via REST/MCP/Inbox; batches keep owning their transaction). Core ProcessInvoiceUtil returns without rollback on a preProcess hook refusal, a business-partner currency check failure or a hook exception, and the NEO request layer commits an error response; so the writes made before completion (total-discount line, SII claveTipo/tipoRectif corrections, Verifactu native UPDATE, documentAction='CO') used to be committed on those refusals and are now discarded. Unverified: no runtime check that nothing relies on those writes surviving; the Verifactu GenerateRF / AccountingAdjuster preProcess writes were not inspected; the MCP route is not confirmed to use the same DAL filter. And therefore: with the flag off, the behaviour of refused completions already differs for every account, and turning the flag off does not restore the old one. Close these checks, or have the product owner accept the risk, before the flag is on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionService — discardUnlessCompleted",
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "classic-hook-order",
+          "kind": "precondition",
+          "note": "In the Classic window, a refusal by ANOTHER ProcessInvoiceHook after our matching write does not roll the matches back there (hook order is not guaranteed), so a completion refused later can leave matches behind. And therefore: close it, or accept it explicitly, before the flag is turned on for every account.",
+          "refs": [
+            "com.etendoerp.go InvoiceCompletionMatchingHook — rollback on a non-success completion",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.4 Rollback"
+          ]
+        },
+        {
+          "id": "cross-invoice-overmatch",
+          "kind": "open",
+          "note": "The standard C_INVOICE_POST (core, unchanged) does not cap over-matching ACROSS invoices: two invoices can match the same receipt quantity when confirmed concurrently or through other channels. And therefore: the matched quantity of a receipt can exceed what it delivered until core caps it; our planner only guarantees the cap within its own transaction.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingPlanner — effective pending",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.3 Effective pending"
+          ]
+        },
+        {
+          "id": "result-only-in-inbox",
+          "kind": "open",
+          "note": "The per-line result exists only in the Invoice Inbox confirm answer; REST, MCP and the window complete the invoice and match, but return no per-line result. And therefore: users of those channels cannot see what was linked or left unlinked without opening the invoice.",
+          "refs": [
+            "com.etendoerp.go docs/neo-headless.md — section 4.12.9",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 4.5 Result and idempotency"
+          ]
+        },
+        {
+          "id": "split-limits",
+          "kind": "open",
+          "note": "Lines with per-line tax DocTaxAmount='L' or with accounting-dimension / offer children are never split (guarded in code): they are linked whole to a single source or left unlinked. And therefore: a line of such a shape that needs several sources, or whose quantity no single source covers, shows its quantity as unlinked even though candidates exist. BOM parent lines with exploded children are not specially handled (rare on purchase invoices).",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService (NOT_SPLITTABLE_SQL) and PurchaseInvoiceMatchingPlanner — lines that are not split"
+          ]
+        },
+        {
+          "id": "no-feature-access-check",
+          "kind": "open",
+          "note": "There is no feature-level role or window-access check on receipts and orders beyond organization access: a user who can complete the invoice can link receipts and orders of any organization they can read, even if their role has no access to those windows. And therefore: link metadata (document numbers) is shown in the result dialog regardless of window access.",
+          "refs": [
+            "com.etendoerp.go PurchaseInvoiceMatchingService — candidate query, readable organizations",
+            "docs/plans/2026-12-14-purchase-invoice-auto-matching-plan.md — section 2 Org"
+          ]
+        }
+      ]
     }
   ]
 }

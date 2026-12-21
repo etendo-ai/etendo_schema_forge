@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/button.jsx';
+import { getSaveBtnCls } from '@/components/contract-ui/toolbarClasses.js';
 import { useUI } from '@/i18n';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import FollowUpDocumentModal from './FollowUpDocumentModal.jsx';
 import { useFollowUpDocuments } from './useFollowUpDocuments.js';
 
@@ -49,15 +51,19 @@ export default function FollowUpDocumentButton({
   return (
     <>
       {showButton && (
+        // ETP-5612: the document's primary follow-up action in a responsive record toolbar.
+        <ToolbarAction id="followUpDocument" kind="primary" label={label} onSelect={() => open()} data-testid="ToolbarAction__followUpDocument">
         <Button
           type="button"
           size="default"
+          className={getSaveBtnCls()}
           data-testid="follow-up-document-button"
           data-follow-up-keys={entries.map(e => e.key).join(',')}
           onClick={() => open()}
         >
           {label}
         </Button>
+        </ToolbarAction>
       )}
       <FollowUpDocumentModal
         session={session}

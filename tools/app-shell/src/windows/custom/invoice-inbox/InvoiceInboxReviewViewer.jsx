@@ -202,7 +202,7 @@ export default function InvoiceInboxReviewViewer({ documentId, fileName, token =
           data-testid="ToolbarButton__e8a41d">
           <MagnifyingGlassMinusIcon className="h-4 w-4" aria-hidden="true" data-testid="ZoomOut__review-viewer" />
         </ToolbarButton>
-        <span className="w-11 text-center font-mono text-xs font-medium tabular-nums" data-testid="invoice-inbox-review-viewer-zoom">
+        <span className="w-11 text-center tabular-nums text-xs font-medium" data-testid="invoice-inbox-review-viewer-zoom">
           {zoom}%
         </span>
         <ToolbarButton

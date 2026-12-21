@@ -190,3 +190,13 @@ export async function openSelectorField(page, key) {
     await expect(page.locator('[role="option"]').first()).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 15_000 });
 }
+
+/**
+ * Picks `value` in a dynamic-report select (a Radix `ui/select` since ETP-6594, so `selectOption` no longer applies):
+ * click the trigger, then the item. The trigger is `testId`, each item `${testId}-option-${value}`; the empty choice
+ * is `__empty__`. Assert the committed choice with `toHaveAttribute('data-value', value)` on the trigger ('' = none).
+ */
+export async function chooseReportOption(page, testId, value) {
+  await page.getByTestId(testId).click();
+  await page.getByTestId(`${testId}-option-${value === '' ? '__empty__' : value}`).click();
+}

@@ -188,6 +188,22 @@ describe('PaymentDetailSidebarBase — activity history', () => {
     expect(screen.queryByText('cobroConfirmado')).toBeNull();
   });
 
+  // ETP-6247 CP-54: RPAE is processed but not deposited. The collections side used to be patched to
+  // read it as a draft; it now reads as its own state on both sides.
+  it.each([
+    ['in', 'payment-in', 'cobroConfirmadoAEjecutar'],
+    ['out', 'payment-out', 'pagoConfirmadoAEjecutar'],
+  ])('says "confirmado · a ejecutar" for an RPAE payment (dir=%s)', async (dir, specName, expected) => {
+    const data = baseData({ status: 'RPAE', processed: true });
+    render(<PaymentDetailSidebarBase dir={dir} specName={specName} data={data} token="t" apiBaseUrl="http://x" />);
+
+    dispatchProcessSuccess({ recordId: 'pay-1', columnName: 'aPRMProcessPayment' });
+
+    await screen.findAllByText(expected);
+    expect(screen.queryByText('cobroConfirmado')).toBeNull();
+    expect(screen.queryByText('pagoConfirmado')).toBeNull();
+  });
+
   it('says "confirmado · en remesa" for a payment in a confirmed payment remittance', async () => {
     const data = baseData({ status: 'REM_SENT', processed: true });
     render(<PaymentDetailSidebarBase dir="out" specName="payment-out" data={data} token="t" apiBaseUrl="http://x" />);

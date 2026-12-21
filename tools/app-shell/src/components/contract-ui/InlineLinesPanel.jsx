@@ -29,7 +29,7 @@ import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
 import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
-import { committedItemFromRow } from './selectorSelection.js';
+import { committedItemFromRow, selectionChangesMappedFields } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { columnFlex, isLineGridColumn, withLinesAbsorberColumn } from '@/lib/linesColumnWidth.js';
 import { isNoTruncateColumn, withContentWidths, rowsWithDraft } from '@/lib/linesContentWidth.js';
@@ -40,11 +40,13 @@ import { GridViewControls } from './GridViewControls.jsx';
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSlot.js';
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
-import { getEmailFieldError, getPhoneFieldError, getWebsiteFieldError } from './recipientEdits.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError } from './contactsFieldValidation.js';
+import { FieldErrorText, DateFieldErrorAria, fieldErrorAria } from './FieldErrorText.jsx';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { formatCalendarDate, parseCalendarDate } from '@/lib/dateOnly.js';
 // ETP-4529 — shared "Dimensiones contables" expand-row UX (extracted from
 // AmortizationLinesTable.jsx). ETP-4610 moved the per-row entry point from a fixed
 // grid column (DimSummary, no longer used here) to a hover action + the existing
@@ -73,6 +75,13 @@ const TOKENS = {
   cellFontSize: 14,
   cellFontWeight: 400,
 };
+
+// A failed inline commit: toast it unless the save handler already told the user (its own toast,
+// or the concurrency-conflict dialog), and (ETP-4557) mark the cell a structured backend code names.
+function reportCommitFailure(err, row, setInvalidCell, ui) {
+  if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
+  if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField, message: err.message });
+}
 
 // Personal widths apply to every flex track, including the aligned totals row.
 // Unconfigured columns retain the existing content/default sizing policy.
@@ -707,6 +716,7 @@ function renderLineCell({
       apiBaseUrl={apiBaseUrl}
       selectorContext={selectorContext}
       isInvalid={invalidCell?.rowId === row.id && invalidCell?.colKey === col.key}
+      errorMessage={invalidCell?.message}
       onCommit={(val, extras) => onCommit(row, col, val, extras)}
       ui={ui}
       locale={locale}
@@ -771,7 +781,7 @@ function withEntryMappings(cols, entryFields) {
   });
 }
 
-function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, selectorContext, token, onCommit }) {
+function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, selectorContext, token, onCommit, errorId }) {
   // `label` is the locale-resolved column label (resolveColumnLabel); `field.label` is the raw
   // English AD name and must never reach the user (ETP-5681: the popup title read "Account").
   const resolvedLabel = label || field.label || '';
@@ -790,6 +800,7 @@ function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, se
       <button
         type="button"
         data-testid={`field-${field.key}`}
+        {...fieldErrorAria(errorId)}
         onClick={() => setOpen(true)}
         className="w-full flex items-center gap-2 h-7 rounded-md border border-input bg-card px-2 text-sm text-left hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none transition-colors"
       >
@@ -844,18 +855,12 @@ function renderBooleanCell(value, ui) {
   return <span className="text-muted-foreground">—</span>;
 }
 
+// ETP-6247: dd/mm/yyyy (2-digit day and month) through the canonical date-only formatter, so the
+// calendar day never shifts with the host timezone and every inline grid reads the same.
 function renderDateCell(raw, locale) {
   if (!raw) return <span className="text-muted-foreground">—</span>;
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return <span>{String(raw)}</span>;
-  const localeTag = typeof locale === 'string' && locale
-    ? locale.replace(/_/g, '-')
-    : undefined;
-  try {
-    return <span>{parsed.toLocaleDateString(localeTag)}</span>;
-  } catch {
-    return <span>{parsed.toLocaleDateString()}</span>;
-  }
+  if (!parseCalendarDate(raw)) return <span>{String(raw)}</span>;
+  return <span>{formatCalendarDate(raw, locale || undefined)}</span>;
 }
 
 // Line-level `amount` cells show no currency symbol by default — the currency belongs to the
@@ -991,7 +996,7 @@ function clampToMax(col, value) {
  * The `excludeId` is derived here from `col.excludeValueOf` so the derivation + render stay
  * co-located and EditCell does not carry the extra decision point.
  */
-function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t }) {
+function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId }) {
   // Exclude the option whose id equals the current value of a sibling field on this
   // row (e.g. newStorageBin can't be the same bin as storageBin).
   const excludeId = col.excludeValueOf ? (row?.[col.excludeValueOf] ?? null) : null;
@@ -1011,6 +1016,7 @@ function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, se
       excludeId={excludeId}
       token={token}
       clearOnType={false}
+      errorId={errorId}
       data-testid="InlineSearchCombo__3b7ec2" />
   );
 }
@@ -1019,8 +1025,9 @@ function renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, se
  * Date cell in edit mode. Split out of EditCell to keep that dispatch chain under the
  * cognitive-complexity budget; `h-7` matches the row height of the other inline editors.
  */
-function EditDateCell({ col, value, onCommit, isInvalid }) {
+function EditDateCell({ col, value, onCommit, isInvalid, errorId }) {
   return (
+    <DateFieldErrorAria errorId={errorId} data-testid="DateFieldErrorAria__3b7ec2">
     <DateField
       id={`field-${col.key}`}
       name={col.key}
@@ -1030,6 +1037,7 @@ function EditDateCell({ col, value, onCommit, isInvalid }) {
       required={col.required}
       className={`h-7${isInvalid ? ' border-destructive focus-within:ring-destructive' : ''}`}
     />
+    </DateFieldErrorAria>
   );
 }
 
@@ -1056,7 +1064,8 @@ export function editTextMaxLength(maxLength, value) {
   return Math.max(limit, String(value ?? '').length);
 }
 
-function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, ui, locale, t }) {
+/** Ref for an edit cell's control, focused on mount when `autoFocus` is set and nothing else has focus. */
+function useCellAutoFocus(autoFocus) {
   const inputRef = useRef(null);
   useEffect(() => {
     // Only steal focus on initial mount when nothing else is focused. Cells re-mount
@@ -1069,34 +1078,83 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
       inputRef.current.select?.();
     }
   }, [autoFocus]);
+  return inputRef;
+}
+
+// Selector / search: use SelectorInput for pure-dropdown FK fields; use
+// InlineSearchCombo for search-type FK fields so the user can type to filter.
+// ProductSearchDrawer modal is used for fields flagged as lookup/popup (e.g., product).
+// The selector URL is derived from the entity + DB column, mirroring DataTable's pattern.
+function renderSelectorEditCell({ col, row, value, displayLabel, entity, token, apiBaseUrl, selectorContext, onCommit, locale, t, errorId, errorText }) {
+  if (!apiBaseUrl || !col.column) {
+    return <span className="text-muted-foreground/60 text-xs">—</span>;
+  }
+  const selectorUrl = `${apiBaseUrl}/${entity}/selectors/${col.column}`;
+  if (col.lookup || col.popup) {
+    return (
+      <>
+      <LookupTrigger
+        errorId={errorId}
+        field={col}
+        label={resolveColumnLabel(col, locale, t)}
+        value={value}
+        row={row}
+        displayLabel={displayLabel}
+        selectorUrl={selectorUrl}
+        selectorContext={selectorContext}
+        token={token}
+        onCommit={onCommit}
+        data-testid="LookupTrigger__3b7ec2" />
+      {errorText}
+      </>
+    );
+  }
+  return (
+    <>
+      {renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t, errorId })}
+      {errorText}
+    </>
+  );
+}
+
+/** Edit-mode cell for amount, price and other numeric columns. */
+function renderNumericEditCell({ col, value, onCommit, inputRef, isInvalid, errorId, errorText }) {
+  // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one
+  // configured decimal separator + optional leading '-') and the live
+  // thousands-grouping display for amount/price columns. `onCommit` always
+  // receives the CLEAN value (never the grouped display string), so
+  // `commitField` → `clampToMax` (both now parseLocaleNumber-aware) and the
+  // PATCH `onUpdateRow` round-trip keep working unchanged (plan §6.3.2).
+  const isTwoDecimal = TWO_DECIMAL_FIELD_TYPES.has(col.type);
+  return (
+    <>
+    <MaskedAmountInput
+      bare
+      grouping={isTwoDecimal}
+      clearZeroOnFocus
+      inputMode={col.type === 'integer' ? 'numeric' : 'decimal'}
+      inputRef={inputRef}
+      value={value}
+      onCommit={(parsed, clean) => onCommit(clean)}
+      aria-invalid={isInvalid ? true : undefined}
+      aria-describedby={errorId}
+      className={editInputClassName(true, isInvalid)}
+      data-testid={`field-${col.key}`} />
+    {errorText}
+    </>
+  );
+}
+
+function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, token, apiBaseUrl, selectorContext, isInvalid, errorMessage, ui, locale, t }) {
+  const inputRef = useCellAutoFocus(autoFocus);
 
   if (!isCellEditable(col)) return null;
 
-  // Selector / search: use SelectorInput for pure-dropdown FK fields; use
-  // InlineSearchCombo for search-type FK fields so the user can type to filter.
-  // ProductSearchDrawer modal is used for fields flagged as lookup/popup (e.g., product).
-  // The selector URL is derived from the entity + DB column, mirroring DataTable's pattern.
+  const errorId = isInvalid && errorMessage ? `${row.id}-${col.key}-error` : undefined;
+  const errorText = errorId && <FieldErrorText id={errorId} message={errorMessage} data-testid="FieldErrorText__3b7ec2" />;
+
   if (col.type === 'selector' || col.type === 'search') {
-    if (!apiBaseUrl || !col.column) {
-      return <span className="text-muted-foreground/60 text-xs">—</span>;
-    }
-    const selectorUrl = `${apiBaseUrl}/${entity}/selectors/${col.column}`;
-    if (col.lookup || col.popup) {
-      return (
-        <LookupTrigger
-          field={col}
-          label={resolveColumnLabel(col, locale, t)}
-          value={value}
-          row={row}
-          displayLabel={displayLabel}
-          selectorUrl={selectorUrl}
-          selectorContext={selectorContext}
-          token={token}
-          onCommit={onCommit}
-          data-testid="LookupTrigger__3b7ec2" />
-      );
-    }
-    return renderInlineSearchCell({ col, row, value, displayLabel, selectorUrl, selectorContext, token, onCommit, locale, t });
+    return renderSelectorEditCell({ col, row, value, displayLabel, entity, token, apiBaseUrl, selectorContext, onCommit, locale, t, errorId, errorText });
   }
 
   // Enum / list field — native <select> populated from the column's enumLabels
@@ -1106,6 +1164,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
     const labels = col.enumLabels || {};
     const options = Object.entries(labels);
     return (
+      <>
       <Select
         value={value || undefined}
         onValueChange={(val) => onCommit(val === '__empty__' ? '' : val)}
@@ -1114,6 +1173,7 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
         <SelectTrigger
           ref={inputRef}
           data-testid={`field-${col.key}`}
+          {...fieldErrorAria(errorId)}
           className="w-full h-7 text-sm bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         >
           <SelectValue data-testid="SelectValue__3b7ec2" />
@@ -1128,16 +1188,22 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
           ))}
         </SelectContent>
       </Select>
+      {errorText}
+      </>
     );
   }
 
   if (col.type === 'boolean' || col.type === 'checkbox') {
     const checked = value === true || value === 'Y' || value === 'true';
     return (
+      <>
       <PillToggle
         checked={checked}
         onCheckedChange={(next) => onCommit(next)}
+        {...fieldErrorAria(errorId)}
         data-testid={`field-${col.key}`} />
+      {errorText}
+      </>
     );
   }
 
@@ -1149,37 +1215,23 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   // `yyyy-MM-dd` — exactly what `onCommit` already PATCHes for this column type.
   if (col.type === 'date') {
     return (
+      <>
       <EditDateCell
         col={col}
         value={value}
         onCommit={onCommit}
         isInvalid={isInvalid}
+        errorId={errorId}
         data-testid="EditDateCell__3b7ec2" />
+      {errorText}
+      </>
     );
   }
 
   const isNumeric = NUMERIC_TYPES.has(col.type);
 
   if (isNumeric) {
-    // ETP-5107 — MaskedAmountInput owns keystroke filtering (digits + one
-    // configured decimal separator + optional leading '-') and the live
-    // thousands-grouping display for amount/price columns. `onCommit` always
-    // receives the CLEAN value (never the grouped display string), so
-    // `commitField` → `clampToMax` (both now parseLocaleNumber-aware) and the
-    // PATCH `onUpdateRow` round-trip keep working unchanged (plan §6.3.2).
-    const isTwoDecimal = TWO_DECIMAL_FIELD_TYPES.has(col.type);
-    return (
-      <MaskedAmountInput
-        bare
-        grouping={isTwoDecimal}
-        clearZeroOnFocus
-        inputMode={col.type === 'integer' ? 'numeric' : 'decimal'}
-        inputRef={inputRef}
-        value={value}
-        onCommit={(parsed, clean) => onCommit(clean)}
-        className={editInputClassName(isNumeric, isInvalid)}
-        data-testid={`field-${col.key}`} />
-    );
+    return renderNumericEditCell({ col, value, onCommit, inputRef, isInvalid, errorId, errorText });
   }
 
   // Always `text`: the `col.type === 'date'` branch above returns EditDateCell, so a date
@@ -1192,13 +1244,18 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   // friendly toast — see backendErrors.js's fieldTooLong matcher) for any value that reaches the
   // server some other way (paste beyond the limit is still trimmed by the browser's native
   // maxLength enforcement, so this covers that path too).
+  const nativeProps = getNativeInputProps(col);
   return (
+    <>
     <Input
       ref={inputRef}
       data-testid={`field-${col.key}`}
       type="text"
       defaultValue={value ?? ''}
-      maxLength={editTextMaxLength(col.maxLength, value)}
+      maxLength={editTextMaxLength(nativeProps.maxLength, value)}
+      inputMode={nativeProps.inputMode}
+      aria-invalid={isInvalid ? true : undefined}
+      aria-describedby={errorId}
       onBlur={(e) => onCommit(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -1208,6 +1265,8 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
       }}
       className={editInputClassName(isNumeric, isInvalid)}
     />
+    {errorText}
+    </>
   );
 }
 
@@ -1627,14 +1686,17 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     hasValidationErrorRef.current = false;
     setInvalidCell(null);
     const original = row[col.key];
-    // Skip if unchanged (string compare for safety against type drift).
-    if (String(original ?? '') === String(value ?? '')) return;
+    // Skip if unchanged (string compare for safety against type drift), unless the pick changes a
+    // mapped field: the stock drawer returns the same product with another bin (ETP-5948 CP-2).
+    const sameValue = String(original ?? '') === String(value ?? '');
+    if (sameValue && !selectionChangesMappedFields(col, row, extras.selectedItem)) return;
     if (isValueBelowMin(col, value)) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
+      const message = ui('fieldMinValueError', { min: col.min });
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
       // Interpolate the column's `min` so the toast states the actual threshold
       // ("Value must be at least 1") instead of the imprecise negative wording.
-      toast.error(ui('fieldMinValueError', { min: col.min }));
+      toast.error(message);
       return;
     }
     // Format validation (email + phone + website, plus the Contacts-only text-field
@@ -1642,23 +1704,25 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     // toast the specific error, and block the PATCH. Empty is valid (not required);
     // a later valid re-commit clears the flag via setInvalidCell(null). ETP-5031
     // added the website check (previously missing here) and the Contacts gate.
-    const formatError = getEmailFieldError(col, value)
-      ?? getPhoneFieldError(col, value)
-      ?? getWebsiteFieldError(col, value);
-    if (formatError !== null) {
+    // ETP-4557: shared core validator; an unchanged legacy value is not re-validated, a changed
+    // one always is.
+    const coreError = getFieldError(col, value, { hasPrevious: true, previous: row[col.key] });
+    if (coreError !== null) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
-      toast.error(ui(formatError));
+      const message = ui(coreError.key, coreError.params);
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
+      toast.error(message);
       return;
     }
     const contactsError = getContactsTextFieldError(specName, col, value);
     if (contactsError !== null) {
       hasValidationErrorRef.current = true;
-      setInvalidCell({ rowId: row.id, colKey: col.key });
-      toast.error(ui(contactsError.key, contactsError.params));
+      const message = ui(contactsError.key, contactsError.params);
+      setInvalidCell({ rowId: row.id, colKey: col.key, message });
+      toast.error(message);
       return;
     }
-    const effectiveValue = clampToMax(col, value);
+    const effectiveValue = normalizeFieldValue(col, clampToMax(col, value));
     pendingEditRef.current = { rowId: row.id, key: col.key };
     try {
       await onUpdateRow?.(row, col.key, effectiveValue, {
@@ -1670,16 +1734,15 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
         // the callout needs (e.g. product_PSTD, product_PLIM). DetailView merges them
         // into the row snapshot before firing the callout.
         selectedItem: extras.selectedItem,
+        // Same id, other mapped values: write only those, no callout (it would reset the quantity).
+        ...(sameValue && { mappedOnly: true }),
       });
       // Per-row toast id so editing several cells of the same row in quick
       // succession collapses into one rolling toast — sonner resets the timer
       // when an id repeats, instead of stacking a fresh toast for every blur.
       toast.success(ui('recordSaved'), { id: `inline-save-${row.id}` });
     } catch (err) {
-      // `userNotified` means the save handler already told the user (its own toast, or the
-      // concurrency-conflict dialog). Toasting again would stack a duplicate on top of the toast,
-      // or a redundant one behind the dialog. Errors from anywhere else still land here.
-      if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
+      reportCommitFailure(err, row, setInvalidCell, ui);
     } finally {
       pendingEditRef.current = null;
     }

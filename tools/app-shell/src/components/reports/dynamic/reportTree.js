@@ -127,7 +127,8 @@ export function foldExpansion(rows, { base, flipped }, level, opts) {
 }
 
 /** The rows to show, in order, each with `depth` (0 = top), `hasChildren` and `hasDimensionChildren`. `hidden` (levelHiddenIds) rows are skipped.
- * `foldedSummary` (a balance AT A DATE) lets a closed row stand for its hidden accounts (ledger range, aggregated `result`). */
+ * `foldedSummary` lets a summary row stand for its accounts: the ledger range of its subtree (ETP-6722 obs 2: any report, open or
+ * closed) and, closed, the aggregated `result` of a balance AT A DATE. */
 export function visibleRows(rows, expanded, hidden = null, { foldedSummary = false } = {}) {
   const parents = parentIds(rows);
   const dimensionParents = dimensionParentIds(rows);
@@ -156,19 +157,34 @@ function foldedPart(list, amount, pick) {
   return { onTheFly, posted: Number(amount) - onTheFly };
 }
 
+/**
+ * ETP-6405: which result a folded part holds, from the descendants' results at the same place (`pick`): 'prior' when all
+ * are the earlier years' (the retained-earnings row), 'mixed' when it folds that row with the year's one; `from` is the
+ * prior part's start. Nothing for the year's result alone, as before.
+ */
+function foldedScope(list, pick) {
+  const results = list.map(pick).filter(Boolean);
+  const prior = results.filter((r) => r.scope === 'prior');
+  if (!prior.length) return {};
+  const from = prior.map((r) => r.from).find(Boolean);
+  return { scope: prior.length === results.length ? 'prior' : 'mixed', ...(from && { from }) };
+}
+
 /** ETP-6083: the `result` of a folded row, from the descendants that carry one (same shape the core puts on a row and on `cells[i]`). */
 function foldedResult(row, withResult) {
   const parts = foldedPart(withResult, row.amount, (d) => d.result?.onTheFly);
   if (!parts) return null;
   const cells = (row.cells || []).map((cell, i) => {
-    const at = (key) => (d) => (key ? d.cells?.[i]?.result?.[key]?.onTheFly : d.cells?.[i]?.result?.onTheFly);
+    const res = (key) => (d) => (key ? d.cells?.[i]?.result?.[key] : d.cells?.[i]?.result);
+    const at = (key) => (d) => res(key)(d)?.onTheFly;
     const own = foldedPart(withResult, cell.amount, at(null));
     if (!own) return cell;
     const sly = foldedPart(withResult, cell.sly?.amount, at('sly'));
     const prev = foldedPart(withResult, cell.prev?.amount, at('prev'));
-    return { ...cell, result: { ...own, ...(sly && { sly }), ...(prev && { prev }) } };
+    const scoped = (part, key) => part && { ...part, ...foldedScope(withResult, res(key)) };
+    return { ...cell, result: { ...scoped(own, null), ...(sly && { sly: scoped(sly, 'sly') }), ...(prev && { prev: scoped(prev, 'prev') }) } };
   });
-  return { result: parts, cells: row.cells ? cells : row.cells };
+  return { result: { ...parts, ...foldedScope(withResult, (d) => d.result) }, cells: row.cells ? cells : row.cells };
 }
 
 const amountsOf = (r) => [r.amount, ...(r.cells || []).flatMap((c) => [c.amount, c.sly?.amount, c.prev?.amount])];
@@ -199,7 +215,7 @@ function foldedSummaries(out, rows, expanded) {
   const codeOf = (r) => (r.isDimension || r.isFormula ? null : r.account_value ?? r.value);
   const leaves = (rows || []).filter((r) => !children.has(r.node_id) && codeOf(r));
   return out.map((row) => {
-    if (!row.hasChildren || expanded.has(row.node_id)) return row;
+    if (!row.hasChildren) return row;
     const hidden = [];
     const walk = (id) => (children.get(id) || []).forEach((c) => { hidden.push(c); walk(c.node_id); });
     walk(row.node_id);
@@ -211,6 +227,8 @@ function foldedSummaries(out, rows, expanded) {
     const own = new Set(accounts.map((r) => r.node_id));
     const exact = leaves.every((r) => own.has(r.node_id) || String(codeOf(r)) < range.from || String(codeOf(r)) > range.to);
     const withResult = hidden.filter((r) => r.result);
+    // ETP-6722 obs 2: an open row still opens the ledger of its whole subtree, when that is all posted lines.
+    if (expanded.has(row.node_id)) return exact && !withResult.length ? { ...row, foldedRange: range } : row;
     const pure = withResult.length > 0 && accounts.every((r) => r.result || isZero(r));
     return {
       ...row,

@@ -123,7 +123,7 @@ describe('ConfirmInOutModal', () => {
 
   it('calls onClose when × close button is clicked', () => {
     render(<ConfirmInOutModal {...BASE_PROPS} />);
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(BASE_PROPS.onClose).toHaveBeenCalled();
   });
 
@@ -975,62 +975,49 @@ describe('ConfirmInOutModal', () => {
     });
   });
 
-  describe('footer button hover', () => {
+  // ETP-6575 — the footer buttons are the shared pop-up pills (PopupButton): Cancel white,
+  // Confirm the primary-blue pill, and NO hover change, like the sales-order pop-ups.
+  describe('footer buttons (shared pop-up pills)', () => {
     const CANCEL_REST = 'hsl(var(--card))';
-    const CONFIRM_REST = 'var(--status-info-fg)';
-    const CONFIRM_DISABLED = 'var(--status-info-border)';
+    const CONFIRM_REST = 'hsl(var(--primary))';
 
-    it('Cancel rests on the white card token, not transparent', () => {
+    it('Cancel is the white pill and Confirm the primary pill', () => {
       render(<ConfirmInOutModal {...BASE_PROPS} />);
-      expect(screen.getByTestId('confirm-modal-cancel-btn').style.background).toBe(CANCEL_REST);
+      const cancel = screen.getByTestId('confirm-modal-cancel-btn');
+      const confirm = screen.getByTestId('confirm-modal-confirm-btn');
+      expect(cancel.style.background).toBe(CANCEL_REST);
+      expect(confirm.style.background).toBe(CONFIRM_REST);
+      expect(cancel.style.borderRadius).toBe('360px');
+      expect(confirm.style.borderRadius).toBe('360px');
     });
 
-    it('Cancel hover changes the background (not the footer gray) and mouseLeave restores white', () => {
+    it.each(['confirm-modal-cancel-btn', 'confirm-modal-confirm-btn'])('%s does not change its background on hover', (testId) => {
       render(<ConfirmInOutModal {...BASE_PROPS} />);
-      const btn = screen.getByTestId('confirm-modal-cancel-btn');
+      const btn = screen.getByTestId(testId);
+      const rest = btn.style.background;
       fireEvent.mouseEnter(btn);
-      expect(btn.style.background).not.toBe(CANCEL_REST);
-      expect(btn.style.background).not.toBe('hsl(var(--muted))');
-      expect(btn.style.background).not.toBe('transparent');
-      fireEvent.mouseLeave(btn);
-      expect(btn.style.background).toBe(CANCEL_REST);
+      expect(btn.style.background).toBe(rest);
     });
 
-    it('Confirm hover switches to --primary-hover and mouseLeave restores the rest colour', () => {
-      render(<ConfirmInOutModal {...BASE_PROPS} />);
-      const btn = screen.getByTestId('confirm-modal-confirm-btn');
-      expect(btn.style.background).toBe(CONFIRM_REST);
-      fireEvent.mouseEnter(btn);
-      expect(btn.style.background).toBe('var(--primary-hover)');
-      fireEvent.mouseLeave(btn);
-      expect(btn.style.background).toBe(CONFIRM_REST);
-    });
-
-    it('Confirm has no hover effect while disabled (price list required but not chosen)', async () => {
+    it('Confirm is light blue and not-allowed while disabled (price list required but not chosen)', async () => {
       mockFetchRouter({ priceLists: [] });
       render(<ConfirmInOutModal {...PRICE_LIST_PROPS} hasLinkedOrder={false} />);
       await waitFor(() => expect(screen.getByTestId('confirm-modal-price-list-select')).toBeInTheDocument());
       const btn = screen.getByTestId('confirm-modal-confirm-btn');
       expect(btn).toBeDisabled();
-      expect(btn.style.background).toBe(CONFIRM_DISABLED);
-      fireEvent.mouseEnter(btn);
-      expect(btn.style.background).toBe(CONFIRM_DISABLED);
-      fireEvent.mouseLeave(btn);
-      expect(btn.style.background).toBe(CONFIRM_DISABLED);
+      expect(btn.style.background).toContain('--primary-disabled');
+      expect(btn.style.opacity).toBe('');
+      expect(btn.style.cursor).toBe('not-allowed');
     });
 
-    it('neither button reacts to hover while loading', async () => {
+    it('both buttons are disabled while loading', async () => {
       let resolveFetch;
       vi.stubGlobal('fetch', vi.fn(() => new Promise(r => { resolveFetch = r; })));
       render(<ConfirmInOutModal {...BASE_PROPS} />);
       fireEvent.click(screen.getByTestId('confirm-modal-confirm-btn'));
-      const cancel = screen.getByTestId('confirm-modal-cancel-btn');
-      const confirm = screen.getByTestId('confirm-modal-confirm-btn');
-      await waitFor(() => expect(cancel).toBeDisabled());
-      fireEvent.mouseEnter(cancel);
-      expect(cancel.style.background).toBe(CANCEL_REST);
-      fireEvent.mouseEnter(confirm);
-      expect(confirm.style.background).toBe(CONFIRM_DISABLED);
+      await waitFor(() => expect(screen.getByTestId('confirm-modal-cancel-btn')).toBeDisabled());
+      expect(screen.getByTestId('confirm-modal-confirm-btn')).toBeDisabled();
+      expect(screen.getByTestId('confirm-modal-confirm-btn').style.background).toContain('--primary-disabled');
       resolveFetch?.({ ok: true, json: async () => ({ response: { data: {} } }) });
     });
   });

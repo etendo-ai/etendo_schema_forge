@@ -3,6 +3,7 @@ import { CaretRightIcon, ArrowSquareOutIcon, CircleNotchIcon } from '@phosphor-i
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
@@ -10,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
 import { docTypeLabel } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import { useReportQuery } from './useReportQuery.js';
+import { REPORT_TABLE, ReportError } from './reportChrome.jsx';
 import { REPORT_EVENTS, resultOf, startReportTiming, trackReportEvent } from './reportTelemetry.js';
 import {
   ENTRY_REPORT_ID, ENTRY_REQUIRED_PARAMS, LEDGER_LINE_CAP, LEDGER_REPORT_ID, entryDocument, entryParams, filterLedgerRows,
@@ -17,7 +19,9 @@ import {
 } from './drillDown.js';
 
 const amount = (v) => formatCurrency(null, v);
-const cell = 'px-2 py-1.5';
+// ui/table cells clip on one line by default; drill cells wrap (descriptions, account names).
+const cell = `${REPORT_TABLE.cell} whitespace-normal`;
+const head = `${REPORT_TABLE.cell} h-auto text-xs font-semibold text-text-primary`;
 const num = `${cell} text-right tabular-nums`;
 
 function useErrorText(error, errorCode) {
@@ -42,7 +46,7 @@ export function useDrillTiming(session, type, settled, errorCode) {
 export function Status({ loading, error, errorCode, empty }) {
   const ui = useUI();
   const errorText = useErrorText(error, errorCode);
-  if (errorText) return <p role="alert" className="text-sm text-destructive" data-testid="DynamicDrillPanel__error">{errorText}</p>;
+  if (errorText) return <ReportError testId="DynamicDrillPanel__error" data-testid="ReportError__7ed12e">{errorText}</ReportError>;
   if (loading && empty) return <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicDrillPanel__loading" />;
   if (empty) return <p className="text-sm text-muted-foreground" data-testid="DynamicDrillPanel__empty">{ui('noResults')}</p>;
   return null;
@@ -78,12 +82,13 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   const rows = useMemo(() => (capped ? loaded.slice(0, LEDGER_LINE_CAP) : loaded), [capped, loaded]);
   const summary = useMemo(() => ledgerSummary(rows, data?.openingRows, sign), [rows, data, sign]);
   const shown = useMemo(() => filterLedgerRows(rows, search), [rows, search]);
-  // A balance AT A DATE (ETP-6083) shows opening and closing with the row's sign: the closing is the amount clicked.
+  // Opening, closing and movement carry the report row's sign (ETP-6722 CP-16), so they read like the report;
+  // debit and credit stay raw. For a balance AT A DATE (ETP-6083) the closing is the amount clicked.
   const totals = [
-    ['opening', 'dynamicReportOpening', atDate ? summary.openingSigned : summary.opening],
+    ['opening', 'dynamicReportOpening', summary.openingSigned],
     ['debit', 'dynamicReportDebit', summary.debit],
     ['credit', 'dynamicReportCredit', summary.credit],
-    ['closing', 'dynamicReportClosing', atDate ? summary.closingSigned : summary.closing],
+    ['closing', 'dynamicReportClosing', summary.closingSigned],
     ['movement', 'dynamicReportMovement', summary.movement],
   ].filter(([key]) => !capped || key === 'opening'); // the sums of a capped ledger would be wrong
   return (
@@ -98,6 +103,9 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
             </div>
           ))}
         </dl>
+      )}
+      {data && sign === 'C' && (
+        <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__signNote">{ui('dynamicReportSignNote')}</p>
       )}
       {atDate && data && !capped && clicked != null && (
         <p
@@ -132,37 +140,38 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
         empty={!shown.length}
         data-testid="Status__7ed12e" />
       {shown.length > 0 && (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-xs text-muted-foreground border-b border-border/40">
-              <th className={`${cell} text-left`}>{ui('dynamicReportDate')}</th>
-              <th className={`${cell} text-left`}>{ui('dynamicReportDescription')}</th>
-              <th className={`${cell} text-right`}>{ui('dynamicReportDebit')}</th>
-              <th className={`${cell} text-right`}>{ui('dynamicReportCredit')}</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className="text-sm" data-testid="Table__7ed12e">
+          <TableHeader data-testid="TableHeader__7ed12e">
+            <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
+              <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportDate')}</TableHead>
+              <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportDescription')}</TableHead>
+              <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportDebit')}</TableHead>
+              <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportCredit')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody data-testid="TableBody__7ed12e">
             {shown.map((r, i) => (
-              <tr key={`${r.fact_acct_group_id}-${i}`} className="border-b border-border/30 hover:bg-muted/40" data-testid="DynamicDrillPanel__ledgerRow">
-                <td className={cell}>
+              <TableRow key={`${r.fact_acct_group_id}-${i}`} data-testid="DynamicDrillPanel__ledgerRow">
+                <TableCell className={cell} data-testid="TableCell__7ed12e">
                   {onOpenEntry ? (
-                    <button
+                    <Button
                       type="button"
-                      className="text-primary hover:underline"
+                      variant="link"
+                      className="h-auto p-0"
                       onClick={() => onOpenEntry({ id: r.fact_acct_group_id, display: dateText(r.dateacct) })}
                       data-testid="DynamicDrillPanel__openEntry"
                     >
                       {dateText(r.dateacct)}
-                    </button>
+                    </Button>
                   ) : dateText(r.dateacct)}
-                </td>
-                <td className={cell}>{r.groupbyname}</td>
-                <td className={num}>{amount(r.amtacctdr)}</td>
-                <td className={num}>{amount(r.amtacctcr)}</td>
-              </tr>
+                </TableCell>
+                <TableCell className={cell} data-testid="TableCell__7ed12e">{r.groupbyname}</TableCell>
+                <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctdr)}</TableCell>
+                <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </div>
   );
@@ -195,47 +204,64 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
         data-testid="Status__7ed12e" />
       {rows.length > 0 && (
         <>
-          {/* As the Journal list and the General Ledger print it (`docTypeLabel`), not the dictionary name. */}
-          <p className="text-xs text-muted-foreground">{docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale)}</p>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-muted-foreground border-b border-border/40">
-                <th className={`${cell} text-left`}>{ui('dynamicReportConcept')}</th>
-                <th className={`${cell} text-right`}>{ui('dynamicReportDebit')}</th>
-                <th className={`${cell} text-right`}>{ui('dynamicReportCredit')}</th>
-              </tr>
-            </thead>
-            <tbody>
+          {/* ETP-6722 obs 3: which entry this is. The type as the Journal list prints it (`docTypeLabel`). */}
+          <dl className="grid grid-cols-3 gap-2 text-xs" data-testid="DynamicDrillPanel__entryHeader">
+            {[
+              ['entryNo', 'dynamicReportEntry', rows[0].entry_no],
+              ['date', 'dynamicReportDate', formatCalendarDate(sqlDateDay(rows[0].dateacct), locale.replace('_', '-'))],
+              ['document', 'journalDocument', [docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale), rows[0].documentno].filter(Boolean).join(' ')],
+            ].map(([key, labelKey, value]) => (
+              <div key={key} className="min-w-0">
+                <dt className="text-muted-foreground">{ui(labelKey)}</dt>
+                <dd className="font-semibold break-words" data-testid={`DynamicDrillPanel__entry-${key}`}>{value ?? '—'}</dd>
+              </div>
+            ))}
+          </dl>
+          <Table className="text-sm" data-testid="Table__7ed12e">
+            <TableHeader data-testid="TableHeader__7ed12e">
+              <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
+                <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportConcept')}</TableHead>
+                <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportDebit')}</TableHead>
+                <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportCredit')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody data-testid="TableBody__7ed12e">
               {rows.map((r, i) => (
-                <tr
+                <TableRow
                   key={`${r.account_no}-${i}`}
-                  className={cn('border-b border-border/30', r.account_no === accountValue && 'bg-primary/10 font-semibold')}
+                  className={cn(r.account_no === accountValue && 'bg-primary/10 font-semibold')}
                   data-source={r.account_no === accountValue || undefined}
                   data-testid="DynamicDrillPanel__entryRow"
                 >
-                  <td className={cell}>
+                  <TableCell className={cell} data-testid="TableCell__7ed12e">
                     {onOpenAccount ? (
-                      <button
+                      <Button
                         type="button"
-                        className="text-primary hover:underline text-left"
+                        variant="link"
+                        className="h-auto p-0 text-left whitespace-normal"
                         onClick={() => onOpenAccount({ node_id: r.account_id, value: r.account_no, name: r.account_name, sign: 'D' })}
                         data-testid="DynamicDrillPanel__openAccount"
                       >
                         {r.account_no} - {r.account_name}
-                      </button>
+                      </Button>
                     ) : `${r.account_no} - ${r.account_name}`}
-                  </td>
-                  <td className={num}>{amount(r.amtacctdr)}</td>
-                  <td className={num}>{amount(r.amtacctcr)}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctdr)}</TableCell>
+                  <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+              <TableRow className="font-semibold hover:bg-transparent" data-testid="DynamicDrillPanel__entryTotal">
+                <TableCell className={cell} data-testid="TableCell__7ed12e">{ui('dynamicReportTotalRow')}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalDebit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctdr) || 0), 0))}</TableCell>
+                <TableCell className={num} data-testid="DynamicDrillPanel__entryTotalCredit">{amount(rows.reduce((t, r) => t + (Number(r.amtacctcr) || 0), 0))}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
           {manual && <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__manualEntry">{ui('dynamicReportManualEntry')}</p>}
           {doc ? (
             <Button
               variant="outline"
-              className="self-start h-9 gap-1.5 text-sm"
+              className="self-start"
               onClick={openDocument}
               data-testid="DynamicDrillPanel__openDocument"
             >
@@ -263,16 +289,16 @@ function drillCrumbs({ reportTitle, close, account, entry, startEntry, entryLabe
   return [{ key: 'report', label: reportTitle, go: close }, ...steps].filter(Boolean);
 }
 
-/** The breadcrumb of the panel: each crumb with a `go` is a button back to its step. */
-function DrillCrumbs({ crumbs, label }) {
+/** The breadcrumb of a drill panel: each crumb with a `go` is a button back to its step; `prefix` names the test ids (`<prefix>__crumb-<key>`). */
+export function DrillCrumbs({ crumbs, label, prefix = 'DynamicDrillPanel' }) {
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-1 text-xs">
+    <nav aria-label={label} className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
       {crumbs.map((c, i) => (
         <span key={c.key} className="inline-flex items-center gap-1">
-          {i > 0 && <CaretRightIcon className="w-3 h-3" data-testid="ChevronRight__7ed12e" />}
+          {i > 0 && <CaretRightIcon className="w-3 h-3" aria-hidden="true" data-testid="ChevronRight__7ed12e" />}
           {c.go
-            ? <button type="button" className="hover:underline" onClick={c.go} data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</button>
-            : <span aria-current="page" data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</span>}
+            ? <button type="button" className="rounded-sm hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2" onClick={c.go} data-testid={`${prefix}__crumb-${c.key}`}>{c.label}</button>
+            : <span aria-current="page" className="font-medium text-foreground" data-testid={`${prefix}__crumb-${c.key}`}>{c.label}</span>}
         </span>
       ))}
     </nav>
@@ -292,7 +318,7 @@ function DrillCrumbs({ crumbs, label }) {
  * ETP-6512: `startEntry.accountValue` highlights that account's lines (the General Ledger's line opens its entry), and
  * `canOpenFullLedger` adds "Abrir mayor completo" to the ledger step (the General Ledger report itself, in a new tab).
  */
-export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, drillWidth = null, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [openedEntry, setEntry] = useState(null);
@@ -317,7 +343,14 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
       open={Boolean(startAccount || startEntry)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__7ed12e">
-      <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
+      <SheetContent
+        side="right"
+        resizable
+        storageKey="report-drill"
+        defaultWidth={drillWidth ?? undefined}
+        resizeLabel={ui('resizePanel')}
+        className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto"
+        data-testid="DynamicDrillPanel">
         <SheetTitle className="text-base" data-testid="SheetTitle__7ed12e">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__7ed12e">
           <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} data-testid="DrillCrumbs__7ed12e" />

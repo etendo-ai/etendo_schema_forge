@@ -64,6 +64,8 @@ const STATE_TAGS = {
   // ETP-6247 — in a confirmed remittance, not collected yet. Amber like the remittance window's own
   // REM_SENT badge; never "Depositado", the money has not moved.
   remitted: { testid: 'payments-card-state-remitted', bg: 'var(--status-warning-bg)', fg: 'var(--status-warning-fg)', labelKey: 'statusRemSent' },
+  // ETP-6247 CP-54 — confirmed but not executed: nothing moved, so never "Depositado".
+  awaitingExecution: { testid: 'payments-card-state-awaiting-execution', bg: 'var(--status-warning-bg)', fg: 'var(--status-warning-fg)', labelKey: 'statusAwaitingExecution' },
   inProgress: { testid: 'payments-card-state-in-progress', bg: 'var(--status-warning-bg)', fg: 'var(--status-warning-fg)', labelKey: 'cpPaymentStateInProgress' },
   deposited: { testid: 'payments-card-state-deposited', bg: 'var(--status-success-bg)', fg: 'var(--status-success-fg)', labelKey: 'statusDeposited' },
   draft: { testid: 'payments-card-state-draft', bg: 'hsl(var(--muted))', fg: 'hsl(var(--muted-foreground))', dot: 'hsl(var(--text-disabled))', labelKey: 'statusDraft' },
@@ -162,7 +164,7 @@ function PaymentRow({ payment: p, idx, isLast, isIn, currencyCode, paymentWindow
   // ETP-6247 — a remitted payment has not moved money yet, and a voided one no longer settles
   // anything: both neutral, no sign; the voided one is also struck through.
   const state = paymentDisplayState(p);
-  const neutral = state === 'remitted' || state === 'voided';
+  const neutral = state === 'remitted' || state === 'awaitingExecution' || state === 'voided';
   let amtColor = isIn ? 'var(--status-success-fg)' : 'hsl(var(--foreground))';
   let amtSign = isIn ? '+ ' : '− ';
   if (neutral) {

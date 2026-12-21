@@ -10,7 +10,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import {
   isDuaDateAfterAccountingDate, isLcNumberPrefixOff, lcHintKey, LC_PREFIXES,
 } from '../SiiImportDuaSection.jsx';
-import SiiImportDuaSection, { SiiLcPrefixHint } from '../SiiImportDuaSection.jsx';
+import SiiImportDuaSection, {
+  SiiLcPrefixHint, SiiMultiDuaCheckbox, DUA_DATE_REFERENCE, duaDateReference,
+} from '../SiiImportDuaSection.jsx';
 
 describe('isDuaDateAfterAccountingDate — DUA date vs accounting register date hint', () => {
   it('warns only when the DUA date is a later calendar day', () => {
@@ -31,7 +33,9 @@ describe('isDuaDateAfterAccountingDate — DUA date vs accounting register date 
 
 describe('LC number prefix hint (Tipo factura LC)', () => {
   it('declares the accepted prefixes per tax type, frozen', () => {
-    expect(LC_PREFIXES).toEqual({ IVA: ['LC', 'A01', 'A02'], IGIC: ['CLC', '599'] });
+    expect(LC_PREFIXES).toEqual({
+      IVA: ['LC', 'A01', 'A02', 'QZC', 'QRC', 'QCL', 'Q7C'], IGIC: ['CLC', '599'],
+    });
     expect(Object.isFrozen(LC_PREFIXES)).toBe(true);
   });
 
@@ -40,6 +44,18 @@ describe('LC number prefix hint (Tipo factura LC)', () => {
     expect(isLcNumberPrefixOff('A02XYZ', 'IVA')).toBe(false);
     expect(isLcNumberPrefixOff('599123', 'IVA')).toBe(true);
     expect(isLcNumberPrefixOff('X123', 'IVA')).toBe(true);
+  });
+
+  it('IVA accepts the QZC/QRC/QCL/Q7C liquidation numbers the AEAT accepts (QA CP-30)', () => {
+    expect(isLcNumberPrefixOff('QZC766148759194413', 'IVA')).toBe(false);
+    for (const v of ['QRC123', 'qcl123', ' Q7C123 ']) expect(isLcNumberPrefixOff(v, 'IVA')).toBe(false);
+    expect(isLcNumberPrefixOff('QZC1', null)).toBe(false);
+    expect(isLcNumberPrefixOff('QZC1', 'IGIC')).toBe(true);
+  });
+
+  it('still warns on an invoice number entered as the LC number (QA CP-9)', () => {
+    expect(isLcNumberPrefixOff('FC1000093', 'IVA')).toBe(true);
+    expect(isLcNumberPrefixOff('Q123', 'IVA')).toBe(true);
   });
 
   it('IGIC accepts CLC/599 only', () => {
@@ -95,14 +111,16 @@ describe('SiiImportDuaSection — rendering', () => {
     expect(screen.queryByTestId('SiiImportDuaSection__duaHint')).toBeNull();
   });
 
-  it('the Múltiple DUA switch writes aeatsiiMultiDua and, when on, hides the header DUA fields', () => {
-    const { onChange, unmount } = renderCard();
-    fireEvent.click(screen.getByTestId('Switch__siiMultiDua'));
-    expect(onChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
-    unmount();
+  it('with Múltiples DUA on, hides the header DUA fields (the checkbox lives in the container header)', () => {
     renderCard({ values: { aeatsiiMultiDua: 'Y' } });
-    expect(screen.getByTestId('Switch__siiMultiDua')).toBeInTheDocument();
     expect(screen.queryByTestId('SiiImportDuaSection__fields')).toBeNull();
+    expect(screen.queryByTestId('Checkbox__siiMultiDua')).toBeNull();
+  });
+
+  it('labels the single-DUA field with sifDataTabs.field.dua (Número DUA) and keeps the Fecha DUA label', () => {
+    renderCard();
+    expect(screen.getByTestId('Label__siiDua_sif-dua')).toHaveTextContent('sifDataTabs.field.dua');
+    expect(screen.getByTestId('Label__siiDua_sif-duaDate')).toHaveTextContent('sifDataTabs.field.duaDate');
   });
 
   it('LC: no counter and no prefix warning in the card (it lives in the SIF tab)', () => {
@@ -120,6 +138,42 @@ describe('SiiImportDuaSection — rendering', () => {
   });
 });
 
+describe('SiiImportDuaSection — Fecha DUA names the date the user sees (QA obs a)', () => {
+  const ui = key => key;
+  const render2 = (values, props = {}) => {
+    const getVal = key => values[key];
+    return render(h(SiiImportDuaSection, {
+      ui, siiTypeKey: 'F5', getVal, getDateVal: getVal, onChange: vi.fn(), readOnly: false, ...props,
+    }));
+  };
+
+  beforeEach(() => { flag.enabled = true; });
+
+  it('duaDateReference: SIF-tab Fecha registro contable in SII, header Fecha contable otherwise', () => {
+    expect(duaDateReference(true)).toBe(DUA_DATE_REFERENCE.sii);
+    expect(duaDateReference(false)).toBe(DUA_DATE_REFERENCE.accounting);
+    expect(DUA_DATE_REFERENCE.sii.field).toBe('aeatsiiFechaRegCont');
+    expect(DUA_DATE_REFERENCE.accounting.field).toBe('accountingDate');
+  });
+
+  it('outside SII: helper and warning name Fecha contable and compare against accountingDate', () => {
+    const { unmount } = render2(
+      { aeatsiiFechaDua: '2026-11-06', accountingDate: '2026-11-05', aeatsiiFechaRegCont: '2026-11-30' },
+      { dateReference: DUA_DATE_REFERENCE.accounting },
+    );
+    expect(screen.getByTestId('DuaField__sif-duaDate_helper')).toHaveTextContent('sifDataTabs.dua.dateHelperAccountingDate');
+    expect(screen.getByTestId('SiiImportDuaSection__dateHint')).toHaveTextContent('sifDataTabs.dua.dateAfterAccountingDateNoSii');
+    expect(screen.queryByText('sifDataTabs.dua.dateHelper')).toBeNull();
+    unmount();
+    // The SIF-tab register date is ignored outside SII.
+    render2(
+      { aeatsiiFechaDua: '2026-11-06', accountingDate: '2026-11-30', aeatsiiFechaRegCont: '2026-11-01' },
+      { dateReference: DUA_DATE_REFERENCE.accounting },
+    );
+    expect(screen.queryByTestId('SiiImportDuaSection__dateHint')).toBeNull();
+  });
+});
+
 describe('SiiImportDuaSection — one block, DUA required only for SII', () => {
   const ui = key => key;
   const getVal = () => '';
@@ -127,9 +181,11 @@ describe('SiiImportDuaSection — one block, DUA required only for SII', () => {
 
   beforeEach(() => { flag.enabled = true; });
 
-  it('renders the import tax lines inside the same card, after the DUA fields, with no step number', () => {
+  it('renders the import tax lines in the same body, after the DUA fields, with no card or title', () => {
     render(h(SiiImportDuaSection, base, h('div', { 'data-testid': 'stub-import-taxes' })));
-    const card = screen.getByTestId('SiiImportDuaSection__card');
+    const card = screen.getByTestId('SiiImportDuaSection__body');
+    expect(screen.queryByTestId('SiiImportDuaSection__card')).toBeNull();
+    expect(screen.queryByText('sifDataTabs.option.importDua')).toBeNull();
     const fields = screen.getByTestId('SiiImportDuaSection__fields');
     const taxes = screen.getByTestId('stub-import-taxes');
     expect(card).toContainElement(fields);
@@ -181,5 +237,31 @@ describe('SiiLcPrefixHint — the LC prefix warning of the SIF tab', () => {
     expect(a).toBeEmptyDOMElement();
     expect(b).toBeEmptyDOMElement();
     expect(c).toBeEmptyDOMElement();
+  });
+});
+
+describe('SiiMultiDuaCheckbox — the Múltiples DUA control of the container header', () => {
+  const ui = key => key;
+
+  it('is a checkbox (id sif-multiDua) that writes aeatsiiMultiDua both ways', () => {
+    const onChange = vi.fn();
+    const { unmount } = render(h(SiiMultiDuaCheckbox, { ui, checked: false, onChange, readOnly: false }));
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(box).toHaveAttribute('id', 'sif-multiDua');
+    expect(box).toHaveTextContent('sifDataTabs.field.multiDua');
+    const input = box.querySelector('input[type="checkbox"]');
+    expect(input).not.toBeChecked();
+    fireEvent.click(input);
+    expect(onChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
+    unmount();
+    const onChange2 = vi.fn();
+    render(h(SiiMultiDuaCheckbox, { ui, checked: true, onChange: onChange2, readOnly: false }));
+    fireEvent.click(screen.getByTestId('Checkbox__siiMultiDua').querySelector('input'));
+    expect(onChange2).toHaveBeenCalledWith('aeatsiiMultiDua', false);
+  });
+
+  it('is disabled when read-only', () => {
+    render(h(SiiMultiDuaCheckbox, { ui, checked: true, onChange: vi.fn(), readOnly: true }));
+    expect(screen.getByTestId('Checkbox__siiMultiDua').querySelector('input')).toBeDisabled();
   });
 });

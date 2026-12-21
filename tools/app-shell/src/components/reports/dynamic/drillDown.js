@@ -30,9 +30,11 @@ export function ledgerParams(queryParams, row, range = null, { atDate = false } 
   // ETP-6083: the ledger of a balance AT A DATE counts the opening entry too, so its closing is the amount clicked.
   if (atDate) params.openingEntryAmount = 'true';
   // ETP-6512: the ledger leaves closing entries out by default, as the Trial Balance does; the TB's toggle travels,
-  // and a balance at a date (Balance Sheet) counts every entry before its date, as that report does.
+  // and a balance at a date (Balance Sheet) counts every entry before its date, as that report does. ETP-6065: with the
+  // toggle on the ledger also lists the R/C dated on its end date; `balanceAtDate` keeps them out of a balance at a date,
+  // whose closing would zero every account.
   if (includeClosingEntries !== undefined) params.includeClosingEntries = includeClosingEntries;
-  if (atDate) params.includeClosingEntries = 'true';
+  if (atDate) Object.assign(params, { includeClosingEntries: 'true', balanceAtDate: 'true' });
   // A dimension row narrows the ledger to its own contact / product / project / cost centre.
   const dimensionParam = DIMENSION_PARAMS[groupBy];
   if (row.isDimension && row.dimension_id && dimensionParam) params[dimensionParam] = row.dimension_id;
@@ -134,8 +136,8 @@ export function resultReportUrl({ basePath, from, to, orgId, bPartnerId, product
 /**
  * ETP-6512: the full General Ledger behind a drill's ledger step, for a new tab: the same account (one code as
  * `accountIds`, a folded row's code range as `fromAccountId`/`toAccountId`), period, org, dimension filters and
- * closing-entries toggle, and `openingEntryAmount` when on (the Trial Balance's default), so the opening is the one
- * of the row clicked. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
+ * closing-entries toggle, and `openingEntryAmount` / `balanceAtDate` when on (the Trial Balance's default; a Balance
+ * Sheet drill), so the opening and the end date are the ones of the row clicked. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
  */
 export function ledgerReportUrl({ basePath, params }) {
   const q = new URLSearchParams({ report: LEDGER_REPORT_ID, category: 'finance', src: 'drilldown' });
@@ -143,7 +145,7 @@ export function ledgerReportUrl({ basePath, params }) {
   const accounts = single ? { accountIds: params.fromAccountId } : { fromAccountId: params.fromAccountId, toAccountId: params.toAccountId };
   const { dateFrom, dateTo, orgId, bPartnerId, productId, projectId, costCenterId } = params;
   const on = (name) => (params[name] === 'true' ? { [name]: 'true' } : {});
-  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...on('includeClosingEntries'), ...on('openingEntryAmount') })) {
+  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...on('includeClosingEntries'), ...on('openingEntryAmount'), ...on('balanceAtDate') })) {
     if (value) q.set(key, value);
   }
   return `${basePath}/report-viewer?${q.toString()}`;

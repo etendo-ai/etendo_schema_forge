@@ -33,6 +33,65 @@
 </style>
 </head>
 <body>
+{{!-- ETP-6618: the dynamic view's export (flag `dynamic-tax-report`, `meta.taxes` from core's buildRenderTaxes): one row per
+      row the screen shows (open groups only), each naming its section, its groups (`pathText`) and what it is (a section
+      or group total, or an invoice), so the sheet can be filtered by row type before summing. Amounts are raw numbers, as
+      below. Sheet 2 holds the KPI cards. Without `meta.taxes` the classic three sheets render exactly as before.
+      Every row the screen shows prints, with its section and group total rows. The sheets are named (html-to-xlsx
+      reads a table's `name`) instead of Sheet1 / Sheet2. --}}
+{{#if meta.taxes}}
+  <table name="{{meta.labels.sheetReport}}">
+    <thead><tr>
+      <th>{{meta.labels.transactionType}}</th>
+      <th>{{meta.labels.grouping}}</th>
+      <th>{{meta.labels.rowKind}}</th>
+      <th>{{meta.labels.docNo}}</th>
+      <th>{{meta.labels.docType}}</th>
+      <th>{{meta.labels.docDate}}</th>
+      <th>{{meta.labels.acctDate}}</th>
+      <th>{{meta.labels.contact}}</th>
+      <th>{{meta.labels.bpTaxId}}</th>
+      <th>{{meta.labels.country}}</th>
+      <th>{{meta.labels.region}}</th>
+      <th>{{meta.labels.rate}}</th>
+      <th>{{meta.labels.taxBaseAmt}}</th>
+      <th>{{meta.labels.taxAmt}}</th>
+      <th>{{meta.labels.totalAmt}}</th>
+    </tr></thead>
+    <tbody>
+      {{#each meta.taxes.rows}}
+      <tr>
+        <td>{{sideLabel}}</td>
+        <td>{{pathText}}</td>
+        <td>{{#if (eq kind 'side')}}{{@root.meta.labels.rowSide}}{{else if (eq kind 'group')}}{{@root.meta.labels.rowGroup}}{{else}}{{@root.meta.labels.rowInvoice}}{{/if}}</td>
+        <td>{{docNo}}</td>
+        <td>{{docType}}</td>
+        <td>{{docDate}}</td>
+        <td>{{acctDate}}</td>
+        <td>{{#if (eq kind 'invoice')}}{{bPartner}}{{/if}}</td>
+        <td>{{bpTaxId}}</td>
+        <td>{{bpCountry}}</td>
+        <td>{{bpRegion}}</td>
+        {{!-- A row with no rate (a section total, a group mixing rates, a contact) gets a plain empty cell: an empty
+              numeric cell becomes NaN in the xlsx. 0 (Exento) is a rate and stays numeric. --}}
+        {{#if (eq rate null)}}<td></td>{{else if (eq rate undefined)}}<td></td>{{else}}<td data-cell-type="{{numCellType rate}}" data-cell-format-str="0.00%">{{pctRatio rate}}</td>{{/if}}
+        <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+        <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+        <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <table name="{{meta.labels.sheetKpis}}">
+    <thead><tr><th>{{meta.labels.kpi}}</th><th>{{meta.labels.value}}</th></tr></thead>
+    <tbody>
+      {{#each meta.taxes.kpis}}
+      <tr><td>{{label}}</td><td data-cell-type="{{numCellType value}}" data-cell-format-str="{{#ifCond type '===' 'count'}}0{{else}}#,##0.00{{/ifCond}}">{{value}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+{{else}}
 
   {{!-- ================================================================ --}}
   {{!-- SHEET 1: DETAIL                                                  --}}
@@ -65,9 +124,9 @@
           <td>{{bPartner}}</td>
           <td>{{bpCountry}}</td>
           <td>{{bpRegion}}</td>
-          <td data-cell-type="number">{{taxBaseAmt}}</td>
-          <td data-cell-type="number">{{taxAmt}}</td>
-          <td data-cell-type="number">{{totalAmt}}</td>
+          <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+          <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+          <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
         </tr>
         {{/each}}
         {{#each this.bpGroups}}
@@ -82,9 +141,9 @@
             <td>{{bPartner}}</td>
             <td>{{bpCountry}}</td>
             <td>{{bpRegion}}</td>
-            <td data-cell-type="number">{{taxBaseAmt}}</td>
-            <td data-cell-type="number">{{taxAmt}}</td>
-            <td data-cell-type="number">{{totalAmt}}</td>
+            <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+            <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+            <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           </tr>
           {{/each}}
         {{/each}}
@@ -101,9 +160,9 @@
           <td>{{bPartner}}</td>
           <td>{{bpCountry}}</td>
           <td>{{bpRegion}}</td>
-          <td data-cell-type="number">{{taxBaseAmt}}</td>
-          <td data-cell-type="number">{{taxAmt}}</td>
-          <td data-cell-type="number">{{totalAmt}}</td>
+          <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+          <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+          <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
         </tr>
         {{/each}}
         {{#each this.bpGroups}}
@@ -118,9 +177,9 @@
             <td>{{bPartner}}</td>
             <td>{{bpCountry}}</td>
             <td>{{bpRegion}}</td>
-            <td data-cell-type="number">{{taxBaseAmt}}</td>
-            <td data-cell-type="number">{{taxAmt}}</td>
-            <td data-cell-type="number">{{totalAmt}}</td>
+            <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+            <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+            <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           </tr>
           {{/each}}
         {{/each}}
@@ -149,10 +208,10 @@
           <td>{{@root.meta.labels.purchasesPayments}}</td>
           <td>{{../taxCategoryName}}</td>
           <td>{{taxName}}</td>
-          <td data-cell-type="number">{{rate}}</td>
-          <td data-cell-type="number">{{taxBaseAmt}}</td>
-          <td data-cell-type="number">{{taxAmt}}</td>
-          <td data-cell-type="number">{{totalAmt}}</td>
+          <td data-cell-type="{{numCellType rate}}" data-cell-format-str="0.00%">{{pctRatio rate}}</td>
+          <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+          <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+          <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           <td data-cell-type="number">{{bpCount}}</td>
         </tr>
         {{/each}}
@@ -163,10 +222,10 @@
           <td>{{@root.meta.labels.salesReceipts}}</td>
           <td>{{../taxCategoryName}}</td>
           <td>{{taxName}}</td>
-          <td data-cell-type="number">{{rate}}</td>
-          <td data-cell-type="number">{{taxBaseAmt}}</td>
-          <td data-cell-type="number">{{taxAmt}}</td>
-          <td data-cell-type="number">{{totalAmt}}</td>
+          <td data-cell-type="{{numCellType rate}}" data-cell-format-str="0.00%">{{pctRatio rate}}</td>
+          <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+          <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+          <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           <td data-cell-type="number">{{bpCount}}</td>
         </tr>
         {{/each}}
@@ -194,13 +253,13 @@
           {{#each this.taxes}}
           <tr>
             <td>{{@root.meta.labels.purchasesPayments}}</td>
-            <td data-cell-type="number">{{../../rate}}</td>
+            <td data-cell-type="{{numCellType ../../rate}}" data-cell-format-str="0.00%">{{pctRatio ../../rate}}</td>
             <td>{{../bPartner}}</td>
             <td>{{../bpTaxId}}</td>
             <td>{{taxName}}</td>
-            <td data-cell-type="number">{{taxBaseAmt}}</td>
-            <td data-cell-type="number">{{taxAmt}}</td>
-            <td data-cell-type="number">{{totalAmt}}</td>
+            <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+            <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+            <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           </tr>
           {{/each}}
         {{/each}}
@@ -210,13 +269,13 @@
           {{#each this.taxes}}
           <tr>
             <td>{{@root.meta.labels.salesReceipts}}</td>
-            <td data-cell-type="number">{{../../rate}}</td>
+            <td data-cell-type="{{numCellType ../../rate}}" data-cell-format-str="0.00%">{{pctRatio ../../rate}}</td>
             <td>{{../bPartner}}</td>
             <td>{{../bpTaxId}}</td>
             <td>{{taxName}}</td>
-            <td data-cell-type="number">{{taxBaseAmt}}</td>
-            <td data-cell-type="number">{{taxAmt}}</td>
-            <td data-cell-type="number">{{totalAmt}}</td>
+            <td data-cell-type="{{numCellType taxBaseAmt}}" data-cell-format-str="#,##0.00">{{round2 taxBaseAmt}}</td>
+            <td data-cell-type="{{numCellType taxAmt}}" data-cell-format-str="#,##0.00">{{round2 taxAmt}}</td>
+            <td data-cell-type="{{numCellType totalAmt}}" data-cell-format-str="#,##0.00">{{round2 totalAmt}}</td>
           </tr>
           {{/each}}
         {{/each}}
@@ -224,4 +283,5 @@
     </tbody>
   </table>
 
+{{/if}}
 </body></html>

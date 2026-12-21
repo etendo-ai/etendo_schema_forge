@@ -15,6 +15,7 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
   useLocale: () => ({ genericLabels: {}, statuses: {} }),
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  getStoredLocale: () => 'en_US',
 }));
 vi.mock('@phosphor-icons/react', () => ({
   WarningIcon: () => null,

@@ -219,9 +219,8 @@ export async function openAccountRowMenu(page, accountId) {
  * (`automatch-close-confirm-action`) confirms; with nothing checked it closes straight away. So the
  * helper waits for either outcome and confirms only when asked.
  *
- * A spec that asserts on the close itself (that the confirmation MUST appear, what it says, "Seguir
- * trabajando") drives those test ids directly instead — see
- * `reconciliation-bounce-suggestions.mocked.spec.js`.
+ * The close itself (that the confirmation MUST appear, what it says, "Seguir trabajando") is tested
+ * in Vitest: `AutoMatchCloseConfirmDialog.vitest.jsx` and `AutoMatchSuggestionModal.bounces.vitest.jsx`.
  *
  * @param {import('@playwright/test').Page} page
  */
@@ -448,6 +447,26 @@ async function resolveDefaults(page, headers) {
   // non-'B' type and C_COUNTRY_ID is nullable — so it is sent only when the
   // backend actually offers one, never invented.
   return { currency, country: json?.defaults?.country || '' };
+}
+
+/**
+ * The shared cash fixture account (`CASH_ACCOUNT_FIXTURE`, type 'C'): found, else created.
+ *
+ * Unlike `ensureFinancialAccountSetup`, which stops as soon as the tenant offers any payment
+ * method (a bank account is enough), this always answers a cash account, for a caller that
+ * needs one of that type.
+ *
+ * @returns {Promise<{id: string}>} the fixture account row
+ */
+export async function ensureCashAccountFixture(page) {
+  const headers = await getAuthHeaders(page);
+  const account = await findAccountFixture(page, headers)
+    ?? await createAccountFixture(page, headers)
+    ?? await findAccountFixture(page, headers);
+  if (!account?.id) {
+    throw new Error(`ensureCashAccountFixture: "${CASH_ACCOUNT_FIXTURE.name}" could not be found nor created`);
+  }
+  return account;
 }
 
 /**

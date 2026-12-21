@@ -1,6 +1,11 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { toWireAttachments } from './supportAttachments.js';
+import { roadmapTools } from './roadmapTool.js';
+import { codeSearchTools } from './codeSearchTool.js';
+import { myFeaturesTools } from './myFeaturesTool.js';
+import { roadmapCheckFor } from './roadmapChecks.js';
+import { userAskedForSuggestion } from './suggestionIntent.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
@@ -178,8 +183,29 @@ export function supportTools({ credentialHeaders, sessionKey, appContext, locale
  * prompt can react to them: ok, `not_a_system_failure`, `invalid_request`, `ticket_unavailable`.
  */
 const ESCALATION_KINDS = ['person', 'system_failure'];
+/**
+ * With the flag `support-roadmap-tool` (the core says so in the capabilities) an idea or a failure the user asks
+ * to pass to the team is a support ticket too: `suggestion` (a support-type EGS request) and `bug` (a bug-type
+ * one). The core refuses both kinds without the flag.
+ */
+const USER_REPORT_KINDS = ['suggestion', 'bug'];
+
+/** What the model is told when the core accepted the escalation and is making the ticket in the background. */
+const PENDING_GUIDANCE = 'The request was accepted and is being registered; do not wait for it. Tell the user, briefly, that you are passing it to the team and that the case number will appear in this chat in a moment. Never say it failed, never invent a case number and never say a person already answers.';
+
+/**
+ * Why a suggestion is refused before it reaches the core (flag `support-roadmap-tool`): it is only passed to the
+ * team after the roadmap lookup of this chat came back with nothing for that topic.
+ */
+const CHECK_FIRST = { ok: false, reason: 'check_first', hint: 'Call check_roadmap for this topic first, and check whether the agent or the product already does this (your own abilities, the manual, the account data). Only if none of them covers it and check_roadmap finds nothing, try again.' };
+const ALREADY_COVERED = { ok: false, reason: 'already_covered', hint: 'check_roadmap already found this in the roadmap: tell the user in product terms what the state is (available, in development, planned) and do not file a suggestion.' };
+
+/** Why a suggestion is refused when the user did not ask for it (suggestionIntent.js): offer it instead of filing it. */
+const NOT_REQUESTED = { ok: false, reason: 'not_requested', hint: 'The user has not asked you to pass this on, so nothing was filed. A question about what the product can do is not a request. Answer it plainly, and at most OFFER in one short line to pass the idea to the team as a suggestion ("si quieres, paso la idea al equipo como sugerencia"). Only if they ask for it or accept your offer in their next message, call this again.' };
 
 export function escalationResult(status, payload) {
+  // 202: accepted, the ticket is made in the background and the chat gets its case number in a moment.
+  if (status === 202 && payload?.status === 'pending') return { ok: true, status: 'pending', guidance: PENDING_GUIDANCE };
   if (status >= 200 && status < 300) return { ok: true, alreadyEscalated: payload?.alreadyEscalated === true };
   if (status === 400 && payload?.error === 'not_a_system_failure') return { ok: false, error: 'not_a_system_failure' };
   if (status === 400) return { ok: false, error: 'invalid_request' };
@@ -196,8 +222,14 @@ function coreMessage(payload) {
 
 export function escalateTools({
   credentialHeaders, sessionKey, appContext, locale, baseUrl, fetchImpl = fetch, timeoutMs = 60_000,
-  attachments, onEscalated, log = console.warn,
+  attachments, onEscalated, log = console.warn, userReports = false, uiMessages,
 }) {
+  // Roadmap-tool flag: once an idea or a failure report of a kind went through this turn, a repeated call of that
+  // SAME kind (the model insisting, or calling twice for the same message) is answered without asking the core
+  // again. A hand-off (person, system_failure) is never swallowed by it: it always goes to the core.
+  const reportedThisTurn = new Set();
+  // Set once a hand-off went through this turn: from then on the chat is with a person, whatever else is reported.
+  let handedOverThisTurn = false;
   return {
     escalate_to_person: tool({
       description: [
@@ -210,15 +242,39 @@ export function escalateTools({
         'the read tools as short `findings` (e.g. "factura FV-108 en borrador"); never put amounts, emails',
         'or personal data in them. The app context is sent by the system. Returns ok true (and',
         'alreadyEscalated when the case already had a ticket) or ok false with an error.',
+        ...(userReports ? [
+          'Two more kinds exist: "suggestion" (a product idea, or a question about a feature that the',
+          'roadmap lookup did not answer; support-type ticket) and "bug" (a failure or wrong behaviour',
+          'the user reports; bug-type ticket). They need no error in the app context. They only create the',
+          'ticket: the chat is NOT handed to a person (handedToPerson false in the result), you keep answering.',
+          'A "suggestion" is only for what the user asked for: when they ask you to pass an idea on, or accept your offer.',
+          'Never file one on your own initiative: a question about what the product can do is not a request. It is',
+          'refused (ok false, reason "not_requested", "check_first" or "already_covered") unless the user asked for it and',
+          'check_roadmap was called for that topic in this chat and found nothing: look it up first, and check that you',
+          'or the product do not already do it.',
+        ] : []),
       ].join(' '),
       inputSchema: z.object({
         reason: z.string().min(1).max(1000),
-        kind: z.enum(ESCALATION_KINDS).optional(),
+        kind: z.enum(userReports ? [...ESCALATION_KINDS, ...USER_REPORT_KINDS] : ESCALATION_KINDS).optional(),
         findings: z.array(z.string()).max(MAX_FINDINGS).optional(),
       }),
       execute: async ({ reason, kind, findings }) => {
         const caseId = caseIdFor(sessionKey);
         if (!caseId) return { ok: false, error: 'ticket_unavailable' };
+        // Suggestions and reports are a ticket, not a hand-off (the core keeps the chat with the agent): said in the
+        // result, unless the chat is already with a person (a hand-off this turn, or the core says so).
+        const isReport = userReports && USER_REPORT_KINDS.includes(kind);
+        if (userReports && kind === 'suggestion') {
+          // Enforced here, not only in the prompt: no suggestion the user did not ask for, none for something the roadmap
+          // already covers, none for something nobody looked up.
+          if (!userAskedForSuggestion(typeof uiMessages === 'function' ? uiMessages() : uiMessages)) return NOT_REQUESTED;
+          const checked = roadmapCheckFor(sessionKey, reason);
+          if (!checked) return CHECK_FIRST;
+          if (checked.status === 'found') return ALREADY_COVERED;
+        }
+        const noHandOff = result => (isReport && !handedOverThisTurn && result?.alreadyEscalated !== true ? { handedToPerson: false } : {});
+        if (isReport && reportedThisTurn.has(kind)) return { ok: true, alreadyEscalated: true, ...noHandOff({}) };
         const cleaned = cleanFindings(findings);
         const context = buildSupportContext(appContext);
         // The files the user attached in this chat (F4): the core uploads them to the new ticket.
@@ -241,11 +297,13 @@ export function escalateTools({
           const payload = await response.json().catch(() => null);
           const result = escalationResult(response.status, payload);
           // The files went with the escalation (the core skips what it cannot use): not sent twice.
+          if (result.ok && isReport) reportedThisTurn.add(kind);
+          if (result.ok && !isReport) handedOverThisTurn = true;
           if (result.ok && files.length && typeof onEscalated === 'function') onEscalated();
           // The model only sees a small stable error; without this line the core's reason (for example "the
           // user has no email to open a ticket with") is lost and the failure cannot be told apart from an outage.
           if (!result.ok) log(`[ai-bff:escalate] core answered ${response.status} -> ${result.error}: ${coreMessage(payload)}`);
-          return result;
+          return result.ok ? { ...result, ...noHandOff(result) } : result;
         } catch (e) {
           log(`[ai-bff:escalate] request failed -> ticket_unavailable: ${e?.message || e}`);
           return { ok: false, error: 'ticket_unavailable' };
@@ -259,8 +317,18 @@ export function escalateTools({
  * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
  * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
  */
-export function supportToolSet({ unified, native, ...options }) {
-  if (native) return escalateTools(options);
+export function supportToolSet({ unified, native, roadmapTool, codeSearch, userFeatures, consultCode, ...options }) {
+  // Flag `support-code-search`: the internal, read-only code lookup (native support only). With `consultCode` (a factory,
+  // flag `support-code-strong-model`, consultCode.js) the base model gets ONE tool, consult_code, whose sub-call uses
+  // search_code and read_code itself; it never sees those two.
+  const code = native && codeSearch ? (consultCode ? consultCode(codeSearchTools(options)) : codeSearchTools(options)) : {};
+  // Flag `support-user-features`: which product features this account has on (native support only).
+  const features = native && userFeatures ? myFeaturesTools(options) : {};
+  if (native && roadmapTool) {
+    // Flag `support-roadmap-tool`: the roadmap lookup, and ideas / failure reports that become tickets.
+    return { ...escalateTools({ ...options, userReports: true }), ...roadmapTools(options), ...code, ...features };
+  }
+  if (native) return { ...escalateTools(options), ...code, ...features };
   return unified ? supportTools(options) : {};
 }
 
@@ -307,7 +375,10 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * (`GET /sws/support/capabilities`) with the user's own credential; the browser's opinion is never
  * asked. `unified` is the backend flag `unified-support-copilot`; `native` is `copilot-native-support`
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
- * off). Any failure reads both false (behaviour as before).
+ * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
+ * (`support-turn-logging`), `strongModel` (`support-strong-model`) `codeSearch` (`support-code-search`) and `userFeatures` (`support-user-features`) are
+ * present, as true, only when on. Any failure reads
+ * both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
   return (await readSupportCapabilities(options)).capabilities;
@@ -328,6 +399,15 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
       capabilities: {
         unified: payload.unifiedSupportCopilot === true,
         native: payload.copilotNativeSupport === true,
+        // Only present when on (flag `support-roadmap-tool`; the core already reads it off without native).
+        ...(payload.supportRoadmapTool === true ? { roadmapTool: true } : {}),
+        // Epic ETP-3504 (12-14), same rule: each present, as true, only when on (all backend flags of native support).
+        ...(payload.supportAnswerQuality === true ? { answerQuality: true } : {}),
+        ...(payload.supportTurnLogging === true ? { turnLogging: true } : {}),
+        ...(payload.supportStrongModel === true ? { strongModel: true } : {}),
+        ...(payload.supportCodeSearch === true ? { codeSearch: true } : {}),
+        // Epic ETP-3504 (12-15): `support-user-features`, same rule.
+        ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
       },
       failed: false,
     };

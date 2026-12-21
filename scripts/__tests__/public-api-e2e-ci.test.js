@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  effectiveStatus, failingFiles, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
+  effectiveStatus, failingFiles, isSerialFile, SERIAL_PASS, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, passedFiles, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
@@ -272,6 +272,46 @@ describe('public-api-e2e-ci helpers', () => {
       assert.deepEqual(failingFiles(records), ['/g/e2e/a.e2e.ts']);
     });
 
+    // A test defined in a support module carries that module as its file; node fails the entry
+    // file that registered it, which has no failing line of its own (sales-order.e2e.ts, 2026-12-15).
+    describe('a test defined in a support module', () => {
+      const entry = '/g/e2e/sales-order.e2e.ts';
+      const support = '/g/e2e/support/orders.ts';
+      const failing = { file: support, path: ['rules'], name: 'currency', status: 'fail', durationMs: 0, message: '412' };
+      const firstLines = [JSON.stringify(failing), JSON.stringify({ file: entry, summary: true, success: false })].join('\n');
+      const first = parseResultLines(firstLines);
+      const retried = failingFiles(first);
+
+      it('is green when the retry passes it and node passes the entry file', () => {
+        const retryLines = [
+          JSON.stringify({ ...failing, status: 'pass', message: undefined }),
+          JSON.stringify({ file: entry, summary: true, success: true }),
+        ].join('\n');
+        const final = mergeAttempts(first, parseResultLines(retryLines), retried, passedFiles(retryLines));
+        assert.deepEqual(final.map((r) => r.status), ['flaky', 'flaky']);
+        assert.equal(final.some((r) => r.status === 'fail'), false);
+      });
+
+      it('stays failed when node fails the entry file again on the retry', () => {
+        const retryLines = [
+          JSON.stringify({ ...failing, status: 'pass', message: undefined }),
+          JSON.stringify({ file: entry, summary: true, success: false }),
+        ].join('\n');
+        const final = mergeAttempts(first, parseResultLines(retryLines), retried, passedFiles(retryLines));
+        assert.deepEqual(final.filter((r) => r.status === 'fail').map((r) => r.file), [entry]);
+      });
+
+      it('stays failed when the retry wrote nothing (a crash)', () => {
+        const final = mergeAttempts(first, parseResultLines(''), retried, passedFiles(''));
+        assert.deepEqual(final.map((r) => r.status).sort(), ['fail', 'fail']);
+      });
+    });
+
+    it('a real failure the retry never reports stays failed even when its file passes', () => {
+      const final = mergeAttempts([rec('t1', 'fail')], [], ['/g/e2e/a.e2e.ts'], new Set(['/g/e2e/a.e2e.ts']));
+      assert.deepEqual(final.map((r) => r.status), ['fail']);
+    });
+
     it('a non-zero exit with no failure on record adds one, so junit agrees with the exit code', () => {
       const final = withUnexplainedExit([rec('ok', 'pass')], 1);
       assert.equal(final.filter((r) => r.status === 'fail').length, 1);
@@ -475,5 +515,22 @@ describe('public-api-e2e-ci helpers', () => {
       // eslint-disable-next-line no-control-regex
       assert.doesNotMatch(out, /[\u0000-\u0008\u000B\u000C\u000E-\u001F\ud800-\udfff]/u);
     });
+  });
+});
+
+describe('serial pass', () => {
+  it('tells *.serial.ts files from the parallel ones', () => {
+    assert.equal(isSerialFile('/g/e2e/custom-fields-mandatory.serial.ts'), true);
+    assert.equal(isSerialFile('/g/e2e/custom-fields.e2e.ts'), false);
+    assert.equal(isSerialFile('/g/e2e/serial.ts.e2e.ts'), false);
+    assert.equal(SERIAL_PASS, '-serial');
+  });
+
+  it('a failing serial file is retried like any other: failingFiles keeps it and mergeAttempts replaces it', () => {
+    const file = '/g/e2e/custom-fields-mandatory.serial.ts';
+    const rec = (status, extra = {}) => ({ file, path: ['mandatory'], name: 't', status, durationMs: 0, ...extra });
+    assert.deepEqual(failingFiles([rec('fail'), { ...rec('pass'), file: '/g/e2e/a.e2e.ts' }]), [file]);
+    const final = mergeAttempts([rec('fail', { message: 'x' })], [rec('pass')], [file]);
+    assert.equal(final[0].status, 'flaky');
   });
 });

@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { MoneyAmount } from '@/components/ui/money-amount';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 import { cn } from '@/lib/utils';
 import { formatDate, formatSigned } from '@/lib/formatSigned';
 import { PostingStatusDot } from './PostingStatusDot';
@@ -97,7 +98,8 @@ export function ReconciledTxnsModal({ line, currency = 'EUR', onClose }) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }} data-testid="Dialog__2dbb84">
-      <DialogContent className="w-[92vw] max-w-[1080px] overflow-hidden rounded-xl bg-card p-0 shadow-[0px_0px_0px_1px_hsl(var(--foreground) / 0.1),0px_24px_48px_hsl(var(--foreground) / 0.08)]" data-testid="reconciled-txns-modal">
+      <DialogContent className="w-[92vw] max-w-[1080px] overflow-hidden rounded-xl bg-card p-0 shadow-[0px_0px_0px_1px_hsl(var(--foreground) / 0.1),0px_24px_48px_hsl(var(--foreground) / 0.08)]" hideClose data-testid="reconciled-txns-modal">
+        <PopupCloseButton onClick={onClose} data-testid="PopupCloseButton__2dbb84" />
         {/* Header */}
         <div className="px-6 pb-2 pt-5">
           <DialogTitle
@@ -225,6 +227,7 @@ export function ReconciledTxnsModal({ line, currency = 'EUR', onClose }) {
                 data-testid="MoneyAmount__2dbb84" />
               <span className="flex justify-center">
                 {t.transactionId ? (
+                  // popup-button-ok: per-row "go to movement" link inside the grid body, not a footer action
                   <button
                     type="button"
                     title={ui('financeAccountStatementLinesTxnGoToMovement')}
@@ -244,14 +247,13 @@ export function ReconciledTxnsModal({ line, currency = 'EUR', onClose }) {
 
         {/* Footer */}
         <div className="flex items-center justify-end border-t border-[hsl(var(--border-subtle))] px-6 py-3">
-          <button
-            type="button"
+          <PopupButton
+            variant="secondary"
             onClick={onClose}
             data-testid="reconciled-txns-cancel"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)] hover:bg-[hsl(var(--muted))]"
           >
             {ui('financeAccountStatementLinesTxnCancel')}
-          </button>
+          </PopupButton>
         </div>
       </DialogContent>
     </Dialog>

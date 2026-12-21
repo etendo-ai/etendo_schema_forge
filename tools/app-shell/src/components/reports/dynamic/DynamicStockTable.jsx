@@ -1,8 +1,11 @@
 import { ArrowDownIcon, ArrowUpIcon, CaretRightIcon } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
+import { Tag } from '@/components/ui/tag';
 import { useUI } from '@/i18n';
 import { formatCurrency, formatGroupedNumber, getCurrencySymbol } from '@/lib/formatCurrency.js';
 import { cn } from '@/lib/utils';
 import StickyHScroll from './StickyHScroll.jsx';
+import { REPORT_TABLE } from './reportChrome.jsx';
 import { stockRowLabel, stockRowName } from './stockReport.js';
 
 // Units can be fractional (kg, m, hours): two decimals, the same the drill-down's check compares with.
@@ -22,7 +25,7 @@ const NUM = 'px-3 py-1.5 text-right tabular-nums whitespace-nowrap';
 const STICKY = 'sm:sticky sm:left-0 sm:z-10';
 // The compared date is the reference, not the figure being read: a quieter column.
 const REF = 'bg-muted/30 text-muted-foreground';
-const TH = 'px-3 py-2 font-medium uppercase tracking-wide';
+const TH = REPORT_TABLE.cell;
 // A decrease is red, an increase is plain ink (it is not "good news": more stock is not better), no change is muted.
 function variationClass(v) {
   if (isZero(v)) return 'text-muted-foreground';
@@ -32,11 +35,15 @@ function variationClass(v) {
 /** The change as a figure: signed, "—" when there is none (no cost, no change). */
 const variationText = (variation, signed) => (isZero(variation) ? '—' : signed(variation));
 
-/** The change as a %: an arrow and the size ("0,0 %" with no arrow when nothing changed); "nuevo" when there was nothing to compare with. */
+/**
+ * The change as a %: an arrow and the size; "—" when there is no change (the same as the Var. column: a "0,0 %" next to a "—"
+ * contradicts it); "nuevo" when there was nothing to compare with.
+ */
 function variationPctText(variation, pct, current, newLabel) {
+  if (isZero(variation)) return '—';
   if (pct == null) return !isZero(current) ? newLabel : '—';
-  // No arrow for a change that shows as 0,0 % (the prototype's rule), whatever the amount did.
-  if (isZero(variation) || Math.round(Math.abs(Number(pct)) * 10) === 0) return percentOf(0);
+  // No arrow for a (non-zero) change that rounds to 0,0 % (the prototype's rule), whatever the amount did.
+  if (Math.round(Math.abs(Number(pct)) * 10) === 0) return percentOf(0);
   return `${Number(variation) > 0 ? '▲' : '▼'} ${percentOf(pct)}`;
 }
 
@@ -45,21 +52,63 @@ function FigureCell({ text, className, onOpen, testId }) {
   return (
     <td className={cn(NUM, className)}>
       {onOpen ? (
-        <button type="button" className="text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary" onClick={onOpen} data-testid={testId}>
+        <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpen} data-testid={testId}>
           {text}
-        </button>
+        </Button>
       ) : text}
     </td>
   );
 }
 
+/** A group (or the total) whose items mix units of measure has `uom` null: its quantity is a sum of kg and units, shown as "—". */
+const hasMixedUom = (row) => row.uom === null;
+
+/** The "—" standing in for a quantity that cannot be read, with the reason on hover. */
+function MixedDash(props) {
+  const ui = useUI();
+  return <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportMixedUom')} data-testid={props['data-testid']}>—</td>;
+}
+
+/** The unit of measure of a row, right after its quantity: the item's, the one a group's items all share, none when they mix. */
+function UomCell({ row }) {
+  return <td className="px-3 py-1.5 text-left whitespace-nowrap text-muted-foreground font-normal" data-testid="DynamicStockTable__uom">{row.uom || ''}</td>;
+}
+
 /**
  * The cells of one measure (`units` or `value`) of a row: the figure and, when comparing, the compared one, the change and,
- * for value or when units is the only measure shown (`showPct`), its %.
+ * for value or when units is the only measure shown (`showPct`), its %. The quantity of a row that mixes units of measure
+ * is "—" in every one of them (the value, in money, always has its figure).
  */
+/** A product (or the group of the products) that never had a stock movement has no value to show: "—" in every value cell (ETP-6711). */
+function NoFigureCells({ compare }) {
+  const ui = useUI();
+  const dash = (id) => <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportNoHistory')} data-testid={`DynamicStockTable__value${id}`}>—</td>;
+  return (
+    <>
+      {dash('')}
+      {compare && <>{dash('Ref')}{dash('Variation')}{dash('VariationPct')}</>}
+    </>
+  );
+}
+
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
+  if (!isUnits && row.noHistory) return <NoFigureCells compare={compare} data-testid="NoFigureCells__479680" />;
+  if (isUnits && hasMixedUom(row)) {
+    return (
+      <>
+        <MixedDash data-testid="DynamicStockTable__unitsMixed" />
+        {compare && (
+          <>
+            <MixedDash data-testid="DynamicStockTable__unitsRef" />
+            <MixedDash data-testid="DynamicStockTable__unitsVariation" />
+            {showPct && <MixedDash data-testid="DynamicStockTable__unitsVariationPct" />}
+          </>
+        )}
+      </>
+    );
+  }
   const current = isUnits ? row.qty : row.value;
   const ref = isUnits ? row.qty_ref : row.value_ref;
   const variation = isUnits ? row.qtyVariation : row.valueVariation;
@@ -84,30 +133,48 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   );
 }
 
+/** The unit cost of a row at the stock date and, when comparing, at the compared date; a group (and the total) has none. */
+function CostCells({ row, compare, isGroup }) {
+  const cost = row.noHistory ? null : row.unit_cost;
+  const costRef = row.noHistory ? null : row.unit_cost_ref;
+  return (
+    <>
+      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(cost)}</td>
+      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(costRef)}</td>}
+    </>
+  );
+}
+
 // "Agotado" (there was stock at the compared date) is a warning; "Sin stock" just states it.
 function SoldOutBadge({ label }) {
-  return <span className="ml-2 rounded-full bg-status-warning px-2 py-0.5 text-[10px] font-semibold text-status-warning-foreground" data-testid="DynamicStockTable__soldOut">{label}</span>;
+  return <Tag variant="yellow" className="ml-2" label={label} data-testid="DynamicStockTable__soldOut" />;
 }
 
 function NoStockBadge({ label }) {
-  return <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" data-testid="DynamicStockTable__noStock">{label}</span>;
+  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noStock" />;
 }
 
 /** Chevron of a group row; items (and groups with nothing under them) keep the space so the names line up. */
+function NoHistoryBadge({ label }) {
+  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noHistory" />;
+}
+
 function GroupToggle({ row, name, open, onToggle }) {
   const ui = useUI();
-  if (!row.hasChildren) return <span className="w-5 h-5 shrink-0" />;
+  if (!row.hasChildren) return <span className="w-6 h-6 shrink-0" />;
   return (
-    <button
+    <Button
       type="button"
-      className="w-5 h-5 shrink-0 flex items-center justify-center rounded hover:bg-muted"
+      variant="ghost"
+      size="icon"
+      className={REPORT_TABLE.toggle}
       aria-expanded={open}
       aria-label={ui(open ? 'dynamicReportCollapseRow' : 'dynamicReportExpandRow', { name })}
       onClick={() => onToggle(row.node_id)}
       data-testid="DynamicStockTable__toggle"
     >
       <CaretRightIcon className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-90')} data-testid="ChevronRight__stock" />
-    </button>
+    </Button>
   );
 }
 
@@ -126,7 +193,7 @@ function SortableTh({ field, sort, onSort, children, className, colSpan, rowSpan
       aria-sort={ariaSort}
       className={className}
     >
-      <button type="button" className="inline-flex items-center gap-1 uppercase tracking-wide font-medium hover:text-foreground" onClick={() => onSort(field)} data-testid={`DynamicStockTable__sort-${field}`}>
+      <button type="button" className="inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => onSort(field)} data-testid={`DynamicStockTable__sort-${field}`}>
         {children}
         {active && <Arrow className="w-3 h-3" aria-hidden="true" data-testid="SortArrow__stock" />}
       </button>
@@ -134,16 +201,16 @@ function SortableTh({ field, sort, onSort, children, className, colSpan, rowSpan
   );
 }
 
-function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, sort, onSort, symbol, ui }) {
+function HeaderRows({ showUnits, showValue, showCost, showWarehouse, unitsPct, compare, dates, sort, onSort, symbol, ui }) {
   // Units: the figure, the compared one and the change (and its % when units is the only measure); value always has its %.
   let unitsSpan = 1;
   if (compare) unitsSpan = unitsPct ? 4 : 3;
   const valueSpan = compare ? 4 : 1;
-  const group = 'text-center border-l border-border/60 whitespace-nowrap';
+  const group = 'text-center border-l border-border-subtle whitespace-nowrap';
   const right = 'text-right whitespace-nowrap';
   return (
     <thead>
-      <tr className="text-xs text-muted-foreground bg-muted border-b border-border/60">
+      <tr className="text-xs font-semibold text-text-primary bg-muted border-b border-border-subtle">
         <SortableTh
           field="name"
           sort={sort}
@@ -151,14 +218,18 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           rowSpan={compare ? 2 : 1}
           className={cn(TH, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[10rem] sm:min-w-[16rem]')}
           data-testid="SortableTh__479680">{ui('dynamicReportConcept')}</SortableTh>
+        {showWarehouse && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__warehouseHead">{ui('stockReportWarehouse')}</th>}
         {showUnits && <SortableTh
           field="qty"
           sort={sort}
           onSort={onSort}
           colSpan={unitsSpan}
           className={cn(TH, compare ? group : right)}
-          data-testid="SortableTh__479680">{ui('stockReportUnits')}</SortableTh>}
-        {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportAvgCost')}</th>}
+          data-testid="SortableTh__479680">{ui('stockReportQuantity')}</SortableTh>}
+        {showUnits && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__uomHead">{ui('stockReportUom')}</th>}
+        {showCost && (compare
+          ? <th scope="col" colSpan={2} className={cn(TH, group)} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>
+          : <th scope="col" className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>)}
         {showValue && <SortableTh
           field="value"
           sort={sort}
@@ -168,13 +239,14 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           data-testid="SortableTh__479680">{symbol ? ui('stockReportValueCurrency', { symbol }) : ui('stockReportValue')}</SortableTh>}
       </tr>
       {compare && (
-        <tr className="text-xs text-muted-foreground bg-muted/40 border-b border-border">
-          {[showUnits && 'units', showValue && 'value'].filter(Boolean).flatMap((m) => [
+        <tr className="text-xs font-semibold text-text-primary bg-muted/40 border-b border-border">
+          {[showUnits && 'units', showCost && 'cost', showValue && 'value'].filter(Boolean).flatMap((m) => [
             ['cur', dates.current], ['ref', dates.compared],
-            ['var', m === 'value' && symbol ? ui('stockReportVariationValue', { symbol }) : ui('stockReportVariation')],
-            (m === 'value' || unitsPct) && ['pct', ui('stockReportVariationPct')],
+            // The cost is a figure of each date: no change columns for it.
+            m !== 'cost' && ['var', m === 'value' && symbol ? ui('stockReportVariationValue', { symbol }) : ui('stockReportVariation')],
+            (m === 'value' || (m === 'units' && unitsPct)) && ['pct', ui('stockReportVariationPct')],
           ].filter(Boolean).map(([k, text], i) => (
-            <th key={`${m}-${k}`} scope="col" className={cn(TH, 'text-right whitespace-nowrap normal-case', i === 0 && 'border-l border-border/60')} data-testid={`DynamicStockTable__${m}-${k}`}>{text}</th>
+            <th key={`${m}-${k}`} scope="col" className={cn(TH, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border-subtle')} data-testid={`DynamicStockTable__${m}-${k}`}>{text}</th>
           )))}
         </tr>
       )}
@@ -184,18 +256,21 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
 
 /**
  * ETP-6417 — the Stock report's grouped table: a row per visible node (`rows` come from `visibleRows`, each with `depth`
- * and `hasChildren`), the units / average cost / value columns the chosen `measure` shows, and with a comparison the
- * compared date, its change and its % for each of units and value. Headers Concepto / Unidades / Valor sort. A figure of a
+ * and `hasChildren`), the quantity + unit / average cost / value columns the chosen `measure` shows, and with a comparison the
+ * compared date, its change and its % for each of quantity and value, the quantity followed by its unit of measure (a group
+ * whose items mix units shows "—" for the quantity). Headers Concepto / Cantidad / Valor sort. A figure of a
  * single product (an item, or a product group) opens its movements (`onDrill(row, 'units' | 'value')`).
  */
-export default function DynamicStockTable({ rows, expanded, onToggle, measure, compare, dates, sort, onSort, totals, drillable, onDrill, currency = null }) {
+export default function DynamicStockTable({ rows, expanded, onToggle, measure, compare, dates, sort, onSort, totals, drillable, onDrill, currency = null, groupBy = null, thenBy = null }) {
   const ui = useUI();
+  // ETP-6711: every row of a grouping with no warehouse level carries its warehouse in a column of its own (with a warehouse level it is a group row).
+  const showWarehouse = ![groupBy, thenBy].includes('warehouse');
   // "Valor (€)": the symbol of the report's currency, none when the answer names no currency.
   const symbol = currency ? getCurrencySymbol(currency) : '';
   const showUnits = measure !== 'value';
   const showValue = measure !== 'units';
-  // The average cost is a figure of the day: with a comparison it would need a second column, so it is left out.
-  const showCost = measure === 'both' && !compare;
+  // The cost is a figure of each date: with a comparison the cost at the stock date and at the compared date show side by side.
+  const showCost = measure === 'both';
   const unitsPct = measure === 'units';
   // The drill opens from the units column, or from the value when only the value is shown.
   const drillOn = showUnits ? 'units' : 'value';
@@ -207,6 +282,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
           showUnits={showUnits}
           showValue={showValue}
           showCost={showCost}
+          showWarehouse={showWarehouse}
           unitsPct={unitsPct}
           symbol={symbol}
           compare={compare}
@@ -221,15 +297,18 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
             const open = expanded.has(row.node_id);
             const name = stockRowName(row);
             const label = stockRowLabel(row);
-            const noStock = row.type === 'item' && !isGroup && Number(row.qty) === 0;
+            const noHistory = row.noHistory === true;
+            // A product that never moved is tagged for that, not for "no stock" (ETP-6711); a product group of only such products too.
+            const noHistoryTag = noHistory && (row.type === 'item' || row.groupType === 'product');
+            const noStock = row.type === 'item' && !isGroup && Number(row.qty) === 0 && !noHistory;
             const opener = (which) => (drillable(row) && which === drillOn ? () => onDrill(row, which) : null);
             return (
               <tr
                 key={row.node_id}
                 className={cn(
-                  'group border-b border-border/40 transition-colors hover:bg-primary/[0.03]',
+                  'group transition-colors', REPORT_TABLE.row,
                   isGroup && 'font-semibold bg-muted/20',
-                  noStock && 'text-muted-foreground',
+                  (noStock || noHistory) && 'text-muted-foreground',
                   row.depth === 0 && isGroup && 'shadow-[inset_2px_0_0_hsl(var(--primary)/0.35)]',
                 )}
                 data-testid="DynamicStockTable__row"
@@ -245,12 +324,18 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                       onToggle={onToggle}
                       data-testid="GroupToggle__stock" />
                     {label.sku && <span className="mr-1 text-xs font-normal text-muted-foreground tabular-nums whitespace-nowrap" data-testid="DynamicStockTable__sku">{label.sku}</span>}
-                    <span data-testid="DynamicStockTable__name">{label.name}</span>
+                    {/* The name is always bold and in full ink, with or without stock: only the code, the tags and the figures are muted (ETP-6711). */}
+                    <span className="font-semibold text-foreground" data-testid="DynamicStockTable__name">{label.name}</span>
                     {isGroup && <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums" data-testid="DynamicStockTable__count">({row.childCount})</span>}
                     {row.soldOut && <SoldOutBadge label={ui('stockReportSoldOut')} data-testid="SoldOutBadge__stock" />}
                     {noStock && !row.soldOut && <NoStockBadge label={ui('stockReportNoStock')} data-testid="NoStockBadge__stock" />}
+                    {noHistoryTag && <NoHistoryBadge label={ui('stockReportNoHistory')} data-testid="NoHistoryBadge__stock" />}
                   </div>
+                  {isGroup && noHistory && row.note && (
+                    <div className="text-xs font-normal text-muted-foreground" style={{ paddingLeft: `${row.depth * 16 + 28}px` }} data-testid="DynamicStockTable__note">{row.note}</div>
+                  )}
                 </td>
+                {showWarehouse && <td className="px-3 py-1.5 text-left whitespace-nowrap font-normal" data-testid="DynamicStockTable__warehouse">{isGroup ? '' : (row.warehouse_name || '—')}</td>}
                 {showUnits && <MeasureCells
                   row={row}
                   measure="units"
@@ -258,7 +343,8 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   onOpen={opener('units')}
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
-                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup || noStock ? '' : money(row.unit_cost)}</td>}
+                {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
+                {showCost && <CostCells row={row} compare={compare} isGroup={isGroup} data-testid="CostCells__479680" />}
                 {showValue && <MeasureCells
                   row={row}
                   measure="value"
@@ -274,6 +360,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
           <tfoot>
             <tr className="font-semibold border-t-2 border-border bg-muted/40" data-testid="DynamicStockTable__totals">
               <td className={cn('px-3 py-2', STICKY, 'bg-muted')}>{ui('dynamicReportTotalRow')}</td>
+              {showWarehouse && <td />}
               {showUnits && <MeasureCells
                 row={totals}
                 measure="units"
@@ -281,7 +368,8 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 onOpen={null}
                 showPct={unitsPct}
                 data-testid="MeasureCells__stock" />}
-              {showCost && <td className={NUM} />}
+              {showUnits && <UomCell row={totals} data-testid="UomCell__stock" />}
+              {showCost && <CostCells row={totals} compare={compare} isGroup data-testid="CostCells__479680" />}
               {showValue && <MeasureCells
                 row={totals}
                 measure="value"

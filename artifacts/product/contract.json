@@ -1,8 +1,8 @@
 {
-  "version": "0.22.0",
+  "version": "0.24.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-12-02T16:20:48.785Z",
-  "checksum": "86992dd6a94a301b",
+  "updatedAt": "2026-12-14T15:27:25.213Z",
+  "checksum": "246181594566fe79",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -81,6 +81,7 @@
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
       "attachments": true,
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "pricing",
@@ -132,7 +133,10 @@
             "required": true,
             "example": "SKU-1001",
             "column": "Value",
-            "type": "string"
+            "type": "string",
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "target": "name",
@@ -144,7 +148,10 @@
             "example": "Tornillo hexagonal M8",
             "exampleKey": "importExampleProductName",
             "column": "Name",
-            "type": "string"
+            "type": "string",
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "target": "description",
@@ -420,10 +427,7 @@
             "form": true,
             "section": "principal",
             "seq": 11,
-            "explicitType": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "explicitType": true
           },
           {
             "name": "uOM",
@@ -442,8 +446,7 @@
             "section": "principal",
             "seq": 5,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -468,8 +471,7 @@
             "section": "principal",
             "seq": 4,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "validationRule": {
               "code": "Issummary='N'",
@@ -498,8 +500,7 @@
             "section": "principal",
             "seq": 6,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -521,8 +522,7 @@
             "defaultValue": "Y",
             "section": "other",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -544,8 +544,7 @@
             "defaultValue": "Y",
             "section": "other",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -628,8 +627,7 @@
               "E": "orange"
             },
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_Product_Type"
@@ -655,8 +653,7 @@
             "section": "principal",
             "seq": 7,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "js": "record.productType === 'I'",
@@ -680,9 +677,6 @@
             "grid": false,
             "form": false,
             "section": "other",
-            "validation": {
-              "maxLength": 22
-            },
             "displayLogic": {
               "raw": "@IsSummary@='N' & @ProductType@='I'",
               "evaluable": true
@@ -702,9 +696,6 @@
             "reference": "UOM",
             "inputMode": "selector",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@IsSummary@='N' & @ProductType@='I'",
               "evaluable": true
@@ -723,10 +714,7 @@
             "form": false,
             "reference": "AttributeSet",
             "inputMode": "selector",
-            "section": "other",
-            "validation": {
-              "maxLength": 22
-            }
+            "section": "other"
           },
           {
             "name": "active",
@@ -748,8 +736,7 @@
             "section": "principal",
             "seq": 9,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -781,10 +768,7 @@
             "form": false,
             "reference": "Brand",
             "inputMode": "selector",
-            "section": "other",
-            "validation": {
-              "maxLength": 32
-            }
+            "section": "other"
           },
           {
             "name": "returnable",
@@ -806,8 +790,7 @@
             "section": "principal",
             "seq": 8,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "js": "record.productType === 'I'",
@@ -827,10 +810,7 @@
             "form": false,
             "reference": "ProductStatus",
             "inputMode": "selector",
-            "section": "other",
-            "validation": {
-              "maxLength": 32
-            }
+            "section": "other"
           },
           {
             "name": "eTGOPurchasePrice",
@@ -847,9 +827,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 22
             }
           },
           {
@@ -867,9 +844,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 22
             },
             "publicApi": {
               "exposed": true,
@@ -892,9 +866,6 @@
               "mode": "stored",
               "refresh": "queued"
             },
-            "validation": {
-              "maxLength": 22
-            },
             "publicApi": {
               "exposed": true,
               "name": "stock"
@@ -915,9 +886,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 22
             }
           }
         ],
@@ -1003,8 +971,7 @@
             "reference": "PriceListVersion",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "validationRule": {
               "code": "EXISTS (SELECT 1 \n        FROM AD_ROLE_ORGACCESS A_R_O\n        INNER JOIN ad_role r ON (A_R_O.AD_ROLE_ID = r.AD_ROLE_ID)\n        WHERE A_R_O.ISACTIVE = 'Y'\n        AND r.ISACTIVE = 'Y'\n        and r.ad_role_id = @#AD_Role_ID@\n        AND (A_R_O.AD_ORG_ID = td0.AD_Org_ID \n             OR (SUBSTR(TO_CHAR(r.USERLEVEL), 2, 1) = 'C' AND td0.AD_ORG_ID = '0')\n             )\n        )",
@@ -1027,8 +994,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1044,8 +1010,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1066,8 +1031,7 @@
             },
             "defaultValue": "0",
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           }
         ],
@@ -1107,8 +1071,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1124,8 +1087,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1143,8 +1105,7 @@
             "reference": "ServicePriceRule",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ],
@@ -1180,10 +1141,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 1,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 1
           },
           {
             "name": "productExpense",
@@ -1204,8 +1162,7 @@
             "seq": 2,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1227,8 +1184,7 @@
             "seq": 3,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1247,10 +1203,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 4,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           },
           {
             "name": "invoicePriceVariance",
@@ -1268,10 +1221,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 5,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           }
         ],
         "searchableFields": [],
@@ -1306,8 +1256,7 @@
             },
             "defaultValue": "@SQL=SELECT COALESCE(MAX(Line),0)+10 AS DefaultValue FROM M_Product_BOM WHERE M_Product_ID=@M_Product_ID@",
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1325,8 +1274,7 @@
             "reference": "Product",
             "inputMode": "search",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1347,8 +1295,7 @@
             },
             "defaultValue": "1",
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1361,10 +1308,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 22
-            }
+            "form": true
           },
           {
             "name": "description",
@@ -1421,8 +1365,7 @@
             "summable": false,
             "currencyField": "cCurrencyID",
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "publicApi": {
               "exposed": true,
@@ -1446,8 +1389,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "publicApi": {
               "exposed": true,
@@ -1472,9 +1414,6 @@
             "sourceRequired": true,
             "derivation": {
               "type": "fromConfig"
-            },
-            "validation": {
-              "maxLength": 10
             },
             "publicApi": {
               "exposed": true
@@ -1514,8 +1453,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1531,8 +1469,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -1550,8 +1487,7 @@
             "reference": "Currency",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1566,10 +1502,7 @@
             "grid": false,
             "form": true,
             "reference": "Costadjustmentline",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "unitCost",
@@ -1589,8 +1522,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1606,8 +1538,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           }
         ],
@@ -1648,8 +1579,7 @@
             "inputMode": "selector",
             "defaultValue": "@AD_Org_ID@",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1667,8 +1597,7 @@
             "reference": "StorageBin",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1684,8 +1613,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1701,8 +1629,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -1790,8 +1717,7 @@
               }
             ],
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1805,9 +1731,6 @@
             "required": false,
             "grid": true,
             "form": false,
-            "validation": {
-              "maxLength": 12
-            },
             "displayLogic": {
               "raw": "@IsCostCalculated@='Y'",
               "evaluable": true
@@ -1824,9 +1747,6 @@
             "required": false,
             "grid": true,
             "form": true,
-            "validation": {
-              "maxLength": 10
-            },
             "displayLogic": {
               "raw": "@IsCostCalculated@='Y'",
               "evaluable": true
@@ -1847,8 +1767,7 @@
             "reference": "UOM",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1886,9 +1805,6 @@
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
-            },
-            "validation": {
-              "maxLength": 32
             }
           }
         ],
@@ -1927,8 +1843,7 @@
             },
             "defaultValue": "@SQL=SELECT COALESCE(MAX(SEQNO),0)+10 AS DefaultValue FROM M_PRODUCT_CH WHERE m_product_id=@m_product_id@",
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -1946,8 +1861,7 @@
             "reference": "Characteristic",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SL_ProductCh_Characteristic"
@@ -1971,8 +1885,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1993,8 +1906,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "raw": "@isVariant@='Y'&@IsGeneric@='Y'",
@@ -2019,8 +1931,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -2057,8 +1968,7 @@
             ],
             "defaultValue": "SALES",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@isGeneric@='Y' & @Define_Price@='Y'",
@@ -2083,8 +1993,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -2099,10 +2008,7 @@
             "grid": false,
             "form": true,
             "reference": "CharacteristicSubset",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "active",
@@ -2122,8 +2028,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -2201,8 +2106,7 @@
             "reference": "StorageBin",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -2215,10 +2119,7 @@
             "visibility": "readOnly",
             "required": false,
             "grid": true,
-            "form": true,
-            "validation": {
-              "maxLength": 12
-            }
+            "form": true
           },
           {
             "name": "uOM",
@@ -2235,8 +2136,7 @@
             "reference": "UOM",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -2252,8 +2152,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -2274,8 +2173,7 @@
             },
             "defaultValue": "0",
             "validation": {
-              "required": true,
-              "maxLength": 2
+              "required": true
             }
           },
           {
@@ -2296,8 +2194,7 @@
             },
             "defaultValue": "0",
             "validation": {
-              "required": true,
-              "maxLength": 2
+              "required": true
             }
           }
         ],
@@ -2343,8 +2240,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -2360,8 +2256,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -2379,8 +2274,7 @@
             "reference": "ServicePriceRule",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ],
@@ -2416,8 +2310,7 @@
             "reference": "UOM",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.AUM_ConversionRate"
@@ -2436,8 +2329,7 @@
             "form": true,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@EXISTS_CONVERSION@='Y'",
@@ -2504,8 +2396,7 @@
             ],
             "defaultValue": "S",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -2549,8 +2440,7 @@
             ],
             "defaultValue": "S",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -2594,8 +2484,7 @@
             ],
             "defaultValue": "S",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           }
         ],
@@ -2704,6 +2593,7 @@
       "toolbarPaddingX": "px-2",
       "tablePaddingX": "px-2",
       "attachments": true,
+      "customFields": true,
       "customPanelTabs": [
         {
           "key": "pricing",
@@ -2755,7 +2645,10 @@
             "required": true,
             "example": "SKU-1001",
             "column": "Value",
-            "type": "string"
+            "type": "string",
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "target": "name",
@@ -2767,7 +2660,10 @@
             "example": "Tornillo hexagonal M8",
             "exampleKey": "importExampleProductName",
             "column": "Name",
-            "type": "string"
+            "type": "string",
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "target": "description",
@@ -2963,7 +2859,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "manageVariants",
@@ -2979,7 +2878,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -2987,7 +2890,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "image",
@@ -3003,7 +2910,10 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "productCategory",
@@ -3011,7 +2921,10 @@
             "column": "M_Product_Category_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxCategory",
@@ -3019,7 +2932,10 @@
             "column": "C_TaxCategory_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "isGeneric",
@@ -3027,7 +2943,10 @@
             "column": "IsGeneric",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "purchase",
@@ -3035,7 +2954,10 @@
             "column": "IsPurchased",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "sale",
@@ -3043,7 +2965,10 @@
             "column": "IsSold",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "genericProduct",
@@ -3059,7 +2984,10 @@
             "column": "Description",
             "type": "textarea",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "productType",
@@ -3067,7 +2995,10 @@
             "column": "ProductType",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "stocked",
@@ -3075,7 +3006,10 @@
             "column": "IsStocked",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "weight",
@@ -3123,7 +3057,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "uPCEAN",
@@ -3131,7 +3068,10 @@
             "column": "UPC",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "brand",
@@ -3163,7 +3103,10 @@
             "column": "ImageURL",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "descriptionURL",
@@ -3171,7 +3114,10 @@
             "column": "DescriptionURL",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "production",
@@ -3179,7 +3125,10 @@
             "column": "Production",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "processPlan",
@@ -3195,7 +3144,10 @@
             "column": "IsSummary",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Isleasebusiness",
@@ -3243,7 +3195,10 @@
             "column": "EM_Aeat347_Referenceid",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 25
+            }
           },
           {
             "name": "shelfHeight",
@@ -3275,7 +3230,10 @@
             "column": "EM_Aeat347_Streetname",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 50
+            }
           },
           {
             "name": "unitsPerPallet",
@@ -3307,7 +3265,10 @@
             "column": "EM_Aeat347_Streetnumber",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 5
+            }
           },
           {
             "name": "discontinuedBy",
@@ -3331,7 +3292,10 @@
             "column": "IsBOM",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Building",
@@ -3339,7 +3303,10 @@
             "column": "EM_Aeat347_Building",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 3
+            }
           },
           {
             "name": "printDetailsOnInvoice",
@@ -3347,7 +3314,10 @@
             "column": "IsInvoicePrintDetails",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Hall",
@@ -3355,7 +3325,10 @@
             "column": "EM_Aeat347_Hall",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 3
+            }
           },
           {
             "name": "printDetailsOnPickList",
@@ -3363,7 +3336,10 @@
             "column": "IsPickListPrintDetails",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Hallway",
@@ -3371,7 +3347,10 @@
             "column": "EM_Aeat347_Hallway",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 3
+            }
           },
           {
             "name": "bOMVerified",
@@ -3379,7 +3358,10 @@
             "column": "IsVerified",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Floor",
@@ -3387,7 +3369,10 @@
             "column": "EM_Aeat347_Floor",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 3
+            }
           },
           {
             "name": "processNow",
@@ -3395,7 +3380,10 @@
             "column": "Processing",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347Apartment",
@@ -3403,7 +3391,10 @@
             "column": "EM_Aeat347_Apartment",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 3
+            }
           },
           {
             "name": "expenseType",
@@ -3419,7 +3410,10 @@
             "column": "EM_Aeat347_Complement",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "isquantityvariable",
@@ -3427,7 +3421,10 @@
             "column": "Isquantityvariable",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "resource",
@@ -3443,7 +3440,10 @@
             "column": "EM_Aeat347_Location",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "returnable",
@@ -3451,7 +3451,10 @@
             "column": "Returnable",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeat347County",
@@ -3459,7 +3462,10 @@
             "column": "EM_Aeat347_County",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "overdueReturnDays",
@@ -3475,7 +3481,10 @@
             "column": "EM_Aeat347_Countycode",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 5
+            }
           },
           {
             "name": "aeat347Regioncode",
@@ -3491,7 +3500,10 @@
             "column": "EM_Aeat347_Zipcode",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 5
+            }
           },
           {
             "name": "mProductStatusID",
@@ -3507,7 +3519,10 @@
             "column": "Isdeferredrevenue",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "isdeferredexpense",
@@ -3515,7 +3530,10 @@
             "column": "Isdeferredexpense",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bookUsingPurchaseOrderPrice",
@@ -3523,7 +3541,10 @@
             "column": "Bookusingpoprice",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "characteristicDescription",
@@ -3531,7 +3552,10 @@
             "column": "Characteristic_Desc",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "revenuePlanType",
@@ -3587,7 +3611,10 @@
             "column": "Calculated",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "capacity",
@@ -3683,7 +3710,10 @@
             "column": "Islinkedtoproduct",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "includedProductCategories",
@@ -3707,7 +3737,10 @@
             "column": "Ispricerulebased",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "quantityRule",
@@ -3723,7 +3756,10 @@
             "column": "Unique_Per_Document",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "printDescription",
@@ -3731,7 +3767,10 @@
             "column": "Print_Description",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "modifyTax",
@@ -3739,7 +3778,10 @@
             "column": "Ismodifytax",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "relateprodcattoservice",
@@ -3763,7 +3805,10 @@
             "column": "Allow_Deferred_Sell",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "deferredSellMaxDays",
@@ -3779,7 +3824,10 @@
             "column": "Relateprodcattaxtoservice",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "copyservicemodifytaxconfig",
@@ -3787,7 +3835,10 @@
             "column": "Copyservicemodifytaxconfig",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -3795,7 +3846,10 @@
             "column": "M_Product_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -3803,7 +3857,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "sKU",
@@ -3811,7 +3868,10 @@
             "column": "SKU",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "classification",
@@ -3819,7 +3879,10 @@
             "column": "Classification",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "comments",
@@ -3827,7 +3890,10 @@
             "column": "DocumentNote",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "helpComment",
@@ -3835,7 +3901,10 @@
             "column": "Help",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "versionNo",
@@ -3843,7 +3912,10 @@
             "column": "VersionNo",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "guaranteedDays",
@@ -3859,7 +3931,10 @@
             "column": "DownloadURL",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "freightCategory",
@@ -3883,7 +3958,10 @@
             "column": "Name2",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "minimumStock",
@@ -3907,7 +3985,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -3915,7 +3996,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "eTGOPurchasePrice",
@@ -3947,7 +4031,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -3955,7 +4042,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "eTGOCost",
@@ -3979,7 +4069,10 @@
             "column": "M_PriceList_Version_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "standardPrice",
@@ -3987,7 +4080,10 @@
             "column": "PriceStd",
             "type": "price",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "listPrice",
@@ -3995,7 +4091,10 @@
             "column": "PriceList",
             "type": "price",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "priceLimit",
@@ -4003,7 +4102,10 @@
             "column": "PriceLimit",
             "type": "price",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -4011,7 +4113,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cost",
@@ -4019,7 +4124,10 @@
             "column": "Cost",
             "type": "decimal",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -4027,7 +4135,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -4035,7 +4146,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -4043,7 +4157,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -4051,7 +4168,10 @@
             "column": "M_ProductPrice_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "algorithm",
@@ -4059,7 +4179,10 @@
             "column": "Algorithm",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -4067,7 +4190,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4075,7 +4201,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -4083,7 +4212,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4091,7 +4223,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "productPriceHandler"
@@ -4107,7 +4242,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -4115,7 +4253,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "validFromDate",
@@ -4123,7 +4264,10 @@
             "column": "Validfrom",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "servicePriceRule",
@@ -4131,7 +4275,10 @@
             "column": "M_Servicepricerule_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -4139,7 +4286,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -4147,7 +4297,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -4155,7 +4308,10 @@
             "column": "M_Servicepricerule_Version_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -4163,7 +4319,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4171,7 +4330,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "relatedProduct",
@@ -4195,7 +4357,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4203,7 +4368,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -4218,7 +4386,10 @@
             "column": "C_AcctSchema_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "fixedAsset",
@@ -4234,7 +4405,10 @@
             "column": "P_Expense_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "pDefExpenseAcct",
@@ -4250,7 +4424,10 @@
             "column": "P_Revenue_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "productDeferredRevenue",
@@ -4298,7 +4475,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "purchasePriceVariance",
@@ -4330,7 +4510,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -4338,7 +4521,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -4346,7 +4532,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -4354,7 +4543,10 @@
             "column": "M_Product_Acct_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -4362,7 +4554,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4370,7 +4565,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -4378,7 +4576,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4386,7 +4587,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "productAccountingHandler"
@@ -4402,7 +4606,10 @@
             "column": "Line",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bOMProduct",
@@ -4410,7 +4617,10 @@
             "column": "M_ProductBOM_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bOMQuantity",
@@ -4418,7 +4628,10 @@
             "column": "BOMQty",
             "type": "quantity",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bomprice",
@@ -4434,7 +4647,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -4442,7 +4658,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bOMType",
@@ -4458,7 +4677,10 @@
             "column": "M_Product_BOM_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -4466,7 +4688,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -4474,7 +4699,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -4482,7 +4710,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -4490,7 +4721,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4498,7 +4732,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -4506,7 +4743,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4514,7 +4754,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -4529,7 +4772,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "inventoryTransaction",
@@ -4545,7 +4791,10 @@
             "column": "Costtype",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cost",
@@ -4553,7 +4802,10 @@
             "column": "Cost",
             "type": "decimal",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "startingDate",
@@ -4561,7 +4813,10 @@
             "column": "DateFrom",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "endingDate",
@@ -4601,7 +4856,10 @@
             "column": "IsManual",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "permanent",
@@ -4609,7 +4867,10 @@
             "column": "Ispermanent",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "warehouse",
@@ -4641,7 +4902,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "originalCost",
@@ -4657,7 +4921,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -4665,7 +4932,10 @@
             "column": "M_Costing_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -4673,7 +4943,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -4681,7 +4954,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoiceLine",
@@ -4697,7 +4973,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4705,7 +4984,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -4713,7 +4995,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4721,7 +5006,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -4736,7 +5024,10 @@
             "column": "CostDate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cost",
@@ -4744,7 +5035,10 @@
             "column": "Cost",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cCurrencyID",
@@ -4752,7 +5046,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "costAdjustmentLine",
@@ -4768,7 +5065,10 @@
             "column": "IsUnitCost",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "accountingDate",
@@ -4776,7 +5076,10 @@
             "column": "DateAcct",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "inventoryTransaction",
@@ -4784,7 +5087,10 @@
             "column": "M_Transaction_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -4792,7 +5098,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -4800,7 +5109,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -4808,7 +5120,10 @@
             "column": "M_Transaction_Cost_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -4816,7 +5131,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -4824,7 +5142,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -4832,7 +5153,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -4840,7 +5164,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -4848,7 +5175,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -4863,7 +5193,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "attributeSetValue",
@@ -4871,7 +5204,10 @@
             "column": "M_AttributeSetInstance_ID",
             "type": "productAttribute",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "storageBin",
@@ -4879,7 +5215,10 @@
             "column": "M_Locator_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "movementQuantity",
@@ -4887,7 +5226,10 @@
             "column": "MovementQty",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -4895,7 +5237,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "movementDate",
@@ -4903,7 +5248,10 @@
             "column": "MovementDate",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "transactionProcessDate",
@@ -4911,7 +5259,10 @@
             "column": "TrxProcessDate",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "movementType",
@@ -4919,7 +5270,10 @@
             "column": "MovementType",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "goodsShipmentLine",
@@ -4967,7 +5321,10 @@
             "column": "IsCostCalculated",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "costingStatus",
@@ -4975,7 +5332,10 @@
             "column": "Costing_Status",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "transactionCost",
@@ -5007,7 +5367,10 @@
             "column": "IsCostPermanent",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cCurrencyID",
@@ -5023,7 +5386,10 @@
             "column": "Isprocessed",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "manualcostadjustment",
@@ -5039,7 +5405,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -5047,7 +5416,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -5055,7 +5427,10 @@
             "column": "M_Transaction_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "costingAlgorithm",
@@ -5071,7 +5446,10 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "checkpricedifference",
@@ -5079,7 +5457,10 @@
             "column": "Checkpricedifference",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "checkReservedQuantity",
@@ -5095,7 +5476,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -5103,7 +5487,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "internalConsumptionLine",
@@ -5135,7 +5522,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -5143,7 +5533,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etgoDocKind",
@@ -5151,7 +5544,10 @@
             "column": "EM_Etgo_Doc_Kind",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "etgoWarehouse",
@@ -5174,7 +5570,10 @@
             "column": "Seqno",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "characteristic",
@@ -5182,7 +5581,10 @@
             "column": "M_Characteristic_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "variant",
@@ -5190,7 +5592,10 @@
             "column": "Isvariant",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "explodeConfigurationTab",
@@ -5198,7 +5603,10 @@
             "column": "IsExplodeConf",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "definesPrice",
@@ -5206,7 +5614,10 @@
             "column": "Define_Price",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "priceListType",
@@ -5214,7 +5625,10 @@
             "column": "Pricelist_Type",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "definesImage",
@@ -5222,7 +5636,10 @@
             "column": "Define_Image",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "characteristicSubset",
@@ -5238,7 +5655,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -5246,7 +5666,10 @@
             "column": "M_Product_Ch_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -5254,7 +5677,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -5262,7 +5688,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -5270,7 +5699,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -5278,7 +5710,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -5286,7 +5721,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -5294,7 +5732,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -5302,7 +5743,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -5317,7 +5761,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -5325,7 +5772,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "storageBin",
@@ -5333,7 +5783,10 @@
             "column": "M_Locator_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "attributeSetValue",
@@ -5349,7 +5802,10 @@
             "column": "C_UOM_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "orderUOM",
@@ -5365,7 +5821,10 @@
             "column": "QtyOnHand",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "onHandOrderQuanity",
@@ -5405,7 +5864,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "reservedQty",
@@ -5413,7 +5875,10 @@
             "column": "ReservedQty",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "allocatedQuantity",
@@ -5421,7 +5886,10 @@
             "column": "AllocatedQty",
             "type": "quantity",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -5429,7 +5897,10 @@
             "column": "M_Storage_Detail_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -5437,7 +5908,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -5445,7 +5919,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -5453,7 +5930,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etgoCost",
@@ -5485,7 +5965,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -5493,7 +5976,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -5508,7 +5994,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -5516,7 +6005,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "validFromDate",
@@ -5524,7 +6016,10 @@
             "column": "Validfrom",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "servicePriceRule",
@@ -5532,7 +6027,10 @@
             "column": "M_Servicepricerule_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -5540,7 +6038,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "relatedProductCategory",
@@ -5556,7 +6057,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -5564,7 +6068,10 @@
             "column": "M_Servicepricerule_Version_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -5572,7 +6079,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -5580,7 +6090,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "relatedProduct",
@@ -5596,7 +6109,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -5604,7 +6120,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -5619,7 +6138,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -5627,7 +6149,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "product",
@@ -5635,7 +6160,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "uOM",
@@ -5643,7 +6171,10 @@
             "column": "C_Uom_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "conversionRate",
@@ -5651,7 +6182,10 @@
             "column": "Conversionrate",
             "type": "decimal",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "gtin",
@@ -5659,7 +6193,10 @@
             "column": "Gtin",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "sales",
@@ -5667,7 +6204,10 @@
             "column": "Sales",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "purchase",
@@ -5675,7 +6215,10 @@
             "column": "Purchase",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "logistics",
@@ -5683,7 +6226,10 @@
             "column": "Logistics",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -5691,7 +6237,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -5699,7 +6248,10 @@
             "column": "M_Product_Aum_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -5707,7 +6259,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -5715,7 +6270,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -5723,7 +6281,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -5731,7 +6292,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { EntityForm } from './EntityForm.jsx';
 import { ListModalCompactDialog } from './ListModalCompactDialog.jsx';
+import { PopupButton, PopupCloseButton, PopupFooter } from './PopupButton.jsx';
 import { extractSingleRow, extractErrorMessage } from '@/hooks/useEntity.js';
 import { numericFieldToastId } from '@/lib/numericValidation.js';
 import { firstFieldViolation } from './listModalSave.js';
@@ -276,6 +277,7 @@ function resolveListModalView({ config, filters, readOnly, sections, fields, ope
 function ToolbarBackButton({ show, onClick, label }) {
   if (!show) return null;
   return (
+    // popup-button-ok: window toolbar button, not a pop-up button
     <button
       type="button"
       onClick={onClick}
@@ -878,6 +880,7 @@ export function ListModalWindow({
             className={view.toolbarButtonClass}
             data-testid="RefreshButton__19eda5" />
           {!readOnly && (
+          // popup-button-ok: window toolbar "new" button, not a pop-up button
           <button
             type="button"
             onClick={openCreate}
@@ -978,8 +981,10 @@ export function ListModalWindow({
         onOpenChange={(o) => (o ? setModalOpen(true) : closeModal())}
         data-testid="Dialog__19eda5">
         <DialogContent
+          hideClose
           className="flex max-h-[90vh] w-full max-w-6xl flex-col gap-0 overflow-hidden rounded-lg bg-card p-0"
           data-testid="DialogContent__19eda5">
+          <PopupCloseButton onClick={closeModal} data-testid="list-modal-dialog-close" />
           {/* Header */}
           <DialogHeader
             className="space-y-1 px-5 py-2 text-left"
@@ -1115,26 +1120,15 @@ function ModalFooter({ toggleField, toggleKey, toggleLabel, toggleChecked, onTog
 function ModalFooterAction({ readOnly, onClose, onSubmit, submitDisabled, submitting, submitLabel, ui }) {
   if (readOnly) {
     return (
-      <button
-        type="button"
-        onClick={onClose}
-        data-testid="list-modal-close-view"
-        className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card px-3 py-2 text-sm font-medium leading-6 text-[hsl(var(--foreground))] shadow-[0_1px_2px_hsl(var(--foreground)/0.05)] transition-colors hover:bg-[hsl(var(--muted))]"
-      >
+      <PopupButton variant="secondary" onClick={onClose} data-testid="list-modal-close-view">
         {ui('close')}
-      </button>
+      </PopupButton>
     );
   }
   return (
-    <button
-      type="button"
-      onClick={onSubmit}
-      disabled={submitDisabled}
-      data-testid="list-modal-submit"
-      className="inline-flex h-10 shrink-0 items-center justify-center rounded-full px-3 py-2 text-sm font-medium leading-6 text-primary-foreground transition-colors disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground enabled:bg-[hsl(var(--foreground))] enabled:hover:bg-[hsl(var(--accent-highlight))] enabled:hover:text-[hsl(var(--accent-highlight-foreground))]"
-    >
+    <PopupButton labelOnly onClick={onSubmit} disabled={submitDisabled} data-testid="list-modal-submit">
       {submitting ? ui('saving') : submitLabel}
-    </button>
+    </PopupButton>
   );
 }
 
@@ -1146,8 +1140,10 @@ function DeleteConfirmDialog({ open, busy, onCancel, onConfirm, ui }) {
       onOpenChange={(o) => { if (!o && !busy) onCancel(); }}
       data-testid="Dialog__19eda5">
       <DialogContent
+        hideClose
         className="max-w-md gap-0 rounded-lg bg-card p-6"
         data-testid="DialogContent__19eda5">
+        <PopupCloseButton onClick={onCancel} disabled={busy} data-testid="list-modal-delete-close" />
         <DialogHeader className="space-y-1.5 text-left" data-testid="DialogHeader__19eda5">
           <DialogTitle
             className="text-lg font-semibold leading-6 text-[hsl(var(--foreground))]"
@@ -1156,26 +1152,25 @@ function DeleteConfirmDialog({ open, busy, onCancel, onConfirm, ui }) {
           </DialogTitle>
           <p className="text-sm leading-5 text-[hsl(var(--muted-foreground))]">{ui('deleteConfirmMessage')}</p>
         </DialogHeader>
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
+        <PopupFooter style={{ marginTop: 20 }} data-testid="PopupFooter__19eda5">
+          <PopupButton
+            variant="secondary"
             onClick={onCancel}
             disabled={busy}
-            className="inline-flex h-10 items-center rounded-lg border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium leading-6 text-[hsl(var(--foreground))] transition-colors hover:bg-[hsl(var(--muted))] disabled:opacity-50"
-          >
+            data-testid="PopupButton__19eda5">
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
+          </PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly
             onClick={onConfirm}
             disabled={busy}
             data-testid="list-modal-delete-confirm"
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[hsl(var(--destructive))] px-4 text-sm font-medium leading-6 text-primary-foreground transition-colors hover:bg-[hsl(var(--destructive))] disabled:opacity-50"
           >
             {busy ? <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__19eda5" /> : null}
             {ui('delete')}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
       </DialogContent>
     </Dialog>
   );

@@ -29,7 +29,7 @@ function mockApiFetch(mainRows, siiDataRows) {
 
 let currentApiFetch = mockApiFetch([], []);
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => currentApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@/lib/formatAmount.js', () => ({ formatAmount: (v) => String(v ?? '') }));
@@ -71,11 +71,12 @@ vi.mock('../useFiscalMonitor.js', () => ({
   SII_RECIBIDAS_ANT_ENTITY: 'receivedInvoices(previousPeriod)',
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
+import { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
 
 const baseProps = {
@@ -225,5 +226,104 @@ describe('SiiMonitorSection — CSV export "Error" column fallback (ETP-4784 #3)
 
     await waitFor(() => expect(getCsv()).not.toBeNull());
     expect(getCsv()).toContain('Header error message');
+  });
+});
+
+// ETP-6598 — the export carries the grid's translated headers and the StatusPill label for the
+// status and the SII type, never hardcoded English headers, raw AD codes or hardcoded Spanish.
+describe('SiiMonitorSection — CSV export is translated', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('uses ui() headers and translated status/type values', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiClaveTipo: 'F2' })], []);
+    const getCsv = captureDownloadedCsv();
+
+    render(<SiiMonitorSection {...baseProps} />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    const [header, dataLine] = getCsv().replace(/^\uFEFF/, '').split('\n');
+    expect(header).toBe([
+      'fiscalMonitor.col.date', 'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.sii.party.cliente',
+      'fiscalMonitor.col.type', 'fiscalMonitor.col.total', 'currency', 'fiscalMonitor.col.status',
+      'fiscalMonitor.col.csv', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
+    ].map((h) => `"${h}"`).join(';'));
+    expect(dataLine).toContain('"fiscalMonitor.status.sii.EE"');
+    expect(dataLine).not.toContain('"EE"');
+    expect(dataLine).toContain('"fiscalMonitor.sii.tipo.F2"');
+  });
+
+  // QA pass 1 (CP-12): SII and TicketBAI exports must share the grid's date format.
+  it('exports the invoice date as DD/MM/YYYY', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    const getCsv = captureDownloadedCsv();
+
+    render(<SiiMonitorSection {...baseProps} />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    const dataLine = getCsv().replace(/^\uFEFF/, '').split('\n')[1];
+    expect(dataLine.startsWith('"10/01/2026";')).toBe(true);
+  });
+});
+
+// ETP-6598 review W4 — SII scope date per direction (getSiiReferenceDate in
+// shared/fiscalTargets.js): issued invoices by invoice date, received invoices by
+// accounting date. Both the on-screen list and the export re-fetch must use it.
+describe('SiiMonitorSection — cutover criteria uses the direction date', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const criteriaFields = (entity) => currentApiFetch.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes(`/${entity}?`))
+    .map((url) => JSON.parse(new URLSearchParams(url.split('?')[1]).get('criteria')).map((c) => c.fieldName));
+
+  it('filters issued invoices by invoiceDate in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    const calls = criteriaFields('issuedInvoices');
+    expect(calls.length).toBeGreaterThanOrEqual(2); // list + export
+    for (const fields of calls) expect(fields).toEqual(['invoiceDate']);
+  });
+
+  it('filters received invoices by accountingDate in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+    await userEvent.click(screen.getByText('fiscalMonitor.sii.tab.received'));
+    await waitFor(() => expect(criteriaFields('receivedInvoices').length).toBeGreaterThanOrEqual(1));
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    const calls = criteriaFields('receivedInvoices');
+    expect(calls.length).toBeGreaterThanOrEqual(2); // list + export
+    for (const fields of calls) expect(fields).toEqual(['accountingDate']);
+  });
+});
+
+// An invoice in SII scope that was never sent has no stored status: it reads "Pendiente" like in
+// the invoice list, on screen and in the CSV.
+describe('SiiMonitorSection — invoice without a stored status', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads as pending from the cutover date on, in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    const getCsv = captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+
+    expect(await screen.findByTestId('status-pill')).toHaveTextContent('PE');
+    await userEvent.click(screen.getByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    expect(getCsv()).toContain('"fiscalMonitor.status.sii.PE"');
+  });
+
+  it('keeps the status empty when the organization has no cutover date', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiEstado: null })], []);
+    render(<SiiMonitorSection {...baseProps} />);
+    expect(await screen.findByTestId('status-pill')).toBeEmptyDOMElement();
   });
 });

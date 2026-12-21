@@ -33,10 +33,12 @@ from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import config as cfg
 from . import decide as rule
 from . import fixture as fixtures
+from . import reference
 from .agent import PROMPT_VERSION, ProbeAborted, check_model, run_probe
 from .events import (
     EFFECT_CHECKED,
@@ -60,10 +62,12 @@ from .mcp_client import (
     is_headless,
     mcp_session,
     preflight,
+    refresh_after_rejection,
     rows_at,
 )
 from .steps import StepError, resolve_refs, run_steps
 from .matcher import MATCHER_VERSION, check_answer
+from .report import FRESHNESS_POLICY_FRESH, FRESHNESS_POLICY_REUSED
 from .suite import (
     FILES_DIR,
     Probe,
@@ -203,9 +207,62 @@ def _is_provider_config_error(exc: BaseException) -> bool:
     """A 401/403/404 from the provider is a misconfiguration, not a probe result.
 
     Repeating it once per probe produces a run full of identical useless lines,
-    so the run stops instead.
+    so the run stops instead. Only once `_mcp_auth_rejection` has ruled out the
+    target's own MCP server: a status code alone does not say who answered.
     """
     return _provider_status(_unwrap(exc)) in (401, 403, 404)
+
+
+def _request_of(exc: BaseException) -> Any:
+    """The HTTP request an error answers, if it carries one (httpx and openai errors do)."""
+    try:
+        return getattr(exc, "request", None)
+    except RuntimeError:  # httpx raises when an error was built without a request
+        return None
+
+
+def _mcp_auth_rejection(exc: BaseException, target: dict[str, Any]) -> bool:
+    """A 401/403 answered by the target's MCP server, not by the model's provider (ETP-6861).
+
+    The 2026-12-15 CI run stopped whole because Holded's MCP answered 401 to an
+    expired token and the run read it as "the provider rejected the model".
+    """
+    inner = _unwrap(exc)
+    if _provider_status(inner) not in (401, 403):
+        return False
+    url = getattr(_request_of(inner), "url", None)
+    if url is None or not target.get("url"):
+        return False
+    failed, mcp = urlsplit(str(url)), urlsplit(target["url"])
+    return (failed.scheme, failed.netloc) == (mcp.scheme, mcp.netloc)
+
+
+def _rejected_token(exc: BaseException) -> str | None:
+    """The bearer token the rejected request carried."""
+    headers = getattr(_request_of(_unwrap(exc)), "headers", None) or {}
+    value = headers.get("authorization") or headers.get("Authorization") or ""
+    return value[len("Bearer "):] if value.startswith("Bearer ") else None
+
+
+def _stop_reason(exc: BaseException, ctx: "AttemptContext") -> dict[str, Any] | None:
+    """Why this failure must stop the run, or None when the attempt is simply replaced.
+
+    - The target's MCP server rejected its token: refresh it and let the
+      replacement run with the new one. Stop only when no refresh is possible or
+      the refreshed token is rejected too.
+    - The model's provider answered 401/403/404: the model is misconfigured.
+    """
+    status = _provider_status(_unwrap(exc))
+    if _mcp_auth_rejection(exc, ctx.target):
+        if refresh_after_rejection(ctx.target, _rejected_token(exc)):
+            return None
+        return {"kind": "mcpAuth", "target": ctx.target["name"], "status": status,
+                "detail": f"{ctx.target['name']}'s MCP server rejected the token ({status}) "
+                          f"and refreshing it did not help"}
+    if _is_provider_config_error(exc):
+        return {"kind": "model", "target": ctx.target["name"], "status": status,
+                "detail": f"the provider rejected model {ctx.provider.get('model')!r} ({status})"}
+    return None
 
 
 def _open_browser(url: str) -> None:
@@ -814,8 +871,10 @@ def build_worklist(probes: list[Probe], repeat: int, seed: int | None) -> list[_
 @dataclass
 class TargetOutcome:
     records: list[dict[str, Any]]
-    #: The provider rejected the model outright (401/403/404): nothing more ran.
+    #: The run stopped (see `_stop_reason`): queued attempts never ran.
     stopped: bool = False
+    #: Why it stopped, the first reason seen; None when it did not.
+    stop_reason: dict[str, Any] | None = None
 
 
 async def run_attempt(
@@ -825,11 +884,11 @@ async def run_attempt(
     replaces: int | None,
     *,
     slot: int | None = None,
-) -> tuple[dict[str, Any], bool]:
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """One attempt of one probe: setup, agent, effect check, teardown (D41, D43).
 
     Writes `probes/<probeId>/attempt-<n>.json` and returns (record,
-    stop_run). Each attempt is a fresh MCP session and a fresh conversation,
+    stop_reason). Each attempt is a fresh MCP session and a fresh conversation,
     and its own `{{marker}}`, so attempts never see each other's records.
 
     Module-level and free of shared mutable state (D44): everything it reads
@@ -898,7 +957,7 @@ async def run_attempt(
         "teardownClean": None,
     }
     saved: dict[str, Any] = {}
-    stop_run = False
+    stop_reason: dict[str, Any] | None = None
     cancelled = False
     # Which part of the attempt was running, stamped on any harnessError:
     # setup | agent | effectCheck (plus preflight, set by the caller).
@@ -1027,8 +1086,10 @@ async def run_attempt(
         result["harnessError"] = {
             # A 429 is throttling — ours or the provider's — never a product
             # result (plan §5.2). Named apart so a run full of them says so;
-            # like any harness error it is replaced (D43).
-            "kind": "rateLimited" if _is_rate_limited(cause) else "provider",
+            # like any harness error it is replaced (D43). An MCP server
+            # rejecting the token is `auth`, as when preflight fails.
+            "kind": ("rateLimited" if _is_rate_limited(cause)
+                     else "auth" if _mcp_auth_rejection(cause, ctx.target) else "provider"),
             "phase": phase,
             "detail": detail,
             # The full traceback stays: it is the only reason a nested
@@ -1045,7 +1106,7 @@ async def run_attempt(
             PROBE_ABORTED, probe=probe.id, attempt=attempt, kind=result["harnessError"]["kind"], detail=detail, toolCalls=salvaged
         )
         print(f"    {tag} not measured: {detail}{salvage_note}", file=sys.stderr)
-        stop_run = _is_provider_config_error(cause)
+        stop_reason = _stop_reason(cause, ctx)
     except asyncio.CancelledError:
         # The run is being cancelled (Ctrl-C, or run_target cancelling its pool).
         # Not an attempt result: recorded as a harness error so the file says
@@ -1084,7 +1145,7 @@ async def run_attempt(
 
     result["finishedAt"] = _now_ms()
     _write_json(attempt_path(ctx.run_dir, probe.id, attempt), result)
-    return result, stop_run
+    return result, stop_reason
 
 
 def failure_feedback_args(result: dict[str, Any]) -> dict[str, Any]:
@@ -1219,7 +1280,7 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
             if work.probe.exclusive:
                 exclusive_running = False
             try:
-                record, stop_run = task.result()
+                record, stop_reason = task.result()
             except BaseException:
                 # A bug in the runner itself, not an attempt result: let the
                 # attempts already in flight finish their teardown, then fail.
@@ -1227,8 +1288,9 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
                 await asyncio.gather(*running, return_exceptions=True)
                 raise
             outcome.records.append(record)
-            if stop_run:
+            if stop_reason:
                 outcome.stopped = True
+                outcome.stop_reason = outcome.stop_reason or stop_reason
                 stop.set()
             pid = work.probe.id
             if (
@@ -1265,13 +1327,34 @@ def _exit_code(records: list[dict[str, Any]]) -> int:
     return 1 if any(r.get("harnessError") for r in records) else 0
 
 
-def _stop_message(provider: dict[str, Any]) -> str:
-    return (
-        f"\nStopping the run: the provider rejected model "
-        f"{provider['model']!r} outright, so every remaining probe would "
-        f"fail identically. Check the model in your config — the startup "
-        f"banner above shows what was actually used."
-    )
+def _stop_message(reason: dict[str, Any] | None) -> str:
+    reason = reason or {}
+    hint = {
+        "model": " Check the model in your config — the startup banner above shows what was actually used.",
+        "mcpAuth": f" Authorize {reason.get('target')!r} again (`make mcp-login TARGET={reason.get('target')}`).",
+    }.get(reason.get("kind"), "")
+    return (f"\nStopping the run: {reason.get('detail', 'unknown reason')}, so every remaining "
+            f"probe would fail identically. What already ran is kept (a partial evaluation).{hint}")
+
+
+def _execution(contexts: list[tuple["AttemptContext", int, Any]], outcomes: list[TargetOutcome],
+               repeat: int) -> dict[str, Any]:
+    """Whether the comparison ran everything it planned (ETP-6861).
+
+    `compare.json` keeps it so the report — and the KR fed from it — can tell a
+    complete evaluation from one that stopped halfway. `planned` counts the
+    attempts of the worklist; `started` those that ran, replacements apart.
+    """
+    reason = next((o.stop_reason for o in outcomes if o.stop_reason), None)
+    targets = {}
+    for (ctx, _k, plan), outcome in zip(contexts, outcomes):
+        firsts = sum(1 for r in outcome.records if not r.get("replaces"))
+        targets[ctx.target["name"]] = {
+            "planned": len(plan.runnable) * repeat,
+            "started": firsts,
+            "replacements": len(outcome.records) - firsts,
+        }
+    return {"complete": not any(o.stopped for o in outcomes), "stopReason": reason, "attempts": targets}
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -1572,7 +1655,8 @@ async def _assess_target(target: dict[str, Any], platform: str | None, server: d
             if freshness:
                 fresh = await fixtures.assess_freshness(
                     checklist, call=call, tools=live, target=target,
-                    fixture=fixture, baseline=baseline, manifest=manifest, now=_now_ms())
+                    fixture=fixture, baseline=baseline, manifest=manifest, now=_now_ms(),
+                    snapshot=fixtures.read_snapshot(target["name"]))
     except Exception as exc:  # noqa: BLE001 - the session itself failed: nothing is known
         return None, None, f"baseline/freshness read failed: {type(exc).__name__}: {exc}"
     if baseline:
@@ -1694,7 +1778,7 @@ async def _run_single(
     _finish_target(ctx, outcome)
     await remove_routines(target, routines)
     if outcome.stopped:
-        print(_stop_message(provider), file=sys.stderr)
+        print(_stop_message(outcome.stop_reason), file=sys.stderr)
     else:
         print(f"done: {run_dir}")
     return _exit_code(outcome.records)
@@ -1731,10 +1815,16 @@ async def _run_compare(
         print(f"suite {suite.path.name}: {exc}", file=sys.stderr)
         return 2
 
+    # ETP-6649: with --reference-from, the reference target is not run: its last measurement is
+    # reused probe by probe (runner/reference.py). Only the subject is authenticated and measured.
+    subject = args.subject or targets[0]["name"]
+    ref_target = next((t for t in targets if t["name"] != subject), None) if args.reference_from else None
+    live_targets = [t for t in targets if t is not ref_target]
+
     # MUST stay before the pool starts: the OAuth browser flow blocks the event
     # loop while it waits for the callback, which would stall every attempt in
     # flight on every target (D19 + D44).
-    for target in targets:
+    for target in live_targets:
         try:
             preflight(target, interactive=interactive, on_authorize_url=_open_browser,
                       wait=args.auth_wait)
@@ -1742,30 +1832,31 @@ async def _run_compare(
             print(f"Comparison aborted: preflight auth failed for target {target['name']!r}: {exc}\n"
                   f"Nothing was measured.", file=sys.stderr)
             return 2
-    servers = await asyncio.gather(*(_describe_target(t) for t in targets))
-    for target, server in zip(targets, servers):
+    servers = await asyncio.gather(*(_describe_target(t) for t in live_targets))
+    for target, server in zip(live_targets, servers):
         if server["error"]:
             print(f"Comparison aborted: could not read target {target['name']!r} "
                   f"({server['error']['detail']}). Nothing was measured.", file=sys.stderr)
             return 2
-    plans = [plan_target(suite, probes, cfg.target_platform(t), srv) for t, srv in zip(targets, servers)]
-    problems = [f"[{t['name']}] {p}" for t, plan in zip(targets, plans) for p in plan.problems]
+    plans = [plan_target(suite, probes, cfg.target_platform(t), srv) for t, srv in zip(live_targets, servers)]
+    problems = [f"[{t['name']}] {p}" for t, plan in zip(live_targets, plans) for p in plan.problems]
     problems += prompt_problems(probes, servers)
     if problems:
         print("Comparison aborted, the suite is not runnable as declared:\n  " + "\n  ".join(problems),
               file=sys.stderr)
         return 2
     assessed = await asyncio.gather(*(
-        _assess_target(t, cfg.target_platform(t), srv, suite, freshness=True) for t, srv in zip(targets, servers)
+        _assess_target(t, cfg.target_platform(t), srv, suite, freshness=True)
+        for t, srv in zip(live_targets, servers)
     ))
-    for target, plan, (baseline, _fresh, error) in zip(targets, plans, assessed):
+    for target, plan, (baseline, _fresh, error) in zip(live_targets, plans, assessed):
         error = error or _bind_fixture(suite, plan, baseline)
         if error:
             print(f"Comparison aborted: target {target['name']!r}: {error}. Nothing was measured.",
                   file=sys.stderr)
             return 2
     routine_sets = []
-    for target, server, plan in zip(targets, servers, plans):
+    for target, server, plan in zip(live_targets, servers, plans):
         installed, error = await prepare_routines(target, server, plan.runnable)
         if error:
             print(f"Comparison aborted: target {target['name']!r} routines: {error}. Nothing was measured.",
@@ -1778,13 +1869,24 @@ async def _run_compare(
     compare_dir = RUNS_DIR / compare_id
     seed = args.seed if args.seed is not None else secrets.randbelow(2**31)
     concurrency = cfg.concurrency(config, override=args.concurrency, default=COMPARE_DEFAULT_CONCURRENCY)
-    subject = args.subject or targets[0]["name"]
     harness = _harness_revision()
+    ref = None
+    if ref_target is not None:
+        # Before any run directory exists: a reference that cannot be reused refuses the comparison.
+        pins = _compare_record(compare_id=compare_id, started_at="", subject=subject, repeat=repeat, suite=suite,
+                               probes=probes, seed=seed, concurrency=concurrency, provider=provider,
+                               max_steps=max_steps, max_result_chars=max_result_chars, harness=harness,
+                               targets=[])["pins"]
+        try:
+            ref = reference.load(Path(args.reference_from), ref_target["name"], pins)
+        except reference.ReferenceError as exc:
+            print(f"Comparison aborted: {exc}. Nothing was measured.", file=sys.stderr)
+            return 2
 
     contexts = []
     target_meta = []
     for target, server, plan, (baseline, fresh, _e), installed in zip(
-            targets, servers, plans, assessed, routine_sets):
+            live_targets, servers, plans, assessed, routine_sets):
         k = cfg.target_concurrency(target, concurrency)
         run_id = f"{compare_id}-{target['name']}"
         ctx = _open_target_run(
@@ -1819,8 +1921,18 @@ async def _run_compare(
         compare_id=compare_id, started_at=_now_ms(), subject=subject, repeat=repeat,
         suite=suite, probes=probes, seed=seed, concurrency=concurrency, provider=provider,
         max_steps=max_steps, max_result_chars=max_result_chars, harness=harness,
-        targets=target_meta,
+        targets=target_meta, accept_reused=args.accept_reused,
     )
+    if ref is not None:
+        current = reference.fingerprints(suite.path, cfg.target_platform(ref_target))
+        record["reference"] = reference.stage(Path(args.reference_from), ref, ref_target["name"], compare_dir,
+                                              current, [p.id for p in probes])
+        record["targets"].append({**ref["meta"], "reference": record["reference"]["compareId"]})
+        record["probeFingerprints"][ref_target["name"]] = current
+        stale = record["reference"]["staleProbes"]
+        print(f"  [{ref_target['name']}] reused from {record['reference']['compareId']}: "
+              f"{record['reference']['reused']} probe(s)"
+              + (f", {len(stale)} stale (measure {ref_target['name']} again): {', '.join(stale)}" if stale else ""))
     _write_json(compare_dir / "compare.json", record)
     print(f"compare {compare_id} -> {compare_dir}")
     print(f"  model {provider['model']} · repeat {repeat} · seed {seed} · subject {subject} · "
@@ -1832,13 +1944,14 @@ async def _run_compare(
     ))
     for (ctx, _k, _plan), outcome in zip(contexts, outcomes):
         _finish_target(ctx, outcome)
-    for target, installed in zip(targets, routine_sets):
+    for target, installed in zip(live_targets, routine_sets):
         await remove_routines(target, installed)
 
     record["finishedAt"] = _now_ms()
+    record["execution"] = _execution(contexts, outcomes, repeat)
     _write_json(compare_dir / "compare.json", record)
-    if any(o.stopped for o in outcomes):
-        print(_stop_message(provider), file=sys.stderr)
+    if not record["execution"]["complete"]:
+        print(_stop_message(record["execution"]["stopReason"]), file=sys.stderr)
     else:
         print(f"done: {compare_dir}")
 
@@ -1872,6 +1985,7 @@ def _compare_record(
     max_result_chars: int,
     harness: dict[str, Any],
     targets: list[dict[str, Any]],
+    accept_reused: bool = False,
 ) -> dict[str, Any]:
     """`compare.json` (plan §5.2, §6): what groups the target runs, and the pins.
 
@@ -1883,6 +1997,8 @@ def _compare_record(
     return {
         "compareSchemaVersion": COMPARE_SCHEMA_VERSION,
         "compareId": compare_id,
+        # ETP-6649: `reused` lets a `clean` target count as official (see report.build_summary).
+        "freshnessPolicy": FRESHNESS_POLICY_REUSED if accept_reused else FRESHNESS_POLICY_FRESH,
         "startedAt": started_at,
         "finishedAt": None,
         "subject": subject,
@@ -1892,6 +2008,9 @@ def _compare_record(
         "suite": {"file": suite.path.name, "sha": suite.sha, "window": suite.window,
                   "schemaVersion": suite.schema_version},
         "probes": [p.id for p in probes],
+        # ETP-6649: per target, what each probe runs on its platform; a later comparison reuses this
+        # target's records only for probes whose fingerprint is unchanged (runner/reference.py).
+        "probeFingerprints": {t["name"]: reference.fingerprints(suite.path, t.get("platform")) for t in targets},
         "schedule": {"seed": seed, "concurrency": concurrency},
         "pins": {
             "harness": harness,
@@ -1915,6 +2034,9 @@ def _compare_record(
             # holds the same baseline. Freshness itself is checked apart.
             "fixture": {"name": suite.fixture.name, "sha": suite.fixture.sha} if suite.fixture else None,
             "fixtureHashes": {t["name"]: t.get("fixtureHash") for t in targets},
+            # ETP-6649: a run on reused environments never pairs with one on fresh ones. Absent
+            # for the default policy, so earlier runs still pair.
+            **({"freshnessPolicy": FRESHNESS_POLICY_REUSED} if accept_reused else {}),
             # ETP-6236: a run with preloaded routines never pairs with one without them. Absent
             # when no target has any, so runs from before routines still pair.
             **({"routines": {t["name"]: sorted(r["name"] for r in (t.get("routines") or {}).values())
@@ -2006,6 +2128,19 @@ def main(argv: list[str] | None = None) -> int:
         "session, conversation and {{marker}}. An attempt with a harness error is "
         "kept and replaced, at most REPEAT replacements per probe.",
     )
+    parser.add_argument(
+        "--accept-reused",
+        action="store_true",
+        help="With --targets: count a `clean` target (only harness-marker leftovers of earlier runs) as "
+        "official, besides `fresh`. For the scheduled CI, which reuses one seeded environment per "
+        "target; the summary reads `OFFICIAL (reused environment)`. `dirty`/`unverified` stay unofficial.",
+    )
+    parser.add_argument(
+        "--reference-from",
+        help="With --targets: do not run the reference target; reuse its records from this earlier "
+        "comparison directory, probe by probe (a probe whose definition changed since is stale and not "
+        "evaluable). Refused when the decisive pins differ. For the weekly CI (ETP-6649).",
+    )
     parser.add_argument("--config", help="Path to config.toml")
     args = parser.parse_args(argv)
     if args.interactive and args.no_interactive:
@@ -2018,6 +2153,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--concurrency must be at least 1")
     if args.subject and not args.targets:
         parser.error("--subject needs --targets")
+    if args.accept_reused and not args.targets:
+        parser.error("--accept-reused needs --targets")
+    if args.reference_from and not args.targets:
+        parser.error("--reference-from needs --targets")
     return asyncio.run(_run(args))
 
 

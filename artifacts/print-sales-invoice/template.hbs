@@ -55,6 +55,12 @@
   .verifactu-qr-label { font-size: 10pt; font-weight: 600; color: #1e293b; }
   .verifactu-qr-img { width: 40mm; height: 40mm; padding: 6mm; box-sizing: content-box; background: #fff; display: block; margin: 0 auto; }
   .verifactu-qr-caption { font-size: 9pt; color: #1e293b; line-height: 1.3; max-width: 100mm; margin: 0 auto; }
+  /* TicketBAI QR (ETP-6598): ISO/IEC 18004 at level M, 30x30 to 40x40mm, with the
+     TicketBAI identifier printed above it, as classic's TBAI_Invoice.jrxml does. Same
+     geometry as the Verifactu block, which sits inside that range. */
+  .ticketbai-qr { text-align: center; margin-bottom: 6mm; }
+  .ticketbai-qr-id { font-size: 9pt; color: #1e293b; line-height: 1.3; word-break: break-all; }
+  .ticketbai-qr-img { width: 40mm; height: 40mm; padding: 6mm; box-sizing: content-box; background: #fff; display: block; margin: 0 auto; }
 
   @page { margin: 10mm; size: A4 portrait; }
   @media print { .doc-container { padding: 0; } }
@@ -75,12 +81,25 @@
         Guard: qrDataUrl is empty unless classic has issued the AEAT URL, so a non-Verifactu
         invoice — or a Verifactu one with no Registro de Facturacion yet — shows no QR at all,
         never the internal document QR. --}}
+  {{!-- TicketBAI (ETP-6598): when the invoice carries a TicketBAI QR URL (EM_Tbai_Url) the
+        contract SQL sets qr_mode = 'ticketbai' and header.qrDataUrl encodes that URL instead.
+        TicketBAI wins over Verifactu when both columns are filled: the two systems are
+        mutually exclusive by territory, and EM_Tbai_Url only exists once the invoice was
+        actually sent to a Diputacion Foral. Never both blocks: one qrDataUrl, one mode.
+        The identifier is printed above the QR, as in classic's TBAI_Invoice.jrxml. --}}
   {{#if header.qrDataUrl}}
+  {{#ifCond header.qr_mode '===' 'ticketbai'}}
+  <div class="ticketbai-qr">
+    {{#if header.ticketbai_id}}<div class="ticketbai-qr-id">{{header.ticketbai_id}}</div>{{/if}}
+    <img src="{{header.qrDataUrl}}" class="ticketbai-qr-img" />
+  </div>
+  {{else}}
   <div class="verifactu-qr">
     <div class="verifactu-qr-label">QR Tributario:</div>
     <img src="{{header.qrDataUrl}}" class="verifactu-qr-img" />
     <div class="verifactu-qr-caption">Factura verificable en la sede electrónica de la AEAT</div>
   </div>
+  {{/ifCond}}
   {{/if}}
 
   {{!-- Document Header --}}

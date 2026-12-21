@@ -176,6 +176,8 @@ The app checks for service worker updates in three situations:
 2. **Tab focus**: `visibilitychange` triggers `registration.update()` when the tab becomes visible
 3. **Route change**: `ServiceWorkerManager` calls `checkForUpdate()` on every `location.pathname` change
 
+Both the tab-focus and the route-change checks go through one helper in `useServiceWorker.js` that swallows a rejected `getRegistration()` / `registration.update()` (for example when the registration was uninstalled after the update was scheduled). The failure is benign — the next route change or tab focus retries and the browser runs its own periodic checks — and it is not logged, so it never reaches RUM as an unhandled rejection.
+
 ### Caching Strategy (Workbox Defaults)
 
 | Resource | Strategy | Behavior |

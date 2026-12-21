@@ -98,6 +98,14 @@ describe('RemittanceSentDialog — payment remittance', () => {
     render(<RemittanceSentDialog record={{ id: 'rem-1', remittanceStatus: 'PR', financialAccount: 'acc-1', remittanceType: 'type-pay' }} apiBaseUrl="/api" />);
     expect(await screen.findByText('remittanceSentEffectPayment')).toBeInTheDocument();
   });
+
+  it('words the back-to-pending effect for a payment (remittancePendingSendEffectPayment)', async () => {
+    mockApiFetch.mockImplementation((url) => Promise.resolve(url.includes('/selectors/remittanceType')
+      ? json({ items: [{ id: 'type-pay', direction: 'payment' }] })
+      : json({ response: { data: { status: 'PR' } } })));
+    render(<RemittancePendingSendDialog record={{ id: 'rem-1', remittanceStatus: 'SB', financialAccount: 'acc-1', remittanceType: 'type-pay' }} apiBaseUrl="/api" />);
+    expect(await screen.findByText('remittancePendingSendEffectPayment')).toBeInTheDocument();
+  });
 });
 
 // ETP-6247 — «Volver a pendiente de envío» (markPendingSend, SB -> PR): same shape as the sent dialog.

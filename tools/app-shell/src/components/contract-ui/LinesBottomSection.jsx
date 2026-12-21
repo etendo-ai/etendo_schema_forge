@@ -88,6 +88,10 @@ export default function LinesBottomSection({
   // Docs/Notes group — e.g. Sales Invoice's SIF (fiscal) data tabs. Receives
   // `{ data, recordId, token, apiBaseUrl, api }` as props.
   notesExtra: NotesExtraComponent,
+  // Optional tax rows shown apart from the generic tax row of the totals panel — see
+  // DocumentTotalsPanel `splitTaxRows` / `taxLabelWhenSplit` (ETP-6284, purchase-invoice DUA).
+  splitTaxRows = null,
+  taxLabelWhenSplit = null,
 }) {
   const ui = useUI();
   const currency = data?.['currency$_identifier'] || '';
@@ -210,6 +214,8 @@ export default function LinesBottomSection({
                 totalDiscountPct={resolvedTotalDiscountPct}
                 onTotalDiscountChange={onTotalDiscountChange}
                 persistedTotals={persistedTotals}
+                splitTaxRows={splitTaxRows}
+                taxLabelWhenSplit={taxLabelWhenSplit}
                 data-testid="DocumentTotalsPanel__751847" />
             </div>
           </>

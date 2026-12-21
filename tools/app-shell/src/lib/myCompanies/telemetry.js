@@ -2,8 +2,8 @@ import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 
 /*
- * ETP-5734 — Mixpanel reporting for the "Mis empresas" page, the measurement behind the
- * `my-companies-page` rollout: exposed accounts -> page viewed -> another company entered.
+ * ETP-5734 — Mixpanel reporting for the "Mis empresas" page: page viewed -> another company
+ * entered. It measured the `my-companies-page` rollout until ETP-6731 retired that flag.
  *
  * Fire-and-forget, like `lib/mcpConnectTelemetry.js`: a failed `track()` must never block or
  * break the page it reports on. Only counts and the relationship travel — never a company name

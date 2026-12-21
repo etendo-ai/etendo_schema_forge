@@ -1,9 +1,15 @@
+// @covers artifacts/aging-payable/template.hbs
+// @covers artifacts/aging-receivable/template.hbs
+// @covers artifacts/report-general-ledger/template.hbs
+// @covers artifacts/report-journal-entries/template.hbs
+// @covers artifacts/report-trial-balance/template.hbs
+// @covers artifacts/tax-report/template.hbs
 /**
  * ETP-5013 — the drill-down link styling (blue `#2563eb` + underline) on the
  * 6 templates below must only render when `meta.isInteractive` is true (the
- * embedded on-screen preview, where the span's `onclick` postMessage
+ * embedded on-screen preview, where the span's `data-report-action` link
  * actually reaches a listening parent window). PDF/Excel/CSV are static
- * exports where the exact same `onclick` does nothing, so link-styling it
+ * exports where the exact same `data-report-action` is inert, so link-styling it
  * blue was a false "this is clickable" affordance — see report-api.js /
  * server.js's own `isInteractive` derivation and this file's sibling
  * `report-api-is-interactive.test.js`.
@@ -18,7 +24,7 @@
  * expandReportPartials, same composition report-api.js uses) once with
  * `meta.isInteractive: true` and once with `false`, and asserts:
  *   1. The link CSS rule (color: #2563eb) is present only when true.
- *   2. The `onclick="window.parent.postMessage(...)"` markup on the
+ *   2. The `data-report-action` markup on the
  *      drill-down span is present in BOTH cases — the fix only changes the
  *      visual style, never the underlying (still-functional) interactive
  *      preview behavior.
@@ -50,11 +56,11 @@ function renderTemplate(reportId, data) {
   return template(data);
 }
 
-/** Every drill-down span's onclick handler must reach a listening parent
+/** Every drill-down span's data-report-action must reach a listening parent
  * window regardless of isInteractive — asserts the exact postMessage type. */
-function assertOnclickPresent(html, messageType) {
-  const re = new RegExp(`onclick="window\\.parent\\.postMessage\\(\\{type:'${messageType}'`);
-  assert.match(html, re, `onclick postMessage for '${messageType}' must always be present, regardless of isInteractive`);
+function assertReportActionPresent(html, messageType) {
+  assert.ok(html.includes(`data-report-action="${messageType}"`), `data-report-action '${messageType}' must always be present, regardless of isInteractive`);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline on* handler may be rendered');
 }
 
 /**
@@ -113,11 +119,11 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the onclick drill-down handler regardless of isInteractive', () => {
+    it('keeps the data-report-action drill-down attribute regardless of isInteractive', () => {
       const interactive = renderTemplate('report-trial-balance', { ...baseData, meta: { ...baseData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('report-trial-balance', { ...baseData, meta: { ...baseData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'trial-balance-drilldown');
-      assertOnclickPresent(staticHtml, 'trial-balance-drilldown');
+      assertReportActionPresent(interactive, 'trial-balance-drilldown');
+      assertReportActionPresent(staticHtml, 'trial-balance-drilldown');
     });
 
     it('always emits the @media print override for .account-link, regardless of isInteractive (browser Cmd+P case)', () => {
@@ -161,11 +167,11 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the onclick drill-down handler regardless of isInteractive', () => {
+    it('keeps the data-report-action drill-down attribute regardless of isInteractive', () => {
       const interactive = renderTemplate('report-general-ledger', { ...baseData, meta: { ...baseData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('report-general-ledger', { ...baseData, meta: { ...baseData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'gl-entry-drilldown');
-      assertOnclickPresent(staticHtml, 'gl-entry-drilldown');
+      assertReportActionPresent(interactive, 'gl-entry-drilldown');
+      assertReportActionPresent(staticHtml, 'gl-entry-drilldown');
     });
 
     it('always emits the @media print override for .gl-date-link, regardless of isInteractive (browser Cmd+P case)', () => {
@@ -199,11 +205,11 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the onclick drill-down handler regardless of isInteractive', () => {
+    it('keeps the data-report-action drill-down attribute regardless of isInteractive', () => {
       const interactive = renderTemplate('report-journal-entries', { ...baseData, meta: { ...baseData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('report-journal-entries', { ...baseData, meta: { ...baseData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'navigate-invoice');
-      assertOnclickPresent(staticHtml, 'navigate-invoice');
+      assertReportActionPresent(interactive, 'navigate-invoice');
+      assertReportActionPresent(staticHtml, 'navigate-invoice');
     });
 
     it('always emits the @media print override for .entry-link, regardless of isInteractive (browser Cmd+P case)', () => {
@@ -243,18 +249,18 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the doc-link onclick handler (detail view) regardless of isInteractive', () => {
+    it('keeps the doc-link data-report-action attribute (detail view) regardless of isInteractive', () => {
       const interactive = renderTemplate('aging-payable', { ...detailData, meta: { ...detailData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('aging-payable', { ...detailData, meta: { ...detailData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'navigate-invoice');
-      assertOnclickPresent(staticHtml, 'navigate-invoice');
+      assertReportActionPresent(interactive, 'navigate-invoice');
+      assertReportActionPresent(staticHtml, 'navigate-invoice');
     });
 
-    it('keeps the bp-drilldown-link onclick handler (summary view) regardless of isInteractive', () => {
+    it('keeps the bp-drilldown-link data-report-action attribute (summary view) regardless of isInteractive', () => {
       const interactive = renderTemplate('aging-payable', { ...summaryData, meta: { ...summaryData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('aging-payable', { ...summaryData, meta: { ...summaryData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'aging-drilldown');
-      assertOnclickPresent(staticHtml, 'aging-drilldown');
+      assertReportActionPresent(interactive, 'aging-drilldown');
+      assertReportActionPresent(staticHtml, 'aging-drilldown');
     });
 
     it('always emits a single @media print override covering both .bp-drilldown-link and .doc-link, regardless of isInteractive (browser Cmd+P case)', () => {
@@ -294,18 +300,18 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the doc-link onclick handler (detail view) regardless of isInteractive', () => {
+    it('keeps the doc-link data-report-action attribute (detail view) regardless of isInteractive', () => {
       const interactive = renderTemplate('aging-receivable', { ...detailData, meta: { ...detailData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('aging-receivable', { ...detailData, meta: { ...detailData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'navigate-invoice');
-      assertOnclickPresent(staticHtml, 'navigate-invoice');
+      assertReportActionPresent(interactive, 'navigate-invoice');
+      assertReportActionPresent(staticHtml, 'navigate-invoice');
     });
 
-    it('keeps the bp-drilldown-link onclick handler (summary view) regardless of isInteractive', () => {
+    it('keeps the bp-drilldown-link data-report-action attribute (summary view) regardless of isInteractive', () => {
       const interactive = renderTemplate('aging-receivable', { ...summaryData, meta: { ...summaryData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('aging-receivable', { ...summaryData, meta: { ...summaryData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'aging-drilldown');
-      assertOnclickPresent(staticHtml, 'aging-drilldown');
+      assertReportActionPresent(interactive, 'aging-drilldown');
+      assertReportActionPresent(staticHtml, 'aging-drilldown');
     });
 
     it('always emits a single @media print override covering both .bp-drilldown-link and .doc-link, regardless of isInteractive (browser Cmd+P case)', () => {
@@ -347,14 +353,14 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       assert.doesNotMatch(html, /#2563eb/);
     });
 
-    it('keeps the onclick drill-down handler regardless of isInteractive (groupByBp=false path)', () => {
+    it('keeps the data-report-action drill-down attribute regardless of isInteractive (groupByBp=false path)', () => {
       const interactive = renderTemplate('tax-report', { ...baseData, meta: { ...baseData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('tax-report', { ...baseData, meta: { ...baseData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'navigate-invoice');
-      assertOnclickPresent(staticHtml, 'navigate-invoice');
+      assertReportActionPresent(interactive, 'navigate-invoice');
+      assertReportActionPresent(staticHtml, 'navigate-invoice');
     });
 
-    it('keeps the onclick drill-down handler regardless of isInteractive (groupByBp=true path)', () => {
+    it('keeps the data-report-action drill-down attribute regardless of isInteractive (groupByBp=true path)', () => {
       const groupedData = {
         ...baseData,
         rows: {
@@ -371,8 +377,8 @@ describe('Drill-down link styling only renders when meta.isInteractive (ETP-5013
       };
       const interactive = renderTemplate('tax-report', { ...groupedData, meta: { ...groupedData.meta, isInteractive: true } });
       const staticHtml = renderTemplate('tax-report', { ...groupedData, meta: { ...groupedData.meta, isInteractive: false } });
-      assertOnclickPresent(interactive, 'navigate-invoice');
-      assertOnclickPresent(staticHtml, 'navigate-invoice');
+      assertReportActionPresent(interactive, 'navigate-invoice');
+      assertReportActionPresent(staticHtml, 'navigate-invoice');
     });
 
     it('always emits the @media print override for .doc-link, regardless of isInteractive (browser Cmd+P case)', () => {

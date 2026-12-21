@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/product/ProductCustomTable.jsx
 // Mocks must come before imports (Vitest hoisting).
 //
 // ETP-4603: the sale/purchase/stock columns of the product custom table now
@@ -8,9 +9,11 @@
 
 // Capture the `columns` prop forwarded to the generic DataTable.
 let capturedColumns = null;
+let capturedGridView = null;
 vi.mock('@/components/contract-ui', () => ({
   DataTable: (props) => {
     capturedColumns = props.columns;
+    capturedGridView = props.gridView;
     return null;
   },
 }));
@@ -100,5 +103,16 @@ describe('ProductCustomTable — stored computed column config (ETP-4603)', () =
     expect(cols.find((c) => c.key === 'purchasePrice').labels).toEqual({ en_US: 'Purchase', es_ES: 'Compra' });
     expect(cols.find((c) => c.key === 'productCost').labels).toEqual({ en_US: 'Cost', es_ES: 'Costo' });
     expect(cols.find((c) => c.key === 'stock').labels).toEqual({ en_US: 'Stock', es_ES: 'Stock' });
+  });
+});
+
+// ETP-6591 (BUG-2) — the custom fields the user ticks in the column chooser reach DataTable as
+// `gridView.extraColumns` (DataTable appends them). This table forces its own `columns`, so the only thing that
+// must hold is that it forwards ListView's `gridView` untouched; dropping it hid every ticked custom field.
+describe('ProductCustomTable — custom-field columns from ListView', () => {
+  it('forwards gridView, extra columns included, to DataTable', () => {
+    const gridView = { active: true, columns: [], extraColumns: [{ key: 'cf:ABC', customFieldId: 'ABC' }] };
+    render(<ProductCustomTable gridView={gridView} />);
+    expect(capturedGridView).toBe(gridView);
   });
 });

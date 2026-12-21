@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button.jsx';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog.jsx';
+import { PopupButton, PopupCloseButton, PopupFooter } from './PopupButton.jsx';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.jsx';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select.jsx';
 import { Label } from '@/components/ui/label.jsx';
 import { SealCheckIcon, CircleNotchIcon } from '@phosphor-icons/react';
@@ -278,6 +278,7 @@ export default function BulkDocumentAction({
           so the icon alone isn't even consistently meaningful. Figma
           "Confirmar" button (Button 7, verified in Dev Mode): icon
           file-checkmark → Phosphor SealCheckIcon, padding 7px/12px, gap 4px. */}
+      {/* popup-button-ok: toolbar trigger that opens the dialog, not a pop-up button */}
       <button
         type="button"
         disabled={running}
@@ -294,7 +295,8 @@ export default function BulkDocumentAction({
         {ui(labelKey)}
       </button>
       <Dialog open={open} onOpenChange={setOpen} data-testid="Dialog__90fe6a">
-        <DialogContent data-testid="DialogContent__90fe6a">
+        <DialogContent hideClose data-testid="DialogContent__90fe6a">
+          <PopupCloseButton onClick={() => setOpen(false)} data-testid="bulk-action-close" />
           <DialogHeader data-testid="DialogHeader__90fe6a">
             <DialogTitle data-testid="DialogTitle__90fe6a">{ui(labelKey)}</DialogTitle>
           </DialogHeader>
@@ -316,15 +318,16 @@ export default function BulkDocumentAction({
               </SelectContent>
             </Select>
           </div>
-          <DialogFooter data-testid="DialogFooter__90fe6a">
-            <Button
-              variant="outline"
+          <PopupFooter data-testid="DialogFooter__90fe6a">
+            <PopupButton
+              variant="secondary"
               onClick={() => setOpen(false)}
               disabled={running}
               data-testid="Button__90fe6a">
               {ui('cancel')}
-            </Button>
-            <Button
+            </PopupButton>
+            <PopupButton
+              labelOnly
               onClick={handleDone}
               disabled={running || !selectedAction}
               data-testid="Button__90fe6a">
@@ -343,8 +346,8 @@ export default function BulkDocumentAction({
                 <CircleNotchIcon className="h-3.5 w-3.5 animate-spin mr-1" data-testid="Loader2__90fe6a" />
               )}
               {ui('accept')}
-            </Button>
-          </DialogFooter>
+            </PopupButton>
+          </PopupFooter>
         </DialogContent>
       </Dialog>
     </>

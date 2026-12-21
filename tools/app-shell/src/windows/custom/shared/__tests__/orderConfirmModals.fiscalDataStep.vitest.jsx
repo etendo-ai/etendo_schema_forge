@@ -97,13 +97,16 @@ describe.each([
     CreateDocsModal: SalesCreateDocsModal,
     apiBaseUrl: '/sws/neo/sales-order',
     invoiceCard: 'sales-order-confirm-invoice-card',
-    invoiceLabel: 'soConfirmActionInvoice',
+    // ETP-6575 — Sales-only labels; the step is its own InvoiceSifStepModal (shared test ids)
+    // and the manage-docs primary reads «Crear».
+    invoiceLabel: 'soConfirmOrderActionInvoice',
     invoiceAction: 'createDraftInvoice',
     otherCard: 'sales-order-confirm-shipment-card',
-    otherLabel: 'soConfirmActionShipment',
+    otherLabel: 'soConfirmOrderActionShipment',
     otherAction: 'createShipment',
-    confirmBackId: 'sales-order-confirm-sif-back',
-    docsBackId: 'sales-order-manage-docs-sif-back',
+    confirmBackId: 'invoice-sif-step-modal-back',
+    docsBackId: 'invoice-sif-step-modal-back',
+    docsLabel: 'create',
     derived: {
       needsShip: false, needsInvoice: true, qtyOrdered: 10, qtyDelivered: 10, qtyPending: 0,
       totalOrder: 500, totalInvoiced: 0, totalPending: 500,
@@ -115,16 +118,17 @@ describe.each([
     CreateDocsModal: PurchaseCreateDocsModal,
     apiBaseUrl: '/sws/neo/purchase-order',
     invoiceCard: 'purchase-order-confirm-invoice-card',
-    invoiceLabel: 'poConfirmActionInvoice',
+    invoiceLabel: 'soConfirmOrderActionInvoice',
     invoiceAction: 'createPurchaseInvoice',
     otherCard: 'purchase-order-confirm-receipt-card',
-    otherLabel: 'poConfirmActionReceipt',
+    otherLabel: 'poConfirmOrderActionReceipt',
     otherAction: 'createGoodsReceipt',
-    confirmBackId: 'purchase-order-confirm-sif-back',
-    docsBackId: 'purchase-order-docs-sif-back',
+    confirmBackId: 'invoice-sif-step-modal-back',
+    docsBackId: 'invoice-sif-step-modal-back',
+    docsLabel: 'create',
     derived: {
       needsReceipt: false, needsInvoice: true, qtyOrdered: 10, qtyDelivered: 10, qtyPending: 0,
-      totalOrder: 500, totalInvoiced: 0, totalPending: 500,
+      totalOrder: 500, totalInvoiced: 0, totalPending: 500, lineCount: 1,
     },
   },
 ])('$name — fiscal data step (ETP-6179)', (w) => {
@@ -252,7 +256,7 @@ describe.each([
       });
       return props;
     }
-    const primary = () => screen.getByRole('button', { name: 'soCreateDocsBtn' });
+    const primary = () => screen.getByRole('button', { name: w.docsLabel });
 
     it('shows the step, then sends sifFields only on the final confirm', async () => {
       const { onCreated } = await renderDocs();

@@ -114,10 +114,10 @@ function serve({ stats3 = STATS_3M, stats6 = STATS_6M, trend = TREND_DATA } = {}
   });
 }
 
-function renderWidget(data = { id: 'BP1' }) {
+function renderWidget(data = { id: 'BP1' }, widgetProps = {}) {
   return render(
     <ContactsFinanceProvider token="tok" apiBaseUrl="/api">
-      <ContactsSummaryWidget data={data} />
+      <ContactsSummaryWidget data={data} {...widgetProps} />
     </ContactsFinanceProvider>,
   );
 }
@@ -144,6 +144,16 @@ describe('ContactsSummaryWidget', () => {
   beforeEach(() => {
     mockApiFetch.mockReset();
     serve();
+  });
+
+  it('is pinned (sticky) only when the opt-in prop is set', () => {
+    renderWidget({ id: 'BP1' }, { sticky: true });
+    expect(screen.getByTestId('contacts-summary-wrapper').className).toContain('sticky');
+  });
+
+  it('is not sticky by default', () => {
+    renderWidget();
+    expect(screen.getByTestId('contacts-summary-wrapper').className).not.toContain('sticky');
   });
 
   it('returns null when data has no id', () => {
@@ -261,6 +271,8 @@ describe('ContactsSummaryWidget', () => {
       else expect(chipOf(labelKey)).toBeNull();
       if (state === 'none') {
         expect(noTrendOf(labelKey)).toHaveTextContent('financialSummaryNoPrevious');
+        // ETP-6516: a neutral chip, not bare muted text.
+        expect(noTrendOf(labelKey).querySelector('.status-tag--neutral')).not.toBeNull();
       } else {
         expect(noTrendOf(labelKey)).toBeNull();
       }

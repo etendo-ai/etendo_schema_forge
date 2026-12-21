@@ -116,6 +116,9 @@ const FIXES_WITH_REPORT = new Set([
   // plan, where the plan came from and whether the Stripe ids were copied; and the
   // ETGO_TenantPlan retirement line, driven by ad_client, so the detail is never empty on APPLIED.
   '20261202T180000Z__R60-tenant-subscription-backfill',
+  // R62 (ETP-6722) lists the Expense default accounts left outside P.G.4 (the chart has none) and the Memo
+  // accounts that still hold a balance (each keeps that tenant's year close failing).
+  '20261215T120000Z__R62-cogs-ipv-expense-under-pg4',
   // R38 (ETP-5352) backfills AD_ORG.AD_LEGALENTITY_ORG_ID, but only on organizations that
   // finished provisioning (isready='Y'). Its @report lists the legal-entity orgs left
   // untouched because isready='N' — an org whose alta never completed is missing far more
@@ -224,6 +227,15 @@ const FIXES_WITH_REPORT = new Set([
   // tenant's own active categories (names that are not one of the 23 System ones), left untouched.
   // Its System twin R59-bp-taxcategory-system has no @report.
   '20261130T120100Z__R59-bp-taxcategory-tenant-remap',
+  // R61 (ETP-6720) deactivates the per-client copies of the SII exemption causes that duplicate the
+  // System rows; its @report lists the rows the client customised, left active.
+  '20261214T150000Z__R61-sii-cause-exemption-dedupe',
+  // R63 (ETP-6323) recomputes the stored line gross of lines on a summary tax; its @report lists
+  // the lines it deliberately left alone (complex tax, stored 0, tax-included, posting, fiscal).
+  '20261217T150000Z__R63-summary-tax-line-gross',
+  // R64 (ETP-6405) sets the schema's retained-earnings account; its @report lists the schemas whose
+  // chart has no 12000000 / 12000 leaf, left without it.
+  '20261221T120000Z__R64-retained-earning-acct',
 ]);
 
 async function loadCatalogFiles() {

@@ -8,6 +8,7 @@ import {
   hasPendingTool,
   storedMessageId,
   storedRatings,
+  parseServerTime,
   toUiMessages,
   unsavedMessages,
   uiMessageText,
@@ -18,7 +19,17 @@ const text = (t) => ({ type: 'text', text: t });
 describe('uiMessageText', () => {
   it('joins text parts and ignores tool parts', () => {
     const message = { parts: [text('a'), { type: 'tool-etendo_list', input: { secret: 1 }, output: 'big' }, text('b')] };
-    expect(uiMessageText(message)).toBe('ab');
+    expect(uiMessageText(message)).toBe('a\n\nb');
+  });
+
+  it('separates the text of different steps by a paragraph break (no glued sentences)', () => {
+    const message = { parts: [text('Reintento con el precio.'), { type: 'tool-x', state: 'output-available' }, text('He creado el pedido.'), text('  '), text('Listo.')] };
+    expect(uiMessageText(message)).toBe('Reintento con el precio.\n\nHe creado el pedido.\n\nListo.');
+  });
+
+  it('a single part (streamed deltas of one step) is left untouched', () => {
+    expect(uiMessageText({ parts: [text('Hola mun'), ] })).toBe('Hola mun');
+    expect(uiMessageText({ parts: [text('Hola mundo')] })).toBe('Hola mundo');
   });
 });
 
@@ -126,5 +137,18 @@ describe('attachment notes in persisted text', () => {
     expect(unsavedMessages([message], new Set())).toEqual([
       { id: 'u1', role: 'user', text: 'importa', external_id: 'u1' },
     ]);
+  });
+});
+
+describe('parseServerTime', () => {
+  it('reads zoneless server timestamps as UTC, whatever the browser zone', () => {
+    expect(parseServerTime('2026-12-03 10:00:00.123')).toBe(Date.parse('2026-12-03T10:00:00.123Z'));
+    expect(parseServerTime('2026-12-03T10:00:00.000')).toBe(Date.parse('2026-12-03T10:00:00Z'));
+  });
+  it('keeps explicit zones and rejects garbage', () => {
+    expect(parseServerTime('2026-12-03T10:00:00Z')).toBe(Date.parse('2026-12-03T10:00:00Z'));
+    expect(parseServerTime('2026-12-03T11:00:00+01:00')).toBe(Date.parse('2026-12-03T10:00:00Z'));
+    expect(parseServerTime('')).toBeNull();
+    expect(parseServerTime('nope')).toBeNull();
   });
 });

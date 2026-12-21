@@ -24,7 +24,7 @@ vi.mock('@/components/ui/dialog.jsx', () => ({
       {open ? <div data-testid="change-password-dialog">{children}</div> : null}
     </div>
   ),
-  DialogContent: ({ children, ...props }) => <div {...props}>{children}</div>,
+  DialogContent: ({ children, hideClose: _hideClose, ...props }) => <div {...props}>{children}</div>,
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2>{children}</h2>,
   DialogDescription: ({ children }) => <p>{children}</p>,

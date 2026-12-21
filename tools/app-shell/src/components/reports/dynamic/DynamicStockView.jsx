@@ -11,26 +11,24 @@ import DynamicStockPanel, { measureOptionsOf } from './DynamicStockPanel.jsx';
 import DynamicStockTable from './DynamicStockTable.jsx';
 import DynamicStockKpis from './DynamicStockKpis.jsx';
 import DynamicStockDrillPanel from './DynamicStockDrillPanel.jsx';
-import { ExportButtons, ReportChips, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
+import { ExportButtons, ReportChips, ReportError, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 import { useReportQuery } from './useReportQuery.js';
-import { useReportPanelCollapsed } from './useReportPanelCollapsed.js';
+import { useReportLayout } from './useReportLayout.js';
 import { useReportDefaults } from './useReportDefaults.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
 import { useProductsPrunedToCategories } from './usePruneProductsToCategories.js';
 import { REPORT_EVENTS, STOCK_FILTER_TYPES, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
-import { endShortcutDate, matchingEndShortcut } from './dynamicDates.js';
+import { endShortcutState } from './dynamicDates.js';
 import { readReportUrlState, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, visibleRows } from './reportTree.js';
 import {
   clampCompareDate, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, drillPeriod, drillTarget, levelToggleType, nextSort, sortForMeasure,
-  stockCompareModes, stockExpansion, stockLevelCount, stockQueryParams,
+  stockCompareModes, stockExpansion, stockLevelCount, stockQueryParams, stockSelectorFor,
 } from './stockReport.js';
 
 /** The Stock report names itself so in telemetry, whatever its contract id is (ETP-6417). */
 const TELEMETRY_SPEC_NAME = 'stock_report';
 const STOCK_REQUIRED_PARAMS = Object.freeze(['orgId', 'dateTo']);
-// Below this width a comparison (twelve columns with "Uds. y valor") no longer fits next to the open panel.
-const NARROW_VIEWPORT = 1440;
 const DEFAULT_SHORTCUTS = Object.freeze(['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd']);
 // The order of the scope pickers in the panel (the contract lists them in another one).
 const PICKER_ORDER = Object.freeze(['warehouse', 'product-category', 'product', 'product-all']);
@@ -62,7 +60,7 @@ function initialState(orgId, today, report, pickers) {
     groupBy: defaultOf('groupBy', 'warehouse'), thenBy: defaultOf('thenBy', 'none'), measure: defaultOf('measure', 'both'),
     sortBy: '', sortDir: 'asc',
   };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   return state;
 }
 
@@ -94,7 +92,7 @@ function buildStockChips({ state, ui, label, fmt, orgName, multiOrg, pickers, co
   return [
     { key: 'stockDate', label: ui('stockReportStockAsOf'), value: fmt(state.dateTo) },
     multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
-    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null } }),
     compareDate && { key: 'compare', label: ui('dynamicReportComparedWith'), value: fmt(compareDate), clear: { compare: '' } },
   ].filter(Boolean);
 }
@@ -119,12 +117,14 @@ function restoredState(initial, search, report, orgIds, today) {
 }
 
 /**
- * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-reports`): a stock at a date, grouped by
+ * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-stock-report`): a stock at a date, grouped by
  * warehouse / category / product (two levels at most), with a comparison against another date, the summary strip, the
  * drill-down to a product's movements and exports that print what the screen shows. Every control applies on change
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
- * "Nivel" opens the groups down to a level (the first group level on load). Turning a comparison on folds the panel when
- * both measures are shown on a narrow screen (the columns need the room), with a toast saying so.
+ * "Nivel" opens the groups down to a level (the first group level on load). Turning a comparison on folds the panel, at any
+ * width and with any measure (the compared columns need the room), with a toast saying so: the contract's
+ * `layout.autoCollapseOn: ['compare']`, run by the engine's `useReportLayout`. A page that opens with a comparison in the URL
+ * folds it too (silently, session only).
  */
 export default function DynamicStockView({ report, onBack, selectedOrgId, roleOrgs = [], source = 'deep_link', search, onSearchChange }) {
   const ui = useUI();
@@ -149,7 +149,9 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const [today] = useState(() => todayCalendarISO());
   const [{ initialRestore }] = useState(() => ({ initialRestore: restoredState(initialState(selectedOrgId, today, report, pickers), search ?? window.location.search, report, orgs.map((o) => o.id), today) }));
   const [state, setState] = useState(initialRestore.state);
-  useRestoredPickerNames(pickers, state, setState);
+  // A restored product resolves through the same selector the picker lists (a never-moved product is not in the contract's `product` one).
+  const restorePickers = useMemo(() => pickers.map((p) => ({ ...p, selector: stockSelectorFor(p.selector) })), [pickers]);
+  useRestoredPickerNames(restorePickers, state, setState);
   useProductsPrunedToCategories(state, setState);
   // Every change goes back to the URL, minus the defaults (replace: filter tweaks do not fill the back history).
   const searchRef = useRef(search);
@@ -171,20 +173,10 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, required: STOCK_REQUIRED_PARAMS });
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode, specName: TELEMETRY_SPEC_NAME });
 
-  // The panel hides on a button or when a comparison turns on; the button the user was on disappears, so focus moves.
-  const panel = useReportPanelCollapsed();
-  const collapseRef = useRef(null);
-  const expandRef = useRef(null);
-  const focusAfter = useRef(null);
-  const togglePanel = (collapsed, trigger, opts) => {
-    telemetry.emit(REPORT_EVENTS.PANEL_TOGGLED, { panelState: collapsed ? 'collapsed' : 'expanded', trigger: trigger ?? 'user', outcome: 'success' });
-    focusAfter.current = collapsed ? expandRef : collapseRef;
-    panel.setCollapsed(collapsed, opts);
-  };
-  useEffect(() => {
-    focusAfter.current?.current?.focus();
-    focusAfter.current = null;
-  }, [panel.collapsed]);
+  // The template's state (ETP-6511): the panel hides on a button or when a comparison turns on (the contract's
+  // `layout.autoCollapseOn: ['compare']`); the button the user was on disappears, so focus moves. A page that opens with a
+  // comparison already on (reload, shared link) folds the panel silently, once, for the session (`restored`).
+  const tpl = useReportLayout(report, { emit: telemetry.emit, restored: { compare: Boolean(initialRestore.state.compare) } });
 
   // Folding: a level (the groups above it are open) plus the rows the user flipped since, applied to every answer.
   const [fold, setFold] = useState(() => ({ level: defaultStockLevel(state), flipped: new Set() }));
@@ -217,10 +209,11 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     const type = filterTypeOf(patch, STOCK_FILTER_TYPES);
     if ('measure' in patch) telemetry.emit(REPORT_EVENTS.FILTER_APPLIED, { type, outcome: 'success' });
     else if (JSON.stringify(nextParams) !== paramsKey) telemetry.markFilter(type);
-    // Turning a comparison on folds the panel when twelve columns would not fit beside it (this session only, nothing is saved).
+    // Turning a comparison on folds the panel so the compared columns fit, at any width and with any measure (this session only,
+    // nothing is saved). A comparison that was already on, or a change that does not turn one on, leaves it as it is.
     const turnsComparisonOn = compareDateOf(next.compare, next.dateTo, next.compareDate) && !compareDate;
-    if (turnsComparisonOn && next.measure === 'both' && window.innerWidth < NARROW_VIEWPORT && !panel.collapsed) {
-      togglePanel(true, 'auto_comparison', { persist: false });
+    if (turnsComparisonOn && tpl.layout.autoCollapseOn.includes('compare') && !tpl.collapsed) {
+      tpl.autoCollapse('compare');
       toast(ui('stockReportPanelFolded'));
     }
     // A new first level opens on its first group level; a second level keeps the level (or the first when it was opened by hand).
@@ -236,10 +229,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const onSort = (field) => change(nextSort(state, field));
 
   const years = defaults.years;
-  const shortcutDate = (kind) => endShortcutDate(kind, today, years) ?? (kind === 'lastFiscalYearEnd' && !defaults.loading ? `${Number(today.slice(0, 4)) - 1}-12-31` : null);
-  const shortcutDates = Object.fromEntries(shortcuts.map((kind) => [kind, shortcutDate(kind)]));
-  const shortcut = matchingEndShortcut(state.dateTo, shortcuts.filter((k) => shortcutDates[k]), today, years)
-    ?? shortcuts.find((k) => shortcutDates[k] && shortcutDates[k] === state.dateTo) ?? null;
+  const { dates: shortcutDates, active: shortcut } = endShortcutState(shortcuts, state.dateTo, today, years, defaults.loading);
 
   // The drill-down: a figure of a single product opens its movements, from the compared date (or 1 January) to the stock date.
   const [drill, setDrill] = useState(null); // the product target and the units that were clicked
@@ -289,7 +279,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     <div className="flex-1 min-h-0 flex flex-col" data-testid="DynamicReportView">
       <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0">
         <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-          {ui('cancel')}
+          {ui('goBack')}
         </Button>
         <ExportButtons
           exporting={exporting}
@@ -322,11 +312,11 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
           onExpandAll={() => changeLevel(levels)}
           onCollapseAll={() => changeLevel(1)}
           onReset={reset}
-          collapsed={panel.collapsed}
-          onToggleCollapsed={togglePanel}
+          collapsed={tpl.collapsed}
+          onToggleCollapsed={tpl.onToggleCollapsed}
           activeFilterCount={activeFilterCount}
-          collapseRef={collapseRef}
-          expandRef={expandRef}
+          collapseRef={tpl.collapseRef}
+          expandRef={tpl.expandRef}
           data-testid="DynamicStockPanel__c51cea" />
 
         <main className="flex-1 min-w-0 overflow-auto p-4">
@@ -342,7 +332,10 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
               onClear={userChange}
               data-testid="ReportChips__stock" />
 
-            {shownError && <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>}
+            {shownError && <ReportError
+              className="mb-3"
+              testId="DynamicReportView__error"
+              data-testid="ReportError__be351d">{shownError}</ReportError>}
             {noRows && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
 
             {rows.length > 0 && (
@@ -365,6 +358,8 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
                   onSort={onSort}
                   totals={data?.totals ?? null}
                   currency={data?.kpis?.currency ?? null}
+                  groupBy={data?.groupBy ?? null}
+                  thenBy={data?.thenBy ?? null}
                   drillable={drillable}
                   onDrill={openDrill}
                   data-testid="DynamicStockTable__stock" />
@@ -382,6 +377,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
         scopeWarehouseNames={state._display_M_Warehouse_ID}
         currency={data?.kpis?.currency ?? null}
         clickedUnits={drill?.clickedUnits ?? null}
+        drillWidth={tpl.layout.drillWidth}
         session={telemetry.session}
         onClose={() => setDrill(null)}
         data-testid="DynamicStockDrillPanel__stock" />

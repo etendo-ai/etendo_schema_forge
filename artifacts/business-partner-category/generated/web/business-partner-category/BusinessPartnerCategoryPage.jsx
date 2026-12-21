@@ -7,6 +7,7 @@ import BusinessPartnerCategoryForm from './BusinessPartnerCategoryForm';
 import AccountingTable from './AccountingTable';
 import AccountingForm from './AccountingForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -343,7 +344,7 @@ export default function BusinessPartnerCategoryPage({ windowName, recordId, ...p
         formCardPadding="p-2"
         formScrollPaddingX="px-2"
         detailVisibleWhenCapability="showAccountingFields"
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BP_Group", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BP_Group", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "business-partner-category", tableName: "C_BP_Group", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         addLineGuard={(_, children) => children.length < 1}
         {...props} window={effectiveWindow}

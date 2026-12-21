@@ -36,6 +36,18 @@ describe('Field', () => {
   });
 });
 
+describe('Field htmlFor', () => {
+  it('names the control it points at, so the label finds the select', () => {
+    render(<Field label="Columnas" htmlFor="cols"><select id="cols" data-testid="cols"><option value="a">A</option></select></Field>);
+    expect(screen.getByLabelText('Columnas')).toBe(screen.getByTestId('cols'));
+  });
+
+  it('leaves the label unbound without htmlFor', () => {
+    render(<Field label="Columnas"><select data-testid="cols" /></Field>);
+    expect(screen.queryByLabelText('Columnas')).toBeNull();
+  });
+});
+
 describe('DateInput', () => {
   it('renders the label and forwards the ISO value/onChange', async () => {
     const user = userEvent.setup();

@@ -78,6 +78,7 @@ import { FORMER_STATEMENT_LENGTH, isValidFormerStatement, sanitizeFormerStatemen
 import { invalidateFiscalComputeCache } from '../../useFiscalAutoCompute.js';
 import { useAuthOptional } from '@/auth/AuthContext.jsx';
 import { AttachmentsTab, useAttachments } from '@/components/attachments';
+import { notifyAttachmentsChanged } from '@/components/attachments/attachmentsBus';
 import FmBoxes390 from './FmBoxes390.jsx';
 import FmSources390 from './FmSources390.jsx';
 import { emptySourcesFilter, sourcesFilterForBox } from './sources390.js';
@@ -452,9 +453,16 @@ export default function FmModel390Page({
   const busy = computing || saving || generating || presenting || creatingSubstitute;
   const layout = useMemo(() => getLayout390(payload?.taxReport?.layoutYear), [payload?.taxReport?.layoutYear]);
 
-  const { count: receiptCount = null, upload: uploadReceipt, list: listReceipts } = useAttachments({
+  const { count: receiptCount = null, upload: uploadReceipt } = useAttachments({
     tableName: FISCAL_DECL_TABLE, recordId: decl.id, token, apiBaseUrl, isActive: false, prefetchCount: true,
   });
+  // A justificante attached SERVER-side (the file validation's VALIDACION-…, the AEAT flow's
+  // justificante or TEST-justificante-…) is seen by no attachments view of this page on its own.
+  // Announced on the shared attachments bus, every view of the record reloads: this hook (the tab
+  // counter) and, when mounted, the Justificante tab's own list — both after invalidating the
+  // shared cache. Refreshing only this hook updated the counter and left the list stale until the
+  // declaration was reopened (DIR-05). Same mechanism as the 303 page's handleAeatAttached.
+  const announceReceiptAttached = () => notifyAttachmentsChanged({ tableName: FISCAL_DECL_TABLE, recordId: decl.id });
 
   // ── Data ──────────────────────────────────────────────────────────────────
   async function compute(inputsForRequest) {
@@ -532,7 +540,8 @@ export default function FmModel390Page({
   const display = useMemo(() => {
     if (!payload?.boxes) return { boxes: {}, mode: 'liquidation' };
     if (isSubmitted) return { boxes: toBoxMap(payload.boxes), mode: payload.mode ?? 'liquidation' };
-    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs);
+    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs,
+      { layoutYear: payload.taxReport?.layoutYear });
   }, [payload, aeatInputs, isSubmitted]);
   const summary = summaryOf(display.boxes, display.mode);
   const { resultColors, resultLabel, reconciliation } = resultView390(payload, summary, preload, t);
@@ -728,7 +737,7 @@ export default function FmModel390Page({
         const answered = [FILE_VALIDATION.ACCEPTED, FILE_VALIDATION.REJECTED].includes(result.validation?.outcome);
         if (answered) setIncidentsVersion(v => v + 1);
         // An accepted file leaves the validator's PDF (VALIDACION-…) in the Justificante tab.
-        if (result.validation?.outcome === FILE_VALIDATION.ACCEPTED) listReceipts?.();
+        if (result.validation?.outcome === FILE_VALIDATION.ACCEPTED) announceReceiptAttached();
         return result.validation ?? null;
       }
       return null;
@@ -1147,7 +1156,7 @@ export default function FmModel390Page({
           token={token}
           apiBaseUrl={apiBaseUrl}
           onResult={handleTelematicResult}
-          onAttached={() => listReceipts?.()}
+          onAttached={announceReceiptAttached}
           onIncidentsChanged={() => setIncidentsVersion(v => v + 1)}
           onClose={() => setShowAeatFlow(false)}
           data-testid="AeatSubmitFlow__74d2aa" />

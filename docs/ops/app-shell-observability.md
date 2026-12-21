@@ -88,6 +88,31 @@ The cookie is set on the parent domain (`.etendo.ai`), shared with the website's
 marketing asked. `feature_flag_evaluated` and `feature_flags_diagnostic` no longer go to Mixpanel
 (they were 72 % of the project's volume); Datadog keeps them.
 
+### HubSpot identifies the signed-in account (ETP-6736)
+
+HubSpot ties a browser to a contact only through its `hubspotutk` cookie, and the sign-up sends the
+cookie of the browser it ran in (ETP-6363). Whoever opens the "environment ready" mail on another
+device or browser, or signs in there with a password, was an anonymous visitor: the mail is sent by
+our backend, so its link carries no HubSpot tracking parameters.
+
+Once the signed-in account resolves, `src/lib/marketing/hubspot.js` queues HubSpot's
+`identify` with the account's address, then `setPath` (the path only: the query string may carry a
+login link or invitation token) and `trackPageView`, which sends it. It is called from both places
+that publish the account to analytics (`useAccountIdentity.js` and `bootstrap.js`); the sign-out
+(`useLogout.js`) forgets it. Rules:
+
+- Only where GTM loaded (`app.etendo.ai`; never a portal page), and never in a support session,
+  even one started after the page loaded: that browser is the support agent's.
+- Only after the visitor accepts the **Analytics** category of the cookie banner, the same
+  listener Mixpanel waits for. A visitor who never accepts is never identified.
+- Once per address and page load: one extra HubSpot page view per sign-in or reload.
+- The address goes only to HubSpot, which already holds it as the contact's. It never enters the
+  dataLayer, Google Analytics or Mixpanel (see [Privacy Rules](#privacy-rules)).
+
+It cannot be checked on a developer machine (GTM loads only on the production host); in
+production, the contact's timeline shows the visit after signing in on a new browser and accepting
+the banner.
+
 | Variable | Description |
 |----------|-------------|
 | `VITE_MIXPANEL_ALLOW_LOCAL` | Set to `true` to let Mixpanel emit from a non-production host (local validation only). Off by default. |
@@ -279,15 +304,15 @@ Its value (36 characters) stays under the gateway's opaque-value scrub. `errorCo
 | `report_filter_applied` | One per user change, when its result is visible or its request failed. Never for the defaults, "Limpiar filtros" or a change whose request was replaced inside the debounce | `type` (`period`, `organization`, `account_level`, `business_partner`, `product`, `comparison`, `columns`), `outcome`, `durationMs` (none for `account_level` and `comparison`: nothing loads), `errorCode`, `account_id` |
 | `report_group_toggled` | A row folded or unfolded, expand all, collapse all | `type` (`expand`, `collapse`, `expand_all`, `collapse_all`), `outcome: success`, `account_id` |
 | `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens; in the Stock report (ETP-6417) `movements` and `document` are both timed from the click to the answer of their query, `document` answered at once, without a duration, when its source has no document query), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
-| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`; the Stock report folds the panel itself with `auto_comparison`, a comparison with both measures on a narrow screen, ETP-6417), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
+| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`; the Stock report folds the panel with the same `auto_compare`, at any width and with any measure, ETP-6417; before that fix it emitted its own `auto_comparison`, only with both measures on a narrow screen), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
 
-### Stock report telemetry (ETP-6417, flag `dynamic-reports`)
+### Stock report telemetry (ETP-6417, flag `dynamic-stock-report`)
 
 The interactive Stock report (`DynamicStockView`) emits the same five `report_*` events through `reportTelemetry.js`, with these differences from the accounting reports:
 
 - **`specName` is `stock_report`**, not the report id (`inventory-stock-report`). It breaks the "specName = report id" convention above. Decision pending with QA under **D4** (the KPI definition): either keep `stock_report` and teach the KPI formulas, or switch to the report id. The `etendo-kpis` `eng_report_*` formulas only cover the three accounting reports today.
 - **`report_filter_applied.type`** values: `date`, `warehouse`, `category`, `product`, `include_zero`, `grouping` (`groupBy` and `thenBy`), `measure`, `comparison` (`compare` and `compareDate`). The measure sends no request, so it is emitted at once with `outcome: success` and no `durationMs`. The defaults and "Limpiar filtros" emit nothing.
-- **`report_panel_toggled.trigger`** adds `auto_comparison`: turning a comparison on collapses the panel when `measure` is both and the viewport is narrower than 1440 px (with a toast). `user` is the button; `auto_columns` does not exist here.
+- **`report_panel_toggled.trigger`** is `auto_compare` here: turning a comparison on collapses the panel at any width and with any `measure` (with a toast; the contract's `layout.autoCollapseOn: ["compare"]`, the engine's `useReportLayout`). `user` is the button; `auto_columns` does not exist here. `auto_comparison` (the first version, ETP-6417: only both measures on a screen narrower than 1440 px) is no longer emitted.
 - **`report_drilldown`** `type` is `movements` (a product's movements opened; timed from the click to the answer of the `inventory-stock-movements` query) or `document` (a movement's source document; timed to the answer of `inventory-stock-document`, or answered at once without a duration when its source has no document query). `outcome`: `success`; `error` with `errorCode` `query_failed` (the drill query failed) or `popup_blocked` ("Abrir en Etendo" returned no tab); `no_document` when the source has no document query **and** no window to open (end of the path, e.g. a production).
 - `report_group_toggled` and `report_opened` behave as for the other reports.
 
@@ -315,6 +340,16 @@ The rating events fire only after the rating endpoint answered 200, and only whe
 changes: rating the same thumb again, or adding the optional comment to a thumbs down, sends nothing
 new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
 is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
+
+### Custom fields events (ETP-6592, flag `custom-fields`)
+
+Usage signal of KR3.2 (custom fields without development). Defined in `observability/events.js`;
+both carry only the window and counts or codes: never a field name, id, option or value.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `custom_field_values_saved` | A record's custom-fields tab saved successfully (`CustomFieldsTab`); a refused save or a save with nothing changed sends none | `specName` (the record's window), `count` (fields the save carried) |
+| `custom_field_definition_saved` | An administrator created or edited a field in Settings → Custom fields (`CustomFieldsSettingsPage`), after the write succeeded | `operation` (`create`, `update`), `specName` (the field's window), `type` (data type code `T`, `N`, `D`, `L`) |
 
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
@@ -546,6 +581,10 @@ Payloads are normalized before providers receive them:
   `/sales-order/:recordId`.
 - Nested opaque IDs are emitted as `:id`.
 
+The one place an address leaves the app for a marketing tool is HubSpot's `identify`
+(see [HubSpot identifies the signed-in account](#hubspot-identifies-the-signed-in-account-etp-6736)),
+which never goes through the gateway or the dataLayer.
+
 Do not pass free-form user-entered values to `track`, `page`, or future business
 events. Add new event fields to the allowlist only when they are stable,
 non-sensitive product metadata.
@@ -589,6 +628,16 @@ for a session lost while the shell stays mounted, from `clearSessionScopedState`
 never copied from another tenant. `session_started` is not sent if the session changed while
 the group calls were in flight. Policy: the three keys are in the allowlist of `payload.js`;
 names and emails are dropped.
+
+**Context written before telemetry starts (ETP-6578).** `initBrowserObservability` waits up to
+`FLAGS_READY_WAIT_MS` for the flags before `initObservability`, and with a restored session the
+shell mounts first: these hooks, `useTenantTypeContext` and `useAccountIdentity`
+(`internal_user`) have already written the context by then and do not write it again.
+`initObservability` therefore merges its page config (`app`, `environment`, `hostname`,
+`mockMode`, which win their own keys) over the context already written, instead of replacing
+it. Before ETP-6578 it replaced it, and every event of such a page load went out without
+`ad_user_id`, `role_groups` and `internal_user` (~40 % of the Movimientos tab opens of the
+productive client in 2026-11). A key cleared before init stays cleared.
 
 **Sources.** `ad_user_id` is `useAuth().userId` and `etgo_account_id` is
 `useAuth().etgoAccountId`, both mapped by `schema_forge_core` from the session payload
@@ -973,6 +1022,18 @@ reads it off the `/me` call it already makes on each load (`useSupportSessionSyn
 on the next load after the milestone, not on the action itself. GA attributes it by its cookie, so
 the delay does not change the attribution. The 30-day limit keeps accounts active before the event
 shipped from reporting old milestones as new conversions.
+
+**Internal traffic (ETP-6648).** GA4's "Internal Traffic" filter drops events carrying
+`traffic_type = internal`. The backend decides who is internal (`com.etendoerp.go`
+`InternalAccounts`: the internal domains of `etendo.go.kpi.internal.email.domains`, a `+qa…`/`+test…`
+alias or `mailinator.com`, or the server-side list `etendo.go.internal.test.accounts`) and `/me`
+returns only the answer, `isInternal`. On that read (`useSupportSessionSync`) the app pushes
+`{ traffic_type: 'internal' }` once per load, every later event repeats it, and the logout clears it
+(`{ traffic_type: undefined }`). It also writes the cookie `etendo_internal=1` (`Domain=.etendo.ai`,
+`Path=/`, 90 days, `Secure`, `SameSite=Lax`, not `HttpOnly`) so the website's GTM leaves the team's
+browsers out too; it holds nothing else and survives the logout, since it marks the browser. A real
+account gets neither. Not covered: `sign_up` and `login` themselves, pushed by the register step of
+`etendo-go-core` before `/me` is read.
 
 
 ## Feature usage and backend correlation (ETP-5646)

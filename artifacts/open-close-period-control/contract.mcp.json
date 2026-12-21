@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.9.0",
   "generatedAt": "2026-06-25T12:12:33.694Z",
   "updatedAt": "2026-06-26T11:11:25.752Z",
-  "contractChecksum": "4690ffca1435bb92",
+  "contractChecksum": "7b1d93ff674f4af0",
   "apiPrediction": {
     "specName": "open-close-period-control",
     "baseUrl": "/sws/neo/open-close-period-control",

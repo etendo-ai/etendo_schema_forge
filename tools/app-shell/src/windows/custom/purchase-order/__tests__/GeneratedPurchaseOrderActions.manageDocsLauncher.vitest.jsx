@@ -340,12 +340,64 @@ describe('CreateDocsModal — title follows what is pending', () => {
     expect(screen.queryByText('poManageReceipt')).not.toBeInTheDocument();
   });
 
+  // ETP-6760 — the popup is the generic ActionChoiceModal: with ONE pending action it is the
+  // single-option confirmation (static card, no checkbox, primary live on open); with BOTH it is
+  // a checkbox choice whose primary stays disabled until a card is ticked. The decision chain is
+  // evaluated in PurchaseOrderActions.test.js; this renders it, which is what the user sees.
+  describe('CreateDocsModal — checkbox vs sole action (rendered)', () => {
+    const derivedFor = (needsReceipt, needsInvoice) => ({
+      receiptsComplete: [], invoicesComplete: [],
+      qtyOrdered: 10, qtyDelivered: 0, qtyPending: 10,
+      totalOrder: 500, totalInvoiced: 0, totalPending: 500,
+      needsReceipt, needsInvoice, lineCount: 2,
+    });
+    const renderModal = (derived) => render(
+      <CreateDocsModal
+        orderId="po-launcher-1"
+        data={ORDER()}
+        base="/sws/neo"
+        currency="EUR"
+        derived={derived}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    );
+
+    it.each([
+      ['receipt only', true, false, 'purchase-order-docs-receipt-card', 'purchase-order-docs-invoice-card'],
+      ['invoice only', false, true, 'purchase-order-docs-invoice-card', 'purchase-order-docs-receipt-card'],
+    ])('%s pending: one card without a checkbox and the primary live on open', (_l, needsReceipt, needsInvoice, present, absent) => {
+      renderModal(derivedFor(needsReceipt, needsInvoice));
+
+      expect(screen.getByTestId('purchase-order-docs-modal')).toBeInTheDocument();
+      expect(screen.getByTestId(present)).toBeInTheDocument();
+      expect(screen.queryByTestId(absent)).not.toBeInTheDocument();
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'create' })).toBeEnabled();
+      expect(screen.getByText('soGenerateDocsImplied')).toBeInTheDocument();
+    });
+
+    it('both pending: two checkbox cards, nothing ticked, primary disabled until one is ticked', async () => {
+      renderModal(derivedFor(true, true));
+
+      expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+      expect(screen.getByText('soGenerateDocs')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'create' })).toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('purchase-order-docs-invoice-card'));
+      });
+
+      expect(screen.getByRole('button', { name: 'create' })).toBeEnabled();
+    });
+  });
+
   it('falls back to the generic title when the dialog is opened with nothing pending', () => {
     const derived = {
       receiptsComplete: [], invoicesComplete: [],
       qtyOrdered: 0, qtyDelivered: 0, qtyPending: 0,
       totalOrder: 0, totalInvoiced: 0, totalPending: 0,
-      needsReceipt: false, needsInvoice: false,
+      needsReceipt: false, needsInvoice: false, lineCount: null,
     };
     render(
       <CreateDocsModal

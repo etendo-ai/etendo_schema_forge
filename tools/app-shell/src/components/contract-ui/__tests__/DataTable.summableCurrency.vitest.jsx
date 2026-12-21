@@ -102,6 +102,18 @@ describe('DataTable — summable opt-out (ETP-5245)', () => {
     expect(footerCells()[1]).toContain('198,47');
   });
 
+  it('renders a column footer() node in its footer cell and still sums the amount columns (ETP-5592)', () => {
+    const columns = [
+      { key: 'name', label: 'Name', type: 'string', footer: () => <span data-testid="custom-footer">Total label</span> },
+      { ...COST_COL },
+    ];
+    render(<DataTable columns={columns} data={MIXED_ROWS.map((r, i) => ({ ...r, name: `n${i}` }))} showFooterTotals />);
+    const cells = footerCells();
+    expect(screen.getByTestId('custom-footer').closest('tfoot')).not.toBeNull();
+    expect(cells[1]).toBe('Total label'); // cell 0 is the leading spacer, as in the sibling tests
+    expect(cells[2]).toContain('198,47');
+  });
+
   it('renders NO footer row at all when the only amount column declares summable: false', () => {
     render(<DataTable columns={[{ ...COST_COL, summable: false }]} data={MIXED_ROWS} />);
     expect(footerCells()).toBeNull();

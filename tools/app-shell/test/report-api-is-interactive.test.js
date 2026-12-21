@@ -1,9 +1,10 @@
+// @covers tools/app-shell/vite-plugins/report-api.js
 /**
  * ETP-5013 — drill-down affordances (blue + underlined link styling on
  * `.account-link`/`.gl-date-link`/`.entry-link`/`.bp-drilldown-link`/
  * `.doc-link` spans) must only render for the on-screen preview, where the
- * span's `onclick` postMessage actually reaches a listening parent window.
- * PDF/Excel/CSV are static exports — the exact same `onclick` does nothing
+ * span's `data-report-action` link actually reaches a listening parent window.
+ * PDF/Excel/CSV are static exports — the exact same `data-report-action` is inert
  * there, so showing the link style was a false "this is clickable"
  * affordance on a dead control.
  *

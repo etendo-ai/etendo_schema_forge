@@ -158,12 +158,56 @@ describe('expansionForLevel with maxIndent', () => {
       expect(fold(rows)[0].result).toEqual({ onTheFly: 30, posted: 30 });
     });
 
+    describe('result scope and start (ETP-6405)', () => {
+      const withRes = (res) => ({ onTheFly: res.onTheFly, posted: res.posted, ...res.meta });
+      const rleaf = (id, parentId, value, amount, onTheFly, meta = {}, cellMeta = meta) => ({
+        node_id: id, parentId, elementlevel: 'S', value, amount,
+        cells: [{ amount, result: { onTheFly, posted: amount - onTheFly, ...cellMeta, sly: { onTheFly: 5, posted: 1, ...cellMeta }, prev: { onTheFly: 2, posted: 1, ...cellMeta } } }],
+        result: withRes({ onTheFly, posted: amount - onTheFly, meta }),
+      });
+      const hd = (id, amount) => ({ node_id: id, parentId: null, elementlevel: 'C', value: '1', amount, cells: [{ amount, sly: { amount: 6 }, prev: { amount: 3 } }] });
+      const PRIOR = { scope: 'prior', from: '2024-01-01' };
+
+      it('a row of a prior descendant alone folds to scope prior with its from (row and every cell part)', () => {
+        const [p] = fold([hd('P', 40), rleaf('L', 'P', '120', 40, 30, PRIOR)]);
+        expect(p.result).toEqual({ onTheFly: 30, posted: 10, scope: 'prior', from: '2024-01-01' });
+        const r = p.cells[0].result;
+        expect(r).toMatchObject({ scope: 'prior', from: '2024-01-01' });
+        expect(r.sly).toMatchObject({ scope: 'prior', from: '2024-01-01' });
+        expect(r.prev).toMatchObject({ scope: 'prior', from: '2024-01-01' });
+      });
+
+      it('129 together with the prior account folds to mixed, keeping the prior from', () => {
+        const [p] = fold([hd('P', 100), rleaf('L1', 'P', '129', 60, 60), rleaf('L2', 'P', '120', 40, 30, PRIOR)]);
+        expect(p.result).toMatchObject({ onTheFly: 90, scope: 'mixed', from: '2024-01-01' });
+        expect(p.cells[0].result).toMatchObject({ scope: 'mixed', from: '2024-01-01' });
+        expect(p.cells[0].result.sly).toMatchObject({ scope: 'mixed', from: '2024-01-01' });
+      });
+
+      it('only 129 keeps the previous shape: no scope / from keys anywhere', () => {
+        const [p] = fold([hd('P', 60), rleaf('L1', 'P', '129', 60, 60)]);
+        expect(p.result).toEqual({ onTheFly: 60, posted: 0 });
+        expect('scope' in p.result || 'from' in p.result).toBe(false);
+        expect('scope' in p.cells[0].result || 'from' in p.cells[0].result).toBe(false);
+        expect('scope' in p.cells[0].result.sly).toBe(false);
+      });
+
+      it('a prior descendant without from folds to scope prior and no from key', () => {
+        const [p] = fold([hd('P', 40), rleaf('L', 'P', '120', 40, 30, { scope: 'prior' })]);
+        expect(p.result.scope).toBe('prior');
+        expect('from' in p.result).toBe(false);
+      });
+    });
+
     it('an interleaved range gets no foldedRange; the contiguous one keeps it', () => {
       const rows = [head('X', null, '43', 5), leaf('X1', 'X', '430', 3), leaf('X2', 'X', '432', 2), head('Y', null, '44', 7), leaf('Y1', 'Y', '431', 7)];
       const [x, y] = fold(rows);
       expect(x.foldedRange).toBeUndefined();
       expect(y.foldedRange).toEqual({ from: '431', to: '431' });
-      expect(fold(rows, ['X', 'Y']).some((r) => r.foldedRange)).toBe(false);
+      // ETP-6722 obs 2: an open row keeps its subtree range too, under the same exactness rule.
+      const open = fold(rows, ['X', 'Y']);
+      expect(open.find((r) => r.node_id === 'X').foldedRange).toBeUndefined();
+      expect(open.find((r) => r.node_id === 'Y').foldedRange).toEqual({ from: '431', to: '431' });
     });
   });
 });

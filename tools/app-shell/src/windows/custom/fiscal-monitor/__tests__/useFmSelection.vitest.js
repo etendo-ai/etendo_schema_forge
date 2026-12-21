@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@phosphor-icons/react', () => ({ WarningIcon: () => null, ArrowUpRightIcon: () => null }));
 vi.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }) => children,

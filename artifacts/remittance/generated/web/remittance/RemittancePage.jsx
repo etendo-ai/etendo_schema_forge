@@ -298,6 +298,7 @@ export default function RemittancePage({ windowName, recordId, ...props }) {
         breadcrumb={breadcrumb}
       api={api}
         formFooter={RemittanceSepaFileData}
+        hideDeleteWhenComplete
         hidePrint
         noHeaderBorder
         customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "REM_Remittance", config: {} } }]}
@@ -330,7 +331,7 @@ export default function RemittancePage({ windowName, recordId, ...props }) {
       subsetFilters={[{"label":"remittanceTabAll"},{"label":"remittanceTabCollections","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payinAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"},{"label":"remittanceTabPayments","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payoutAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"}]}
       hidePrint
       labelOverrides={labelOverrides}
-      rowQuickActions={{"actions":{"duplicate":{"show":false},"email":{"show":false}}}}
+      rowQuickActions={{"actions":{"delete":{"show":true,"visibleWhen":"@RemittanceStatus@='PE'"},"duplicate":{"show":false},"email":{"show":false}}}}
       sendDocument={{"enabled":false}}
       listSortBy="transactionDate desc"
       {...props} window={effectiveWindow}

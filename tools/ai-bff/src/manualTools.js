@@ -1,5 +1,6 @@
 import { tool } from 'ai';
 import { z } from 'zod';
+import { fixMarkdownEscapes } from './answerSanitizer.js';
 
 /**
  * Native support (flag `copilot-native-support`, plan 11-30 F1): the Copilot answers how-to and
@@ -99,10 +100,10 @@ export function parseManualNav(yamlText, locale = DOCS_LOCALE) {
   return pages;
 }
 
-/** Trim a manual page for the model: no front matter, no HTML comments, bounded size. */
+/** Trim a manual page for the model: no front matter, no HTML comments, no markdown escapes ("VERI\*FACTU"), bounded size. */
 export function trimManualPage(markdown, max = MAX_PAGE_CHARS) {
   let text = String(markdown || '').replace(/\r\n/g, '\n');
-  text = text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->/g, '').trim();
+  text = fixMarkdownEscapes(text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->/g, '').trim());
   if (text.length <= max) return { content: text, truncated: false };
   return { content: `${text.slice(0, max).trimEnd()}\n…`, truncated: true };
 }

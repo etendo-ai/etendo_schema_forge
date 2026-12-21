@@ -40,6 +40,16 @@ export const TOTALS_RIGHT_PADDING = 'clamp(0px, calc(100% - 456px), 48px)';
  *                            IS actively pending/being edited, the live recompute below is used as
  *                            before — nobody reported that transient in-progress number as wrong,
  *                            only what's shown once something is saved.
+ *   splitTaxRows           — optional [{ key, label, amount }]: document-level tax amounts that
+ *                            no line carries (e.g. the import taxes of a purchase invoice with DUA,
+ *                            ETP-6284), shown on rows of their own. They are inside the persisted
+ *                            grand total, so on the baseline the tax row shows the rest; the live
+ *                            recompute (a line being edited) never contains them, so there they are
+ *                            ADDED to the tax rows and the grand total — the panel shows the same
+ *                            rows, and a total that keeps them, in both modes. The tax row is then
+ *                            labelled `taxLabelWhenSplit`. Empty / all zero → one tax row.
+ *   taxLabelWhenSplit      — optional label of the tax row while split rows are shown (default:
+ *                            the generic "tax" label).
  */
 // Resolves the net/tax/grand totals shown when a persisted baseline is used
 // (see the `persistedTotals` prop doc above for the full rationale). Extracted
@@ -54,6 +64,22 @@ export const TOTALS_RIGHT_PADDING = 'clamp(0px, calc(100% - 456px), 48px)';
 // division introduced a rounding residue that silently undercut the displayed Subtotal
 // by 1 cent on completed documents (and on an invoice created from an
 // already-discounted order) — see docs/plans/2026-09-17-etp5292-total-discount-rounding-fix-plan.md.
+/**
+ * Splits the tax amount into the generic row and the `splitTaxRows` (non-zero amounts only). Only
+ * the persisted baseline carries those amounts; anything else keeps a single row.
+ */
+export function splitTaxAmount(taxAmt, splitTaxRows, useBaseline) {
+  const rows = taxAmt != null
+    ? (splitTaxRows ?? []).filter(r => Number(r?.amount))
+    : [];
+  if (rows.length === 0) return { mainTax: taxAmt, rows: [], addToTotal: 0 };
+  const extra = rows.reduce((acc, r) => acc + Number(r.amount), 0);
+  // Baseline: already inside the persisted tax and total. Live: outside both, so they are added.
+  return useBaseline
+    ? { mainTax: Math.round((taxAmt - extra) * 100) / 100, rows, addToTotal: 0 }
+    : { mainTax: taxAmt, rows, addToTotal: Math.round(extra * 100) / 100 };
+}
+
 function resolvePersistedTotals(recomputed, persistedTotals, totalDiscountPct) {
   const factor = 1 - (totalDiscountPct || 0) / 100;
   const persistedNet = persistedTotals.netSubtotal;
@@ -77,6 +103,8 @@ export default function DocumentTotalsPanel({
   totalDiscountPct = 0,
   onTotalDiscountChange,
   persistedTotals = null,
+  splitTaxRows = null,
+  taxLabelWhenSplit = null,
 }) {
   const ui = useUI();
   const [totalDiscountOpen, setTotalDiscountOpen] = useState(totalDiscountPct > 0);
@@ -138,6 +166,12 @@ export default function DocumentTotalsPanel({
   // "always subtract" expression — that mix-up is exactly what silently
   // undercounted the baseline Subtotal by 1 cent (see resolvePersistedTotals's
   // own comment above).
+  const taxSplit = splitTaxAmount(taxAmt, splitTaxRows, useBaseline);
+  const isTaxSplit = taxSplit.rows.length > 0;
+  const shownGrandTotal = grandTotal != null && taxSplit.addToTotal
+    ? Math.round((grandTotal + taxSplit.addToTotal) * 100) / 100
+    : grandTotal;
+
   const liveSubtotal = totalDiscountAmt != null ? netSubtotal - totalDiscountAmt : netSubtotal;
   const displaySubtotal = useBaseline ? netSubtotal : liveSubtotal;
 
@@ -251,13 +285,19 @@ export default function DocumentTotalsPanel({
           )}
 
           {/* Tax */}
-          {taxAmt != null && taxAmt !== 0 && (
+          {taxAmt != null && (taxAmt !== 0 || isTaxSplit) && (
             <>
               {divider}
               <div className="flex justify-between py-2 px-2" data-testid="totals-row-tax">
-                <span className="text-muted-foreground">{ui('tax')}</span>
-                <span className="tabular-nums" data-testid="totals-row-tax-value">{fmt(taxAmt)}</span>
+                <span className="text-muted-foreground">{isTaxSplit && taxLabelWhenSplit ? taxLabelWhenSplit : ui('tax')}</span>
+                <span className="tabular-nums" data-testid="totals-row-tax-value">{fmt(taxSplit.mainTax)}</span>
               </div>
+              {taxSplit.rows.map(row => (
+                <div key={row.key} className="flex justify-between py-2 px-2" data-testid={`totals-row-tax-${row.key}`}>
+                  <span className="text-muted-foreground">{row.label}</span>
+                  <span className="tabular-nums" data-testid={`totals-row-tax-${row.key}-value`}>{fmt(Number(row.amount))}</span>
+                </div>
+              ))}
             </>
           )}
 
@@ -267,7 +307,7 @@ export default function DocumentTotalsPanel({
               {divider}
               <div className="flex justify-between py-2 px-2 font-semibold" data-testid="totals-row-total">
                 <span>{ui('total')}</span>
-                <span className="tabular-nums" data-testid="totals-row-total-value">{fmt(grandTotal)}</span>
+                <span className="tabular-nums" data-testid="totals-row-total-value">{fmt(shownGrandTotal)}</span>
               </div>
             </>
           )}

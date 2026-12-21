@@ -42,7 +42,29 @@ export function neutralizeSpreadsheetCell(value) {
  */
 export function csvField(value) {
   var s = neutralizeSpreadsheetCell(value);
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/**
+ * ETP-6719 — the CSV column separator: always ';', whatever the render's language (QA: the CSV must not depend on
+ * the language), because a Spanish Excel splits a double-clicked CSV on ';' and reads ',' as the decimal. A
+ * template writes a bare `{{csvSep}}`. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvSep() {
+  return ';';
+}
+
+/**
+ * ETP-6719 — a CSV number cell: a plain number (`-57.27`, `2504.85`, `3`) is written with a decimal comma
+ * (`-57,27`) in every language and NOT neutralized, since a leading '-' prefixed with an
+ * apostrophe would turn the amount into text. Anything that is not a plain number goes through csvField. Round
+ * first with round2/fixed2 (`{{{csvNum (fixed2 x)}}}`): this helper never rounds. No thousands separator, so
+ * Excel reads the cell as a number. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvNum(value) {
+  const s = value == null ? '' : String(value);
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return csvField(value);
+  return s.replace('.', ',');
 }
 
 /**
@@ -100,8 +122,13 @@ export function createReportHelpers({ numberFormat } = {}) {
     _prevGroupValues = {};
   }
 
+  // A date-only value is a calendar date: split it, never `new Date()` it — that
+  // reads it as UTC midnight and shows the previous day under a negative UTC
+  // offset (CLAUDE.md date-only rule).
   function formatDate(value) {
     if (value == null || value === '') return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
     var d = new Date(value);
     if (isNaN(d.getTime())) return String(value);
     return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
@@ -340,10 +367,37 @@ export function createReportHelpers({ numberFormat } = {}) {
     return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
   }
 
+  // ETP-6722 CP-13 — Excel's "0.00%" format multiplies by 100, so a percentage is written as its ratio ('' when none).
+  // Mirrored in JSREPORT_HELPER_SOURCES.
+  function pctRatio(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    return Number((num / 100).toFixed(6));
+  }
+
+  // ETP-6722 CP-13 — a worksheet named after the report: <table name="{{sheetName meta.title}}">. Excel allows 31
+  // characters and none of []:*?/\. Mirrored in JSREPORT_HELPER_SOURCES.
+  function sheetName(title) {
+    return String(title || 'Report').replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31);
+  }
+
   // CSV text of round2: always 2 decimals, dot separator, '' when there is no value.
   function fixed2(value) {
     var r = round2(value);
     return r === '' ? '' : r.toFixed(2);
+  }
+
+  // ETP-6417 CP-34 — CSV / Excel text of a percentage with ONE decimal ("5.1", "0.0", "-12.3"), half away from zero, never
+  // "-0.0", '' when there is no value. No "%" sign: the column header says it. Mirrored in JSREPORT_HELPER_SOURCES.
+  function fixed1(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    const abs = Math.abs(num);
+    const shifted = Number(abs + 'e1');
+    const out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+    return (num < 0 && out !== 0 ? -out : out).toFixed(1);
   }
 
   return {
@@ -363,6 +417,8 @@ export function createReportHelpers({ numberFormat } = {}) {
     sumRowsByCategory,
     translateDocType,
     csvField,
+    csvSep,
+    csvNum,
     periodLabel,
     periodOrder,
     periodPages,
@@ -374,7 +430,37 @@ export function createReportHelpers({ numberFormat } = {}) {
     round2,
     numCellType,
     fixed2,
+    fixed1,
+    pctRatio,
+    sheetName,
   };
+}
+
+/**
+ * Fiscal QR modes and the header key holding the URL each one encodes verbatim.
+ *
+ * - `verifactu` (ETP-4912): the AEAT validation URL, `C_Invoice.EM_Etvfac_Qr_Url`.
+ * - `ticketbai` (ETP-6598): the TicketBAI QR URL of the Diputacion Foral,
+ *   `C_Invoice.EM_Tbai_Url` (set by com.smf.ticketbai `SynchronizeUtils`).
+ *
+ * Both are stored by the classic module that owns the fiscal system, both are encoded
+ * as-is (never rebuilt here), and both print at the same QR geometry: TicketBAI asks
+ * for an ISO/IEC 18004 symbol at error-correction level M between 30x30 and 40x40mm,
+ * which the VERI*FACTU 40mm / level M encoding satisfies.
+ */
+const FISCAL_QR_URL_KEYS = Object.freeze({
+  verifactu: 'verifactu_qr_url',
+  ticketbai: 'ticketbai_qr_url',
+});
+
+/**
+ * @param {object} [header] Document header row.
+ * @returns {string|null} The header key holding the fiscal QR URL, or null when the
+ *          header is not in a fiscal QR mode.
+ */
+function fiscalQrUrlKey(header) {
+  if (!header || typeof header.qr_mode !== 'string') return null;
+  return Object.hasOwn(FISCAL_QR_URL_KEYS, header.qr_mode) ? FISCAL_QR_URL_KEYS[header.qr_mode] : null;
 }
 
 /**
@@ -393,7 +479,8 @@ export function createReportHelpers({ numberFormat } = {}) {
  * EndpointResolver owns that choice. When the column is still empty (the invoice has
  * no Registro de Facturacion yet) we return '' so that NO QR is rendered at all,
  * rather than falling back to the internal string: a non-AEAT QR must never appear
- * on a Verifactu invoice (ETP-4912).
+ * on a Verifactu invoice (ETP-4912). TicketBAI invoices (`qr_mode === 'ticketbai'`)
+ * follow the same rule with `header.ticketbai_qr_url` (ETP-6598).
  *
  * @param {object} [header] Document header row.
  * @returns {string} The AEAT URL for Verifactu invoices ('' when not issued yet);
@@ -402,8 +489,10 @@ export function createReportHelpers({ numberFormat } = {}) {
  */
 export function buildDocumentQrText(header) {
   if (!header || typeof header !== 'object') return 'no data';
-  if (header.qr_mode === 'verifactu') {
-    return typeof header.verifactu_qr_url === 'string' ? header.verifactu_qr_url.trim() : '';
+  const fiscalUrlKey = fiscalQrUrlKey(header);
+  if (fiscalUrlKey) {
+    const url = header[fiscalUrlKey];
+    return typeof url === 'string' ? url.trim() : '';
   }
   const docDate = header.dateinvoiced || header.dateordered || header.movementdate || header.paymentdate;
   const docAmount = header.grandtotal || header.amount;
@@ -427,8 +516,8 @@ export function buildDocumentQrText(header) {
 const VERIFACTU_QR_PX = 400;
 
 /**
- * QR encoding options for a document header. Verifactu invoices follow the AEAT
- * spec; everything else keeps the historical `{ width: 120, margin: 1 }` untouched
+ * QR encoding options for a document header. Fiscal QRs (Verifactu, TicketBAI) follow
+ * the AEAT spec, which also meets TicketBAI's; everything else keeps the historical `{ width: 120, margin: 1 }` untouched
  * (its output is asserted byte for byte by the other seven print-* reports' tests).
  *
  * Returns a FRESH object on every call, never a shared constant: `QRCode.toDataURL`
@@ -439,7 +528,7 @@ const VERIFACTU_QR_PX = 400;
  * @returns {object} Options for `QRCode.toDataURL`.
  */
 function buildQrEncodeOptions(header) {
-  if (header && header.qr_mode === 'verifactu') {
+  if (fiscalQrUrlKey(header)) {
     return { width: VERIFACTU_QR_PX, margin: 1, errorCorrectionLevel: 'M' };
   }
   return { width: 120, margin: 1 };
@@ -529,6 +618,8 @@ const JSREPORT_HELPER_SOURCES = {
 }`,
   formatDate: `function formatDate(value) {
   if (value == null || value === '') return '';
+  var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(value));
+  if (m) return m[3] + '/' + m[2] + '/' + m[1];
   var d = new Date(value);
   if (isNaN(d.getTime())) return String(value);
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
@@ -612,7 +703,15 @@ const JSREPORT_HELPER_SOURCES = {
   var i = 0;
   while (i < s.length && triggers.indexOf(s.charAt(i)) < 0 && /[\\s\\uFEFF]/.test(s.charAt(i))) i++;
   if (i < s.length && triggers.indexOf(s.charAt(i)) >= 0) s = "'" + s;
-  return /[",\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}`,
+  csvSep: `function csvSep() {
+  return ';';
+}`,
+  csvNum: `function csvNum(value) {
+  var s = value == null ? '' : String(value);
+  if (!/^-?\\d+(\\.\\d+)?$/.test(s)) return csvField(value);
+  return s.replace('.', ',');
 }`,
   round2: `function round2(value) {
   if (value == null || value === '') return '';
@@ -626,9 +725,27 @@ const JSREPORT_HELPER_SOURCES = {
   numCellType: `function numCellType(value) {
   return value == null || value === '' || !isFinite(Number(value)) ? 'string' : 'number';
 }`,
+  pctRatio: `function pctRatio(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  return Number((num / 100).toFixed(6));
+}`,
+  sheetName: `function sheetName(title) {
+  return String(title || 'Report').replace(/[\\[\\]:*?\\/\\\\]/g, ' ').slice(0, 31);
+}`,
   fixed2: `function fixed2(value) {
   var r = round2(value);
   return r === '' ? '' : r.toFixed(2);
+}`,
+  fixed1: `function fixed1(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  var abs = Math.abs(num);
+  var shifted = Number(abs + 'e1');
+  var out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+  return (num < 0 && out !== 0 ? -out : out).toFixed(1);
 }`,
   periodLabel: `function periodLabel(period, columns, locale, totalLabel) {
   if (!period) return '';

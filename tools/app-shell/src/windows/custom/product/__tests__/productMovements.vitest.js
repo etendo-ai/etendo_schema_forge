@@ -15,8 +15,7 @@ import {
   MOVEMENT_BUCKETS,
   buildMovementsQuery,
   buildTypeLabelOrder,
-  formatProcessTime,
-  movementDateTime,
+  formatMovementDateTime,
   isMovementsSortKey,
   isStorableProduct,
   isUnfilteredMovements,
@@ -26,6 +25,13 @@ import {
   shouldShowMovementsTab,
   signedQuantity,
 } from '../productMovements';
+
+// The criteria carry the client's UTC offset and the row time is shown in the browser's zone, so the file runs in
+// a fixed zone (Cordoba, UTC-3, no DST); the blocks that need another one switch it themselves and restore it.
+const originalTz = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Argentina/Cordoba'; });
+afterAll(() => { if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz; });
+const CORDOBA = 'America/Argentina/Cordoba';
 
 const parse = (path) => {
   const [route, query] = path.split('?');
@@ -94,8 +100,8 @@ describe('productMovements (ETP-5889)', () => {
     it('turns the default period (last 7 days) into 7 calendar days, both ends included', () => {
       expect(DEFAULT_MOVEMENTS_PERIOD).toEqual({ presetId: 'last7' });
       expect(buildMovementsCriteria({ dateRange: DEFAULT_MOVEMENTS_PERIOD })).toEqual([
-        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-10-22' },
-        { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: '2026-10-28' },
+        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-10-22', minutesTimezoneOffset: -180 },
+        { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: '2026-10-28', minutesTimezoneOffset: -180 },
       ]);
     });
 
@@ -105,10 +111,57 @@ describe('productMovements (ETP-5889)', () => {
         warehouseId: 'wh-1',
       });
       expect(criteria).toEqual([
-        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-01-05' },
-        { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: '2026-01-20' },
+        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-01-05', minutesTimezoneOffset: -180 },
+        { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: '2026-01-20', minutesTimezoneOffset: -180 },
         { fieldName: 'etgoWarehouse', operator: 'equals', value: 'wh-1' },
       ]);
+    });
+
+    // ETP-6620 acceptance: 2026-12-05T01:30:00Z is 04/12 22:30 in Cordoba. The day the user picks goes out as a
+    // date-only value with the client's offset, so core reads it as THAT local day: 04/12 includes the row, 05/12 not.
+    it('sends a picked day as date-only plus the client offset, never as a UTC-shifted day', () => {
+      const day = (d) => buildMovementsCriteria({ dateRange: { from: new Date(2026, 11, d), to: new Date(2026, 11, d) } });
+      expect(day(4)).toEqual([
+        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-12-04', minutesTimezoneOffset: -180 },
+        { fieldName: 'transactionProcessDate', operator: 'lessOrEqual', value: '2026-12-04', minutesTimezoneOffset: -180 },
+      ]);
+      expect(day(5).map((c) => c.value)).toEqual(['2026-12-05', '2026-12-05']);
+      expect(day(5).every((c) => c.minutesTimezoneOffset === -180)).toBe(true);
+    });
+
+    it('carries the offset on a one-sided range too (the side panel history: from only, no end)', () => {
+      expect(buildMovementsCriteria({ dateRange: { from: new Date(2026, 0, 5), to: null } })).toEqual([
+        { fieldName: 'transactionProcessDate', operator: 'greaterOrEqual', value: '2026-01-05', minutesTimezoneOffset: -180 },
+      ]);
+    });
+
+    it('does not put the offset on the criteria that are not dates', () => {
+      const criteria = buildMovementsCriteria({ direction: 'in', warehouseId: 'wh-1' });
+      expect(criteria.every((c) => !('minutesTimezoneOffset' in c))).toBe(true);
+    });
+
+    describe('in a UTC client', () => {
+      beforeEach(() => { process.env.TZ = 'UTC'; });
+      afterEach(() => { process.env.TZ = CORDOBA; });
+      it('sends offset 0 (a plain zero, not -0)', () => {
+        const [from] = buildMovementsCriteria({ dateRange: { from: new Date(2026, 11, 4), to: null } });
+        expect(from.minutesTimezoneOffset).toBe(0);
+        expect(Object.is(from.minutesTimezoneOffset, -0)).toBe(false);
+      });
+    });
+
+    // The offset belongs to the bound it travels with: a range that crosses a DST change in the client's zone
+    // has a different offset on each side (Madrid leaves summer time on 2026-10-25).
+    describe('in a client whose zone changes offset inside the range', () => {
+      beforeEach(() => { process.env.TZ = 'Europe/Madrid'; });
+      afterEach(() => { process.env.TZ = CORDOBA; });
+      it('computes the offset per bound and east of UTC as positive minutes', () => {
+        const criteria = buildMovementsCriteria({ dateRange: { from: new Date(2026, 9, 22), to: new Date(2026, 9, 28) } });
+        expect(criteria.map((c) => [c.value, c.minutesTimezoneOffset])).toEqual([
+          ['2026-10-22', 120],
+          ['2026-10-28', 60],
+        ]);
+      });
     });
   });
 
@@ -362,40 +415,55 @@ describe('productMovements (ETP-5889)', () => {
     });
   });
 
-  describe('movementDateTime (the one date of the tab: TrxProcessDate)', () => {
-    it('is the process timestamp as stored, wall clock, with no zone conversion', () => {
-      expect(movementDateTime({ movementDate: '2026-01-01', etgoProcessTime: '2026-04-16T10:48:59' })).toBe('2026-04-16T10:48:59');
-    });
-    it.each([[undefined], [null], [''], ['garbage'], [20260416]])('falls back to the movement date for %s', (processTime) => {
-      expect(movementDateTime({ movementDate: '2026-01-01', etgoProcessTime: processTime })).toBe('2026-01-01');
-    });
-    it('is null when the row carries neither', () => {
-      expect(movementDateTime({})).toBeNull();
-      expect(movementDateTime(null)).toBeNull();
-    });
-  });
+  // ETP-6620: etgoProcessTime is an instant with the server's offset; the tab shows it in the browser's zone.
+  describe('formatMovementDateTime (the date of the tab: TrxProcessDate)', () => {
+    const ACCEPTANCE = { movementDate: '2026-12-05', etgoProcessTime: '2026-12-05T01:30:00+00:00' };
+    afterEach(() => { process.env.TZ = CORDOBA; });
 
-  describe('formatProcessTime (movement time of day under the date)', () => {
-    it.each([
-      ['2026-11-03T16:21:43', '16:21'],
-      ['2026-11-03T09:05:07', '09:05'],
-      ['2026-11-03T00:00:00', '00:00'],
-      ['2026-11-03T23:59:59', '23:59'],
-    ])('reads HH:mm straight from %s', (raw, expected) => {
-      expect(formatProcessTime(raw)).toBe(expected);
+    it('shows 04/12/2026 22:30 for 2026-12-05T01:30:00+00:00 in Cordoba (UTC-3): the day moves back too', () => {
+      expect(formatMovementDateTime(ACCEPTANCE)).toEqual({ date: '04/12/2026', time: '22:30' });
     });
 
-    it.each([[undefined], [null], [''], ['2026-11-03'], ['garbage'], ['2026-11-03T9:5'], ['2026-11-03T24:00:00'], ['2026-11-03T12:60:00'], [1234]])(
-      'returns null for %s', (raw) => {
-        expect(formatProcessTime(raw)).toBeNull();
+    it('reads the same instant whatever offset it is written with', () => {
+      for (const raw of ['2026-12-05T01:30:00+00:00', '2026-12-05T01:30:00Z', '2026-12-04T22:30:00-03:00', '2026-12-05T02:30:00+01:00']) {
+        expect(formatMovementDateTime({ etgoProcessTime: raw })).toEqual({ date: '04/12/2026', time: '22:30' });
+      }
+    });
+
+    it('is the 16:55 of a movement processed 16:55 in Cordoba on a UTC server (the reported 19:55)', () => {
+      expect(formatMovementDateTime({ etgoProcessTime: '2026-12-08T19:55:00+00:00' }).time).toBe('16:55');
+    });
+
+    it('does not depend on the date-only movementDate when the instant is there', () => {
+      expect(formatMovementDateTime({ movementDate: '2020-01-01', etgoProcessTime: '2026-12-05T01:30:00+00:00' }).date).toBe('04/12/2026');
+    });
+
+    it.each([['UTC', '05/12/2026', '01:30'], ['Europe/Madrid', '05/12/2026', '02:30'],
+      ['Asia/Kolkata', '05/12/2026', '07:00'], ['Pacific/Kiritimati', '05/12/2026', '15:30']])(
+      'in %s shows %s %s', (zone, date, time) => {
+        process.env.TZ = zone;
+        expect(formatMovementDateTime(ACCEPTANCE)).toEqual({ date, time });
       });
 
-    it('ignores a Z or offset suffix instead of shifting it, and never builds a Date', () => {
-      const spy = vi.spyOn(globalThis, 'Date');
-      expect(formatProcessTime('2026-11-03T16:21:43Z')).toBe('16:21');
-      expect(formatProcessTime('2026-11-03T16:21:43+02:00')).toBe('16:21');
-      expect(spy).not.toHaveBeenCalled();
-      spy.mockRestore();
+    it('reads a process time with no zone (an older backend) as UTC, the repo convention of lib/instant.js', () => {
+      expect(formatMovementDateTime({ etgoProcessTime: '2026-12-05T01:30:00' })).toEqual({ date: '04/12/2026', time: '22:30' });
+      process.env.TZ = 'UTC';
+      expect(formatMovementDateTime({ etgoProcessTime: '2026-12-05T01:30:00' })).toEqual({ date: '05/12/2026', time: '01:30' });
+    });
+
+    it('falls back to the movement date, with no time and no gap, when there is no usable process time', () => {
+      for (const processTime of [undefined, null, '', 'garbage', 20260416, '2026-11-03', '2026-11-03T12:60:00', '2026-13-45T10:00:00+00:00']) {
+        expect(formatMovementDateTime({ movementDate: '2026-01-01', etgoProcessTime: processTime })).toEqual({ date: '01/01/2026', time: null });
+      }
+    });
+
+    it('has nothing to show when the row carries neither', () => {
+      expect(formatMovementDateTime({})).toEqual({ date: '—', time: null });
+      expect(formatMovementDateTime(null)).toEqual({ date: '—', time: null });
+    });
+
+    it('orders the date by the requested locale and keeps a 24 h clock', () => {
+      expect(formatMovementDateTime({ etgoProcessTime: '2026-12-05T15:04:00+00:00' }, 'en_US')).toEqual({ date: '12/05/2026', time: '12:04' });
     });
   });
 

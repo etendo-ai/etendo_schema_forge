@@ -85,7 +85,7 @@ A block is fixed, not skipped. The committed `PreToolUse` hook
 tries it through Claude Code's Bash tool, and the companion
 `.claude/hooks/block-coverage-threshold-overrides.sh` denies agent-run assignments or
 exports of `COVERAGE_MINIMUM` and `COVERAGE_TOLERANCE`; adjust their reviewed defaults
-in `scripts/compare-sonar-coverage.js` instead. See **Agent Guardrails** in `CLAUDE.md`.
+in `scripts/compare-sonar-coverage.js` instead. See **Agent Guardrails** in `docs/agent-guide/pipeline-validation-and-guardrails.md` (summary in `CLAUDE.md`).
 
 ## Where it runs
 
