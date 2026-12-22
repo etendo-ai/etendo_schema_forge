@@ -151,8 +151,8 @@ describe('toAttrFilter', () => {
   });
 
   it('sends an array value as is', () => {
-    assert.deepEqual(toAttrFilter('D', { operator: 'inSet', value: ['R', 'G'] }), {
-      definitionId: 'D', operator: 'inSet', value: ['R', 'G'],
+    assert.deepEqual(toAttrFilter('D', { operator: 'equals', value: ['R', 'G'] }), {
+      definitionId: 'D', operator: 'equals', value: ['R', 'G'],
     });
   });
 

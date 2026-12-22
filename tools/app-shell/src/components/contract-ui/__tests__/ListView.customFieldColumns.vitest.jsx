@@ -327,7 +327,7 @@ describe('ListView — custom-field columns', () => {
 
     it('sends every custom-field condition in ONE attrFilters param', () => {
       state.restored = restoredState({
-        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red'), cfCondition('cf:B', '3')] },
+        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red'), { field: 'cf:B', operator: 'equals', value: '3' }] },
       });
       renderList();
 
@@ -506,14 +506,14 @@ describe('ListView — custom-field columns', () => {
         conditions: [
           { field: 'cf:D', operator: 'between', value: ['2026-01-01', '2026-02-01'] },
           { field: 'cf:B', operator: 'isNull', value: null },
-          { field: 'cf:L', operator: 'inSet', value: ['S', 'M'] },
+          { field: 'cf:L', operator: 'equals', value: ['S', 'M'] },
         ],
       });
 
       expect(criteriaOf(lastCall().trailingFilter)).toEqual(orBlock(
         { attrFilter: { definitionId: 'D', operator: 'between', start: '2026-01-01', end: '2026-02-01' } },
         { attrFilter: { definitionId: 'B', operator: 'isNull' } },
-        { attrFilter: { definitionId: 'L', operator: 'inSet', value: ['S', 'M'] } },
+        { attrFilter: { definitionId: 'L', operator: 'equals', value: ['S', 'M'] } },
       ));
       expect(attrFiltersOf(lastCall().trailingFilter)).toEqual([]);
     });
