@@ -8,6 +8,7 @@ import { convertToModelMessages, createUIMessageStream, pipeUIMessageStreamToRes
 import { z } from 'zod';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
 import { createTurnRecorder, usageEndpoint } from './usage.js';
+import { createUsageLimiter, limitToolCalls, limitsConfigFromEnv, promptSizeViolation, toolCallsAtLeast } from './usageLimits.js';
 import { buildSystemPromptParts } from './systemPrompt.js';
 import { cachedSystem, cacheTokens, promptCacheOn, withCacheOptions } from './promptCache.js';
 import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate } from './preLookup.js';
@@ -173,8 +174,8 @@ export function opencodeProviderOptions(sessionId) {
   };
 }
 
-function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -189,7 +190,7 @@ function readBody(req, limit = maxBodyBytes) {
       bodyBytes += Buffer.byteLength(chunk);
       if (bodyBytes > limit) {
         settled = true;
-        reject(new Error('Request body is too large'));
+        reject(Object.assign(new Error('Request body is too large'), { statusCode: 413, code: 'ai_request_too_large' }));
         req.destroy();
       }
     });
@@ -381,6 +382,43 @@ function accountCapabilities(credentials) {
   return capabilitiesCache.get(`${baseUrl}|${ownerKey(credentials)}`, { credentialHeaders: credentialHeaders(credentials), baseUrl });
 }
 
+/** Usage limits (ETP-6785, pentest M7): per account and tenant, stricter for trials. */
+const usageLimiter = createUsageLimiter({ config: limitsConfigFromEnv(process.env) });
+
+/** The quota headers already set on the response, so an error answer carries them too. */
+function usageHeaders(res) {
+  return Object.fromEntries(Object.entries(res.getHeaders()).filter(([name]) => /^(x-ratelimit-|x-ai-token-quota-)/.test(name)));
+}
+
+/**
+ * Who the limits count: the core's account and tenant ids when it sent them, else this session. A failed or
+ * old capabilities answer (no explicit `trial: false`) gets the trial profile: fail closed.
+ */
+export function limitSubject(capabilities, credentials) {
+  const owner = ownerKey(credentials);
+  return {
+    profile: capabilities?.trial === false ? 'standard' : 'trial',
+    accountKey: capabilities?.account || `s:${owner}`,
+    tenantKey: capabilities?.tenant || `s:${owner}`,
+  };
+}
+
+function shortHash(value) {
+  return createHash('sha256').update(String(value)).digest('hex').slice(0, 12);
+}
+
+/** One JSON line per refusal: what was hit, never an id in clear or any content. */
+function logLimit(req, kind, subject, scope) {
+  log('warn', 'ai limit', { request_id: req.requestId, kind, scope, profile: subject.profile, account_hash: shortHash(subject.accountKey) });
+}
+
+/** Answer a refusal with its headers, then drain the unread body so the socket is not left hanging. */
+function refuseChat(req, res, refusal, subject, extraHeaders = {}) {
+  logLimit(req, refusal.code, subject, refusal.scope);
+  json(res, refusal.status, { error: refusal.message || 'AI usage limit reached', code: refusal.code }, { ...refusal.headers, ...extraHeaders, Connection: 'close' });
+  req.resume();
+}
+
 const historyConfig = historyConfigFromEnv();
 export const historyStore = createHistoryStore(historyConfig);
 
@@ -432,20 +470,35 @@ export async function buildModelMessages(clientMessages, { entry, tools, native 
 }
 
 export async function handleChat(req, res) {
-  if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
-    return json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
-  }
-
   const credentials = sessionCredentials(req.headers);
   if (!credentials) {
     return json(res, 401, { error: 'A user session is required' });
   }
 
+  // The core says who this is and whether the tenant is a trial (cached, fail closed): the limits depend on it.
+  const accountCaps = await accountCapabilities(credentials);
+  const subject = limitSubject(accountCaps, credentials);
+
   // Only an account with native support may send a body over the usual limit (it carries attached files):
   // the core is asked (cached) before reading more than `maxBodyBytes`, so the others never get past it.
   const declaredBytes = Number(req.headers['content-length']);
-  const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(await accountCapabilities(credentials)).native;
+  const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(accountCaps).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
+  const admission = usageLimiter.admit({ ...subject, mode: body.mode === 'page-help' ? 'page-help' : 'chat' });
+  if (!admission.ok) return refuseChat(req, res, admission, subject);
+  // The slot is freed on the first of finish / close (a finished stream, an error or an abort), once.
+  res.once('finish', admission.release);
+  res.once('close', admission.release);
+  for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
+  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
+  if (violation) {
+    logLimit(req, violation.code, subject, 'prompt');
+    return json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
+  }
+  if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
+    return json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
+  }
+
   let mcpClient;
   const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
@@ -458,7 +511,7 @@ export async function handleChat(req, res) {
   const storeKey = chatStoreKey(credentials, cacheKey);
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const capabilities = isPageHelpRequest ? null : await accountCapabilities(credentials);
+  const capabilities = isPageHelpRequest ? null : accountCaps;
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
@@ -492,6 +545,7 @@ export async function handleChat(req, res) {
     sessionKey: opencodeSession,
     target: isPageHelpRequest ? 'page-help' : 'agent-chat',
     modelId: turnModelId,
+    onRecorded: ({ inputTokens, outputTokens }) => usageLimiter.charge({ ...subject, tokens: (inputTokens || 0) + (outputTokens || 0) }),
   });
   const turnLog = turnLogging && !isPageHelpRequest
     ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })
@@ -590,7 +644,10 @@ export async function handleChat(req, res) {
       }),
     };
     // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
-    const tools = turnLog ? turnLog.wrapTools(allTools) : allTools;
+    const loggedTools = turnLog ? turnLog.wrapTools(allTools) : allTools;
+    // Usage limits: a cap on the server-executed tool calls of one request (a stored text can ask for dozens).
+    const maxToolCalls = usageLimiter.limitsFor(subject.profile).maxToolCalls;
+    const { tools } = limitToolCalls(loggedTools, maxToolCalls);
     trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
@@ -684,7 +741,7 @@ export async function handleChat(req, res) {
       // 20. A larger budget only moves the failure later. Excess context is the
       // likeliest cause given the uncapped payloads above, but the provider
       // never said so, so treat it as unproven.
-      stopWhen: stepCountIs(20),
+      stopWhen: [stepCountIs(20), toolCallsAtLeast(maxToolCalls)],
       // Flag support-roadmap-tool: a capability question answered from the manual alone gets one forced
       // check_roadmap step before the answer (roadmapNudge.js). Absent without the flag: the call is unchanged.
       // Flag support-code-search: a behaviour question gets one forced search_code step (codeNudge.js); the two nudges never
@@ -856,6 +913,7 @@ export function createServer() {
     try { return await handleChat(req, res); } catch (error) {
       const message = error instanceof Error ? error.message : 'Request failed';
       log('warn', 'bad request', { request_id: id, error: { name: error?.name, message } });
+      if (error?.statusCode === 413) return json(res, 413, { error: message, code: error.code }, usageHeaders(res));
       return json(res, 400, { error: message });
     }
   }

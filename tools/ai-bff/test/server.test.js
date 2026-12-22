@@ -14,6 +14,7 @@ function request(headers = {}) {
   const req = new EventEmitter();
   req.headers = headers;
   req.destroy = () => {};
+  req.resume = () => {};
   return req;
 }
 
@@ -29,6 +30,8 @@ function response() {
     end(body = '') {
       this.body = body;
     },
+    setHeader() {},
+    getHeaders() { return {}; },
   };
 }
 
@@ -195,15 +198,24 @@ test('creates an HTTP server without opening a listener on import', () => {
 
 test('protects chat requests with model configuration and a user session', async () => {
   const originalKey = process.env.OPENCODE_API_KEY;
+  const originalUrl = process.env.OPENCODE_BASE_URL;
   delete process.env.OPENCODE_API_KEY;
-  const missingKeyResponse = response();
-  await handleChat(request(), missingKeyResponse);
-  assert.equal(missingKeyResponse.statusCode, 503);
-
-  process.env.OPENCODE_API_KEY = 'configured-test-value';
   const missingSessionResponse = response();
   await handleChat(request(), missingSessionResponse);
   assert.equal(missingSessionResponse.statusCode, 401);
+
+  // The model configuration is checked after the usage limits, so a misconfigured BFF still refuses abuse first.
+  const missingKeyResponse = response();
+  missingKeyResponse.on = () => missingKeyResponse;
+  missingKeyResponse.once = () => missingKeyResponse;
+  const keyRequest = request({ authorization: 'Bearer test-session-token' });
+  const pending = handleChat(keyRequest, missingKeyResponse);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  keyRequest.emit('data', JSON.stringify({ messages: [] }));
+  keyRequest.emit('end');
+  await pending;
+  assert.equal(missingKeyResponse.statusCode, 503);
+  if (originalUrl !== undefined) process.env.OPENCODE_BASE_URL = originalUrl;
 
   if (originalKey === undefined) delete process.env.OPENCODE_API_KEY;
   else process.env.OPENCODE_API_KEY = originalKey;
@@ -262,6 +274,7 @@ test('handleChat resolves the usage credential from the session instead of a fre
   res.removeListener = () => res;
   try {
     const pending = handleChat(req, res);
+    await new Promise(resolve => setTimeout(resolve, 100)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify({ mode: 'page-help', messages: [] }));
     req.emit('end');
     await pending; // used to reject: ReferenceError: authorization is not defined

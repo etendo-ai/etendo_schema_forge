@@ -14,7 +14,7 @@ const alice = { cookie: '__Host-go_session=alice' };
 const bob = { cookie: '__Host-go_session=bob' };
 
 /** Core double: capabilities (counted, flags set per test) and an empty case list; plus the MCP endpoint (no tools). */
-const state = { capabilityCalls: 0, unified: false, native: false };
+const state = { capabilityCalls: 0, unified: false, native: false, trial: false, account: undefined, tenant: undefined };
 const coreServer = http.createServer((req, res) => {
   let raw = '';
   req.on('data', chunk => { raw += chunk; });
@@ -22,7 +22,7 @@ const coreServer = http.createServer((req, res) => {
     if (req.url === '/etendo/sws/support/capabilities') {
       state.capabilityCalls += 1;
       res.setHeader('Content-Type', 'application/json');
-      return res.end(JSON.stringify({ unifiedSupportCopilot: state.unified, copilotNativeSupport: state.native }));
+      return res.end(JSON.stringify({ unifiedSupportCopilot: state.unified, copilotNativeSupport: state.native, trial: state.trial, account: state.account, tenant: state.tenant }));
     }
     if (req.url === '/etendo/sws/support/conversations') {
       res.setHeader('Content-Type', 'application/json');
@@ -63,11 +63,13 @@ test('the store key binds a chat to the user: same chat id, different user, diff
 /** Model double that answers "ok" and keeps the request bodies it got. */
 async function fakeModel() {
   const requests = [];
+  const gate = { hold: null };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
-    req.on('end', () => {
+    req.on('end', async () => {
       const body = JSON.parse(raw);
+      if (gate.hold) await gate.hold;
       requests.push(body);
       const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -77,7 +79,7 @@ async function fakeModel() {
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
+  return { server, requests, gate, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
 async function withWorld({ unified, native }, run) {
@@ -199,4 +201,59 @@ test('the turn watchdog replaces the old 60 s timeout only with unified or nativ
   assert.match(source, /const watchdog = unifiedSupport \|\| nativeSupport\s*\?\s*createTurnWatchdog\(/);
   assert.match(source, /abortSignal: watchdog \? watchdog\.signal : AbortSignal\.timeout\(modelTimeoutMs\)/);
   assert.match(source, /tools: watchdog \? watchdog\.wrapTools\(tools\) : tools/);
+});
+
+/** One chat POST of a user, with the headers of the answer. */
+async function postChat(bffPort, cookie, text, session = SESSION) {
+  const answer = await fetch(`http://127.0.0.1:${bffPort}/api/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Go-CSRF': 'c', Origin: 'https://app.etendo.cloud', 'x-opencode-session': session },
+    body: JSON.stringify({ messages: say(text) }),
+  });
+  const body = await answer.text();
+  return { status: answer.status, headers: answer.headers, body };
+}
+
+test('usage limits: parallel chat requests of one trial account get one slot, the rest 429 with rate headers', async () => {
+  await withWorld({ unified: false, native: false }, async ({ core, model }) => {
+    Object.assign(core.state, { trial: true, account: 'USERTRIAL1', tenant: 'CLIENTTRIAL1' });
+    const bff = createServer();
+    await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+    let release;
+    model.gate.hold = new Promise(resolve => { release = resolve; });
+    try {
+      const port = bff.address().port;
+      const pending = [1, 2, 3].map(n => postChat(port, '__Host-go_session=trial-user', 'Hola', `m7-${n}`));
+      await new Promise(resolve => setTimeout(resolve, 400));
+      release();
+      const answers = await Promise.all(pending);
+      const statuses = answers.map(a => a.status).sort();
+      assert.deepEqual(statuses, [200, 429, 429]);
+      const refused = answers.find(a => a.status === 429);
+      assert.equal(JSON.parse(refused.body).code, 'ai_busy');
+      assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      assert.ok(refused.headers.get('x-ratelimit-limit'));
+      assert.ok(answers.find(a => a.status === 200).headers.get('x-ai-token-quota-limit'), 'the stream carries the quota headers too');
+    } finally {
+      model.gate.hold = null;
+      bff.close();
+    }
+  });
+});
+
+test('usage limits: a prompt over the size limit is refused with 413 before any model call', async () => {
+  await withWorld({ unified: false, native: false }, async ({ core, model }) => {
+    Object.assign(core.state, { trial: true, account: 'USERTRIAL2', tenant: 'CLIENTTRIAL2' });
+    const bff = createServer();
+    await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+    try {
+      const big = `Summarise: ${'abc '.repeat(100_000)}`; // ~400 KB, under the body cap
+      const answer = await postChat(bff.address().port, '__Host-go_session=trial-big', big);
+      assert.equal(answer.status, 413);
+      assert.equal(JSON.parse(answer.body).code, 'ai_prompt_too_large');
+      assert.equal(model.requests.length, 0, 'no model call was made');
+    } finally {
+      bff.close();
+    }
+  });
 });

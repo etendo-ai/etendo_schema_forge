@@ -253,6 +253,7 @@ function fakeRequest(headers) {
   const req = new EventEmitter();
   req.headers = headers;
   req.destroy = () => {};
+  req.resume = () => {};
   return req;
 }
 
@@ -267,6 +268,8 @@ function fakeResponse() {
     once() { return this; },
     emit: () => true,
     removeListener() { return this; },
+    setHeader() {},
+    getHeaders() { return {}; },
   };
 }
 
@@ -281,6 +284,7 @@ async function chat(body, fetchStub) {
   const res = fakeResponse();
   try {
     const pending = handleChat(req, res);
+    await new Promise(resolve => setTimeout(resolve, 50)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify(body));
     req.emit('end');
     await pending;

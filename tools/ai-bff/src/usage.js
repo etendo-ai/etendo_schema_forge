@@ -142,11 +142,21 @@ export function postUsageEvent(event, { url, headers, fetchImpl = fetch, log = c
     });
 }
 
+/** Tell the caller (usage limits) what the turn spent. Never throws into the stream. */
+function notifyRecorded(onRecorded, event, log) {
+  if (typeof onRecorded !== 'function') return;
+  try {
+    onRecorded({ inputTokens: event.properties.inputTokens, outputTokens: event.properties.outputTokens });
+  } catch (error) {
+    (log || console.warn)(`[ai-bff:usage] onRecorded failed: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 /**
  * One recorder per chat request. `track(step)` collects steps as they finish; the first of
  * `finish` / `fail` / `abort` records the turn and the rest are ignored, so a turn is counted once.
  */
-export function createTurnRecorder({ url, headers, sessionKey, target, modelId, now = Date.now, fetchImpl, log }) {
+export function createTurnRecorder({ url, headers, sessionKey, target, modelId, now = Date.now, fetchImpl, log, onRecorded }) {
   const startedAt = now();
   const trackedSteps = [];
   const subCalls = [];
@@ -168,6 +178,7 @@ export function createTurnRecorder({ url, headers, sessionKey, target, modelId, 
         subCalls,
       });
       postUsageEvent(event, { url, headers, fetchImpl, log });
+      notifyRecorded(onRecorded, event, log);
     } catch (error) {
       (log || console.warn)(`[ai-bff:usage] not recorded: ${error instanceof Error ? error.message : error}`);
     }
