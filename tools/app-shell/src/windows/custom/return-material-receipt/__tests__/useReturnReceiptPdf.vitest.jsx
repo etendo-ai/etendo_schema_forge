@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/return-material-receipt/useReturnReceiptPdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -5,7 +6,7 @@ vi.mock('@/i18n', () => ({
 }));
 
 const mockRenderPdf = vi.fn(() => Promise.resolve(new Blob(['%PDF'], { type: 'application/pdf' })));
-const mockRenderHtml = vi.fn(() => Promise.resolve('<html></html>'));
+
 const mockFetchJson = vi.fn();
 const mockFetchAll = vi.fn();
 const mockFetchOptionalJson = vi.fn();
@@ -25,17 +26,23 @@ vi.mock('../../shared/pdfUtils.js', async (importOriginal) => {
     fetchLocationAddress: (...args) => mockFetchLocationAddress(...args),
     fetchImageDataUrl: (...args) => mockFetchImageDataUrl(...args),
     buildLocationAddressLines: (...args) => mockBuildLocationAddressLines(...args),
-    renderPdf: (...args) => mockRenderPdf(...args),
-    renderHtml: (...args) => mockRenderHtml(...args),
   };
 });
 
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
+  apiFetch: async (url, opts) => {
+    const pdf = await mockRenderPdf(url, JSON.parse(opts.body));
+    return { ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: async () => pdf };
+  },
+}));
+
+import { buildPrintable } from '../../../../../../../templates/reports/printables.js';
+import { buildClientPdfBlob } from '../../shared/documentPdfRegistry.js';
 import { renderHook, waitFor } from '@testing-library/react';
 import {
   useReturnReceiptPdf,
   getReturnReceiptPdfLabels,
   generateReturnReceiptPdf,
-  generateReturnReceiptHtml,
 } from '../useReturnReceiptPdf.js';
 
 const HEADER_STUB = {
@@ -124,66 +131,44 @@ describe('useReturnReceiptPdf', () => {
   });
 });
 
-// ── ETP-5124 regression: print-registry entry functions ────────────────────────
-//
-// `documentPdfRegistry.js` calls generateReturnReceiptPdf/Html directly — never
-// through useReturnReceiptPdf/renderHook — for the Print button, the list-view
-// multi-select print, and list-view email. A prior version of this suite only
-// exercised the hook, so a `HELPERS is not defined` ReferenceError inside these
-// two standalone functions (they referenced a bare `HELPERS` instead of the
-// imported `RETURN_DOC_HELPERS`) shipped unnoticed until it broke Print in
-// production. These tests call the functions directly to close that gap.
-describe('generateReturnReceiptPdf / generateReturnReceiptHtml (print-registry entry points)', () => {
-  const labels = getReturnReceiptPdfLabels((key) => key);
 
+// Standalone downloads and batch printing go through the same record-authorized route.
+describe('return-material-receipt authenticated print', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockFetchJson.mockResolvedValue(HEADER_STUB);
-    mockFetchAll.mockResolvedValue([]);
-    mockFetchOptionalJson.mockResolvedValue(null);
-    mockFetchLocationAddress.mockResolvedValue(null);
-    mockFetchImageDataUrl.mockResolvedValue(null);
-    mockBuildLocationAddressLines.mockReturnValue([]);
     mockRenderPdf.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }));
-    mockRenderHtml.mockResolvedValue('<html></html>');
   });
 
-  it('generateReturnReceiptPdf does not throw ReferenceError calling the print-registry entry function directly', async () => {
-    await expect(
-      generateReturnReceiptPdf('rmr-1', '/api/return-material-receipt', 'tok', labels),
-    ).resolves.toBeInstanceOf(Blob);
-  });
-
-  it('generateReturnReceiptPdf resolves with the PDF blob returned by renderPdf', async () => {
-    const pdf = await generateReturnReceiptPdf('rmr-1', '/api/return-material-receipt', 'tok', labels);
-    expect(pdf).toBeInstanceOf(Blob);
+  it('requests the document by ID with no caller-provided template or data', async () => {
+    const pdf = await generateReturnReceiptPdf('RMR1', '/api/return-material-receipt', 'tok');
     expect(pdf.type).toBe('application/pdf');
+    expect(mockRenderPdf).toHaveBeenCalledWith('/api/reports/printables', {
+      kind: 'document', spec: 'return-material-receipt', format: 'pdf', recordIds: ['RMR1'], locale: 'es_ES',
+    });
+    expect(mockFetchJson).not.toHaveBeenCalled();
   });
 
-  it('generateReturnReceiptPdf calls renderPdf with the shared RETURN_DOC_HELPERS (not an undefined HELPERS)', async () => {
-    await generateReturnReceiptPdf('rmr-1', '/api/return-material-receipt', 'tok', labels);
+  it('renders the signature and shared movement helpers from the trusted layout', async () => {
+    await generateReturnReceiptPdf('RMR1', '/api/return-material-receipt', 'tok');
+    const request = mockRenderPdf.mock.calls[0][1];
+    const { template } = buildPrintable(request, { documentData: [HEADER_STUB] });
+    expect(template.content).toContain('doc-signature');
+    expect(template.helpers).toContain('function fmt(');
+  });
+
+  it('batches IDs in order into one server-rendered PDF', async () => {
+    await buildClientPdfBlob({ windowName: 'return-material-receipt', documentIds: ['D1', 'D2'], token: 'tok' });
     expect(mockRenderPdf).toHaveBeenCalledTimes(1);
-    const [, , helpers, data] = mockRenderPdf.mock.calls[0];
-    expect(helpers).toBe(''); // mocked RETURN_DOC_HELPERS value — proves the real export was passed through, not a bare `HELPERS` identifier
-    expect(data.labels).toBe(labels);
+    const request = mockRenderPdf.mock.calls[0][1];
+    expect(request.recordIds).toEqual(['D1', 'D2']);
+    const { template, data } = buildPrintable(request, { documentData: [{ documentNo: 'A' }, { documentNo: 'B' }] });
+    expect(template.content).toContain('break-before:page');
+    expect(data.documents.map(doc => doc.documentNo)).toEqual(['A', 'B']);
   });
 
-  it('generateReturnReceiptHtml does not throw ReferenceError calling the print-registry entry function directly', async () => {
-    await expect(
-      generateReturnReceiptHtml('rmr-1', '/api/return-material-receipt', 'tok', labels),
-    ).resolves.toEqual(expect.any(String));
-  });
-
-  it('generateReturnReceiptHtml resolves with the HTML string returned by renderHtml', async () => {
-    const html = await generateReturnReceiptHtml('rmr-1', '/api/return-material-receipt', 'tok', labels);
-    expect(html).toBe('<html></html>');
-  });
-
-  it('generateReturnReceiptHtml calls renderHtml with the shared RETURN_DOC_HELPERS (not an undefined HELPERS)', async () => {
-    await generateReturnReceiptHtml('rmr-1', '/api/return-material-receipt', 'tok', labels);
-    expect(mockRenderHtml).toHaveBeenCalledTimes(1);
-    const [, , helpers, data] = mockRenderHtml.mock.calls[0];
-    expect(helpers).toBe('');
-    expect(data.labels).toBe(labels);
+  it('reports a failed request without disclosing the server response', async () => {
+    mockRenderPdf.mockRejectedValueOnce(new Error('private response'));
+    await expect(generateReturnReceiptPdf('RMR1', '/api/return-material-receipt', 'tok'))
+      .rejects.toThrow('reportServiceUnavailable');
   });
 });

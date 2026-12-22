@@ -6,23 +6,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
-// A plain holder, not vi.fn(): vitest records a rejected mock result and reports it as a test error even when the component handles it.
-const renderHtml = vi.hoisted(() => {
-  const state = { impl: null, calls: [] };
-  const fn = (...a) => { state.calls.push(a); return state.impl(...a); };
-  return Object.assign(fn, { state });
-});
+const renderHtml = vi.hoisted(() => ({ state: { calls: [], impl: null } }));
 const t = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({ useUI: () => t }));
-vi.mock('@/lib/neoWebhookClient.js', () => ({ NEO_BASE: '/sws/neo' }));
 const company = vi.hoisted(() => ({ session: null }));
-vi.mock('../documentPdf.js', () => ({
-  renderDocumentHtml: (...a) => renderHtml(...a),
-  fetchOptionalJson: async () => company.session,
-  fetchImageDataUrl: async (id) => (id ? `data:image/png;base64,${id}` : null),
-  buildCompanyFields: (session, _h, logo) => ({ companyName: session.organization.name, companyLogoDataUrl: logo }),
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
+  apiFetch: async (path, opts) => {
+    renderHtml.state.calls.push(JSON.parse(opts.body));
+    return { ok: true, text: () => renderHtml.state.impl() };
+  },
 }));
-vi.mock('../useInvoicePdf.js', () => ({ buildInvoicePdfLabels: () => ({ title: 'T' }) }));
+import { buildPrintable } from '../../../../../../../templates/reports/printables.js';
+const sample = () => buildPrintable(renderHtml.state.calls[0], {
+  company: company.session?.organization, logo: company.session ? 'data:image/png;base64,AAAA' : null,
+}).data;
 
 import DocumentTemplatePreview from '../DocumentTemplatePreview.jsx';
 
@@ -32,9 +29,9 @@ describe('DocumentTemplatePreview', () => {
     renderHtml.state.impl = async () => '<p>x</p>';
     render(<DocumentTemplatePreview settings={{ variant: 'classic' }} />);
     await waitFor(() => expect(renderHtml.state.calls.length).toBeGreaterThan(0));
-    const data = renderHtml.state.calls[0][0];
+    const data = sample();
     expect(data.companyName).toBe('Mi Empresa');
-    expect(data.companyLogoDataUrl).toBe('data:image/png;base64,LOGO1');
+    expect(data.companyLogoDataUrl).toBe('data:image/png;base64,AAAA');
     expect(data.customerName).toBe('Cliente de ejemplo S.A.');
   });
 
@@ -44,15 +41,17 @@ describe('DocumentTemplatePreview', () => {
     renderHtml.state.impl = async () => '<p>classic</p>';
     render(<DocumentTemplatePreview settings={{ variant: 'classic' }} />);
     await waitFor(() => expect(screen.getByTestId('DocumentTemplatePreview__frame').getAttribute('srcdoc')).toBe('<p>classic</p>'));
-    expect(renderHtml.state.calls[0][1]).toBeNull();
-    expect(renderHtml.state.calls[0][0].documentNo).toBe('F-2026/0001');
+    expect(renderHtml.state.calls[0]).toEqual({
+      kind: 'document-preview', format: 'html', locale: 'es_ES', settings: { variant: 'classic' },
+    });
+    expect(sample().documentNo).toBe('F-2026/0001');
   });
 
   it('renders with the chosen variant and no scripts allowed in the frame', async () => {
     renderHtml.state.impl = async () => '<p>modern</p>';
     render(<DocumentTemplatePreview settings={{ variant: 'modern', color: '#0F766E', footerText: 'IBAN' }} />);
     await waitFor(() => expect(renderHtml.state.calls.length).toBeGreaterThan(0));
-    expect(renderHtml.state.calls[0][1]).toEqual({ variant: 'modern', color: '#0F766E', footerText: 'IBAN' });
+    expect(renderHtml.state.calls[0].settings).toEqual({ variant: 'modern', color: '#0F766E', footerText: 'IBAN' });
     expect(screen.getByTestId('DocumentTemplatePreview__frame').getAttribute('sandbox')).toBe('');
   });
 

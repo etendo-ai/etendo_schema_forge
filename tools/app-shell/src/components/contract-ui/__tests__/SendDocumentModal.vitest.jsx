@@ -62,6 +62,7 @@ vi.mock('@/windows/custom/shared/PdfViewer.jsx', () => ({
   ),
 }));
 
+import { getStoredLocale } from '@etendo-ai/app-shell-core/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
@@ -790,24 +791,26 @@ describe('SendDocumentModal — download paths', () => {
     URL.revokeObjectURL = vi.fn();
     // Route-aware mock: the iframe preview path also hits /render on mount, so a
     // queued mock would be consumed before the click. Match by URL instead.
-    global.fetch.mockImplementation((url) => {
-      if (typeof url === 'string' && url.endsWith('/render')) {
+    global.fetch.mockImplementation((url, opts) => {
+      if (url.endsWith('/render') && JSON.parse(opts.body).format === 'html') {
         return Promise.resolve({ ok: true, text: async () => '<html></html>' });
       }
-      if (url === '/jsreport/api/report') {
-        return Promise.resolve({ ok: true, blob: async () => new Blob(['%PDF']) });
+      if (url.endsWith('/render') && JSON.parse(opts.body).format === 'pdf') {
+        return Promise.resolve(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
       }
       return Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) });
     });
 
-    render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" pdfBlobUrl={null} />);
+    render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" windowName="payment-in" pdfBlobUrl={null} />);
 
     await user.click(screen.getByRole('button', { name: /downloadPdf/i }));
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
-        '/jsreport/api/report',
-        expect.objectContaining({ method: 'POST' }),
+        '/api/reports/print-payment-in/render',
+        expect.objectContaining({ method: 'POST',
+          body: JSON.stringify({ format: 'pdf', params: { documentId: BASE.documentId }, locale: getStoredLocale() }),
+        }),
       );
     });
   });
@@ -821,12 +824,12 @@ describe('SendDocumentModal — download paths', () => {
       return Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) });
     });
 
-    render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" pdfBlobUrl={null} />);
+    render(<SendDocumentModal {...BASE} bpEmail="user@domain.com" windowName="payment-in" pdfBlobUrl={null} />);
 
     await user.click(screen.getByRole('button', { name: /downloadPdf/i }));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Failed to render');
+      expect(toast.error).toHaveBeenCalledWith('pdfGenerationFailed');
     });
   });
 });
@@ -839,6 +842,7 @@ describe('SendDocumentModal — iframe preview render path', () => {
       <SendDocumentModal
         {...BASE}
         bpEmail="user@domain.com"
+        windowName="payment-in"
         pdfBlobUrl={null}
         pdfBlobLoading={false}
       />,
@@ -846,7 +850,7 @@ describe('SendDocumentModal — iframe preview render path', () => {
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
-        '/api/reports/print-sales-invoice/render',
+        '/api/reports/print-payment-in/render',
         expect.objectContaining({ method: 'POST' }),
       );
     });
@@ -859,6 +863,7 @@ describe('SendDocumentModal — iframe preview render path', () => {
       <SendDocumentModal
         {...BASE}
         bpEmail="user@domain.com"
+        windowName="payment-in"
         pdfBlobUrl={null}
         pdfBlobLoading={false}
       />,

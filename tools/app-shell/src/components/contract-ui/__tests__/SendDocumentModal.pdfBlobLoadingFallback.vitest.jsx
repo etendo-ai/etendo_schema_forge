@@ -86,8 +86,8 @@ describe('SendDocumentModal — fallback build gated on pdfBlobLoading (ETP-5308
     expect(mockBuildClientPdfBlob).not.toHaveBeenCalled();
   });
 
-  it('calls buildClientPdfBlob once pdfBlobLoading is false and no url/blob is available (existing behavior preserved)', async () => {
-    render(<SendDocumentModal {...BASE} pdfBlobLoading={false} />);
+  it('builds one PDF when a generic modal has no caller hook', async () => {
+    render(<SendDocumentModal {...BASE} />);
 
     await waitFor(() => expect(mockBuildClientPdfBlob).toHaveBeenCalledTimes(1));
     expect(mockBuildClientPdfBlob).toHaveBeenCalledWith(
@@ -95,14 +95,12 @@ describe('SendDocumentModal — fallback build gated on pdfBlobLoading (ETP-5308
     );
   });
 
-  it('re-evaluates and fires the fallback once pdfBlobLoading flips from true to false without a url ever arriving', async () => {
+  it('does not attempt a second build when the registered caller reports failure', async () => {
     const { rerender } = render(<SendDocumentModal {...BASE} pdfBlobLoading />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mockBuildClientPdfBlob).not.toHaveBeenCalled();
-
     rerender(<SendDocumentModal {...BASE} pdfBlobLoading={false} />);
-
-    await waitFor(() => expect(mockBuildClientPdfBlob).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('alert')).toHaveTextContent('pdfGenerationFailed');
+    expect(mockBuildClientPdfBlob).not.toHaveBeenCalled();
+    expect(renderCalls()).toHaveLength(0);
   });
 
   it('never calls the fallback when the caller already supplies a pdfBlobUrl, regardless of pdfBlobLoading', async () => {
@@ -146,14 +144,16 @@ describe('SendDocumentModal — preview state while the PDF blob is pending', ()
     expect(screen.queryByTestId('pdf-viewer')).not.toBeInTheDocument();
   });
 
-  it('falls back to the HTML render when the modal’s own PDF build fails', async () => {
-    mockBuildClientPdfBlob.mockRejectedValue(new Error('jsreport down'));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    render(<SendDocumentModal {...BASE} />);
+  it('blocks a registered download and send when the modal cannot build its PDF', async () => {
+    mockBuildClientPdfBlob.mockRejectedValue(new Error('render failed'));
+    render(<SendDocumentModal {...BASE} bpEmail="buyer@acme.com" />);
 
-    await waitFor(() => expect(renderCalls()).toHaveLength(1));
-    expect(previewIframe()).toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-viewer')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('pdfGenerationFailed');
+    expect(renderCalls()).toHaveLength(0);
+    expect(previewIframe()).toBeNull();
+    expect(screen.getByTestId('send-modal-download')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /sendModalSend/ })).toBeDisabled();
+    expect(mockSendDocumentEmail).not.toHaveBeenCalled();
   });
 
   it('previews and downloads the same PDF when the modal built it itself', async () => {
@@ -169,7 +169,7 @@ describe('SendDocumentModal — preview state while the PDF blob is pending', ()
 
     expect(downloadedHrefs).toEqual(['blob:fallback-generated']);
     // Download reuses the blob: it never goes to jsreport for a second PDF.
-    expect(global.fetch).not.toHaveBeenCalledWith('/jsreport/api/report', expect.anything());
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/reports/printables', expect.anything());
   });
 
   // The HTML render request can still be in flight when the blob URL arrives. Its late answer

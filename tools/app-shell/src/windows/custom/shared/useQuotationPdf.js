@@ -1,5 +1,3 @@
-import { useCallback } from 'react';
-import { useUI } from '@/i18n';
 import {
   fetchJson,
   fetchAll,
@@ -170,12 +168,5 @@ export function buildQuotationPdfLabels(ui) {
 }
 
 export function useQuotationPdf(quotationId, apiBaseUrl, token, currencyData = null, cacheConfig = null) {
-  const ui = useUI();
-  const labels = buildQuotationPdfLabels(ui);
-  const buildData = useCallback(
-    (recordId, base, tk) => buildQuotationData(recordId, base, tk, currencyData),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currencyData?.exchangeRate, currencyData?.orgCurrencyCode],
-  );
-  return useDocumentPdf(quotationId, apiBaseUrl, token, buildData, labels, cacheConfig, 'sales-quotation');
+  return useDocumentPdf(quotationId, apiBaseUrl, token, 'sales-quotation', cacheConfig, Boolean(currencyData?.exchangeRate));
 }

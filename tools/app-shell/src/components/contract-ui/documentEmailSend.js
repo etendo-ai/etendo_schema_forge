@@ -128,11 +128,13 @@ export async function cacheDocumentPreviewFile({
   pdfBlob,
   pdfBlobUrl,
   attachmentTable,
+  signal,
 }) {
   const previewBlob = await resolvePreviewBlob(pdfBlob, pdfBlobUrl);
   if (!previewBlob) return { skipped: true };
   const tableName = await resolveTable(specName, attachmentTable);
   if (!tableName) return { skipped: true };
+  signal?.throwIfAborted();
   const created = await uploadAndMarkMainAttachment({
     token,
     tableName,
@@ -171,9 +173,10 @@ export async function sendDocumentEmail({
   recipientEdits,
   messageEdits,
   language,
+  signal,
 }) {
   const contractName = resolveDocumentEmailContract(windowName);
-  await cacheDocumentPreviewFile({
+  const cached = await cacheDocumentPreviewFile({
     apiBaseUrl,
     token,
     specName: windowName,
@@ -182,11 +185,16 @@ export async function sendDocumentEmail({
     pdfBlob,
     pdfBlobUrl,
     attachmentTable,
+    signal,
   });
+  // A changed document or session invalidates this send while the upload is in flight.
+  signal?.throwIfAborted();
+  if (cached.skipped && (pdfBlob || pdfBlobUrl)) throw new Error('Preview attachment unavailable');
   const res = await apiFetch(`${resolveNeoBaseUrl(apiBaseUrl)}/email-contracts/${contractName}/send`, {
     method: 'POST',
     baseUrl: '',
     token,
+    signal,
     body: JSON.stringify(buildEmailContractCommand(contractName, documentId, { recipientEdits, messageEdits, language })),
   });
   return readEmailContractResponse(res);

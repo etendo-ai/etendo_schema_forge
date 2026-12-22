@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/usePurchaseOrderPdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -11,7 +12,7 @@ vi.mock('../documentPdf.js', () => ({
 }));
 
 import { renderHook } from '@testing-library/react';
-import { usePurchaseOrderPdf } from '../usePurchaseOrderPdf.js';
+import { usePurchaseOrderPdf, buildPurchaseOrderPdfLabels } from '../usePurchaseOrderPdf.js';
 import { buildDocumentPdfLabels, useDocumentPdf } from '../documentPdf.js';
 
 describe('usePurchaseOrderPdf', () => {
@@ -27,15 +28,14 @@ describe('usePurchaseOrderPdf', () => {
       'po-1',
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'purchase-order',
+      null,
+      false,
     );
   });
 
   it('calls buildDocumentPdfLabels with purchase-order-specific i18n keys', () => {
-    renderHook(() => usePurchaseOrderPdf('po-1', '/api', 'tok'));
+    buildPurchaseOrderPdfLabels((key) => key);
     expect(buildDocumentPdfLabels).toHaveBeenCalledWith(
       expect.any(Function),
       expect.objectContaining({
@@ -63,10 +63,9 @@ describe('usePurchaseOrderPdf', () => {
       null,
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'purchase-order',
+      null,
+      false,
     );
   });
 });

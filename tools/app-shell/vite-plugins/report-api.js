@@ -3,6 +3,7 @@
  *
  * Exposes endpoints for migrated Jasper reports:
  *   GET  /api/reports                    — list available migrated reports
+ *   POST /api/reports/printables       — authorized documents and list exports
  *   POST /api/reports/:id/query          — report data as JSON for the interactive view (ETP-6080)
  *   POST /api/reports/:id/render         — render via jsreport (returns HTML/PDF/etc)
  */
@@ -48,7 +49,6 @@ const { xlsxSheetOptionsFor, applyXlsxSheetOptions } = await loadReportCli('xlsx
 
 const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
 const ROOT = resolve(ARTIFACTS_DIR, '..');
-const DEFAULT_JSREPORT_URL = 'http://localhost:5488';
 const DEFAULT_ETENDO_URL = 'http://localhost:8080/etendo';
 // ETP-5666 — set by the plugin factory from the `etendoUrl` / `jsreportUrl`
 // options that vite.config.js resolves via loadEnv (.env.local). The
@@ -56,7 +56,7 @@ const DEFAULT_ETENDO_URL = 'http://localhost:8080/etendo';
 // .env.local into process.env, so reading them alone sent session checks to
 // the default context (404 → 401 → logout).
 let etendoUrl = DEFAULT_ETENDO_URL;
-let jsreportUrl = DEFAULT_JSREPORT_URL;
+const loadTemplates = () => import('../../../templates/reports/printables.js');
 const REPORT_PARTIALS_DIR = resolve(ROOT, 'templates', 'reports');
 
 function expandReportPartials(templateContent) {
@@ -499,18 +499,50 @@ async function checkRenderOrgAccess(reportId, session, params) {
   }
 }
 
+// The functional checkout may still be on the previous CLI pin during
+// rollout. Allow unrelated Vite builds, but never fall back to forwarding a
+// browser payload or bypassing the new record checks.
+async function privateReportServices(res) {
+  try {
+    const [renderer, printables, documents] = await Promise.all([
+      loadReportCli('jsreport-client'), loadReportCli('report-printables'), loadReportCli('report-documents'),
+    ]);
+    return { ...renderer, ...printables, ...documents };
+  } catch {
+    res.statusCode = 503;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ code: 'REPORT_SERVICE_UNAVAILABLE', error: 'REPORT_SERVICE_UNAVAILABLE' }));
+    return null;
+  }
+}
+
 export default function reportApiPlugin(options = {}) {
   etendoUrl = options.etendoUrl || process.env.ETENDO_URL || DEFAULT_ETENDO_URL;
-  jsreportUrl = options.jsreportUrl || process.env.JSREPORT_URL || DEFAULT_JSREPORT_URL;
+  const rendererEnv = {
+    JSREPORT_URL: options.jsreportUrl ?? process.env.JSREPORT_URL,
+    JSREPORT_USERNAME: options.jsreportUsername ?? process.env.JSREPORT_USERNAME,
+    JSREPORT_PASSWORD: options.jsreportPassword ?? process.env.JSREPORT_PASSWORD,
+  };
   // The separators cache is keyed implicitly on etendoUrl — drop it so a
   // re-invoked factory (new base URL) never serves the previous instance's.
   currencySeparatorsPromise = null;
-  return {
+  const plugin = {
     name: 'report-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url, 'http://localhost');
         const path = url.pathname;
+
+        if (path === '/api/reports/printables') {
+          const services = await privateReportServices(res);
+          if (!services) return;
+          await services.handlePrintable(req, res, {
+            etendoBase: etendoUrl, artifactsDir: ARTIFACTS_DIR, rendererEnv,
+            getSeparators: getReportCurrencySeparators,
+            loadTemplates,
+          });
+          return;
+        }
 
         // GET /sws/report-selectors/:type?q=search — search BP, Product, Org for report filters
         // Also matches legacy /api/report-selectors/ path used in older builds.
@@ -884,11 +916,6 @@ export default function reportApiPlugin(options = {}) {
         const renderMatch = path.match(/^\/api\/reports\/([\w-]+)\/render$/);
         if (req.method === 'POST' && renderMatch) {
           const reportId = renderMatch[1];
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
-          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = JSON.parse(body || '{}');
-
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must
           // reach the SPA with the exact status resolveReportSession decided
@@ -906,6 +933,18 @@ export default function reportApiPlugin(options = {}) {
             res.end(JSON.stringify(errorBody));
             return;
           }
+
+          const services = await privateReportServices(res);
+          if (!services) return;
+          const { prepareReportRender, paginateDocuments, renderPrivateReport, ReportRendererError, sendPrintError } = services;
+          let request;
+          try {
+            request = await prepareReportRender(req, reportId, { session, artifactsDir: ARTIFACTS_DIR, etendoBase: etendoUrl });
+          } catch (e) {
+            sendPrintError(res, e);
+            return;
+          }
+          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = request;
 
           // ETP-6080: the same org check /query runs, before any report data is read.
           try {
@@ -1104,34 +1143,24 @@ export default function reportApiPlugin(options = {}) {
               };
             }
 
-            let jsRes;
-            try {
-              jsRes = await fetch(`${jsreportUrl}/api/report`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-              });
-            } catch (connErr) {
-              const isConnRefused = connErr.message?.includes('ECONNREFUSED') || connErr.message === 'fetch failed';
-              if (isConnRefused) {
-                throw new Error(`jsreport is not running — start it with: make report-serve-detach`);
-              }
-              throw connErr;
-            }
-
-            if (!jsRes.ok) {
-              const text = await jsRes.text();
-              throw new Error(`jsreport ${jsRes.status}: ${text.slice(0, 200)}`);
-            }
-
-            const contentType = jsRes.headers.get('content-type') || 'text/html';
+            await paginateDocuments(payload, request.documentIds, {
+              loadTemplates,
+              fetchDocument: documentId => fetchReportData(reportId, { session, params: { documentId }, locale, format }),
+              computeQr: header => computeDocumentQrDataUrl(header, { qrcode: _require('qrcode') }),
+            });
+            const { contentType, body } = await renderPrivateReport(payload, rendererEnv);
             res.setHeader('Content-Type', contentType);
-            const body = Buffer.from(await jsRes.arrayBuffer());
             // ETP-6719: a CSV starts with the UTF-8 BOM (same as the deployed report server), or Excel mangles accents.
             // ETP-6711: an Excel whose template opts in (contract.xlsxSheet) gets a frozen header row and an autofilter, exactly as in the report server.
             const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
             res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
+            if (e instanceof ReportRendererError) {
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'REPORT_RENDER_FAILED', code: 'REPORT_RENDER_FAILED' }));
+              return;
+            }
             // ETP-6239: a bad `periods` value is the caller's, not a server failure.
             res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;
             res.setHeader('Content-Type', 'application/json');
@@ -1144,4 +1173,6 @@ export default function reportApiPlugin(options = {}) {
       });
     },
   };
+  plugin.configurePreviewServer = plugin.configureServer;
+  return plugin;
 }
