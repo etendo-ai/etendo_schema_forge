@@ -10,7 +10,7 @@ const promoteFallback = (data) => ('success' in data ? data : null);
 async function callPromoteWebhook(userId, mode) {
   const params = new URLSearchParams({ UserId: userId, Mode: mode });
   const url = `${NEO_BASE}/promoteuserrole?${params.toString()}`;
-  const result = await fetchNeoWebhookJson(url, 'SFPromoteUserRole', promoteFallback);
+  const result = await fetchNeoWebhookJson(url, 'SFPromoteUserRole', promoteFallback, { method: 'POST' });
   if (!result.success) {
     throw new Error(result.message || 'SFPromoteUserRole rejected the request');
   }
