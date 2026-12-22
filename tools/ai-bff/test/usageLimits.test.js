@@ -46,13 +46,6 @@ test('concurrency: a second parallel chat of a trial account gets ai_busy; relea
   assert.equal(l.admit(who).ok, false, 'a double release must not free a second slot');
 });
 
-test('page help has its own slot and does not make the open chat busy', () => {
-  const { limiter: l } = limiter();
-  assert.equal(l.admit(who).ok, true);
-  assert.equal(l.admit({ ...who, mode: 'page-help' }).ok, true);
-  assert.equal(l.admit({ ...who, mode: 'page-help' }).code, 'ai_busy');
-});
-
 test('tenant concurrency counts every account of the tenant', () => {
   const { limiter: l } = limiter({ accountConcurrency: 5, tenantConcurrency: 2 });
   assert.equal(l.admit({ ...who, accountKey: 'A1' }).ok, true);
@@ -113,13 +106,11 @@ test('LRU eviction keeps the key count bounded but never evicts a key with a slo
 
 const msg = (role, text) => ({ role, parts: [{ type: 'text', text }] });
 
-test('promptSizeViolation: last user message, whole conversation, page help cap; non-text parts do not count', () => {
-  const limits = { maxPromptChars: 10, maxConversationChars: 25, maxPageHelpChars: 100 };
+test('promptSizeViolation: last user message and whole conversation; non-text parts do not count', () => {
+  const limits = { maxPromptChars: 10, maxConversationChars: 25 };
   assert.equal(promptSizeViolation([msg('user', 'short')], limits), null);
   assert.equal(promptSizeViolation([msg('user', 'x'.repeat(11))], limits).code, 'ai_prompt_too_large');
   assert.equal(promptSizeViolation([msg('user', 'x'.repeat(10)), msg('assistant', 'y'.repeat(10)), msg('user', 'z'.repeat(10))], limits).code, 'ai_prompt_too_large');
-  assert.equal(promptSizeViolation([msg('user', 'x'.repeat(100))], limits, 'page-help'), null);
-  assert.equal(promptSizeViolation([msg('user', 'x'.repeat(101))], limits, 'page-help').code, 'ai_prompt_too_large');
   assert.equal(promptSizeViolation([{ role: 'user', parts: [{ type: 'file', url: 'x'.repeat(1000) }, { type: 'text', text: 'hi' }] }], limits), null);
   assert.equal(promptSizeViolation(undefined, limits), null);
 });

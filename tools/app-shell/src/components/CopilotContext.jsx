@@ -23,18 +23,8 @@ export function CopilotProvider({ children, menuGroups }) {
   const [pendingUnread, setPendingUnread] = useState(false);
   const { token } = useAuth();
   const legacy = useCopilotChat({ token });
-  // ETP-6557 — the surface that opened the panel: the floating page-help suggestion passes
-  // `{ target: 'page-help' }`; every other caller (buttons, the help menu, the agent's open_copilot
-  // tool) is the chat.
-  const openTargetRef = useRef(COPILOT_TARGETS.AGENT_CHAT);
-  const open = useCallback((options) => {
-    openTargetRef.current = options?.target === COPILOT_TARGETS.PAGE_HELP
-      ? COPILOT_TARGETS.PAGE_HELP
-      : COPILOT_TARGETS.AGENT_CHAT;
-    setIsOpen(true);
-  }, []);
+  const open = useCallback(() => setIsOpen(true), []);
   const openAtUnread = useCallback(() => {
-    openTargetRef.current = COPILOT_TARGETS.AGENT_CHAT;
     setPendingUnread(true);
     setIsOpen(true);
   }, []);
@@ -52,7 +42,7 @@ export function CopilotProvider({ children, menuGroups }) {
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = isOpen;
     if (!isOpen || wasOpen) return;
-    trackCopilotEvent(COPILOT_EVENTS.PANEL_OPENED, { target: openTargetRef.current, conversationId: ai.conversationId });
+    trackCopilotEvent(COPILOT_EVENTS.PANEL_OPENED, { target: COPILOT_TARGETS.AGENT_CHAT, conversationId: ai.conversationId });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the open transition only
   }, [isOpen]);
   const state = useMemo(() => ({
@@ -75,11 +65,7 @@ export function CopilotProvider({ children, menuGroups }) {
     isSending: ai.isSending,
     error: ai.error,
     errorRetryable: ai.errorRetryable,
-    pageHelpSuggestion: ai.pageHelpSuggestion,
-    pageHelpError: ai.pageHelpError,
-    pageHelpActive: ai.pageHelpActive,
-    pageHelpLoading: ai.pageHelpLoading,
-  }), [attachmentsEnabled, ai.archivedConversations, ai.conversationId, ai.conversations, ai.error, ai.errorRetryable, ai.files, ai.input, ai.isLoadingArchivedConversations, ai.isLoadingConversations, ai.isLoadingMessages, ai.isSending, ai.messages, ai.pageHelpActive, ai.pageHelpError, ai.pageHelpLoading, ai.pageHelpSuggestion, legacy.state, unifiedSupport]);
+  }), [attachmentsEnabled, ai.archivedConversations, ai.conversationId, ai.conversations, ai.error, ai.errorRetryable, ai.files, ai.input, ai.isLoadingArchivedConversations, ai.isLoadingConversations, ai.isLoadingMessages, ai.isSending, ai.messages, legacy.state, unifiedSupport]);
   const actions = useMemo(() => ({
     ...legacy.actions,
     loadBootstrap: () => {},
@@ -100,8 +86,6 @@ export function CopilotProvider({ children, menuGroups }) {
     setInput: ai.actions.setInput,
     resetConversation: ai.actions.resetConversation,
     startNewConversation: ai.actions.startNewConversation,
-    requestPageHelp: ai.actions.requestPageHelp,
-    showPageHelp: ai.actions.showPageHelp,
     // Native support only: all the picked files at once, so the limits see them together.
     ...(attachmentsEnabled ? { attachFiles: ai.actions.attachFiles } : {}),
     // ETP-6557: thumbs up/down on a stored reply.
@@ -114,7 +98,6 @@ export function CopilotProvider({ children, menuGroups }) {
     actions.clearAttachments();
   }, [actions]);
   const toggle = useCallback(() => {
-    openTargetRef.current = COPILOT_TARGETS.AGENT_CHAT;
     setIsOpen(prev => {
       const next = !prev;
       if (!next) {

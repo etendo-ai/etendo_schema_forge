@@ -3,9 +3,6 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useLabel, useUI } from '@/i18n';
 import { simSearchEveryLanguage } from '@etendo-ai/app-shell-core/lib/simSearch.js';
 import { useBatch } from '../copilot/ocr/ingest/useBatch.js';
-import { useNumberFlag } from '@/lib/flags/useFeatureFlag.js';
-import { IMPORT_BATCH_SIZE } from '@/lib/flags/flag-keys.js';
-import { resolveImportBatchSize } from '@/lib/importBatchSize.js';
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -82,9 +79,8 @@ export function useWindowImportDialog({ importConfig, apiBaseUrl, token, labelOv
     [runBatch],
   );
   const entity = importConfig?.entity;
-  // ETP-5676: core only receives the resolved number; the global flag, if set, beats the window.
-  const batchSizeFlag = useNumberFlag(IMPORT_BATCH_SIZE);
-  const batchSize = resolveImportBatchSize(batchSizeFlag, importConfig?.limit?.batchSize);
+  // ETP-5676: rows per `/batch` request; the engine clamps it to 1..50.
+  const batchSize = importConfig?.limit?.batchSize ?? 1;
 
   // ETP-4696/ETP-4997 — `headerScope` appends a localized qualifier naming the tab a column
   // belongs to. A Contacts row is split across THREE records — the business partner, its
