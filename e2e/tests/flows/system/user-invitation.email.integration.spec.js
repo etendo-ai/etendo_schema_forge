@@ -160,7 +160,7 @@ async function loginAsAdmin(request, configuredCredentials = onboardingCredentia
 /**
  * Creates (or reuses) the AD_User for `email` via `POST`/`GET /sws/neo/user/user`, then
  * assigns it a role through the real role-composition webhook
- * (`GET /sws/neo/assignuserroles`) — the same mechanism `AssignTemplateRolesControl.jsx`
+ * (`POST /sws/neo/assignuserroles`) — the same mechanism `AssignTemplateRolesControl.jsx`
  * uses in production. See the role-assignment block below for why a raw `PATCH
  * defaultRole` is deliberately NOT used here.
  *
@@ -237,7 +237,7 @@ async function prepareInvitedUser(request, neoToken, email) {
   // The endpoint always answers HTTP 200 — even on a domain-validation rejection — so
   // the outcome must be read from the JSON body's own `success` flag, not the status
   // code alone.
-  const assignResponse = await request.get(
+  const assignResponse = await request.post(
     `/sws/neo/assignuserroles?UserId=${encodeURIComponent(user.id)}&TemplateRoleIds=${encodeURIComponent(templateRoleId)}`,
     { headers: { Authorization: `Bearer ${neoToken}` } },
   );
@@ -255,7 +255,7 @@ async function prepareInvitedUser(request, neoToken, email) {
   // invitation a previous run left behind. Placed AFTER the role assignment so the
   // resend's eligibility check always sees a user with its personal role.
   if (userAlreadyExisted) {
-    const resendResponse = await request.get(
+    const resendResponse = await request.post(
       `/sws/neo/resendinvitation?AdUserId=${encodeURIComponent(user.id)}`,
       { headers: { Authorization: `Bearer ${neoToken}` } },
     );

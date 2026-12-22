@@ -12,7 +12,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/reportTelemetry.js
 // @covers tools/app-shell/src/components/reports/dynamic/useReportLayout.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportLayout.jsx
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearSessionIdentity, setSessionIdentity } from '@/lib/sessionIdentity.js';
 
 const apiFetchMock = vi.fn();
@@ -341,8 +341,10 @@ describe('DynamicReportView — comparison and chips', () => {
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe('B1'));
     expect(screen.getByTestId('DynamicReportView__chip-bp')).toHaveTextContent('Acme');
     expect(screen.getAllByTestId('PickerInactive').map((c) => c.textContent)).toEqual(['B1']); // the picked rows reach the picker
+    const sent = queries().length;
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-bp'));
-    await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(queries()).toHaveLength(sent); // back to the opening params: the kept answer
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
     expect(screen.queryByTestId('PickerInactive')).toBeNull(); // the chip clears the picked rows with the ids
   });
@@ -370,8 +372,13 @@ describe('DynamicReportView — comparison and chips', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__shortcut-month'));
     fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
     await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-11-01', bPartnerId: 'B1' }));
+    const sent = queries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03', bPartnerId: '' }));
+    expect(screen.getByTestId('DynamicReportPanel__dateFrom')).toHaveValue('2026-07-01');
+    expect(screen.getByTestId('DynamicReportPanel__dateTo')).toHaveValue('2026-11-03');
+    expect(screen.queryByTestId('DynamicReportView__chip-bp')).toBeNull();
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(queries()).toHaveLength(sent); // back to the opening params: the kept answer
     expect(screen.queryByTestId('PickerInactive')).toBeNull();
   });
 });
@@ -429,6 +436,28 @@ describe('DynamicReportView — split, errors and exports', () => {
     const parts = await screen.findAllByTestId('DynamicReportTable__splitRow');
     expect(parts.map((p) => p.textContent)).toEqual(['Spain600,00', 'dynamicReportSplitNone400,00']);
     expect(queries().find((p) => p.splitBy)).toMatchObject({ splitBy: 'org', splitNodeId: 'S1', splitSign: 'C' });
+  });
+
+  it('shows the time of the data, and refresh sends the same query once more', async () => {
+    renderView();
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    expect(screen.getByTestId('DynamicReportView__asOf')).toHaveTextContent('dynamicReportDataAsOf:12:00');
+    vi.setSystemTime(new Date(2026, 10, 3, 12, 5));
+    fireEvent.click(screen.getByTestId('DynamicReportView__refresh'));
+    await waitFor(() => expect(screen.getByTestId('DynamicReportView__asOf')).toHaveTextContent('dynamicReportDataAsOf:12:05'));
+    expect(queries()).toHaveLength(2);
+    expect(queries()[1]).toEqual(queries()[0]);
+  });
+
+  it('refresh drops the open account splits', async () => {
+    renderView({ roleOrgs: TWO_ORGS });
+    await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__expandAll'));
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__splitBy'), { target: { value: 'org' } });
+    fireEvent.click(await screen.findByTestId('DynamicReportTable__splitToggle'));
+    await screen.findAllByTestId('DynamicReportTable__splitRow');
+    fireEvent.click(screen.getByTestId('DynamicReportView__refresh'));
+    await waitFor(() => expect(screen.queryAllByTestId('DynamicReportTable__splitRow')).toHaveLength(0));
   });
 
   it('org access denied shows the translated message and keeps the last tree', async () => {
@@ -746,9 +775,10 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     const [applied] = sent('report_filter_applied');
     expect(applied).toMatchObject({ type: 'business_partner', outcome: 'success', reportSessionId: sent('report_opened')[0].reportSessionId });
     expect(applied.durationMs).toEqual(expect.any(Number));
+    const before = queries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     await settle();
+    expect(queries()).toHaveLength(before); // the opening answer is kept
     expect(sent('report_filter_applied')).toHaveLength(1);
   });
 
@@ -1287,8 +1317,10 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
       expect(screen.queryByTestId('DynamicReportView__chip-columns')).toBeNull();
       await toMonths();
       expect(screen.getByTestId('DynamicReportView__chip-columns')).toHaveTextContent('dynamicReportColumnsMonth');
+      const sent = queries().length;
       fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-columns'));
-      await waitFor(() => expect(queries().at(-1).columns).toBe('total'));
+      await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+      expect(queries()).toHaveLength(sent); // back to Total: the kept answer
       expect(screen.queryByTestId('DynamicReportView__chip-columns')).toBeNull();
     });
   });
@@ -1981,7 +2013,14 @@ describe('DynamicReportView — chart tree: Trial Balance (ETP-6084)', () => {
       ['total', 'month', 'fails'],
     ])('%s → %s, the new query %s: the old answer keeps its own amount columns until a new one replaces it', async (from, to, outcome) => {
       await renderPeriodTb();
-      if (from === 'month') await toMonths();
+      if (from === 'month') {
+        await toMonths();
+        // Drop the kept Total answer, so that going back to it has to ask the server.
+        const sent = apiFetchMock.mock.calls.length;
+        fireEvent.click(screen.getByTestId('DynamicReportView__refresh'));
+        await waitFor(() => expect(apiFetchMock.mock.calls.length).toBeGreaterThan(sent));
+        await act(async () => { await new Promise((r) => { setTimeout(r, 50); }); });
+      }
       const before = headers();
       expect(new Set(before)).toEqual(new Set(from === 'month' ? ['dynamicReportClosing'] : FOUR));
       let answer;
@@ -2128,8 +2167,9 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2025-07-01', dateTo: '2026-06-30' }));
       expect(screen.getByTestId('DynamicReportPanel__dateFrom')).toHaveValue('2025-07-01');
       expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y25');
-      click('today');
-      await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03' }));
+      click('today'); // the opening dates: the kept answer, no request
+      expect(screen.getByTestId('DynamicReportPanel__dateFrom')).toHaveValue('2026-07-01');
+      expect(screen.getByTestId('DynamicReportPanel__dateTo')).toHaveValue('2026-11-03');
     });
 
     it('with no completed fiscal year the last-fiscal-year shortcut is disabled and does nothing', async () => {

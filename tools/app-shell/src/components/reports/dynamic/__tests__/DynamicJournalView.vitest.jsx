@@ -18,7 +18,7 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, 'data-testid': testId }) => <button type="button" data-testid={testId}>{label}</button>,
+  PopupMultiSelector: ({ label, onChange, 'data-testid': testId }) => <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme' }])}>{label}</button>,
 }));
 vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
@@ -189,26 +189,48 @@ describe('DynamicJournalView — list (ETP-6513)', () => {
 });
 
 describe('DynamicJournalView — filters (ETP-6513)', () => {
-  it('the type list sends its checked values comma-joined in option order and shows a chip', async () => {
+  const exportParams = async () => {
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.endsWith('/render'))).toBe(true));
+    return JSON.parse(apiFetchMock.mock.calls.find(([u]) => u.endsWith('/render'))[1].body).params;
+  };
+
+  it('the type list cuts the loaded rows with no request, shows a chip and exports the values in option order', async () => {
     renderView();
     await loaded();
+    const sent = queries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__list-entryFamily-payment'));
+    expect(entryKeys()).toEqual(['G2|2026-03-05']);
     fireEvent.click(screen.getByTestId('DynamicReportPanel__list-entryFamily-invoice'));
-    await waitFor(() => expect(queries().at(-1).entryFamily).toBe('invoice,payment'));
+    expect(entryKeys()).toEqual(['G1|2026-02-10', 'G2|2026-03-05']);
     expect(screen.getByTestId('DynamicReportView__chip-entryFamily')).toHaveTextContent('Fam-invoice, Fam-payment');
+    expect((await exportParams()).entryFamily).toBe('invoice,payment');
     fireEvent.click(screen.getByTestId('DynamicReportPanel__list-entryFamily-invoice'));
-    await waitFor(() => expect(queries().at(-1).entryFamily).toBe('payment'));
+    expect(entryKeys()).toEqual(['G2|2026-03-05']);
+    expect(queries()).toHaveLength(sent);
   });
 
-  it('the entry range accepts digits only (at most 9) and is sent as typed', async () => {
+  it('the entry range accepts digits only (at most 9), cuts the loaded rows with no request and is exported as typed', async () => {
     renderView();
     await loaded();
-    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-fromEntryNo'), { target: { value: '1a2-3' } });
-    expect(screen.getByTestId('DynamicReportPanel__number-fromEntryNo')).toHaveValue('123');
+    const sent = queries().length;
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-fromEntryNo'), { target: { value: '0a-2' } });
+    expect(screen.getByTestId('DynamicReportPanel__number-fromEntryNo')).toHaveValue('02');
+    expect(entryKeys()).toEqual(['G2|2026-03-05']);
     fireEvent.change(screen.getByTestId('DynamicReportPanel__number-toEntryNo'), { target: { value: '12345678901' } });
     expect(screen.getByTestId('DynamicReportPanel__number-toEntryNo')).toHaveValue('123456789');
-    await waitFor(() => expect(queries().at(-1)).toMatchObject({ fromEntryNo: '123', toEntryNo: '123456789' }));
-    expect(screen.getByTestId('DynamicReportView__chip-entryRange')).toHaveTextContent('123 – 123456789');
+    expect(screen.getByTestId('DynamicReportView__chip-entryRange')).toHaveTextContent('02 – 123456789');
+    expect(await exportParams()).toMatchObject({ fromEntryNo: '02', toEntryNo: '123456789' });
+    expect(queries()).toHaveLength(sent);
+  });
+
+  it('a dimension filter still asks the server', async () => {
+    renderView();
+    await loaded();
+    const sent = queries().length;
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(queries()).toHaveLength(sent + 1));
+    expect(queries().at(-1).bPartnerId).toBe('B1');
   });
 
   it('the type and range selections persist in the URL', async () => {

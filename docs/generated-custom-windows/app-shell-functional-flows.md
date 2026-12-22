@@ -708,6 +708,10 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   `SKIPPED`, or `NOT_REQUESTED`. A `RUNNING` or `FAILED` transfer keeps that row incomplete;
   the number of completed steps depends on the returned status. The provider waits for the
   initial transfer response before exposing progress to the page and sidebar.
+  "Productive" here is what the environment is, not whether it is paying (`useTenantPlan` →
+  `isProductiveTenant`, ETP-6878): one created with an access pass reports `plan: "free"` with
+  `environmentType: "PRODUCTIVE"` and gets the productive list. The same answer decides whether
+  the accounting calendar tour is offered.
 - **Demo data transfer (`action: 'dataTransfer'`).** This productive-only row reports the
   persisted transfer job for products and contacts. It is not a checkbox, and its id is not
   written to `ETGO_ACCOUNT.FIRST_STEPS.completed`. The row shows progress while the job runs,

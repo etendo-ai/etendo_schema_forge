@@ -27,6 +27,28 @@ Every dynamic report renders in one layout, so a design change is made once. Thr
 
 `useReportQuery` waits 300 ms after the last change by default. `DynamicReportView`, `DynamicLedgerView` and `DynamicStockView` pass `debounceMs: 0`: their controls commit explicitly (pick, Enter, click), so the wait only delayed the answer. Keep the default in a view that sends typed text on every key. Quick clicks send one request each: the view aborts the older one and the report server cancels its SQL (`report-query.md` in `schema_forge_core`).
 
+### Answers kept while the report is open (ETP-6601)
+
+The six views pass `cache: true` to `useReportQuery`. Going back to filters already seen answers at once and sends no request.
+
+- **Lifetime.** The answers live in the hook, so they go when the report closes: never shared across reports, roles or companies. It keeps the last 10 answers and 40,000 rows in total (every top-level array counts); the least recently used leaves first.
+- **How old the data is.** `ReportFreshness` (`reportChrome.jsx`) shows "Data as of 10:42" next to the title, with a **Refresh** button. `refresh()` drops every kept answer and sends the current request again; in the account-tree view it also closes the open splits. A view that passes `cache` must render it.
+- **Not cached.** Failed answers, the drill panels, the account splits, the pickers and the exports: they always ask the server. An export can therefore include a posting made after the time on screen.
+- **Telemetry.** An answer from memory also moves `settled`, so `report_filter_applied` is sent with a duration near 0. Do not compare its median with data from before this change.
+
+**Filters applied in the browser.** The Journal and the General Ledger also pass `narrow` (`narrowReport.js`): a filter that only removes loaded lines is applied to a kept answer, with no request.
+
+| Filter | Journal | General Ledger |
+|---|---|---|
+| Document type, entry range | browser | (none) |
+| Account range, account list | browser | browser |
+| Contact, product, project, cost centre | server | server |
+| Period, organization, schema, closing entries | server | server |
+
+- It asks the server when no kept answer covers the new filter (the filter had another value, or something else changed too), above 20,000 loaded lines (`NARROW_MAX_ROWS`), when an account range meets a code that is not all digits (the database orders by locale, JavaScript by character), and when a Journal account range changes on an answer already cut by type.
+- The Journal's dimensions cannot be applied in the browser: its SQL adds lines up after filtering by them, so one loaded row can mix several contacts and the amounts would be wrong. The Ledger's opening rows carry no dimension ids.
+- `narrowReport.js` repeats the outer filters of the two contracts' SQL. Change both together: `narrowReport.vitest.js` fails when those clauses change.
+
 ## How a report joins the engine (ETP-6084)
 
 Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet) reads a `report-periods` tree. A **chart-tree** report (Trial Balance) reads the chart of accounts directly; it declares:

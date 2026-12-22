@@ -393,6 +393,39 @@
           "reference": null,
           "description": "true when the contact can be used on purchase documents; a purchase order only accepts a vendor as its contact. When omitted on create, Etendo applies the default (false), or the type defined by the contact's category."
         },
+        "credit_limit": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "creditLimit",
+          "dataType": {
+            "type": "number",
+            "format": "double"
+          },
+          "reference": null
+        },
+        "payment_terms": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "paymentTerms",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "PaymentTerm",
+          "lookup": {
+            "selector": "paymentTerms",
+            "type": "payment-term",
+            "context": {}
+          }
+        },
+        "customer_blocking": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "customerBlocking",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "payment_method": {
           "sourceVisibility": "editable",
           "direction": "inout",
@@ -407,6 +440,34 @@
             "context": {
               "FIN_ISRECEIPT": "Y"
             }
+          }
+        },
+        "price_list": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "priceList",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "PriceList",
+          "lookup": {
+            "selector": "priceList",
+            "type": "price-list",
+            "context": {}
+          }
+        },
+        "purchase_payment_terms": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "pOPaymentTerms",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "PaymentTerm",
+          "lookup": {
+            "selector": "pOPaymentTerms",
+            "type": "payment-term",
+            "context": {}
           }
         },
         "purchase_payment_method": {
@@ -424,6 +485,29 @@
               "FIN_ISRECEIPT": "N"
             }
           }
+        },
+        "purchase_price_list": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "purchasePricelist",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "PriceList",
+          "lookup": {
+            "selector": "purchasePricelist",
+            "type": "price-list",
+            "context": {}
+          }
+        },
+        "vendor_blocking": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "vendorBlocking",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
         },
         "active": {
           "sourceVisibility": "system",
@@ -484,7 +568,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.18.0",
+        "contractVersion": "0.19.0",
         "backendEntity": true
       }
     },
@@ -727,7 +811,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.18.0",
+        "contractVersion": "0.19.0",
         "backendEntity": true
       }
     },
@@ -852,7 +936,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.18.0",
+        "contractVersion": "0.19.0",
         "backendEntity": true
       }
     },

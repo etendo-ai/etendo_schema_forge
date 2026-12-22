@@ -1603,6 +1603,10 @@
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js"
           },
           {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/narrowReport.vitest.js",
+            "note": "Journal and General Ledger filters applied to loaded lines, and the contract SQL clauses they repeat."
+          },
+          {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicReportView.vitest.jsx"
           },
           {
@@ -3206,6 +3210,63 @@
             "path": "tools/ai-bff/test/userFeatures.server.test.js",
             "expected": true,
             "note": "End to end with a scripted model: the tool and its rules exist only with the flag, the core is asked with the BFF secret, the model never sees a flag or Jira key and the browser only a neutral {status, matches}."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-ticket-followup",
+      "description": "Following up on the user's own support tickets from the Copilot's native support (ETP-6883). Real case: asked for news about EGS-714 the agent answered without reading anything, and what the user added opened EGS-715. On (needs native support and support-roadmap-tool): the core answers GET /sws/support/tickets and POST /sws/support/tickets/{key}/comments (AI BFF only, shared secret), only for tickets of the caller's own conversations or reported by their own Jira account, and /escalate accepts previousTicket; the BFF gives the agent my_tickets and add_to_ticket, checks the user's open cases before filing a suggestion or a bug (reason existing_ticket, newTopic to file anyway; a failed lookup never blocks) and appends the prompt rules that allow naming the user's own case numbers. Internal comments, assignee, names and emails are never returned. Off, both routes answer 404, previousTicket is ignored, and the tools and the prompt are the old ones byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6883",
+      "created": "2026-12-22",
+      "flag": {
+        "key": "support-ticket-followup",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one. Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-ticket-followup",
+          "FLAG_SUPPORT_TICKET_FOLLOWUP",
+          "ETGO_FLAG_SUPPORT_TICKET_FOLLOWUP",
+          "etendo.go.flags.support-ticket-followup",
+          "supportTicketFollowup",
+          "CAPABILITY_SUPPORT_TICKET_FOLLOWUP",
+          "ticketFollowup",
+          "my_tickets",
+          "add_to_ticket",
+          "TICKET_FOLLOWUP_RULES",
+          "previousTicket"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: support-roadmap-tool AND this flag) and publishes it as supportTicketFollowup in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode); the browser never sees it.",
+        "capability": {
+          "field": "supportTicketFollowup",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportTicketFollowup, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportTicketFollowup, SupportTicketsEndpoint (404 off), SupportEscalationEndpoint (reads previousTicket only on), AI BFF supportTool.js (supportToolSet registers my_tickets and add_to_ticket and the existing_ticket check), server.js (supportMode, supportToolSet, buildSystemPromptParts), systemPrompt.js (TICKET_FOLLOWUP_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/ticketTools.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/ticketTools.test.js",
+            "expected": true,
+            "note": "Case numbers, what travels and what reaches the model, the existing_ticket check and its exceptions, tools, capability and prompt rules only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/ticketFollowup.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model over the EGS-714 / EGS-715 case, and flag off."
           }
         ],
         "e2e": []

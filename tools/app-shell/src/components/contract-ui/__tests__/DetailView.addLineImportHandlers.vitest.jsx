@@ -207,6 +207,7 @@ const StubEmptyState = ({ onAddLine, onSave }) => (
     <button type="button" data-testid="stub-add-line" onClick={onAddLine}>Add</button>
     <button type="button" data-testid="stub-import" onClick={async () => { lastImportResult = await onSave('order'); }}>Import</button>
     <button type="button" data-testid="stub-import-skip-clean" onClick={async () => { lastImportResult = await onSave('order', { skipSaveWhenClean: true }); }}>Import (skip clean)</button>
+    <button type="button" data-testid="stub-import-strict" onClick={async () => { lastImportResult = await onSave('order', { skipSaveWhenClean: true, abortOnFailedSave: true }); }}>Import (abort on failed save)</button>
   </div>
 );
 
@@ -284,6 +285,42 @@ describe('DetailView handleAddLineClick / handleImportClick (real callbacks)', (
       } finally {
         mockHook.isDirtyHeader = false;
       }
+    });
+  });
+
+  // Opt-in `abortOnFailedSave`: a popup that refreshes the record afterwards must not open when the
+  // header edits could not be saved. Callers that do not ask keep the previous behavior.
+  describe('existing record with a dirty header — failed save', () => {
+    beforeEach(() => { mockHook.isDirtyHeader = true; });
+    afterEach(() => { mockHook.isDirtyHeader = false; });
+
+    it.each([
+      ['with abortOnFailedSave: returns false', 'stub-import-strict', null, false],
+      ['with abortOnFailedSave: a save without an id is a failure too', 'stub-import-strict', {}, false],
+      ['with abortOnFailedSave: a successful save returns true', 'stub-import-strict', { id: '123' }, true],
+      ['without the option: still returns true', 'stub-import-skip-clean', null, true],
+      ['without any option: still returns true', 'stub-import', null, true],
+    ])('%s', async (_name, button, saved, expected) => {
+      mockHook.handleSave = vi.fn().mockResolvedValue(saved);
+      const user = userEvent.setup();
+      renderDetailView();
+
+      await user.click(await screen.findByTestId(button));
+
+      await waitFor(() => expect(lastImportResult).toBe(expected));
+      expect(mockHook.handleSave).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('with abortOnFailedSave and a clean header: no save, still opens', async () => {
+      mockHook.isDirtyHeader = false;
+      const user = userEvent.setup();
+      renderDetailView();
+
+      await user.click(await screen.findByTestId('stub-import-strict'));
+
+      await waitFor(() => expect(lastImportResult).toBe(true));
+      expect(mockHook.handleSave).not.toHaveBeenCalled();
     });
   });
 

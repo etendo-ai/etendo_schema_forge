@@ -27967,6 +27967,7 @@
     "dynamicReportCompared": "Comparado",
     "dynamicReportVariation": "Var.",
     "dynamicReportVariationPct": "Var. %",
+    "dynamicReportDataAsOf": "Datos de las {time}",
     "dynamicReportPeriodChip": "Período",
     "dynamicReportComparedWith": "Comparado con",
     "dynamicReportSplitChip": "Desglose",
