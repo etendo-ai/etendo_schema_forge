@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxConfirmPreview.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxCells.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxTable.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxToolbar.jsx
@@ -65,10 +66,8 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
   useLocaleSwitch: () => ({ locale: 'en_US' }),
 }));
-vi.mock('@/auth/useApiFetch.js', () => {
-  const apiFetch = () => {};
-  return { useApiFetch: () => apiFetch };
-});
+const mockApiFetch = vi.fn();
+vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 const mockSetPageMeta = vi.fn();
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: (meta) => mockSetPageMeta(meta) }));
 vi.mock('@/components/layout/FavoritesContext', () => ({ useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }) }));
@@ -160,7 +159,7 @@ beforeEach(() => {
 });
 
 async function renderPage() {
-  const utils = render(<InvoiceInboxPage onHistory={vi.fn()} apiBaseUrl="/sws/neo/invoice-inbox" />);
+  const utils = render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" />);
   await screen.findByTestId('row-p1');
   return utils;
 }
@@ -280,9 +279,49 @@ describe('InvoiceInboxPage — batch bar and upload cards', () => {
     });
   });
 
-  it('shows organization email on the authorized inbox route without a second flag', async () => {
-    await renderPage();
-    expect(screen.getByTestId('invoice-inbox-email-card')).toBeInTheDocument();
+  it('removes mail settings, the open dialog and saved address when the role loses mail access', async () => {
+    const settings = {
+      orgId: 'org', orgName: 'North', address: 'north@example.org', domain: 'example.org',
+      enabled: true, deliveryReady: true, senders: [],
+    };
+    mockApiFetch.mockResolvedValueOnce({ ok: true, json: async () => settings });
+    const props = { apiBaseUrl: '/sws/neo/invoice-inbox', onHistory: vi.fn() };
+    const view = render(<InvoiceInboxPage {...props} canManageMail />);
+    const card = within(screen.getByTestId('invoice-inbox-email-card'));
+    expect(await card.findByText(settings.address)).toBeVisible();
+    expect(card.getByRole('button', { name: 'invoiceMailHistory' })).toBeEnabled();
+    fireEvent.click(card.getByRole('button', { name: 'invoiceMailConfigure' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+
+    view.rerender(<InvoiceInboxPage {...props} canManageMail={false} />);
+    expect(screen.queryByTestId('invoice-inbox-email-card')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(settings.address)).toBeNull();
+    expect(screen.getByTestId('invoice-inbox-refresh')).toBeEnabled();
+  });
+
+  it('cancels the pending settings request if access is revoked before it finishes', async () => {
+    mockApiFetch.mockReturnValueOnce(new Promise(() => {}));
+    const props = { apiBaseUrl: '/sws/neo/invoice-inbox', onHistory: vi.fn() };
+    const view = render(<InvoiceInboxPage {...props} canManageMail />);
+    await screen.findByTestId('row-p1');
+    const [, { signal }] = mockApiFetch.mock.calls.find(([path]) => path === '/invoice-mail-settings');
+    expect(signal.aborted).toBe(false);
+    view.rerender(<InvoiceInboxPage {...props} canManageMail={false} />);
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByTestId('invoice-inbox-email-card')).toBeNull();
+  });
+
+  it.each([
+    ['a callback without a permission', { onHistory: vi.fn() }],
+    ['a callback with a denied permission', { canManageMail: false, onHistory: vi.fn() }],
+    ['permission without a history action', { canManageMail: true }],
+  ])('keeps refresh but skips mail settings for %s', async (_label, props) => {
+    render(<InvoiceInboxPage apiBaseUrl="/sws/neo/invoice-inbox" {...props} />);
+    await screen.findByTestId('row-p1');
+    expect(screen.getByTestId('invoice-inbox-refresh')).toBeEnabled();
+    expect(screen.queryByTestId('invoice-inbox-email-card')).toBeNull();
+    expect(mockApiFetch).not.toHaveBeenCalledWith('/invoice-mail-settings', expect.anything());
   });
 });
 
