@@ -1822,7 +1822,7 @@ The account fields of `customerAccounting` and `vendorAccounting` tell agents th
 
 ## Billing preferences of a new contact over MCP — ETP-5852
 
-As in the app, a new contact is saved without billing preferences (`priceList`, `paymentTerms`, `paymentMethod`, `account`, `customerBlocking` and their purchase twins): the form fills them in after the contact exists. Over MCP a value the agent itself sends on create is now kept (it was dropped without a word); the defaults pass still does not fill them. `etendo_schema(view:"create")` no longer marks them `serverDefaulted` and `etendo_defaults` no longer offers them (`BusinessPartnerHandler#createUnsetFields`). The entity `agentPrompt` says so. REST and the app are unchanged. Feedback M-106.
+As in the app, a new contact is saved without billing preferences (`priceList`, `paymentTerms`, `paymentMethod`, `account`, `customerBlocking` and their purchase twins): the form fills them in after the contact exists. Over MCP a value the agent itself sends on create is now kept (it was dropped without a word); the defaults pass still does not fill them. `etendo_schema(view:"create")` no longer marks them `serverDefaulted` and `etendo_defaults` no longer offers them (`BusinessPartnerHandler#createUnsetFields`). The entity `agentPrompt` says so. REST and the public API follow the same rule since ETP-6822 (see "Public API — billing preferences" below). Feedback M-106.
 
 ## Where a contact's email goes, for agents — ETP-5848
 
@@ -1924,7 +1924,7 @@ The public API publishes the billing preferences of the Financial tab. `decision
 
 | Public field | Internal field | Lookup | Notes |
 |--------------|----------------|--------|-------|
-| `credit_limit` | `creditLimit` | — | JSON number. |
+| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. |
 | `price_list` | `priceList` | `GET /api/v1/contacts/lookups/price_list` | Sales price lists only: the reference itself filters `IsSOPriceList='Y'`, so no context is sent. |
 | `purchase_price_list` | `purchasePricelist` | `GET /api/v1/contacts/lookups/purchase_price_list` | Purchase price lists only (`IsSOPriceList='N'`, same reason). |
 | `payment_terms` | `paymentTerms` | `GET /api/v1/contacts/lookups/payment_terms` | No context. |
@@ -1937,9 +1937,10 @@ The app sets them once the contact exists; the API also accepts them on create.
 
 **Create no longer drops them.** A contact is saved without the billing preferences nobody chose: the server
 clears whatever its own defaults pass puts in. The app's contact form, with `BillingPreferencesForm` mounted, sends
-one only when the user changed it; the generic quick-create fallback (`RecordCreateModal`,
-`buildRecordCreatePayload`) sends every key `/defaults` returned, so any billing preference among them now reaches
-the record as if the caller had chosen it. An explicit `null` counts as not sent: it is cleared and the column
+one only when the user changed it, also in the new-contact popup of the document windows, which mounts that same
+window. Only if the window module fails to load does the popup fall back to a plain form (`RecordCreateModal`,
+`buildRecordCreatePayload`) that sends every key `/defaults` returned; as for any client that posts `/defaults`
+back, the billing preferences among them are then saved as if the caller had chosen them. An explicit `null` counts as not sent: it is cleared and the column
 default applies (`customer_blocking` / `vendor_blocking` are NOT NULL, default `N`) (`BusinessPartnerHandler`,
 `com.etendoerp.go`). Until ETP-6822 that strip also removed the values the caller sent on REST, REST batch
 and the public API, without a word (`payment_method` on a `POST` was dropped). Now the pre-hook records the
@@ -1953,7 +1954,8 @@ SEPA mandate (module-dependent; SEPA is also behind `sepa-remittances`).
 
 The window itself is unchanged: `publicApi` only affects the public API manifest (the regen only bumps the
 contract version, `0.18.0` to `0.19.0`).
-Evidence: `gateway/test/public-api-manifest.test.ts`, `BusinessPartnerHandlerTest` (`com.etendoerp.go`).
+Evidence: `gateway/e2e/contacts.e2e.ts` (*billing preferences of each side*), `gateway/test/public-api-manifest.test.ts`,
+`BusinessPartnerHandlerTest` (`com.etendoerp.go`).
 Contract: `docs/public-api.md` §4.3 (*Billing preferences*) and §4.2.2.
 
 ## SEPA mandate (Financiero → «Mandato SEPA», ETP-6148, behind `sepa-remittances`)
