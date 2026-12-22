@@ -255,7 +255,8 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the filter values are listed as `filterValues`
   }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, openingEntryAmount, balanceAtDate]);
 
-  const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale });
+  // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
+  const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, debounceMs: 0 });
   const reversed = Boolean(state.dateFrom && state.dateTo && state.dateFrom > state.dateTo);
   const data = reversed ? null : queried;
   const telemetry = useReportTelemetry(report.id, { source, paramsKey: JSON.stringify(queryParams), settled, errorCode });

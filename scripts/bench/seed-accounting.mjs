@@ -154,8 +154,8 @@ async function runInvoice(neo, { spec, operations }) {
 
 function buildJournal({ accounts, periodOf, date, kind }) {
   // Income: bank debit / income credit; expense: one to five expense debits / bank credit.
-  // shortcut: no business partner on journals — NEO refuses one with REFERENCE_NOT_ALLOWED even when
-  // the selector offers it (ETP-6490 ledger, follow-up); the invoices carry the bPartner data.
+  // No business partner on journals: the invoices carry the bPartner data, and adding one here would
+  // make new runs incomparable with the earlier ones (NEO accepts any partner since ETP-6510).
   const lines = [];
   if (kind === 'income') {
     const amount = between(100, 5000);

@@ -31,8 +31,9 @@ function errorCodeOf(status, body) {
  *
  * `required` overrides the params it waits for (the journal-entry drill-down has no dates).
  * `limit` caps the rows of the main query (`undefined` = every row).
- * `debounceMs` is the wait after the last change: filters keep the default; a drill-down click passes 0,
- * since it is one deliberate action and the wait would outlast the query itself.
+ * `debounceMs` is the wait after the last change. The default suits a view with typed inputs. A drill-down, the tree
+ * reports, General Ledger and Stock pass 0 (ETP-6510): each change is one deliberate action and the wait would outlast
+ * the query itself. Quick clicks then send one request each; the abort cancels the older one, in the database too.
  *
  * ETP-6618: `endpoint` (optional) sends the same debounced, aborting request somewhere else: `{ url, baseUrl, body, select }`,
  * where `body(params, { locale, limit })` builds the JSON sent and `select(answer)` picks the data out of the answer (the
