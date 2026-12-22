@@ -499,6 +499,29 @@ async function checkRenderOrgAccess(reportId, session, params) {
   }
 }
 
+/**
+ * ETP-6786: refuses a selector the session's role cannot read, before any DB access. NEO's
+ * `myreportaccess` lists the readable selector types (`selectors`), decided in com.etendoerp.go;
+ * a missing list or an unanswered check refuses. Same rule as the report server's
+ * `assertSelectorAccess`, kept here until the published CLI package exports it.
+ */
+async function assertSelectorAccess(session, type, etendoBase) {
+  const refuse = (status, code) => Object.assign(new Error(code), { status, code });
+  let data;
+  try {
+    const res = await fetch(`${etendoBase}/sws/neo/myreportaccess`, { headers: session.forwardHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const result = body?.result ?? body;
+    data = typeof result === 'string' ? JSON.parse(result) : result;
+  } catch {
+    throw refuse(502, 'REPORT_ACCESS_UNAVAILABLE');
+  }
+  if (!Array.isArray(data?.selectors) || !data.selectors.includes(type)) {
+    throw refuse(403, 'SELECTOR_ACCESS_DENIED');
+  }
+}
+
 export default function reportApiPlugin(options = {}) {
   etendoUrl = options.etendoUrl || process.env.ETENDO_URL || DEFAULT_ETENDO_URL;
   jsreportUrl = options.jsreportUrl || process.env.JSREPORT_URL || DEFAULT_JSREPORT_URL;
@@ -541,8 +564,11 @@ export default function reportApiPlugin(options = {}) {
           let session;
           try {
             session = await resolveReportSession(req.headers, { method: req.method, etendoBase: etendoUrl });
+            await assertSelectorAccess(session, type, etendoUrl);
           } catch (e) {
-            const { status, body } = reportAuthErrorBody(e);
+            const { status, body } = e.code === 'SELECTOR_ACCESS_DENIED' || e.code === 'REPORT_ACCESS_UNAVAILABLE'
+              ? { status: e.status, body: { error: e.message, code: e.code } }
+              : reportAuthErrorBody(e);
             res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(body));
