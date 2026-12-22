@@ -52,7 +52,6 @@ import {
 } from '../bootstrap.js';
 import {
   PAGE_HELP_SUGGESTIONS,
-  IMPORT_BATCH_SIZE,
   GRID_COLUMN_VIEWS,
   FLAG_DEFAULTS,
   defaultForFlag,
@@ -355,36 +354,32 @@ describe('evaluation context', () => {
   });
 });
 
-// ETP-5676 — a numeric flag (`import-batch-size`) alongside the boolean ones.
+// ETP-5676 — numeric flags alongside the boolean ones. No shipped flag is numeric today.
 describe('numeric flags', () => {
-  it('declares import-batch-size with a numeric default of 0 that defaultForFlag does not turn into false', () => {
-    expect(FLAG_DEFAULTS[IMPORT_BATCH_SIZE]).toBe(0);
-    expect(defaultForFlag(IMPORT_BATCH_SIZE)).toBe(0);
-  });
+  const NUMERIC_FLAG = 'sample-numeric-flag';
 
   it('parseFlagConfig keeps finite numbers next to booleans and still drops everything else', () => {
     const raw = JSON.stringify({
-      [IMPORT_BATCH_SIZE]: 7, [PAGE_HELP_SUGGESTIONS]: true, text: 'x', nothing: null, list: [1],
+      [NUMERIC_FLAG]: 7, [PAGE_HELP_SUGGESTIONS]: true, text: 'x', nothing: null, list: [1],
     });
-    expect(parseFlagConfig(raw, silentLogger)).toEqual({ [IMPORT_BATCH_SIZE]: 7, [PAGE_HELP_SUGGESTIONS]: true });
+    expect(parseFlagConfig(raw, silentLogger)).toEqual({ [NUMERIC_FLAG]: 7, [PAGE_HELP_SUGGESTIONS]: true });
   });
 
   it('buildInMemoryConfiguration emits a numeric variant and leaves booleans on/off', () => {
-    const config = buildInMemoryConfiguration({ [IMPORT_BATCH_SIZE]: 12, [PAGE_HELP_SUGGESTIONS]: true });
-    expect(config[IMPORT_BATCH_SIZE].variants[config[IMPORT_BATCH_SIZE].defaultVariant]).toBe(12);
+    const config = buildInMemoryConfiguration({ [NUMERIC_FLAG]: 12, [PAGE_HELP_SUGGESTIONS]: true });
+    expect(config[NUMERIC_FLAG].variants[config[NUMERIC_FLAG].defaultVariant]).toBe(12);
     expect(config[PAGE_HELP_SUGGESTIONS].defaultVariant).toBe('on');
-    expect(buildInMemoryConfiguration()[IMPORT_BATCH_SIZE].variants.value).toBe(0);
   });
 
-  it('useNumberFlag answers the declared default with no provider', () => {
-    const { result } = renderHook(() => useNumberFlag(IMPORT_BATCH_SIZE));
-    expect(result.current).toBe(0);
+  it('useNumberFlag answers the given default with no provider', () => {
+    const { result } = renderHook(() => useNumberFlag(NUMERIC_FLAG, 3));
+    expect(result.current).toBe(3);
   });
 
   it('useNumberFlag reads the number once the provider is seeded, and re-renders a mounted component', async () => {
-    const { result } = renderHook(() => useNumberFlag(IMPORT_BATCH_SIZE));
+    const { result } = renderHook(() => useNumberFlag(NUMERIC_FLAG));
     await act(async () => {
-      await initFeatureFlags({ env: { VITE_FEATURE_FLAGS: JSON.stringify({ [IMPORT_BATCH_SIZE]: 7 }) }, logger: silentLogger });
+      await initFeatureFlags({ env: { VITE_FEATURE_FLAGS: JSON.stringify({ [NUMERIC_FLAG]: 7 }) }, logger: silentLogger });
       await Promise.resolve();
     });
     await waitFor(() => expect(result.current).toBe(7), { timeout: 1000 });
@@ -394,7 +389,7 @@ describe('numeric flags', () => {
     await act(async () => {
       await initFeatureFlags({ env: {}, logger: silentLogger });
     });
-    const { result } = renderHook(() => useNumberFlag(IMPORT_BATCH_SIZE));
+    const { result } = renderHook(() => useNumberFlag(NUMERIC_FLAG));
     expect(result.current).toBe(0);
   });
 });

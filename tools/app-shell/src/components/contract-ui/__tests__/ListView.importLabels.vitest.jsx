@@ -55,14 +55,13 @@ vi.mock('@/hooks/useWindowFilterPresets', () => ({
 const captured = vi.hoisted(() => ({}));
 const trackMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/observability.js', () => ({ track: trackMock }));
-// ETP-5676: the global `import-batch-size` flag; every other flag stays off.
-const flagValue = vi.hoisted(() => ({ batchSize: 0, allOff: Object.freeze({}) }));
+// Every flag is off.
+const flagValue = vi.hoisted(() => ({ allOff: Object.freeze({}) }));
 vi.mock('@/lib/flags/useFeatureFlag.js', () => ({
   useFeatureFlag: () => false,
   // Flag-gated import columns (importFlagGates.js): no gate key is ON, so no field is dropped.
   // A stable object keeps the gated config's memo identity across renders.
   useFeatureFlags: () => flagValue.allOff,
-  useNumberFlag: () => flagValue.batchSize,
 }));
 // ETP-5676: the batch poster the hook wraps; its body is guarded in useBatch.vitest.jsx.
 const runBatchMock = vi.hoisted(() => vi.fn(async () => ({ committed: true, operations: [] })));
@@ -147,7 +146,7 @@ describe('ListView — import labels + translator forwarded to ImportDialog', ()
   });
 });
 
-// ETP-5676 — core only receives the resolved number; the flag is read here.
+// ETP-5676 — rows per `/batch` request come from the window's decisions.
 describe('ListView — import batch size handed to ImportDialog', () => {
   const open = (limit) => {
     render(<ListView {...defaultProps} import={{ ...defaultProps.import, limit }} />);
@@ -155,27 +154,18 @@ describe('ListView — import batch size handed to ImportDialog', () => {
     return captured.props;
   };
 
-  it('uses the window\'s limit.batchSize while the flag is 0 or unset', () => {
-    flagValue.batchSize = 0;
+  it('uses the window\'s limit.batchSize', () => {
     expect(open({ batchSize: 10 }).batchSize).toBe(10);
   });
 
-  it('defaults to 1 when neither the window nor the flag sets it', () => {
-    flagValue.batchSize = 0;
+  it('defaults to 1 when the window does not set it', () => {
     expect(open(undefined).batchSize).toBe(1);
-  });
-
-  it('lets a valid flag value override the window', () => {
-    flagValue.batchSize = 4;
-    expect(open({ batchSize: 10 }).batchSize).toBe(4);
-    flagValue.batchSize = 0;
   });
 });
 
 // ETP-5676 — core's run summary becomes one `import_completed` event, quantities only.
 describe('ListView — onImportFinished emits import_completed', () => {
   it('sends the declared properties and nothing else', () => {
-    flagValue.batchSize = 0;
     const { onImportFinished } = (() => {
       render(<ListView {...defaultProps} />);
       fireEvent.click(screen.getByTestId('ListView__importButton'));
@@ -202,7 +192,6 @@ describe('ListView — onImportFinished emits import_completed', () => {
 // envelope, so the poster it is handed always asks the backend for ids only.
 describe('ListView — import postBatch asks for ids only', () => {
   it('hands ImportDialog a poster that forwards the operations with both batch options', async () => {
-    flagValue.batchSize = 0;
     runBatchMock.mockClear();
     const { postBatch } = openImport();
     const ops = [{ id: 'product', spec: 'product', entity: 'product', body: {} }];

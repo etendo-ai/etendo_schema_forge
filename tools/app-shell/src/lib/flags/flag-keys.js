@@ -29,15 +29,6 @@ export const SAFE_SW_UPDATE = 'safe-sw-update';
 /** Enables the admin-only public API key management entry point (ETP-5345). */
 export const PUBLIC_API_KEYS = 'public-api-keys';
 
-/**
- * NUMERIC flag (ETP-5676): rows per `/batch` request in the generic import, overriding every
- * window's `window.import.limit.batchSize`. `0` (the default), unset, negative or non-numeric means
- * "no override" — the window's decisions value applies, else 1; the engine clamps to 1..50. One
- * global flag by design, with no per-window variants. Read with `useNumberFlag`, resolved by
- * `resolveImportBatchSize` (`lib/importBatchSize.js`).
- */
-export const IMPORT_BATCH_SIZE = 'import-batch-size';
-
 /** Enables personal column views on supported business grids (ETP-5835). */
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
 
@@ -129,7 +120,6 @@ export const FLAG_DEFAULTS = Object.freeze({
   [PAGE_HELP_SUGGESTIONS]: false,
   [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
-  [IMPORT_BATCH_SIZE]: 0,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
