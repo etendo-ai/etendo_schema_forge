@@ -17,7 +17,7 @@ import { sameAmount } from './drillDown.js';
 import { DrillCrumbs, Status, useDrillTiming } from './DynamicDrillPanel.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, trackReportEvent } from './reportTelemetry.js';
-import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone } from './stockReport.js';
+import { addDays, documentParams, filterMovements, movementDocNameKey, movementDocument, movementKind, movementKindLabelKey, movementsSummary, movementTone, scopeRange } from './stockReport.js';
 import { REPORT_TABLE } from './reportChrome.jsx';
 
 /** The drill-down's own contract: the movements of one product between two dates (`inventory-stock-movements`). */
@@ -30,7 +30,9 @@ const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 const units = (v) => (v == null || v === 0 ? '' : formatGroupedNumber(v, UNITS));
 const unitsOrZero = (v) => (v == null ? '' : formatGroupedNumber(v, UNITS));
 // A movement total with its sign and tone; a zero total (no ins / no outs) is a plain neutral "0", never "+0" / "−0" in colour.
-const signedUnits = (v, sign, tone) => (Number(v) ? [`${sign}${unitsOrZero(v)}`, tone] : [unitsOrZero(v), '']);
+const signedUnits = (v, sign, tone) => (Number(v) ? [`${sign}${unitsOrZero(v)}`, tone] : [figureText(v), '']);
+// A summary figure with no answer (the date filter is outside the loaded period) reads "—".
+const figureText = (v) => (v == null ? '—' : unitsOrZero(v));
 // ui/table cells clip on one line by default; drill cells wrap (partner detail, descriptions).
 const cell = `${REPORT_TABLE.cell} whitespace-normal`;
 const head = `${REPORT_TABLE.cell} h-auto text-xs font-semibold text-text-primary`;
@@ -51,10 +53,10 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
   const ui = useUI();
   const cost = unitCost == null ? '—' : formatCurrency(currency ?? null, unitCost);
   const figures = [
-    ['opening', openingLabel, unitsOrZero(summary.opening), ''],
+    ['opening', openingLabel, figureText(summary.opening), ''],
     ['ins', ui('stockReportIns'), ...signedUnits(summary.ins, '+', 'text-status-success-foreground')],
     ['outs', ui('stockReportOuts'), ...signedUnits(summary.outs, '−', 'text-destructive')],
-    ['closing', closingLabel, unitsOrZero(summary.closing), ''],
+    ['closing', closingLabel, figureText(summary.closing), ''],
     ['avgCost', ui('stockReportCost'), cost, ''],
   ];
   return (
@@ -146,12 +148,15 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const { data, loading, error, errorCode, settled } = useReportQuery(MOVEMENTS_REPORT_ID, params, { locale, required: MOVEMENTS_REQUIRED, debounceMs: 0 });
   useDrillTiming(session, 'movements', settled, errorCode);
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const summary = useMemo(() => movementsSummary(rows, data?.openingRows), [rows, data]);
+  // The date filter narrows the cards, the labels, the header period and the table; the direction only the table.
+  const scope = scopeRange(getDateBounds(dateRange), period);
+  const summary = movementsSummary(rows, data?.openingRows, scope);
   // The SQL answers oldest first (its running balance follows that order); the table shows the newest first.
-  const shown = useMemo(() => filterMovements(rows, { direction, range: getDateBounds(dateRange) }).reverse(), [rows, direction, dateRange]);
+  const shown = filterMovements(rows, { direction, range: scope }).reverse();
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
-  const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}${period.sinceCompare ? ui('stockReportDrillSince') : ''}`].filter(Boolean).join(' · ');
+  const since = period.sinceCompare && !scope.from ? ui('stockReportDrillSince') : '';
+  const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(scope.dateFrom), to: dateText(scope.dateTo) })}${since}`].filter(Boolean).join(' · ');
   const title = [target.productValue, target.productTitle || target.productName].filter(Boolean).join(' · ');
   const totalCount = formatGroupedNumber(rows.length);
   const totalKey = rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany';
@@ -170,11 +175,16 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
           summary={summary}
           unitCost={unitCost}
           currency={currency}
-          openingLabel={ui('stockReportStockAt', { date: dateText(addDays(period.dateFrom, -1)) })}
-          closingLabel={ui('stockReportStockAt', { date: dateText(period.dateTo) })}
+          openingLabel={ui('stockReportStockAt', { date: dateText(addDays(scope.dateFrom, -1)) })}
+          closingLabel={ui('stockReportStockAt', { date: dateText(scope.dateTo) })}
           data-testid="SummaryFigures__stock" />
       )}
-      {data && clickedUnits != null && (
+      {data && scope.outside && (
+        <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__rangeOutside">
+          {ui('stockReportRangeOutsidePeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}
+        </p>
+      )}
+      {data && clickedUnits != null && !scope.active && (
         <p className={cn('text-xs', matches ? 'text-status-success-foreground' : 'text-destructive')} data-testid="DynamicStockDrill__closingCheck">
           {ui(matches ? 'stockReportClosingMatches' : 'stockReportClosingDiffers', { closing: unitsOrZero(summary.closing), clicked: unitsOrZero(clickedUnits) })}
         </p>

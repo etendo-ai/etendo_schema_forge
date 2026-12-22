@@ -281,6 +281,12 @@ only way past it is to follow the link the backend actually mailed. So this spec
 every `integration` spec that depends on it for a provisioned tenant — needs a mailbox the test can
 read.
 
+The welcome mail links to `/onboarding?loginToken=<token>`. `passEmailConfirmationWall` opens it and
+clicks the button (`login-link-enter`), which confirms the address and signs in. Since ETP-6778 that
+first confirmation also revokes every earlier session and drops the password set at registration,
+so `registerTenantThroughOnboarding` sets it again (`POST /sws/go/change-password`) once the
+dashboard is reached: downstream specs sign in with it.
+
 `E2E_EMAIL_SINK=1` (now the default for the integration suite, both in `make
 test-e2e-onboarding-integration` and in `scripts/run-e2e-full.sh`) starts the local sink at
 `http://127.0.0.1:8025`. **That is only half the wiring.** Playwright starts the sink; it cannot
@@ -755,7 +761,7 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
 - **Seeder** (`scripts/bench/seed-accounting.mjs`, API only through NEO): creates the previous fiscal year
   and opens its periods, then customers, vendors, products, sales and purchase invoices and GL journals,
   completed and posted, until about `--target-rows` `fact_acct` rows. Deterministic (`--seed`). Journals
-  carry no business partner: NEO refuses one on `gLJournal`/`gLJournalLine` (`REFERENCE_NOT_ALLOWED`).
+  carry no business partner, so runs stay comparable with the earlier ones (NEO accepts any partner since ETP-6510).
 - **Runner** (`scripts/bench/report-adjust.sh`): starts its own Vite on **:5173** (the backend's CORS
   allowlist only admits 3000/3100/4173/5173 locally; another port fails the login with *Origin not
   allowed*) with its own dependency cache (`scripts/bench/vite.bench.config.mjs`), so a running
@@ -1575,6 +1581,17 @@ CI=1 E2E_RETRIES=0 npx playwright test tests/flows/platform/list-toolbar-1280.mo
   turns retries off, so a layout failure is reported on the first attempt.
 - The `login()` mock session renders in `es_ES`, the wider of the two locales. That is kept on
   purpose: the fit assertions are measured against the longer labels.
+
+### Layout reference: phone at 390×844 (ETP-6655)
+
+`e2e/tests/flows/platform/mobile-390.mocked.spec.js` is the guard of the **phone geometry**, next to
+the 1280×720 specs above. At 390×844 it checks the closed/open drawer and the top bar search (M1),
+Home stacked full width (M2), the sales-invoice and contacts lists as cards instead of the table
+(M3, M5), the preview filling the screen with a "Documento" tab (M4) and the invoice record page
+with totals not overlapping Docs/Notes (M4b). Every step also asserts no horizontal page scroll and
+no control past the right edge. D1 repeats the routes at 1280×720 to prove the rail, the table and
+the 972 px side preview did not move. Run it like the 1280 specs (plain `make dev`, not
+`make dev-mock`); screenshots are attached with `E2E_CAPTURE_SCREENSHOTS=1`.
 
 ## Mock-mode Tests (No Backend Required)
 

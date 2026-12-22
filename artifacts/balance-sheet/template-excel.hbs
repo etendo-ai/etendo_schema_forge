@@ -51,7 +51,7 @@
       <th>{{meta.labels.hdrCode}}</th>
       <th>{{meta.labels.hdrName}}</th>
       {{#if meta.periods}}
-      {{#each (periodOrder meta.periods) as |idx|}}
+      {{#each (periodOrder meta.periods @root.meta.params.periodTotal) as |idx|}}
       {{#with (periodLabel (lookup @root.meta.periods idx) @root.meta.params.columns @root.meta.locale @root.meta.labels.T) as |label|}}
       <th>{{label}}</th>{{#if (periodMode @root.meta.params.compareMode)}}<th>{{label}} {{periodComparedHeader @root.meta.labels.periodCompared @root.meta.params.periods idx @root.meta.params.compareMode @root.meta.params.columns @root.meta.locale}}</th><th>{{label}} {{@root.meta.labels.periodVarAmount}}</th><th>{{label}} {{@root.meta.labels.periodVarPct}}</th>{{/if}}
       {{/with}}
@@ -72,7 +72,7 @@
         <td>{{this.value}}</td>
         <td>{{this.name}}</td>
         {{#if @root.meta.periods}}
-        {{#each (periodOrder @root.meta.periods) as |idx|}}
+        {{#each (periodOrder @root.meta.periods @root.meta.params.periodTotal) as |idx|}}
         {{#with (lookup ../cells idx) as |cell|}}
         <td data-cell-type="number" data-cell-format-str="#,##0.00">{{cell.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell (periodMode @root.meta.params.compareMode)) as |ref|}}<td data-cell-type="number" data-cell-format-str="#,##0.00">{{ref.amount}}</td><td data-cell-type="{{numCellType ref.variationAmount}}" data-cell-format-str="#,##0.00">{{round2 ref.variationAmount}}</td><td data-cell-type="{{numCellType ref.variationPct}}" data-cell-format-str="0.00%">{{pctRatio ref.variationPct}}</td>{{/with}}{{/if}}
         {{/with}}

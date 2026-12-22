@@ -236,6 +236,7 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   step_failed: 'invoiceInboxConfirmDetailStepFailed',
   search_key_exists: 'invoiceInboxConfirmDetailSearchKeyExists',
   payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
+  payment_method_unusable: 'invoiceInboxConfirmDetailPaymentMethodUnusable',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
   vendor_address_incomplete: 'invoiceInboxConfirmDetailVendorAddressIncomplete',

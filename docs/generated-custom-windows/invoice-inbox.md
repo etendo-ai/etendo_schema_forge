@@ -1388,6 +1388,68 @@ texts are `AD_MESSAGE` rows with the English wording, and the Spanish wording li
 `neo_hints_es.properties` (`com.etendoerp.go` is not a translation module, so there is no
 `AD_MESSAGE_TRL`), so a Spanish-speaking user gets a Spanish note and an English one gets English.
 
+### Payment method (ETP-6890)
+
+The review header shows a **Payment method** selector before the payment terms. It is mandatory: an empty
+method is painted as a red error, `paymentMethod` is listed in `validation.missing` and the document cannot be
+marked reviewed or confirmed (`422 not_valid`); batch confirm skips it like any other missing field. The OCR reads
+the method into its own field, `payment_method_raw` (how it is paid), apart from `payment_terms_raw` (when it is
+paid).
+
+The method is proposed by this chain, the first hit wins; the source is shown as a tag next to the selector:
+
+| Order | `paymentMethodSource` | Tag | Where it comes from |
+|-------|----------------------|-----|---------------------|
+| 1 | `printed` | OCR | The document, by rules: exact name, method named by the text, family synonyms (transfer, direct debit, card, cash) |
+| 2 | `similar` | Chip "Elegido por Copilot · N %" | The document, by whole-string text similarity (a typo absorbed) |
+| 3 | `history` | "from your latest invoices" | The last 3 confirmed purchase invoices of the vendor have the SAME method |
+| 4 | `vendor` | "from the vendor" | The vendor card (`PO_Paymentmethod_ID`) |
+| 5 | `default` | Default | First valid method of the purchase invoice header combo (active, payout allowed, skips `payout-N`) |
+| - | none | red error | Empty and mandatory |
+| any | `manual` | Manual | The person chose it |
+
+Recognition rules: negation clauses are dropped ("No se admite efectivo" is not cash); payment-state words
+("Pagado", "Factura pagada", a date) print no method; an IBAN is removed; loyalty and gift cards are not a card
+method; direct debit wording (recibo, domiciliado, adeudo, SEPA) only matches a direct debit method, never a
+transfer. A method the document names but the tenant does not have (Bizum, cheque) is NEVER replaced by memory,
+the card or the default: the field stays empty and the hint «El documento indica: {texto}»
+(`invoiceInboxReviewPaymentMethodRaw`, text capped at 200 characters) tells the person what to look for. When the
+text matches several methods, nothing is selected and `paymentMethodCandidates` lists them.
+
+Similarity auto-pick: when the rules give none or several hits, the whole printed text is compared with the
+client's selectable methods. The best method is chosen only if it scores at least 80 % AND is at least 15 points
+ahead of the second: source `similar`, chip «Elegido por Copilot · N %». Otherwise
+nothing is chosen and the selector lists the suggestions: methods at 40 % or more plus the rule candidates, best
+first, at most 10, percentages below 40 % hidden.
+
+Edits: `setHeader` accepts `paymentMethodId` (a `FIN_PaymentMethod` id usable for purchases; `null` clears it, and
+the clear survives reprocess and vendor changes: `paymentMethodCleared`). An id that is not usable is `422
+invalid_value` (`field: "paymentMethodId"`). Replacing or clearing ANY shown method, whatever its source, marks the document
+Ajustado; filling an empty method or from a candidate list, or picking the value already shown, does not.
+Changing the vendor keeps a `manual`, `printed` or `similar` method, a printed-but-unresolved method and a manual
+clear, and recomputes `history`, `vendor` and `default`; reprocess recomputes from
+the new reading but keeps a manual choice or clear.
+
+Header fields: `paymentMethod` (`{id, name}` or null), `paymentMethodSource`
+(`printed|similar|history|vendor|default|manual`), `paymentMethodSimilarity` (0-100, only for `similar`),
+`paymentMethodSuggestions` (`[{id, name, similarity}]`), `paymentMethodCandidates` (`[{id, name}]`, rule hits, kept
+for older clients), `paymentMethodRaw` and `paymentMethodCleared`. On a document stored before the feature the method itself is
+recomputed lazily (the resolution runs when the `paymentMethod` key is absent); only
+`paymentMethodSimilarity`, `paymentMethodSuggestions` and `paymentMethodCandidates` fall back to null / `[]`.
+
+Confirmation: the invoice gets the method. A NEW vendor created at confirm gets it on its card
+(`C_BPartner.PO_Paymentmethod_ID`) when the source is `printed`, `similar` or `manual`; `default`, `history` and
+`vendor` are never saved, and the card of an EXISTING vendor is never touched. A method that became unusable
+between the check and the work fails with `error_detail` code `payment_method_unusable`. The backend text is «The payment method is not available
+any more (it was deactivated or cannot be used for purchases). Choose another payment method.»; the SPA translates
+by the code (`invoiceInboxConfirmDetailPaymentMethodUnusable`: «The payment method is not available any more. Choose
+another payment method and confirm again.»).
+
+Code: `PaymentMethodResolver` (chain and thresholds, shared with the MCP), `InvoiceInboxPaymentMethods` (review,
+edit, adjusted flag, card saving), `InvoiceInboxConfirmWork`; SPA `InvoiceInboxReviewPaymentMethod.jsx` and
+`invoiceInboxPaymentMethod.js`. Thresholds are also in `docs/plans/ETP-6361-review-panel-thresholds.md` (3.4); the
+backend contract is `docs/plans/ETP-6890-api-contract.md`.
+
 ### Deferred (registered in `flags-registry.json`, feature `invoice-inbox`)
 
 - `due-date-extraction` is CLOSED by ETP-6360: the OCR schema now extracts payment evidence and the
