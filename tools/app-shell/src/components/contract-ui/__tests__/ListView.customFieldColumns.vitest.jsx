@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   refresh: null,
   gridViewColumns: null,
   filterBarColumns: null,
+  filterBarProps: null,
+  respond: null,
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -82,7 +84,8 @@ vi.mock('@/i18n', () => ({
   useLabel: () => (key) => key,
   useMenuLabel: () => (key, { field } = {}) => (field ? null : key),
   useUI: () => (key) => key,
-  useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
+  useLocale: () => ({ genericLabels: {}, statuses: {} }),
+  useLocaleSwitch: () => ({ locale: 'es_ES', setLocale: vi.fn() }),
 }));
 vi.mock('@/hooks/useEntity', async () => {
   const { useState } = await import('react');
@@ -105,7 +108,7 @@ vi.mock('@/hooks/useEntity', async () => {
         listQueryKey: [resolvedSort, options.trailingFilter ?? '', JSON.stringify(options.baseFilter ?? null)].join('|'),
         refresh: state.refresh,
         loadMore: vi.fn(),
-        meta: state.meta,
+        meta: state.respond ? state.respond(options.trailingFilter) : state.meta,
         listError: state.listError,
         sortColumn,
         sortDirection,
@@ -116,6 +119,13 @@ vi.mock('@/hooks/useEntity', async () => {
     },
   };
 });
+vi.mock('@/lib/buildUrlWithParams.js', () => ({ buildUrlWithParams: (url) => url }));
+vi.mock('@/lib/selectorCatalog.js', () => ({ getCatalogOptions: () => [] }));
+vi.mock('../ProductSearchDrawer.jsx', () => ({ default: () => null }));
+vi.mock('../ProductStockSearchDrawer.jsx', () => ({ default: () => null }));
+vi.mock('../SelectorInput.jsx', () => ({ SelectorInput: () => null }));
+vi.mock('../InlineSearchCombo.jsx', () => ({ InlineSearchCombo: () => null }));
+vi.mock('../RowQuickActions.jsx', () => ({ default: () => null }));
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
@@ -130,6 +140,7 @@ vi.mock('../DocumentPrintDrawer.jsx', () => ({ default: () => null, printDocumen
 vi.mock('../ListFilterBar.jsx', () => ({
   ListFilterBar: (props) => {
     state.filterBarColumns = props.columns;
+    state.filterBarProps = props;
     return <div data-testid="list-filter-bar" />;
   },
 }));
@@ -138,6 +149,7 @@ vi.mock('@/hooks/useWindowFilterPresets', () => ({
 }));
 
 import { ListView } from '../ListView.jsx';
+import { DataTable } from '../DataTable.jsx';
 
 function GeneratedTable(props) {
   state.tableProps = props;
@@ -200,6 +212,8 @@ beforeEach(() => {
     reportProps: null,
     gridViewColumns: null,
     filterBarColumns: null,
+    filterBarProps: null,
+    respond: null,
     refresh: vi.fn(),
   });
 });
@@ -516,6 +530,46 @@ describe('ListView — custom-field columns', () => {
       renderList({ Table: OnlyFilters });
 
       expect(state.gridViewColumns).toEqual([]);
+    });
+  });
+
+  // ETP-6833 — the backend narrows `meta.listTotals` by the custom-field filter; the SPA must only send the filter
+  // and render whatever totals the response of THAT request carries.
+  describe('footer totals under a custom-field filter', () => {
+    const TOTAL_COL = { key: 'grandTotalAmount', column: 'GrandTotal', type: 'amount', label: 'Total' };
+    const totalsMeta = (amount) => ({
+      ...metaWith(DEFINITIONS),
+      listTotals: { orgCurrencyIso: 'EUR', rowCount: 1, columns: { grandTotalAmount: { amount, iso: 'EUR', approximate: false, missingRateCurrencies: [] } } },
+    });
+    function TotalsTable(props) {
+      state.tableProps = props;
+      return <DataTable columns={[TOTAL_COL]} data={[{ id: 'r1', grandTotalAmount: 1 }]} meta={props.meta} />;
+    }
+    const footerText = () => document.querySelector('tfoot tr')?.textContent.replace(/\u00a0/g, ' ');
+    const filterBy = (value) => act(() => state.filterBarProps.onAdvancedFilterChange({
+      rowOperator: 'and', conditions: [cfCondition('cf:A', value)],
+    }));
+
+    it('sends attrFilters and renders the totals of that response, then refreshes them when the filter changes', () => {
+      // The fake backend answers per request: 500 unfiltered, 40 for red, 7 for blue.
+      state.respond = (trailing) => {
+        const ids = attrFiltersOf(trailing).flat().map((f) => f.value);
+        if (ids.includes('red')) return totalsMeta(40);
+        if (ids.includes('blue')) return totalsMeta(7);
+        return totalsMeta(500);
+      };
+      renderList({ Table: TotalsTable });
+      expect(attrFiltersOf(lastCall().trailingFilter)).toEqual([]);
+      expect(footerText()).toContain('500,00');
+
+      filterBy('red');
+      expect(attrFiltersOf(lastCall().trailingFilter)).toEqual([[{ definitionId: 'A', operator: 'iContains', value: 'red' }]]);
+      expect(footerText()).toContain('40,00');
+      expect(footerText()).not.toContain('500,00');
+
+      filterBy('blue');
+      expect(footerText()).toContain('7,00');
+      expect(footerText()).not.toContain('40,00');
     });
   });
 });
