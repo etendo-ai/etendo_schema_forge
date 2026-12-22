@@ -1010,14 +1010,18 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
   );
 }
 
+// ETP-6783: fixed codes the render endpoint answers with no message.
+const GENERIC_RENDER_ERROR_CODES = new Set([
+  'RENDER_FAILED', 'INTERNAL_ERROR', 'REPORT_NOT_FOUND', 'INVALID_BODY',
+  'ORG_CHECK_FAILED', 'REPORT_ACCESS_UNAVAILABLE', 'SESSION_BACKEND_UNAVAILABLE',
+]);
+
 /**
  * The message of a failed render. The org and report access checks (ETP-6080) answer
  * `ORG_ACCESS_DENIED` / `REPORT_ACCESS_DENIED` with an
  * English text (and a query past the statement timeout, `REPORT_TIMEOUT`, ETP-6146), so those codes are shown translated. The fixed
  * codes without a message (`GENERIC_RENDER_ERROR_CODES`, ETP-6783) show the generic text; anything else keeps the server's message.
  */
-const GENERIC_RENDER_ERROR_CODES = new Set(['RENDER_FAILED', 'INTERNAL_ERROR', 'REPORT_NOT_FOUND', 'INVALID_BODY']);
-
 async function renderErrorMessage(res, ui) {
   const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
   if (data?.code === 'ORG_ACCESS_DENIED') return ui('reportErrorOrgAccess');

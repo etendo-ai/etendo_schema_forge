@@ -477,6 +477,32 @@ function createReportPool() {
 }
 
 /**
+ * ETP-6783: the request side of /render, after the session check, as in the report server: only a deployed report
+ * renders (404), and the body is read after it so a malformed one never answers before a 401.
+ * Returns { body } or { failure: { status, body } }.
+ * follow-up: Use the shared report id and error helpers in the dev report plugin
+ */
+async function readRenderRequest(reportId, req) {
+  if (!existsSync(join(ARTIFACTS_DIR, reportId, 'report-contract.json'))) {
+    return { failure: { status: 404, body: { error: 'REPORT_NOT_FOUND', code: 'REPORT_NOT_FOUND' } } };
+  }
+  let rawBody = '';
+  for await (const chunk of req) rawBody += chunk;
+  let body = null;
+  try {
+    body = JSON.parse(rawBody || '{}');
+  } catch { /* answered below */ }
+  if (body && typeof body === 'object') return { body };
+  return { failure: { status: 400, body: { error: 'Invalid JSON body', code: 'INVALID_BODY' } } };
+}
+
+/** ETP-6239 / ETP-6783: a bad `periods` keeps its message; any other render failure is a fixed code. */
+function renderErrorBody(e) {
+  if (e?.name === 'ReportPeriodsError') return { status: e.status, body: { error: e.message, code: e.code } };
+  return { status: 500, body: { error: 'RENDER_FAILED', code: 'RENDER_FAILED' } };
+}
+
+/**
  * ETP-6080: throws ReportAuthError(403) when the role cannot read the requested
  * org. Only SQL reports are checked (assertReportOrgAccess skips one whose SQL
  * never reads `__ORGID__`), so NEO and document reports open no pool at all.
@@ -906,28 +932,14 @@ export default function reportApiPlugin(options = {}) {
             return;
           }
 
-          // ETP-6783: only a deployed report renders (its contract exists), as in the report server. After the
-          // session check, so an anonymous caller learns nothing about which ids exist, and the body is read after
-          // it too: a malformed one never answers before a 401.
-          // follow-up: Use the shared report id and error helpers in the dev report plugin
-          if (!existsSync(join(ARTIFACTS_DIR, reportId, 'report-contract.json'))) {
-            res.statusCode = 404;
+          const request = await readRenderRequest(reportId, req);
+          if (request.failure) {
+            res.statusCode = request.failure.status;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: 'REPORT_NOT_FOUND', code: 'REPORT_NOT_FOUND' }));
+            res.end(JSON.stringify(request.failure.body));
             return;
           }
-
-          let rawBody = '';
-          for await (const chunk of req) rawBody += chunk;
-          let parsedBody;
-          try {
-            parsedBody = JSON.parse(rawBody || '{}');
-          } catch {
-            res.statusCode = 400;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: 'Invalid JSON body', code: 'INVALID_BODY' }));
-            return;
-          }
+          const parsedBody = request.body;
           // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
           const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = parsedBody;
 
@@ -1156,13 +1168,12 @@ export default function reportApiPlugin(options = {}) {
             const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
             res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
-            // ETP-6239: a bad `periods` value is the caller's, not a server failure.
-            // ETP-6783: anything else is a fixed RENDER_FAILED; the cause (a path, SQL) stays in the log.
-            const isPeriods = e?.name === 'ReportPeriodsError';
-            if (!isPeriods) console.error('[report-api] render:', e?.message);
-            res.statusCode = isPeriods ? e.status : 500;
+            // ETP-6239 / ETP-6783: a bad `periods` is the caller's; anything else is a fixed RENDER_FAILED (cause in the log).
+            if (e?.name !== 'ReportPeriodsError') console.error('[report-api] render:', e?.message);
+            const { status, body: errorBody } = renderErrorBody(e);
+            res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(isPeriods ? { error: e.message, code: e.code } : { error: 'RENDER_FAILED', code: 'RENDER_FAILED' }));
+            res.end(JSON.stringify(errorBody));
           }
           return;
         }
