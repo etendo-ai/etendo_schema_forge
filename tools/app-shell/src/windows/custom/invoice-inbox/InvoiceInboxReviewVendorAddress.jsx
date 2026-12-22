@@ -101,7 +101,7 @@ function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onP
 }
 
 /** Street plus, under it, Number and Building name: the structured address of the Contacts location editor. */
-function StructuredStreet({ field, parts }) {
+function StructuredStreet({ field, parts, taxIdKeyRow = null }) {
   const ui = useUI();
   return (
     <>
@@ -114,6 +114,7 @@ function StructuredStreet({ field, parts }) {
           maxLength: STREET_NAME_MAX_LENGTH,
         })}
       </div>
+      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3" data-testid="invoice-inbox-review-vendor-new-building-row">
         {field('buildingNumber', ui('buildingNumberLabel'), {
           testSuffix: 'buildingnumber',
@@ -133,7 +134,7 @@ function StructuredStreet({ field, parts }) {
  * The flat layout (flag off): tax id + "Primera línea" (the single address line), then, under it, "Segunda línea" (optional,
  * `C_Location.ADDRESS2`, 60) beside the postal code. `postalField` is the form's postal code field, built by the caller.
  */
-function FlatStreet({ field, postalField }) {
+function FlatStreet({ field, postalField, taxIdKeyRow = null }) {
   const ui = useUI();
   return (
     <>
@@ -141,6 +142,7 @@ function FlatStreet({ field, postalField }) {
         {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
         {field('address', ui('invoiceInboxReviewFieldAddress'), { maxLength: STREET_NAME_MAX_LENGTH })}
       </div>
+      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3" data-testid="invoice-inbox-review-vendor-new-address2-row">
         {field('address2', ui('invoiceInboxReviewFieldAddress2'), { maxLength: ADDRESS_LINE_MAX_LENGTH })}
         {postalField()}
@@ -159,10 +161,14 @@ function FlatStreet({ field, postalField }) {
  * `field(key, label, extra)` builds one autosaving text field of the form (the parent owns the editor); `onEditLocation(fields)`
  * saves the country and the region as ONE `newVendor` patch.
  *
+ * ETP-6843: `taxIdKeyRow` (optional node) is the new vendor's "Clave NIF País Residencia", drawn right under the tax id
+ * row. A country pick sends the country alone; the server re-seeds the key and its answer carries it.
+ *
  * @param {{field: Function, extracted: object, missing: Set<string>, editable: boolean, readOnly: boolean,
- *   apiBaseUrl: string, onEditLocation: (fields: {countryName?: string, region?: string}) => void}} props
+ *   apiBaseUrl: string, onEditLocation: (fields: {countryName?: string, region?: string}) => void,
+ *   taxIdKeyRow?: import('react').ReactNode}} props
  */
-export default function NewVendorAddress({ field, extracted, missing, detail = null, editable, readOnly, apiBaseUrl, onEditLocation }) {
+export default function NewVendorAddress({ field, extracted, missing, detail = null, editable, readOnly, apiBaseUrl, onEditLocation, taxIdKeyRow = null }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const structured = useStructuredAddress();
@@ -244,8 +250,8 @@ export default function NewVendorAddress({ field, extracted, missing, detail = n
   return (
     <>
       {structured
-        ? <StructuredStreet field={field} parts={parts} data-testid="StructuredStreet__3b4318" />
-        : <FlatStreet field={field} postalField={postalField} data-testid="FlatStreet__3b4318" />}
+        ? <StructuredStreet field={field} parts={parts} taxIdKeyRow={taxIdKeyRow} data-testid="StructuredStreet__3b4318" />
+        : <FlatStreet field={field} postalField={postalField} taxIdKeyRow={taxIdKeyRow} data-testid="FlatStreet__3b4318" />}
       <div className="flex flex-wrap gap-3" data-testid="invoice-inbox-review-vendor-new-locality-row">
         <div
           className={structured

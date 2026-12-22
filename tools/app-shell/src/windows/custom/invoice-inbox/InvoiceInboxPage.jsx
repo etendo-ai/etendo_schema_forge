@@ -105,7 +105,8 @@ function useInboxFileIntake(enqueue, ui) {
   return useCallback((files) => {
     const result = validateInboxSelection(files);
     for (const warning of selectionWarnings(result)) {
-      toast.error(ui(warning.key, warning.params));
+      // ETP-6843: same 10 s + close button as every other inbox toast (the default ~5 s vanished before it was read).
+      toast.error(ui(warning.key, warning.params), toastOptions('error'));
     }
     if (result.accepted.length) enqueue(result.accepted);
   }, [enqueue, ui]);
@@ -444,7 +445,9 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, 
   const confirmFlow = useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone: afterConfirm, settled: reviewTimer.settled });
   // The drop zone is off while the review panel or a dialog covers the page (ETP-6361).
   const dropEnabled = !panelOpen && discardFlow.targets === null && reprocessFlow.targets === null && confirmFlow.preview === null;
-  const { dragging, dropProps } = useInboxFileDrop(handleFiles, { enabled: dropEnabled });
+  // ETP-6843: a file dropped while the zone is off (panel or dialog open) is refused with a notice, not silently.
+  const handleBlockedDrop = useCallback(() => toast.info(ui('invoiceInboxDropBlockedPanelOpen'), toastOptions('info')), [ui]);
+  const { dragging, dropProps } = useInboxFileDrop(handleFiles, { enabled: dropEnabled, onBlockedDrop: handleBlockedDrop });
   const openConfirm = confirmFlow.open;
   const confirmSelected = useCallback(() => openConfirm(selectedRows), [openConfirm, selectedRows]);
   const canConfirmSelection = selectedRows.some(isConfirmableRow);

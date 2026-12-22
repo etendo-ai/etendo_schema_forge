@@ -57,6 +57,8 @@ describe('confirmRow', () => {
     ['duplicate_invoice', 409, false],
     ['missing_exchange_rate', 422, false],
     ['vendor_address_missing', 422, false],
+    ['vendor_exists', 409, false],
+    ['product_exists', 409, false],
     ['not_valid', 422, false],
     ['confirm_failed', 500, false],
     ['feature_disabled', 403, true],
@@ -65,6 +67,14 @@ describe('confirmRow', () => {
     mockConfirm.mockResolvedValue(fail(code, httpStatus, { detail: 'why' }));
     const out = await confirmRow(apiFetch, row('a'));
     expect(out).toMatchObject({ ok: false, stops, failure: { id: 'a', fileName: 'a.pdf', code, detail: 'why' } });
+  });
+  it.each([
+    ['vendor_exists', 'invoiceInboxConfirmReasonVendorExists'],
+    ['product_exists', 'invoiceInboxConfirmReasonProductExists'],
+  ])('%s carries its own reason key into the batch failure (ETP-6843)', async (code, reasonKey) => {
+    mockConfirm.mockResolvedValue(fail(code, 409));
+    const out = await confirmRow(apiFetch, row('a'));
+    expect(out).toMatchObject({ ok: false, stops: false, failure: { id: 'a', code, reasonKey } });
   });
   it('the identifier of a confirm_failed travels with the failure', async () => {
     mockConfirm.mockResolvedValue(fail('confirm_failed', 422, { detail: 'why', detailInfo: { code: 'refused', params: { message: 'why' } } }));
@@ -116,7 +126,7 @@ describe('runConfirmQueue', () => {
     expect(result.notSent).toEqual(['c']);
     expect(result.ok.map((e) => e.id)).toEqual(['a']);
   });
-  it.each(['price_list_tax_included', 'duplicate_invoice', 'missing_exchange_rate', 'vendor_address_missing', 'not_valid', 'confirm_failed'])('%s does NOT stop the run', async (code) => {
+  it.each(['price_list_tax_included', 'duplicate_invoice', 'missing_exchange_rate', 'vendor_address_missing', 'vendor_exists', 'product_exists', 'not_valid', 'confirm_failed'])('%s does NOT stop the run', async (code) => {
     mockConfirm.mockResolvedValueOnce(fail(code, 422)).mockResolvedValueOnce(OK('FC2'));
     const result = await runConfirmQueue(apiFetch, [row('a'), row('b')]);
     expect(result.stopped).toBeNull();
