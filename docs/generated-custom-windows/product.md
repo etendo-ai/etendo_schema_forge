@@ -1885,3 +1885,7 @@ document type and failed (`goodsReceiptLine` and others cannot be listed across 
 ## ETP-4557 — Product import enforces the contract's text limits
 
 The product import now validates each text cell against the length the contract declares, through the shared core validator (`docs/shared-field-validation.md`): `searchKey` is limited to 40 characters and `name` to 60. A longer value is flagged in the review queue with the same `MAX_LENGTH` error the form and the inline grid return. Only text constraints reach the import; numeric, date, enum and foreign-key columns are unchanged.
+
+## ETP-6787 — Sales representative does not offer platform users
+
+The Sales representative drop-down no longer lists the platform (client 0) users (`admin`, `System`, …) for a tenant session. A product whose stored sales representative is a platform user keeps showing its label and saves unchanged; only picking such a user anew is refused. Backend-only change in `com.etendoerp.go`.
