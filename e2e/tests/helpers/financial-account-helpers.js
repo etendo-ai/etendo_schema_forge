@@ -286,8 +286,7 @@ function extractRows(json) {
 
 /**
  * NEO selector responses come back as `{ items: [...] }` or as the plain CRUD
- * envelope depending on the endpoint — accept both, exactly like
- * `parseSelectorItems()` in `hooks/useQuickPurchaseData.js`.
+ * envelope depending on the endpoint — accept both.
  */
 function extractSelectorItems(json) {
   if (Array.isArray(json?.items)) return json.items;

@@ -138,14 +138,6 @@ vi.mock('../pages/AuthorizePage.jsx', () => ({
   default: () => <div>Authorize</div>,
 }));
 
-vi.mock('../pages/QuickSalesOrderPage.jsx', () => ({
-  default: () => <div>QuickSalesOrder</div>,
-}));
-
-vi.mock('../pages/QuickPurchaseOrderPage.jsx', () => ({
-  default: () => <div>QuickPurchaseOrder</div>,
-}));
-
 vi.mock('../pages/AppStorePage.jsx', () => ({
   default: () => <div>AppStore</div>,
 }));

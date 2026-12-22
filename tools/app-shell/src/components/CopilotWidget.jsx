@@ -30,7 +30,7 @@ import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
 /** When to re-read the support cases after an answer, in ms: the core posts the case number a little later. */
 const POST_ANSWER_RELOADS_MS = [6000, 20000];
-const LEFT_SIDE_ROUTES = ['/quick-sales-order', '/quick-purchase-order'];
+const DOCK_SHIFT = 'calc(100vw - 100% - 3rem)';
 
 function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
   if (!state.selectedAssistant) {
@@ -204,7 +204,7 @@ async function attachPickedFiles(actions, selectedFiles) {
   }
 }
 
-function CopilotFab({ open, toggle, dockShift, ui }) {
+function CopilotFab({ open, toggle, ui }) {
   return (
     <Button
       onClick={toggle}
@@ -213,7 +213,7 @@ function CopilotFab({ open, toggle, dockShift, ui }) {
         'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
         !open && 'animate-pulse shadow-primary/25 shadow-xl'
       )}
-      style={{ '--copilot-shift': dockShift }}
+      style={{ '--copilot-shift': DOCK_SHIFT }}
       aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
       data-testid="Button__bbc4ba">
       {open ? (
@@ -314,8 +314,6 @@ export function CopilotWidget({ hideTrigger = false }) {
   const location = useLocation();
   const ui = useUI();
   const pageHelpEnabled = useFeatureFlag(PAGE_HELP_SUGGESTIONS) && !unifiedSupport;
-  const isLeftSide = LEFT_SIDE_ROUTES.includes(location.pathname);
-  const dockShift = isLeftSide ? '0px' : 'calc(100vw - 100% - 3rem)';
 
   const [showSidebar, setShowSidebar] = React.useState(false);
   const wide = maximized;
@@ -577,7 +575,7 @@ export function CopilotWidget({ hideTrigger = false }) {
             ? 'translate-y-0 opacity-100 pointer-events-auto'
             : 'translate-y-4 opacity-0 pointer-events-none'
         )}
-        style={maximized ? undefined : { '--copilot-shift': dockShift }}
+        style={maximized ? undefined : { '--copilot-shift': DOCK_SHIFT }}
       >
         <Card
           className="flex h-full flex-col overflow-hidden border-border/50 shadow-2xl"
@@ -661,7 +659,6 @@ export function CopilotWidget({ hideTrigger = false }) {
       {!hideTrigger && <CopilotFab
         open={open}
         toggle={toggle}
-        dockShift={dockShift}
         ui={ui}
         data-testid="CopilotFab__bbc4ba" />}
     </>
