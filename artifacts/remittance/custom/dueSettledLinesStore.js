@@ -63,14 +63,20 @@ export function registerReadinessRecheck(remittanceId, fn) {
   return () => { if (readinessRecheck === entry) readinessRecheck = null; };
 }
 
+/** Re-runs the readiness check of `remittanceId`, when its card is on screen. */
+export function recheckReadiness(remittanceId) {
+  if (readinessRecheck && readinessRecheck.remittanceId === remittanceId) readinessRecheck.fn();
+}
+
 /**
  * Re-reads `remittanceId`'s lines (grid rows, total, line count) and re-runs the readiness check, in place.
- * Returns false when no record refresh is registered for it (the caller then falls back to a page reload).
+ * Also used after adding invoices from the bottom panel.
+ * Returns false when no record refresh is registered for it (the caller then applies its own fallback).
  */
 export function refreshRemittanceInPlace(remittanceId) {
   if (!recordRefresh || recordRefresh.remittanceId !== remittanceId) return false;
   recordRefresh.fn();
-  if (readinessRecheck && readinessRecheck.remittanceId === remittanceId) readinessRecheck.fn();
+  recheckReadiness(remittanceId);
   return true;
 }
 

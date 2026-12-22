@@ -10,3 +10,10 @@
  * goods receipt.
  */
 export const IMPORT_SAVE_OPTIONS = Object.freeze({ skipSaveWhenClean: true });
+
+/**
+ * For popups that refresh the record after importing (remittance and the two return windows): on top
+ * of {@link IMPORT_SAVE_OPTIONS}, a header that cannot be saved keeps the popup closed, so the refresh
+ * does not discard the unsaved edits.
+ */
+export const REFRESHING_IMPORT_SAVE_OPTIONS = Object.freeze({ ...IMPORT_SAVE_OPTIONS, abortOnFailedSave: true });

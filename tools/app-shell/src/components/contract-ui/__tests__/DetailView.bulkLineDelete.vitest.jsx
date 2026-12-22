@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
+// @covers tools/app-shell/src/components/contract-ui/detailViewHelpers.jsx
 /**
  * ETP-4656 — mixed-outcome coverage for the PRIMARY lines/detailEntity bulk
  * delete, both variants, now migrated to the shared `runBatchDelete`/
@@ -714,3 +716,120 @@ describe('DetailView — secondary tab bulk delete through the shared dialog (ET
   });
 });
 
+// ===========================================================================
+// Import-only windows (`window.maxDetailLines: 0`) are generated with an
+// `addLineGuard` that never allows adding. The guard limits ADDING lines only:
+// the inline-delete SelectionToolbar must still be offered for the existing
+// ones, under the same read-only and delete-permission rules as before.
+// ===========================================================================
+describe('DetailView — bulk delete toolbar with an addLineGuard that blocks adding', () => {
+  const originalChildren = mockHook.children;
+  const originalSelected = mockHook.selected;
+  const originalEditing = mockHook.editing;
+  const neverAdd = (_, children) => children.length < 0;
+  const IMPORT_ONLY = { linesLayout: 'inlineEditable', addLineGuard: neverAdd };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockHook.children = [{ id: 'L1' }, { id: 'L2' }, { id: 'L3' }];
+    mockSelection = [{ id: 'L1' }, { id: 'L3' }];
+  });
+
+  afterEach(() => {
+    mockHook.children = originalChildren;
+    mockHook.selected = originalSelected;
+    mockHook.editing = originalEditing;
+  });
+
+  const toolbarDeleteButtons = () => screen.queryAllByTitle('delete').filter((el) => el.closest('.selection-toolbar'));
+
+  it('shows the toolbar, deletes only the selected rows and keeps the add-line button hidden', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    renderDetailView(IMPORT_ONLY);
+
+    expect(screen.queryByText('addLine')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('trigger-selection'));
+    await waitFor(() => expect(getSelectionToolbarDeleteButton()).toBeInTheDocument());
+    expect(screen.getByText('selected:{"count":2}')).toBeInTheDocument();
+    await user.click(getSelectionToolbarDeleteButton());
+    await confirmDeleteDialog(user);
+
+    await waitFor(() => expect(mockHook.handleDeleteChild).toHaveBeenCalledTimes(2));
+    expect(mockHook.handleDeleteChild.mock.calls.map(([id]) => id)).toEqual(['L1', 'L3']);
+    expect(deleteCalls().map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/api/sales-order/lines/L1'),
+      expect.stringContaining('/api/sales-order/lines/L3'),
+    ]);
+    expect(screen.queryByText('addLine')).not.toBeInTheDocument();
+  });
+
+  it('partial failure: removes only the rows the server deleted and warns once', async () => {
+    mockSelection = [{ id: 'ok' }, { id: 'httpfail' }, { id: 'rejected' }];
+    mockMixedFetch();
+    const user = userEvent.setup();
+    renderDetailView(IMPORT_ONLY);
+
+    await user.click(screen.getByTestId('trigger-selection'));
+    await waitFor(() => expect(getSelectionToolbarDeleteButton()).toBeInTheDocument());
+    await user.click(getSelectionToolbarDeleteButton());
+    await confirmDeleteDialog(user);
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      'bulkDeletePartialFailure:{"succeeded":1,"total":3,"failed":2}',
+    ));
+    expect(mockHook.handleDeleteChild.mock.calls).toEqual([['ok']]);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText('addLine')).not.toBeInTheDocument();
+  });
+
+  it('stays hidden on a read-only window', async () => {
+    const user = userEvent.setup();
+    renderDetailView({ ...IMPORT_ONLY, api: { window: { readOnly: true } } });
+
+    await user.click(screen.getByTestId('trigger-selection'));
+
+    expect(toolbarDeleteButtons()).toHaveLength(0);
+  });
+
+  it('stays hidden on a processed document', async () => {
+    mockHook.selected = { ...originalSelected, processed: true };
+    mockHook.editing = { ...originalEditing, processed: true };
+    const user = userEvent.setup();
+    renderDetailView(IMPORT_ONLY);
+
+    await user.click(screen.getByTestId('trigger-selection'));
+
+    expect(toolbarDeleteButtons()).toHaveLength(0);
+  });
+
+  it('stays hidden when the lines endpoint does not allow DELETE', async () => {
+    const user = userEvent.setup();
+    renderDetailView({ ...IMPORT_ONLY, api: { crud: { lines: { delete: false } } } });
+
+    await user.click(screen.getByTestId('trigger-selection'));
+
+    expect(toolbarDeleteButtons()).toHaveLength(0);
+  });
+
+  it('without an addLineGuard, stays hidden while a required header field is missing', async () => {
+    const user = userEvent.setup();
+    renderDetailView({ linesLayout: 'inlineEditable', requiredHeaderFields: ['businessPartner'] });
+
+    expect(screen.queryByText('addLine')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('trigger-selection'));
+
+    expect(toolbarDeleteButtons()).toHaveLength(0);
+  });
+
+  // Control for the `queryByText('addLine')` assertions above.
+  it('without any guard or required field, both the add-line button and the toolbar show', async () => {
+    const user = userEvent.setup();
+    renderDetailView({ linesLayout: 'inlineEditable' });
+
+    expect(screen.getByText('addLine')).toBeInTheDocument();
+    await user.click(screen.getByTestId('trigger-selection'));
+    await waitFor(() => expect(getSelectionToolbarDeleteButton()).toBeInTheDocument());
+  });
+});

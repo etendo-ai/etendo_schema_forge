@@ -2131,3 +2131,7 @@ backend half. SPA:
 `windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
 form + selector + `useEntity` chain, from payment method change to a clean header after save,
 with the account set and with the account already empty).
+
+## Partner accepted on save (ETP-6510)
+
+The sales representative of a customer (`SalesRep_ID`) no longer has to be a customer. Before, NEO refused one that is not on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".

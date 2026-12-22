@@ -5567,3 +5567,41 @@ describe('translateBackendErrorBody — duplicate fiscal year', () => {
     assert.equal(out, 'Fiscal year 2026 already exists.');
   });
 });
+
+// ── ETP-6510: refused reference (422) rendered from its identity, never with the record id ──
+describe('translateBackendErrorBody — reference not offered', () => {
+  const detail = "Field 'businessPartner' was set to 'D419FF', a record of 'BusinessPartner' that the app "
+    + 'does not offer for this record; choose one of the offered values.';
+  const body = (extra = {}) => ({
+    status: 422,
+    error: 'REFERENCE_NOT_ALLOWED',
+    detail,
+    field: 'businessPartner',
+    value: 'D419FF',
+    ...extra,
+  });
+  const messageKeys = ['ETGO_ReferenceNotOffered', 'ETGO_ReferenceNotOfferedUnnamed'];
+
+  for (const [locale, named, unnamed] of [
+    ['es_ES',
+      '«Acme» no está disponible para este registro. Elige otro valor de la lista.',
+      'El valor elegido no está disponible para este registro. Elige otro de la lista.'],
+    ['en_US',
+      '"Acme" is not available for this record. Choose another value from the list.',
+      'The chosen value is not available for this record. Choose another one from the list.'],
+  ]) {
+    it(`names the refused record (${locale})`, () => {
+      const out = translateBackendErrorBody(
+        body({ messageKeys, messageParams: { name: 'Acme' } }), localeTranslator(locale));
+      assert.equal(out, named);
+    });
+
+    it(`uses the unnamed sentence, without {name} or the id, when there are no params (${locale})`, () => {
+      assert.equal(translateBackendErrorBody(body({ messageKeys }), localeTranslator(locale)), unnamed);
+    });
+  }
+
+  it('keeps the backend detail when an older backend sends no messageKeys', () => {
+    assert.equal(translateBackendErrorBody(body(), localeTranslator('es_ES')), detail);
+  });
+});

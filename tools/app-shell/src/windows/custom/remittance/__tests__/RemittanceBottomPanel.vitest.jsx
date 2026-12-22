@@ -1,4 +1,5 @@
 // @covers artifacts/remittance/custom/RemittanceBottomPanel.jsx
+// @covers artifacts/remittance/custom/dueSettledLinesStore.js
 //
 // The remittance bottom section: the «Seleccionar desde factura» trigger (panel-rendered once
 // there are lines, inside the lines empty state before that) and the lines total. The total goes
@@ -29,7 +30,7 @@ vi.mock('@/components/contract-ui', () => ({
 
 vi.mock('@generated/remittance/custom/SelectDueItemsModal', () => ({
   default: (props) => (
-    <div data-testid="due-items-modal" data-remittance-id={props.remittanceId} data-api={props.apiBaseUrl} data-reloads={String(Boolean(props.reloadsAfterSuccess))}>
+    <div data-testid="due-items-modal" data-remittance-id={props.remittanceId} data-api={props.apiBaseUrl}>
       <button type="button" data-testid="due-items-modal-success" onClick={() => props.onSuccess(2)}>ok</button>
       <button type="button" data-testid="due-items-modal-close" onClick={() => props.onClose()}>close</button>
     </div>
@@ -41,6 +42,7 @@ import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ACTION_SLOT_WIDTH_PX } from '@/lib/linesActionSlot.js';
 import RemittanceBottomPanel, { canSelectDueItems, totalRowRightInset, LINES_GRID_CELL_PADDING_PX, LINES_GRID_RIGHT_SPACER_PX, LINES_GRID_IN_PLACE_INPUT_INSET_PX } from '@generated/remittance/custom/RemittanceBottomPanel.jsx';
+import { registerReadinessRecheck, registerRecordRefresh } from '@generated/remittance/custom/dueSettledLinesStore.js';
 import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 import esAR from '@/locales/es_AR.json';
@@ -284,29 +286,203 @@ describe('RemittanceBottomPanel — with lines', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('opens the picker for this remittance and reloads the page after a selection', async () => {
-    renderPanel();
-    expect(screen.queryByTestId('due-items-modal')).toBeNull();
-    fireEvent.click(screen.getByTestId('action-select-due-items'));
-    const modal = screen.getByTestId('due-items-modal');
-    expect(modal).toHaveAttribute('data-remittance-id', 'rem-1');
-    expect(modal).toHaveAttribute('data-api', API);
-    // The panel reloads: the modal is told so its toast can survive the reload.
-    expect(modal).toHaveAttribute('data-reloads', 'true');
+  describe('adding invoices from a remittance that already has lines', () => {
+    const trigger = () => screen.getByTestId('action-select-due-items');
+    const succeed = () => fireEvent.click(screen.getByTestId('due-items-modal-success'));
 
-    fireEvent.click(screen.getByTestId('due-items-modal-success'));
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('due-items-modal')).toBeNull();
-    await screen.findByTestId('remittance-lines-total');
+    it('opens the picker for this remittance straight away when there is no save step', async () => {
+      renderPanel();
+      expect(screen.queryByTestId('due-items-modal')).toBeNull();
+      fireEvent.click(trigger());
+      const modal = screen.getByTestId('due-items-modal');
+      expect(modal).toHaveAttribute('data-remittance-id', 'rem-1');
+      expect(modal).toHaveAttribute('data-api', API);
+      await screen.findByTestId('remittance-lines-total');
+    });
+
+    it('refreshes the remittance in place after a selection (record + readiness), without reloading', async () => {
+      const refreshRecord = vi.fn();
+      const recheck = vi.fn();
+      const onRefresh = vi.fn();
+      const unregister = [registerRecordRefresh('rem-1', refreshRecord), registerReadinessRecheck('rem-1', recheck)];
+      try {
+        renderPanel({ onRefresh });
+        fireEvent.click(trigger());
+        succeed();
+        expect(refreshRecord).toHaveBeenCalledTimes(1);
+        expect(recheck).toHaveBeenCalledTimes(1);
+        // The registered refresh already re-reads the record: the slot's callback would be a second read.
+        expect(onRefresh).not.toHaveBeenCalled();
+        expect(reloadSpy).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('due-items-modal')).toBeNull();
+        await screen.findByTestId('remittance-lines-total');
+      } finally {
+        unregister.forEach((off) => off());
+      }
+    });
+
+    it('falls back to the slot onRefresh when no record refresh is registered for this remittance', async () => {
+      const onRefresh = vi.fn();
+      const otherRefresh = vi.fn();
+      const off = registerRecordRefresh('rem-other', otherRefresh);
+      try {
+        renderPanel({ onRefresh });
+        fireEvent.click(trigger());
+        succeed();
+        expect(onRefresh).toHaveBeenCalledTimes(1);
+        expect(otherRefresh).not.toHaveBeenCalled();
+        expect(reloadSpy).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('due-items-modal')).toBeNull();
+        await screen.findByTestId('remittance-lines-total');
+      } finally {
+        off();
+      }
+    });
+
+    it('awaits onSave before opening the picker', async () => {
+      let finishSave;
+      const onSave = vi.fn(() => new Promise((resolve) => { finishSave = resolve; }));
+      renderPanel({ onSave });
+      fireEvent.click(trigger());
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('due-items-modal')).toBeNull();
+
+      await act(async () => { finishSave(true); });
+      expect(screen.getByTestId('due-items-modal')).toBeInTheDocument();
+      await screen.findByTestId('remittance-lines-total');
+    });
+
+    it('does not open the picker when saving fails', async () => {
+      const onSave = vi.fn().mockResolvedValue(false);
+      renderPanel({ onSave });
+      await act(async () => { fireEvent.click(trigger()); });
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('due-items-modal')).toBeNull();
+      await screen.findByTestId('remittance-lines-total');
+    });
+
+    it('ignores further clicks while the save is in flight, and accepts them again after a failed one', async () => {
+      const resolvers = [];
+      const onSave = vi.fn(() => new Promise((resolve) => { resolvers.push(resolve); }));
+      renderPanel({ onSave });
+      fireEvent.click(trigger());
+      fireEvent.click(trigger());
+      expect(onSave).toHaveBeenCalledTimes(1);
+
+      await act(async () => { resolvers[0](false); });
+      fireEvent.click(trigger());
+      expect(onSave).toHaveBeenCalledTimes(2);
+      await act(async () => { resolvers[1](true); });
+      expect(screen.getByTestId('due-items-modal')).toBeInTheDocument();
+      await screen.findByTestId('remittance-lines-total');
+    });
+
+    it('closes the picker without refreshing when it is dismissed', async () => {
+      const onRefresh = vi.fn();
+      renderPanel({ onRefresh });
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByTestId('due-items-modal-close'));
+      expect(screen.queryByTestId('due-items-modal')).toBeNull();
+      expect(onRefresh).not.toHaveBeenCalled();
+      expect(reloadSpy).not.toHaveBeenCalled();
+      await screen.findByTestId('remittance-lines-total');
+    });
+  });
+});
+
+// Deleting a line does not move the header's `updated`, the only thing «Antes de confirmar» re-reads on,
+// so the panel (which sees the lines) re-runs the registered check when the set of line ids changes.
+describe('RemittanceBottomPanel — readiness check follows the lines', () => {
+  const [L1, L2] = LINES;
+  const L3 = { id: 'l3', amount: 5, currency: 'EUR' };
+  const unregister = [];
+  let recheck;
+
+  beforeEach(() => {
+    recheck = vi.fn();
+    unregister.push(registerReadinessRecheck('rem-1', recheck));
+  });
+  afterEach(() => { unregister.splice(0).forEach((off) => off()); });
+
+  const panel = (lines, data = PENDING) => <RemittanceBottomPanel data={data} apiBaseUrl={API} lines={lines} />;
+  async function mount(lines, data) {
+    const view = render(panel(lines, data));
+    await act(async () => {});
+    return {
+      update: async (next, nextData = data) => {
+        view.rerender(panel(next, nextData));
+        await act(async () => {});
+      },
+      container: view.container,
+    };
+  }
+
+  it('does not check on the first mount, nor when the lines of the record arrive', async () => {
+    await mount(LINES);
+    expect(recheck).not.toHaveBeenCalled();
+
+    const late = await mount([]);
+    await late.update(LINES);
+    expect(recheck).not.toHaveBeenCalled();
   });
 
-  it('closes the picker without reloading when it is dismissed', async () => {
-    renderPanel();
-    fireEvent.click(screen.getByTestId('action-select-due-items'));
-    fireEvent.click(screen.getByTestId('due-items-modal-close'));
-    expect(screen.queryByTestId('due-items-modal')).toBeNull();
-    expect(reloadSpy).not.toHaveBeenCalled();
-    await screen.findByTestId('remittance-lines-total');
+  it.each([
+    ['one line is deleted', [L1, L2, L3], [L1, L3]],
+    ['several lines are deleted at once', [L1, L2, L3], [L2]],
+  ])('checks once when %s', async (_name, before, after) => {
+    const view = await mount(before);
+    await view.update(after);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks when the last line is deleted, although the panel then renders nothing', async () => {
+    const view = await mount([L1]);
+    await view.update([]);
+    expect(view.container).toBeEmptyDOMElement();
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the same lines are re-read (new array, edited amount)', [{ ...L2 }, { ...L1, amount: 1 }]],
+    // Only the picker adds lines, and its own refresh already runs the check.
+    ['lines are only added', [L1, L2, L3]],
+  ])('does not check when %s', async (_name, next) => {
+    const view = await mount(LINES);
+    await view.update(next);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['with lines', [L3]],
+    ['without lines', []],
+  ])('does not check when switching to another record %s', async (_name, nextLines) => {
+    const other = { ...PENDING, id: 'rem-2' };
+    const otherRecheck = vi.fn();
+    const view = await mount(LINES);
+    unregister.push(registerReadinessRecheck('rem-2', otherRecheck));
+    // The header switches first: the previous record's lines are still the ones handed over.
+    await view.update(LINES, other);
+    await view.update(nextLines, other);
+    expect(recheck).not.toHaveBeenCalled();
+    expect(otherRecheck).not.toHaveBeenCalled();
+  });
+
+  it('checks deletions of the new record after a switch', async () => {
+    const other = { ...PENDING, id: 'rem-2' };
+    const first = [L1];
+    const view = await mount(first);
+    const otherRecheck = vi.fn();
+    unregister.push(registerReadinessRecheck('rem-2', otherRecheck));
+    await view.update(first, other);
+    await view.update([L2, L3], other);
+    await view.update([], other);
+    expect(otherRecheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take another record’s lines still on screen at mount as deleted ones', async () => {
+    const view = await mount([{ id: 'stale-1' }]);
+    await view.update(LINES);
+    expect(recheck).not.toHaveBeenCalled();
   });
 });
 
@@ -353,6 +529,9 @@ describe('RemittanceBottomPanel.linesEmptyState', () => {
     render(<EmptyState {...baseProps} onSave={onSave} />);
     await act(async () => { fireEvent.click(screen.getByTestId('action-select-due-items-empty-state')); });
     expect(onSave).toHaveBeenCalledTimes(1);
+    // An already saved, unedited remittance must not be saved again.
+    // A failed save must not open the picker either: the refresh after importing would drop the edits.
+    expect(onSave).toHaveBeenCalledWith('order', { skipSaveWhenClean: true, abortOnFailedSave: true });
     expect(screen.getByTestId('due-items-modal')).toHaveAttribute('data-remittance-id', 'rem-1');
   });
 
@@ -399,11 +578,55 @@ describe('RemittanceBottomPanel.linesEmptyState', () => {
     const onRefresh = vi.fn();
     render(<EmptyState {...baseProps} onRefresh={onRefresh} />);
     fireEvent.click(screen.getByTestId('action-select-due-items-empty-state'));
-    expect(screen.getByTestId('due-items-modal')).toHaveAttribute('data-reloads', 'false');
     fireEvent.click(screen.getByTestId('due-items-modal-success'));
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(reloadSpy).not.toHaveBeenCalled();
     expect(screen.queryByTestId('due-items-modal')).toBeNull();
+  });
+
+  it('refreshes in place after the first import (record + readiness), not through onRefresh', () => {
+    const refreshRecord = vi.fn();
+    const recheck = vi.fn();
+    const onRefresh = vi.fn();
+    const unregister = [registerRecordRefresh('rem-1', refreshRecord), registerReadinessRecheck('rem-1', recheck)];
+    try {
+      render(<EmptyState {...baseProps} onRefresh={onRefresh} />);
+      fireEvent.click(screen.getByTestId('action-select-due-items-empty-state'));
+      fireEvent.click(screen.getByTestId('due-items-modal-success'));
+      expect(refreshRecord).toHaveBeenCalledTimes(1);
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(onRefresh).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('due-items-modal')).toBeNull();
+    } finally {
+      unregister.forEach((off) => off());
+    }
+  });
+
+  it('saves once on a double click while the save is in flight', async () => {
+    let finishSave;
+    const onSave = vi.fn(() => new Promise((resolve) => { finishSave = resolve; }));
+    render(<EmptyState {...baseProps} onSave={onSave} />);
+    const button = screen.getByTestId('action-select-due-items-empty-state');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await act(async () => { finishSave(true); });
+    expect(screen.getByTestId('due-items-modal')).toBeInTheDocument();
+  });
+
+  it('without a registered record refresh, falls back to onRefresh and still re-runs the check', () => {
+    const recheck = vi.fn();
+    const onRefresh = vi.fn();
+    const off = registerReadinessRecheck('rem-1', recheck);
+    try {
+      render(<EmptyState {...baseProps} onRefresh={onRefresh} />);
+      fireEvent.click(screen.getByTestId('action-select-due-items-empty-state'));
+      fireEvent.click(screen.getByTestId('due-items-modal-success'));
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
   });
 
   it('closes the picker on dismiss without refreshing', () => {

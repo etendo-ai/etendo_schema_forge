@@ -1,3 +1,4 @@
+// @covers artifacts/return-material-receipt/custom/ReturnMaterialReceiptBottomPanel.jsx
 // Regression tests for the return-material-receipt import-only lines pattern
 // (ETP-4462). Lines can only be created by importing from a source shipment:
 // decisions.json sets window.maxDetailLines = 0, so the generated page passes
@@ -42,12 +43,16 @@ vi.mock('@generated/return-material-receipt/custom/RelatedDocuments', () => ({
 // The import modal is heavy (fetch + ImportLinesModal). Stub it so we can
 // assert it gets rendered with the right props.
 vi.mock('@/windows/custom/return-material-receipt/ImportFromShipmentModal', () => ({
-  default: (props) => <div data-testid="mock-import-modal" data-target-id={props.targetId} />,
+  default: (props) => (
+    <div data-testid="mock-import-modal" data-target-id={props.targetId}>
+      <button type="button" data-testid="mock-import-success" onClick={() => props.onSuccess()}>ok</button>
+    </div>
+  ),
 }));
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ReturnMaterialReceiptBottomPanel from '@generated/return-material-receipt/custom/ReturnMaterialReceiptBottomPanel.jsx';
 
 const ReturnReceiptLinesEmptyState = ReturnMaterialReceiptBottomPanel.linesEmptyState;
@@ -114,6 +119,65 @@ describe('ReturnMaterialReceiptBottomPanel (default export / static slots)', () 
       expect(screen.queryByText('importFromShipment')).not.toBeInTheDocument();
     });
 
+    describe('importing from that trigger', () => {
+      let reloadSpy;
+      const originalLocation = window.location;
+
+      beforeEach(() => {
+        reloadSpy = vi.fn();
+        Object.defineProperty(window, 'location', { configurable: true, writable: true, value: { ...originalLocation, reload: reloadSpy } });
+      });
+
+      afterEach(() => {
+        Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
+      });
+
+      const renderTrigger = (slotProps) => render(
+        <ReturnMaterialReceiptBottomPanel {...baseProps} data={DRAFT_WITH_BP} lines={LINES} {...slotProps} />,
+      );
+
+      it('saves through the slot onSave, then refreshes through the slot onRefresh, without reloading', async () => {
+        const user = userEvent.setup();
+        const onSave = vi.fn().mockResolvedValue(true);
+        const onRefresh = vi.fn();
+        renderTrigger({ onSave, onRefresh });
+
+        await user.click(screen.getByText('importFromShipment'));
+        expect(onSave).toHaveBeenCalledTimes(1);
+        await user.click(await screen.findByTestId('mock-import-success'));
+
+        expect(onRefresh).toHaveBeenCalledTimes(1);
+        expect(reloadSpy).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('mock-import-modal')).not.toBeInTheDocument();
+      });
+
+      it('saves once on a double click while the save is in flight, and again after a failed one', async () => {
+        const user = userEvent.setup();
+        const resolvers = [];
+        const onSave = vi.fn(() => new Promise((resolve) => { resolvers.push(resolve); }));
+        renderTrigger({ onSave, onRefresh: vi.fn() });
+
+        await user.dblClick(screen.getByText('importFromShipment'));
+        expect(onSave).toHaveBeenCalledTimes(1);
+        await act(async () => { resolvers[0](false); });
+        await user.click(screen.getByText('importFromShipment'));
+        expect(onSave).toHaveBeenCalledTimes(2);
+        await act(async () => { resolvers[1](true); });
+        expect(screen.getByTestId('mock-import-modal')).toBeInTheDocument();
+      });
+
+      it('does not open the import modal when saving fails', async () => {
+        const user = userEvent.setup();
+        const onSave = vi.fn().mockResolvedValue(false);
+        renderTrigger({ onSave, onRefresh: vi.fn() });
+
+        await user.click(screen.getByText('importFromShipment'));
+
+        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('mock-import-modal')).not.toBeInTheDocument();
+      });
+    });
+
     it('does NOT render the trigger when the document is completed', () => {
       render(
         <ReturnMaterialReceiptBottomPanel
@@ -167,6 +231,8 @@ describe('ReturnReceiptLinesEmptyState', () => {
       await user.click(screen.getByTestId('action-import-shipment-empty-state'));
 
       expect(onSave).toHaveBeenCalledTimes(1);
+      // A saved, unedited draft is not saved again; a failed save of the edits keeps the modal closed.
+      expect(onSave).toHaveBeenCalledWith('order', { skipSaveWhenClean: true, abortOnFailedSave: true });
       const modal = await screen.findByTestId('mock-import-modal');
       expect(modal).toHaveAttribute('data-target-id', 'REC-1');
     });
@@ -180,6 +246,19 @@ describe('ReturnReceiptLinesEmptyState', () => {
 
       expect(onSave).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('mock-import-modal')).not.toBeInTheDocument();
+    });
+
+    it('saves once on a double click while the save is in flight', async () => {
+      const user = userEvent.setup();
+      let finishSave;
+      const onSave = vi.fn(() => new Promise((resolve) => { finishSave = resolve; }));
+      render(<ReturnReceiptLinesEmptyState {...BASE_PROPS} canAddLine={false} onSave={onSave} />);
+
+      await user.dblClick(screen.getByTestId('action-import-shipment-empty-state'));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      await act(async () => { finishSave(true); });
+      expect(screen.getByTestId('mock-import-modal')).toBeInTheDocument();
     });
 
     it('hides the import button when the header has no business partner yet', () => {

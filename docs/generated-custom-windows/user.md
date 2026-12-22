@@ -351,3 +351,7 @@ Over NEO/MCP, `user/user` declares two actions, for administrators only (com.ete
 - `defaultRole` is read-only for agents (ETP-5848, field-level `MCP_CONFIG.fields.readOnly`, MCP only): writing `Default_Ad_Role_ID` made `UserRoleAssignmentHandler` resync `AD_User_Roles` to that role, so an agent could give any user the client admin role around this window's promote/demote buttons. `etendo_update` now answers `422 read_only_field`; this window keeps its own path.
 
 **Verify:** `etendo_action(spec:"user", id:<a non-admin user>, action:"assignRoles", parameters:{templateRoleIds:[<Sales id from roles.available>]})` answers the Sales role; `roles` lists it; the window's chips show it.
+
+## Partner accepted on save (ETP-6510)
+
+The user's partner can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".

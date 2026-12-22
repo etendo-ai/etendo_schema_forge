@@ -440,7 +440,8 @@ are out of scope. The SPA pieces live in `artifacts/remittance/custom/`. The con
 **«Antes de confirmar»** (`RemittanceFileCard`, rendered by `RemittanceSepaFileData` right under
 «Datos para el fichero SEPA»). It is deliberately light: no card or title strip. A warning strip (the app's notice tokens: left accent, warning colors) with the problems and «Volver a comprobar», only when there are
 problems; nothing otherwise. On a saved remittance that is not
-processed, it shows the result of `fileReadiness`:
+processed, it shows the result of `fileReadiness`. It is re-read when the header changes (its `updated` token or account), on «Volver a
+comprobar», and after lines are added, refreshed with ↺ or deleted (those do not move `updated`):
 - **Header «Confirmar» follows this card.** While the card lists problems, the header «Confirmar» (the route's draftMode button) is DISABLED with the tooltip «Resuelve los problemas indicados abajo para poder confirmar.» (`remittanceConfirmBlockedByReadiness`), so the confirm dialog is not opened just to repeat the same list. The card publishes its state to `dueSettledLinesStore` (`setConfirmBlockedByReadiness`) and the route reads it through `REMITTANCE_DRAFT_MODE.useConfirmBlock` (`useConfirmBlockedByReadiness`); it re-enables as soon as «Volver a comprobar» or a record refresh clears the problems. While the check has never answered, or when it failed to load, the button stays enabled (the dialog's own check remains the safety net). During a re-check the previous result is kept, so the button does not flicker.
 - nothing at all when there is nothing to fix (no «Todo listo» line: with no lines it would mislead, and the server refuses «Confirmar» then); or
 - the problems, grouped: the organization's, the bank account's, then one group per contact. Each
@@ -660,7 +661,8 @@ and carrying the numbers, is shown.
 **Delete visibility (ETP-6247, CP-30).** The trash icon, in the form and in the list row, shows only while the remittance is Pending (PE): `hideDeleteWhenComplete` in `decisions.json` (form: the route `tools/app-shell/src/windows/custom/remittance/index.jsx` passes `deletableStatuses={['PE']}` (`REMITTANCE_DELETABLE_STATUSES`) to DetailView, which adds it to the shared `DELETABLE_DOC_STATUSES`; `PE` is not in that shared list because it means «Accounting Error» in every other window's document status, and the `processed` flag also hides the form trash) plus `rowQuickActions.actions.delete.visibleWhen = "@RemittanceStatus@='PE'"` for the list row. It stays hidden on PR, SB, CT, PT, CP, PP and AN.
 
 **Removing a line** uses the generic lines delete, the same as other windows: a trash icon on the row,
-or row selection plus the delete bar. `entities.lines.methods` is `["GET","GETBYID","PATCH","DELETE"]`, so
+or row selection plus the delete bar (the floating `SelectionToolbar`, which the window's `addLineGuard`
+does not hide). `entities.lines.methods` is `["GET","GETBYID","PATCH","DELETE"]`, so
 the contract has `delete: true` and `ETGO_SF_ENTITY.ISDELETE = 'Y'`. DetailView hides it on a
 processed remittance: `isDocumentReadOnly` derives from `processed` (`lockWhenProcessed`), and
 RemittanceLinesHandler refuses the DELETE there too. There is no custom per-line «×» (user
@@ -675,12 +677,21 @@ process «Select Invoices and Orders» (`REMSelectInvoicesAndOrders`) for invoic
 **Where.** `window.customComponents.bottomSection` → `artifacts/remittance/custom/RemittanceBottomPanel.jsx`:
 - **No lines yet:** the panel's static `linesEmptyState` shows the button inside the lines empty
   state (`action-select-due-items-empty-state`). A new remittance is saved first (`onSave`), and the
-  picker re-opens after the save through `forceOpen`. On success it calls the empty state's
-  `onRefresh`, which re-reads the header and the lines.
+  picker re-opens after the save through `forceOpen`. An already saved, unedited remittance is not
+  saved again (`skipSaveWhenClean`), and if saving the header edits fails the picker stays closed
+  (`abortOnFailedSave`). On success it refreshes exactly as the with-lines trigger does (below).
 - **With lines:** DetailView hides its add-line area because lines are read-only, so the panel draws
   the trigger itself (`remittance-lines-footer` / `action-select-due-items`), following the
-  panel-rendered pattern in `docs/ui-customization.md`. The bottomSection contract has no refresh
-  callback, so on success it reloads the page, the same as the return-material-receipt panel.
+  panel-rendered pattern in `docs/ui-customization.md`. The slot's `onSave` saves unsaved header
+  edits before the picker opens (it stays closed if the save fails). On success the remittance is
+  refreshed in place with `refreshRemittanceInPlace(id)` (record, lines and SEPA readiness check),
+  falling back to the slot's `onRefresh` (the readiness check is still re-run); the toast shows at once
+  and the page does not reload.
+- **Double click:** on both buttons a second click while the save is pending is ignored.
+- **Deleting lines** (single or bulk) re-runs the SEPA readiness check once, the last line included.
+  A deletion does not move the remittance's `updated`, the only header change the card re-reads on, so
+  `RemittanceBottomPanel`, which receives the lines, watches for line ids disappearing
+  (`recheckReadiness`). It does not ask again when a record is loaded or switched.
 - **When it shows:** both entry points require the remittance to be not processed and to have a
   remittance type and a financial account (`canSelectDueItems`). The with-lines trigger also
   requires a saved record and is hidden on a read-only window or document.
@@ -995,7 +1006,7 @@ Visual restyle of the list, header and popups to the Figma design (file «Etendo
 - **Collect dialog:** the warning banner is blue info. **Return dialog** (`RemittanceReturnDialog.jsx`): a table (checkbox, Recibo, Cliente, Importe) with a select-all; its «Facturas» KPI counts the selected invoice lines (display only, the payload is unchanged).
 - **Shared `ActionChoiceModal`** gained three optional props, defaults unchanged: `primaryTone` (`'danger'` = destructive token), `primaryIcon` (`'check'` or a node, shown instead of the arrow) and `width` (px, replaces the 720px width, still capped at `100vw - 32px`). Reactivate uses `primaryTone` and `width` (600); Return uses `primaryTone` and `width` (632).
 - **Lines tab type scale (Figma, remittance-only).** `windows/custom/remittance/remittance-lines.css`, imported by `index.jsx` and scoped under `.remittance-lines-figma` (a `display: contents` wrapper the route puts around the window), sets the generic grid's missing metrics: header cells `line-height: 16px` + `letter-spacing: -0.005em` (12px / 600 come from the panel), body rows `line-height: 20px` (14px / 400 from the panel), and the invoice link underline in the text colour with a gray ↗ (`--sf-icon-outline-secondary`). Before, the page's 24px line-height leaked into both. Row and header heights (41px) are fixed by the panel, so only the text changes. Opt-in by scope: no shared component changed, every other window renders as before. A generic `decisions.json` option would need the core generator and a new DetailView prop (DetailView may not grow), so the window owns it.
-- **Notifications as the design-system Alert** (Figma «Alert · Inline», centred at the bottom): `RemittanceRoute` calls `useNotificationStyle('centered')` and the window's files import `toast` from `@/lib/notify.jsx` (a sonner-compatible facade) instead of `sonner`, so its toasts are `AppToast` strips (hugs its content, 417px minimum, 2px accent on the left, icon + one line + ✕, `position: 'bottom-center'`) while every other window keeps the plain bottom-right toast (`docs/ui-customization.md`, «AppToast and `notify`»). Texts (Figma wording): create `recordCreated.remittance` «Remesa creada correctamente.» (a spec-specific entry that `useEntity`'s `getSaveSuccessMessage` prefers over the generic «Registro creado»; a plain save keeps «Registro guardado»); status change (`remittanceSentSuccess`, `remittancePendingSendSuccess`, `remittanceCollectedSuccess` / `…Payment`) «Estado actualizado correctamente.»; adding / removing invoices a title `remittanceDueItemsSyncedTitle` «Remesa actualizada.» plus, on the same line, `remittanceDueItemsSyncedContent` «N añadidos, N modificados, N quitados.» (`{created}` / `{updated}` / `{removed}`; `toast.success(title, { content })`, title in 600 and content in 400). The bottom panel's «Añadir facturas → Importar» ends in `window.location.reload()` (no refresh callback in `DetailView`'s `bottomSection`), so there the modal gets `reloadsAfterSuccess` and parks the toast with `notifyAfterReload`; the reloaded `RemittanceRoute` shows it (`useNotificationStyle('centered')` flushes it). The empty-state trigger refreshes without a reload and toasts at once; returns (`remittanceReturnSuccess` / `…One`) «Devoluciones registradas correctamente.» (no count).
+- **Notifications as the design-system Alert** (Figma «Alert · Inline», centred at the bottom): `RemittanceRoute` calls `useNotificationStyle('centered')` and the window's files import `toast` from `@/lib/notify.jsx` (a sonner-compatible facade) instead of `sonner`, so its toasts are `AppToast` strips (hugs its content, 417px minimum, 2px accent on the left, icon + one line + ✕, `position: 'bottom-center'`) while every other window keeps the plain bottom-right toast (`docs/ui-customization.md`, «AppToast and `notify`»). Texts (Figma wording): create `recordCreated.remittance` «Remesa creada correctamente.» (a spec-specific entry that `useEntity`'s `getSaveSuccessMessage` prefers over the generic «Registro creado»; a plain save keeps «Registro guardado»); status change (`remittanceSentSuccess`, `remittancePendingSendSuccess`, `remittanceCollectedSuccess` / `…Payment`) «Estado actualizado correctamente.»; adding / removing invoices a title `remittanceDueItemsSyncedTitle` «Remesa actualizada.» plus, on the same line, `remittanceDueItemsSyncedContent` «N añadidos, N modificados, N quitados.» (`{created}` / `{updated}` / `{removed}`; `toast.success(title, { content })`, title in 600 and content in 400). Both «Añadir facturas → Importar» triggers (empty state and bottom panel) refresh without a reload and toast at once; returns (`remittanceReturnSuccess` / `…One`) «Devoluciones registradas correctamente.» (no count).
 - **Deviations from Figma, kept on purpose (decided with the product owner):**
   - the return button still reads «Devolver» (Figma «Devolver recibos», decision 2026-12-01); the return dialog keeps «recibos» for the table and «Facturas» in the KPI;
   - the field keeps the name «Fecha esperada» (Figma: «Fecha de cargo/abono»);
