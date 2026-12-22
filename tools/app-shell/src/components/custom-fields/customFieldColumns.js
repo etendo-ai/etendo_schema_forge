@@ -3,9 +3,10 @@
  * list GET (`attrGrid=true`, com.etendoerp.go `AttributeGridPayload`) into runtime grid columns, and an advanced-filter
  * condition on one of them into the `attrFilters` entry the backend reads (`AttributeListRequest`).
  *
- * A column is keyed `cf:<definitionId>` and reads `row._attributes[<definitionId>].value`. It never reaches the
- * generic `criteria=` builder: its condition leaves through `toQueryParams`, and its sort through `attrSortDef`
- * (useEntity `buildListQuery`). Imports are relative so `node --test` can load this module.
+ * A column is keyed `cf:<definitionId>` and reads `row._attributes[<definitionId>].value`. Its condition leaves through
+ * `toQueryParams` as an `attrFilters` entry, or inside `criteria` when the filter joins its rows with OR
+ * (`columnsForJunction`), and its sort through `attrSortDef` (useEntity `buildListQuery`). Imports are relative so
+ * `node --test` can load this module.
  */
 import { formatGroupedNumber } from '../../lib/formatCurrency.js';
 import { formatCalendarDate } from '../../lib/dateOnly.js';
@@ -87,8 +88,7 @@ export function customFieldQueryColumn(key) {
 
 /**
  * The runtime columns of the window's custom fields, in the backend's display order. Hidden until the user turns them
- * on in the column chooser (`gridDefaultHidden`, decision D4). `andOnly`: the backend ANDs attribute filters with the
- * rest of the list filter (decision D1), see `hasOrJunctionCustomFieldCondition`.
+ * on in the column chooser (`gridDefaultHidden`, decision D4).
  */
 export function buildCustomFieldColumns(definitions, locale) {
   if (!Array.isArray(definitions)) return [];
@@ -107,7 +107,6 @@ export function buildCustomFieldColumns(definitions, locale) {
         ...COLUMN_BY_DATA_TYPE[def.dataType],
         ...(def.dataType === 'L' ? { enumLabels: optionLabels } : {}),
         gridDefaultHidden: true,
-        andOnly: true,
         render: row => cellText(def, customFieldValue(row, def.id), locale, optionLabels),
       };
     });
@@ -132,13 +131,18 @@ export function mergeAttrFilterSegments(extraParams) {
   return others.length > 0 ? others.join('&') : null;
 }
 
-/** Whether an OR advanced filter holds a custom-field condition, which the backend still ANDs (D1). */
-export function hasOrJunctionCustomFieldCondition(advancedFilter, columns) {
-  // A single condition has no junction to break.
-  // `?? 0`: a missing `conditions` reads as none, as the negated `> 1` did (undefined > 1 is false).
-  if (advancedFilter?.rowOperator !== 'or' || (advancedFilter.conditions?.length ?? 0) <= 1) return false;
-  const keys = new Set((columns ?? []).filter(column => column.customFieldId).map(column => column.key));
-  return advancedFilter.conditions.some(condition => keys.has(condition?.field));
+/**
+ * ETP-6828 — the columns an advanced filter is translated with. The backend ANDs `attrFilters` with the rest of the
+ * list filter, so under OR a custom-field condition travels inside the `criteria` tree instead, as an `attrFilter`
+ * leaf next to the native ones it is ORed with. Any other junction leaves the columns untouched.
+ */
+export function columnsForJunction(columns, rowOperator) {
+  if (rowOperator !== 'or') return columns;
+  return columns.map(column => (column.customFieldId ? {
+    ...column,
+    toQueryParams: undefined,
+    buildCriteria: condition => [{ attrFilter: toAttrFilter(column.customFieldId, condition) }],
+  } : column));
 }
 
 /** `window.customFields` of the frontend contract, read with the generator's rule (`resolveCustomFieldsConfig`). */

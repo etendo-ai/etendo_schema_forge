@@ -1,10 +1,10 @@
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
 // @covers tools/app-shell/src/components/custom-fields/customFieldColumns.js
-import { act, render, screen } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 
 /**
  * Custom fields as list columns: the gates, the first request carrying a restored custom-field filter or sort,
- * the recovery from a refusal of it, the cleanup of stale references, the OR notice and the print drawer.
+ * the recovery from a refusal of it, the cleanup of stale references and the print drawer.
  *
  * Unlike the other ListView suites this one keeps the real `gridQuery` (the `attrFilters` param is built by
  * `extractQueryParamConditions` + `mergeAttrFilterSegments`) and drives a stateful `useEntity` fake, so it records
@@ -441,31 +441,6 @@ describe('ListView — custom-field columns', () => {
 
       expect(attrFiltersOf(lastCall().trailingFilter)).toHaveLength(1);
       expect(state.hook.sortColumn).toBe('cf:GONE');
-    });
-  });
-
-  describe('OR notice', () => {
-    it('says the custom-field condition is still ANDed when an OR filter holds one', () => {
-      state.meta = metaWith(DEFINITIONS);
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'or', conditions: [plainCondition, cfCondition('cf:A')] } });
-      renderList();
-
-      expect(screen.getByTestId('list-custom-fields-and-only')).toHaveTextContent('customFieldsFilterAlwaysAnd');
-      expect(screen.getByTestId('list-custom-fields-and-only')).toHaveAttribute('role', 'status');
-      // Applied as is, never dropped.
-      expect(attrFiltersOf(lastCall().trailingFilter)).toHaveLength(1);
-    });
-
-    it('stays hidden for an AND filter or an OR filter without a custom-field condition', () => {
-      state.meta = metaWith(DEFINITIONS);
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'and', conditions: [plainCondition, cfCondition('cf:A')] } });
-      const { unmount } = renderList();
-      expect(screen.queryByTestId('list-custom-fields-and-only')).not.toBeInTheDocument();
-      unmount();
-
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'or', conditions: [plainCondition, plainCondition] } });
-      renderList();
-      expect(screen.queryByTestId('list-custom-fields-and-only')).not.toBeInTheDocument();
     });
   });
 

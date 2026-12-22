@@ -28078,8 +28078,7 @@
     "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again.",
     "customFields": "Custom fields",
     "customFieldsTabSaved": "Custom fields saved",
-    "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields.",
-    "customFieldsFilterAlwaysAnd": "Custom field conditions are always combined with AND"
+    "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields."
   },
   "menus": {
     "Public API Keys": {

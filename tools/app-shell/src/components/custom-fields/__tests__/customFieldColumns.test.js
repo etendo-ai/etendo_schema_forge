@@ -6,7 +6,6 @@ import {
   customFieldQueryColumn,
   customFieldExtraColumnsProp,
   customFieldValue,
-  hasOrJunctionCustomFieldCondition,
   hiddenColumnsWithCustomFields,
   isCustomFieldKey,
   isCustomFieldsWindow,
@@ -55,10 +54,9 @@ describe('buildCustomFieldColumns', () => {
     ]);
   });
 
-  it('marks every column hidden by default and AND-only', () => {
+  it('marks every column hidden by default', () => {
     for (const column of columns) {
       assert.equal(column.gridDefaultHidden, true);
-      assert.equal(column.andOnly, true);
     }
   });
 
@@ -221,33 +219,6 @@ describe('mergeAttrFilterSegments', () => {
     assert.equal(mergeAttrFilterSegments('&&'), null);
     assert.equal(mergeAttrFilterSegments(null), null);
     assert.equal(mergeAttrFilterSegments(''), '');
-  });
-});
-
-describe('hasOrJunctionCustomFieldCondition', () => {
-  const columns = [{ key: 'name' }, ...buildCustomFieldColumns([{ id: 'C', dataType: 'T', name: 'C' }], 'en_US')];
-  const cf = { field: 'cf:C', operator: 'iContains', value: 'x' };
-  const plain = { field: 'name', operator: 'iContains', value: 'y' };
-
-  it('is true for an OR filter of several conditions that holds a custom-field condition', () => {
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, cf] }, columns), true);
-  });
-
-  it('is false for AND, for a single condition, or with no custom-field condition', () => {
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'and', conditions: [plain, cf] }, columns), false);
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [cf] }, columns), false);
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, plain] }, columns), false);
-  });
-
-  it('is false when conditions is undefined or null', () => {
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or' }, columns), false);
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: null }, columns), false);
-  });
-
-  it('is false when the field is not a known custom-field column, or with no filter', () => {
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, cf] }, [{ key: 'name' }]), false);
-    assert.equal(hasOrJunctionCustomFieldCondition({ rowOperator: 'or', conditions: [plain, cf] }, null), false);
-    assert.equal(hasOrJunctionCustomFieldCondition(null, columns), false);
   });
 });
 
