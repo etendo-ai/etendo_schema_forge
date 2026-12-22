@@ -179,6 +179,9 @@ function json(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
+/** Model steps of one chat turn; the last one may only write the answer. */
+const MAX_TURN_STEPS = 20;
+
 /** How much of an oversized body is read and discarded so the client can still read the 413. */
 const OVERSIZED_DRAIN_BYTES = 4_000_000;
 
@@ -667,6 +670,8 @@ export async function handleChat(req, res) {
     // Usage limits: a cap on the server-executed tool calls of one request (a stored text can ask for dozens).
     const maxToolCalls = usageLimiter.limitsFor(subject.profile).maxToolCalls;
     const { tools } = limitToolCalls(loggedTools, maxToolCalls);
+    const toolCapReached = toolCallsAtLeast(maxToolCalls);
+    const nudges = (roadmapTool || codeSearch) && nativeSupport;
     trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
@@ -760,14 +765,17 @@ export async function handleChat(req, res) {
       // 20. A larger budget only moves the failure later. Excess context is the
       // likeliest cause given the uncapped payloads above, but the provider
       // never said so, so treat it as unproven.
-      stopWhen: [stepCountIs(20), toolCallsAtLeast(maxToolCalls)],
+      // The tool cap stops the turn one step after it is reached: that step writes the answer (see prepareStep).
+      stopWhen: [stepCountIs(MAX_TURN_STEPS), ({ steps }) => toolCapReached({ steps: steps.slice(0, -1) })],
+      // Out of tool calls or on the last step: no more tools, so the turn ends with text and not with an empty answer.
       // Flag support-roadmap-tool: a capability question answered from the manual alone gets one forced
       // check_roadmap step before the answer (roadmapNudge.js). Absent without the flag: the call is unchanged.
       // Flag support-code-search: a behaviour question gets one forced search_code step (codeNudge.js); the two nudges never
       // force two steps in a row.
-      ...((roadmapTool || codeSearch) && nativeSupport ? {
-        prepareStep: ({ steps }) => turnNudge({ steps, userText: lastUserText(keyMessages), tools, skip: pre.ran }),
-      } : {}),
+      prepareStep: ({ steps, stepNumber }) => {
+        if (stepNumber >= MAX_TURN_STEPS - 1 || toolCapReached({ steps })) return { toolChoice: 'none' };
+        return nudges ? turnNudge({ steps, userText: lastUserText(keyMessages), tools, skip: pre.ran }) : undefined;
+      },
       abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
         usage.track(step);

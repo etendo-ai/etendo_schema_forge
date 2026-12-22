@@ -13,8 +13,8 @@ const SESSION = '1f8fad5b-d9cb-469f-a165-70867728950e';
 const alice = { cookie: '__Host-go_session=alice' };
 const bob = { cookie: '__Host-go_session=bob' };
 
-/** Core double: capabilities (counted, flags set per test) and an empty case list; plus the MCP endpoint (no tools). */
-const state = { capabilityCalls: 0, unified: false, native: false, trial: false, account: undefined, tenant: undefined };
+/** Core double: capabilities (counted, flags set per test) and an empty case list; plus the MCP endpoint (one tool, `etendo_look`, whose calls are counted). */
+const state = { capabilityCalls: 0, unified: false, native: false, trial: false, account: undefined, tenant: undefined, toolRuns: 0 };
 const coreServer = http.createServer((req, res) => {
   let raw = '';
   req.on('data', chunk => { raw += chunk; });
@@ -34,7 +34,10 @@ const coreServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
       const result = rpc.method === 'initialize'
         ? { protocolVersion: rpc.params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } }
-        : { tools: [] };
+        : rpc.method === 'tools/call'
+          ? { content: [{ type: 'text', text: 'found' }] }
+          : { tools: [{ name: 'etendo_look', description: 'Look something up', inputSchema: { type: 'object', properties: {} } }] };
+      if (rpc.method === 'tools/call') state.toolRuns += 1;
       return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
     }
     res.writeHead(404);
@@ -60,10 +63,10 @@ test('the store key binds a chat to the user: same chat id, different user, diff
   assert.notEqual(ownerKey({ authorization: 'Bearer a' }), ownerKey({ authorization: 'Bearer b' }));
 });
 
-/** Model double that answers "ok" and keeps the request bodies it got. */
+/** Model double that answers "ok" (or, with `gate.toolCalls`, asks for that many tools per step while it may) and keeps the request bodies it got. */
 async function fakeModel() {
   const requests = [];
-  const gate = { hold: null };
+  const gate = { hold: null, toolCalls: 0 };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
@@ -73,8 +76,10 @@ async function fakeModel() {
       requests.push(body);
       const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' } }] }));
-      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+      const asksTools = gate.toolCalls > 0 && body.tool_choice !== 'none';
+      const calls = Array.from({ length: gate.toolCalls }, (_, index) => ({ index, id: `t${requests.length}_${index}`, type: 'function', function: { name: 'etendo_look', arguments: '{}' } }));
+      res.write(chunk({ choices: [{ index: 0, delta: asksTools ? { role: 'assistant', tool_calls: calls } : { role: 'assistant', content: 'ok' } }] }));
+      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: asksTools ? 'tool_calls' : 'stop' }] }));
       res.end('data: [DONE]\n\n');
     });
   });
@@ -294,3 +299,30 @@ test('usage limits: a body over the size cap gets 413 ai_request_too_large, not 
     }
   });
 });
+
+// [case, trial tenant, tool calls the model asks for per step, tools really run, model steps]
+for (const [name, trial, perStep, runs, steps] of [
+  ['the tool-call cap (trial, 15)', true, 5, 15, 4],
+  ['the tool-call cap passed inside one step', true, 8, 15, 3],
+  ['the 20-step limit (standard)', false, 1, 19, 20],
+]) {
+  test(`usage limits: a turn that reaches ${name} still ends with a written answer`, async () => {
+    await withWorld({ unified: false, native: false }, async ({ core, model }) => {
+      Object.assign(core.state, { trial, account: `USERCAP${perStep}`, tenant: `CLIENTCAP${perStep}`, toolRuns: 0 });
+      model.gate.toolCalls = perStep;
+      const bff = createServer();
+      await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+      try {
+        const answer = await postChat(bff.address().port, `__Host-go_session=cap-${perStep}`, 'Hola');
+        assert.equal(answer.status, 200);
+        assert.match(answer.body, /"type":"text-delta"[^\n]*"delta":"ok"/, 'the user gets text, not an empty answer');
+        assert.equal(core.state.toolRuns, runs, 'no tool runs past the cap');
+        assert.equal(model.requests.length, steps);
+        assert.equal(model.requests.at(-1).tool_choice, 'none', 'the last step may only write');
+        assert.ok(model.requests.slice(0, -1).every(r => r.tool_choice !== 'none'), 'the steps before it keep their tools');
+      } finally {
+        bff.close();
+      }
+    });
+  });
+}

@@ -215,7 +215,8 @@ no rate headers, and at most 4 MB more of the body is read before the connection
 included, carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (the account's request window)
 and `X-AI-Token-Quota-Limit`, `X-AI-Token-Quota-Remaining` (its daily token budget). The slot is freed when the
 response finishes or closes. Tokens are charged after each turn from the same totals recorded in `ETGO_USAGE_EVENT`.
-Calls past the tool cap are not executed (the model gets an error result) and the turn stops at the next step.
+Calls past the tool cap are not executed (the model gets an error result) and the next step, like the last
+of the 20 steps of a turn, may only write the answer, so the turn never ends empty.
 The model configuration check (`OPENCODE_API_KEY`, 503) runs after these limits.
 
 The counters live in this process, like the history cache: with several replicas the effective limits are up to N

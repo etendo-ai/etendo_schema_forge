@@ -222,7 +222,7 @@ export function limitToolCalls(tools, max) {
   return { tools: wrapped, reached: () => calls >= max };
 }
 
-/** `stopWhen` condition: the steps so far already made `max` tool calls. */
+/** Step condition: the steps so far already made `max` tool calls. */
 export function toolCallsAtLeast(max) {
   return ({ steps }) => (steps || []).reduce((sum, step) => sum + (step?.toolCalls?.length || 0), 0) >= max;
 }
