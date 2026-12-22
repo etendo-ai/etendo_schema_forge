@@ -196,8 +196,7 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
   // Number of render/export calls sent to jsreport so far. We assert on this
   // observable side effect rather than iframe DOM content — jsdom's
   // iframe.onload / contentDocument.write behavior is unreliable in tests (see
-  // ReportDrawer.jsx's iframeShowingBlobRef comment for why the real browser
-  // needs that branch at all).
+  // the browser checks of ETP-6779 cover the real frame behavior).
   function renderCallCount() {
     return mockFetch.mock.calls.filter(
       ([url]) => typeof url === 'string' && url.includes('/jsreport/api/report')
@@ -247,7 +246,7 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     await waitFor(() => expect(renderCallCount()).toBeGreaterThan(before));
   });
 
-  it('PDF then preview still redisplays the report (iframeShowingBlobRef branch)', async () => {
+  it('PDF then preview still redisplays the report', async () => {
     const user = userEvent.setup();
     mockFetchWithJsreport();
     URL.createObjectURL = vi.fn(() => 'blob:generated');
@@ -267,6 +266,32 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     const beforePreview = renderCallCount();
     await user.click(previewButton);
     await waitFor(() => expect(renderCallCount()).toBeGreaterThan(beforePreview));
+  });
+
+  it('sandboxes the preview iframe and shows the PDF in a separate frame typed as PDF', async () => {
+    const user = userEvent.setup();
+    mockFetchWithJsreport();
+    URL.createObjectURL = vi.fn(() => 'blob:generated');
+    URL.revokeObjectURL = vi.fn();
+
+    render(<ReportDrawer {...BASE_PROPS} />);
+    await waitFor(() => expect(renderCallCount()).toBeGreaterThanOrEqual(1));
+    const preview = screen.getByTitle('Report Preview');
+    expect(preview.getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
+
+    await waitFor(() => expect(screen.getByText('pdf')).not.toBeDisabled());
+    await user.click(screen.getByText('pdf'));
+
+    const pdf = await screen.findByTitle('PDF Preview');
+    expect(pdf.getAttribute('src')).toBe('blob:generated');
+    // Whatever content type the server answered, the unsandboxed frame only ever gets a PDF.
+    expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/pdf');
+    // The sandboxed frame is never navigated to the blob.
+    expect(preview.getAttribute('src')).toBeNull();
+
+    await user.click(screen.getByText('preview'));
+    expect(screen.queryByTitle('PDF Preview')).not.toBeInTheDocument();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated');
   });
 
   it('reopening the drawer after switching format resets activeFormat back to preview', async () => {

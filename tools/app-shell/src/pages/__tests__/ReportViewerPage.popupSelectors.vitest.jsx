@@ -823,7 +823,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' },
       }));
     });
@@ -863,7 +863,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'trial-balance-drilldown', accountId: 'acc-1', accountName: 'Cash', accountValue: '1100' },
       }));
     });
@@ -920,7 +920,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     try {
       render(<ReportViewerPage />);
       await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
-      act(() => { window.dispatchEvent(new MessageEvent('message', { data: message })); });
+      act(() => { window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: message })); });
 
       const dialog = await screen.findByTestId('dialog');
       await user.click(within(dialog).getByText('openFullReport'));
@@ -950,7 +950,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
-    window.dispatchEvent(new MessageEvent('message', {
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
       data: { type: 'navigate-invoice', invoiceId: 'inv-99' },
     }));
 
@@ -980,7 +980,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
-    window.dispatchEvent(new MessageEvent('message', {
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
       data: { type: 'navigate-invoice', invoiceId: 'inv-88', docWindow: 'purchase-invoice' },
     }));
 
@@ -1014,7 +1014,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
-    window.dispatchEvent(new MessageEvent('message', {
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
       data: {
         type: 'navigate-invoice',
         invoiceId: 'acct-1',
@@ -1046,7 +1046,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
 
     // An empty string is what Handlebars renders for a null doc_query_key — it
     // must be treated as "no query", not as a bare "?".
-    window.dispatchEvent(new MessageEvent('message', {
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
       data: {
         type: 'navigate-invoice', invoiceId: 'inv-77', docWindow: 'sales-invoice',
         docQueryKey: '', docQueryValue: 'REC1',
@@ -1070,8 +1070,8 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
-    window.dispatchEvent(new MessageEvent('message', { data: { type: 'something-else' } }));
-    window.dispatchEvent(new MessageEvent('message', { data: null }));
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: { type: 'something-else' } }));
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: null }));
 
     // No dialog should have opened
     expect(screen.queryByTestId('dialog')).not.toBeInTheDocument();
@@ -1111,7 +1111,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     expect(printSpy).toHaveBeenCalled();
   });
 
-  it('opens a new window and writes the cached preview HTML when the iframe body is empty', async () => {
+  it('prints the cached preview HTML from a sandboxed frame when the iframe body is empty', async () => {
     globalThis.fetch = vi.fn().mockImplementation((url) => {
       if (url === '/api/reports') return Promise.resolve(makeReportsListResponse(BASE_REPORT));
       if (typeof url === 'string' && url.includes('/render')) {
@@ -1120,13 +1120,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
       return Promise.resolve(makeSelectorResponse([]));
     });
 
-    const fakeWindow = {
-      document: { open: vi.fn(), write: vi.fn(), close: vi.fn() },
-      print: vi.fn(),
-      close: vi.fn(),
-      onload: null,
-    };
-    const openSpy = vi.fn(() => fakeWindow);
+    const openSpy = vi.fn();
     const originalOpen = window.open;
     window.open = openSpy;
 
@@ -1150,12 +1144,13 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
 
     await user.click(screen.getByText('print'));
 
-    expect(openSpy).toHaveBeenCalledWith('', '_blank', 'width=1200,height=800');
-    expect(fakeWindow.document.write).toHaveBeenCalledWith('<html><body>cached</body></html>');
-    fakeWindow.onload();
-    expect(fakeWindow.print).toHaveBeenCalled();
-    expect(fakeWindow.close).toHaveBeenCalled();
+    // The cached HTML is printed from a sandboxed frame, never from a scriptable same-origin popup.
+    const frame = document.querySelector('iframe[data-report-print]');
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
+    expect(frame.contentDocument.body.textContent).toBe('cached');
+    expect(openSpy).not.toHaveBeenCalled();
 
+    frame.remove();
     window.open = originalOpen;
   });
 
@@ -1323,7 +1318,7 @@ describe('ReportViewerPage — DrillDownViewer "Open in new tab" button (ETP-489
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'trial-balance-drilldown', accountId: 'acc-1', accountName: 'Cash', accountValue: '43000000' },
       }));
     });
@@ -1607,7 +1602,7 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
   // the modal title show a bogus year (ETP-5013).
   function postGlEntryDrilldown(data = { factAcctGroupId: 'fag-77', dateDisplay: '26/08/2026' }) {
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'gl-entry-drilldown', ...data },
       }));
     });
@@ -1673,6 +1668,38 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
     expect(within(dialog).getByText('CSV')).toBeInTheDocument();
     expect(within(dialog).getByTitle('detailReport')).toBeInTheDocument();
   });
+
+  it('sandboxes the drill-down iframe without script permission', async () => {
+    const dialog = await openEntryDrilldown();
+
+    expect(within(dialog).getByTitle('detailReport').getAttribute('sandbox'))
+      .toBe('allow-same-origin allow-modals');
+  });
+
+  it('sandboxes the report iframe without script permission', async () => {
+    await openEntryDrilldown();
+
+    expect(screen.getByTitle('report').getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
+  });
+
+  it.each(['https://evil.example', 'null', ''])(
+    'ignores a drill-down message posted from origin "%s"',
+    async (origin) => {
+      mockSearchParams = new URLSearchParams({ report: 'report-general-ledger' });
+      mockGlFetch();
+      render(<ReportViewerPage />);
+      await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
+
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          origin,
+          data: { type: 'gl-entry-drilldown', factAcctGroupId: 'fag-77' },
+        }));
+      });
+
+      expect(screen.queryByTestId('dialog')).not.toBeInTheDocument();
+    },
+  );
 
   it('titles the dialog with the pre-formatted entry date plus the shared details suffix', async () => {
     const dialog = await openEntryDrilldown({ factAcctGroupId: 'fag-77', dateDisplay: '26/08/2026' });
@@ -1832,7 +1859,7 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'trial-balance-drilldown', accountId: 'acc-1', accountName: 'Cash', accountValue: '43000000' },
       }));
     });
