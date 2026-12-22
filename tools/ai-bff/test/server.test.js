@@ -198,7 +198,6 @@ test('creates an HTTP server without opening a listener on import', () => {
 
 test('protects chat requests with model configuration and a user session', async () => {
   const originalKey = process.env.OPENCODE_API_KEY;
-  const originalUrl = process.env.OPENCODE_BASE_URL;
   delete process.env.OPENCODE_API_KEY;
   const missingSessionResponse = response();
   await handleChat(request(), missingSessionResponse);
@@ -215,7 +214,6 @@ test('protects chat requests with model configuration and a user session', async
   keyRequest.emit('end');
   await pending;
   assert.equal(missingKeyResponse.statusCode, 503);
-  if (originalUrl !== undefined) process.env.OPENCODE_BASE_URL = originalUrl;
 
   if (originalKey === undefined) delete process.env.OPENCODE_API_KEY;
   else process.env.OPENCODE_API_KEY = originalKey;

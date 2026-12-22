@@ -179,6 +179,9 @@ function json(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
+/** How much of an oversized body is read and discarded so the client can still read the 413. */
+const OVERSIZED_DRAIN_BYTES = 4_000_000;
+
 function readBody(req, limit = maxBodyBytes) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -186,8 +189,10 @@ function readBody(req, limit = maxBodyBytes) {
     let settled = false;
     req.on('data', chunk => { if (!settled) body += chunk; });
     req.on('data', chunk => {
-      if (settled) return;
       bodyBytes += Buffer.byteLength(chunk);
+      // An oversized body is only drained up to a small allowance past the limit, then the connection is cut.
+      if (bodyBytes > limit + OVERSIZED_DRAIN_BYTES) return req.destroy();
+      if (settled) return;
       if (bodyBytes > limit) {
         settled = true;
         reject(Object.assign(new Error('Request body is too large'), { statusCode: 413, code: 'ai_request_too_large' }));

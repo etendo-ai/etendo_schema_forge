@@ -210,7 +210,8 @@ account), so it never makes the open chat answer 429; it shares the request and 
 
 Refusals: **429** with `code` `ai_busy` (a slot is taken), `ai_rate_limited` or `ai_quota_exhausted`, and
 `Retry-After`; **413** with `ai_prompt_too_large` (text over the limits, before any model or MCP call) or
-`ai_request_too_large` (body over `BFF_MAX_BODY_BYTES`). Every answer of an admitted request, the 200 stream
+`ai_request_too_large` (body over `BFF_MAX_BODY_BYTES`; it is answered before any account is admitted, so it carries
+no rate headers, and at most 4 MB more of the body is read before the connection is cut). Every answer of an admitted request, the 200 stream
 included, carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (the account's request window)
 and `X-AI-Token-Quota-Limit`, `X-AI-Token-Quota-Remaining` (its daily token budget). The slot is freed when the
 response finishes or closes. Tokens are charged after each turn from the same totals recorded in `ETGO_USAGE_EVENT`.

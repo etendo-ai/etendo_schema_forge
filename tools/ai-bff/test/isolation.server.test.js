@@ -83,7 +83,7 @@ async function fakeModel() {
 }
 
 async function withWorld({ unified, native }, run) {
-  Object.assign(state, { unified, native, capabilityCalls: 0 });
+  Object.assign(state, { unified, native, capabilityCalls: 0, trial: undefined, account: undefined, tenant: undefined });
   const core = { state };
   const model = await fakeModel();
   const bff = createServer();
@@ -224,7 +224,8 @@ test('usage limits: parallel chat requests of one trial account get one slot, th
     try {
       const port = bff.address().port;
       const pending = [1, 2, 3].map(n => postChat(port, '__Host-go_session=trial-user', 'Hola', `m7-${n}`));
-      await new Promise(resolve => setTimeout(resolve, 400));
+      const refusals = await Promise.all(pending.map(p => Promise.race([p.then(a => (a.status === 429 ? a : new Promise(() => {}))), new Promise(resolve => setTimeout(resolve, 5000))])));
+      assert.equal(refusals.filter(Boolean).length, 2, 'two requests are refused while the first holds its slot');
       release();
       const answers = await Promise.all(pending);
       const statuses = answers.map(a => a.status).sort();
