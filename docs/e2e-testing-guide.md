@@ -281,6 +281,12 @@ only way past it is to follow the link the backend actually mailed. So this spec
 every `integration` spec that depends on it for a provisioned tenant — needs a mailbox the test can
 read.
 
+The welcome mail links to `/onboarding?loginToken=<token>`. `passEmailConfirmationWall` opens it and
+clicks the button (`login-link-enter`), which confirms the address and signs in. Since ETP-6778 that
+first confirmation also revokes every earlier session and drops the password set at registration,
+so `registerTenantThroughOnboarding` sets it again (`POST /sws/go/change-password`) once the
+dashboard is reached: downstream specs sign in with it.
+
 `E2E_EMAIL_SINK=1` (now the default for the integration suite, both in `make
 test-e2e-onboarding-integration` and in `scripts/run-e2e-full.sh`) starts the local sink at
 `http://127.0.0.1:8025`. **That is only half the wiring.** Playwright starts the sink; it cannot
