@@ -18642,6 +18642,7 @@
     "sendModalErrorMissingSubjectOrMessage": "Introduce un asunto o un mensaje.",
     "sendModalErrorSubjectTooLong": "El asunto supera el máximo de {maxSubjectLength} caracteres.",
     "sendModalErrorMessageTooLong": "El mensaje supera el máximo de {maxMessageLength} caracteres.",
+    "sendModalErrorRecipientNotContact": "En una cuenta de prueba solo puedes enviar documentos a los contactos de este tercero o a ti mismo.",
     "sendModalNoRecipient": "{documentType} no tiene un destinatario de email válido",
     "sendModalSuppressed": "El envío de email está deshabilitado para este destinatario",
     "sendModalUnavailable": "El envío de emails no está disponible temporalmente",
