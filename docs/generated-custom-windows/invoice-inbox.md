@@ -941,12 +941,21 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       `postalCode` in the detail (the postal code is never required, so the key `invoiceInboxReviewAddressPostalRequired` is not shown),
       `require: 'any'` and its tail "(al menos uno de: …)" (key `invoiceInboxConfirmFieldsAnyOf`). They are kept so a later backend
       shape needs no SPA release; do not rely on them in QA.
+    - Address texts too long (ETP-6843, QA CP-30b): an OCR-seeded value can exceed its column (street / first line 60, "Segunda línea" 60,
+      number 16, building name 35; the last two only with the structured flag; the inputs cap what is typed, so only a seeded value overflows).
+      `vendorAddressTooLongParts` (trimmed length) paints the field red with "Máximo 60 caracteres (68)" (`invoiceInboxReviewAddressTooLong`), and
+      `withLocalAddressBlocker` adds the local blocker code `addressTooLong` to `validation.missing` (same mechanism as `vendorAddress`: the counter,
+      the banner "Un texto de la dirección es demasiado largo" and `canConfirm` follow, so Confirm stays disabled until it is shortened). It applies to
+      a NEW vendor and to the draft address of a LINKED vendor that has none (`addressCreatable`). The server's own refusal `vendor_address_too_long`
+      (422, `error.fields` keys or `{field, max}` objects) is localized like `vendor_address_incomplete` (the refusal banner and the batch reason; "La dirección del proveedor tiene textos
+      demasiado largos: Calle, Número…"), and a raw "Field(s) exceed maximum length: …"
+      reason (`localizeBackendReason`, key `invoiceInboxAddressTooLongDetail`) is rewritten to that same text, never shown in English.
     - Blocker banner of the `vendorAddress` code: a NEW vendor shows "La dirección del proveedor nuevo está incompleta" /
       "Completa la dirección para poder crear la factura." (`invoiceInboxBlockerVendorAddressIncompleteTitle` / `…Body`); a LINKED vendor
       without address shows the form or the banners of "Vendor already in Etendo without a usable address" above (the original
       `invoiceInboxBlockerVendorAddressBody` "Completa la dirección del proveedor…" stays only for a vendor that is neither new nor linked).
     - "Clave NIF País Residencia" (ETP-6843, `InvoiceInboxReviewTaxIdKey.jsx`, `invoiceInboxTaxIdKey.js`): always shown for a NEW vendor (never for a
-      linked one), as a row right under the NIF/CIF | address row (`invoice-inbox-review-vendor-new-taxidkey`). An editable select over the AD list
+      linked one), as a row ABOVE the NIF/CIF | address row, in both the structured and the flat layout (the identification type is chosen before the number; QA UI-01; `invoice-inbox-review-vendor-new-taxidkey`). The linked vendor's address form (`LinkedVendorAddress`) has no such row. An editable select over the AD list
       `OBTIK_TaxIDKey`: 1 NIF, 2 NOI (IVA intracomunitario), 3 Pasaporte, 4 Documento oficial de identificación expedido por el país, 5 Certificado de
       residencia fiscal, 6 Otro documento probatorio, 7 No censado (locale keys `invoiceInboxReviewTaxIdKey1..7`, label `invoiceInboxReviewFieldTaxIdKey`).
       Prefilled from `vendor.extracted.taxIdKey` (`vendorView().taxIdKey`, "1" when the server sent none or an unknown code); a pick is autosaved as
@@ -994,7 +1003,9 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       (a new `region` kind) over the same endpoint instead of extracting it. The country id comes from the country picker
       or, for a country known only by name (read from the document, or the default), from a one-off lookup of that name in the
       country selector (`useCountryByName` in `useCountryIdByName.js`, EXACT match only; never a prefix, so a printed "ES" is not
-      "Eslovaquia"; no match leaves the region disabled until the user picks a country). The selector answers `{id, label}` with the label
+      "Eslovaquia"; no match leaves the region disabled until the user picks a country). ETP-6843 (QA UK case): while the SERVER lists the country as missing
+      (`missingDetail.vendorAddress.fields` has `countryName`: the stored text, e.g. a printed `UK`, is not one it resolves) and the person has not
+      picked one, the editable field shows NOT chosen (placeholder, no tick, region disabled) instead of the name the browser reads in the text. The selector answers `{id, label}` with the label
       TRANSLATED to the session language and NO ISO code, so the printed country (an ISO code or a name in any language: "Spain", "Espana",
       "ES", "France") is resolved through its ISO code with the browser's `Intl.DisplayNames` over the languages en/es/fr/de/it/pt/ca/nl
       (`invoiceInboxCountry.js`, only officially assigned ISO 3166-1 codes, a name two countries share is dropped) and the selector is asked
