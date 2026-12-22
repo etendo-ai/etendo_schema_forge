@@ -264,7 +264,8 @@
           "section": "principal",
           "seq": 9,
           "readOnlyLogic": null,
-          "displayLogic": null
+          "displayLogic": null,
+          "publicApi": { "exposed": true, "name": "active" }
         },
         "characteristicDescription": {
           "visibility": "discarded"
