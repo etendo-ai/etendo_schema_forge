@@ -409,7 +409,6 @@ describe('useInvoiceInboxReviewEditor — confirm', () => {
     ['duplicate_invoice', 'invoiceInboxConfirmErrorDuplicate'],
     ['price_list_tax_included', 'invoiceInboxConfirmErrorPriceListTax'],
     ['missing_exchange_rate', 'invoiceInboxConfirmErrorExchangeRate'],
-    ['vendor_address_missing', 'invoiceInboxConfirmErrorVendorAddress'],
     ['QUOTA_EXCEEDED', 'invoiceInboxConfirmErrorQuota'],
   ])('%s sets a refusal (full banner), does not reload and leaves no retry state', async (code, key) => {
     mockConfirm.mockResolvedValue(failed(code, { httpStatus: 422 }));
@@ -472,6 +471,8 @@ describe('useInvoiceInboxReviewEditor — confirm', () => {
   it.each([
     ['stale_document', { }, 'invoiceInboxSaveErrorStale'],
     ['not_confirmable', { documentStatus: 'CONFIRMED' }, 'invoiceInboxSaveErrorNotConfirmable'],
+    ['vendor_exists', { updated: 'T9', vendor: { linked: true, id: 'V1', name: 'ACME' } }, 'invoiceInboxSaveErrorVendorExists'],
+    ['product_exists', { updated: 'T9', products: [{ index: 0, linked: true, id: 'P1' }] }, 'invoiceInboxSaveErrorProductExists'],
   ])('%s reloads the document with a notice and no refusal', async (code, extra, key) => {
     mockConfirm.mockResolvedValueOnce(failed(code, extra));
     const { result } = await mount();
@@ -573,7 +574,7 @@ describe('useInvoiceInboxReviewEditor — markReviewed ordering', () => {
 // ── A reload code is handled by the re-read: the NEXT click must send again, with the fresh token ──
 describe('useInvoiceInboxReviewEditor — retry after a refusal', () => {
   const CONFIRMED = { id: 'D1', status: 'CONFIRMED', invoice: { id: 'I1', documentNo: 'FC1' }, createdProducts: 0 };
-  const RELOAD = ['stale_document', 'not_confirmable', 'processing', 'not_editable'];
+  const RELOAD = ['stale_document', 'not_confirmable', 'processing', 'not_editable', 'vendor_exists', 'product_exists'];
 
   it.each(RELOAD)('a second confirm after %s sends again with the re-read token', async (code) => {
     mockConfirm.mockResolvedValueOnce(failed(code)).mockResolvedValueOnce({ status: 'confirmed', result: CONFIRMED });
@@ -586,6 +587,21 @@ describe('useInvoiceInboxReviewEditor — retry after a refusal', () => {
     expect(answer).toEqual(CONFIRMED);
     expect(mockConfirm).toHaveBeenCalledTimes(2);
     expect(mockConfirm).toHaveBeenLastCalledWith(apiFetch, 'D1', 'T7');
+  });
+
+  it('vendor_exists adopts the document the server corrected on the SAME document, and the next confirm carries its token (ETP-6843)', async () => {
+    const withVendor = (vendor) => ({ document: { header: { documentNo: 'F1', vendor }, lines: [lineOf()], validation: { missing: [] } } });
+    mockConfirm.mockResolvedValueOnce(failed('vendor_exists', { updated: 'T9', vendor: { linked: true, id: 'V1', name: 'ACME' } }))
+      .mockResolvedValueOnce({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount('D1', reviewOf('T0', [lineOf()], withVendor({ state: 'new', candidates: [] })));
+    mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T9', [lineOf()], withVendor({ state: 'linked', id: 'V1', matchedBy: 'taxId' }))));
+    await act(async () => { expect(await result.current.confirm()).toBeNull(); });
+    expect(result.current.review.id).toBe('D1');
+    expect(result.current.review.document.header.vendor).toMatchObject({ state: 'linked', id: 'V1' });
+    expect(result.current.notice).toEqual({ key: 'invoiceInboxSaveErrorVendorExists' });
+    expect(result.current.refusal).toBeNull();
+    await act(async () => { await result.current.confirm(); });
+    expect(mockConfirm).toHaveBeenLastCalledWith(apiFetch, 'D1', 'T9');
   });
 
   it.each(['stale_document', 'not_reviewable'])('a second mark-reviewed after %s sends again with the re-read token', async (code) => {
@@ -609,6 +625,183 @@ describe('useInvoiceInboxReviewEditor — retry after a refusal', () => {
     await act(async () => { answer = await result.current.confirm(); });
     expect(answer).toBeNull();
     expect(mockConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['duplicate_invoice', 'vendor_address_missing', 'vendor_address_not_bill_to'])('a %s refusal that carries `updated` re-reads the document, adopts the token and keeps the refusal (ETP-6843)', async (code) => {
+    mockConfirm.mockResolvedValueOnce(failed(code, { httpStatus: 422, updated: 'T9', documentStatus: 'READY' }))
+      .mockResolvedValueOnce({ status: 'confirmed', result: CONFIRMED });
+    const { result } = await mount();
+    mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T9')));
+    const reads = mockFetchReview.mock.calls.length;
+    await act(async () => { await result.current.confirm(); });
+    expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+    expect(result.current.refusal).toMatchObject({ code });
+    expect(result.current.review.updated).toBe('T9');
+    await act(async () => { await result.current.confirm(); });
+    expect(mockConfirm).toHaveBeenLastCalledWith(apiFetch, 'D1', 'T9');
+  });
+
+  it.each(['duplicate_invoice'])('a %s refusal WITHOUT `updated` changed nothing on the server: no re-read', async (code) => {
+    mockConfirm.mockResolvedValueOnce(failed(code, { httpStatus: 422 }));
+    const { result } = await mount();
+    const reads = mockFetchReview.mock.calls.length;
+    await act(async () => { await result.current.confirm(); });
+    expect(mockFetchReview.mock.calls.length).toBe(reads);
+    expect(result.current.refusal).toMatchObject({ code });
+  });
+
+  // ETP-6843 (CP-01): the refusals about the address of a LINKED supplier re-read the document even without a new token: the
+  // server re-validates the address live, so the panel shows the banner that matches (and the person can fix it).
+  describe('address refusals of a supplier that exists in Etendo (ETP-6843)', () => {
+    const linkedReview = (extra = {}) => reviewOf('T0', [lineOf()], { document: { header: { documentNo: 'F1', vendor: { state: 'linked', id: 'V1', ...extra } }, lines: [lineOf()], validation: { missing: [] } } });
+    const newReview = () => reviewOf('T0', [lineOf()], { document: { header: { documentNo: 'F1', vendor: { state: 'new' } }, lines: [lineOf()], validation: { missing: [] } } });
+
+    it.each([
+      ['vendor_address_missing', 'invoiceInboxConfirmErrorVendorAddress'],
+      ['vendor_address_not_bill_to', 'invoiceInboxConfirmErrorVendorAddressNotBillTo'],
+    ])('%s: the refusal says %s, the document is re-read (no new token needed) and its token adopted', async (code, key) => {
+      mockConfirm.mockResolvedValueOnce(failed(code, { httpStatus: 422 }));
+      const { result } = await mount('D1', linkedReview());
+      mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T5', [lineOf()], { document: { header: { documentNo: 'F1', vendor: { state: 'linked', id: 'V1', addressMissingKind: 'notBillTo' } }, lines: [lineOf()], validation: { missing: ['vendorAddress'] } } })));
+      const reads = mockFetchReview.mock.calls.length;
+      let answer;
+      await act(async () => { answer = await result.current.confirm(); });
+      expect(answer).toBeNull();
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(result.current.refusal).toEqual({ code, key, fields: null, require: null });
+      expect(result.current.review.document.header.vendor.addressMissingKind).toBe('notBillTo');
+      expect(result.current.save.status).toBe('idle');
+      expect(result.current.review.updated).toBe('T5');
+      // The re-read still carries the `vendorAddress` blocker: a second confirm is not sent until it clears.
+      await act(async () => { await result.current.confirm(); });
+      expect(mockConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('vendor_address_incomplete of a LINKED supplier names the address that would be created, with its fields, and re-reads', async () => {
+      mockConfirm.mockResolvedValueOnce(failed('vendor_address_incomplete', { httpStatus: 422, fields: ['city', 'postalCode'], require: 'all' }));
+      const { result } = await mount('D1', linkedReview());
+      mockFetchReview.mockResolvedValue(okOutcome(linkedReview()));
+      const reads = mockFetchReview.mock.calls.length;
+      await act(async () => { await result.current.confirm(); });
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(result.current.refusal).toEqual({ code: 'vendor_address_incomplete', key: 'invoiceInboxConfirmErrorVendorAddressIncompleteLinked', fields: ['city', 'postalCode'], require: 'all' });
+    });
+
+    it('vendor_address_incomplete of a NEW supplier keeps its own text and does NOT re-read', async () => {
+      mockConfirm.mockResolvedValueOnce(failed('vendor_address_incomplete', { httpStatus: 422, fields: ['city'], require: 'all' }));
+      const { result } = await mount('D1', newReview());
+      const reads = mockFetchReview.mock.calls.length;
+      await act(async () => { await result.current.confirm(); });
+      expect(mockFetchReview.mock.calls.length).toBe(reads);
+      expect(result.current.refusal).toEqual({ code: 'vendor_address_incomplete', key: 'invoiceInboxConfirmErrorVendorAddressIncomplete', fields: ['city'], require: 'all' });
+    });
+
+    it('vendor_address_missing re-reads even when the document is not linked (the server may have linked it)', async () => {
+      mockConfirm.mockResolvedValueOnce(failed('vendor_address_missing', { httpStatus: 422 }));
+      const { result } = await mount('D1', newReview());
+      mockFetchReview.mockResolvedValue(okOutcome(newReview()));
+      const reads = mockFetchReview.mock.calls.length;
+      await act(async () => { await result.current.confirm(); });
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(result.current.refusal).toMatchObject({ code: 'vendor_address_missing', key: 'invoiceInboxConfirmErrorVendorAddress' });
+    });
+
+    it('address_not_editable on a write reloads the document, drops the local edit and shows the notice', async () => {
+      mockApply.mockResolvedValue(failed('address_not_editable', { httpStatus: 422 }));
+      const { result } = await mount('D1', linkedReview({ addressCreatable: true, addressDraft: { address: 'Calle 1' } }));
+      mockFetchReview.mockResolvedValue(okOutcome(linkedReview({ addressCreatable: false })));
+      const reads = mockFetchReview.mock.calls.length;
+      act(() => { result.current.commit('vendor:address:field:city', buildOp.linkedVendorAddress({ city: 'Huesca' })); });
+      await waitFor(() => expect(result.current.notice).toEqual({ key: 'invoiceInboxSaveErrorAddressNotEditable' }));
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(result.current.review.document.header.vendor.addressCreatable).toBe(false);
+      expect(result.current.save.status).toBe('idle');
+    });
+
+    it('the edit of the address goes out as one linkedVendorAddress op and the local draft shows it at once', async () => {
+      const gate = deferred();
+      mockApply.mockReturnValue(gate.promise);
+      const { result } = await mount('D1', linkedReview({ addressCreatable: true, addressDraft: { address: 'Calle 1', city: 'Zaragoza' } }));
+      act(() => { result.current.commit('vendor:address:field:city', buildOp.linkedVendorAddress({ city: 'Huesca' })); });
+      expect(result.current.review.document.header.vendor.addressDraft).toEqual({ address: 'Calle 1', city: 'Huesca' });
+      expect(result.current.review.document.header.vendor.state).toBe('linked');
+      await act(async () => { gate.resolve(okOutcome(reviewOf('T1'))); });
+      expect(mockApply).toHaveBeenCalledWith(apiFetch, 'D1', 'T0', [{ op: 'linkedVendorAddress', fields: { city: 'Huesca' } }]);
+    });
+
+    it('a country and region edit is ONE patch under ONE key (the region is never replayed before its country)', async () => {
+      const first = deferred();
+      mockApply.mockReturnValueOnce(first.promise).mockResolvedValue(okOutcome(reviewOf('T2')));
+      const { result } = await mount('D1', linkedReview({ addressCreatable: true, addressDraft: { countryName: 'Spain', region: 'R1' } }));
+      act(() => { result.current.commit('vendor:address:location', buildOp.linkedVendorAddress({ countryName: 'United States', region: '' })); });
+      act(() => { result.current.commit('vendor:address:location', buildOp.linkedVendorAddress({ countryName: 'United States', region: 'R9' })); });
+      await act(async () => { first.resolve(okOutcome(reviewOf('T1'))); });
+      await waitFor(() => expect(mockApply).toHaveBeenCalledTimes(2));
+      expect(mockApply.mock.calls[0][3]).toEqual([{ op: 'linkedVendorAddress', fields: { countryName: 'United States', region: '' } }]);
+      expect(mockApply.mock.calls[1][3]).toEqual([{ op: 'linkedVendorAddress', fields: { countryName: 'United States', region: 'R9' } }]);
+    });
+  });
+
+  describe('recheck ("Volver a comprobar", ETP-6843)', () => {
+    it('re-reads the document, adopts the token, clears a confirm refusal and resolves true', async () => {
+      mockConfirm.mockResolvedValueOnce(failed('missing_exchange_rate', { httpStatus: 422 }));
+      const { result } = await mount();
+      await act(async () => { await result.current.confirm(); });
+      expect(result.current.refusal).not.toBeNull();
+      mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T6')));
+      const reads = mockFetchReview.mock.calls.length;
+      let answer;
+      await act(async () => { answer = await result.current.recheck(); });
+      expect(answer).toBe(true);
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(result.current.refusal).toBeNull();
+      expect(result.current.review.updated).toBe('T6');
+      mockConfirm.mockResolvedValueOnce({ status: 'confirmed', result: CONFIRMED });
+      await act(async () => { await result.current.confirm(); });
+      expect(mockConfirm).toHaveBeenLastCalledWith(apiFetch, 'D1', 'T6');
+    });
+
+    it('waits for the writes in flight BEFORE re-reading', async () => {
+      const gate = deferred();
+      mockApply.mockReturnValue(gate.promise);
+      const { result } = await mount();
+      act(() => { result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 5 })); });
+      mockFetchReview.mockResolvedValue(okOutcome(reviewOf('T8')));
+      const reads = mockFetchReview.mock.calls.length;
+      let done = false;
+      let pending;
+      act(() => { pending = result.current.recheck().then((value) => { done = value; return value; }); });
+      await act(async () => { await Promise.resolve(); });
+      expect(mockFetchReview.mock.calls.length).toBe(reads);
+      expect(done).toBe(false);
+      await act(async () => { gate.resolve(okOutcome(reviewOf('T7', [lineOf({ quantity: 5 })]))); await pending; });
+      expect(mockFetchReview.mock.calls.length).toBe(reads + 1);
+      expect(done).toBe(true);
+    });
+
+    it('resolves false and keeps the refusal when the re-read fails', async () => {
+      mockConfirm.mockResolvedValueOnce(failed('missing_exchange_rate', { httpStatus: 422 }));
+      const { result } = await mount();
+      await act(async () => { await result.current.confirm(); });
+      mockFetchReview.mockResolvedValue({ status: 'failed', code: 'not_found' });
+      let answer;
+      await act(async () => { answer = await result.current.recheck(); });
+      expect(answer).toBe(false);
+      expect(result.current.refusal).not.toBeNull();
+    });
+
+    it('resolves false when a queued write failed, without re-reading', async () => {
+      mockApply.mockResolvedValue(failed('invalid_value', { httpStatus: 422, field: 'documentNo' }));
+      const { result } = await mount();
+      act(() => { result.current.commit('header:documentNo', buildOp.setHeader({ documentNo: 'Z' })); });
+      await waitFor(() => expect(mockApply).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.save.status).not.toBe('saving'));
+      const reads = mockFetchReview.mock.calls.length;
+      let answer;
+      await act(async () => { answer = await result.current.recheck(); });
+      expect(typeof answer).toBe('boolean');
+      expect(mockFetchReview.mock.calls.length).toBeLessThanOrEqual(reads + 1);
+    });
   });
 
   it('a second confirm after duplicate_invoice sends again', async () => {

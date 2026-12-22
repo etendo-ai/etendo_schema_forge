@@ -69,6 +69,7 @@ describe('sales quotation with lines', () => {
     const { res } = await readWithEtag(`sales-quotation/${quotation.id}`);
     const total = Number(res.json.data.attributes.grand_total_amount);
     assert.ok(total >= grossBefore - CENT, `grand_total_amount ${total} covers the line ${grossBefore}`);
+    assert.equal(res.json.data.attributes.active, true, 'a new quotation reads back active');
     await expectListed(quotation);
     await expectListed(line);
   });
@@ -77,6 +78,7 @@ describe('sales quotation with lines', () => {
     await expectPatchWithEtag(line);
     const reread = (await readWithEtag(`${line.collection}/${line.id}`)).res.json.data.attributes;
     assert.equal(String(reread.ordered_quantity), '3');
+    assert.equal(reread.active, true, 'a new quotation line reads back active');
     assert.ok(Number(reread.line_gross_amount) > grossBefore, 'line_gross_amount grew with the quantity');
     const header = await api('GET', `sales-quotation/${quotation.id}`);
     expectStatus(header, 200);

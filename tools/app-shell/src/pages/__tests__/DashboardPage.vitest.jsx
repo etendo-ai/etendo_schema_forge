@@ -1,5 +1,11 @@
+// @covers tools/app-shell/src/pages/DashboardPage.jsx
+// @covers tools/app-shell/src/lib/dashboardRowLayout.js
 import { allIconsAs } from '@/test/iconMock.js';
 import { render, screen } from '@testing-library/react';
+
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
 
 // Mock i18n
 vi.mock('@/i18n', () => ({
@@ -367,5 +373,40 @@ describe('DashboardPage — rows adjust to the visible widgets (ETP-5088)', () =
     const { container } = render(<DashboardPage />);
     expect(rowsOf(container)).toHaveLength(0);
     expect(screen.getByTestId('DashboardNoWidgets__3a4535')).toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage — phone layout (ETP-6655)', () => {
+  const rowsOf = (container) => Array.from(container.querySelectorAll('.lg\\:flex-row'));
+  beforeEach(() => { authState.value = { ...ADMIN_AUTH }; });
+  afterEach(() => { phone.on = false; });
+
+  it('keeps the desktop row style at 768px and above: inline row direction, flex share, max width', () => {
+    const { container } = render(<DashboardPage />);
+    const row = rowsOf(container)[0];
+    expect(row.style.flexDirection).toBe('row');
+    expect(row.style.minHeight).toBe('234px');
+    const widget = row.firstElementChild;
+    // jsdom drops the unitless `flex: 672 1 0` shorthand, so max width is the observable half.
+    expect(widget.style.maxWidth).not.toBe('');
+    expect(widget.style.width).toBe('');
+  });
+
+  it('stacks the rows on a phone: no inline row direction, every widget full width', () => {
+    // Before the fix the inline `flexDirection: row` beat the stacking classes at every width.
+    phone.on = true;
+    const { container } = render(<DashboardPage />);
+    const rows = rowsOf(container);
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.style.flexDirection).toBe('column');
+      expect(row.style.minHeight).toBe('');
+      for (const widget of Array.from(row.children)) {
+        expect(widget.style.width).toBe('100%');
+        expect(widget.style.maxWidth).toBe('');
+        expect(widget.style.flex).toBe('');
+        expect(widget.style.height).toMatch(/^\d+px$/);
+      }
+    }
   });
 });

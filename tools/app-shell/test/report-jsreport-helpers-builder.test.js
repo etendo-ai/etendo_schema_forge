@@ -489,9 +489,11 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
       [null, 'month', 'es_ES', 'Total'], [undefined, 'month', undefined, 'Total'],
     ],
     periodOrder: [
+      [[{ idx: 0 }, { idx: 1 }, { idx: 2 }], false], [[{ idx: 0 }, { idx: 1 }, { idx: 2 }], 'false'], [[{ idx: 0 }, { idx: 1 }, { idx: 2 }], true],
       [[{ idx: 0 }, { idx: 1 }, { idx: 2 }]], [[{ idx: 0 }]], [[{ idx: 1 }, { idx: 2 }]], [[]], [null], [undefined],
     ],
     periodPages: [
+      [[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], 13, 9, 'false'], [[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], 13, 9], [[[0, 1, 2, 3]], 4, 9, false],
       [[[0, 1], [2, 3], [4]]], [[[0, 1, 2, 3, 4, 5, 6]]], [[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], 13], [[[0, 1, 2, 3, 4, 5, 6, 7, 8]], 9], [[[0, 1, 2, 3, 4, 5, 6, 7, 8]], 2], [[[0]]], [[]], [null], [undefined],
     ],
     // ETP-6084: the export-cell helpers (null / NaN / Infinity -> empty, half away from zero, never -0).
@@ -537,6 +539,29 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
           + `emitted string returned ${JSON.stringify(actual)}, live helper returned ${JSON.stringify(expected)}`,
         );
       }
+    });
+  }
+});
+
+describe('periodPages / periodOrder — cap and range total, live and emitted (ETP-6292)', () => {
+  const live = createReportHelpers();
+  const emitted = evalBuiltHelpers(buildJsreportHelpersString(), ['periodPages', 'periodOrder']);
+  const THIRTEEN = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]];
+  const PERIODS = [{ idx: 0 }, { idx: 1 }, { idx: 2 }];
+  for (const [form, h] of [['live', live], ['emitted', emitted]]) {
+    it(`${form}: maxPerPage caps the pages evenly and includeTotal 'false' drops the range`, () => {
+      assert.deepEqual(h.periodPages(THIRTEEN, 13, 9, 'false'), [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]]);
+    });
+    it(`${form}: includeTotal false drops idx 0 from the pages and the order`, () => {
+      assert.deepEqual(h.periodPages(THIRTEEN, 13, 9, false), [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]]);
+      assert.deepEqual(h.periodOrder(PERIODS, false), [1, 2]);
+      assert.deepEqual(h.periodOrder(PERIODS, 'false'), [1, 2]);
+    });
+    it(`${form}: omitted arguments keep the old result (cap 7, range last)`, () => {
+      assert.deepEqual(h.periodPages(THIRTEEN, 13), [[1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 0]]);
+      assert.deepEqual(h.periodPages(THIRTEEN, 13, {}), [[1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 0]]);
+      assert.deepEqual(h.periodOrder(PERIODS), [1, 2, 0]);
+      assert.deepEqual(h.periodOrder(PERIODS, {}), [1, 2, 0]);
     });
   }
 });

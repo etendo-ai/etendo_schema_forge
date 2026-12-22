@@ -253,6 +253,7 @@ function fakeRequest(headers) {
   const req = new EventEmitter();
   req.headers = headers;
   req.destroy = () => {};
+  req.resume = () => {};
   return req;
 }
 
@@ -267,6 +268,8 @@ function fakeResponse() {
     once() { return this; },
     emit: () => true,
     removeListener() { return this; },
+    setHeader() {},
+    getHeaders() { return {}; },
   };
 }
 
@@ -281,6 +284,7 @@ async function chat(body, fetchStub) {
   const res = fakeResponse();
   try {
     const pending = handleChat(req, res);
+    while (!req.listenerCount('data')) await new Promise(resolve => setImmediate(resolve)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify(body));
     req.emit('end');
     await pending;
@@ -332,8 +336,8 @@ test('unified-only chat and page help never call /diagnostics', async () => {
 test('the handler asks for diagnostics in native mode only, in parallel with the MCP connection, and skips page help', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(source, /nativeSupport && !isPageHelpRequest\s*\?\s*fetchDiagnostics\(/);
-  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await createMCPClient('), 'started before the MCP connect is awaited');
-  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await createMCPClient('), 'awaited after it');
+  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await connectMcpTools('), 'started before the MCP connect is awaited');
+  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await connectMcpTools('), 'awaited after it');
   assert.match(source, /buildSystemPromptParts\(\{[\s\S]*diagnostics,[\s\S]*\}\)/);
 });
 

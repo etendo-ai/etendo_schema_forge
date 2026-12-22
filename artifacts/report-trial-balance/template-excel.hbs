@@ -20,6 +20,38 @@
 </head>
 <body>
 {{#if meta.chartTotals}}
+  {{#if (eq meta.params.periodTotal 'false')}}
+  {{!-- ETP-6293: by month / quarter, the closing balance of every period (+ Comparado / Var.), no range column. --}}
+  <table name="{{sheetName meta.title}}">
+    <thead><tr>
+      <th>{{meta.labels.account_no}}</th>
+      <th>{{meta.labels.account_name}}</th>
+      <th>{{meta.labels.level}}</th>
+      {{#each (periodOrder meta.periods 'false') as |idx|}}
+      {{#with (periodLabel (lookup @root.meta.periods idx) @root.meta.params.columns @root.meta.locale @root.meta.labels.T) as |label|}}
+      <th>{{label}}</th>{{#if (periodMode @root.meta.params.compareMode)}}<th>{{label}} {{periodComparedHeader @root.meta.labels.periodCompared @root.meta.params.periods idx (periodMode @root.meta.params.compareMode) @root.meta.params.columns @root.meta.locale}}</th><th>{{label}} {{@root.meta.labels.periodVarAmount}}</th><th>{{label}} {{@root.meta.labels.periodVarPct}}</th>{{/if}}
+      {{/with}}
+      {{/each}}
+    </tr></thead>
+    <tbody>
+      {{#each rows as |row|}}
+      <tr>
+        <td>{{row.account_value}}</td>
+        <td>{{row.name}}</td>
+        <td>{{row.elementlevel}}</td>
+        {{#each (periodOrder @root.meta.periods 'false') as |idx|}}{{#with (lookup row.cells idx) as |cell|}}<td data-cell-type="{{numCellType cell.closing.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/with}}{{/each}}
+      </tr>
+      {{/each}}
+      <tr>
+        <td></td>
+        <td>{{@root.meta.ui.total}}</td>
+        <td></td>
+        {{#each (periodOrder @root.meta.periods 'false') as |idx|}}{{#with (lookup @root.meta.chartTotals idx) as |cell|}}<td data-cell-type="{{numCellType cell.closing.amount}}" data-cell-format-str="#,##0.00">{{round2 cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode))}}<td data-cell-type="{{numCellType amount}}" data-cell-format-str="#,##0.00">{{round2 amount}}</td><td data-cell-type="{{numCellType variationAmount}}" data-cell-format-str="#,##0.00">{{round2 variationAmount}}</td><td data-cell-type="{{numCellType variationPct}}" data-cell-format-str="0.00%">{{pctRatio variationPct}}</td>{{/with}}{{/if}}{{/with}}{{/each}}
+      </tr>
+      {{#if meta.notes.hasPartial}}<tr><td></td></tr><tr><td>{{meta.labels.periodPartial}}</td></tr>{{/if}}
+    </tbody>
+  </table>
+  {{else}}
   <table name="{{sheetName meta.title}}">
     <thead><tr>
       <th>{{meta.labels.account_no}}</th>
@@ -60,6 +92,7 @@
       {{/with}}
     </tbody>
   </table>
+  {{/if}}
   {{else}}
   <table name="{{sheetName meta.title}}">
     <thead><tr>

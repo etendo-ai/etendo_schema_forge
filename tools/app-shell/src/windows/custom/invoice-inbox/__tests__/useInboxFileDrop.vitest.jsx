@@ -77,7 +77,7 @@ describe('useInboxFileDrop — the zone', () => {
 });
 
 describe('useInboxFileDrop — enabled=false (a panel or dialog covers the zone)', () => {
-  it('shows no overlay and uploads nothing, and does not cancel the events itself', () => {
+  it('shows no overlay and uploads nothing; dragenter is left alone, dragover and drop are cancelled so the browser never opens the file', () => {
     const onFiles = vi.fn();
     const { result } = renderHook(() => useInboxFileDrop(onFiles, { enabled: false }));
     const enter = reactEvent('dragenter');
@@ -91,8 +91,57 @@ describe('useInboxFileDrop — enabled=false (a panel or dialog covers the zone)
     expect(result.current.dragging).toBe(false);
     expect(onFiles).not.toHaveBeenCalled();
     expect(enter.preventDefault).not.toHaveBeenCalled();
+    expect(over.preventDefault).toHaveBeenCalled();
+    expect(drop.preventDefault).toHaveBeenCalled();
+  });
+
+  it('a file dragover while off is cancelled with the copy effect, never none (a "none" drag fires dragleave instead of drop)', () => {
+    const { result } = renderHook(() => useInboxFileDrop(vi.fn(), { enabled: false }));
+    const over = dragEvent('dragover');
+    result.current.dropProps.onDragOver(over);
+    // the window-level guard runs after the zone: it must leave the zone's cursor alone
+    window.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(over.dataTransfer.dropEffect).toBe('copy');
+  });
+
+  it('a dragover that is not a file is left alone while off', () => {
+    const { result } = renderHook(() => useInboxFileDrop(vi.fn(), { enabled: false }));
+    const over = reactEvent('dragover', { types: ['text/plain'] });
+    result.current.dropProps.onDragOver(over);
     expect(over.preventDefault).not.toHaveBeenCalled();
+    expect(over.dataTransfer.dropEffect).toBe('move');
+  });
+
+  it('a file drop while off tells the page (onBlockedDrop) once, cancels the event and uploads nothing', () => {
+    const onFiles = vi.fn();
+    const onBlockedDrop = vi.fn();
+    const { result } = renderHook(() => useInboxFileDrop(onFiles, { enabled: false, onBlockedDrop }));
+    const drop = reactEvent('drop', { files: [new File(['x'], 'a.pdf')] });
+    act(() => result.current.dropProps.onDrop(drop));
+    expect(onBlockedDrop).toHaveBeenCalledTimes(1);
+    expect(onFiles).not.toHaveBeenCalled();
+    expect(drop.preventDefault).toHaveBeenCalled();
+  });
+
+  it('a drop that carries no files (text, a link) while off does not call onBlockedDrop and is not cancelled', () => {
+    const onBlockedDrop = vi.fn();
+    const { result } = renderHook(() => useInboxFileDrop(vi.fn(), { enabled: false, onBlockedDrop }));
+    const drop = reactEvent('drop', { types: ['text/plain'] });
+    act(() => result.current.dropProps.onDrop(drop));
+    expect(onBlockedDrop).not.toHaveBeenCalled();
     expect(drop.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('while ON the drop uploads and never calls onBlockedDrop; while off without the option nothing throws', () => {
+    const onFiles = vi.fn();
+    const onBlockedDrop = vi.fn();
+    const on = renderHook(() => useInboxFileDrop(onFiles, { enabled: true, onBlockedDrop }));
+    act(() => on.result.current.dropProps.onDrop(reactEvent('drop', { files: [new File(['x'], 'a.pdf')] })));
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onBlockedDrop).not.toHaveBeenCalled();
+    const off = renderHook(() => useInboxFileDrop(onFiles, { enabled: false }));
+    expect(() => act(() => off.result.current.dropProps.onDrop(reactEvent('drop', { files: [new File(['x'], 'a.pdf')] })))).not.toThrow();
   });
 
   it('turning it off mid-drag forgets the drag: the overlay goes out', () => {

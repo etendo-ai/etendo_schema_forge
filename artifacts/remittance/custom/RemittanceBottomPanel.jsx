@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PlusIcon } from '@phosphor-icons/react';
 import { LinesEmptyState } from '@/components/contract-ui';
@@ -9,14 +9,17 @@ import { ACTION_SLOT_WIDTH_PX } from '@/lib/linesActionSlot.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { resolveRowCurrency } from '@/lib/rowCurrency.js';
 import { useCurrency } from '@/hooks/useCurrency';
+import { REFRESHING_IMPORT_SAVE_OPTIONS } from '@/windows/custom/shared/importSaveOptions.js';
+import { useSingleFlight } from '@/windows/custom/shared/useSingleFlight.js';
 import SelectDueItemsModal from './SelectDueItemsModal';
+import { recheckReadiness, refreshRemittanceInPlace } from './dueSettledLinesStore.js';
 import { fetchLinesTotal } from './remittanceDueItemsApi.js';
 
 /**
  * ETP-6148 — «Seleccionar desde factura» is offered on a remittance that is not processed and has
  * both its type and its account (the due items on offer depend on both). The record must also be
  * saved: the empty state saves it first (`onSave`), the with-lines trigger only renders for a
- * record that already has an id.
+ * record that already has an id and saves its unsaved header edits first.
  */
 export function canSelectDueItems(data) {
   return Boolean(data && !isProcessed(data) && data.remittanceType && data.financialAccount);
@@ -128,26 +131,63 @@ function RemittanceLinesTotal({ remittanceId, apiBaseUrl, lines, editable }) {
   );
 }
 
+/** After adding invoices: refresh in place; without a registered record refresh, use the slot's `onRefresh`. */
+function refreshAfterSelection(remittanceId, onRefresh) {
+  if (refreshRemittanceInPlace(remittanceId)) return;
+  onRefresh?.();
+  recheckReadiness(remittanceId);
+}
+
+/**
+ * Deleting a line does not move the remittance's `updated`, which is what «Antes de confirmar» re-reads
+ * on, so the check is re-run here when lines disappear. Removals only: lines are added by the picker,
+ * whose refresh already checks, and the first load of a record must not ask again.
+ */
+function useReadinessRecheckOnRemovedLines(remittanceId, lines) {
+  const seen = useRef(null);
+  useEffect(() => {
+    const previous = seen.current;
+    const switched = previous !== null && previous.id !== remittanceId;
+    // Right after a record switch the previous record's lines are still handed over: not a baseline.
+    const ids = switched && previous.lines === lines ? null : new Set((lines ?? []).map((line) => line.id));
+    seen.current = { id: remittanceId, lines, ids };
+    if (switched || !previous?.ids || !ids || ids.size >= previous.ids.size) return;
+    if ([...ids].every((lineId) => previous.ids.has(lineId))) recheckReadiness(remittanceId);
+  }, [remittanceId, lines]);
+}
+
 /**
  * Bottom section of the remittance detail. Remittance lines are never added inline (no POST), so
  * DetailView hides its whole add-line area — and with it `detailExtraActions` / `lineMenuActions`.
  * Once the remittance has lines this panel draws the «Seleccionar desde factura» trigger itself
  * (the panel-rendered pattern, `docs/ui-customization.md`). The empty state carries the same button.
  *
- * DetailView's bottomSection contract has no refresh callback, so a selection made from here
- * reloads the page — the same fallback as the return-material-receipt panel. The window has no
+ * A selection (from here or from the empty state) refreshes the remittance in place
+ * (`refreshRemittanceInPlace`, which also re-runs the SEPA readiness check), falling back to the slot's
+ * `onRefresh`; deleting lines re-runs the check too. `onSave` saves unsaved header edits first, since
+ * the refresh replaces the header form. The window has no
  * notes or related documents, so there is no LinesBottomSection to render below it; the lines
  * total is the panel's own (RemittanceLinesTotal). The footer is a column (ETP-6516, Figma): the
  * «Fila Total» row first, then the blue «+ Añadir facturas» text link under it (editable remittances
  * only); the total row is full width whether or not the link shows.
  */
-export default function RemittanceBottomPanel({ data, recordId, apiBaseUrl, lines, isDocumentReadOnly, windowReadOnly }) {
+export default function RemittanceBottomPanel({ data, recordId, apiBaseUrl, lines, isDocumentReadOnly, windowReadOnly, onRefresh, onSave }) {
   const [open, setOpen] = useState(false);
   const id = data?.id || recordId;
+  // Both hooks run before the early return: the panel stays mounted when the last line is deleted.
+  useReadinessRecheckOnRemovedLines(id, lines);
+  const openPicker = useSingleFlight(async () => {
+    if (onSave && !(await onSave())) return;
+    setOpen(true);
+  });
   const hasLines = Array.isArray(lines) && lines.length > 0;
   if (!hasLines || !id) return null;
   const readOnly = Boolean(isDocumentReadOnly || windowReadOnly);
   const showTrigger = !readOnly && canSelectDueItems(data);
+  const handleSelectionSaved = () => {
+    setOpen(false);
+    refreshAfterSelection(id, onRefresh);
+  };
   return (
     <div data-testid="remittance-lines-footer" style={{ display: 'flex', flexDirection: 'column' }}>
       <RemittanceLinesTotal
@@ -159,7 +199,7 @@ export default function RemittanceBottomPanel({ data, recordId, apiBaseUrl, line
       {showTrigger && (
         <div style={{ padding: '6px 8px' }}>
           <SelectFromInvoicesButton
-            onClick={() => setOpen(true)}
+            onClick={openPicker}
             testId="action-select-due-items"
             data-testid="SelectFromInvoicesButton__20d752" />
         </div>
@@ -171,8 +211,7 @@ export default function RemittanceBottomPanel({ data, recordId, apiBaseUrl, line
           subtitle={remittanceSubtitle(data)}
           expectedDate={data?.dueDate}
           onClose={() => setOpen(false)}
-          reloadsAfterSuccess
-          onSuccess={() => { setOpen(false); window.location.reload(); }}
+          onSuccess={handleSelectionSaved}
           data-testid="SelectDueItemsModal__panel" />,
         document.body,
       )}
@@ -192,13 +231,14 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
     onForceOpenHandled?.();
   }, [forceOpen, onForceOpenHandled]);
 
-  const handleClick = async () => {
+  const handleClick = useSingleFlight(async () => {
     if (onSave) {
-      const ok = await onSave();
+      // Same convention as the invoice panels: an already saved, unedited record is not saved again.
+      const ok = await onSave('order', REFRESHING_IMPORT_SAVE_OPTIONS);
       if (!ok) return;
     }
     setOpen(true);
-  };
+  });
 
   const id = data?.id || recordId;
   const button = canSelectDueItems(data)
@@ -226,7 +266,7 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
           subtitle={remittanceSubtitle(data)}
           expectedDate={data?.dueDate}
           onClose={() => setOpen(false)}
-          onSuccess={() => { setOpen(false); onRefresh?.(); }}
+          onSuccess={() => { setOpen(false); refreshAfterSelection(id, onRefresh); }}
           data-testid="SelectDueItemsModal__empty" />
       )}
     </>

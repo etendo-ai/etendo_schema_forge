@@ -692,3 +692,7 @@ The amortization-lines `CustomLines` receive `editing=false` when the role tier 
 The bespoke `AmortizationLinesTable` uses `GRID_COLUMN_VIEWS` and the existing personal-view contract for `amortization` / `lines`. Explicitly saved preferences cover data-column visibility, order and widths. Expansion, selection, inline editing and row actions remain intact; structural cells stay fixed.
 
 The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not this grid; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.
+
+## Partner accepted on save (ETP-6510)
+
+The partner of an amortization line can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".

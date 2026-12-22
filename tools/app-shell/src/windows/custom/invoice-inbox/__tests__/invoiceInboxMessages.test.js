@@ -56,6 +56,20 @@ describe('confirmReasonKey / CONFIRM_STOPPING_CODES', () => {
     assert.equal(confirmReasonKey('price_list_tax_included'), 'invoiceInboxConfirmReasonPriceListTax');
     assert.equal(confirmReasonKey('QUOTA_EXCEEDED'), 'invoiceInboxConfirmReasonQuota');
   });
+  it('vendor_exists and product_exists (ETP-6843) have their own batch reason and do not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_exists'), 'invoiceInboxConfirmReasonVendorExists');
+    assert.equal(confirmReasonKey('product_exists'), 'invoiceInboxConfirmReasonProductExists');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_exists'), false);
+    assert.equal(CONFIRM_STOPPING_CODES.has('product_exists'), false);
+  });
+  it('vendor_address_not_bill_to (ETP-6843) has its own batch reason and does not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_address_not_bill_to'), 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_ERROR_LABEL_KEYS.vendor_address_not_bill_to, 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_address_not_bill_to'), false);
+    // and the two address refusals that came before keep theirs
+    assert.equal(confirmReasonKey('vendor_address_missing'), 'invoiceInboxConfirmReasonVendorAddress');
+    assert.equal(confirmReasonKey('vendor_address_incomplete'), 'invoiceInboxConfirmReasonVendorAddressIncomplete');
+  });
   it('falls back for unknown, invalid_request and null codes', () => {
     for (const code of ['weird', 'invalid_request', null, undefined]) assert.equal(confirmReasonKey(code), CONFIRM_FALLBACK_KEY, String(code));
     assert.notEqual(CONFIRM_SEVERAL_KEY, CONFIRM_FALLBACK_KEY);
@@ -110,7 +124,7 @@ describe('confirmFailedDetail (the failure identifier, ETP-6051)', () => {
 
   it('every code the backend writes and every step has a translation in the three locales', () => {
     const codes = ['no_lookups', 'completion_error', 'no_vendor_category', 'no_product_sequence', 'no_file', 'attach_failed',
-      'currency_mismatch', 'total_mismatch', 'step_failed', 'search_key_exists', 'payment_term_mismatch', 'refused', 'step_refused_status', 'vendor_address_incomplete', 'vendor_address_missing'];
+      'currency_mismatch', 'total_mismatch', 'step_failed', 'search_key_exists', 'payment_term_mismatch', 'payment_method_unusable', 'refused', 'step_refused_status', 'vendor_address_incomplete', 'vendor_address_missing'];
     assert.deepEqual(Object.keys(CONFIRM_FAILED_DETAIL_KEYS).sort(), [...codes].sort());
     assert.deepEqual(Object.keys(CONFIRM_STEP_KEYS).sort(), ['creation', 'header', 'line', 'paymentTerm', 'product', 'vendor', 'vendorAddress']);
     for (const locale of Object.keys(locales)) {
@@ -139,6 +153,13 @@ describe('confirmFailedDetail (the failure identifier, ETP-6051)', () => {
     assert.match(confirmFailedDetail(uiOf('es_ES'), { code: 'payment_term_mismatch', params: {} }), /condición de pago ya no genera el vencimiento/);
     assert.match(confirmFailedDetail(uiOf('en_US'), { code: 'payment_term_mismatch', params: {} }), /no longer produces the selected due date/);
     assert.equal(confirmFailedDetail(uiOf('es_AR'), { code: 'step_failed', params: { step: 'paymentTerm', reason: 'x' } }), 'Nueva condición de pago: x');
+  });
+
+  it('translates payment_method_unusable (the stored method was deactivated) in the three locales', () => {
+    assert.equal(CONFIRM_FAILED_DETAIL_KEYS.payment_method_unusable, 'invoiceInboxConfirmDetailPaymentMethodUnusable');
+    assert.match(confirmFailedDetail(uiOf('es_ES'), { code: 'payment_method_unusable', params: {} }), /método de pago ya no está disponible/);
+    assert.match(confirmFailedDetail(uiOf('es_AR'), { code: 'payment_method_unusable', params: {} }), /método de pago ya no está disponible/);
+    assert.match(confirmFailedDetail(uiOf('en_US'), { code: 'payment_method_unusable', params: {} }), /payment method is not available any more/);
   });
 
   it('an unknown code falls back to params.reason, params.message, then text', () => {

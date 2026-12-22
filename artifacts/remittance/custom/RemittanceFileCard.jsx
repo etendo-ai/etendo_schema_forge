@@ -155,9 +155,10 @@ export function ReadinessProblemsBlock({ problems, onNavigate, testId, renderPro
 
 /**
  * ETP-6247 — «Antes de confirmar», on a saved remittance that is not processed: whether the SEPA
- * file can be generated (`fileReadiness`). Re-read whenever the record changes (its `updated`
- * token moves on every save, line sync and IBAN fix of the header) and on «Volver a comprobar»,
- * since a contact fixed in another tab does not touch this record. It only informs: «Confirmar»
+ * file can be generated (`fileReadiness`). Re-read when the header's `updated` token or account
+ * changes, and on «Volver a comprobar», since a contact fixed in another tab does not touch this
+ * record. Line changes do not move `updated`: adding or refreshing lines (`refreshRemittanceInPlace`)
+ * and deleting them (RemittanceBottomPanel) re-run the registered check. It only informs: «Confirmar»
  * itself re-checks in its dialog, which refuses to confirm while there are problems.
  */
 function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
@@ -179,7 +180,7 @@ function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
   }, [apiFetch, remittanceId]);
 
   useEffect(() => { load(); }, [load, data.updated, data.financialAccount]);
-  // ETP-6516 — the ↺ of a flagged line re-runs this check after refreshing the line (refreshRemittanceInPlace), without a reload.
+  // ETP-6516 — the ↺ of a flagged line, adding invoices and deleting lines re-run this check, without a reload.
   useEffect(() => registerReadinessRecheck(remittanceId, load), [remittanceId, load]);
 
   // ETP-6516 — the grid's ↺ of a line flagged «due settled» is the only way to refresh it (dueSettledLinesStore); the panel just names the problem.

@@ -8,8 +8,9 @@
 //   keepAsLeftover(path, reason)     a record the API cannot delete (a completed document)
 //
 // Etendo cannot delete a completed document or a record a document references (409/422), and the
-// public API publishes no void/close action and a writable `active` only on product-category. What
-// cannot be removed is deactivated when the API allows it and otherwise reported as "left behind";
+// public API publishes no void/close action and a writable `active` only on product-category and
+// product. What cannot be removed is deactivated when the API allows it (Etendo refuses to deactivate
+// a product with stock or pending ordered/reserved quantity) and otherwise reported as "left behind";
 // every such record carries RUN_PREFIX (`e2e-...`) in its name or search key.
 import { api, created } from './client.ts';
 import { RUN_PREFIX } from './env.ts';
@@ -39,7 +40,8 @@ async function tryDelete(path: string): Promise<{ done: boolean; status: number 
 
 /** Last resort for a top-level record that cannot be deleted: PATCH `active: false` when the resource publishes it. */
 async function tryDeactivate(path: string): Promise<boolean> {
-  if (path.split('/').length !== 2) return false; // children are not deactivated on their own
+  // Registered paths are root-relative (`/api/v1/<resource>/<id>`); children are not deactivated on their own.
+  if (path.replace(/^\/api\/v1\//, '').split('/').length !== 2) return false;
   try {
     const read = await api('GET', path, { skipConformance: true });
     const etag = read.headers.get('etag');

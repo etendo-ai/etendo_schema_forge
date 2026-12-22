@@ -336,7 +336,7 @@ describe('confirm keys', () => {
 
   it('the failure-identifier texts exist in the three locales; es_AR uses voseo and es_ES does not where they address the user', () => {
     const keys = Object.keys(locales.en_US.genericLabels).filter((k) => /^invoiceInboxConfirm(Detail|Step)/.test(k));
-    assert.equal(keys.length, 24);
+    assert.equal(keys.length, 25); // + invoiceInboxConfirmDetailPaymentMethodUnusable
     for (const locale of Object.keys(locales)) {
       for (const key of keys) assert.ok(String(locales[locale].genericLabels[key] ?? '').trim(), `${locale}.${key}`);
     }
@@ -617,6 +617,209 @@ describe('Invoice Inbox phase-3 locale keys (ETP-6361)', () => {
   });
 });
 
+// ETP-6843: a confirmation that finds the vendor or a product another document created meanwhile.
+describe('vendor / product already exists keys (ETP-6843)', () => {
+  const NEW_KEYS = [
+    'invoiceInboxConfirmReasonVendorExists', 'invoiceInboxConfirmReasonProductExists',
+    'invoiceInboxSaveErrorVendorExists', 'invoiceInboxSaveErrorProductExists',
+  ];
+  // Rioplatense forms that must stay in es_AR only (the full denylist suite is locales/es-ES-no-voseo).
+  const VOSEO = /(?<!\p{L})(abrí|revisá|confirmá|tenés|podés|vos)(?!\p{L})/iu;
+
+  it('the sources use the four keys', () => {
+    for (const key of NEW_KEYS) assert.ok(inboxKeys.includes(key), `${key} is not used by the sources`);
+  });
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines the four keys, non-empty and without placeholders`, () => {
+      for (const key of NEW_KEYS) {
+        const text = json.genericLabels[key];
+        assert.equal(typeof text, 'string', `${locale}.${key}`);
+        assert.ok(text.trim(), `${locale}.${key} is empty`);
+        assert.doesNotMatch(text, /\{/, `${locale}.${key}`);
+      }
+    });
+  }
+
+  it('es_ES addresses the user with tu, es_AR keeps its voseo', () => {
+    for (const key of NEW_KEYS) assert.doesNotMatch(locales.es_ES.genericLabels[key], VOSEO, key);
+    assert.match(locales.es_ES.genericLabels.invoiceInboxConfirmReasonVendorExists, /\babre\b/);
+    assert.match(locales.es_ES.genericLabels.invoiceInboxSaveErrorVendorExists, /\brevisa\b.*\bconfirma\b/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxConfirmReasonVendorExists, /(?<!\p{L})abrí(?!\p{L})/u);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxSaveErrorProductExists, /(?<!\p{L})revisá(?!\p{L}).*(?<!\p{L})confirmá(?!\p{L})/u);
+  });
+
+  it('the notices tell the person the document was reloaded and what to do next', () => {
+    for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+      const g = locales[locale].genericLabels;
+      for (const key of ['invoiceInboxSaveErrorVendorExists', 'invoiceInboxSaveErrorProductExists']) {
+        assert.match(g[key], /recarg|reload/i, `${locale}.${key}`);
+      }
+    }
+  });
+});
+
+// ETP-6843: exchange-rate and supplier-address links, recheck, blocked drop, PDF errors and the "Impuesto" wording.
+describe('ETP-6843 keys', () => {
+  const placeholders = (s) => [...String(s).matchAll(/\{\{?\s*(\w+)\s*\}?\}/g)].map((m) => m[1]).sort();
+  const NEW_KEYS = [
+    'invoiceInboxDropBlockedPanelOpen',
+    'invoiceInboxConfirmReasonVendorExists', 'invoiceInboxConfirmReasonProductExists',
+    'invoiceInboxConfirmErrorVendorAddressIncompleteLinked', 'invoiceInboxConfirmErrorVendorAddressNotBillTo',
+    'invoiceInboxConfirmReasonVendorAddressNotBillTo',
+    'invoiceInboxBlockerRecheck', 'invoiceInboxBlockerExchangeRateStillMissing',
+    'invoiceInboxBlockerVendorAddressOpenContact', 'invoiceInboxBlockerVendorAddressNoDocumentBody',
+    'invoiceInboxBlockerVendorAddressNotBillToTitle', 'invoiceInboxBlockerVendorAddressNotBillToBody',
+    'invoiceInboxBlockerVendorAddressIncompleteLinkedTitle', 'invoiceInboxBlockerVendorAddressStillMissing',
+    'invoiceInboxReviewVendorAddressCreateNote', 'invoiceInboxReviewViewerPdfError',
+    'invoiceInboxSaveErrorVendorExists', 'invoiceInboxSaveErrorProductExists', 'invoiceInboxSaveErrorAddressNotEditable',
+    'pdfViewerInvalidFile', 'pdfViewerPasswordProtected', 'pdfViewerMissingFile',
+  ];
+  const PATH_KEYS = ['invoiceInboxConfirmErrorExchangeRate', 'invoiceInboxBlockerExchangeRateBody', 'invoiceInboxReviewCurrencyNoRateError'];
+  const TAX_KEYS = [
+    'invoiceInboxReviewColTax', 'invoiceInboxReviewTotalTax', 'invoiceInboxReviewTotalTaxLine',
+    'invoiceInboxReviewLineTaxDetail', 'invoiceInboxReviewProductTaxLine', 'invoiceInboxReviewProductTaxUnset',
+  ];
+  // Rioplatense forms that must never reach the neutral Spanish, and the ones es_AR keeps.
+  const VOSEO = /\b(Cargalo|Marcala|Marcá|Agregá|Cerrá|abrí|hacé|volvé|podés|revisá|confirmá|elegí|Asigná|acá|Tenés|Querés)\b/;
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines every new key, non-empty`, () => {
+      const missing = [...NEW_KEYS, ...PATH_KEYS, ...TAX_KEYS].filter((k) => typeof json.genericLabels[k] !== 'string' || !json.genericLabels[k].trim());
+      assert.deepEqual(missing, []);
+    });
+  }
+
+  it('the new keys keep the same placeholders in en_US, es_ES and es_AR', () => {
+    for (const key of [...NEW_KEYS, ...PATH_KEYS, ...TAX_KEYS]) {
+      const base = placeholders(locales.en_US.genericLabels[key]);
+      for (const locale of ['es_ES', 'es_AR']) assert.deepEqual(placeholders(locales[locale].genericLabels[key]), base, `${locale}.${key}`);
+    }
+  });
+
+  it('the three texts that name where to add the rate carry the {path} placeholder, and only those', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      for (const key of PATH_KEYS) assert.ok(placeholders(json.genericLabels[key]).includes('path'), `${locale}.${key} has no {path}`);
+      for (const key of ['invoiceInboxBlockerExchangeRateStillMissing', 'invoiceInboxBlockerRecheck', 'invoiceInboxBlockerVendorAddressNoDocumentBody']) {
+        assert.ok(!placeholders(json.genericLabels[key]).includes('path'), `${locale}.${key} must not have {path}`);
+      }
+    }
+  });
+
+  it('the linked-vendor incomplete refusal keeps its {fields} tail in every locale', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      assert.deepEqual(placeholders(json.genericLabels.invoiceInboxConfirmErrorVendorAddressIncompleteLinked), ['fields'], locale);
+    }
+  });
+
+  it('the six "IVA" texts read "Impuesto" in Spanish and "Tax" in English, in every locale', () => {
+    for (const key of TAX_KEYS) {
+      for (const locale of ['es_ES', 'es_AR']) {
+        const text = locales[locale].genericLabels[key];
+        assert.match(text, /[Ii]mpuesto/, `${locale}.${key}`);
+        assert.doesNotMatch(text, /\bIVA\b/, `${locale}.${key}`);
+      }
+      const en = locales.en_US.genericLabels[key];
+      assert.match(en, /[Tt]ax/, `en_US.${key}`);
+      assert.doesNotMatch(en, /\bVAT\b/, `en_US.${key}`);
+    }
+  });
+
+  it('the totals row and the column keep their exact new wording', () => {
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewColTax, 'Impuesto');
+    assert.equal(locales.es_ES.genericLabels.invoiceInboxReviewTotalTax, 'Impuesto {rate}% s/ {base}');
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewColTax, 'Tax');
+    assert.equal(locales.es_AR.genericLabels.invoiceInboxReviewColTax, 'Impuesto');
+  });
+
+  it('es_ES (neutral Spanish) has no voseo in any new or changed key', () => {
+    for (const key of [...NEW_KEYS, ...PATH_KEYS, ...TAX_KEYS]) {
+      assert.doesNotMatch(locales.es_ES.genericLabels[key], VOSEO, `es_ES.${key}`);
+    }
+  });
+
+  it('es_AR keeps the voseo of the new imperatives', () => {
+    const g = locales.es_AR.genericLabels;
+    assert.match(g.invoiceInboxDropBlockedPanelOpen, /Cerrá/);
+    assert.match(g.invoiceInboxBlockerExchangeRateBody, /Cargalo/);
+    assert.match(g.invoiceInboxBlockerExchangeRateBody, /hacé clic/);
+    assert.match(g.invoiceInboxBlockerVendorAddressNotBillToBody, /Marcá/);
+    assert.match(g.invoiceInboxBlockerVendorAddressNoDocumentBody, /Agregá/);
+    assert.match(g.invoiceInboxConfirmErrorVendorAddressNotBillTo, /volvé/);
+    assert.match(g.invoiceInboxReviewProductTaxUnset, /Asigná el impuesto/);
+    assert.match(g.invoiceInboxReviewVendorAddressCreateNote, /podés/);
+    // and es_ES does not
+    assert.match(locales.es_ES.genericLabels.invoiceInboxDropBlockedPanelOpen, /Cierra/);
+    assert.match(locales.es_ES.genericLabels.invoiceInboxBlockerExchangeRateBody, /Añádelo/);
+  });
+
+  it('the sources use the new keys (no orphan key, no hardcoded copy of them)', () => {
+    for (const key of NEW_KEYS.filter((k) => k.startsWith('invoiceInbox'))) {
+      assert.ok(inboxKeys.includes(key) || sources.some((src) => src.includes(key)), `${key} is not used by the window sources`);
+    }
+  });
+
+  it('the PDF viewer keys are the three the viewer maps from pdf.js error names', () => {
+    const viewer = readFileSync(join(here, '..', '..', 'shared', 'PdfViewer.jsx'), 'utf8');
+    for (const key of ['pdfViewerInvalidFile', 'pdfViewerPasswordProtected', 'pdfViewerMissingFile']) assert.ok(viewer.includes(key), key);
+  });
+});
+
+// ETP-6843: the "Clave NIF País Residencia" of a new vendor (the seven labels are built from the code at run time).
+describe('tax id key keys (ETP-6843)', () => {
+  const CODES = ['1', '2', '3', '4', '5', '6', '7'];
+  const KEYS = ['invoiceInboxReviewFieldTaxIdKey', ...CODES.map((c) => `invoiceInboxReviewTaxIdKey${c}`), 'invoiceInboxReviewTaxIdKeyHint', 'invoiceInboxReviewTaxIdKeySpanishHint'];
+
+  it('the sources use the field label and the hints, and build the seven labels from the code', () => {
+    for (const key of ['invoiceInboxReviewFieldTaxIdKey', 'invoiceInboxReviewTaxIdKeyHint', 'invoiceInboxReviewTaxIdKeySpanishHint']) {
+      assert.ok(inboxKeys.includes(key), `${key} is not used by the sources`);
+    }
+    assert.ok(sources.some((src) => src.includes('invoiceInboxReviewTaxIdKey${code}')), 'the labels are no longer built from the code');
+  });
+
+  for (const [locale, json] of Object.entries(locales)) {
+    it(`${locale} defines every key, non-empty and without placeholders`, () => {
+      for (const key of KEYS) {
+        const text = json.genericLabels[key];
+        assert.equal(typeof text, 'string', `${locale}.${key}`);
+        assert.ok(text.trim(), `${locale}.${key} is empty`);
+        assert.doesNotMatch(text, /\{/, `${locale}.${key}`);
+      }
+    });
+  }
+
+  it('the seven labels of a locale are all different, so the select options can be told apart', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      const labels = CODES.map((c) => json.genericLabels[`invoiceInboxReviewTaxIdKey${c}`]);
+      assert.equal(new Set(labels).size, CODES.length, locale);
+    }
+  });
+
+  it('the hint speaks of the key being NIF and of the tax id, in every language', () => {
+    assert.match(locales.es_ES.genericLabels.invoiceInboxReviewTaxIdKeyHint, /NIF/);
+    assert.match(locales.es_AR.genericLabels.invoiceInboxReviewTaxIdKeyHint, /NIF/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewTaxIdKeyHint, /NIF/);
+  });
+
+  it('the Spanish-id hint says the key is not NIF and the tax id looks Spanish, in every language', () => {
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewTaxIdKeySpanishHint, /not NIF/);
+    assert.match(locales.en_US.genericLabels.invoiceInboxReviewTaxIdKeySpanishHint, /Spanish/);
+    for (const locale of ['es_ES', 'es_AR']) {
+      assert.match(locales[locale].genericLabels.invoiceInboxReviewTaxIdKeySpanishHint, /no es NIF/, locale);
+      assert.match(locales[locale].genericLabels.invoiceInboxReviewTaxIdKeySpanishHint, /español/, locale);
+    }
+  });
+
+  it('es_ES keeps the tuteo and es_AR the voseo (when it addresses the person at all)', () => {
+    const VOSEO = /(?<!\p{L})(revisá|verificá|corregí)(?!\p{L})/iu;
+    for (const key of ['invoiceInboxReviewTaxIdKeyHint', 'invoiceInboxReviewTaxIdKeySpanishHint']) {
+      assert.doesNotMatch(locales.es_ES.genericLabels[key], VOSEO, key);
+      assert.match(locales.es_AR.genericLabels[key], /(?<!\p{L})Revisá(?!\p{L})/u, `es_AR ${key}`);
+      assert.match(locales.es_ES.genericLabels[key], /(?<!\p{L})Revisa(?!\p{L})/u, `es_ES ${key}`);
+    }
+  });
+});
+
 describe('product history origin keys', () => {
   const HISTORY_KEYS = ['invoiceInboxReviewProductMatchHistory', 'invoiceInboxReviewProductMatchHistorySimilar'];
   const sourceText = readFileSync(join(dir, 'InvoiceInboxReviewLines.jsx'), 'utf8');
@@ -641,3 +844,50 @@ describe('product history origin keys', () => {
     for (const key of HISTORY_KEYS) assert.ok(sourceText.includes(key), key);
   });
 });
+
+describe('payment method keys (parity)', () => {
+  const NEW_KEYS = [
+    'invoiceInboxReviewPaymentMethod', 'invoiceInboxReviewPaymentMethodRequired', 'invoiceInboxReviewPaymentMethodRaw',
+    'invoiceInboxReviewPaymentMethodSourceHistory', 'invoiceInboxReviewPaymentMethodSourceVendor',
+    'invoiceInboxConfirmDetailPaymentMethodUnusable', 'invoiceInboxReviewProductMatchSuggestedSimilarity',
+  ];
+  const REMOVED = [
+    'invoiceInboxReviewPaymentMethodShowMore', 'invoiceInboxReviewPaymentMethodShowLess', 'invoiceInboxReviewPaymentMethodAmbiguous',
+  ];
+  const placeholders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+  it('every new key exists, non-empty, in the three locales with the same placeholders', () => {
+    for (const key of NEW_KEYS) {
+      const reference = placeholders(locales.en_US.genericLabels[key]);
+      for (const [locale, json] of Object.entries(locales)) {
+        assert.ok(String(json.genericLabels[key] ?? '').trim(), `${locale}.${key}`);
+        assert.deepEqual(placeholders(json.genericLabels[key]), reference, `${locale}.${key} placeholders`);
+      }
+    }
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxReviewPaymentMethodRaw), ['text']);
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxReviewProductMatchSuggestedSimilarity), ['similarity']);
+  });
+
+  it('the new keys are used by the sources', () => {
+    for (const key of NEW_KEYS.filter((k) => k !== 'invoiceInboxReviewProductMatchSuggestedSimilarity')) {
+      assert.ok(inboxKeys.includes(key), `${key} is not used by the sources`);
+    }
+  });
+
+  it('the removed show more / show less / ambiguous keys are in no locale and no source', () => {
+    for (const key of REMOVED) {
+      assert.ok(!inboxKeys.includes(key), `${key} is used by the sources`);
+      for (const [locale, json] of Object.entries(locales)) assert.equal(json.genericLabels[key], undefined, `${locale}.${key}`);
+    }
+  });
+
+  it('es_ES and es_AR read as designed', () => {
+    for (const l of ['es_ES', 'es_AR']) {
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethod, 'Método de pago');
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethodRaw, 'El documento indica: {text}');
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethodSourceHistory, 'según tus últimas facturas');
+    }
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewPaymentMethod, 'Payment method');
+  });
+});
+

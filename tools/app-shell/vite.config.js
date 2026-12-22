@@ -260,6 +260,8 @@ export default defineConfig(({ mode }) => {
     }),
     ...(E2E_BUILD ? [] : [VitePWA({
       registerType: 'autoUpdate',
+      // 'auto' injects <script src="/registerSW.js">; the file is public/registerSW.js (it overrides
+      // the generated one and handles a failed registration). Update it if base/scope/filename change.
       injectRegister: 'auto',
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],

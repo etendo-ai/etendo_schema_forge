@@ -1,4 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendorAddress.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewTaxIdKey.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxTaxIdKey.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendor.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPickers.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useCountryIdByName.js
@@ -90,6 +92,9 @@ const mount = (extracted, missing, missingDetail) => render(<Harness initial={ne
 /** What was saved: each commit's key and the fields of its newVendor op. */
 const saved = () => commits.map(({ key, op }) => ({ key, fields: op.fields }));
 const savedKeys = () => commits.flatMap(({ op }) => Object.keys(op.fields ?? {}));
+/** The "Clave NIF País Residencia" writes, in order (a country pick can re-suggest it as a second op of its own). */
+const keySaves = () => commits.filter((c) => c.key === 'vendor:field:taxIdKey').map((c) => c.op.fields);
+const KEY_OP = (taxIdKey) => ({ key: 'vendor:field:taxIdKey', fields: { taxIdKey } });
 
 function typeAndBlur(testId, text) {
   const input = tid(testId);
@@ -401,6 +406,7 @@ describe('new vendor address — changing the country', () => {
     mount({ region: 'R-MAD', regionName: 'Madrid' });
     await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
     await pickCountry('FR');
+    // A country pick sends the country alone: the key is re-seeded by the server, never written by the SPA.
     await waitFor(() => expect(saved()).toEqual([
       { key: 'vendor:field:location', fields: { countryName: 'FR', region: '' } },
     ]));
@@ -437,6 +443,7 @@ describe('new vendor address — changing the country', () => {
     await pickCountry('ES');
     await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
     expect(await screen.findByTestId('inline-add-field-inbox-vendor-region')).toBeInTheDocument();
+    // Spain suggests the key the vendor already has (NIF): nothing else is written.
     await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'ES' } }]));
   });
 });
@@ -710,7 +717,46 @@ describe('new vendor address — a country the browser cannot name is stored as 
     mount({ countryName: US, region: 'R-NY', regionName: 'Nueva York' });
     await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
     await pickCountry(NL_ID);
+    await waitFor(() => expect(saved().filter((c) => c.key === 'vendor:field:location')).toEqual([{ key: 'vendor:field:location', fields: { countryName: NL, region: '' } }]));
+  });
+
+  it('a country the browser cannot name (an EU one included) writes only the country: no key op, the server re-seeds it by id', async () => {
+    countries = LISTS.es_ES;
+    mount({ countryName: US, region: 'R-NY', regionName: 'Nueva York' });
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry(NL_ID);
     await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: NL, region: '' } }]));
+    await act(async () => { await Promise.resolve(); });
+    expect(keySaves()).toEqual([]);
+  });
+
+  it('the select follows the key the server answered for that pick (the apply response replaces the document)', async () => {
+    countries = LISTS.es_ES;
+    // The server re-seeds the key from the country id (Holanda is in the EU: 2) and answers the whole review.
+    const serverCommit = (current, op) => {
+      const next = applyOperationLocally(current, op);
+      if (!op.fields || !('countryName' in op.fields)) return next;
+      const vendor = next.header.vendor;
+      return { ...next, header: { ...next.header, vendor: { ...vendor, extracted: { ...vendor.extracted, taxIdKey: '2' } } } };
+    };
+    function ServerHarness() {
+      const [doc, setDoc] = useState(newVendorDoc({ countryName: US, region: 'R-NY', regionName: 'Nueva York' }));
+      const editor = useMemo(() => ({
+        apiBaseUrl: API,
+        commit: (key, op) => { commits.push({ key, op }); setDoc((current) => serverCommit(current, op)); },
+      }), []);
+      return (
+        <ReviewEditorContext.Provider value={editor}>
+          <InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly={false} apiBaseUrl={API} />
+        </ReviewEditorContext.Provider>
+      );
+    }
+    render(<ServerHarness />);
+    expect(tid('invoice-inbox-review-vendor-new-taxidkey')).toHaveAttribute('data-value', '1');
+    await regionField().findByTestId('inline-add-field-inbox-vendor-region-chip');
+    await pickCountry(NL_ID);
+    await waitFor(() => expect(tid('invoice-inbox-review-vendor-new-taxidkey')).toHaveAttribute('data-value', '2'));
+    expect(keySaves()).toEqual([]);
   });
 
   it.each([['es_ES'], ['es_AR'], ['en_US']])('reopened in %s: the stored marker shows the label of that locale, enables the region and keeps the saved region', async (locale) => {
@@ -759,5 +805,227 @@ describe('new vendor address — a country the browser cannot name is stored as 
     const doc = newVendorDoc({ countryName: US });
     render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
     await waitFor(() => expect(tid('invoice-inbox-review-vendor-new-country')).toHaveValue('Estados Unidos de América'));
+  });
+});
+
+describe('new vendor — "Clave NIF País Residencia"', () => {
+  const KEY = 'invoice-inbox-review-vendor-new-taxidkey';
+  const trigger = () => tid(KEY);
+  const hint = () => maybe('invoice-inbox-review-vendor-new-taxidkey-hint');
+  const optionLabel = (code) => L(`invoiceInboxReviewTaxIdKey${code}`);
+
+  // Radix Select asks the DOM for what jsdom lacks.
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+  beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; });
+
+  async function pickKey(code) {
+    fireEvent.pointerDown(trigger(), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByTestId(`${KEY}-option-${code}`));
+  }
+
+  it('is a select over the seven keys of the list, labelled, with the NIF key when the server seeded none', async () => {
+    mount();
+    expect(within(tid(`${KEY}-field`)).getByText(L('invoiceInboxReviewFieldTaxIdKey'))).toBeInTheDocument();
+    expect(trigger()).toHaveAttribute('data-value', '1');
+    expect(trigger()).toHaveTextContent(optionLabel('1'));
+    fireEvent.pointerDown(trigger(), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    for (const code of ['1', '2', '3', '4', '5', '6', '7']) {
+      expect(await screen.findByTestId(`${KEY}-option-${code}`)).toHaveTextContent(optionLabel(code));
+    }
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('shows the key the server seeded', async () => {
+    mount({ taxIdKey: '4' });
+    expect(trigger()).toHaveAttribute('data-value', '4');
+    expect(trigger()).toHaveTextContent(optionLabel('4'));
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('a code that is not one of the list reads as the NIF key', async () => {
+    mount({ taxIdKey: '9' });
+    expect(trigger()).toHaveAttribute('data-value', '1');
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('is drawn in both address layouts, right under the tax id', async () => {
+    for (const structured of [true, false]) {
+      mockCapabilities = structured ? { structuredAddressForSepa: true } : {};
+      const { unmount } = mount();
+      expect(trigger()).toBeInTheDocument();
+      await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+      unmount();
+      countryCalls = [];
+    }
+  });
+
+  it('picking a key writes it as a newVendor field of its own key; picking the one it has writes nothing', async () => {
+    mount();
+    await pickKey('3');
+    await waitFor(() => expect(saved()).toEqual([KEY_OP('3')]));
+    expect(trigger()).toHaveAttribute('data-value', '3');
+    await pickKey('3');
+    await act(async () => { await Promise.resolve(); });
+    expect(commits).toHaveLength(1);
+  });
+
+  it('read only: the label as plain text, no select', async () => {
+    const doc = newVendorDoc({ taxIdKey: '2' });
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    expect(tid(KEY)).not.toHaveAttribute('data-value');
+    expect(tid(KEY)).toHaveValue(optionLabel('2'));
+    expect(tid(KEY)).toHaveAttribute('readonly');
+    await act(async () => { await Promise.resolve(); });
+    expect(commits).toHaveLength(0);
+  });
+
+  it('is not shown for a vendor that is linked', () => {
+    const doc = { header: { vendor: { state: 'linked', id: 'V1', name: 'Existing SL', candidates: [], details: { name: 'Existing SL', taxId: 'B81639719' } } }, validation: { missing: [] } };
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly={false} apiBaseUrl={API} />);
+    expect(maybe(KEY)).toBeNull();
+    expect(maybe(`${KEY}-field`)).toBeNull();
+  });
+
+  describe('a country pick', () => {
+    it('sends the country alone, whatever the country: the key is never written by the SPA', async () => {
+      countries = [{ id: 'ES', label: 'España' }, { id: 'FR', label: 'Francia' }, { id: 'AR', label: 'Argentina' }];
+      mount({ countryName: 'ES' });
+      await pickCountry('FR');
+      await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'FR' } }]));
+      await pickCountry('AR');
+      await waitFor(() => expect(commits).toHaveLength(2));
+      await pickCountry('ES');
+      await waitFor(() => expect(commits).toHaveLength(3));
+      expect(saved().map((c) => c.key)).toEqual(['vendor:field:location', 'vendor:field:location', 'vendor:field:location']);
+      expect(keySaves()).toEqual([]);
+    });
+
+    it('leaves the select on the key it had until the server answers', async () => {
+      mount({ taxIdKey: '3', countryName: 'ES' });
+      await pickCountry('FR');
+      await waitFor(() => expect(commits).toHaveLength(1));
+      expect(trigger()).toHaveAttribute('data-value', '3');
+    });
+
+    it('the key the person picked survives a later country pick (nothing is written over it)', async () => {
+      mount();
+      await pickKey('3');
+      await waitFor(() => expect(keySaves()).toEqual([{ taxIdKey: '3' }]));
+      await pickCountry('FR');
+      await waitFor(() => expect(saved().some((c) => c.key === 'vendor:field:location')).toBe(true));
+      await act(async () => { await Promise.resolve(); });
+      expect(keySaves()).toEqual([{ taxIdKey: '3' }]);
+      expect(trigger()).toHaveAttribute('data-value', '3');
+    });
+  });
+
+  describe('the hint', () => {
+    it('shows with key 1 when the tax id fits no Spanish shape, and says so with its localized text', async () => {
+      mount({ taxId: 'FR64443061841' });
+      expect(hint()).toHaveTextContent(L('invoiceInboxReviewTaxIdKeyHint'));
+      await waitFor(() => expect(countryCalls).toHaveLength(1));
+    });
+
+    it('is not shown for a Spanish NIF, a blank tax id or any other key', async () => {
+      for (const extracted of [{ taxId: 'B81639719' }, { taxId: '' }, { taxId: 'FR64443061841', taxIdKey: '2' }, { taxId: '30-71564823-3', taxIdKey: '4' }]) {
+        const { unmount } = mount(extracted);
+        expect(hint()).toBeNull();
+        await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+        unmount();
+        countryCalls = [];
+      }
+    });
+
+    it('goes away when the key is changed to another one', async () => {
+      mount({ taxId: 'FR64443061841' });
+      expect(hint()).not.toBeNull();
+      await pickKey('2');
+      await waitFor(() => expect(hint()).toBeNull());
+    });
+
+    it('follows the tax id as it is edited', async () => {
+      mount({ taxId: 'B81639719' });
+      expect(hint()).toBeNull();
+      typeAndBlur('invoice-inbox-review-vendor-new-taxid', 'FR64443061841');
+      await waitFor(() => expect(hint()).not.toBeNull());
+    });
+
+    describe('a Spanish vendor with a key that is not NIF', () => {
+      const SPANISH = 'invoiceInboxReviewTaxIdKeySpanishHint';
+      const VALID_CIF = 'B12345674';
+      afterEach(() => { globalThis.__L = L; });
+
+      it.each(['2', '4', '5', '6'])('key %s with a valid Spanish tax id and no country asks to check the key', async (taxIdKey) => {
+        mount({ taxId: VALID_CIF, taxIdKey });
+        expect(hint()).toHaveTextContent(L(SPANISH));
+        await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+      });
+
+      it.each(['1', '3', '7'])('key %s does not', async (taxIdKey) => {
+        mount({ taxId: VALID_CIF, taxIdKey });
+        expect(hint()).toBeNull();
+        await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+      });
+
+      it('a valid NIF, NIE and an ES-prefixed CIF count too; a wrong check digit or a foreign id does not', async () => {
+        for (const [taxId, shown] of [['12345678Z', true], ['X1234567L', true], ['ESB12345674', true], ['B12345670', false], ['FR64443061841', false], ['', false]]) {
+          const { unmount } = mount({ taxId, taxIdKey: '4' });
+          expect(hint() !== null, taxId).toBe(shown);
+          await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+          unmount();
+          countryCalls = [];
+        }
+      });
+
+      it('shows for Spain by name or by code, and for a printed country nobody recognises', async () => {
+        for (const countryName of ['ES', 'España', 'Narnia']) {
+          const { unmount } = mount({ taxId: VALID_CIF, taxIdKey: '2', countryName });
+          expect(hint(), countryName).not.toBeNull();
+          await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+          unmount();
+          countryCalls = [];
+        }
+      });
+
+      it('does not show for another country, one the browser names or one stored by its id', async () => {
+        for (const countryName of ['FR', 'Francia', 'id:105', 'id:100']) {
+          const { unmount } = mount({ taxId: VALID_CIF, taxIdKey: '2', countryName });
+          expect(hint(), countryName).toBeNull();
+          await act(async () => { await Promise.resolve(); });
+          unmount();
+          countryCalls = [];
+        }
+      });
+
+      it('never shows two hints: the key-1 foreign-id hint is the only one with key 1, the Spanish one the only one otherwise', async () => {
+        mount({ taxId: 'FR64443061841', taxIdKey: '1' });
+        expect(screen.getAllByRole('status').filter((el) => el.dataset.testid === 'invoice-inbox-review-vendor-new-taxidkey-hint')).toHaveLength(1);
+        expect(hint()).toHaveTextContent(L('invoiceInboxReviewTaxIdKeyHint'));
+        await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+      });
+
+      it('appears and goes away as the key is changed', async () => {
+        mount({ taxId: VALID_CIF, taxIdKey: '1' });
+        expect(hint()).toBeNull();
+        await pickKey('4');
+        await waitFor(() => expect(hint()).toHaveTextContent(L(SPANISH)));
+        await pickKey('1');
+        await waitFor(() => expect(hint()).toBeNull());
+      });
+
+      it.each(['en_US', 'es_ES', 'es_AR'])('reads in %s', async (locale) => {
+        const text = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', `${locale}.json`), 'utf8')).genericLabels;
+        globalThis.__L = (key, params = {}) => String(text[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => params[k] ?? '');
+        globalThis.__locale = locale;
+        mount({ taxId: VALID_CIF, taxIdKey: '4' });
+        expect(hint()).toHaveTextContent(text[SPANISH]);
+        expect(text[SPANISH]).toBeTruthy();
+        await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+      });
+    });
   });
 });

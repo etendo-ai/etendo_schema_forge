@@ -102,18 +102,19 @@ describe('balance-sheet report-contract.json — sections', () => {
 });
 
 describe('balance-sheet report-contract.json — sidebar parameters', () => {
-  it('declares the 17 parameters of the interactive view, in order, and NO `columns`', () => {
-    // Periods/columns (month, quarter, ...) make no sense for a balance read at one date.
+  it('declares the 18 parameters of the interactive view, in order, with a hidden `columns` that has no range total', () => {
+    // ETP-6292: Mes / Trimestre columns are offered; the last column is the range, so `periodTotal: false`.
     assert.deepEqual(
       (CONTRACT.parameters || []).map((p) => p.name),
       [
         'acctSchemaId', 'orgId', 'yearId', 'dateFrom', 'dateTo',
         'accountLevel', 'showOnlyAccountsWithValue',
         'compareTo', 'referenceYearId', 'fromReferenceDate', 'toReferenceDate',
-        'bPartnerId', 'productId', 'expandedNodeIds', 'splitBy', 'splitNodeId', 'splitSign',
+        'bPartnerId', 'productId', 'columns', 'expandedNodeIds', 'splitBy', 'splitNodeId', 'splitSign',
       ]
     );
-    assert.equal(findParam('columns'), undefined);
+    assert.equal(findParam('columns').hidden, true);
+    assert.equal(findParam('columns').periodTotal, false);
     assert.ok(PL_CONTRACT.parameters.some((p) => p.name === 'columns'), 'profit-loss keeps its columns parameter');
   });
 
@@ -1367,6 +1368,19 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
     assert.match(render('es_ES', { compareTo: 'false' }, { rows: [{ ...root, isReportRoot: undefined }, child] }), /class="group-header"/);
   });
 
+  it('by month with periodTotal "false": no range column, the subtitle names the range, no "Comparado con" (ETP-6292)', () => {
+    const params = { compareMode: 'sly', columns: 'month', dateFrom: '2026-01-01', dateTo: '2026-02-28', periods: '2026-01-01..2026-02-28|2025-01-01..2025-02-28|2025-01-01..2025-02-28' };
+    const without = render('es_ES', { ...params, periodTotal: 'false' }, { periods: PERIODS, rows: PROWS });
+    assert.doesNotMatch(without, /Missing helper/);
+    assert.equal([...without.matchAll(/class="cell-amount period-group"/g)].length, 1, 'only the month, not the range');
+    assert.match(without, /<div class="report-subtitle">01\/01\/2026 – 28\/02\/2026<\/div>/);
+    assert.doesNotMatch(without, /Comparado con:/);
+    const withTotal = render('es_ES', params, { periods: PERIODS, rows: PROWS });
+    assert.equal([...withTotal.matchAll(/class="cell-amount period-group"/g)].length, 2, 'unchanged without periodTotal');
+    assert.match(withTotal, /<div class="report-subtitle">a 28\/02\/2026<\/div>/);
+    assert.match(withTotal, /Comparado con:/);
+  });
+
   function hbRender(locale, params, periods, columnPages, columnPageSize) {
     const hb = Handlebars.create();
     registerReportHelpers(hb, HELPERS_CODE);
@@ -1375,4 +1389,36 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
       meta: { ...META_BASE, locale, labels: LABELS[locale], params, periods, columnPages, columnPageSize },
     });
   }
+});
+
+describe('balance-sheet Excel / CSV period columns — periodTotal "false" drops the range (ETP-6292)', () => {
+  const PERIODS = [
+    { idx: 0, dateFrom: '2026-01-01', dateTo: '2026-02-28', partial: false },
+    { idx: 1, dateFrom: '2026-01-01', dateTo: '2026-01-31', partial: false },
+    { idx: 2, dateFrom: '2026-02-01', dateTo: '2026-02-28', partial: false },
+  ];
+  const rows = [{ ...BASE_ROWS[0], cells: [{ amount: 30 }, { amount: 10 }, { amount: 20 }] }];
+  const metaOf = (extra) => ({
+    ...typeMeta(CONTRACT, 'es_ES'),
+    periods: PERIODS,
+    params: { columns: 'month', compareMode: 'none', ...extra },
+  });
+
+  it('Excel: header and cells carry the months only, the range stays without the param', () => {
+    const without = renderExportExcel(ARTIFACT_DIR, metaOf({ periodTotal: 'false' }), rows);
+    assert.equal(excelHeader(without).length, 6 + 2);
+    assert.deepEqual([excelColumn(without, 6)[0], excelColumn(without, 7)[0]], ['10', '20']);
+    const withTotal = renderExportExcel(ARTIFACT_DIR, metaOf({}), rows);
+    assert.equal(excelHeader(withTotal).length, 6 + 3);
+    assert.equal(excelColumn(withTotal, 8)[0], '30');
+  });
+
+  it('CSV: the range column is dropped with periodTotal "false" and kept without it', () => {
+    const dataLine = (csv) => csv.split('\n').find((l) => l.includes(rows[0].name));
+    const without = renderExportCsv(ARTIFACT_DIR, metaOf({ periodTotal: 'false' }), rows);
+    const withTotal = renderExportCsv(ARTIFACT_DIR, metaOf({}), rows);
+    assert.equal(csvFields(dataLine(without)).length, 6 + 2);
+    assert.equal(csvFields(dataLine(withTotal)).length, 6 + 3);
+    assert.deepEqual(csvFields(dataLine(without)).slice(6), ['10,00', '20,00']);
+  });
 });

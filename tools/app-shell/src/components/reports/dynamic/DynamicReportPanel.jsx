@@ -10,6 +10,7 @@ import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx'
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 import ReportSelect from './ReportSelect.jsx';
 import { ReportIconButton } from './reportChrome.jsx';
+import { COMPARISONS } from './reportColumns.js';
 import { useUI } from '@/i18n';
 import { cn } from '@/lib/utils';
 
@@ -32,11 +33,6 @@ export const SHORT_END_SHORTCUT_KEYS = Object.freeze({
   lastQuarterEnd: 'stockReportLastQuarterEnd',
   lastFiscalYearEnd: 'stockReportLastYearEnd',
 });
-const COMPARISONS = [
-  ['', 'dynamicReportNoComparison'],
-  ['same-last-year', 'dynamicReportSamePeriodLastYear'],
-  ['previous', 'dynamicReportPreviousPeriod'],
-];
 
 const COLUMN_OPTIONS = [
   ['total', 'dynamicReportColumnsTotal'],
