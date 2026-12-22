@@ -23,6 +23,10 @@ Every dynamic report renders in one layout, so a design change is made once. Thr
 | `drill` | boolean | `true` | `false`: no row opens the ledger or the result explanation, and the sheets are not mounted. The view nulls the row handlers; the layout cannot stop a click inside the body |
 | `drillWidth` | positive number (px) | none | The width the side drill-down opens at on a desktop screen (ETP-6711). Absent or invalid: the panel keeps its own width. It is only the **starting** width: the drill sheets (`DynamicDrillPanel`, `DynamicStockDrillPanel`) are resizable, the user drags the inner edge (or uses the arrow keys on the handle, `role="separator"`) and the width is kept per browser (`localStorage`, key `report-drill` for the account / ledger / journal drill, `stock-drill` for the Stock report) and wins over this value. Clamped between the panel's minimum and 95 vw; not resizable below `sm`. Stock does not declare it |
 
+## When a change queries (ETP-6510)
+
+`useReportQuery` waits 300 ms after the last change by default. `DynamicReportView`, `DynamicLedgerView` and `DynamicStockView` pass `debounceMs: 0`: their controls commit explicitly (pick, Enter, click), so the wait only delayed the answer. Keep the default in a view that sends typed text on every key. Quick clicks send one request each: the view aborts the older one and the report server cancels its SQL (`report-query.md` in `schema_forge_core`).
+
 ## How a report joins the engine (ETP-6084)
 
 Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet) reads a `report-periods` tree. A **chart-tree** report (Trial Balance) reads the chart of accounts directly; it declares:

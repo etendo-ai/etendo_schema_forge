@@ -110,6 +110,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('DynamicStockView', () => {
+  it('a confirmed filter queries at once (ETP-6510)', async () => {
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    expect(stockQueries()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Warehouse_ID'));
+    await new Promise((r) => setTimeout(r, 100)); // well under QUERY_DEBOUNCE_MS
+    expect(stockQueries()).toHaveLength(2);
+    expect(stockQueries().at(-1).M_Warehouse_ID).toBe('W1');
+  });
+
   it('opens on today, grouped by warehouse, sending the org, the date and the defaults', async () => {
     renderView();
     await waitFor(() => expect(stockQueries()).toHaveLength(1));

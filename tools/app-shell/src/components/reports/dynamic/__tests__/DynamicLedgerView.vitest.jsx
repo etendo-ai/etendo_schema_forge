@@ -98,6 +98,17 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); cleanup(); clearSessionIdentity(); });
 
 describe('DynamicLedgerView — account blocks (ETP-6512)', () => {
+  it('a confirmed filter queries at once (ETP-6510)', async () => {
+    const queries = () => apiFetchMock.mock.calls.filter(([url]) => url.endsWith('/report-general-ledger/query')).map(([, init]) => JSON.parse(init.body).params);
+    renderView();
+    await loaded();
+    expect(queries()).toHaveLength(1);
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__dateFrom'), { target: { value: '2026-02-01' } });
+    await new Promise((r) => setTimeout(r, 100)); // well under QUERY_DEBOUNCE_MS
+    expect(queries()).toHaveLength(2);
+    expect(queries().at(-1).dateFrom).toBe('2026-02-01');
+  });
+
   it('renders one block per account in code order, open by default, with opening, lines and running balance', async () => {
     renderView();
     await loaded();
