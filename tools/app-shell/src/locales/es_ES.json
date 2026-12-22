@@ -28006,6 +28006,8 @@
     "dynamicReportAsOfChip": "Balance a",
     "dynamicReportSameDateLastYear": "Misma fecha del año anterior ({date})",
     "dynamicReportPreviousFiscalYearClose": "Cierre del ejercicio anterior ({date})",
+    "dynamicReportSameDateLastYearPeriods": "Misma fecha del año anterior",
+    "dynamicReportPreviousFiscalYearClosePeriods": "Cierre del ejercicio anterior",
     "dynamicReportSheetBalanced": "Cuadra: el activo es igual al patrimonio neto y pasivo.",
     "dynamicReportSheetUnbalanced": "El balance no cuadra.",
     "dynamicReportSheetPartial": "Resultado parcial: con un filtro de contacto o producto el balance puede no cuadrar.",

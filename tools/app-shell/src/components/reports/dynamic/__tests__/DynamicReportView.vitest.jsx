@@ -1116,6 +1116,19 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
       }
     });
 
+    it('a report without periodTotal false (P&L): the Mes PDF is landscape, sends no periodTotal and keeps the Total group (ETP-6292)', async () => {
+      await renderPeriods();
+      choose('DynamicReportPanel__columns', 'month');
+      await settle();
+      expect(groupLabels()).toContain('dynamicReportColumnsTotal');
+      const pdf = await exportAs('pdf');
+      expect(pdf.showLandscape).toBe('true');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      const csv = await exportAs('csv');
+      expect(csv).not.toHaveProperty('showLandscape');
+      expect(csv).not.toHaveProperty('periodTotal');
+    });
+
     it('the PDF carries the screen\'s headline cards as `kpis`; Excel and CSV do not', async () => {
       await renderPeriods();
       choose('DynamicReportPanel__year', 'Y25');
@@ -2336,6 +2349,60 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
     it('a heading with no account under it stays plain text', async () => {
       renderBs();
       expect((await openNode('A1')).queryByTestId('DynamicReportTable__ledger')).toBeNull();
+    });
+  });
+
+  describe('Mes / Trimestre columns (ETP-6292)', () => {
+    const BS_COLUMNS = { ...BS, parameters: [...BS.parameters, { name: 'columns', type: 'string', hidden: true, periodTotal: false }] };
+    const renderBody = (format) => {
+      const call = apiFetchMock.mock.calls.filter(([u]) => u.endsWith('/render')).at(-1);
+      const body = JSON.parse(call[1].body);
+      expect(body.format).toBe(format);
+      return body.params;
+    };
+    const exportAs = async (format) => {
+      fireEvent.click(screen.getByTestId(`DynamicReportView__export-${format}`));
+      await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+      globalThis.URL.createObjectURL.mockClear();
+      return renderBody(format);
+    };
+    const toMonths = async () => {
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+      await waitFor(() => expect(bsQueries().at(-1).columns).toBe('month'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+    };
+    const groupLabels = () => screen.getAllByTestId('DynamicReportTable__group').map((th) => th.textContent);
+
+    it('periodTotal false: no Total group, the compare chip names the rule without a date, the PDF is landscape, every export says periodTotal false', async () => {
+      queryAnswer = (params) => (params.columns === 'month' ? periodAnswer(params) : bsAnswer()(params));
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      await toMonths();
+      expect(bsQueries().at(-1).dateFrom).toBe('2026-07-01'); // Desde is the first column, not clamped to the ledger start
+      expect(groupLabels().length).toBeGreaterThan(0);
+      expect(groupLabels()).not.toContain('dynamicReportColumnsTotal');
+      expect(screen.getByTestId('DynamicReportView__chip-period')).not.toHaveTextContent('dynamicReportAsOfChip');
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+      await waitFor(() => expect(screen.getByTestId('DynamicReportView__chip-compare')).toHaveTextContent('dynamicReportSameDateLastYearPeriods'));
+      expect(screen.getByTestId('DynamicReportView__chip-compare')).not.toHaveTextContent('01/');
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+      const pdf = await exportAs('pdf');
+      expect(pdf).toMatchObject({ showLandscape: 'true', periodTotal: 'false' });
+      const xlsx = await exportAs('xlsx');
+      expect(xlsx.periodTotal).toBe('false');
+      expect(xlsx).not.toHaveProperty('showLandscape');
+    });
+
+    it('Total mode keeps the balance at a date: no periodTotal, no landscape', async () => {
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      const pdf = await exportAs('pdf');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      expect(pdf).not.toHaveProperty('showLandscape');
     });
   });
 
