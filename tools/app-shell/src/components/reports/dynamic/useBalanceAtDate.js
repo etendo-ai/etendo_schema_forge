@@ -2,6 +2,8 @@ import { useCallback, useMemo } from 'react';
 import { compareDates, compareRulesOf, endShortcutDate, fiscalYearStart, ledgerStartFor, matchingEndShortcut } from './dynamicDates.js';
 
 const COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLastYear', previousFiscalYearClose: 'dynamicReportPreviousFiscalYearClose' };
+/** ETP-6292: in Mes / Trimestre each column compares on its own date, so the labels name the rule, not one date. */
+const PERIOD_COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLastYearPeriods', previousFiscalYearClose: 'dynamicReportPreviousFiscalYearClosePeriods' };
 
 /**
  * ETP-6083 — everything a report that is a balance AT A DATE adds to the view, all from its contract (`dateFrom.role = 'ledgerStart'`,
@@ -12,19 +14,23 @@ const COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLastYear', 
  *  - `withLedgerStart(patch)`: keeps Desde inside the fiscal year of Hasta; moving Hasta to another year brings it to that year's start;
  *  - `drillRange(drill)`: the ledger's range for the clicked cell: from Desde (current bucket) or the year start (compared one) to the cell's date;
  *  - `shortcut` / `endShortcutDates` / `onEndShortcut`: the end-date shortcuts.
+ *
+ * ETP-6292 `periodMode` (Mes / Trimestre): Desde is the first column, so it is taken as it is (no clamp) and asked for;
+ * the comparison labels name the rule without a date, since each column compares on its own.
  */
-export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years, state, today, fmt, ui }) {
+export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years, state, today, fmt, ui, periodMode = false }) {
   const rules = useMemo(() => compareRulesOf(compareModes, years), [compareModes, years]);
-  const queryFrom = ledgerStart && state.dateTo ? fiscalYearStart(years, state.dateTo) : state.dateFrom;
+  const atDate = ledgerStart && !periodMode;
+  const queryFrom = atDate && state.dateTo ? fiscalYearStart(years, state.dateTo) : state.dateFrom;
 
   const withLedgerStart = useCallback((patch) => {
-    if (!ledgerStart || !('dateTo' in patch || 'dateFrom' in patch)) return patch;
+    if (!atDate || !('dateTo' in patch || 'dateFrom' in patch)) return patch;
     const dateTo = patch.dateTo ?? state.dateTo;
     const yearChanged = fiscalYearStart(years, dateTo) !== fiscalYearStart(years, state.dateTo);
     let wanted = yearChanged ? '' : state.dateFrom;
     if ('dateFrom' in patch) wanted = patch.dateFrom;
     return { ...patch, dateFrom: ledgerStartFor(years, wanted, dateTo) };
-  }, [ledgerStart, years, state.dateFrom, state.dateTo]);
+  }, [atDate, years, state.dateFrom, state.dateTo]);
 
   const drillRange = useCallback((drill) => {
     if (!drill || !ledgerStart) return drill?.range ?? null;
@@ -41,11 +47,12 @@ export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, year
     return [
       ['', ui('dynamicReportNoComparison')],
       ...[['sly', 'same-last-year'], ['prev', 'previous']].flatMap(([mode, value]) => {
-        const key = COMPARE_LABEL_KEYS[rules.modes[mode]];
-        return key && dates[mode] ? [[value, ui(key, { date: fmt(dates[mode]) })]] : [];
+        const key = (periodMode ? PERIOD_COMPARE_LABEL_KEYS : COMPARE_LABEL_KEYS)[rules.modes[mode]];
+        if (!key || !dates[mode]) return [];
+        return [[value, periodMode ? ui(key) : ui(key, { date: fmt(dates[mode]) })]];
       }),
     ];
-  }, [rules, state.dateTo, ui, fmt]);
+  }, [rules, state.dateTo, ui, fmt, periodMode]);
 
   const shortcut = endShortcuts ? matchingEndShortcut(state.dateTo, endShortcuts, today, years) : null;
   const endShortcutDates = useMemo(

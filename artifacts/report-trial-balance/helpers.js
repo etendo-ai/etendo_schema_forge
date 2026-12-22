@@ -10,3 +10,9 @@
 // (CWE-1236, ADR-0004). template-csv.hbs keeps calling {{{csvField x}}}
 // unchanged; the canonical helper now also prefixes an apostrophe when the
 // value starts with a formula trigger.
+
+// ETP-6293 — "sep 26 Comparado": a period's label plus a sub-column caption, for the single header row of the
+// CSV export by month / quarter (same helper as balance-sheet / profit-loss).
+function periodCaption(label, caption) {
+  return label + ' ' + caption;
+}

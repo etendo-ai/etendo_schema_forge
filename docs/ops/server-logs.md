@@ -108,7 +108,8 @@ scripts/tail-logs.sh --service rds-proxy --env production --since 1h --all
 
 Both services write one JSON object per line (`level`, `service`, `msg`, ...). A request is `"msg":"request"`
 with `status`, `route`, `duration_ms` and `request_id`; an error has `"level":"error"` with `error.stack`
-inside the same line. Use a CloudWatch JSON filter pattern as `--pattern`:
+inside the same line. In `ai-bff`, chat failures are `"msg":"chat request failed"`, `"model stream error"` or
+`"bad request"` (`warn`); they carry `stage`, `code` and stack frames, never the error message. Use a CloudWatch JSON filter pattern as `--pattern`:
 
 ```bash
 scripts/tail-logs.sh --service public-api --env production --since 1h --pattern '{ $.status >= 500 }'
