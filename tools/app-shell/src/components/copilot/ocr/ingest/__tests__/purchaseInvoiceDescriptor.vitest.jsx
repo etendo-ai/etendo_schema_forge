@@ -495,6 +495,34 @@ describe('purchaseInvoiceDescriptor', () => {
           expect(await nameOf({ addressLine1: 'Calle 1', city: '.Madrid' })).toBe('Madrid, Calle 1');
         });
 
+        it('drops the spaces and commas a cut leaves at its end, however many, and a trailing run never lengthens the name', async () => {
+          // room = 60 - 6 - 2 = 52 characters of line: the cut ends inside a run of spaces, of commas, or of both
+          expect(await nameOf({ addressLine1: `${'a'.repeat(40)}${' '.repeat(30)}zz`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(40)}`);
+          expect(await nameOf({ addressLine1: `${'a'.repeat(40)}${','.repeat(30)}zz`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(40)}`);
+          expect(await nameOf({ addressLine1: `${'a'.repeat(10)}${' ,'.repeat(60)}`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(10)}`);
+          // no city: the line is cut to 60 first
+          expect(await nameOf({ addressLine1: `${'a'.repeat(10)}${', '.repeat(40)}` })).toBe('a'.repeat(10));
+          // a city that is itself a run of them: cut to 60, then the run goes
+          expect(await nameOf({ addressLine1: 'Calle 1', city: `Madrid${' ,'.repeat(50)}` })).toBe('Madrid');
+        });
+
+        it('a very long trailing run of spaces and commas gives the same name, still within 60 characters, without hanging', async () => {
+          const run = ' ,'.repeat(100_000);
+          const started = Date.now();
+          const withCity = await nameOf({ addressLine1: `${'a'.repeat(10)}${run}`, city: 'Madrid' });
+          const noCity = await nameOf({ addressLine1: `${'a'.repeat(10)}${run}` });
+          const cityRun = await nameOf({ addressLine1: 'Calle 1', city: `Madrid${run}` });
+          expect(withCity).toBe(`Madrid, ${'a'.repeat(10)}`);
+          expect(noCity).toBe('a'.repeat(10));
+          expect(cityRun).toBe('Madrid');
+          for (const name of [withCity, noCity, cityRun]) {
+            expect(name.length).toBeLessThanOrEqual(60);
+            expect(name).not.toMatch(/[ ,]$/);
+          }
+          // A generous bound: only a quadratic scan of the 200k characters could miss it.
+          expect(Date.now() - started).toBeLessThan(5000);
+        });
+
         it('keeps a trailing semicolon: only spaces and commas are dropped', async () => {
           expect(await nameOf({ addressLine1: `${'a'.repeat(51)};bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)};`);
         });

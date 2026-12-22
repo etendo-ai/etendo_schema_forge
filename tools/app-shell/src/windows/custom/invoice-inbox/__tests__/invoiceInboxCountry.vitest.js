@@ -69,6 +69,33 @@ describe('countryIso — tolerant reading of a dressed name (ETP-6843)', () => {
   });
 });
 
+describe('countryIso — what a printed line leaves at its end (whitespace . , ; :)', () => {
+  it.each([
+    ['República Argentina   .', 'AR'], ['Rep. Argentina ;:', 'AR'], ['República Argentina ,.;: ', 'AR'], ['Argentina \t\n.', 'AR'],
+    ['España ,.;:', 'ES'], ['Reino de España  .', 'ES'], ['Buenos Aires, República Argentina .;', 'AR'],
+  ])('%j resolves like the clean name: %s', (printed, iso) => {
+    expect(countryIso(printed)).toBe(iso);
+  });
+
+  it.each([
+    ['República de China  .'], ['Republic of China ;:'], ['Rep. de China ,'], ['Rep. ES ,.'], ['República de ES  ;'], ['ES .'],
+  ])('%j still gives null: a name that dressing would turn into another country, or a bare code, is not a name', (printed) => {
+    expect(countryIso(printed)).toBeNull();
+  });
+
+  it('a very long run of separators ends quickly, with or without a name in front of it', () => {
+    const run = ' .,;:'.repeat(20_000); // 100k characters
+    const started = Date.now();
+    expect(countryIso(run)).toBeNull();
+    expect(countryIso(`República Argentina${run}`)).toBe('AR');
+    expect(countryIso(`Argentina${run}`)).toBe('AR');
+    expect(countryIso(`Republic of China${run}`)).toBeNull();
+    expect(countryIso(`Atlantis${run}`)).toBeNull();
+    // A generous bound: only a quadratic scan of the 100k characters could miss it.
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
 describe('countryIso caching', () => {
   it('builds one Intl.DisplayNames per language, however many lookups', () => {
     const real = Intl.DisplayNames;

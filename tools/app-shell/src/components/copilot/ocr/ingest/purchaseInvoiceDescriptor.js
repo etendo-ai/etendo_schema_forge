@@ -358,8 +358,11 @@ async function requestDefaultTax({ token, apiBaseUrl, taxContext, partnerAddress
 const LOCATION_NAME_MAX_LENGTH = 60;
 const LOCATION_NAME_SEPARATOR = ', ';
 
+/** The text without the spaces and commas at its end (a linear scan: no regex that can backtrack on a long run of them). */
 function stripTrailing(text) {
-  return text.replace(/[ ,]+$/, '');
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === ',')) end -= 1;
+  return text.slice(0, end);
 }
 
 function shortenedLocationName(city, line) {

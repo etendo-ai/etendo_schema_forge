@@ -54,7 +54,10 @@ export function ConversionRatesText({ textKey, params = {}, testId = 'invoice-in
   const { groupKey, itemKey } = conversionRatesMenuPath(capabilities);
   const label = `${tMenu(groupKey)} \u203A ${tMenu(itemKey)}`;
   const path = canOpenWindow(windowAccess, CONVERSION_RATES_WINDOW_ID)
-    ? <InboxWindowLink to={CONVERSION_RATES_ROUTE} testId={testId}>{label}</InboxWindowLink>
+    ? <InboxWindowLink
+    to={CONVERSION_RATES_ROUTE}
+    testId={testId}
+    data-testid="InboxWindowLink__b38133">{label}</InboxWindowLink>
     : <b className="font-semibold" data-testid={`${testId}-plain`}>{label}</b>;
   return <>{parts[0]}{path}{parts[1]}</>;
 }
@@ -69,5 +72,10 @@ export function ContactLink({ vendorId, testId = 'invoice-inbox-vendor-contact-l
   const ui = useUI();
   const windowAccess = useWindowAccessSafe();
   if (!vendorId || !canOpenWindow(windowAccess, CONTACTS_WINDOW_ID)) return null;
-  return <InboxWindowLink to={contactPath(vendorId)} testId={testId}>{ui('invoiceInboxBlockerVendorAddressOpenContact')}</InboxWindowLink>;
+  return (
+    <InboxWindowLink
+      to={contactPath(vendorId)}
+      testId={testId}
+      data-testid="InboxWindowLink__b38133">{ui('invoiceInboxBlockerVendorAddressOpenContact')}</InboxWindowLink>
+  );
 }

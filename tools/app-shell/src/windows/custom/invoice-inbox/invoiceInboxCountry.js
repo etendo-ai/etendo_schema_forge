@@ -104,16 +104,28 @@ const COUNTRY_PREFIX = new RegExp(
 const NEVER_STRIPPED = Object.freeze(new Set(['republica de china', 'republic of china', 'rep. de china', 'rep de china']));
 const SEGMENT_SEPARATOR = /[,·]/;
 
+/** Whether a character is one of the whitespace, `.`, `,`, `;`, `:` a printed line leaves at its end. */
+function isTrailingSeparator(char) {
+  return '.,;:'.includes(char) || /\s/.test(char);
+}
+
+/** The text without those characters at its end: a linear scan, so a long run of them cannot make a regex backtrack. */
+function trimTrailingSeparators(text) {
+  let end = text.length;
+  while (end > 0 && isTrailingSeparator(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
 /** A name only (never a bare two-letter code: "Rep. ES" is not a country), after trimming what a printed line leaves around it. */
 function nameOnlyIso(text) {
-  const key = normalizeLabel(text).replace(/[\s.,;:]+$/, '');
+  const key = trimTrailingSeparators(normalizeLabel(text));
   if (key.length < 3) return null;
   return nameIndex().get(key) ?? null;
 }
 
 /** The text without its leading "República de…" / "Reino de…" dressing, or null when it has none (or must keep it). */
 function withoutCountryPrefix(text) {
-  const key = normalizeLabel(text).replace(/[\s.,;:]+$/, '');
+  const key = trimTrailingSeparators(normalizeLabel(text));
   if (NEVER_STRIPPED.has(key)) return null;
   const rest = key.replace(COUNTRY_PREFIX, '');
   return rest !== key && rest !== '' ? rest : null;
