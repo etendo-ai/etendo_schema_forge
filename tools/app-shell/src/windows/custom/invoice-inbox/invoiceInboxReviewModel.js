@@ -750,8 +750,24 @@ function localSetHeader(doc, op, hint) {
     next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
     next.proposedPaymentTerms = null;
   }
+  if ('paymentMethodId' in op) {
+    // The user's own choice: it ends the ambiguity and the "the document says" hint is moot.
+    next.paymentMethod = op.paymentMethodId ? { id: op.paymentMethodId, name: hint.name } : null;
+    next.paymentMethodSource = 'manual';
+    next.paymentMethodCandidates = [];
+    next.paymentMethodSuggestions = [];
+    delete next.paymentMethodSimilarity;
+  }
   resetLocalPaymentNotices(next, op);
-  return { ...doc, header: next };
+  const updated = { ...doc, header: next };
+  return op.paymentMethodId ? withoutMissingCode(updated, 'paymentMethod') : updated;
+}
+
+/** The document without one `validation.missing` code (the footer counter and the field error follow it); a rollback re-reads the server answer. */
+function withoutMissingCode(doc, code) {
+  const missing = doc.validation?.missing;
+  if (!Array.isArray(missing) || !missing.includes(code)) return doc;
+  return { ...doc, validation: { ...doc.validation, missing: missing.filter((item) => item !== code) } };
 }
 
 /** Chosen currency: manual source; the unavailable-currency flag and the ambiguous-symbol notices no longer apply. */

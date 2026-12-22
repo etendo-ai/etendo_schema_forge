@@ -1,4 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPayment.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPaymentMethod.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxPaymentMethod.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxCurrency.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewModel.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewDrawer.jsx
@@ -997,6 +999,153 @@ describe('editing — Marcar como revisada', () => {
     await act(async () => { await Promise.resolve(); });
     expect(posts.some((p) => p.url.endsWith('/mark-reviewed'))).toBe(false);
     expect(tid('invoice-inbox-review-save-error')).toBeInTheDocument();
+  });
+});
+
+describe('editing — payment method', () => {
+  const method = 'invoice-inbox-review-payment-method';
+  const source = `${method}-source`;
+  const withMethod = (header, missing = []) => makeReview({}, { header, validation: { missing } });
+  const printedMethod = (over = {}) => ({ paymentMethod: { id: 'M1', name: 'Transferencia' }, paymentMethodSource: 'printed', ...over });
+  const unresolved = (over = {}) => ({ paymentMethod: null, paymentMethodSource: null, paymentMethodRaw: 'Bizum', ...over });
+  // Empty: the search input; with a value: the chip that opens the same dropdown.
+  const openSelector = () => {
+    const input = maybe(`field-${method}`) ?? tid(`field-${method}-chip`);
+    fireEvent.focus(input); fireEvent.click(input);
+  };
+
+  it('renders ONE selector (no radio list, no "see more") before the payment terms', async () => {
+    await mountLoaded(withMethod(unresolved({ paymentMethodSuggestions: [
+      { id: 'A', name: 'Efectivo', similarity: 73 }, { id: 'B', name: 'Recibo', similarity: 67 }, { id: 'C', name: 'Cheque', similarity: 50 }, { id: 'D', name: 'Giro', similarity: 45 },
+    ] }), ['paymentMethod']));
+    expect(tid(`field-${method}`)).toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByText(/ver \d+ más/i)).toBeNull();
+    expect(tid(`${method}-field`)).toHaveTextContent(L('invoiceInboxReviewPaymentMethod'));
+    expect(tid(`${method}-field`)).toHaveTextContent('*');
+    const terms = tid('invoice-inbox-review-payment-terms-field');
+    expect(tid(`${method}-field`).compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ['printed', 'invoiceInboxReviewSourceOcr', 'del documento'],
+    ['history', 'invoiceInboxReviewPaymentMethodSourceHistory', 'según tus últimas facturas'],
+    ['vendor', 'invoiceInboxReviewPaymentMethodSourceVendor', 'del proveedor'],
+    ['default', 'invoiceInboxReviewSourceDefault', 'por defecto'],
+    ['manual', 'invoiceInboxReviewSourceManual', 'elegido por ti'],
+  ])('source %s shows the tag "%s"', async (src, key, text) => {
+    await mountLoaded(withMethod(printedMethod({ paymentMethodSource: src })));
+    expect(tid(source)).toHaveTextContent(L(key));
+    expect(tid(source)).toHaveTextContent(text);
+  });
+
+  it('a method chosen by similarity shows the Copilot chip with its percent, or without it when the answer has none', async () => {
+    const { unmount } = await mountLoaded(withMethod(printedMethod({ paymentMethodSource: 'similar', paymentMethodSimilarity: 88 })));
+    expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewProductMatchSuggestedSimilarity', { similarity: 88 }));
+    expect(tid(source)).toHaveTextContent(/Copilot/);
+    unmount();
+    await mountLoaded(withMethod(printedMethod({ paymentMethodSource: 'similar', paymentMethodSimilarity: null })));
+    expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewProductMatchSuggested'));
+    expect(tid(source).textContent).not.toMatch(/\d/);
+  });
+
+  it('no method and no source: no tag, nothing missing: no error and no invalid state', async () => {
+    await mountLoaded(withMethod(printedMethod({ paymentMethodSource: null })));
+    expect(maybe(source)).toBeNull();
+    expect(maybe(`${method}-error`)).toBeNull();
+    expect(tid(`${method}-control`)).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a missing method ALWAYS shows the red error and the invalid state, with or without suggestions, plus the document hint', async () => {
+    const { unmount } = await mountLoaded(withMethod(unresolved(), ['paymentMethod']));
+    expect(tid(`${method}-error`)).toHaveTextContent(L('invoiceInboxReviewPaymentMethodRequired'));
+    expect(tid(`${method}-control`)).toHaveAttribute('aria-invalid', 'true');
+    expect(tid(`${method}-raw`)).toHaveTextContent(L('invoiceInboxReviewPaymentMethodRaw', { text: 'Bizum' }));
+    expect(tid('invoice-inbox-review-pending')).toHaveTextContent(L('invoiceInboxReviewPendingOne', { count: 1 }));
+    unmount();
+    await mountLoaded(withMethod(unresolved({ paymentMethodSuggestions: [{ id: 'A', name: 'Efectivo', similarity: 73 }] }), ['paymentMethod']));
+    expect(tid(`${method}-error`)).toHaveTextContent(L('invoiceInboxReviewPaymentMethodRequired'));
+    expect(tid(`${method}-control`)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a long document text is truncated in the layout and keeps the full text in the title; a resolved method shows no hint', async () => {
+    const long = 'Pago mediante transferencia a la cuenta indicada al pie '.repeat(5).trim();
+    const { unmount } = await mountLoaded(withMethod(unresolved({ paymentMethodRaw: long }), ['paymentMethod']));
+    expect(tid(`${method}-raw`)).toHaveAttribute('title', long);
+    expect(tid(`${method}-raw`)).toHaveClass('truncate');
+    unmount();
+    await mountLoaded(withMethod(printedMethod({ paymentMethodRaw: 'Transferencia' })));
+    expect(maybe(`${method}-raw`)).toBeNull();
+  });
+
+  it('the dropdown lists the suggestions first in their order, the others in server order, with the percent only from 40', async () => {
+    pickerItems([
+      { id: 'S1', name: 'Server one' }, { id: 'B', name: 'Beta', label: 'Beta' }, { id: 'S2', name: 'Server two' },
+      { id: 'A', name: 'Alfa' }, { id: 'S3', name: 'Server three' },
+    ]);
+    await mountLoaded(withMethod(unresolved({ paymentMethodSuggestions: [
+      { id: 'A', name: 'Alfa', similarity: 73 }, { id: 'B', name: 'Beta', similarity: 39 },
+    ] }), ['paymentMethod']));
+    openSelector();
+    await screen.findByTestId(`option-${method}-A`);
+    const ids = screen.getAllByTestId(/^option-invoice-inbox-review-payment-method-/).map((el) => el.getAttribute('data-testid').replace(`option-${method}-`, ''));
+    expect(ids).toEqual(['A', 'B', 'S1', 'S2', 'S3']);
+    expect(tid(`${method}-option-A-similarity`)).toHaveTextContent('73%');
+    expect(maybe(`${method}-option-B-similarity`)).toBeNull();
+    expect(maybe(`${method}-option-S1-similarity`)).toBeNull();
+    expect(mockPickerFetch.mock.calls.map(([url]) => String(url))).toContainEqual(expect.stringContaining('/purchase-invoice/header/selectors/FIN_Paymentmethod_ID'));
+  });
+
+  it('picking a method commits setHeader {paymentMethodId}, drops the error and decreases the pending counter', async () => {
+    pickerItems([{ id: 'M9', name: 'Efectivo', label: 'Efectivo' }]);
+    await mountLoaded(withMethod(unresolved(), ['paymentMethod', 'paymentTerms']));
+    expect(tid('invoice-inbox-review-pending')).toHaveTextContent(L('invoiceInboxReviewPendingMany', { count: 2 }));
+    openSelector();
+    fireEvent.mouseDown(await screen.findByTestId(`option-${method}-M9`));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', paymentMethodId: 'M9' }]));
+    await waitFor(() => expect(tid('invoice-inbox-review-pending')).toHaveTextContent(L('invoiceInboxReviewPendingOne', { count: 1 })));
+    expect(maybe(`${method}-error`)).toBeNull();
+    expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewSourceManual'));
+    expect(maybe(`${method}-raw`)).toBeNull();
+  });
+
+  it('when the method was the only pending field, confirm is disabled until a method is picked', async () => {
+    pickerItems([{ id: 'M9', name: 'Efectivo', label: 'Efectivo' }]);
+    await mountLoaded(withMethod(unresolved(), ['paymentMethod']), { onConfirmed: vi.fn() });
+    expect(tid('invoice-inbox-review-confirm')).toBeDisabled();
+    openSelector();
+    fireEvent.mouseDown(await screen.findByTestId(`option-${method}-M9`));
+    await waitFor(() => expect(maybe('invoice-inbox-review-pending')).toBeNull());
+    await waitFor(() => expect(tid('invoice-inbox-review-confirm')).toBeEnabled());
+  });
+
+  it('picking the SAME shown method chosen by similarity commits it (accepting the guess): it becomes manual', async () => {
+    pickerItems([{ id: 'M1', name: 'Transferencia', label: 'Transferencia' }]);
+    await mountLoaded(withMethod(printedMethod({ paymentMethodSource: 'similar', paymentMethodSimilarity: 88 })));
+    openSelector();
+    fireEvent.mouseDown(await screen.findByTestId(`option-${method}-M1`));
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', paymentMethodId: 'M1' }]));
+    await waitFor(() => expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewSourceManual')));
+  });
+
+  it('picking the SAME shown method from any other source is a no-op', async () => {
+    pickerItems([{ id: 'M1', name: 'Transferencia', label: 'Transferencia' }]);
+    await mountLoaded(withMethod(printedMethod({ paymentMethodSource: 'printed' })));
+    openSelector();
+    fireEvent.mouseDown(await screen.findByTestId(`option-${method}-M1`));
+    await act(async () => { await Promise.resolve(); });
+    expect(editOps()).toEqual([]);
+    expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewSourceOcr'));
+  });
+
+  it('a locked document renders no selector control, but still shows the method name and its tag', async () => {
+    await mountLoaded(makeReview({ status: 'CONFIRMED', editable: false, invoice: { id: 'I1', documentNo: 'F-1' } }, { header: printedMethod() }));
+    expect(maybe(`${method}-control`)).toBeNull();
+    expect(maybe(`field-${method}`)).toBeNull();
+    expect(tid(`${method}-field`)).toHaveTextContent(L('invoiceInboxReviewPaymentMethod'));
+    expect(tid(method)).toHaveValue('Transferencia');
+    expect(tid(source)).toHaveTextContent(L('invoiceInboxReviewSourceOcr'));
+    expect(maybe(`${method}-error`)).toBeNull();
   });
 });
 
