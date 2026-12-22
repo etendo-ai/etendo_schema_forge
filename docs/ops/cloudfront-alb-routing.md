@@ -310,13 +310,19 @@ else
     --function-code "fileb://$CODE" > fn-new.json
 fi
 
-# 4. Test in DEVELOPMENT: expect statusCode 404 for the first URI, a forwarded request for the second.
-for uri in /etendo/sws/login /etendo/sws/go/login; do
-  jq -n --arg uri "$uri" '{version:"1.0",context:{eventType:"viewer-request"},viewer:{ip:"198.51.100.1"},
+# 4. Test in DEVELOPMENT. Stops before publishing unless the login path gets a 404 and the SPA login
+# path is forwarded, both without a function error (test-function itself exits 0 on a failing function).
+check_function() {   # $1 = URI, $2 = jq condition on the function output
+  jq -n --arg uri "$1" '{version:"1.0",context:{eventType:"viewer-request"},viewer:{ip:"198.51.100.1"},
     request:{method:"POST",uri:$uri,headers:{},querystring:{},cookies:{}}}' > event.json
   aws cloudfront test-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)" \
-    --stage DEVELOPMENT --event-object fileb://event.json --query 'TestResult.[FunctionOutput,ComputeUtilization,FunctionErrorMessage]'
-done
+    --stage DEVELOPMENT --event-object fileb://event.json > test.json
+  jq -c '.TestResult | [.FunctionOutput, .ComputeUtilization, .FunctionErrorMessage]' test.json
+  jq -e "(.TestResult.FunctionErrorMessage // \"\") == \"\" and (.TestResult.FunctionOutput | fromjson | $2)" \
+    test.json > /dev/null || { echo "STOP: function test failed for $1; nothing was published" >&2; exit 1; }
+}
+check_function /etendo/sws/login '.response.statusCode == 404'
+check_function /etendo/sws/go/login '.request.uri == "/etendo/sws/go/login"'
 
 # 5. Publish. If the function is already attached to /mcp and /oauth2/*, this is live for them at once.
 aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
@@ -328,12 +334,15 @@ jq --arg arn "$FN_ARN" '
   .DistributionConfig
   | .CacheBehaviors.Items |= map(
       if (.PathPattern == "/mcp" or .PathPattern == "/oauth2/*" or (.PathPattern | startswith("/etendo/")))
-      then .FunctionAssociations = {Quantity: 1, Items: [{EventType: "viewer-request", FunctionARN: $arn}]}
+      then
+        ([(.FunctionAssociations.Items // [])[] | select(.EventType != "viewer-request")]
+          + [{EventType: "viewer-request", FunctionARN: $arn}]) as $items
+        | .FunctionAssociations = {Quantity: ($items | length), Items: $items}
       else . end)
 ' dist-current.json > dist-after.json
-diff <(jq -S .DistributionConfig dist-current.json) <(jq -S . dist-after.json) || true   # review: only FunctionAssociations
+# Only the viewer-request association changes; viewer-response associations are kept.
+diff <(jq -S .DistributionConfig dist-current.json) <(jq -S . dist-after.json) || true
 
-# Stop if the diff removes an existing viewer-response association: step 6 replaces the whole list.
 aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-current.json)" \
   --distribution-config file://dist-after.json > /dev/null
 aws cloudfront wait distribution-deployed --id "$DIST_ID"
