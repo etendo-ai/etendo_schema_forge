@@ -177,6 +177,15 @@ describe('confirmToastText', () => {
     const t = confirmToastText({ ...base, total: 1, ok: [], failed: [{ code: 'duplicate_invoice' }] }, ui);
     assert.match(t.text, /reason=invoiceInboxConfirmReasonDuplicate/);
   });
+  it('a document that stopped because its vendor or product already exists names that reason (ETP-6843)', () => {
+    const vendor = confirmToastText({ ...base, total: 2, ok: [ok('FC1')], failed: [{ code: 'vendor_exists' }] }, ui);
+    assert.equal(vendor.tone, 'warning');
+    assert.match(vendor.text, /invoiceInboxConfirmPartialOne\(failed=1,reason=invoiceInboxConfirmReasonVendorExists\)$/);
+    const product = confirmToastText({ ...base, total: 1, ok: [], failed: [{ code: 'product_exists' }] }, ui);
+    assert.match(product.text, /reason=invoiceInboxConfirmReasonProductExists/);
+    const mixed = confirmToastText({ ...base, total: 3, ok: [ok('FC1')], failed: [{ code: 'vendor_exists' }, { code: 'product_exists' }] }, ui);
+    assert.match(mixed.text, /reason=invoiceInboxConfirmReasonSeveral/);
+  });
   it('no success at all is an error', () => {
     const t = confirmToastText({ ...base, total: 1, failed: [{ code: 'not_valid', reasonKey: 'invoiceInboxConfirmReasonNotValid' }] }, ui);
     assert.equal(t.tone, 'error');

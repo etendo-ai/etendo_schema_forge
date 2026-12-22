@@ -26,6 +26,7 @@ on:
       - main
 
 permissions:
+  actions: read
   contents: read
   checks: read
   statuses: read
@@ -96,8 +97,15 @@ jobs:
             const checkRuns = await github.paginate(github.rest.checks.listForRef, {
               owner, repo, ref: sha, per_page: 100,
             });
+            const workflowRuns = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner, repo, head_sha: sha, per_page: 100,
+            });
+            const scheduledSuites = new Set(
+              workflowRuns.filter(r => r.event === 'schedule').map(r => r.check_suite_id)
+            );
             const latestRuns = new Map();
             for (const run of checkRuns) {
+              if (scheduledSuites.has(run.check_suite?.id)) continue;
               const seen = latestRuns.get(run.name);
               if (!seen || run.id > seen.id) latestRuns.set(run.name, run);
             }

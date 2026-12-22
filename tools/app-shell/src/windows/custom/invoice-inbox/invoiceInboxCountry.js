@@ -76,14 +76,8 @@ function nameIndex() {
   return index;
 }
 
-/**
- * The ISO code of a country given as text: the code itself (`es`, `ES`) or its name in any known language ("Spain",
- * "Espana", "España", "Francia"). Null when it is neither, so the caller keeps the text it has.
- *
- * @param {string} printed the country as printed or as the selector labels it
- * @returns {string|null} the upper-case code
- */
-export function countryIso(printed) {
+/** The ISO code of a country given EXACTLY: the code itself (`es`, `ES`) or its name in a known language; null otherwise. */
+function exactCountryIso(printed) {
   const key = normalizeLabel(printed);
   if (!key) return null;
   const names = nameIndex();
@@ -92,6 +86,82 @@ export function countryIso(printed) {
     return ISO_CODE_SET.has(iso) ? iso : (CODE_ALIASES[key] ?? names.get(key) ?? null);
   }
   return names.get(key) ?? null;
+}
+
+/**
+ * The leading words that dress a country's name on a document without being part of it: "República [Federal|Oriental|
+ * Bolivariana|Islámica] [de|del|de la…]", "Rep.", "Republic of [the]", "Reino de…", "Kingdom of [the]". Matched on the
+ * NORMALIZED text (lower case, no accents). "República Argentina" has no connector, so it is optional.
+ */
+const COUNTRY_PREFIX = new RegExp(
+  '^(?:republica(?: (?:federal|oriental|bolivariana|islamica))?(?: (?:de la|de los|de las|del|de))?'
+  + '|rep\\.?(?: (?:de la|de los|de las|del|de))?'
+  + '|republic of(?: the)?'
+  + '|reino (?:de la|de los|de las|del|de)'
+  + '|kingdom of(?: the)?)\\s+',
+);
+/** Names whose prefix-stripped form is ANOTHER country: "Republic of China" is Taiwan, stripped it would read China. */
+const NEVER_STRIPPED = Object.freeze(new Set(['republica de china', 'republic of china', 'rep. de china', 'rep de china']));
+const SEGMENT_SEPARATOR = /[,·]/;
+
+/** Whether a character is one of the whitespace, `.`, `,`, `;`, `:` a printed line leaves at its end. */
+function isTrailingSeparator(char) {
+  return '.,;:'.includes(char) || /\s/.test(char);
+}
+
+/** The text without those characters at its end: a linear scan, so a long run of them cannot make a regex backtrack. */
+function trimTrailingSeparators(text) {
+  let end = text.length;
+  while (end > 0 && isTrailingSeparator(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/** A name only (never a bare two-letter code: "Rep. ES" is not a country), after trimming what a printed line leaves around it. */
+function nameOnlyIso(text) {
+  const key = trimTrailingSeparators(normalizeLabel(text));
+  if (key.length < 3) return null;
+  return nameIndex().get(key) ?? null;
+}
+
+/** The text without its leading "República de…" / "Reino de…" dressing, or null when it has none (or must keep it). */
+function withoutCountryPrefix(text) {
+  const key = trimTrailingSeparators(normalizeLabel(text));
+  if (NEVER_STRIPPED.has(key)) return null;
+  const rest = key.replace(COUNTRY_PREFIX, '');
+  return rest !== key && rest !== '' ? rest : null;
+}
+
+/**
+ * ETP-6843 — the country of a text that is NOT exactly a code or a known name, read tolerantly: "República
+ * Argentina", "Rep. Argentina", "Republic of Argentina", "Reino de España", "Buenos Aires, Argentina". Tried in this
+ * order, over the whole text and then over its LAST segment (after a comma or "·"): the name without its leading
+ * "República de…" / "Reino de…" words, which must be exactly a known country (case and accents ignored, never fuzzy).
+ * A name two regions share, or one nobody recognises, is null. The exact match always wins and is tried first by
+ * `countryIso`, so real names that start with "República" ("República Dominicana", "República Democrática del Congo")
+ * never reach this.
+ */
+function tolerantCountryIso(printed) {
+  const text = String(printed ?? '');
+  const segments = text.split(SEGMENT_SEPARATOR).map((part) => part.trim()).filter(Boolean);
+  const candidates = [text, ...(segments.length > 1 ? [segments[segments.length - 1]] : [])];
+  for (const candidate of candidates) {
+    const rest = withoutCountryPrefix(candidate);
+    const iso = (rest && nameOnlyIso(rest)) || nameOnlyIso(candidate);
+    if (iso) return iso;
+  }
+  return null;
+}
+
+/**
+ * The ISO code of a country given as text: the code itself (`es`, `ES`) or its name in any known language ("Spain",
+ * "Espana", "España", "Francia"), else — ETP-6843 — read tolerantly (see `tolerantCountryIso`: "República Argentina").
+ * Null when it is none of these, so the caller keeps the text it has.
+ *
+ * @param {string} printed the country as printed or as the selector labels it
+ * @returns {string|null} the upper-case code
+ */
+export function countryIso(printed) {
+  return exactCountryIso(printed) ?? tolerantCountryIso(printed);
 }
 
 /** The name of a country (ISO code) in the UI language, else in English, else the code; '' for a blank code. */

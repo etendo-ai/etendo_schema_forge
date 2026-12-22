@@ -264,6 +264,7 @@ export default function InvoiceInboxReviewViewer({ documentId, fileName, token =
               hideToolbar
               onNumPages={measure}
               contentPadding={CONTENT_PADDING}
+              errorMessage={ui('invoiceInboxReviewViewerPdfError')}
               data-testid="LazyPdfViewer__review-viewer" />
           </Suspense>
           </ViewerBoundary>
