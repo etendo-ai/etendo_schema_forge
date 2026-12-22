@@ -349,3 +349,7 @@ Over NEO/MCP, `user/user` declares two actions, for administrators only (com.ete
 - `defaultRole` is read-only for agents (ETP-5848, field-level `MCP_CONFIG.fields.readOnly`, MCP only): writing `Default_Ad_Role_ID` made `UserRoleAssignmentHandler` resync `AD_User_Roles` to that role, so an agent could give any user the client admin role around this window's promote/demote buttons. `etendo_update` now answers `422 read_only_field`; this window keeps its own path.
 
 **Verify:** `etendo_action(spec:"user", id:<a non-admin user>, action:"assignRoles", parameters:{templateRoleIds:[<Sales id from roles.available>]})` answers the Sales role; `roles` lists it; the window's chips show it.
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Supervisor drop-down and the Users and Contacts lists no longer include the platform (client 0) accounts (`admin`, `System`, …) for a tenant session. The backend filters them out of every `AD_User` selector and of the `user` and `contacts` list reads (`SupportUserSelectorPolicy`, `SupportUserExclusion`; see `com.etendoerp.go` `docs/neo-headless.md` §4.4). No frontend, decisions or contract change.

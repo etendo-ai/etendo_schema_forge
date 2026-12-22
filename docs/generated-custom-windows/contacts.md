@@ -2131,3 +2131,7 @@ backend half. SPA:
 `windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
 form + selector + `useEntity` chain, from payment method change to a clean header after save,
 with the account set and with the account already empty).
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Contacts supervisor drop-down and the Contacts list no longer include the platform (client 0) users (`admin`, `System`, …) for a tenant session. Backend-only (`SupportUserSelectorPolicy`, `SupportUserExclusion` in `com.etendoerp.go`); a contact opened by id still resolves.
