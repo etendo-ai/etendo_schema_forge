@@ -1917,6 +1917,41 @@ message as `detail`.
 The window itself is unchanged: `publicApi` only affects the public API manifest.
 Contract: `docs/public-api.md` §4.3 (*Customer and vendor*).
 
+## Public API — billing preferences — ETP-6822
+
+The public API publishes the billing preferences of the Financial tab. `decisions.json` exposes on
+`businessPartner` (all writable, `inout`, explicit public names):
+
+| Public field | Internal field | Lookup | Notes |
+|--------------|----------------|--------|-------|
+| `credit_limit` | `creditLimit` | — | JSON number. |
+| `price_list` | `priceList` | `GET /api/v1/contacts/lookups/price_list` | Sales price lists only: the reference itself filters `IsSOPriceList='Y'`, so no context is sent. |
+| `purchase_price_list` | `purchasePricelist` | `GET /api/v1/contacts/lookups/purchase_price_list` | Purchase price lists only (`IsSOPriceList='N'`, same reason). |
+| `payment_terms` | `paymentTerms` | `GET /api/v1/contacts/lookups/payment_terms` | No context. |
+| `purchase_payment_terms` | `pOPaymentTerms` | `GET /api/v1/contacts/lookups/purchase_payment_terms` | No context. |
+| `customer_blocking` | `customerBlocking` | — | JSON boolean. |
+| `vendor_blocking` | `vendorBlocking` | — | JSON boolean. |
+
+**App parity.** Every one is editable in the app's Financial tab, so every one is writable in the API.
+The app sets them once the contact exists; the API also accepts them on create.
+
+**Create no longer drops them.** A contact is saved without billing preferences: the app's form never sends
+the prefilled ones, and the server clears whatever its defaults pass puts in (`BusinessPartnerHandler`,
+`com.etendoerp.go`). Until ETP-6822 that strip also removed the values the caller sent on REST, REST batch
+and the public API, without a word (`payment_method` on a `POST` was dropped). Now the pre-hook records the
+billing keys the request carried and `completeFilteredWrite` clears, after the defaults pass and the callouts,
+only the others — the rule MCP already applied since ETP-5852 (M-106). The strip moved out of
+`NeoCrudHandler` (it branched on the `contacts` spec name) into the contact's customization.
+
+**Not published (out of V1).** The financial accounts (`account`, `pOFinancialAccount`: their selector depends on
+the payment method, so no fixed lookup), the SII default key and key list, TicketBAI's simplified invoice and the
+SEPA mandate (module-dependent; SEPA is also behind `sepa-remittances`).
+
+The window itself is unchanged: `publicApi` only affects the public API manifest (the regen only bumps the
+contract version, `0.18.0` to `0.19.0`).
+Evidence: `gateway/test/public-api-manifest.test.ts`, `BusinessPartnerHandlerTest` (`com.etendoerp.go`).
+Contract: `docs/public-api.md` §4.3 (*Billing preferences*) and §4.2.2.
+
 ## SEPA mandate (Financiero → «Mandato SEPA», ETP-6148, behind `sepa-remittances`)
 
 A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a **Mandato SEPA** section right after the SIF defaults. It reuses the two columns the OBSEPAD module (`org.openbravo.sepa.iso20022.coredirectdebit.customertobank`) adds to `C_BPartner`; Etendo GO adds no column.

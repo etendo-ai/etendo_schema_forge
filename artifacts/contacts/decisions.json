@@ -443,7 +443,8 @@
           "label": "Credit Limit",
           "grid": false,
           "section": "other",
-          "defaultExpr": "0"
+          "defaultExpr": "0",
+          "publicApi": { "exposed": true, "name": "credit_limit" }
         },
         "creditUsed": {
           "visibility": "readOnly",
@@ -505,7 +506,8 @@
           "reference": "PriceList",
           "inputMode": "selector",
           "section": "principal",
-          "displayLogic": "record.vendor"
+          "displayLogic": "record.vendor",
+          "publicApi": { "exposed": true, "name": "purchase_price_list", "lookup": true }
         },
         "pOPaymentMethod": {
           "visibility": "editable",
@@ -522,7 +524,8 @@
           "reference": "PaymentTerm",
           "inputMode": "selector",
           "section": "principal",
-          "displayLogic": "record.vendor"
+          "displayLogic": "record.vendor",
+          "publicApi": { "exposed": true, "name": "purchase_payment_terms", "lookup": true }
         },
         "taxCategory": {
           "visibility": "editable",
@@ -546,7 +549,8 @@
           "visibility": "editable",
           "form": false,
           "section": "principal",
-          "displayLogic": "record.vendor"
+          "displayLogic": "record.vendor",
+          "publicApi": { "exposed": true, "name": "vendor_blocking" }
         },
         "customer": {
           "visibility": "editable",
@@ -567,7 +571,8 @@
           "reference": "PriceList",
           "inputMode": "selector",
           "section": "principal",
-          "displayLogic": "record.customer"
+          "displayLogic": "record.customer",
+          "publicApi": { "exposed": true, "name": "price_list", "lookup": true }
         },
         "paymentMethod": {
           "visibility": "editable",
@@ -584,7 +589,8 @@
           "reference": "PaymentTerm",
           "inputMode": "selector",
           "section": "principal",
-          "displayLogic": "record.customer"
+          "displayLogic": "record.customer",
+          "publicApi": { "exposed": true, "name": "payment_terms", "lookup": true }
         },
         "account": {
           "visibility": "editable",
@@ -599,7 +605,8 @@
           "visibility": "editable",
           "form": false,
           "section": "principal",
-          "displayLogic": "record.customer"
+          "displayLogic": "record.customer",
+          "publicApi": { "exposed": true, "name": "customer_blocking" }
         }
       }
     },
