@@ -297,3 +297,11 @@ unaffected by the new component.
 ## Interactive links in report templates (ETP-6558)
 
 A report `template.hbs` is rendered into an iframe that inherits the app CSP (`script-src-attr` blocks inline handlers). **Never write `on*` attributes** in a template. For a drill-down or document link use `data-report-action="<type>"` plus kebab-case `data-*` attributes named after the message keys (`data-bp-id` -> `bpId`). `reportActionBridge.js` (attached by `ReportViewerPage.jsx` after it writes the preview) posts the payload and validated action type to the app window. A new type must be added to `REPORT_ACTION_TYPES` and handled in the viewer's `message` listener. `tools/app-shell/test/report-templates-no-inline-handlers.test.js` enforces both.
+
+### Report frame sandbox, printing and messages (ETP-6779)
+
+A report carries record names, which are user input, so the app isolates the frame that renders it (`tools/app-shell/src/components/reports/reportFrame.js`).
+
+- **Sandbox.** Every frame that shows or prints report HTML takes `sandbox={reportFrameSandbox()}`. It grants `allow-same-origin` (the app writes the HTML and attaches the click bridge) and `allow-modals` (`print()`). `allow-scripts` is added only where the engine does not run the app's own listeners inside the frame without it (WebKit), detected at runtime. There `allow-scripts` plus `allow-same-origin` does not contain scripts, so the protection against script is template escaping and `data-` attributes; popups, forms and top navigation stay blocked. The drawer's PDF view is not report HTML: it has its own unsandboxed frame whose source is a blob forced to `application/pdf`.
+- **Printing.** Print report HTML with `printReportHtml(html)`, which uses a hidden sandboxed frame. Do not use `window.open` with `document.write`.
+- **Messages.** `ReportViewerPage.jsx` ignores any `message` event whose `origin` is not `window.location.origin`.

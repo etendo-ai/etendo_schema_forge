@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/reportFrame.js
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const STRICT = 'allow-same-origin allow-modals';

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // ETP-5424 — a report render is the longest request the app makes, and it is the one a user
 // is most likely to see fail on a flaky connection. Two contracts:
 //   1. A dropped connection on the render (main viewer AND drill-down modal) shows the
