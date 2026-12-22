@@ -422,7 +422,7 @@ function refuseChat(req, res, refusal, subject) {
 /**
  * Admission and size check of one chat request. Answers the refusal itself (429, or 413 for a too long prompt)
  * and returns false; otherwise the slot is released when the response ends and the quota headers are set.
- * Page help sends the screen's DOM as its text, so only a chat is size-checked.
+ * Page help sends the screen's DOM as its text, so it has its own size cap.
  */
 function applyUsageLimits(req, res, body, subject) {
   const pageHelp = body.mode === 'page-help';
@@ -435,7 +435,7 @@ function applyUsageLimits(req, res, body, subject) {
   res.once('finish', admission.release);
   res.once('close', admission.release);
   for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
-  const violation = pageHelp ? null : promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
+  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile), pageHelp ? 'page-help' : 'chat');
   if (!violation) return true;
   logLimit(req, violation.code, subject, 'prompt');
   json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
@@ -558,7 +558,7 @@ export async function handleChat(req, res) {
     sessionKey: opencodeSession,
     target: isPageHelpRequest ? 'page-help' : 'agent-chat',
     modelId: turnModelId,
-    onRecorded: ({ inputTokens, outputTokens }) => usageLimiter.charge({ ...subject, tokens: (inputTokens || 0) + (outputTokens || 0) }),
+    onRecorded: ({ inputTokens, outputTokens }) => usageLimiter.charge({ ...subject, tokens: inputTokens + outputTokens }),
   });
   const turnLog = turnLogging && !isPageHelpRequest
     ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })

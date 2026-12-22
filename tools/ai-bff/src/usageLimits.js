@@ -21,6 +21,7 @@ const STANDARD_DEFAULTS = {
   tenantTokens: 15_000_000,
   maxPromptChars: 20_000,
   maxConversationChars: 300_000,
+  maxPageHelpChars: 80_000,
   maxToolCalls: 25,
 };
 
@@ -33,6 +34,7 @@ const TRIAL_DEFAULTS = {
   tenantTokens: 2_000_000,
   maxPromptChars: 8_000,
   maxConversationChars: 150_000,
+  maxPageHelpChars: 40_000,
   maxToolCalls: 15,
 };
 
@@ -46,6 +48,7 @@ const ENV_SUFFIX = {
   tenantTokens: 'MAX_TOKENS_TENANT',
   maxPromptChars: 'MAX_PROMPT_CHARS',
   maxConversationChars: 'MAX_CONVERSATION_CHARS',
+  maxPageHelpChars: 'MAX_PAGE_HELP_CHARS',
   maxToolCalls: 'MAX_TOOL_CALLS',
 };
 
@@ -188,7 +191,7 @@ function textOf(message) {
 }
 
 /** `null` when the conversation fits, else `{ code, message }`. Only text parts count; files and tool parts do not. */
-export function promptSizeViolation(messages, limits) {
+export function promptSizeViolation(messages, limits, mode = 'chat') {
   const list = Array.isArray(messages) ? messages : [];
   let total = 0;
   let last = 0;
@@ -197,7 +200,9 @@ export function promptSizeViolation(messages, limits) {
     total += size;
     if (message?.role === 'user') last = size;
   }
-  if (last > limits.maxPromptChars || total > limits.maxConversationChars) {
+  // Page help sends the screen's DOM as its text: it has its own, larger cap.
+  const tooLarge = mode === 'page-help' ? total > limits.maxPageHelpChars : last > limits.maxPromptChars || total > limits.maxConversationChars;
+  if (tooLarge) {
     return { code: 'ai_prompt_too_large', message: 'The message is too long' };
   }
   return null;
