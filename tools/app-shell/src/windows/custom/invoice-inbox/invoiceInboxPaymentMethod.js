@@ -43,9 +43,9 @@ export function paymentMethodSimilarityOf(header) {
  * the ambiguous-match `paymentMethodCandidates` stand in, without percents.
  */
 export function paymentMethodSuggestionsOf(header) {
-  const list = Array.isArray(header?.paymentMethodSuggestions)
-    ? header.paymentMethodSuggestions
-    : (Array.isArray(header?.paymentMethodCandidates) ? header.paymentMethodCandidates : []);
+  let list = [];
+  if (Array.isArray(header?.paymentMethodSuggestions)) list = header.paymentMethodSuggestions;
+  else if (Array.isArray(header?.paymentMethodCandidates)) list = header.paymentMethodCandidates;
   return list
     .filter((item) => item?.id)
     .map((item) => {
