@@ -133,7 +133,11 @@ export default function DocumentPrintDrawer({ open, onClose, windowName, documen
         baseUrl: '',
         body: JSON.stringify({ format: 'html', params: { documentId: docId } }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      if (!res.ok) {
+        // ETP-6783: never show the server's text to the user (it is a code, and was once a server path).
+        console.error(`[print-drawer] ${docId}: render answered HTTP ${res.status}`);
+        throw new Error(ui('reportErrorGeneric'));
+      }
       const html = await res.text();
       const iframe = iframeRef.current;
       if (iframe) {

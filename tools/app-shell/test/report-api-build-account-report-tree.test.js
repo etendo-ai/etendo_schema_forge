@@ -701,7 +701,8 @@ describe('report-api.js — period columns wiring (ETP-6239)', async () => {
   });
 
   it('answers a ReportPeriodsError with its status and code (400), not 500', () => {
-    assert.match(SRC, /res\.statusCode = e\?\.name === 'ReportPeriodsError' \? e\.status : 500/);
-    assert.match(SRC, /\{ error: e\.message, code: e\.code \}/);
+    assert.match(SRC, /res\.statusCode = status;/);
+    assert.match(SRC, /const \{ status, body: errorBody \} = renderErrorBody\(e\)/);
+    assert.match(SRC, /e\?\.name === 'ReportPeriodsError'\) return \{ status: e\.status, body: \{ error: e\.message, code: e\.code \} \}/);
   });
 });

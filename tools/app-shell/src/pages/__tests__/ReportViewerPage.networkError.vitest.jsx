@@ -274,12 +274,22 @@ describe('ReportViewerPage — render refused by the org check (ETP-6080)', () =
     await waitFor(() => expect(screen.getByText('reportErrorTimeout')).toBeInTheDocument());
   });
 
-  it('any other failure keeps the server message', async () => {
+  it('a fixed failure code shows the translated generic text, never the code (ETP-6783)', async () => {
     const user = userEvent.setup();
-    stubFetch(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'Template missing', code: 'RENDER_FAILED' }) }));
+    stubFetch(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'RENDER_FAILED', code: 'RENDER_FAILED' }) }));
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Free Text')).toBeInTheDocument());
     await user.click(screen.getByText('runReport'));
-    await waitFor(() => expect(screen.getByText('Template missing')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('reportErrorGeneric')).toBeInTheDocument());
+    expect(screen.queryByText('RENDER_FAILED')).not.toBeInTheDocument();
+  });
+
+  it('a failure with its own message and code keeps the server message', async () => {
+    const user = userEvent.setup();
+    stubFetch(() => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: 'Period too long', code: 'PERIOD_RANGE_TOO_LONG' }) }));
+    render(<ReportViewerPage />);
+    await waitFor(() => expect(screen.getByText('Free Text')).toBeInTheDocument());
+    await user.click(screen.getByText('runReport'));
+    await waitFor(() => expect(screen.getByText('Period too long')).toBeInTheDocument());
   });
 });

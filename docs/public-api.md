@@ -1089,7 +1089,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | Tag filter | `?tag=` accepts `Etendo` and the legacy `EtendoGo` | not applicable |
 | Served at | Not covered by this document | Gateway: `GET /api/openapi.json` and `GET /api/v1/openapi.json` (same document); Scalar documentation page at `/api`; `GET /healthz` |
 | Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must ask for it again before reuse. The gateway sends no `ETag` for it, so the answer is always the full document |
-| Authentication to read (gateway) | not applicable | None: these routes are registered on the HTTP adapter outside `PublicApiKeyGuard` |
+| Authentication to read (gateway) | not applicable | None: these routes are registered on the HTTP adapter outside `PublicApiKeyGuard`. The document is public by design (pentest PR291026.1 M5, ETP-6783): it lists what the API offers, and the data under `/api/v1` needs an API key. Its text therefore names only the public origin (`https://app.etendo.ai`), never an internal host (`gateway/src/openapi/getting-started-description.ts`, guarded by a test), and the gateway does not send `X-Powered-By` (`gateway/src/http-hardening.ts`) |
 
 ### Documentation page (`/api`)
 
@@ -1128,7 +1128,7 @@ Then open `http://localhost:<free port>/api`. The page itself does not need NEO;
 | `/sws/neo/{spec}/{entity}` and sub-routes | Yes, per active spec | No | `NeoServlet` |
 | `/api/v1/{resource}` and nested child routes | No | Yes, per manifest entity | `gateway/` |
 | `/api/v1/custom-fields`, `/api/v1/custom-fields/{id}` (GET) | No | Yes, when some resource carries custom fields | `gateway/` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) |
-| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/openapi/register-openapi-routes.ts`, `gateway/src/docs/docs-page.ts`, `gateway/src/main.ts` |
+| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/openapi/register-openapi-routes.ts`, `gateway/src/docs/docs-page.ts`, `gateway/src/main.ts` (public by design, see the table above) |
 
 `/oauth2/api-keys` in the Etendo document (`NeoOpenAPIEndpoint.addPublicApiKeyPaths`):
 
