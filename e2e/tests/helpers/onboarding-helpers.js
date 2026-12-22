@@ -46,12 +46,17 @@ export async function emailSinkIsReachable(request) {
   }
 }
 
-/** Resolves to true when registration stopped at the wall, false when it went straight to step 1. */
+/**
+ * Resolves to true when registration stopped at the wall or at "check your inbox", false when it
+ * went straight to step 1. ETP-6782: registering opens no session any more, so the real backend
+ * answers "check your inbox" and the way in is the link of the welcome mail.
+ */
 export async function registrationStoppedAtWall(page) {
   const wall = page.getByTestId('verify-email-step');
+  const checkEmail = page.getByTestId('register-check-email');
   const profile = page.getByText(/vamos a dejar todo listo/i);
-  await expect(wall.or(profile).first()).toBeVisible({ timeout: 15_000 });
-  return wall.isVisible();
+  await expect(wall.or(checkEmail).or(profile).first()).toBeVisible({ timeout: 15_000 });
+  return (await wall.isVisible()) || (await checkEmail.isVisible());
 }
 
 export async function passEmailConfirmationWall(page, request, email) {
@@ -61,12 +66,10 @@ export async function passEmailConfirmationWall(page, request, email) {
 
   if (!(await emailSinkIsReachable(request))) {
     throw new Error(
-      'Registration stopped at the ETP-4798 confirm-your-email wall, and there is no email sink at '
-      + `${EMAIL_SINK_URL} to read the confirmation link from. This environment needs one of:\n`
-      + '  - point etendo.go.email.provider.baseUrl at the local sink and run with '
-      + 'E2E_EMAIL_SINK=1 (keeps the gate under test), or\n'
-      + '  - set etendo.go.email.provider.enabled=false, so the backend cannot deliver the mail, '
-      + 'drops the token and leaves the account ungated (skips the gate).\n'
+      'Registration stopped at "check your inbox", and there is no email sink at '
+      + `${EMAIL_SINK_URL} to read the login link from. Since ETP-6782 registering opens no session, `
+      + 'so the real-backend flow needs the sink: point etendo.go.email.provider.baseUrl at the local '
+      + 'sink and run with E2E_EMAIL_SINK=1.\n'
       + 'See docs/e2e-testing-guide.md.',
     );
   }
@@ -77,8 +80,12 @@ export async function passEmailConfirmationWall(page, request, email) {
     baseURL: EMAIL_SINK_URL,
   });
   // Straight to the app's own route with the token: the flow reads it off the query string,
-  // confirms it, strips it from the address bar and drops into onboarding.
-  await page.goto(`/onboarding?verifyToken=${encodeURIComponent(verificationTokenFromEmail(message))}`);
+  // confirms it, strips it from the address bar and drops into onboarding. ETP-6782: it is the
+  // one-time login link, because registering opens no session and this link is what signs in.
+  await page.goto(`/onboarding?loginToken=${encodeURIComponent(verificationTokenFromEmail(message))}`);
+  // The link screen spends the token only on a click (ETP-5847), never on load.
+  await expect(page.getByTestId('login-link-step')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('login-link-enter').click();
 }
 
 /**
@@ -94,6 +101,8 @@ export async function registerTenantThroughOnboarding(page, request, { userName,
   // the credentials written below. The register API still takes an optional password, so it is
   // added to the request the form sends: the account is created through the real UI and backend,
   // and keeps a password to sign in with.
+  // follow-up: Move the mocked onboarding e2e flows to the check-your-inbox register contract
+  // (the onboarding*.mocked.spec.js flows still mock the register answer of before ETP-6782).
   await page.unroute('**/sws/go/session/register');
   await page.route('**/sws/go/session/register', async (route) => {
     const sent = JSON.parse(route.request().postData() || '{}');

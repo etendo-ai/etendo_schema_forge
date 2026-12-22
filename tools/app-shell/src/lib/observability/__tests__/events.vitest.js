@@ -71,6 +71,11 @@ describe('observability event catalog', () => {
     expect(OBSERVABILITY_EVENTS.ONBOARDING_AUTH_SUBMITTED.name).toBe('onboarding_auth_submitted');
     expect(OBSERVABILITY_EVENTS.ONBOARDING_AUTH_SUCCEEDED.name).toBe('onboarding_auth_succeeded');
     expect(OBSERVABILITY_EVENTS.ONBOARDING_AUTH_FAILED.name).toBe('onboarding_auth_failed');
+    // ETP-6782: registering answers "check your inbox" and opens no session, so it is not an auth success.
+    expect(OBSERVABILITY_EVENTS.ONBOARDING_REGISTER_CHECK_EMAIL.name).toBe('onboarding_register_check_email');
+    expect(OBSERVABILITY_EVENTS.ONBOARDING_REGISTER_CHECK_EMAIL.channels).toEqual(
+      OBSERVABILITY_EVENTS.ONBOARDING_AUTH_SUCCEEDED.channels,
+    );
     expect(OBSERVABILITY_EVENTS.ONBOARDING_AUTH_LOGOUT.name).toBe('onboarding_auth_logout');
     expect(OBSERVABILITY_EVENTS.ONBOARDING_ENVIRONMENT_ENTER_SUBMITTED.name).toBe('onboarding_environment_enter_submitted');
     expect(OBSERVABILITY_EVENTS.ONBOARDING_ENVIRONMENT_ENTER_SUCCEEDED.name).toBe('onboarding_environment_enter_succeeded');
