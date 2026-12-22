@@ -530,7 +530,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const periodCell = (n) => ({ opening: { amount: 1 }, debit: { amount: 2 }, credit: { amount: 3 }, closing: { amount: n, sly: { amount: n / 2, variationAmount: n / 2, variationPct: 100 } } });
 
 // A period-mode answer: idx 0 is the whole range (never shown), idx 1..n the months.
-function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false', balanced = true } = {}) {
+function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false', balanced = true, dimension = false, notes = {} } = {}) {
   const pad = (i) => String(i).padStart(2, '0');
   const periods = [{ idx: 0, dateFrom: '2026-01-01', dateTo: '2026-10-31' }];
   for (let i = 1; i <= count; i += 1) periods.push({ idx: i, dateFrom: `2026-${pad(i)}-01`, dateTo: `2026-${pad(i)}-28` });
@@ -545,7 +545,9 @@ function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false', 
     balanced,
     tweak: ({ rows, meta }) => {
       rows.splice(0, rows.length, { value: '430', account_value: '430', name: 'Clientes', elementlevel: 'S', indent: 0, cells: periods.map((p) => periodCell(100 + p.idx)) });
-      Object.assign(meta, { periods, columnPages, columnPageSize: size, chartTotals: periods.map((p) => periodCell(900 + p.idx)), notes: { hasPartial: false, hiddenCount: 0 } });
+      // A dimension child keeps its parent's account code, as the grouped answer ships it.
+      if (dimension) rows.push({ value: '', account_value: '430', name: 'Acme', elementlevel: 'S', isDimension: true, indent: 1, cells: periods.map((p) => periodCell(200 + p.idx)) });
+      Object.assign(meta, { periods, columnPages, columnPageSize: size, chartTotals: periods.map((p) => periodCell(900 + p.idx)), notes: { hasPartial: false, hiddenCount: 0, ...notes } });
       meta.params = { columns: 'month', compareMode: mode, periodTotal, periods: tuples, dateFrom: '2026-01-01', dateTo: '2026-10-31' };
     },
   });
@@ -622,6 +624,50 @@ describe('report-trial-balance — period columns, Excel and CSV (ETP-6293)', ()
   it('CSV: a comparison adds Comparado (period), Var. and Var. % per period', () => {
     const header = renderPeriods('template-csv.hbs', { mode: 'sly' }).split('\n')[0];
     assert.match(header, /^Nº Cuenta;Nombre;Nivel;ene 26;ene 26 Comparado \(ene 25\);ene 26 Var\.;ene 26 Var\. %;feb 26;/);
+  });
+});
+
+describe('report-trial-balance — period columns, grouped by dimension and notes (ETP-6293)', () => {
+  const labels = buildContractLabels(CONTRACT, 'es_ES');
+
+  it('PDF: a dimension row prints one closing per period and nothing else', () => {
+    const html = renderPeriods('template.hbs', { dimension: true });
+    const row = html.match(/<tr class="tree-row dim-row">[\s\S]*?<\/tr>/)[0];
+    assert.deepEqual([...row.matchAll(/class="cell-amount">([^<]*)</g)].map((m) => m[1]), ['201,00', '202,00', '203,00']);
+  });
+
+  it('Excel: a dimension row prints one closing per period under its parent code', () => {
+    const rows = renderPeriods('template-excel.hbs', { dimension: true }).match(/<tr>[\s\S]*?<\/tr>/g);
+    const cells = [...rows[2].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+    assert.deepEqual(cells, ['430', 'Acme', 'S', '201', '202', '203']);
+  });
+
+  it('CSV: a dimension row prints one closing per period under its parent code', () => {
+    const lines = renderPeriods('template-csv.hbs', { dimension: true }).trim().split('\n');
+    assert.equal(lines[2], '430;Acme;S;201,00;202,00;203,00');
+  });
+
+  it('PDF: the hidden-periods note is singular for 1, plural for more, absent for 0', () => {
+    const one = `${labels.periodHiddenPreOne} 1 ${labels.periodHiddenPostOne}`;
+    const many = `${labels.periodHiddenPre} 3 ${labels.periodHiddenPost}`;
+    const render = (hiddenCount) => renderPeriods('template.hbs', { notes: { hiddenCount } });
+    assert.ok(render(1).includes(one));
+    assert.ok(render(3).includes(many));
+    for (const post of [labels.periodHiddenPostOne, labels.periodHiddenPost]) assert.ok(!render(0).includes(post));
+  });
+
+  // Excel and CSV list every period, so they carry no hidden-periods note.
+  for (const file of ['template.hbs', 'template-excel.hbs', 'template-csv.hbs']) {
+    it(`${file}: the partial-period note prints only with hasPartial`, () => {
+      const has = (hasPartial) => renderPeriods(file, { notes: { hasPartial } }).includes(labels.periodPartial);
+      assert.equal(has(true), true);
+      assert.equal(has(false), false);
+    });
+  }
+
+  it('CSV: the partial-period note is its own line, after the totals row', () => {
+    const lines = renderPeriods('template-csv.hbs', { notes: { hasPartial: true } }).trim().split('\n');
+    assert.deepEqual(lines.slice(-2), [';Total;;901,00;902,00;903,00', labels.periodPartial]);
   });
 });
 

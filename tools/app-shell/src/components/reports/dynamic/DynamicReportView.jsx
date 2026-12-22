@@ -23,7 +23,7 @@ import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
-import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, periodAmountColumns, rowsForMode } from './reportColumns.js';
+import { COMPARISONS, modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, periodAmountColumns, rowsForMode } from './reportColumns.js';
 import { reportOffers, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, foldExpansion, levelHiddenIds, visibleRows } from './reportTree.js';
 
@@ -287,7 +287,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   // ETP-6292: without its range column a period table compares each column on its own date, so the chip names the mode, not a date.
   const tableGroups = useMemo(() => (periodTotal || answered.grain === 'total' ? groups : groups.filter((g) => g.pos !== 0)), [groups, periodTotal, answered.grain]);
   const reference = compare && tableGroups === groups ? groups.find((g) => g.pos === 0)?.compared : null;
-  const referenceLabel = compare && !reference ? atDate.compareOptions?.find(([value]) => value === state.compare)?.[1] : null;
+  const referenceLabel = compare && !reference ? (atDate.compareOptions ?? COMPARISONS.map(([value, key]) => [value, ui(key)])).find(([value]) => value === state.compare)?.[1] : null;
   const hiddenCount = answered.hiddenCount + modeHiddenCount(answered.periods, answered.grain, mode);
   const hasPartial = tableGroups.some((g) => g.partial);
 

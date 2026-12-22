@@ -8,6 +8,13 @@ import { comparedRanges, serializePeriods } from './dynamicDates.js';
  * apart from the table.
  */
 
+/** The comparisons a period report offers: the `compare` value and its label key (a balance at a date brings its own). */
+export const COMPARISONS = [
+  ['', 'dynamicReportNoComparison'],
+  ['same-last-year', 'dynamicReportSamePeriodLastYear'],
+  ['previous', 'dynamicReportPreviousPeriod'],
+];
+
 /** The panel's comparison value → the engine's mode (`cells[i][mode]`, `visible[mode]`). */
 const MODES = { '': 'none', 'same-last-year': 'sly', previous: 'prev' };
 export const modeOf = (compare) => MODES[compare] ?? 'none';

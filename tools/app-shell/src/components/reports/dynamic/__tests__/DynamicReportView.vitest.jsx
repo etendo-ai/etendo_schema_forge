@@ -1940,6 +1940,22 @@ describe('DynamicReportView — chart tree: Trial Balance (ETP-6084)', () => {
       expect(new Set(headers())).toEqual(new Set(['dynamicReportClosing']));
     });
 
+    it.each([
+      ['same-last-year', 'dynamicReportSamePeriodLastYear'],
+      ['previous', 'dynamicReportPreviousPeriod'],
+    ])('Mes with %s: the compare chip names the mode, and removing it clears the comparison', async (mode, labelKey) => {
+      await renderPeriodTb();
+      await toMonths();
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: mode } });
+      expect(await screen.findByTestId('DynamicReportView__chip-compare')).toHaveTextContent(labelKey);
+      fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-compare'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__chip-compare')).toBeNull());
+      expect(screen.queryAllByText('dynamicReportCompared')).toHaveLength(0);
+      showPanel();
+      expect(screen.getByTestId('DynamicReportPanel__compare')).toHaveValue('__empty__');
+    });
+
     it('Total mode keeps opening / debit / credit / closing and the movements toggle', async () => {
       await renderPeriodTb();
       expect(headers()).toEqual(['dynamicReportOpening', 'dynamicReportDebit', 'dynamicReportCredit', 'dynamicReportClosing']);

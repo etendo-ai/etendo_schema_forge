@@ -37,7 +37,7 @@ Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet)
 
 **`dynamicOnly`.** A parameter or section with `"dynamicOnly": true` is skipped by the old viewer's panel and shown only by the dynamic one (the Trial Balance's `compareTo`, `showOnlyAccountsWithValue` and "Comparación"). A report with `tree: 'chart'` opens the dynamic view only when its descriptor carries `tree` (`opensDynamicView`), else the old viewer.
 
-**`columns` vs `compareTo`.** `reportOffers` offers Columnas only with a hidden `columns` parameter, and the comparison with `compareTo`. The Trial Balance declares `compareTo` alone (comparison without month/quarter columns); P&L and balance sheet declare both.
+**`columns` vs `compareTo`.** `reportOffers` offers Columnas only with a hidden `columns` parameter, and the comparison with `compareTo`. P&L, balance sheet and (since ETP-6293) Trial Balance declare both.
 
 **`/render`** takes the chart path only when `expandedNodeIds` is sent and the report is `tree: 'chart'`. Extra inputs: `visibleNodeIds` (comma-joined, dimension rows use composite ids such as `S1|bp1`; wins over `expandedNodeIds` and is the exact set of rows on screen) and `compareMovements`. The response carries `meta.chartTotals`, `meta.chartBalance` and `meta.compareMovements`.
 
@@ -170,7 +170,7 @@ F5, a bookmark or a shared link restore what the panel had. Nothing in this mech
 | `dateFrom` + `dateTo` | both as `date` parameters (written and read as a pair) |
 | each picker (`bPartnerId`, `productId`, …) | a visible `search` parameter on a selector the panel offers (`PICKER_SELECTORS`: contact, product, project, cost centre, account, so also `fromAccountId` / `toAccountId`); ids comma-joined |
 | `columns` | a `columns` parameter (Mes / Trimestre; own marker since ETP-6084) |
-| `compare` | `compareTo` (the comparison; the Trial Balance declares it without `columns`) |
+| `compare` | `compareTo` (the comparison) |
 | `splitBy` | `splitBy` |
 | `groupBy` | a chart-tree report (`tree: 'chart'`) or the General Ledger (`body: 'ledger'`, ETP-6512) with a `groupBy` parameter; only its declared option values are restored (ETP-6084) |
 | each visible option toggle (e.g. `openingEntryAmount`, `showOnlyAccountsWithValue`, `includeClosingEntries`, `includeZero`) | a chart-tree report or the General Ledger; written as `true`/`false` only when different from the parameter's default (`compareTo` excluded) |
@@ -193,7 +193,7 @@ F5, a bookmark or a shared link restore what the panel had. Nothing in this mech
 
 ## Columns by period: how many are shown (ETP-6239)
 
-The panel's *Columnas* (Total / Mes / Trimestre) shows the last **12 months or 8 quarters** plus the Total without a comparison, and the last **6 months or 4 quarters** with one (a comparison takes four columns per period). The numbers are core's `SCREEN_PERIODS` (`report-periods.js`), read through `periodLimit` in `reportColumns.js`. The query always asks for the larger set, so toggling the comparison trims or restores columns with **no request**; the PDF requests the set of its own mode and splits it into balanced pages of at most 7 groups (a template may pass its own cap: the Balance Sheet prints up to 9). In Mes / Trimestre every PDF export asks for landscape (`showLandscape: 'true'`, ETP-6292). Under each *Comparado* header the table, the PDF and the Excel/CSV header cell say what it is compared against (`Comparado (ene 25)`; the Total group names the compared range). Details per report: `docs/generated-custom-windows/profit-loss.md` -> *Columns by period*.
+The panel's *Columnas* (Total / Mes / Trimestre) shows the last **12 months or 8 quarters** plus the Total (no Total with `columns.periodTotal: false`) without a comparison, and the last **6 months or 4 quarters** with one (a comparison takes four columns per period). The numbers are core's `SCREEN_PERIODS` (`report-periods.js`), read through `periodLimit` in `reportColumns.js`. The query always asks for the larger set, so toggling the comparison trims or restores columns with **no request**; the PDF requests the set of its own mode and splits it into balanced pages of at most 7 groups (a template may pass its own cap: the Balance Sheet prints up to 9, the Trial Balance up to 8). In Mes / Trimestre every PDF export asks for landscape (`showLandscape: 'true'`, ETP-6292). Under each *Comparado* header the table, the PDF and the Excel/CSV header cell say what it is compared against (`Comparado (ene 25)`; the Total group names the compared range). Details per report: `docs/generated-custom-windows/profit-loss.md` -> *Columns by period*, `balance-sheet.md` -> *Columns by period (ETP-6292)*, `report-trial-balance.md` -> *Columns by period (ETP-6293)*.
 
 ## Horizontal scroll (ETP-6239)
 
