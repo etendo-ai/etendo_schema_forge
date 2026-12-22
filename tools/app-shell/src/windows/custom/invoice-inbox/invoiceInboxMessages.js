@@ -14,6 +14,13 @@
 
 import { translateBackendError } from '../../../lib/backendErrors.js';
 
+// Give inbox notifications enough time to read, with an explicit close button.
+const TOAST_SUCCESS_MS = 6000;
+const TOAST_PROBLEM_MS = 10000;
+export function toastOptions(tone) {
+  return { duration: tone === 'success' ? TOAST_SUCCESS_MS : TOAST_PROBLEM_MS, closeButton: true };
+}
+
 export const STATUS_LABEL_KEYS = Object.freeze({
   PROCESSING: 'invoiceInboxStatusProcessing',
   PENDING_REVIEW: 'invoiceInboxStatusPendingReview',
