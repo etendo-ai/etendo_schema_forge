@@ -43,6 +43,10 @@ function renderReport(reportId, data) {
   return template(data);
 }
 
+function formattedAmounts(row) {
+  return [...row.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)].map(([, amount]) => amount.trim());
+}
+
 /** Formats a number the same way the template's `formatCurrency` helper does
  * (es-ES locale, 2 decimals) — used to compute expected totals in fixtures. */
 function fmt(value) {
@@ -68,7 +72,7 @@ for (const { id: reportId, docWindow } of REPORTS) {
       labels: {
         documentNo: 'Document No', documentDate: 'Date', current: 'Current',
         credits: 'Credits', net: 'Net', bPartner: 'Business Partner',
-        total: 'Total', noData: 'No data',
+        total: 'Total', noData: 'No data', overdueTotal: 'Overdue total', overdueNet: 'Overdue net',
       },
       ui: { total: 'Total' },
       column1: '30', column2: '60', column3: '90', column4: '120',
@@ -279,6 +283,39 @@ for (const { id: reportId, docWindow } of REPORTS) {
       const colgroupMatch = afterCards.match(/<colgroup>([\s\S]*?)<\/colgroup>/);
       const colCount = [...colgroupMatch[1].matchAll(/<col/g)].length;
       assert.equal(colCount, 7, 'expected 7 <col> with no buckets shown');
+    });
+
+    it('keeps the classic card layout when the export carries a contact selection but Solo vencido is off', () => {
+      const [acme, beta] = twoPartnerRows;
+      const selected = [{ ...beta, docs: [] }, { ...acme, docs: [acme.docs[0]] }];
+      // OFF: the selection only changes which contacts/documents come, never the markup around them.
+      const html = renderDetail(selected, { hasContactSelection: true });
+      assert.equal(html, renderDetail(selected));
+      assert.ok(html.indexOf('>Beta Ltd</div>') < html.indexOf('>ACME Corp</div>'));
+      assert.equal(html.includes('Overdue total'), false);
+      assert.equal(html.includes('>Current</th>'), true);
+    });
+
+    it('Solo vencido on: no Current column, Overdue total/net, contact summary first for the selected contacts', () => {
+      const [acme, beta] = twoPartnerRows;
+      const rows = [
+        { ...beta, current: 0, total: 131, credits: 140, net: -9, docs: [] },
+        { ...acme, current: 0, total: 92, credits: 1, net: 91, docs: [{ ...acme.docs[0], current: 0 }] },
+      ];
+      const html = renderDetail(rows, { overdueOnly: true, hasContactSelection: true });
+      assert.equal(html.includes('>Current</th>'), false);
+      assert.equal(html.includes('>Overdue total</th>'), true);
+      assert.equal(html.includes('>Overdue net</th>'), true);
+      assert.ok(html.indexOf('>Beta Ltd</div>') < html.indexOf('>ACME Corp</div>'));
+      const documentRows = [...html.matchAll(/<tr class="doc-row">([\s\S]*?)<\/tr>/g)];
+      assert.equal(documentRows.length, 1);
+      assert.deepEqual(formattedAmounts(documentRows[0][1]).slice(-3), [55, 0, 55].map(fmt));
+      const [firstSubtotal, secondSubtotal] = [...html.matchAll(/<tr class="bp-subtotal-row">([\s\S]*?)<\/tr>/g)];
+      assert.deepEqual(formattedAmounts(firstSubtotal[1]).slice(-3), [131, 140, -9].map(fmt));
+      assert.deepEqual(formattedAmounts(secondSubtotal[1]).slice(-3), [92, 1, 91].map(fmt));
+      assert.ok(secondSubtotal.index < documentRows[0].index);
+      const [, footer] = html.match(/<tfoot><tr>([\s\S]*?)<\/tr><\/tfoot>/);
+      assert.deepEqual(formattedAmounts(footer), [125, 55, 25, 13, 5, 223, 141, 82].map(fmt));
     });
 
     // A quote in a partner name stays inside the attribute value (CSP-safe, no JS literal to break out of)

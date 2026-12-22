@@ -86,3 +86,22 @@ export function groupCompanies(environments, invitations, now = Date.now()) {
     pendingInvitations,
   };
 }
+
+/**
+ * ETP-6731 — the catalog plan and price of an owned company's open subscription, as
+ * `GET /sws/go/environments?details=true` appends them (`planName`, `planDisplayPrice`,
+ * `planCurrency`, `planBillingInterval`), or `null` when any of them is missing or the price is
+ * not a number: a demo, a company with no open subscription, a plan with no catalog price, or an
+ * older backend. The caller then keeps the plain "Productive" / "Demo" label.
+ *
+ * @returns {null | { planName: string, value: number, currency: string, interval: string }}
+ */
+export function companyPlanPrice(env) {
+  const planName = typeof env?.planName === 'string' ? env.planName.trim() : '';
+  const currency = typeof env?.planCurrency === 'string' ? env.planCurrency.trim() : '';
+  const interval = typeof env?.planBillingInterval === 'string' ? env.planBillingInterval.trim() : '';
+  const raw = env?.planDisplayPrice;
+  const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (!planName || !currency || !interval || !Number.isFinite(value)) return null;
+  return { planName, value, currency, interval };
+}

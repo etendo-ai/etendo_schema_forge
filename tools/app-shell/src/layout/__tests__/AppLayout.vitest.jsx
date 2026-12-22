@@ -316,6 +316,7 @@ import { defaultNavigation, expectedNavigation, navigationPermissions, expectNav
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { QUOTA_REFUSED_EVENT } from '@/lib/planQuotas.js';
 import AppLayout from '../AppLayout.jsx';
+import { periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
 
 describe('AppLayout — normal mode', () => {
@@ -1177,8 +1178,8 @@ describe('AppLayout — no-access explanation (ETP-5202, ETP-4576)', () => {
  * `null`) — this file only mocks the React binding (`useEnvironmentAccessGate`), same as it
  * already does for useRoleMenu/useCapabilitiesSafe.
  *
- * `/account` and `/upgrade` are the two routes this screen's own CTA sends the user to, and
- * both resolve through the account's platform token rather than the blocked tenant session —
+ * `/companies` ("Mis empresas", ETP-6060) and `/upgrade` are the routes this screen's own CTA sends
+ * the user to; they and `/account` resolve through the account's platform token rather than the blocked tenant session —
  * so they must stay reachable while blocked. That is also why the 402 folding
  * `useRoleMenu()`'s allowedIds into a confirmed empty Set (same shape ETP-4514's
  * NoAccessScreen reacts to) must NOT show up as "your role has no access" on those two paths.
@@ -1279,7 +1280,7 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     expect(screen.queryByTestId('NoAccessScreen__488148')).not.toBeInTheDocument();
   });
 
-  it('navigates to /account when the subscription-required CTA is clicked', async () => {
+  it("navigates to the company's row on My companies when the subscription-required CTA is clicked", async () => {
     vi.mocked(useEnvironmentAccessGate).mockReturnValue('SUBSCRIPTION_REQUIRED');
     vi.mocked(useRoleMenu).mockReturnValue(new Set());
     const user = userEvent.setup();
@@ -1287,7 +1288,8 @@ describe('AppLayout — environment access gate (ETP-5443 follow-up)', () => {
     render(<AppLayout {...defaultProps} />);
     await user.click(screen.getByTestId('blocked-access-cta'));
 
-    expect(navigateMock).toHaveBeenCalledWith('/account');
+    expect(navigateMock)
+      .toHaveBeenCalledWith('/companies?subscription=CLIENT-CURRENT&from=blocked_screen');
   });
 
   // Regression: an ALLOWED environment whose role simply grants no windows is a DIFFERENT
@@ -1863,5 +1865,28 @@ describe('AppLayout — unified Copilot + support (11-26)', () => {
     mockCopilot.value = { unifiedSupport: false, isOpen: false, open: vi.fn(), close: vi.fn() };
     render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
     expect(screen.getByTestId('support-chat-widget')).toBeInTheDocument();
+  });
+});
+
+// ETP-6876 — the "go to Document Sequence" recovery follows the role menu and the layout's lifetime.
+describe('AppLayout — duplicate document number recovery (ETP-6876)', () => {
+  const offered = () => periodNotAvailableToastOptions(['DifferentDocumentNo'], (key) => key);
+
+  afterEach(() => {
+    vi.mocked(useRoleMenu).mockReturnValue(null);
+  });
+
+  it('registers the action when the role menu reaches Document Sequence (112), and clears it on unmount', () => {
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108', '112']));
+    const { unmount } = render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(offered().action.label).toBe('duplicateDocumentNoOpenSequences');
+    unmount();
+    expect(offered()).toEqual({});
+  });
+
+  it('registers nothing when the role menu does not reach window 112', () => {
+    vi.mocked(useRoleMenu).mockReturnValue(new Set(['108']));
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(offered()).toEqual({});
   });
 });

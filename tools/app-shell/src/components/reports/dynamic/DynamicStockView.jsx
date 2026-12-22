@@ -23,7 +23,7 @@ import { readReportUrlState, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, visibleRows } from './reportTree.js';
 import {
   clampCompareDate, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, drillPeriod, drillTarget, levelToggleType, nextSort, sortForMeasure,
-  stockCompareModes, stockExpansion, stockLevelCount, stockQueryParams,
+  stockCompareModes, stockExpansion, stockLevelCount, stockQueryParams, stockSelectorFor,
 } from './stockReport.js';
 
 /** The Stock report names itself so in telemetry, whatever its contract id is (ETP-6417). */
@@ -117,7 +117,7 @@ function restoredState(initial, search, report, orgIds, today) {
 }
 
 /**
- * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-reports`): a stock at a date, grouped by
+ * ETP-6417 — the interactive Stock report (`tree: 'groups'`, behind `dynamic-stock-report`): a stock at a date, grouped by
  * warehouse / category / product (two levels at most), with a comparison against another date, the summary strip, the
  * drill-down to a product's movements and exports that print what the screen shows. Every control applies on change
  * through `useReportQuery`, like the other interactive reports; what the report offers comes from its contract.
@@ -149,7 +149,9 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const [today] = useState(() => todayCalendarISO());
   const [{ initialRestore }] = useState(() => ({ initialRestore: restoredState(initialState(selectedOrgId, today, report, pickers), search ?? window.location.search, report, orgs.map((o) => o.id), today) }));
   const [state, setState] = useState(initialRestore.state);
-  useRestoredPickerNames(pickers, state, setState);
+  // A restored product resolves through the same selector the picker lists (a never-moved product is not in the contract's `product` one).
+  const restorePickers = useMemo(() => pickers.map((p) => ({ ...p, selector: stockSelectorFor(p.selector) })), [pickers]);
+  useRestoredPickerNames(restorePickers, state, setState);
   useProductsPrunedToCategories(state, setState);
   // Every change goes back to the URL, minus the defaults (replace: filter tweaks do not fill the back history).
   const searchRef = useRef(search);
@@ -356,6 +358,8 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
                   onSort={onSort}
                   totals={data?.totals ?? null}
                   currency={data?.kpis?.currency ?? null}
+                  groupBy={data?.groupBy ?? null}
+                  thenBy={data?.thenBy ?? null}
                   drillable={drillable}
                   onDrill={openDrill}
                   data-testid="DynamicStockTable__stock" />
@@ -373,6 +377,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
         scopeWarehouseNames={state._display_M_Warehouse_ID}
         currency={data?.kpis?.currency ?? null}
         clickedUnits={drill?.clickedUnits ?? null}
+        drillWidth={tpl.layout.drillWidth}
         session={telemetry.session}
         onClose={() => setDrill(null)}
         data-testid="DynamicStockDrillPanel__stock" />

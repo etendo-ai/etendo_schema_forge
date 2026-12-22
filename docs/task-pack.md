@@ -73,7 +73,18 @@ Every task is reviewed on its own, on its PR, before it enters the pack. For a b
      window-specific logic.
 5. **The PR's state.** Open, base `develop`, no conflicts, CI green (Job A of `merge-block-helper`).
    A conflict with `develop` is resolved on the feature branch first.
-6. **What the bot tends to get wrong** (first pack, ETP-6423):
+6. **Feature flags.** The bot registers a flag in code (`flags-registry.json`,
+   `GoFeatureFlags.FLAG_*`, `flag-keys.js`) but never creates it in Datadog: that part of the
+   delivery is ours. For every flag key the task adds (`gh pr diff` on those three files):
+   - `make flags ARGS="show <key>"`. If it is unknown or not in Datadog, it has to be created
+     (`feature-debt` Step 5b, `make flags ARGS="create <key> --yes"` after the human's OK) once
+     the pack is in `develop`, before the daily cut takes it to `main`. Note it in the pack's Jira
+     task so Stage 5 does not forget it.
+   - Check the flag's evaluation scope (`feature-debt` Step 1, per account by default) and its
+     owner and TTL in the registry entry.
+   Missed once: `mcp-batch-steps` (ETP-6567) reached production with no Datadog flag and the
+   monitor opened etendo-ai#329.
+7. **What the bot tends to get wrong** (first pack, ETP-6423):
    - "fails for something unrelated to the change": check it. Once it was the PR's own new test.
    - docs not updated with the behaviour (`neo-headless.md`, email contracts);
    - a verdict checked on one entity and assumed for the rest: sweep every entity the button or
@@ -173,6 +184,10 @@ pack's PR merges, each task's head commit reaches `develop` and GitHub marks its
 own (confirmed with ETP-6423: all 8 PRs). If one stays open, its branch moved after the pack was
 built: close it with a comment pointing at the pack's PR, or bring the new commits in.
 
+**Feature flags.** Once the pack is in `develop`, create in Datadog every flag noted in stage 1
+(`make flags ARGS="create <key> --yes"`, human's OK) and check `show <key>` reports it. Do it
+before the daily cut, or the monitor opens a pre-ticket the day the code reaches `main`.
+
 **Jira.** Once the pack is in `develop`, each task and the pack's task move to "Control de calidad".
 
 ## Who does what
@@ -183,5 +198,6 @@ built: close it with a comment pointing at the pack's PR, or bring the new commi
 | Build the branch, resolve mechanical conflicts | Agent, on explicit OK |
 | Push the branch | Human, or an agent on explicit OK |
 | `local-env up` | Agent after the user's OK |
+| Create the pack's new flags in Datadog | Agent after the user's OK, or human |
 | Open the PR | Clerk (`workflow` agent) |
 | Approve and merge | **Human only** |

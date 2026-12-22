@@ -7,13 +7,13 @@ Show treasury users how much the company owes each contact and how overdue it is
 - Card **Antigüedad de Pagos** (es) / **Aging of Payables** (en), in **Tesorería › Informes**.
 - Route: `/report-viewer?category=treasury&report=aging-payable`; breadcrumb `Tesorería / Informes / Antigüedad de Pagos`.
 - Menu: hidden `menu.json` row in the Treasury group with `reportId: "aging-payable"` and `path: "report-viewer?category=treasury&report=aging-payable"`.
-- Backend: `POST /sws/neo/aging-payable` with an empty body, served by `AgingPayableReportHandler` (`@Named("agingPayableReportHandler")`), which always returns payables and has no `recOrPay` parameter.
+- Backend: `POST /sws/neo/aging-payable` with an empty body, served by `AgingPayableReportHandler` (bound by `@NeoExtension(spec = "aging-payable", entity = "aging-payable")`), which always returns payables and has no `recOrPay` parameter.
 - Access: running it requires the OBUIAPP process grant of Payables Aging (`EB4C4053F3B94A17A08D1DD7E89CEB7E`). `ReportAccessCatalog` row `aging-payable`, category `Treasury`.
 
 ## Viewers (ETP-6632)
 Like receivables, it has two viewers chosen by the frontend-only flag `treasury-aging-reports` (one flag for both aging reports):
 - **Flag off (default):** the classic viewer, unchanged.
-- **Flag on:** the interactive view described in `aging-receivable.md` § "Interactive viewer": opens loaded at today, recomputes on every filter change, contacts expand in place, date shortcuts (Hoy / Fin mes ant. / Fin trim. ant. / Fin año ant.), "Solo vencido", client-side totals.
+- **Flag on:** the interactive view described in `aging-receivable.md` § "Interactive viewer": opens loaded at today, recomputes on every filter change, contacts expand in place, date shortcuts (Hoy / Fin mes ant. / Fin trim. ant. / Fin año ant.), "Solo vencido" (server-side `overdueOnly`: no Actual column, Total vencido / Neto vencido; exports follow the screen, a collapsed contact contributes its contact-level row in Excel / CSV in both modes, see `aging-receivable.md`), client-side totals.
 - **Contacto** lists vendors plus any contact with pending purchase invoices (selector `bpartner-vendor`).
 - A document number opens the **Purchase Invoice** window in a new tab (`docWindow` = `purchase-invoice`).
 - Technical reference: `docs/dynamic-reports.md` § "Aging reports" and "Antigüedad de Pagos (ETP-6632)".

@@ -5,16 +5,16 @@
 
 ## Intent
 
-Use this page as the entry point to the reconciliation module. It lists the financial accounts the user can see (banks, cash drawers and cards — active by default, with archived ones available behind the **Inactivas** filter), exposes the per-currency balances aggregated across them and highlights how many lines are still pending reconciliation. From here the user opens a single account to manage its reconciliation workflow (introduced in T4) or triggers a manual match (T6).
+Use this page as the entry point to the reconciliation module. It lists the financial accounts the user can see (banks, cash drawers and cards — active by default, with archived ones available through the **Estado** dropdown, default Activa), exposes the per-currency balances aggregated across them and highlights how many lines are still pending reconciliation. From here the user opens a single account to manage its reconciliation workflow (introduced in T4) or triggers a manual match (T6).
 
 ## What this page allows in T1
 
-- List `FIN_Financial_Account` records for the current client and accessible organizations — active accounts in the type views, plus archived (inactive) accounts behind a dedicated **Inactivas** filter.
+- List `FIN_Financial_Account` records for the current client and accessible organizations — active accounts by default, plus archived (inactive) ones through the **Estado** dropdown (Activa / Archivada / Todos los estados).
 - Show the aggregated sidebar widgets:
   - Total balance across active accounts, converted to the organization currency (approximate when another currency with a non-zero balance is converted — see the `summary` notes below).
   - Balance broken down by ISO currency (EUR, USD, …).
   - Pending counters: accounts with unreconciled `FIN_Bank_Statement_Line`s plus placeholders for the matching engine (introduced in T5).
-- Filter the table by account type (Banco, Caja, Tarjeta), by **Inactivas** (all archived accounts regardless of type), and search by name / IBAN / currency.
+- Filter the table by account type (the Todas / Banco / Caja / Tarjeta tabs), by **Estado**, and by conditions (Filtros). Since ETP-6815 all of it is `ListView`'s standard, server-side bar and persists across navigation; there is no search box (Filtros → Cuenta "Contiene"). See `financial-account.md` → "The Cuentas list bar".
 - Click a row to navigate to `/financial-account/:id` (placeholder route in T1; the real detail view ships in T4).
 - Click the pending pill (`Conciliar (N)`) on a row to surface a toast pointing at T6 (`ETP-4100`).
 - Click "Reglas de matcheo" to surface a toast pointing at T5 (`ETP-4099`).
@@ -192,14 +192,12 @@ spec + entity records live in `src-db/database/sourcedata/ETGO_SF_SPEC.xml` and
 tools/app-shell/src/
 ├── components/financial-accounts/
 │   ├── index.js, tokens.js
-│   ├── AccountsToolbar.jsx                    # + Nueva cuenta button
 │   ├── AccountsSidebar/index.jsx, balanceDisplay.js  # Saldo panel; full total, ellipsis + tooltip
 │   ├── AccountsTable/accountColumns.jsx       # cell bodies only (NameCell/TypeCell/BalanceCell)
 │   ├── accountCellTypes.jsx                   # binds contract `cellType` → renderer
 │   ├── contractColumns.js                     # reads the grid columns from contract.json
 │   ├── AccountRowActions.jsx                  # pencil / PSD2 sync / kebab, on row hover
 │   ├── AccountLogoAvatar.jsx, SyncStatusInline.jsx, ReconcilePill.jsx
-│   ├── AccountTypeFilter.jsx
 │   └── AccountRowMenu.jsx                     # Abrir / Editar / Archivar + bank connection (disabled)
 ├── (the list body itself lives in artifacts/financial-account/custom/AccountsHeaderTable.jsx)
 ├── windows/custom/financial-account/          # account-management modals (ETP-4096)

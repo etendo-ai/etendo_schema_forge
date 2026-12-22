@@ -51,6 +51,7 @@ import DynamicReportView from '../DynamicReportView.jsx';
 vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
+import DynamicResultPanel from '../DynamicResultPanel.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
 import { ReportOpeningContext, filterTypeOf } from '../reportTelemetry.js';
@@ -1113,6 +1114,19 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
         expect(params.compareMode).toBe('prev');
         expect(params.columns).toBe('month');
       }
+    });
+
+    it('a report without periodTotal false (P&L): the Mes PDF is landscape, sends no periodTotal and keeps the Total group (ETP-6292)', async () => {
+      await renderPeriods();
+      choose('DynamicReportPanel__columns', 'month');
+      await settle();
+      expect(groupLabels()).toContain('dynamicReportColumnsTotal');
+      const pdf = await exportAs('pdf');
+      expect(pdf.showLandscape).toBe('true');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      const csv = await exportAs('csv');
+      expect(csv).not.toHaveProperty('showLandscape');
+      expect(csv).not.toHaveProperty('periodTotal');
     });
 
     it('the PDF carries the screen\'s headline cards as `kpis`; Excel and CSV do not', async () => {
@@ -2338,6 +2352,60 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
     });
   });
 
+  describe('Mes / Trimestre columns (ETP-6292)', () => {
+    const BS_COLUMNS = { ...BS, parameters: [...BS.parameters, { name: 'columns', type: 'string', hidden: true, periodTotal: false }] };
+    const renderBody = (format) => {
+      const call = apiFetchMock.mock.calls.filter(([u]) => u.endsWith('/render')).at(-1);
+      const body = JSON.parse(call[1].body);
+      expect(body.format).toBe(format);
+      return body.params;
+    };
+    const exportAs = async (format) => {
+      fireEvent.click(screen.getByTestId(`DynamicReportView__export-${format}`));
+      await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+      globalThis.URL.createObjectURL.mockClear();
+      return renderBody(format);
+    };
+    const toMonths = async () => {
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+      await waitFor(() => expect(bsQueries().at(-1).columns).toBe('month'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+    };
+    const groupLabels = () => screen.getAllByTestId('DynamicReportTable__group').map((th) => th.textContent);
+
+    it('periodTotal false: no Total group, the compare chip names the rule without a date, the PDF is landscape, every export says periodTotal false', async () => {
+      queryAnswer = (params) => (params.columns === 'month' ? periodAnswer(params) : bsAnswer()(params));
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      await toMonths();
+      expect(bsQueries().at(-1).dateFrom).toBe('2026-07-01'); // Desde is the first column, not clamped to the ledger start
+      expect(groupLabels().length).toBeGreaterThan(0);
+      expect(groupLabels()).not.toContain('dynamicReportColumnsTotal');
+      expect(screen.getByTestId('DynamicReportView__chip-period')).not.toHaveTextContent('dynamicReportAsOfChip');
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+      await waitFor(() => expect(screen.getByTestId('DynamicReportView__chip-compare')).toHaveTextContent('dynamicReportSameDateLastYearPeriods'));
+      expect(screen.getByTestId('DynamicReportView__chip-compare')).not.toHaveTextContent('01/');
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+      const pdf = await exportAs('pdf');
+      expect(pdf).toMatchObject({ showLandscape: 'true', periodTotal: 'false' });
+      const xlsx = await exportAs('xlsx');
+      expect(xlsx.periodTotal).toBe('false');
+      expect(xlsx).not.toHaveProperty('showLandscape');
+    });
+
+    it('Total mode keeps the balance at a date: no periodTotal, no landscape', async () => {
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      const pdf = await exportAs('pdf');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      expect(pdf).not.toHaveProperty('showLandscape');
+    });
+  });
+
   describe('Profit & Loss is unchanged', () => {
     it('keeps Mes / Trimestre / Año, the period chip and the plain Desde, and opens no result panel', async () => {
       queryAnswer = () => json({ kind: 'tree', periods: TOTAL_PERIOD, rows: withVariation(TREE) }); // the P&L answer, not the Balance's
@@ -2510,5 +2578,45 @@ describe('filterTypeOf — the Tax Report filters', () => {
     ['transactionType', 'transaction_type'], ['dateType', 'date_type'], ['currencyId', 'currency'],
   ])('maps %s to %s', (key, type) => {
     expect(filterTypeOf({ [key]: 'x' })).toBe(type);
+  });
+});
+
+describe('DynamicResultPanel — scope of the result (ETP-6405)', () => {
+  const CAL = [
+    { id: 'Y26', startDate: '2026-01-01', endDate: '2026-12-31' },
+    { id: 'Y25', startDate: '2025-01-01', endDate: '2025-12-31' },
+  ];
+  const panel = (result) => render(
+    <DynamicResultPanel
+      info={{ row: { value: '120', name: 'Remanente', cells: [{ result }] }, pos: 0, which: 'current', mode: 'none', range: { from: '2026-01-01', to: '2026-06-15' } }}
+      years={CAL}
+      state={{ dateTo: '2026-06-15', orgId: 'O1' }}
+      pickers={[]}
+      onClose={() => {}}
+    />,
+  );
+  const hrefOf = () => new URL(screen.getByTestId('DynamicResultPanel__openPnl').getAttribute('href'), 'http://x');
+
+  afterEach(cleanup);
+
+  it("scope 'prior' uses the prior intro and note keys, and links the P&L of the earlier years", () => {
+    panel({ onTheFly: 30, posted: 10, scope: 'prior', from: '2025-01-01' });
+    expect(screen.getByTestId('SheetDescription__result')).toHaveTextContent('dynamicReportResultIntroPrior');
+    expect(screen.getByText('dynamicReportResultNotePrior')).toBeInTheDocument();
+    expect(Object.fromEntries(hrefOf().searchParams)).toMatchObject({ dateFrom: '2025-01-01', dateTo: '2025-12-31', orgId: 'O1' });
+  });
+
+  it('no scope keeps the intro / note and the P&L of the fiscal year of "to"', () => {
+    panel({ onTheFly: 30, posted: 10 });
+    expect(screen.getByTestId('SheetDescription__result')).toHaveTextContent('dynamicReportResultIntro:');
+    expect(screen.getByTestId('SheetDescription__result')).not.toHaveTextContent('dynamicReportResultIntroPrior');
+    expect(screen.getByText('dynamicReportResultNote')).toBeInTheDocument();
+    expect(Object.fromEntries(hrefOf().searchParams)).toMatchObject({ dateFrom: '2026-01-01', dateTo: '2026-06-15' });
+  });
+
+  it('does not render the open-P&L button when the prior range is empty', () => {
+    panel({ onTheFly: 30, posted: 10, scope: 'prior', from: '2026-01-01' });
+    expect(screen.getByTestId('DynamicResultPanel')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicResultPanel__openPnl')).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useUI } from '@/i18n';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog.jsx';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { translateBackendErrorBody } from '@/lib/backendErrors.js';
@@ -88,7 +89,8 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose?.()} data-testid="Dialog__closeyear">
-      <DialogContent className="max-w-sm" data-testid="close-year-modal">
+      <DialogContent className="max-w-sm" hideClose data-testid="close-year-modal">
+        <PopupCloseButton onClick={onClose} disabled={submitting} data-testid="PopupCloseButton__closeyear" />
         <DialogHeader data-testid="DialogHeader__closeyear">
           <DialogTitle data-testid="DialogTitle__closeyear">{ui(titleKey)}</DialogTitle>
         </DialogHeader>
@@ -100,15 +102,16 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
           <p className="text-sm text-destructive" data-testid="close-year-submit-error">{submitError}</p>
         )}
         <DialogFooter className="gap-2 pt-2" data-testid="DialogFooter__closeyear">
-          <button type="button" data-testid="close-year-cancel" onClick={onClose}>{ui('cancel')}</button>
-          <button
-            type="button"
+          <PopupButton variant="secondary" data-testid="close-year-cancel" onClick={onClose}>{ui('cancel')}</PopupButton>
+          <PopupButton
+            variant="danger"
+            labelOnly
             data-testid="close-year-confirm"
             disabled={submitting}
             onClick={handleConfirm}
           >
             {ui(titleKey)}
-          </button>
+          </PopupButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -341,6 +341,23 @@ describe('getLayout303 — 2024 T1 (complementaria)', () => {
   });
 });
 
+// ── 2024 monthly periods use the declaration's period codes ('01'..'12') ────────
+
+describe('getLayout303 — 2024 monthly periods', () => {
+  it.each(['01', '05', '09'])('month %s uses the complementaria layout', (month) => {
+    const layout = getLayout303(2024, month);
+    expect(layout.sections.find(s => s.id === 'rectificativa').titleKey).toBe('fm.section.complementaria');
+    expect(rowIds(layout, 'iva_devengado')).not.toContain('165');
+  });
+
+  it.each(['10', '12'])('month %s uses the Oct+ layout (rows 165/168, no complementaria)', (month) => {
+    const layout = getLayout303(2024, month);
+    expect(layout.sections.find(s => s.id === 'rectificativa').titleKey).not.toBe('fm.section.complementaria');
+    expect(rowIds(layout, 'iva_devengado')).toContain('165');
+    expect(rowIds(layout, 'iva_devengado')).toContain('168');
+  });
+});
+
 // ── Unknown year / period falls back to BASE ──────────────────────────────────
 
 describe('getLayout303 — unknown year uses BASE', () => {
@@ -576,8 +593,8 @@ describe('SUPPORTED_YEARS', () => {
     expect(SUPPORTED_YEARS.length).toBe(new Set(SUPPORTED_YEARS).size);
   });
 
-  it('has exactly 6 entries: 2021 through 2026', () => {
-    expect(SUPPORTED_YEARS).toEqual([2021, 2022, 2023, 2024, 2025, 2026]);
+  it('has exactly 7 entries: 2021 through 2027 (2027 has its own patch, ETP-6871)', () => {
+    expect(SUPPORTED_YEARS).toEqual([2021, 2022, 2023, 2024, 2025, 2026, 2027]);
   });
 });
 
@@ -863,6 +880,90 @@ describe('getLayout303 — casilla 112 (ETP-5716)', () => {
     expect(isBox112Unavailable303('12', '2024')).toBe(true);
     expect(isBox112Unavailable303('02', 2026)).toBe(false);
     expect(isBox112Unavailable303('T1', 2027)).toBe(true);
+  });
+
+  // ETP-6871 — DR303e27 page 1 position 130 Nota 8 drops "01": a 2027 monthly January carries 112.
+  it('isBox112Unavailable303 opens a monthly January from 2027 only, never without the year', () => {
+    expect(isBox112Unavailable303('01', 2026)).toBe(true);
+    expect(isBox112Unavailable303('01', 2027)).toBe(false);
+    expect(isBox112Unavailable303('01', '2028')).toBe(false);
+    expect(isBox112Unavailable303('01')).toBe(true);
+  });
+
+  it('2027 01: 112 is editable', () => {
+    const row = findRowByCell(getLayout303(2027, '01').sections, 112);
+    expect(row.editable).toBe(true);
+    expect(row.disabledTitleKey).toBeUndefined();
+  });
+
+  it.each(['T1', 'T4'])('2027 %s: 112 is locked with the quarter-only reason', (period) => {
+    const row = findRowByCell(getLayout303(2027, period).sections, 112);
+    expect(row.editable).toBe(false);
+    expect(row.disabledTitleKey).toBe('fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter');
+  });
+
+  it('the quarter-only reason exists in every locale and does not mention period 02', () => {
+    for (const dict of [esES, enUS, esAR]) {
+      const labels = dict.genericLabels ?? dict;
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter']).toBeTruthy();
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter']).not.toMatch(/02/);
+    }
+  });
+});
+
+// ── ETP-6871 — 2027 design: boxes (A)/(B) and relabelled fields ──────────────────
+describe('getLayout303 — 2027 rectificativa boxes (A)/(B) (ETP-6871)', () => {
+  const rectFields = (year, period = 'T2') =>
+    getLayout303(year, period).sections.find(s => s.id === 'rectificativa').fields;
+  const VISIBLE = { allOf: [
+    { field: 'rectificativa', equals: true },
+    { field: 'baja_domiciliacion', in: [true, 'Y'] },
+  ] };
+
+  const rectRows = (year, period = 'T2') =>
+    getLayout303(year, period).sections.find(s => s.id === 'rectificativa').rows;
+
+  it('2027 adds (A) and (B) as box rows (cells A/B) backed by identification fields', () => {
+    expect(rectRows(2027).map(r => [r.cells, r.identField])).toEqual([
+      [['A'], 'previous_period_result'],
+      [['B'], 'previous_direct_debits_amount'],
+    ]);
+    for (const row of rectRows(2027)) {
+      expect(row.editable).toBe(true);
+      expect(row.rowVisibleWhen).toEqual(VISIBLE);
+    }
+    expect(rectFields(2027).map(f => f.id)).not.toContain('previous_period_result');
+  });
+
+  it('the 2027 rows never leak into the BASE (2026) section', () => {
+    getLayout303(2027, 'T2');
+    expect(rectRows(2026)).toEqual([]);
+  });
+
+  it('2027 rewords the mark; 2026 keeps its own label and has no (A)/(B)', () => {
+    expect(rectFields(2027).find(f => f.id === 'baja_domiciliacion').labelKey).toBe('fm.ident.baja_domiciliacion_2027');
+    const f2026 = rectFields(2026);
+    expect(f2026.find(f => f.id === 'baja_domiciliacion').labelKey).toBe('fm.ident.baja_domiciliacion');
+    expect(f2026.map(f => f.id)).not.toContain('previous_period_result');
+    expect(f2026.map(f => f.id)).not.toContain('previous_direct_debits_amount');
+  });
+
+  it('2027 T4 uses the official names of casillas 89-91; 2026 T4 keeps the old ones', () => {
+    const labelOf = (year, cell) => findRowByCell(getLayout303(year, 'T4').sections, cell).labelKey;
+    expect([89, 90, 91].map(c => labelOf(2027, c))).toEqual(['fm.box.terr.alava_2027', 'fm.box.terr.guipuzcoa_2027', 'fm.box.terr.vizcaya_2027']);
+    expect([89, 90, 91].map(c => labelOf(2026, c))).toEqual(['fm.box.terr.alava', 'fm.box.terr.guipuzcoa', 'fm.box.terr.vizcaya']);
+  });
+
+  it('every new 2027 key exists in es_ES and en_US', () => {
+    const keys = [
+      'fm.ident.baja_domiciliacion_2027', 'fm.ident.previous_period_result', 'fm.ident.previous_direct_debits_amount',
+      'fm.box.terr.alava_2027', 'fm.box.terr.guipuzcoa_2027', 'fm.box.terr.vizcaya_2027',
+      'fm.validation.rectifying_result_mismatch', 'fm.validation.rectifying_debit_a_below_b',
+    ];
+    for (const dict of [esES, enUS]) {
+      const labels = dict.genericLabels ?? dict;
+      for (const k of keys) expect(labels[k], k).toBeTruthy();
+    }
   });
 });
 
@@ -1197,8 +1298,8 @@ describe('getLayout303 — info_adicional_ultimo_periodo section content (T4)', 
 // existing declarations back to 2021.
 
 describe('SELECTABLE_YEARS', () => {
-  it('is an array containing only the current filing year (2026)', () => {
-    expect(SELECTABLE_YEARS).toEqual([2026]);
+  it('holds the current filing year (2026) and the next one opened by ETP-6871 (2027)', () => {
+    expect(SELECTABLE_YEARS).toEqual([2026, 2027]);
   });
 
   it('is a strict subset of SUPPORTED_YEARS', () => {
@@ -1211,7 +1312,7 @@ describe('SELECTABLE_YEARS', () => {
     }
   });
 
-  it('SUPPORTED_YEARS still spans 2021-2026 regardless of the SELECTABLE_YEARS restriction (existing declarations still resolve)', () => {
-    expect(SUPPORTED_YEARS).toEqual([2021, 2022, 2023, 2024, 2025, 2026]);
+  it('SUPPORTED_YEARS still spans 2021-2027 regardless of the SELECTABLE_YEARS restriction (existing declarations still resolve)', () => {
+    expect(SUPPORTED_YEARS).toEqual([2021, 2022, 2023, 2024, 2025, 2026, 2027]);
   });
 });

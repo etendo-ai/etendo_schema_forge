@@ -11,6 +11,7 @@ import { useUI } from '@/i18n';
 import { StatusTag } from '@/components/ui/status-tag';
 import { isOwnEscape, useDialogFocusTrap } from './ActionChoiceModal.jsx';
 import { isCompletedStatus } from '../../lib/docStatus.js';
+import { PopupButton, PopupFooter } from './PopupButton.jsx';
 
 // ── Type config ───────────────────────────────────────────────────────────────
 // One row per document type: card label, single-document title, «Ver ...» button label, card
@@ -107,6 +108,7 @@ function DocCard({ doc, index, ui, onOpen }) {
 
   // A native button: Enter and Space open the document, and it is a natural Tab stop.
   return (
+    // popup-button-ok: document link row, body content
     <button
       type="button"
       {...commonProps}
@@ -201,7 +203,6 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
     // it breaks a shipped tour -- see docs/walkthrough-flows.md. It stays on «Cerrar» in BOTH
     // footer variants (secondary next to «Ver ...», or the only, primary, button).
     'data-testid': 'action-confirm-result-close',
-    className: FOCUS_RING_CLS,
   };
 
   return (
@@ -231,16 +232,15 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
         onKeyDown={handleKeyDown}
         style={dialogStyle}
       >
-        <button
-          type="button"
+        <PopupButton
+          variant="close"
           onClick={onClose}
           aria-label={ui('confirmResultModal.closeIcon')}
           data-testid="action-confirm-result-dismiss"
-          className={FOCUS_RING_CLS}
-          style={closeIconBtnStyle}
+          style={{ position: 'absolute', top: 10, right: 16, width: 24, height: 24 }}
         >
           <XIcon size={20} data-testid="X__a46cc0" />
-        </button>
+        </PopupButton>
 
         <div style={headerStyle}>
           <h2 id={titleId} data-testid="confirm-result-title" style={titleStyle}>{title}</h2>
@@ -274,29 +274,34 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
             </div>
           )}
 
-          <div style={footerStyle}>
+          <PopupFooter style={{ marginTop: 20 }} data-testid="PopupFooter__a46cc0">
             {singleDoc ? (
               <>
-                <button {...closeButtonProps} style={secondaryBtnStyle}>
+                <PopupButton
+                  variant="secondary"
+                  {...closeButtonProps}
+                  data-testid="action-confirm-result-close">
                   {ui('soClose')}
-                </button>
-                <button
+                </PopupButton>
+                <PopupButton
                   ref={primaryRef}
-                  type="button"
+                  labelOnly
                   onClick={() => openDoc(singleDoc)}
                   data-testid="action-confirm-result-view"
-                  className={PRIMARY_BTN_CLS}
-                  style={primaryBtnStyle}
                 >
                   {ui(getConfirmResultTypeConfig(singleDoc.type).viewKey)}
-                </button>
+                </PopupButton>
               </>
             ) : (
-              <button {...closeButtonProps} className={PRIMARY_BTN_CLS} ref={primaryRef} style={primaryBtnStyle}>
+              <PopupButton
+                labelOnly
+                {...closeButtonProps}
+                ref={primaryRef}
+                data-testid="action-confirm-result-close">
                 {ui('soClose')}
-              </button>
+              </PopupButton>
             )}
-          </div>
+          </PopupFooter>
         </div>
       </div>
     </div>
@@ -330,13 +335,6 @@ const dialogStyle = {
   padding: '8px 0', gap: 8, borderRadius: 8, outline: 'none',
   background: 'hsl(var(--card))', color: 'hsl(var(--foreground))',
   boxShadow: '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 24px 48px hsl(var(--foreground) / 0.03), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 5px 8px hsl(var(--foreground) / 0.04), 0px 2px 4px hsl(var(--foreground) / 0.04)',
-};
-
-const closeIconBtnStyle = {
-  position: 'absolute', top: 10, right: 16,
-  width: 24, height: 24, padding: 2, borderRadius: 360, border: 'none', background: 'transparent',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  color: 'hsl(var(--icon-secondary))', cursor: 'pointer',
 };
 
 // Right padding keeps a long (wrapping) title clear of the close icon.
@@ -400,27 +398,4 @@ const chevronBoxStyle = {
   width: 32, height: 32, flexShrink: 0,
   display: 'flex', alignItems: 'center', justifyContent: 'center',
   color: 'hsl(var(--icon-secondary))',
-};
-
-// Cards → footer: 20px. No background, padding or border of its own.
-const footerStyle = { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 20 };
-
-const pillBaseStyle = {
-  boxSizing: 'border-box', height: 40, padding: '8px 20px', borderRadius: 360,
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  fontSize: 14, lineHeight: '24px', fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
-};
-
-// Colour, hover, shadow, transition and focus ring come from the same classes as the shared
-// default Button (core button.jsx: `bg-primary ... shadow hover:bg-primary/90`), so this button
-// reads exactly like the «Confirmar» of the order windows. Only the shape is inline. The ring
-// gets an offset so it stays visible against the blue (the original ring is the same blue).
-const PRIMARY_BTN_CLS = 'bg-primary text-primary-foreground shadow transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-2';
-
-const primaryBtnStyle = { ...pillBaseStyle, border: 'none' };
-
-const secondaryBtnStyle = {
-  ...pillBaseStyle,
-  border: '1px solid hsl(var(--border-control))', background: 'hsl(var(--card))',
-  color: 'hsl(var(--foreground))', boxShadow: SHADOW_XS,
 };

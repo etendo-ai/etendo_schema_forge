@@ -9,6 +9,7 @@ import {
   CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail, vendorAddressFieldsTail,
   reprocessToast, reprocessSkipKey, reprocessErrorKey, REPROCESS_SKIP_LABEL_KEYS, REPROCESS_ERROR_LABEL_KEYS,
   REPROCESS_SKIP_FALLBACK_KEY, REPROCESS_ERROR_FALLBACK_KEY,
+  PROCESSING_STAGE_LABEL_KEYS, processingStageLabelKey,
 } from '../invoiceInboxMessages.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -54,6 +55,20 @@ describe('confirmReasonKey / CONFIRM_STOPPING_CODES', () => {
     for (const [code, key] of Object.entries(CONFIRM_ERROR_LABEL_KEYS)) assert.equal(confirmReasonKey(code), key, code);
     assert.equal(confirmReasonKey('price_list_tax_included'), 'invoiceInboxConfirmReasonPriceListTax');
     assert.equal(confirmReasonKey('QUOTA_EXCEEDED'), 'invoiceInboxConfirmReasonQuota');
+  });
+  it('vendor_exists and product_exists (ETP-6843) have their own batch reason and do not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_exists'), 'invoiceInboxConfirmReasonVendorExists');
+    assert.equal(confirmReasonKey('product_exists'), 'invoiceInboxConfirmReasonProductExists');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_exists'), false);
+    assert.equal(CONFIRM_STOPPING_CODES.has('product_exists'), false);
+  });
+  it('vendor_address_not_bill_to (ETP-6843) has its own batch reason and does not stop the run', () => {
+    assert.equal(confirmReasonKey('vendor_address_not_bill_to'), 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_ERROR_LABEL_KEYS.vendor_address_not_bill_to, 'invoiceInboxConfirmReasonVendorAddressNotBillTo');
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_address_not_bill_to'), false);
+    // and the two address refusals that came before keep theirs
+    assert.equal(confirmReasonKey('vendor_address_missing'), 'invoiceInboxConfirmReasonVendorAddress');
+    assert.equal(confirmReasonKey('vendor_address_incomplete'), 'invoiceInboxConfirmReasonVendorAddressIncomplete');
   });
   it('falls back for unknown, invalid_request and null codes', () => {
     for (const code of ['weird', 'invalid_request', null, undefined]) assert.equal(confirmReasonKey(code), CONFIRM_FALLBACK_KEY, String(code));
@@ -347,5 +362,24 @@ describe('the new vendor address refusal never shows internal field names (ETP-6
       assert.ok(locales[locale].invoiceInboxConfirmErrorVendorAddress.length > 10, locale);
       assert.doesNotMatch(locales[locale].invoiceInboxConfirmErrorVendorAddress, /streetName|cityName/);
     }
+  });
+});
+
+describe('processingStageLabelKey (ETP-6615)', () => {
+  it('maps the two server stages to their label keys', () => {
+    assert.equal(processingStageLabelKey('queued'), 'invoiceInboxStageQueued');
+    assert.equal(processingStageLabelKey('reading'), 'invoiceInboxStageReading');
+    assert.deepEqual(Object.keys(PROCESSING_STAGE_LABEL_KEYS).sort(), ['queued', 'reading']);
+  });
+
+  it('returns null for an unknown, empty, null or undefined stage', () => {
+    for (const stage of ['warming-up', 'QUEUED', '', null, undefined, 0, {}]) {
+      assert.equal(processingStageLabelKey(stage), null, String(stage));
+    }
+  });
+
+  it('does not resolve inherited object properties', () => {
+    assert.equal(processingStageLabelKey('toString'), null);
+    assert.equal(processingStageLabelKey('constructor'), null);
   });
 });

@@ -95,5 +95,41 @@
       "20260924T120000Z__R40-aeatsii-cause-exemption-catalog",
       "20261214T150000Z__R61-sii-cause-exemption-dedupe"
     ]
+  },
+  {
+    "fixId": "20260924T120000Z__R40-aeatsii-cause-exemption-catalog",
+    "checksum": "93304e621036db04e87f388b1b951203a289ae1808366eaa7748e6b0d9cb4d57",
+    "checksumAlgorithm": "sha256",
+    "reason": "Obsoleted by the com.etendoerp.go module script EnsureSiiExemptionCausesScript, which inserts the missing System SII exemption causes (E1-E6) on every update.database. R40 was meant to run once, for System (--client 0), but it binds :client_id and is neither opt-in nor guarded against real clients, so a full run also applied it to every client whose watermark is older than it, newly onboarded ones included, and seeded a private copy of the six causes. R61 deactivates those copies later in the same chain, but when a fix in between fails the chain stops and the invoice selector, which lists client + System rows, shows each cause twice. No data-fix replaces it, so supersededBy is deliberately empty. A database without the System rows gets them from update.database; the case where that does not apply is covered in docs/etendo-ad/onboarding-gaps.md, gap O1. R61 is immutable and its error text still says to run R40: that instruction is obsolete. R40's .sql stays byte-for-byte untouched: this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6720",
+    "retiredUtc": "2026-12-15T15:00:00.000Z",
+    "supersededBy": []
+  },
+  {
+    "fixId": "20260902T120000Z__R31-document-sequence-startno",
+    "checksum": "643fc84b7f1681be01ae104a1b3eba93f9ba34ea6e0df3c72d80a5ea1655d42a",
+    "checksumAlgorithm": "sha256",
+    "reason": "R31's @check and @apply compare CURRENTNEXT with a literal (1000000, or 10000000 for AR Invoice and some DocumentNo_* counters) and write it back in both directions, so on a tenant that has issued documents the series is rewound. R31's timestamp equals ONBOARDING_PROVISIONED_THROUGH and the runner skips fixes at or before the watermark, so new tenants are not exposed to it; only older tenants with a lower watermark are. Production run etendo-datafixes #31 (2026-12-15) applied R38 and R39 to a productive tenant that had already issued documents (FC1000000-FC1000002, FV1000000-FV1000002): both series went back to 1000000 and the next purchase invoice was proposed as FC1000000, a duplicate. The fix compares CURRENTNEXT with a literal that holds only at tenant birth, and its header assumed that no tenant is productive. R65-sequence-currentnext-forward-realign repairs only the series these fixes rewound, on tenants whose ledger shows one of them APPLIED, and it cannot undo what else they wrote (R31 also reset AP Payment, AR Receipt, MM Shipment, Secuencia TICKETBAI and the DocumentNo_* counters; R38 overwrote prefixes). The .sql stays byte-for-byte untouched (already APPLIED on real tenants, immutable, checksum tracked here): this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6876",
+    "retiredUtc": "2026-12-21T12:00:00.000Z",
+    "supersededBy": []
+  },
+  {
+    "fixId": "20260919T120000Z__R38-document-sequence-series-prefixes",
+    "checksum": "910ad2bb04f832adabb10481098f96afddf3a111c31ca1f325649bc166708462",
+    "checksumAlgorithm": "sha256",
+    "reason": "R38's @check and @apply test CURRENTNEXT with IS DISTINCT FROM the literal 1000000 on the five document series (Purchase Order, Standard Order, AR Invoice and both rectificativas), so on a tenant that has issued documents the condition is true and the counter is put back to 1000000. Its prefix statement also rewrites the prefix of series that already issued numbers under another one. Production run etendo-datafixes #31 (2026-12-15) applied R38 and R39 to a productive tenant that had already issued documents (FC1000000-FC1000002, FV1000000-FV1000002): both series went back to 1000000 and the next purchase invoice was proposed as FC1000000, a duplicate. The fix compares CURRENTNEXT with a literal that holds only at tenant birth, and its header assumed that no tenant is productive. R65-sequence-currentnext-forward-realign repairs only the series these fixes rewound, on tenants whose ledger shows one of them APPLIED, and it cannot undo what else they wrote (R31 also reset AP Payment, AR Receipt, MM Shipment, Secuencia TICKETBAI and the DocumentNo_* counters; R38 overwrote prefixes). The .sql stays byte-for-byte untouched (already APPLIED on real tenants, immutable, checksum tracked here): this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6876",
+    "retiredUtc": "2026-12-21T12:00:00.000Z",
+    "supersededBy": []
+  },
+  {
+    "fixId": "20260922T120000Z__R39-ap-invoice-fc-series",
+    "checksum": "b98fecbdbbd42bbd485b6e9d4ba3e8260ced5a95169245ce2a0bbf9e82a60618",
+    "checksumAlgorithm": "sha256",
+    "reason": "R39's @apply realigns an existing AP Invoice sequence to CURRENTNEXT 1000000 whenever it differs, so a tenant that already issued purchase invoices (FC1000000 onward) has the series rewound. Its own header recorded that nothing makes this safe once the tenant is productive. Production run etendo-datafixes #31 (2026-12-15) applied R38 and R39 to a productive tenant that had already issued documents (FC1000000-FC1000002, FV1000000-FV1000002): both series went back to 1000000 and the next purchase invoice was proposed as FC1000000, a duplicate. The fix compares CURRENTNEXT with a literal that holds only at tenant birth, and its header assumed that no tenant is productive. R65-sequence-currentnext-forward-realign repairs only the series these fixes rewound, on tenants whose ledger shows one of them APPLIED, and it cannot undo what else they wrote (R31 also reset AP Payment, AR Receipt, MM Shipment, Secuencia TICKETBAI and the DocumentNo_* counters; R38 overwrote prefixes). The .sql stays byte-for-byte untouched (already APPLIED on real tenants, immutable, checksum tracked here): this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6876",
+    "retiredUtc": "2026-12-21T12:00:00.000Z",
+    "supersededBy": []
   }
 ]

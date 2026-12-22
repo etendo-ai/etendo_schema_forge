@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatGroupedNumber } from '@/lib/formatCurrency.js';
 import {
-  buildOp, candidateSimilarity, joinMeta, MAX_TEXT, vendorSimilarityPick, vendorView,
+  buildOp, candidateSimilarity, extractedCountry, joinMeta, MAX_TEXT, vendorSimilarityPick, vendorView,
 } from './invoiceInboxReviewModel.js';
 import {
   AiChip, FieldError, OptionRow, ReviewField, ReviewTag, SectionTitle,
@@ -14,6 +14,8 @@ import { CommitInput } from './InvoiceInboxReviewInputs.jsx';
 import { EntityPicker, VendorSelect } from './InvoiceInboxReviewPickers.jsx';
 import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 import NewVendorAddress from './InvoiceInboxReviewVendorAddress.jsx';
+import TaxIdKeyField from './InvoiceInboxReviewTaxIdKey.jsx';
+import { countryIso, isCountryId } from './invoiceInboxCountry.js';
 
 const NONE_VALUE = '__none__';
 /** `matchedBy` of a linked vendor → `genericLabels` key. */
@@ -60,6 +62,9 @@ function useVendorActions() {
     // Country and region are ONE patch under ONE key: the server checks a region against the country of the same patch, and a
     // write queue that keeps one slot per key would otherwise replay a region before the country it belongs to (ETP-6361).
     editLocation: (fields) => editor.commit('vendor:field:location', buildOp.newVendor(fields)),
+    // ETP-6843: the address of the document that will be created on a linked vendor without one (the same fields, its own op and keys).
+    editAddressField: (field, value) => editor.commit(`vendor:address:field:${field}`, buildOp.linkedVendorAddress({ [field]: value })),
+    editAddressLocation: (fields) => editor.commit('vendor:address:location', buildOp.linkedVendorAddress(fields)),
   };
 }
 
@@ -164,7 +169,7 @@ function radioHandler(view, actions) {
 
 /**
  * The tag of a linked vendor: how it was matched. A vendor the server chose by name similarity (ETP-6361) carries the
- * "Chosen by OCR · N %" chip, the style of the product's; every other match keeps its green tag.
+ * "Chosen by Copilot · N %" chip, the style of the product's; every other match keeps its green tag.
  */
 function LinkedVendorTag({ view, pick }) {
   const ui = useUI();
@@ -231,11 +236,58 @@ function LinkedVendorPanel({ view, pick, apiBaseUrl, actions }) {
 }
 
 /**
+ * ETP-6843 (CP-01) — a vendor that EXISTS in Etendo but has no address at all, while the document printed one
+ * (`vendor.addressCreatable`): the person reviews that address here, pre-filled from `addressDraft`, with the same form
+ * as a new vendor's (`NewVendorAddress`: street / number / building or the flat lines, postal code, city, country, region,
+ * structured or plain depending on the flag), and it is created on the vendor's record when the invoice is confirmed.
+ * Edits go as `linkedVendorAddress` operations. The tax id shown in the form is the vendor's own and read only.
+ */
+function LinkedVendorAddress({ view, missing, readOnly, apiBaseUrl, actions }) {
+  const ui = useUI();
+  const editable = Boolean(actions.editor) && !readOnly;
+  const draft = view.addressDraft;
+  const fieldActions = { editor: actions.editor, editField: actions.editAddressField };
+  const field = (key, label, extra = {}) => {
+    const own = key === 'taxId';
+    return (
+      <NewVendorField
+        field={key}
+        label={label}
+        testId={`invoice-inbox-review-vendor-address-${extra.testSuffix ?? key.toLowerCase()}`}
+        actions={fieldActions}
+        {...extra}
+        value={own ? view.taxId : draft[key]}
+        readOnly={readOnly || own}
+        data-testid="NewVendorField__linked-address" />
+    );
+  };
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-xl border border-border bg-muted/50 p-3.5"
+      data-testid="invoice-inbox-review-vendor-address">
+      <p className="text-[13px] leading-normal text-muted-foreground [overflow-wrap:anywhere]" data-testid="invoice-inbox-review-vendor-address-note">
+        {ui('invoiceInboxReviewVendorAddressCreateNote')}
+      </p>
+      <NewVendorAddress
+        field={field}
+        extracted={draft}
+        missing={missing}
+        detail={view.addressDetail}
+        editable={editable}
+        readOnly={readOnly}
+        apiBaseUrl={apiBaseUrl}
+        onEditLocation={actions.editAddressLocation}
+        data-testid="NewVendorAddress__linked" />
+    </div>
+  );
+}
+
+/**
  * A linked vendor: the card (name, meta, how it matched, "Cambiar") and, under it, the search and the candidates. A vendor
  * the server chose by name similarity (ETP-6361) starts with its candidate list EXPANDED when the best similarity is 70-80
  * and COLLAPSED (with how many other probables there are) above 80; the user's toggle wins over that default.
  */
-function LinkedVendor({ view, readOnly, apiBaseUrl }) {
+function LinkedVendor({ view, missing, readOnly, apiBaseUrl }) {
   const ui = useUI();
   const actions = useVendorActions();
   const editable = Boolean(actions.editor) && !readOnly;
@@ -270,6 +322,15 @@ function LinkedVendor({ view, readOnly, apiBaseUrl }) {
       </div>
       {editable && open && (
         <LinkedVendorPanel view={view} pick={pick} apiBaseUrl={apiBaseUrl} actions={actions} data-testid="LinkedVendorPanel__3b4318" />
+      )}
+      {view.addressCreatable && (
+        <LinkedVendorAddress
+          view={view}
+          missing={missing}
+          readOnly={readOnly}
+          apiBaseUrl={apiBaseUrl}
+          actions={actions}
+          data-testid="LinkedVendorAddress__3b4318" />
       )}
     </div>
   );
@@ -360,6 +421,14 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
   const editable = Boolean(actions.editor) && !readOnly;
   const [searching, setSearching] = useState(false);
   const { extracted } = view;
+  // ETP-6843: the "Clave NIF País Residencia" is only EDITED here. A country pick sends the country alone: the server re-seeds
+  // the key while it still equals the suggestion for the old values, and its answer carries the new `extracted.taxIdKey`.
+  const pickTaxIdKey = (code) => actions.editField('taxIdKey', code);
+  const country = extractedCountry(extracted);
+  const countryCode = countryIso(country);
+  // The vendor is read as Spanish when its country is blank, resolves to Spain, or is a printed text nobody recognises
+  // (never a country stored by id: that one was picked and is not Spain, which always resolves to `ES`).
+  const spanishCountry = !country || countryCode === 'ES' || (!countryCode && !isCountryId(country));
   const noName = missing.has('vendor') && !String(extracted.name ?? '').trim();
   const field = (key, label, extra = {}) => (
     <NewVendorField
@@ -430,6 +499,16 @@ function NewVendor({ view, missing, readOnly, apiBaseUrl }) {
         readOnly={readOnly}
         apiBaseUrl={apiBaseUrl}
         onEditLocation={actions.editLocation}
+        taxIdKeyRow={(
+          <TaxIdKeyField
+            value={view.taxIdKey}
+            taxId={extracted.taxId}
+            spanishCountry={spanishCountry}
+            editable={editable}
+            readOnly={readOnly}
+            onChange={pickTaxIdKey}
+            data-testid="TaxIdKeyField__3b4318" />
+        )}
         data-testid="NewVendorAddress__3b4318" />
       <div className="grid grid-cols-2 gap-3">
         {field('email', ui('invoiceInboxReviewFieldEmail'))}

@@ -101,9 +101,13 @@ function PurchaseOrderBulkActions(props) {
   );
 }
 
-function CustomHeaderTable(props) {
+export function CustomHeaderTable(props) {
   return <HeaderTable columns={LIST_COLUMNS} {...props} data-testid="HeaderTable__b7ace5" />;
 }
+
+// ETP-6676 — exactly the array DataTable receives, so ListView reads it on its first render and a
+// restored sort/filter travels in the first list request.
+CustomHeaderTable.listColumns = LIST_COLUMNS;
 
 export default function PurchaseOrderWindow(props) {
   const { recordId, windowName, token, apiBaseUrl } = props;

@@ -684,6 +684,42 @@ const _RESULTADO_ROWS_PRE2026 = BASE.sections.resultado_final.rows
   .filter(r => r.id !== 'pago_cuenta_hidrocarburos')
   .map(r => (r.id === 'resultado_declaracion' ? { ...r, labelKey: 'fm.box.row.resultado_declaracion_pre2026' } : r));
 
+// ── 2027 design (DR303e27, ETP-6871) ─────────────────────────────
+// Page 3 adds two signed (`N`, Lon 17) rectificativa amounts that only exist while the
+// declaration marks "solicito dar de baja la/s domiciliación/es efectuada/s por el mismo
+// periodo" (`baja_domiciliacion`, sent as `Cancel_Modify_Debit`):
+//   (A) resultado a ingresar de la autoliquidación anterior del mismo periodo ([69] - [112] de la
+//       anterior) → `PreviousPeriodResult`
+//   (B) importe de todas las domiciliaciones anteriores no anuladas previamente
+//       → `PreviousDirectDebitsAmount`
+// With the mark set, casilla [70] must equal A - B (classic AEAT303Report2027 throws
+// @AEAT303_RectifyingResult_Mismatch@ otherwise; `getRectifyingDebitMismatch` in
+// fiscalModelsUtils.js blocks generation/presentation first). Rendered by FmBoxes303 as box cells
+// like every other amount box (rows `rect_previous_period_result` / `rect_previous_direct_debits`,
+// cells 'A' and 'B'), but each row names an `identField`: the value is read from and committed to
+// `identification[identField]`, persisted in `manualData.identification` with the rest of the ident
+// state, and sent by `applyIdentParams` for an exercise >= RECTIFYING_DEBIT_AMOUNTS_FIRST_YEAR.
+// Both visibility clauses enumerate the stored shapes the same way `_NOT_NOTA3` does.
+export const RECTIFYING_DEBIT_AMOUNTS_FIRST_YEAR = 2027;
+export const RECTIFYING_DEBIT_AMOUNT_FIELDS = Object.freeze({
+  previous_period_result: 'PreviousPeriodResult',
+  previous_direct_debits_amount: 'PreviousDirectDebitsAmount',
+});
+const _RECTIFYING_DEBIT_AMOUNTS_VISIBLE = { allOf: [
+  { field: 'rectificativa', equals: true },
+  { field: 'baja_domiciliacion', in: [true, 'Y'] },
+] };
+const _RECTIFICATIVA_FIELDS_2027 = BASE.sections.rectificativa.fields.map(f => (
+  f.id === 'baja_domiciliacion' ? { ...f, labelKey: 'fm.ident.baja_domiciliacion_2027' } : f));
+// The identifier badge shows the letter: a cell id may be a string ('A', 'B'), never a
+// `NEGATIVE_NOT_ALLOWED_BOXES` member, so the editor keeps the signed N17 ceiling.
+const _RECTIFYING_DEBIT_AMOUNT_ROWS = [
+  { id: 'rect_previous_period_result', labelKey: 'fm.ident.previous_period_result',        cells: ['A'],
+    identField: 'previous_period_result',        editable: true, rowVisibleWhen: _RECTIFYING_DEBIT_AMOUNTS_VISIBLE },
+  { id: 'rect_previous_direct_debits', labelKey: 'fm.ident.previous_direct_debits_amount', cells: ['B'],
+    identField: 'previous_direct_debits_amount', editable: true, rowVisibleWhen: _RECTIFYING_DEBIT_AMOUNTS_VISIBLE },
+];
+
 // ── Shared identificacion field arrays ───────────────────────────
 // Declared before PATCHES so they can be referenced inside the object literal.
 
@@ -723,7 +759,7 @@ const _PRE2023_BICOLUMN_OP = { op: 'patchRow', section: 'resultado_final', row: 
 }};
 
 // 2023 / pre-Oct 2024 complementaria ops — identical layout, shared array.
-// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_M9'].
+// Used by PATCHES['2023'] and PATCHES['2024_T1'] … PATCHES['2024_T3'] / PATCHES['2024_01'] … PATCHES['2024_09'].
 const _2024_COMPLEMENTARIA_OPS = [
   { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
   { op: 'deleteRow', section: 'iva_devengado', row: '165' },
@@ -801,9 +837,21 @@ const PATCHES = {
     { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: { rows: _RESULTADO_ROWS_PRE2026 } },
   ],
 
-  // 2024 T4/M10/M11 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
+  // 2027 (DR303e27, ETP-6871): boxes (A)/(B) in the rectificativa block (see
+  //       `_RECTIFYING_DEBIT_AMOUNT_ROWS` above), the reworded direct-debit cancellation mark, and the
+  //       official territory names of casillas 89-91 (Araba/Álava, Gipuzkoa, Bizkaia). Casilla 112
+  //       opens to a monthly January too (`isBox112Unavailable303`).
+  '2027': [
+    { op: 'patchSection', section: 'rectificativa', patch: { fields: _RECTIFICATIVA_FIELDS_2027 } },
+    ..._RECTIFYING_DEBIT_AMOUNT_ROWS.map(row => ({ op: 'insertRow', section: 'rectificativa', row })),
+    { op: 'patchRow', section: 'tributacion_territorial', row: 'territorio_alava',     patch: { labelKey: 'fm.box.terr.alava_2027' } },
+    { op: 'patchRow', section: 'tributacion_territorial', row: 'territorio_guipuzcoa', patch: { labelKey: 'fm.box.terr.guipuzcoa_2027' } },
+    { op: 'patchRow', section: 'tributacion_territorial', row: 'territorio_vizcaya',   patch: { labelKey: 'fm.box.terr.vizcaya_2027' } },
+  ],
+
+  // 2024 T4 / months 10-12 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
   //       resultado_final: has reg_anual (68) + otros_ajustes (108) but no importe_devolucion / rectificacion_importe (111).
-  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–M9 only).
+  //       Rows 165/168 deletions and total_devengada label patch are in _2024_COMPLEMENTARIA_OPS (T1–T3 and months 01–09 only).
   '2024': [
     { op: 'patchSection', section: 'identificacion', patch: { fields: _2024_IDENTIFICACION_FIELDS } },
     { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: {
@@ -827,8 +875,10 @@ const PATCHES = {
 
 // ── 2024 period-specific assignments ─────────────────────────────
 // Pre-October 2024 periods use the same ops as 2023 (declared above as _2024_COMPLEMENTARIA_OPS).
-// Oct+ 2024 (T4, M10, M11) falls through to PATCHES['2024'].
-['T1', 'T2', 'T3', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'].forEach(p => {
+// Oct+ 2024 (T4, months 10-12) falls through to PATCHES['2024']. Months use the declaration's
+// period codes '01'..'12' (fiscalPeriods.js); the former 'M1'..'M9' keys never matched, so
+// January-September 2024 monthly declarations got the Oct+ layout (ETP-6598).
+['T1', 'T2', 'T3', '01', '02', '03', '04', '05', '06', '07', '08', '09'].forEach(p => {
   PATCHES[`2024_${p}`] = _2024_COMPLEMENTARIA_OPS;
 });
 
@@ -847,10 +897,15 @@ export const SUPPORTED_YEARS = [...new Set([
 // SUPPORTED_YEARS above spans every year a layout can be RESOLVED for
 // (historical declarations, 2021-2025, still need their original layout to
 // open/edit correctly — see getLayout303). SELECTABLE_YEARS is the narrower
-// list of years a user may pick when CREATING a new declaration — today just
-// the current filing year. Keep this in sync manually (it is intentionally
-// not derived from SUPPORTED_YEARS) whenever a new filing year opens up.
-export const SELECTABLE_YEARS = [BASE_YEAR];
+// list of years a user may pick when CREATING a new declaration — the current
+// filing year and, once its design is supported, the next one. Keep this in
+// sync manually (it is intentionally not derived from SUPPORTED_YEARS)
+// whenever a new filing year opens up. It is the default of every model without
+// its own `selectableYears` hook (modelRegistry.js) — today the 349, whose
+// report (`AEAT3492010_*`) is not chosen by year, so it takes 2027 as is.
+// ETP-6871: 2027 opened (DR303e27 layout `PATCHES['2027']`, `AEAT303_*_2027`
+// tax reports in the GO dataset).
+export const SELECTABLE_YEARS = [BASE_YEAR, 2027];
 
 // ── Patch engine ──────────────────────────────────────────────────
 
@@ -1132,6 +1187,16 @@ const MONTHLY_JANUARY = '01';
 const QUARTER_PERIOD = /^T[1-4]$/;
 /** First exercise whose 303 design has casilla 112 (DR303e26v101). */
 const BOX_112_FIRST_YEAR = 2026;
+/**
+ * First exercise whose 303 design lets a monthly January carry casilla 112 (DR303e27, ETP-6871:
+ * page 1 position 130 Nota 8 now reads "0 = Para los periodos 1T, 2T, 3T y 4T", no "01").
+ */
+const BOX_112_JANUARY_FIRST_YEAR = 2027;
+
+/** Whether `year` is known and its design lets a monthly January carry casilla 112. */
+function isBox112JanuaryAllowed(year) {
+  return year != null && Number(year) >= BOX_112_JANUARY_FIRST_YEAR;
+}
 
 /**
  * ETP-5716 — casilla 112 only exists for a MONTHLY declaration of periods 02-12 (DR303e26v101
@@ -1143,21 +1208,30 @@ const BOX_112_FIRST_YEAR = 2026;
  * count: a bare number is ambiguous between month and quarter. `year` (optional) also makes it
  * unavailable for an exercise before 2026, whose design has no casilla 112 (the backend drops it
  * there too); omitted, only the period decides.
+ *
+ * ETP-6871 — from the 2027 design on a monthly January can carry it too (only quarters stay
+ * out). That relaxation needs the year: with `year` omitted January stays unavailable, the
+ * conservative reading that never sends a value the backend would reject.
  */
 export function isBox112Unavailable303(period, year) {
   if (year != null && Number(year) < BOX_112_FIRST_YEAR) return true;
-  return period === MONTHLY_JANUARY || QUARTER_PERIOD.test(String(period ?? ''));
+  if (QUARTER_PERIOD.test(String(period ?? ''))) return true;
+  return period === MONTHLY_JANUARY && !isBox112JanuaryAllowed(year);
 }
 
-// Locks casilla 112 (shown, no pencil, reason on hover) wherever the layout carries it.
-function lockBox112(section) {
+// Locks casilla 112 (shown, no pencil, reason on hover) wherever the layout carries it. The
+// reason names what the year's design allows: monthly from 02 (2026) or monthly only (2027+).
+function lockBox112(section, year) {
+  const titleKey = isBox112JanuaryAllowed(year)
+    ? 'fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter'
+    : 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period';
   if (!section.rows) return section;
   const rows = section.rows.map(row => {
     if (row.type !== 'bicolumn') return row;
     return {
       ...row,
       rows: row.rows.map(r => (r.cells?.includes(112)
-        ? { ...r, editable: false, disabledTitleKey: 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period' }
+        ? { ...r, editable: false, disabledTitleKey: titleKey }
         : r)),
     };
   });
@@ -1184,7 +1258,9 @@ export function getLayout303(year, period) {
       if (isLastPeriod || sec.id !== 'iva_deducible' || !sec.rows) return sec;
       return { ...sec, rows: sec.rows.filter(r => r.id !== 'prorrata_definitiva') };
     })
-    .map(sec => (isBox112Unavailable303(period) ? lockBox112(sec) : sec));
+    // ETP-6871 — the year decides whether a monthly January is locked (2026) or open (2027+); an
+    // exercise without casilla 112 has no such row, so locking it there is a no-op.
+    .map(sec => (isBox112Unavailable303(period, year) ? lockBox112(sec, year) : sec));
 
   return { sections: filteredSections };
 }

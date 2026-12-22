@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useUI } from '@/i18n';
 import { SquareCheckbox } from '@/windows/custom/shared/SquareCheckbox';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupButton.jsx';
 
 // Codes match the backend AD process param `QtyRange` — do NOT change them.
 const QTY_OPTIONS = [
@@ -128,13 +129,7 @@ export default function GenerateLinesModal({ recordId, apiBaseUrl, token, onClos
             <span style={{ fontSize: 14, fontWeight: 600, color: '#111827' }}>
               {ui('generateLinesAutomatically')}
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{ fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4, background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}
-            >
-              &times;
-            </button>
+            <PopupCloseButton onClick={onClose} style={{ position: 'static' }} data-testid="generate-lines-close" />
           </div>
         </div>
 
@@ -191,30 +186,12 @@ export default function GenerateLinesModal({ recordId, apiBaseUrl, token, onClos
             background: '#F8F9FA', borderTop: '1px solid #E5E7EB', padding: '10px 16px',
           }}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              fontSize: 13, padding: '6px 14px', borderRadius: 6,
-              border: '1px solid #E5E7EB', background: 'transparent',
-              color: '#6B7280', cursor: 'pointer',
-            }}
-          >
+          <PopupButton variant="secondary" onClick={onClose}>
             {ui('cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleGenerate}
-            disabled={submitting}
-            style={{
-              fontSize: 13, fontWeight: 500, padding: '6px 14px', borderRadius: 6,
-              border: 'none', background: '#18181b', color: '#fff',
-              cursor: submitting ? 'not-allowed' : 'pointer',
-              opacity: submitting ? 0.5 : 1,
-            }}
-          >
+          </PopupButton>
+          <PopupButton labelOnly onClick={handleGenerate} loading={submitting}>
             {submitting ? ui('generating') : ui('generate')}
-          </button>
+          </PopupButton>
         </div>
       </div>
     </div>,

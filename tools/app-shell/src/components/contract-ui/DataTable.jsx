@@ -2071,11 +2071,20 @@ function LookupButton({ selectorUrl, selectorContext, token, onSelect, title }) 
   );
 }
 
+/**
+ * The header checkbox state. Without `isRowSelectable` every row is selectable: "all" is the selection having as many
+ * rows as the table (unchanged). With it (ETP-6361: the Invoice Inbox cannot select confirmed / discarded / processing
+ * rows) select-all only picks the selectable rows, so "all" means every selectable row of `filteredData` is selected
+ * (and there is at least one); comparing against ALL rows would leave the box indeterminate forever and the second
+ * click would select again instead of clearing. Ids in `selectedRows` that are not in `filteredData` (a filter changed
+ * under the selection) neither make it "all" nor hide the rest.
+ */
 function computeSelectionState(filteredData, selectedRows, isRowSelectable) {
-  const allSelected = filteredData.length > 0 && selectedRows.size === filteredData.length;
-  const someSelected = selectedRows.size > 0 && !allSelected;
-
   const selectableData = isRowSelectable ? filteredData.filter(isRowSelectable) : filteredData;
+  const allSelected = isRowSelectable
+    ? selectableData.length > 0 && selectableData.every((row) => selectedRows.has(row.id))
+    : filteredData.length > 0 && selectedRows.size === filteredData.length;
+  const someSelected = selectedRows.size > 0 && !allSelected;
   return { allSelected, someSelected, selectableData };
 }
 
@@ -2582,7 +2591,7 @@ function renderMultiFieldHeaderCell(col, { sortColumn, sortDirection, onSort, lo
         })}
       </span>
       {gridReorderHandle(col, gridView, label, ui)}
-      {gridResizeHandle(col, gridView, label, ui)}
+      {gridResizeHandle(col, gridView, label, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2708,7 +2717,13 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
   // formula involved. Must match renderMainColgroup's identical `col.grow`
   // check on the body table's own <col>, or the two drift apart (see
   // StickyHeaderRow's doc comment).
-  const headStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  const baseHeadStyle = (col.headClass || col.grow) ? undefined : { width: columnMinWidthPx(col, colIdx) };
+  // Opt-in `col.headerIndentPx`: extra left inset (px) of the header label on top of the cell's
+  // standard 12px padding, for a column whose body cell draws leading media (an avatar) so the
+  // header lines up with the text that follows it instead of with the media.
+  const headStyle = col.headerIndentPx > 0
+    ? { ...baseHeadStyle, paddingLeft: `calc(0.75rem + ${col.headerIndentPx}px)` }
+    : baseHeadStyle;
   // `multiField` columns expose N constituent fields as independently
   // sortable header segments (e.g. "Identifier & Name"); each part cycles the
   // sort on its own NEO field key. Non-multiField columns keep the single-label
@@ -2764,7 +2779,7 @@ function renderColumnHeaderCell(col, colIdx, { sortColumn, sortDirection, onSort
         </span>
       )}
       {gridReorderHandle(col, gridView, colLabel, ui)}
-      {gridResizeHandle(col, gridView, colLabel, ui)}
+      {gridResizeHandle(col, gridView, colLabel, ui, { fitToContent: true })}
     </TableHead>
   );
 }
@@ -2830,6 +2845,7 @@ function TableDataRow({
   token,
   hasDimensionsPanel = false,
   quickActionsColWidthPx = 0,
+  gridViewActive = false,
 }) {
   const isSelectedLine = selectedRowId != null && row.id === selectedRowId;
   const rowDisabled = isRowSelectable && !isRowSelectable(row);
@@ -2869,6 +2885,7 @@ function TableDataRow({
             key={col.key}
             data-testid={`cell-${row.id ?? idx}-${col.key}`}
             data-value={row[col.key] ?? ''}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={[
               'text-sm',
               NUMERIC_FIELD_TYPES.has(col.type) && !isLeftAlignedColumn(col) ? 'text-right tabular-nums' : '',
@@ -3104,6 +3121,9 @@ function renderTableRows({
  * a warning for currencies that had no rate; otherwise the client-side sum of the loaded rows.
  */
 function renderFooterCell({ col, totals, serverTotals, filteredData, sessionCurrency, ui }) {
+  // A caller-supplied footer for a non-summed column (e.g. a "Total" label), ETP-5592.
+  if (typeof col.footer === 'function') return col.footer();
+  if (col.footer != null) return col.footer;
   if (col.type !== 'amount') return '';
   const server = serverTotals?.[col.key];
   if (server) {
@@ -3148,7 +3168,7 @@ function gateRowWriteHandlers(rowQuickActions, windowReadOnly, onDeleteRowProp, 
 function renderFooterRow({
   totals, showFooterTotals, selectable, visibleColumns, filteredData,
   hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui,
+  hasDimensionsPanel = false, sessionCurrency, serverTotals = null, ui, gridViewActive = false,
 }) {
   if ((!totals && !serverTotals) || !showFooterTotals) return null;
   return (
@@ -3160,6 +3180,7 @@ function renderFooterRow({
         {visibleColumns.map((col) => (
           <TableCell
             key={col.key}
+            data-grid-column={gridViewActive ? col.key : undefined}
             className={col.type === 'amount' ? 'tabular-nums text-right font-semibold' : ''}
             data-testid="TableCell__eb5261">
             {/* ETP-5245 — an `amount` column excluded from the total (summable: false)
@@ -3182,6 +3203,8 @@ function renderFooterRow({
  *
  * Props:
  *  - columns: Array<{ key, label, type }>  (type can be 'string' | 'amount' | 'status')
+ *      A column may carry `footer` (a node, or `() => node`) to fill its cell of the footer-totals row (e.g. a "Total" label on
+ *      the first text column); amount columns keep their computed total.
  *  - filters: string[] of column keys that are searchable
  *  - data: array of row objects
  *  - onRowSelect: (row) => void
@@ -3863,7 +3886,7 @@ export function DataTable({
               editingRowId, handleRowActivation, hoverRowActions, onSaveRow, onCancelEdit,
               onEditRow, onDeleteRow, deletingRows, setDeletingRows, ui, legacyDeleteEnabled,
               onCloneRow, quickActionsEnabled, rowQuickActions, rowWritesOff, entity, apiBaseUrl, token,
-              hasDimensionsPanel, quickActionsColWidthPx,
+              hasDimensionsPanel, quickActionsColWidthPx, gridViewActive: Boolean(gridView?.active),
             })}
             {addRow?.active && (
               <InlineAddRow
@@ -3907,7 +3930,7 @@ export function DataTable({
           {renderFooterRow({
             totals, showFooterTotals: showFooterTotals && !balanceFooter && !hideDataRows, selectable, visibleColumns, filteredData,
             hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
-            hasDimensionsPanel, sessionCurrency, serverTotals, ui,
+            hasDimensionsPanel, sessionCurrency, serverTotals, ui, gridViewActive: Boolean(gridView?.active),
           })}
         </Table>
       </div>

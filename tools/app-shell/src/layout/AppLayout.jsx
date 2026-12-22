@@ -49,7 +49,7 @@ import {
 import { useLogout } from '@/auth/useLogout.js';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { useEnvironmentAccessGate } from '@/hooks/useEnvironmentAccessGate.js';
-import { ACCOUNT_PATH, useSubscriptionPath } from '@/lib/myCompanies/subscriptionPath.js';
+import { MY_COMPANIES_PATH, subscriptionPath as subscriptionPathFor } from '@/lib/myCompanies/subscriptionPath.js';
 import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import { useAccessLoadError } from '@/hooks/useAccessLoadError.js';
 import { clearAccessLoadError, recordAccessLoadError } from '@/lib/accessLoadError.js';
@@ -62,7 +62,7 @@ import { handleWalkthroughFinish } from '@/lib/walkthrough/walkthrough-events.js
 import { SupportSessionBanner } from '@/components/layout/SupportSessionBanner.jsx';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { SUPPORT_ACCOUNT_EMAIL, hideSupportRestrictedMenuItems } from '@/lib/supportSession.js';
-import { periodRecoveryFor, setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { periodRecoveryFor, setPeriodRecovery, documentNoRecoveryFor, setDocumentNoRecovery } from '@/lib/periodNotAvailable.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
 import { detectBaseUrl } from '@/components/copilot/copilotApi.js';
@@ -267,8 +267,8 @@ const BLOCKED_ACCESS_CONTENT = {
     titleKey: 'blockedAccessSubscriptionRequiredTitle',
     messageKey: 'blockedAccessSubscriptionRequiredMessage',
     ctaKey: 'blockedAccessManageSubscriptionCta',
-    // ETP-6060 — resolved by useSubscriptionPath: "Mis empresas" with the my-companies-page flag on.
-    ctaPath: ACCOUNT_PATH,
+    // ETP-6060 — resolved by subscriptionPath: "Mis empresas" with the company's row unfolded.
+    ctaPath: MY_COMPANIES_PATH,
   },
 };
 
@@ -382,7 +382,7 @@ function BlockedAccessScreen({ decision }) {
   const companyName = companies.find((env) => env.clientId === currentClientId)?.clientName
     || ui('yourCompany');
   const canSwitch = companies.some((env) => env.clientId !== currentClientId);
-  const subscriptionPath = useSubscriptionPath(currentClientId, MY_COMPANIES_SOURCES.BLOCKED_SCREEN);
+  const subscriptionPath = subscriptionPathFor(currentClientId, MY_COMPANIES_SOURCES.BLOCKED_SCREEN);
   // ETP-5742 — a re-subscription paid in this visit (a second click after paying) or the one the
   // provider sent the browser back with: either way the screen waits for it to apply.
   const [searchParams] = useSearchParams();
@@ -532,7 +532,7 @@ function BlockedAccessScreen({ decision }) {
               type="button"
               className="mt-4"
               onClick={() => navigate(
-                content.ctaPath === ACCOUNT_PATH ? subscriptionPath : content.ctaPath,
+                content.ctaPath === MY_COMPANIES_PATH ? subscriptionPath : content.ctaPath,
               )}
               data-testid="blocked-access-cta"
             >
@@ -875,6 +875,11 @@ function AppLayoutAccessGate({ menuGroups }) {
         firstStepsDismissed: firstStepsDismissed === true }, navigate, loadPeriods));
     return () => setPeriodRecovery(null);
   }, [calendarReviewPending, calendarReviewOwner, firstStepsDismissed, navigate, loadPeriods]);
+  // ETP-6876 — "go to Document Sequence" on a duplicate document number, only for a role that reaches it.
+  useEffect(() => {
+    setDocumentNoRecovery(documentNoRecoveryFor(allowedIds, navigate));
+    return () => setDocumentNoRecovery(null);
+  }, [allowedIds, navigate]);
 
   // ETP-5402 QA follow-up — the caller's own Informes-subsection report access
   // (`fetchMyReportAccess()`), used only as a FALLBACK inside `filterMenuGroupsByAccess`'s

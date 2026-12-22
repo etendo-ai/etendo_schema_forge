@@ -13,7 +13,7 @@ import { chooseReportOption } from '../../helpers/selectors.js';
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 
 /**
- * Inventory Stock report, interactive view (ETP-6417, flag `dynamic-reports`, mocked).
+ * Inventory Stock report, interactive view (ETP-6417, flag `dynamic-stock-report`, mocked).
  *
  * Pins what only shows end to end: the grouped table and the KPI strip render and answer to the panel
  * (date shortcut, "Nivel", "Mostrar", the comparison), the comparison headers, the panel that folds by itself when a
@@ -25,8 +25,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * skip themselves unless the server was started with it, as in `dynamic-profit-loss.mocked.spec.js`:
  *
  *   npx vite --port 3105        # flag off (default): only the flag-off test runs
- *   VITE_FEATURE_FLAGS='{"dynamic-reports":true}' npx vite --port 3105
- *   E2E_USE_MOCK=1 BASE_URL=http://localhost:3105 E2E_DYNAMIC_REPORTS_FLAG=on \
+ *   VITE_FEATURE_FLAGS='{"dynamic-stock-report":true}' npx vite --port 3105
+ *   E2E_USE_MOCK=1 BASE_URL=http://localhost:3105 E2E_DYNAMIC_STOCK_REPORT_FLAG=on \
  *     npx playwright test tests/flows/inventory/dynamic-stock-report.mocked.spec.js --project=mocked
  *
  * The catalog entry is built from the real contract (as the dev server's `listReports()` does: the
@@ -34,8 +34,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * Routes are installed AFTER `login()` so they beat its generic `/sws/**` stub.
  */
 
-const FLAG_ON = process.env.E2E_DYNAMIC_REPORTS_FLAG === 'on';
-const SKIP_REASON = 'needs VITE_FEATURE_FLAGS={"dynamic-reports":true} and E2E_DYNAMIC_REPORTS_FLAG=on';
+const FLAG_ON = process.env.E2E_DYNAMIC_STOCK_REPORT_FLAG === 'on';
+const SKIP_REASON = 'needs VITE_FEATURE_FLAGS={"dynamic-stock-report":true} and E2E_DYNAMIC_STOCK_REPORT_FLAG=on';
 const REPORT_ID = 'inventory-stock-report';
 const REPORT = `/report-viewer?report=${REPORT_ID}`;
 const LOCALE = (process.env.LOCALE || 'es_ES').replace('_', '-');
@@ -173,7 +173,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
   });
 
   test('flag off: the old viewer opens and still runs the report, with its exports enabled', async ({ page }) => {
-    test.skip(FLAG_ON, 'server started with dynamic-reports on');
+    test.skip(FLAG_ON, 'server started with dynamic-stock-report on');
     const seen = await installMocks(page);
     await page.goto(REPORT);
     await expect(page.getByTestId('action-cancel')).toBeVisible();
@@ -251,12 +251,14 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicStockKpis__stockValueRef')).toContainText(fmtDate('2023-02-28'));
     });
 
-    test('comparison headers per measure; the average cost column is hidden while comparing', async ({ page }) => {
+    test('comparison headers per measure; the cost column shows at both dates while comparing', async ({ page }) => {
       await open(page, `&dateTo=${LEAP_DAY}`);
-      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // both measures, no comparison
+      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // both measures, no comparison: a single cost column
       await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
-      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // one cost header over a column per date
+      await expect(page.getByTestId('DynamicStockTable__cost-cur')).toBeVisible();
+      await expect(page.getByTestId('DynamicStockTable__cost-ref')).toBeVisible();
       // All three KPI cards compare, "Productos sin stock" too (CP-22): 1 now against 2 then.
       await expect(page.getByTestId('DynamicStockKpis__withoutStockRef')).toContainText(fmtDate('2024-01-31'));
       await expect(page.getByTestId('DynamicStockKpis__withoutStockDelta')).toContainText('1');
@@ -423,11 +425,12 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(panel.getByTestId('DynamicStockDrill__closingCheck')).toHaveText(t('stockReportClosingMatches', { closing: '7', clicked: '7' }));
       // Footer.
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
-      // With the type filter on the footer counts what is shown, out of all: "2 de 3 movimientos".
-      await chooseReportOption(page, 'DynamicStockDrill__type', 'in');
+      // With the direction filter on the footer counts what is shown, out of all: "2 de 3 movimientos".
+      const direction = panel.getByTestId('product-movements-direction');
+      await direction.getByRole('button', { name: t('productMovementsIn') }).click();
       await expect(panel.getByTestId('DynamicStockDrill__row')).toHaveCount(2);
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountFiltered', { shown: '2', count: '3' }));
-      await chooseReportOption(page, 'DynamicStockDrill__type', '');
+      await direction.getByRole('button', { name: t('all') }).click();
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
 
       // A row opens the whole document: every line, the total, the status and what is related.
@@ -500,6 +503,39 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(taburete.getByTestId('DynamicStockTable__avgCost')).toContainText(/12[.,]50/);
       await expect(rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Almacén 2', { exact: true }) }).getByTestId('DynamicStockTable__avgCost')).toHaveText('');
       await expect(page.getByTestId('DynamicStockKpis__showZero')).toHaveCount(0);
+    });
+
+    // ETP-6711: products that never had a movement. The resize handle of the drill panels (role="separator") is not covered here:
+    // it comes from core's resizable sheet, which this bundle only has once the core version with it is published.
+    test('a product with no stock history is tagged, has no drill and no figures, its group says why, and the picker lists the stockable products', async ({ page }) => {
+      const NOTE = 'Nunca tuvieron entradas ni salidas en ningún almacén';
+      await installMocks(page);
+      await page.route('**/api/reports/inventory-stock-report/query', (route) => route.fulfill(json({
+        ...stockAnswer({ groupBy: 'warehouse', thenBy: 'none' }),
+        rows: [
+          group('W1', 'Almacén 1', 7, 70, 1, false, 'Ud'),
+          item('W1', 'Almacén 1', 'P1', 'SK-1', 'Silla', 7, 70, false),
+          { ...group('__no_history__', 'Sin historial de stock', 0, 0, 1, false, 'Ud'), value: null, noHistory: true, note: NOTE },
+          { ...item('__no_history__', '', 'P9', 'SK-9', 'Sofá', 0, 0, false, 'Ud'), warehouse_id: '', warehouse_name: '', value: null, unit_cost: null, noHistory: true },
+        ],
+        kpis: { ...stockAnswer({}).kpis, productCount: 2, productsWithStock: 1, productsWithoutStock: 1, productsNoHistory: 1 },
+      })));
+      const selectorUrls = [];
+      page.on('request', (req) => { if (req.url().includes('/sws/report-selectors/')) selectorUrls.push(req.url()); });
+      await page.goto(`${REPORT}&M_Product_ID=P9`);
+      await expect(rows(page).first()).toBeVisible();
+
+      const sofa = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Sofá', { exact: true }) });
+      await expect(sofa.getByTestId('DynamicStockTable__noHistory')).toHaveText(t('stockReportNoHistory'));
+      await expect(page.getByTestId('DynamicStockTable__noStock')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockTable__note')).toHaveText(NOTE);
+      await expect(sofa.getByTestId('DynamicStockTable__unitsDrill')).toHaveCount(0);
+      await expect(sofa.getByTestId('DynamicStockTable__value')).toHaveText('—');
+      await expect(sofa.getByTestId('DynamicStockTable__avgCost')).toHaveText('—');
+      await expect(page.getByTestId('DynamicStockKpis__noHistory')).toBeVisible();
+      // The picked product resolves its name through the stockable selector, never the contract's `product` one.
+      await expect.poll(() => selectorUrls.some((u) => u.includes('/report-selectors/product-stockable?ids=P9'))).toBe(true);
+      expect(selectorUrls.filter((u) => /\/report-selectors\/product(-all)?\?/.test(u))).toEqual([]);
     });
   });
 });

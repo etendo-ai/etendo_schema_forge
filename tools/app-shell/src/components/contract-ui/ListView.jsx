@@ -32,6 +32,7 @@ import SendDocumentModal from './SendDocumentModal.jsx';
 import { ListFilterBar } from './ListFilterBar.jsx';
 import { buildDatePresetFilter } from './datePresetFilter.js';
 import { ListSortPopover } from './ListSortPopover.jsx';
+import ListToolbarLinks from './ListToolbarLinks.jsx';
 import { ListProgressBar } from './ListProgressBar.jsx';
 import { GridViewControls } from './GridViewControls.jsx';
 import SelectionToolbar from './SelectionToolbar.jsx';
@@ -246,7 +247,6 @@ function ListTableRegion({
         // Filters button still counts it.
         // ETP-6654 — only when the columns are not known statically (`initialColumns` /
         // `Table.listColumns`): then ListView already holds them and no probe is needed.
-        // follow-up: Declare listColumns on the custom list tables
         <div hidden aria-hidden="true" data-testid="list-columns-probe">
           <Table {...tableProps} data={[]} data-testid="Table__620cbc" />
         </div>
@@ -679,7 +679,8 @@ export function ListView({
   // in the first request: the explicit `initialColumns` prop wins, then the columns the Table
   // component declares (`Table.listColumns`, emitted by the generator). A Table that declares
   // none keeps the previous path: it reports them through `onColumnsReady` and the list reloads.
-  // follow-up: Declare listColumns on the custom list tables
+  // ETP-6676 — hand-written tables declare it only when their array is static; the ones that build
+  // their columns at render time are listed in docs/ui-customization.md (custom list table).
   const staticColumns = initialColumns ?? Table?.listColumns ?? null;
   const hasStaticColumns = Array.isArray(staticColumns);
   const [reportedColumns, setTableColumns] = useState(staticColumns ?? []);
@@ -1193,7 +1194,10 @@ export function ListView({
   const t = useLabel(labelOverrides);
   const ui = useUI();
   const gridHeaderFont = listHeaderFont();
-  const gridColumns = useMemo(() => tableColumns.map((column) => {
+  // A `filterOnly` column is never drawn as a grid cell, so it has nothing to reorder, hide or resize and
+  // must not appear in the personal grid view (or its "Columns" menu); it still reaches the filter bar
+  // through `onColumnsReady`.
+  const gridColumns = useMemo(() => tableColumns.filter((column) => column.filterOnly !== true).map((column) => {
     const explicitWidth = Number(column.minWidth);
     const headerMinWidthPx = listHeaderMinWidthPx(
       column,
@@ -1832,6 +1836,8 @@ export function ListView({
                       <PrinterIcon className="h-5 w-5" data-testid="Printer__620cbc" />
                     </Button>
                   )}
+                  {/* Declarative navigation buttons (`listViewOptions.toolbarLinks`), left of New */}
+                  <ListToolbarLinks links={listViewOptions?.toolbarLinks} data-testid="list-toolbar-links" />
                   {/* Split "New" button */}
                   {canCreate && (
                     <div className={newButtonGroupClass(isSplitNew)} data-testid="action-new-group">
@@ -1941,7 +1947,7 @@ export function ListView({
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          // ETP-6591 — the print fetch sends `_sortBy` raw, which cannot name a custom field.
+          // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
           sortColumn={printableSort.sortColumn}
           sortDirection={printableSort.sortDirection}
           data-testid="ReportDrawer__620cbc" />

@@ -41,9 +41,32 @@ import {
   parseUpstreamError,
   upstreamException,
   missingFieldsException,
+  invalidQueryParameter,
+  isRecord,
   type JsonApiError,
 } from './json-api-http.ts';
-import { neoListParams, neoLookupParams, pagination, parseListQuery, parseLookupQuery, type ListQuery } from './json-api-query.ts';
+import { MAX_FILTERS, neoListParams, neoLookupParams, pagination, parseListQuery, parseLookupQuery, type ListQuery } from './json-api-query.ts';
+import {
+  ATTR_VALUES_PARAM,
+  CUSTOM_FIELDS_DISABLED_DETAIL,
+  CUSTOM_FIELDS_PATH,
+  CUSTOM_FIELDS_VERSION_PATH,
+  VERSION_PATTERN,
+  customFieldRefusal,
+  isCustomFieldRefusal,
+  customFieldsDisabled,
+  definitionsOf,
+  hasCustomFields,
+  messageKeysOf,
+  neoCustomFieldParams,
+  rewriteRows,
+  splitCustomFieldQuery,
+  toCustomFieldResource,
+  toNeoCustomFields,
+  type CustomFieldDefinition,
+  type CustomFieldFilter,
+  type CustomFieldSort,
+} from './custom-fields.ts';
 import { mapAttributes, mapRelationships, resolveResourceObject } from './json-api-request.ts';
 
 /** A public action declared in the manifest's `processes`. */
@@ -74,6 +97,25 @@ function preconditionFailed(message: string, code: 'precondition_failed' | 'stal
   return new PreconditionFailedException({
     statusCode: HttpStatus.PRECONDITION_FAILED, error: 'Precondition Failed', code, message,
   });
+}
+
+/**
+ * The ETag of a record whose resource carries custom fields (ETP-6584): the `updated` ETag plus
+ * the custom-fields version, `"<b64url(updated)>.<version>"`, so a write that changes only a
+ * custom value changes it too. Without a version it is the plain one.
+ */
+export function toCompositeEtag(version: unknown, customFieldsVersion: unknown): string | undefined {
+  const etag = toEtag(version);
+  if (!etag || typeof customFieldsVersion !== 'string' || !VERSION_PATTERN.test(customFieldsVersion)) return etag;
+  return `${etag.slice(0, -1)}.${customFieldsVersion}"`;
+}
+
+/** Both versions an If-Match stands for; `customFieldsVersion` only for a composite ETag. */
+export function parseIfMatch(ifMatch: string | undefined): { updated: string; customFieldsVersion?: string } {
+  const value = ifMatch?.trim();
+  const composite = value ? /^"([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{22})"$/.exec(value) : null;
+  if (!composite) return { updated: versionFromIfMatch(ifMatch) };
+  return { updated: versionFromIfMatch(`"${composite[1]}"`), customFieldsVersion: composite[2] };
 }
 
 // Returns the `updated` value an If-Match header stands for. A missing header
@@ -191,7 +233,10 @@ function unknownLookup(entityName: string, field: string): NotFoundException {
 }
 
 /** A validated list query plus the root-relative path its pagination links are built on. */
-type ListRequest = { query: ListQuery; basePath: string };
+type ListRequest = { query: ListQuery; basePath: string; custom?: { filters: CustomFieldFilter[]; sort?: CustomFieldSort } };
+
+/** A definition id as Etendo mints them; anything else is no custom field (404 without calling Etendo). */
+const DEFINITION_ID = /^[A-Za-z0-9]{1,32}$/;
 
 /** NeoServlet answers a record, a list or nothing: always hand back a list of records. */
 function asRecords(data: unknown): Array<Record<string, unknown>> {
@@ -214,6 +259,48 @@ export class PublicApiController {
     @Optional() private readonly neoBaseUrl: string = process.env.NEO_BASE_URL ?? 'http://localhost:8080/etendo',
     @Optional() private readonly fetchImpl: typeof fetch = fetch
   ) {}
+
+  /**
+   * The custom fields of a resource (ETP-6584), read-only in v1: `filter[resource]` is required
+   * and names a resource that carries `custom_fields`. Inactive fields are listed with
+   * `active: false`. Declared before `:entityName`, which would capture the path.
+   */
+  @Get('custom-fields')
+  async listCustomFields(@Req() req: PublicApiKeyRequest, @Query() query: Record<string, unknown> = {}) {
+    for (const key of Object.keys(query)) {
+      if (key !== 'filter') throw invalidQueryParameter(key, `Unknown query parameter "${key}". Supported: filter[resource].`);
+    }
+    const filter = query.filter;
+    if (!isRecord(filter) || typeof filter.resource !== 'string' || Object.keys(filter).length !== 1) {
+      throw invalidQueryParameter('filter[resource]', 'filter[resource] is required: the resource whose custom fields to list.');
+    }
+    const resource = filter.resource;
+    const entity = Object.hasOwn(this.schema.entities, resource) ? this.schema.entities[resource] as PublicApiEntity & { parent?: unknown } : undefined;
+    if (!entity || entity.parent || !hasCustomFields(entity)) {
+      throw invalidQueryParameter('filter[resource]', `"${resource}" carries no custom fields. Resources that do: ${this.customFieldResources().join(', ')}.`);
+    }
+    const definitions = (await this.customFieldDefinitions(resource, req)) ?? [];
+    return { data: this.sortedDefinitions(definitions).map((definition) => toCustomFieldResource(definition, resource)) };
+  }
+
+  /** One custom field by id: looked up among the resources that carry custom fields the key can read. */
+  @Get('custom-fields/:id')
+  async getCustomField(@Param('id') id: string, @Req() req: PublicApiKeyRequest) {
+    if (!DEFINITION_ID.test(id)) throw new NotFoundException('The custom field does not exist');
+    for (const resource of this.customFieldResources()) {
+      let definitions: CustomFieldDefinition[] | undefined;
+      try {
+        definitions = await this.customFieldDefinitions(resource, req);
+      } catch (error) {
+        // A resource the key cannot read hides its custom fields; an outage still fails the request.
+        if (error instanceof HttpException && [403, 404].includes(error.getStatus())) continue;
+        throw error;
+      }
+      const definition = definitions?.find((candidate) => candidate.id === id);
+      if (definition) return { data: toCustomFieldResource(definition, resource) };
+    }
+    throw new NotFoundException('The custom field does not exist');
+  }
 
   @Get(':entityName')
   async list(
@@ -475,7 +562,8 @@ export class PublicApiController {
     relayContentLanguage(req, response);
     if (!response.ok) {
       if (response.status === 401) req.evictNeoJwt?.();
-      throw upstreamException(response.status, await response.json().catch(() => null));
+      const upstream = await response.json().catch(() => null);
+      throw await this.actionRefusal(entityName, req, response.status, upstream);
     }
     const answer = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     const meta: Record<string, unknown> = {};
@@ -492,9 +580,68 @@ export class PublicApiController {
     }
   }
 
+  /**
+   * The error of a refused action. One refused over a custom field (a mandatory one left empty)
+   * points at its code, as a write refusal does; without the definitions it still points at the
+   * container and never shows the definition id.
+   */
+  private async actionRefusal(entityName: string, req: PublicApiKeyRequest, status: number, upstream: unknown): Promise<HttpException> {
+    if (hasCustomFields(this.entityOrThrow(entityName)) && isCustomFieldRefusal(upstream)) {
+      const definitions = await this.customFieldDefinitions(entityName, req).catch(() => undefined);
+      const refusal = customFieldRefusal(status, upstream, definitions, true);
+      if (refusal) return refusal;
+    }
+    return upstreamException(status, upstream);
+  }
+
   /** Validates a list request's query before anything is sent to Etendo. */
   private listRequest(entityName: string, basePath: string, query: Record<string, unknown>): ListRequest {
-    return { query: parseListQuery(this.entityOrThrow(entityName), query), basePath };
+    const entity = this.entityOrThrow(entityName);
+    if (!hasCustomFields(entity)) return { query: parseListQuery(entity, query), basePath };
+    const split = splitCustomFieldQuery(query, MAX_FILTERS);
+    const parsed = parseListQuery(entity, split.rest);
+    if (!split.filters.length && !split.sort) return { query: parsed, basePath };
+    // Pagination links repeat the client's own parameters: the custom filters, and the whole sort.
+    const linkParams = parsed.linkParams.filter(([name]) => name !== 'sort');
+    linkParams.push(...split.linkParams);
+    if (typeof query.sort === 'string') linkParams.push(['sort', query.sort]);
+    return { query: { ...parsed, linkParams }, basePath, custom: { filters: split.filters, ...(split.sort ? { sort: split.sort } : {}) } };
+  }
+
+  /** The top-level resources that carry custom fields, in manifest order. */
+  private customFieldResources(): string[] {
+    return Object.entries(this.schema.entities)
+      .filter(([, entity]) => !(entity as { parent?: unknown }).parent && hasCustomFields(entity))
+      .map(([name]) => name);
+  }
+
+  private sortedDefinitions(definitions: CustomFieldDefinition[]): CustomFieldDefinition[] {
+    return [...definitions].sort((a, b) => (a.sequenceNumber ?? Number.MAX_SAFE_INTEGER) - (b.sequenceNumber ?? Number.MAX_SAFE_INTEGER)
+      || a.code.localeCompare(b.code));
+  }
+
+  /**
+   * The custom-field definitions of a resource, read from its own window (an empty page with
+   * `attrValues=true`), so what the key can see follows the resource; `undefined` when the
+   * tenant has none (the `custom-fields` flag is off). `_endRow` is inclusive, so `_endRow=0`
+   * would load one row; `_startRow=0&_endRow=-1` asks for none (core sets max results 0, which
+   * Hibernate answers without running the query).
+   */
+  private async customFieldDefinitions(entityName: string, req: PublicApiKeyRequest): Promise<CustomFieldDefinition[] | undefined> {
+    const entity = this.entityOrThrow(entityName);
+    const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${entity.entityName ?? entityName}?_startRow=0&_endRow=-1&_noCount=true&${ATTR_VALUES_PARAM}`;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${req.neoJwt}`, ...neoLanguageHeaders(req) } });
+    } catch {
+      throw badGateway('Etendo did not answer the request. Retry later.');
+    }
+    if (!response.ok) {
+      if (response.status === 401) req.evictNeoJwt?.();
+      throw upstreamException(response.status, await response.json().catch(() => null));
+    }
+    const json = (await response.json().catch(() => null)) as { response?: unknown } | null;
+    return definitionsOf(json?.response);
   }
 
   private entityOrThrow(entityName: string): PublicApiEntity & { entityName?: string } {
@@ -555,12 +702,20 @@ export class PublicApiController {
   private withVersion(entityName: string, mapped: Record<string, unknown>, ifMatch: string | undefined) {
     const path = this.concurrencyPath(entityName);
     if (!path) return mapped;
-    return { ...mapped, [path]: versionFromIfMatch(ifMatch) };
+    const { updated, customFieldsVersion } = parseIfMatch(ifMatch);
+    const custom = hasCustomFields(this.entityOrThrow(entityName));
+    // A composite ETag is only ever issued for a resource with custom fields (ETP-6584). A write of
+    // custom fields with a plain ETag is refused in forward(), once it is known whether the account
+    // has custom fields at all (flag off: 400 custom_fields_disabled, not a 412).
+    if (customFieldsVersion && !custom) {
+      throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
+    }
+    return { ...mapped, [path]: updated, ...(customFieldsVersion ? { [CUSTOM_FIELDS_VERSION_PATH]: customFieldsVersion } : {}) };
   }
 
   private etagOf(entityName: string, record: Record<string, unknown> | undefined): string | undefined {
     const path = this.concurrencyPath(entityName);
-    return path && record ? toEtag(record[path]) : undefined;
+    return path && record ? toCompositeEtag(record[path], record[CUSTOM_FIELDS_VERSION_PATH]) : undefined;
   }
 
   /**
@@ -660,6 +815,8 @@ export class PublicApiController {
     }
     const json = (await response.json()) as { response?: { data?: unknown; startRow?: unknown; totalRows?: unknown } };
     const data = json.response && 'data' in json.response ? json.response.data : json;
+    // Values by definition id become values by code; without definitions (flag off) they are dropped.
+    if (hasCustomFields(this.entityOrThrow(entityName))) rewriteRows(asRecords(data), definitionsOf(json.response));
     if (list && method === 'GET' && id === undefined) return this.toListDocument(entityName, data, json.response, list, parentId);
     const document = this.toJsonApi(entityName, data, id, !(method === 'GET' && id === undefined), method, parentId);
     // A single-record answer (read, create, update) carries the new version in the ETag header.
@@ -667,6 +824,42 @@ export class PublicApiController {
     const etag = !Array.isArray(single) ? (single as { meta?: { etag?: string } }).meta?.etag : undefined;
     if (etag && res) res.setHeader('ETag', etag);
     return document;
+  }
+
+  /**
+   * The custom-fields side of a forwarded request: the body with its values keyed by definition id,
+   * the NEO parameters (custom filters and sort, `attrValues`) and the definitions it was resolved
+   * against, which a refusal needs to name the code.
+   */
+  private async customFieldsRequest(
+    entityName: string,
+    req: PublicApiKeyRequest,
+    method: string,
+    body: Record<string, unknown> | undefined,
+    id: string | undefined,
+    list: ListRequest | undefined,
+  ): Promise<{ enabled: boolean; body?: Record<string, unknown>; params: string[]; definitions?: CustomFieldDefinition[] }> {
+    if (!hasCustomFields(this.entityOrThrow(entityName)) || method === 'DELETE') return { enabled: false, body, params: [] };
+    let definitions: CustomFieldDefinition[] | undefined;
+    const params: string[] = [];
+    if (body && CUSTOM_FIELDS_PATH in body) {
+      definitions = await this.customFieldDefinitions(entityName, req);
+      if (!definitions) throw customFieldsDisabled();
+      // An update of custom fields needs the ETag that covers them, or it could overwrite values changed since the read.
+      if (id !== undefined && this.concurrencyPath(entityName) && !(CUSTOM_FIELDS_VERSION_PATH in body)) {
+        throw preconditionFailed('This ETag predates the custom fields of the record. Read it again and retry with its ETag.', 'precondition_failed');
+      }
+      body = { ...body, [CUSTOM_FIELDS_PATH]: toNeoCustomFields(body[CUSTOM_FIELDS_PATH], definitions) };
+    }
+    if (list?.custom) {
+      definitions = await this.customFieldDefinitions(entityName, req);
+      if (!definitions) {
+        throw invalidQueryParameter(list.custom.filters[0]?.parameter ?? 'sort', CUSTOM_FIELDS_DISABLED_DETAIL);
+      }
+      params.push(...neoCustomFieldParams(list.custom.filters, list.custom.sort, definitions));
+    }
+    params.push(ATTR_VALUES_PARAM);
+    return { enabled: true, body, params, definitions };
   }
 
   private async forward(
@@ -682,7 +875,13 @@ export class PublicApiController {
     this.assertRecordId(id);
     const entity = this.entityOrThrow(entityName);
     const internalEntityName = entity.entityName ?? entityName;
-    const params = [...(parentId ? [`parentId=${encodeURIComponent(parentId)}`] : []), ...(list ? neoListParams(list.query) : [])];
+    const custom = await this.customFieldsRequest(entityName, req, method, body, id, list);
+    body = custom.body;
+    const params = [
+      ...(parentId ? [`parentId=${encodeURIComponent(parentId)}`] : []),
+      ...(list ? neoListParams(list.query) : []),
+      ...custom.params,
+    ];
     const query = params.length ? `?${params.join('&')}` : '';
     const path = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${internalEntityName}${id ? `/${encodeURIComponent(id)}` : ''}${query}`;
     const response = await this.fetchImpl(path, {
@@ -697,6 +896,7 @@ export class PublicApiController {
     if (!response.ok) {
       relayContentLanguage(req, response);
       const upstream = await response.json().catch(() => null);
+      throwCustomFieldRefusal(custom, method, body, response.status, upstream);
       // NeoServlet refuses a write whose `updated` is no longer current with
       // 409 `stale_record`: for a versioned resource that is a failed If-Match (412).
       // Any other 409 keeps its status (standard conflict), as does a stale_record
@@ -722,4 +922,23 @@ export class PublicApiController {
     relayContentLanguage(req, response);
     return document;
   }
+}
+
+/** Throws a NEO refusal of a forwarded request on a resource with custom fields, adapted for the public API. */
+function throwCustomFieldRefusal(
+  custom: { enabled: boolean; definitions?: CustomFieldDefinition[] },
+  method: string,
+  body: Record<string, unknown> | undefined,
+  status: number,
+  upstream: unknown,
+): void {
+  if (!custom.enabled) return;
+  const onWrite = method !== 'GET';
+  // The flag went off after the read: the composite ETag no longer matches the record.
+  if (onWrite && body && !(CUSTOM_FIELDS_PATH in body) && CUSTOM_FIELDS_VERSION_PATH in body
+    && messageKeysOf(upstream).includes('ETGO_CustomFieldsDisabled')) {
+    throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
+  }
+  const refusal = customFieldRefusal(status, upstream, custom.definitions, onWrite);
+  if (refusal) throw refusal;
 }

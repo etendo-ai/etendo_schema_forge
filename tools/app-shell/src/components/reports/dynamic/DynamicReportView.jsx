@@ -36,12 +36,13 @@ function splitDimensionsFor(multiOrg, label) {
 const COLUMN_LABELS = { total: 'dynamicReportColumnsTotal', month: 'dynamicReportColumnsMonth', quarter: 'dynamicReportColumnsQuarter' };
 
 /** The chips under the title: the active filters, each one with a `clear` removable. */
-function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, splitDimensions, pickers, groupByOptions, asOf = false }) {
+function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, referenceLabel = null, splitDimensions, pickers, groupByOptions, asOf = false }) {
   return [
     ...baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers, asOf }),
     state.groupBy && { key: 'groupBy', label: label('groupBy'), value: groupByOptions?.find((o) => o.value === state.groupBy)?.label ?? state.groupBy, clear: { groupBy: '' } },
     state.columns !== 'total' && { key: 'columns', label: ui('dynamicReportColumns'), value: ui(COLUMN_LABELS[state.columns]), clear: { columns: 'total' } },
     reference && { key: 'compare', label: ui('dynamicReportComparedWith'), value: reference.from === reference.to ? fmt(reference.to) : `${fmt(reference.from)} – ${fmt(reference.to)}`, clear: { compare: '' } },
+    referenceLabel && { key: 'compare', label: ui('dynamicReportComparedWith'), value: referenceLabel, clear: { compare: '' } },
     state.splitBy && { key: 'split', label: ui('dynamicReportSplitChip'), value: splitDimensions.find((d) => d.value === state.splitBy)?.label, clear: { splitBy: '' } },
   ].filter(Boolean);
 }
@@ -99,7 +100,9 @@ function useContractReportConfig(report, locale) {
   const ledgerStart = params.find((p) => p.name === 'dateFrom')?.role === 'ledgerStart';
   const endShortcuts = params.find((p) => p.name === 'dateTo')?.shortcuts ?? null;
   const compareModes = params.find((p) => p.name === 'compareTo')?.compareModes ?? null;
-  return { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes };
+  // ETP-6292: a report whose last period column already is the range (a balance at a date) declares `columns.periodTotal: false`.
+  const periodTotal = params.find((p) => p.name === 'columns')?.periodTotal !== false;
+  return { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes, periodTotal };
 }
 
 /**
@@ -181,7 +184,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const label = (name) => pick(paramOf(name)?.label, locale) || name;
   const selectorOf = (name) => paramOf(name)?.selector;
   const sectionLabel = (id) => pick((report.sections || []).find((s) => s.id === id)?.label, locale);
-  const { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes } = useContractReportConfig(report, locale);
+  const { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes, periodTotal } = useContractReportConfig(report, locale);
   // Q7: the org picker only when the role reaches more than one org; `0` (*) is not an org to pick.
   const orgs = useMemo(() => roleOrgs.filter((o) => o?.id && o.id !== '0'), [roleOrgs]);
   // Same rule for the Organización split and chip: with one org there is nothing to tell apart.
@@ -203,16 +206,18 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   // ETP-6083: a report whose Desde is the ledger start asks for the balance at Hasta from the start of its fiscal year, whatever
   // Desde says (the amounts never depend on it): changing Desde sends no request, it only moves where the ledger drill starts.
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
-  const atDate = useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years: defaults.years, state, today, fmt, ui });
+  // ETP-6292: in Mes / Trimestre Desde is the first column, so a balance at a date takes it as it is (no ledger-start clamp).
+  const periodMode = state.columns !== 'total';
+  const atDate = useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years: defaults.years, state, today, fmt, ui, periodMode });
   const { rules, queryFrom, withLedgerStart } = atDate;
   // A deep link's Desde is clamped like an edit is, once the fiscal years are known (they load after the first render).
   useEffect(() => {
-    if (!ledgerStart || defaults.loading) return;
+    if (!ledgerStart || periodMode || defaults.loading) return;
     setState((s) => {
       const from = s.dateFrom && s.dateTo ? ledgerStartFor(defaults.years, s.dateFrom, s.dateTo) : s.dateFrom;
       return from === s.dateFrom ? s : { ...s, dateFrom: from };
     });
-  }, [ledgerStart, defaults.loading, defaults.years]);
+  }, [ledgerStart, periodMode, defaults.loading, defaults.years]);
   const range = useMemo(() => ({ dateFrom: queryFrom, dateTo: state.dateTo }), [queryFrom, state.dateTo]);
   const hasRange = Boolean(queryFrom && state.dateTo && queryFrom <= state.dateTo);
   const plan = useMemo(
@@ -276,9 +281,12 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     () => columnModel({ periods: answered.periods, grain: answered.grain, mode, locale, quarterPrefix, totalLabel, amountColumns, compareMovements: state.compareMovements, rules }),
     [answered, mode, locale, quarterPrefix, totalLabel, amountColumns, state.compareMovements, rules],
   );
-  const reference = compare ? groups.find((g) => g.pos === 0)?.compared : null;
+  // ETP-6292: without its range column a period table compares each column on its own date, so the chip names the mode, not a date.
+  const tableGroups = useMemo(() => (periodTotal || answered.grain === 'total' ? groups : groups.filter((g) => g.pos !== 0)), [groups, periodTotal, answered.grain]);
+  const reference = compare && tableGroups === groups ? groups.find((g) => g.pos === 0)?.compared : null;
+  const referenceLabel = compare && !reference ? atDate.compareOptions?.find(([value]) => value === state.compare)?.[1] : null;
   const hiddenCount = answered.hiddenCount + modeHiddenCount(answered.periods, answered.grain, mode);
-  const hasPartial = groups.some((g) => g.partial);
+  const hasPartial = tableGroups.some((g) => g.partial);
 
   // Folding: a base (the level, expand all, collapse all) plus the rows the user flipped since,
   // applied to every result, so rows a new filter brings in follow the base.
@@ -348,6 +356,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
           periods: serializePeriods(exportPlan.buckets),
           hiddenCount: String(exportPlan.hiddenCount),
           compareMode: mode,
+          // ETP-6292: period columns print landscape whatever the contract's orientation (both engines read `showLandscape`).
+          showLandscape: format === 'pdf' && periodMode ? 'true' : undefined,
+          // ETP-6292: the templates leave the range column out when the contract says its last period already is it.
+          periodTotal: periodMode && !periodTotal ? 'false' : undefined,
           // The PDF's headline cards: the very figures on screen (same pure function), as JSON the template parses.
           kpis: format === 'pdf' && kpis ? JSON.stringify(kpiCards(kpis, compare)) : undefined,
           accountLevel: state.level,
@@ -365,7 +377,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     setExporting(null);
   };
 
-  const chips = buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, splitDimensions, pickers, groupByOptions, asOf: ledgerStart });
+  const chips = buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, referenceLabel, splitDimensions, pickers, groupByOptions, asOf: ledgerStart && !periodMode });
   // D8: with any dimension filter or an account range the debits and credits of the shown accounts need not balance.
   const partialFilters = pickers.some(({ name }) => Boolean(state[name]));
   // Opening balances carry no product (ETP-6083): with a product filter the balance of a closed year loses its prior years.
@@ -418,7 +430,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       levelOptions={levelOptions}
       endShortcuts={endShortcuts}
       endShortcutDates={atDate.endShortcutDates}
-      ledgerStart={ledgerStart}
+      ledgerStart={ledgerStart && !periodMode}
       compareOptions={atDate.compareOptions}
       label={label}
       sectionLabel={sectionLabel}
@@ -460,7 +472,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         onOpenResult={drillRows.onOpenResult}
         kpis={kpis}
         compare={compare}
-        groups={groups}
+        groups={tableGroups}
         mode={mode}
         expanded={expandedSet}
         onToggle={toggleRow}
@@ -483,6 +495,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         atDate={ledgerStart}
         clicked={drill?.clicked ?? null}
         calculated={drill?.calculated ?? 0}
+        drillWidth={layout.drillWidth}
         queryParams={queryParams}
         session={telemetry.session}
         canOpenEntry={canOpen(ENTRY_REPORT_ID)}

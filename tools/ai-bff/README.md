@@ -318,6 +318,7 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 | `model stream error` | `error` | same as above |
 | `bad request` | `warn` | `request_id`, `error` `{name,message}` |
 | `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
+| `turn` | `info` | only with the backend flag `support-turn-logging`: `chat_id`, `model` (the one really used), `duration_ms`, `finish_reason` (`stop`, `error`, `aborted`...), `steps`, `tool_calls` (`name`, `durationMs`, `ok`; for `check_roadmap` / `search_code` also `status` and `matches`; browser tools have `durationMs: null`), `request_id`. Never the message text, tool arguments, emails or tokens |
 | `listening` | `info` | `port` |
 
 - `GET /health` writes no line (it is the target group's health check).
@@ -328,6 +329,17 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
   (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
   `AI_RetryError`'s `lastError`).
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
+- `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
+  native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the
+  account. Flag on without the variable: a `warn` line and the default model.
+- `ETGO_SUPPORT_BFF_SECRET` (the same value as `ETGO_SUPPORT_BFF_SECRET` in the Etendo core; no default) is sent in the
+  header `X-Support-Bff-Secret` to the two core endpoints only this BFF may call, `/sws/support/roadmap`
+  (`check_roadmap`) and `/sws/support/code-search` (`search_code`). The user's own credential is also the browser's, so
+  on its own it would let any customer read them. Not set here: one `warn` line, and both tools answer `unavailable`
+  without calling the core. Set only in the core: both endpoints answer 403 to the BFF.
+- With `support-roadmap-tool` / `support-code-search` on, the tool input and output chunks of `check_roadmap` and
+  `search_code` never reach the browser: the UI stream carries only `{status, matches}` for them (the model keeps the
+  full result), so neither code excerpts nor roadmap descriptions end up in the client's message history.
 - This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
   Datadog rule that matched that text must match `"msg":"model stream error"` instead.
 
@@ -434,3 +446,96 @@ To go back to an earlier image, `deploy` its digest (see
 `deploy` never builds, so rolling back is a single, fast step. Deploying by hand
 leaves the pipeline in charge: its next run redeploys whatever the forge
 commit contains.
+
+## Local code index (flag `support-code-index`)
+
+GitHub code search does not index `etendo_core` nor `com.etendoerp.go`, so the support agent's `search_code`
+could not see the backend business rules (numbering, taxes, payments, periods). With a **local code index** the
+BFF searches the code itself and the agent also gets `read_code`.
+
+- **On** = `AI_BFF_CODE_INDEX_DIR` points at a directory built by `scripts/build-code-index.sh` (it holds the
+  manifest `.code-index-manifest.txt`, written last), ripgrep is runnable (`rg` in the PATH, or `AI_BFF_RG_BIN`) and
+  the account has `support-code-search` (read from the core as before). There is no new core flag: a core
+  capability would need a change in com.etendoerp.go, and the index lives with the BFF image.
+- **Off** (variable unset, a directory without the manifest, no ripgrep) = nothing changes: `search_code` is the
+  GitHub search through the core and there is no `read_code`.
+- `search_code` (same `terms` / `area` / `query` input): fixed-string ripgrep over each term, ranked like the core
+  ranker (source and model XML over docs over tests, weighted distinct-term coverage in path and text, area hint, term
+  density), best five with repo, path, line range and a numbered excerpt of the densest cluster of terms (±6 lines).
+- `read_code` (`path` as a result gave it, `from`, `to`; at most 200 lines): the path must be in the manifest (no `..`,
+  no absolute path, no link out of the index).
+- Excerpts are masked (private keys, tokens, `password=` values, long opaque strings, e-mails, links, ticket keys) and
+  secret-looking files are never indexed. Results are for the model only: the stream redaction
+  (`INTERNAL_RESULT_TOOLS`) sends the browser just `{status, matches}`.
+
+What is indexed (`scripts/code-index-rules.mjs`, pinned by `test/codeIndex.test.js`): `etendo_core` (`src`, `src-core`,
+`src-util` sources, `src-db` model XML and the allowed dictionary tables such as messages, processes, lists and selectors,
+the same for `modules_core/*`), `com.etendoerp.go` (`src`, `src-test` demoted by the ranker, `src-db`) and `schema_forge`
+(`tools/app-shell/src`, `gateway/src`, `cli/src` with the data fixes, `artifacts` decisions and screens). Never binaries,
+build output, `web`, `referencedata`, jars, files over 400 KB (3 MB for the allowed dictionary tables), secret-looking
+paths, nor the BFF's own prompts. About 130 MB with the three repositories.
+
+In Jenkins, `bff-release.sh` (com.etendoerp.jenkins.pipelines) passes the `CODE_INDEX_*` build args with the
+`etendo_core` and `com.etendoerp.go` commits of the branch being released (develop on experimental, main on
+production). The image tag is the `tools/ai-bff` tree hash and an existing tag is reused, so the index is
+refreshed only when something under `tools/ai-bff` changes.
+
+Build it locally from the clones next to each other, then start the BFF with the variable:
+
+```sh
+CORE_DIR=~/entornos/etendo-go/etendo_core \
+GO_DIR=~/entornos/etendo-go/etendo_core/modules/com.etendoerp.go \
+SCHEMA_FORGE_DIR=~/entornos/etendo-go/etendo_schema_forge \
+  scripts/build-code-index.sh /tmp/code-index
+AI_BFF_CODE_INDEX_DIR=/tmp/code-index npm start
+```
+
+Each source is `<NAME>_DIR` (a local checkout) or `<NAME>_URL` (+ `<NAME>_REF`, branch, tag or commit; shallow, blob-less
+and sparse clone), with NAME = `CORE`, `GO` or `SCHEMA_FORGE`. `node scripts/code-index-bench.mjs /tmp/code-index
+<code-search-benchmark.json>` prints hit@5 on the core repository's benchmark.
+
+**Image.** The Dockerfile has a `code-index` stage fed by build args, all optional: `CODE_INDEX_CORE_URL` /
+`CODE_INDEX_CORE_REF`, `CODE_INDEX_GO_URL` / `CODE_INDEX_GO_REF`, `CODE_INDEX_SCHEMA_FORGE_URL` /
+`CODE_INDEX_SCHEMA_FORGE_REF`. Pass the **commit that is being deployed** as the ref so the agent reads the code that runs:
+
+```sh
+docker build tools/ai-bff \
+  --build-arg CODE_INDEX_CORE_URL=https://github.com/etendo-ai/etendo_core.git --build-arg CODE_INDEX_CORE_REF=<sha> \
+  --build-arg CODE_INDEX_GO_URL=https://github.com/etendo-ai/com.etendoerp.go.git --build-arg CODE_INDEX_GO_REF=<sha>
+```
+
+Without the args the stage produces an empty `/app/code-index` and the BFF keeps using GitHub. Public repositories over
+https only: the URLs are visible in the image history, so never put a token in them (index a private repository, such as
+`schema_forge`, from a local checkout instead). The image installs ripgrep from Alpine (`apk add ripgrep`, ~2 MB, musl,
+signed) instead of the `@vscode/ripgrep` npm package, whose postinstall downloads a binary from GitHub.
+
+## Roadmap pre-lookup, consult_code and prompt cache (Epic ETP-3504)
+
+Server-side roadmap lookup (`src/preLookup.js`, under `support-roadmap-tool`): for a capability question one small call to
+the base model writes a generic topic, the server runs `check_roadmap` and puts the result in the conversation as a tool
+result before the model's first step. Results are input, never streamed to the browser. A forced `tool_choice` is ignored
+by claude-sonnet-5-5 through the LiteLLM proxy (with reasoning effort none, low or default and with `thinking` disabled: it
+is not a thinking conflict), so the forced nudges (`codeNudge.js`, `roadmapNudge.js`) stay only as the fallback for a lookup
+that did not run. `AI_BFF_PRELOOKUP=off` is the kill switch.
+
+The CODE is not looked up up front. Flag `support-code-strong-model` (`AI_BFF_CODE_STRONG_MODEL=on`, with
+`support-code-search` and `SUPPORT_STRONG_MODEL`): the turn runs on the base model with the manual, the app data tools,
+`my_features` and the roadmap. When they do not settle a behaviour or rule question ("what happens if…", "can I change X once
+it is completed?") the model may call `consult_code({question, context})`, at most once per answer. It is the only code tool
+the base model sees: its implementation (`src/consultCode.js`) is a bounded sub-call (4 steps, the last one cannot be a tool
+call) on `SUPPORT_STRONG_MODEL` with `search_code` and `read_code`, which returns a short plain-language finding and a
+confidence (`confirmed` / `not_confirmed`), with paths, code spans and secrets scrubbed. The base model answers from it.
+Without `SUPPORT_STRONG_MODEL` the sub-call runs on the base model (a warning is logged). A question that looks like a code one
+gets a one-line hint after the cache prefix. The sub-call's tokens and cost are counted in the usage event (`inputTokens`,
+`costUsd`, plus `consultCodeRuns`, `consultCodeModel`, `consultCodeSteps`, `consultCode*Tokens`, `consultCodeCostUsd`) and in
+the turn log (`consult_code`). The output is redacted from the browser like the other internal tools. Without the flag the
+base model keeps `search_code` and `read_code` as before.
+
+Flag `support-prompt-cache` (`AI_BFF_PROMPT_CACHE=on`): the system prompt is sent as two system messages, the stable one
+(the same for every turn and user with the same flags and locale) marked `cache_control: ephemeral`, then the per-turn
+context (app context, diagnostics, the consult hint). Anthropic caches tools, then system, then messages, so the tool
+definitions are in the prefix. A second breakpoint goes on the last message (`cache_control_injection_points`, LiteLLM) so
+each step re-reads the earlier steps from the cache; the sub-call uses it too. The provider is `@ai-sdk/openai-compatible`
+against LiteLLM: a message's `providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes
+under `opencodeGo` (the provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
+(`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.

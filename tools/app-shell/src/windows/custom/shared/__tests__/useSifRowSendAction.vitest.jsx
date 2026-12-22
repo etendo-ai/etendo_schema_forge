@@ -226,26 +226,29 @@ describe('useSifRowSendAction', () => {
     expect(modal).toHaveAttribute('data-tbai', 'true');
   });
 
-  it('refreshes the list on close after a successful send', () => {
+  // ETP-6759 — the list is refreshed as soon as the send finishes, and again on close.
+  it('refreshes the list when the send finishes and again on close', () => {
     const onRefresh = vi.fn();
     render(<Harness onRefresh={onRefresh} />);
     fireEvent.click(screen.getByTestId('row-send'));
     fireEvent.click(screen.getByTestId('sif-modal-ok'));
-    expect(onRefresh).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('sif-modal-close'));
 
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('sif-modal')).not.toBeInTheDocument();
   });
 
-  it('does not refresh the list when the send failed', () => {
+  // ETP-6759 — a refused send changes the row's fiscal status too; the list used to stay stale.
+  it('refreshes the list after a failed send as well', () => {
     const onRefresh = vi.fn();
     render(<Harness onRefresh={onRefresh} />);
     fireEvent.click(screen.getByTestId('row-send'));
     fireEvent.click(screen.getByTestId('sif-modal-ko'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId('sif-modal-close'));
-    expect(onRefresh).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(2);
   });
 
   it('does not refresh the list when the modal is closed without sending', () => {
@@ -256,16 +259,16 @@ describe('useSifRowSendAction', () => {
     expect(onRefresh).not.toHaveBeenCalled();
   });
 
-  it('does not carry a previous success over to the next opening', () => {
+  it('does not carry a previous send over to the next opening', () => {
     const onRefresh = vi.fn();
     render(<Harness onRefresh={onRefresh} />);
     fireEvent.click(screen.getByTestId('row-send'));
     fireEvent.click(screen.getByTestId('sif-modal-ok'));
     fireEvent.click(screen.getByTestId('sif-modal-close'));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
 
     act(() => { fireEvent.click(screen.getByTestId('row-send')); });
     fireEvent.click(screen.getByTestId('sif-modal-close'));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
   });
 });

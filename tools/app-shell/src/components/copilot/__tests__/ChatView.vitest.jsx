@@ -12,9 +12,6 @@ vi.mock('@/i18n', () => ({
 vi.mock('@/components/ui/button.jsx', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
 }));
-vi.mock('@/components/ui/input.jsx', () => ({
-  Input: (props) => <input {...props} />,
-}));
 vi.mock('@/components/ui/badge.jsx', () => ({
   Badge: ({ children, ...props }) => <span {...props}>{children}</span>,
 }));

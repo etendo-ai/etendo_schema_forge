@@ -191,11 +191,14 @@ export const CONFIRM_ERROR_LABEL_KEYS = Object.freeze({
   access_denied: 'invoiceInboxConfirmReasonAccess',
   feature_disabled: 'invoiceInboxDiscardReasonFeatureDisabled',
   stale_document: 'invoiceInboxConfirmReasonStale',
+  vendor_exists: 'invoiceInboxConfirmReasonVendorExists',
+  product_exists: 'invoiceInboxConfirmReasonProductExists',
   not_valid: 'invoiceInboxConfirmReasonNotValid',
   duplicate_invoice: 'invoiceInboxConfirmReasonDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmReasonExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmReasonVendorAddress',
   vendor_address_incomplete: 'invoiceInboxConfirmReasonVendorAddressIncomplete',
+  vendor_address_not_bill_to: 'invoiceInboxConfirmReasonVendorAddressNotBillTo',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmReasonQuota',
   price_list_tax_included: 'invoiceInboxConfirmReasonPriceListTax',
   confirm_failed: 'invoiceInboxConfirmReasonFailed',
@@ -386,6 +389,18 @@ export function confirmFailedDetail(ui, info, legacy = null) {
   if (code === 'step_refused_status') return ui(key, { step: stepText(ui, params), status: params.status ?? '' });
   if (code === 'refused') return ui(key, { ...params, message: localizeBackendReason(ui, params.message, params.messageKeys) ?? '' });
   return ui(key, { ...params });
+}
+
+/** ETP-6615: the sub-label of a PROCESSING row, by the server's `processingStage`. Unknown stage -> no label. */
+export const PROCESSING_STAGE_LABEL_KEYS = Object.freeze({
+  queued: 'invoiceInboxStageQueued',
+  reading: 'invoiceInboxStageReading',
+});
+
+export function processingStageLabelKey(stage) {
+  return typeof stage === 'string' && Object.hasOwn(PROCESSING_STAGE_LABEL_KEYS, stage)
+    ? PROCESSING_STAGE_LABEL_KEYS[stage]
+    : null;
 }
 
 export function statusLabelKey(status) {

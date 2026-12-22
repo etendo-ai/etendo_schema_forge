@@ -8,7 +8,7 @@
 
 const stableApiFetch = vi.hoisted(() => vi.fn());
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, getStoredLocale: () => 'en_US' }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@phosphor-icons/react', () => ({
@@ -130,6 +130,6 @@ describe('VerifactuMonitorSection — PE status in the CSV export', () => {
     expect(text.replace(/^\uFEFF/, '').split('\n')[0]).toBe([
       'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.col.operationType', 'fiscalMonitor.col.csv',
       'fiscalMonitor.col.status', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
-    ].map((h) => `"${h}"`).join(','));
+    ].map((h) => `"${h}"`).join(';'));
   });
 });

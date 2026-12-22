@@ -638,7 +638,7 @@ when the header moved.)
 | Tab | Content |
 |-----|---------|
 | Casillas (`boxes`) | `FmBoxes303` — grid of fiscal box values |
-| Facturas (`sources`) | Invoice rows that feed the boxes, filterable by incidents |
+| Facturas (`sources`) | Invoice rows that feed the boxes, filterable by incidents. Base, VAT and total are in euros, converted like the casillas (see "Sources tab — row amounts in euros (ETP-6744)") |
 | Incidencias (`incidents`) | Blocking and warning validation messages |
 | Justificante (`receipt`, ETP-4456) | Generic `AttachmentsTab` bound to the `ETGO_Fiscal_Decl` record — see below |
 
@@ -852,6 +852,30 @@ mixed reverse-charge-pair-plus-normal-line case both confirm nothing merges acro
 sets and nothing is halved; a negative rectificativa case confirms both rows keep their negative
 sign and land on the corrective box pair; the previously-documented "unpaired line silently halved"
 gap is now closed (full amount, single row). Full `Fiscal303*` suite re-run green.
+
+### Sources tab — row amounts in euros (ETP-6744)
+
+Every "Facturas" row amount (base, VAT and total) is in **euros**, the same currency as the
+casillas. `C_INVOICETAX` amounts are stored in the invoice's own currency, so before this a
+foreign-currency invoice showed its rows in that currency, and they did not add up to the boxes
+they feed.
+
+`Fiscal303SourcesSupport#accumulateInvoiceTax` now converts each tax line's taxable amount and
+(absolute) tax amount with the **same helper the classic engine uses for the boxes**:
+`AEAT303_Utility.getConvertedAmtforInvoice(amount, invoice, AEAT303CalculationsHelper.EURO_ID)`.
+
+- The invoice's stored document conversion rate to euros is used first; if it has none, the rate
+  at the invoice's accounting date.
+- An invoice already in euros is returned unchanged.
+- A missing exchange rate throws the same `OBException` the box computation throws, so the
+  "Facturas" tab and the casillas fail the same way.
+- Conversion happens **before** the sign rule above (the tax is re-signed to match the converted
+  base), and converted amounts are accumulated at full precision; the row is rounded only when
+  it is written.
+
+The rows of an invoice therefore add up to what it contributes to its boxes, up to cent-level
+rounding (each box contribution is rounded to cents on its own — see "Box values are rounded to
+cents per contribution (ETP-6744)").
 
 ### Sources tab — relabelled columns, 349 hides the tax columns, row identity (ETP-5597)
 
@@ -1545,6 +1569,35 @@ entry was missing:
 
 When in real mode, `FmModel303Page` reads `liveBoxes` / `liveSummary` from the `_precomputed` field passed at navigation. The compute button triggers a fresh `computeBoxes303` call. File generation calls `generate303File(decl, { token, apiBaseUrl })` → `GET /fiscal303/generate?year=&period=&tipo=`.
 
+### Box values are rounded to cents per contribution (ETP-6744)
+
+`GET /fiscal303/boxes` computes the casillas the way the classic AEAT 303 file does, so the screen
+and the file agree to the cent, including for foreign-currency invoices (their converted amounts
+carry many decimals):
+
+- **Each contribution is rounded before it enters its box.** `Fiscal303BoxesHandler#addToBox`
+  rounds every casilla amount (one `calculateAmountsMap` result) to cents, `HALF_UP`, and only
+  then adds it to the box. This mirrors the classic file, which writes every amount line through
+  `NumericAmount303` (`AEAT303_Utility.splitAmount`, scale 2, `HALF_UP`). A contribution that
+  rounds to zero leaves the box untouched, like an exact zero.
+- **27 and 45 are sums of the rounded casillas, and 46 = 27 − 45** (`computeSummaryBoxes`), as
+  in the classic file (`AEAT303Report2014#getLineByPercentage` / `#generatePurchaseLines` add
+  the already-rounded line amounts). 66, 69 and 71 copy 46, as before.
+- **The response always carries 2-decimal values** for every computed box.
+
+**Accepted one-cent divergences from the classic file.** Two classic behaviours are not
+reproduced, so a period can differ by one cent:
+
+| Case | Classic | GO |
+|------|---------|----|
+| Recargo de equivalencia 0.26% (v2024+ forms) | Adds the **unrounded** amount to the total (`AEAT303ReportFromOctober2024#getLineByPercentageEc`) | Rounds it like every other contribution |
+| Old 7% / 8% rates | Merges them into the 10% line (`AEAT303Report2014`, `oldtaxes`) and rounds that line once | Rounds each percentage separately |
+
+The "Facturas" tab rows are converted to euros with the same helper as these boxes — see
+"Sources tab — row amounts in euros (ETP-6744)". Declarations already submitted are served from
+their submission snapshot (see "Freeze once presented"), so they keep the figures computed when
+they were filed.
+
 ### Manual box overrides — shared derivation, mount-time hydration, and KPI/list parity (ETP-5272 pt.6)
 
 `GET /fiscal303/boxes` (`computeBoxes303`, backed by `Fiscal303BoxesHandler`) always computes
@@ -1618,6 +1671,67 @@ the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manu
   those periods, so it adds nothing to Σ [112]. `recomputeDerivedBoxes` and `applyBoxParams` also take the
   declaration's `year` and drop a stored [112] for an exercise before 2026
   (`isBox112Unavailable303(period, year)`), as the backend and the 390 preload do.
+- **2027 design: January opens (ETP-6871).** DR303e27 page 1 position 130 Nota 8 reads "0 = Para
+  los periodos 1T, 2T, 3T y 4T" (no "01"), so from exercise 2027 a monthly `01` carries [112]
+  like 02–12; quarters still cannot. `isBox112Unavailable303(period, year)` opens `01` only when
+  the year is known and ≥ 2027 (without a year January stays locked). `getLayout303` now passes
+  the year, so a 2027 January row is editable, and a 2027 quarter shows
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_quarter` ("Solo en declaraciones mensuales.")
+  instead of the "a partir del periodo 02" reason. Backend: `isFuelAdvancePaymentPeriod(period,
+  year)` (`Fiscal303SubmissionSupport`, `FUEL_ADVANCE_PAYMENT_JANUARY_FIRST_YEAR = 2027`) drives
+  both `normalizeFuelAdvancePayment` and the 390 preload's `effectiveBoxes`. Box 130 itself is
+  written by classic (`AEAT303Report2027#generatePage1`); GO never computes or mirrors it.
+
+#### Rectificativa boxes (A) and (B) — 2027 design (ETP-6871)
+
+DR303e27 page 3 adds two signed amounts (`N`, Lon 17) to the rectificativa block, used only when
+the declaration marks *"Solicito dar de baja la/s domiciliación/es efectuada/s por el mismo
+periodo"* (`baja_domiciliacion`, `Cancel_Modify_Debit=Y`):
+
+| Box | Field id (`identification`) | AEAT param | Meaning |
+|-----|-----------------------------|------------|---------|
+| (A) | `previous_period_result` | `PreviousPeriodResult` | Resultado a ingresar de la autoliquidación anterior del mismo periodo ([69] − [112] de la anterior) |
+| (B) | `previous_direct_debits_amount` | `PreviousDirectDebitsAmount` | Importe de todas las domiciliaciones anteriores no anuladas previamente |
+
+- **Layout:** `PATCHES['2027']` in `fm303Layouts.js` relabels the mark in the rectificativa
+  fields (`_RECTIFICATIVA_FIELDS_2027`, `fm.ident.baja_domiciliacion_2027`) and inserts two box
+  rows (`_RECTIFYING_DEBIT_AMOUNT_ROWS`): `rect_previous_period_result` with `cells: ['A']` and
+  `rect_previous_direct_debits` with `cells: ['B']`, both `editable`, `rowVisibleWhen`
+  rectificativa AND mark, and each naming its `identField`. The same patch relabels casillas 89–91
+  to the official names (`fm.box.terr.alava_2027` "Araba/Álava", `guipuzcoa_2027` "Gipuzkoa",
+  `vizcaya_2027` "Bizkaia"). 2026 and earlier keep their labels and never show (A)/(B). [43]
+  already read "Regularización bienes de inversión"; unchanged.
+- **Rendering:** they are ordinary box cells. An `identificacion`-typed section renders its
+  `rows` after its fields, wrapped in `fm-aeat-section--compact` (same `--fm-aeat-cell-w` × 40px cells
+  and column as the compact grid sections), with the grid row markup (`fm-aeat-row--labeled`) and
+  `renderRowCell` →
+  `renderBoxCell`, so (A)/(B) get the same badge, € value (`formatAmount`), pencil editor
+  (`MaskedAmountInput`, grouping) and alignment as [70]/[109]/[111]. A cell id may be a string:
+  `formatBoxId` zero-pads numbers only, so the badge reads "A"/"B" (also in the pencil
+  `aria-label` and the `FmBoxes303__cell_A` / `fm-aeat-cell-input-A` testids). 'A'/'B' are not
+  `NEGATIVE_NOT_ALLOWED_BOXES` members, so the editor keeps the signed ceiling: 15 integer digits,
+  14 once negative, 2 decimals.
+- **Storage:** a row with `identField` reads its value from `identification[identField]` and the
+  editor commits through `onIdentChange(identField, clean)` instead of `onBoxChange`, so the clean
+  value ("-12.5") is saved with the rest of `manualData.identification` under the same keys as
+  before (`previous_period_result`, `previous_direct_debits_amount`). Nothing to migrate: values
+  saved by the earlier ident-field version are read as is.
+- **Sending:** `applyIdentParams(params, identChecks, { year })` sends both (non-blank only) when
+  `isRectifyingDebitAmountsApplicable(year, identChecks)`: year ≥ 2027, `rectificativa` and the
+  mark. `generate303File` and `AeatSubmitFlow` pass `decl.year`.
+- **Cross-check:** with the mark, [70] (the `ComplementaryAmt` value, `manualOverrides[70]`, blank
+  = 0) must equal A − B. `getRectifyingDebitMismatch` compares in exact cents (string + BigInt) and
+  `FmModel303Page` blocks the "Generar fichero 303" and "Registrar/Presentar" buttons and actions
+  with `fm.validation.rectifying_result_mismatch` (both figures via `formatAmount`). Classic
+  `AEAT303Report2027` checks the same and throws `@AEAT303_RectifyingResult_Mismatch@`, which the
+  fiscal dispatch translates through `AD_MESSAGE` (`userMessage` → `safeParseTranslation`).
+- **Negative A − B:** [70] is unsigned (`Num` in DR303e27, `NEGATIVE_NOT_ALLOWED_BOXES`), so it can
+  never match a negative A − B. `isRectifyingDebitResultNegative(year, identChecks)` (same exact
+  cents) detects it and the same gate shows `fm.validation.rectifying_debit_a_below_b` ("(A) must
+  be ≥ (B)") instead of the [70] mismatch. (A) and (B) themselves stay signed (`N`).
+- **Backend:** `Fiscal303SubmissionSupport#normalizeRectifyingDebitAmounts` drops both params
+  before 2027 or without `Cancel_Modify_Debit=Y`, drops a blank one, and otherwise normalises each
+  to cents or answers 400 `INVALID_BOX_INPUT` (not a number, or outside the signed Lon-17 range).
 
 
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
@@ -2450,8 +2564,14 @@ autoliquidación rectificativa. Their `resultado_final` rows changed from `edita
 
 | Layouts | Gate |
 |---|---|
-| BASE (2025/2026) and `PATCHES['2024']` (2024 from October: T4, M10–M12) | `editableWhen: { field: 'rectificativa', equals: true }` |
-| 2021/2022 (`_PRE2023_BICOLUMN_OP`, box 70 only — no box 109 row) and 2023 + 2024 T1–M9 (`_2024_COMPLEMENTARIA_OPS`) | `editableWhen: { field: 'complementaria', equals: true }` — those layouts have a "complementaria" check instead of the rectificativa one, and Classic gates box 70 on `IsComplementary` |
+| BASE (2025/2026) and `PATCHES['2024']` (2024 from October: T4, months 10–12) | `editableWhen: { field: 'rectificativa', equals: true }` |
+| 2021/2022 (`_PRE2023_BICOLUMN_OP`, box 70 only — no box 109 row) and 2023 + 2024 T1–T3 / months 01–09 (`_2024_COMPLEMENTARIA_OPS`) | `editableWhen: { field: 'complementaria', equals: true }` — those layouts have a "complementaria" check instead of the rectificativa one, and Classic gates box 70 on `IsComplementary` |
+
+The 2024 period keys use the declaration's period codes (`T1`–`T4`, `'01'`–`'12'`,
+`fiscalPeriods.js`): `PATCHES['2024_01']` … `PATCHES['2024_09']`. They used to be
+`2024_M1` … `2024_M9`, which no period code matched, so an existing January–September 2024
+monthly declaration opened with the October 2024 layout (rectificativa check, rows 165/168)
+instead of the complementaria one (ETP-6598).
 
 - `FmBoxes303.renderBoxCell` now uses `resolveEditable(row)` (the same `editableWhen` contract the
   bicolumn infoboxes already used), so grid rows can be conditionally editable too.
@@ -2490,7 +2610,7 @@ rectificativa check is set**: it gets the red asterisk (`isFieldRequired` in
 **"Registrar/Presentar"**, appearing in the missing-fields toast next to the other required fields
 (`fm.ident.motivo_heading` label). Unchecked, it is hidden and never reported.
 
-Per-design difference: the pre-October-2024 layouts (2021–2023 and 2024 T1–M9) replace the whole
+Per-design difference: the pre-October-2024 layouts (2021–2023 and 2024 T1–T3 / months 01–09) replace the whole
 section with `_COMPLEMENTARIA_RECTIF_OP` ("Complementaria" check + `nro_justificante`), which has
 **no rectification-reason field** — so, unlike boxes 70/109 (item 3), there is no
 "complementaria" equivalent to gate and nothing becomes required there.
@@ -3908,13 +4028,28 @@ filter found nothing.
   `resolveInvoiceKeys`) returns `invoiceId → (key → base)` with **every** key the invoice's tax
   lines map to, using the same join and amount expression as `getTaxBaseAmountPerBusinessPartner`
   (purchases halve the base of a line with a non-zero tax amount — the DAO's self-assessed
-  intra-community VAT rule). Keys come back in ascending order; amounts are in the invoice currency.
-- `collectInvoices` → `appendInvoiceRows` emits **one row per (invoice, key)**. A mixed invoice's
-  rows each carry only that key's per-key HQL base (halved for a purchase line with a non-zero tax
-  amount, in the invoice currency); a single-key invoice keeps exactly the row it always had (one
-  row, the invoice's `summedLineAmount`). The rows are origin evidence, not a reconciliation:
-  their bases are **not** guaranteed to add up to the operator's base (a single-key row is neither
-  halved nor currency-converted).
+  intra-community VAT rule). Keys come back in ascending order. The HQL sums per (invoice, key) in
+  the invoice currency — never across invoices, which may use different currencies — and each sum
+  is then converted to euros (see "Row bases in euros" below).
+- `collectInvoices` → `appendInvoiceRows` emits **one row per (invoice, key)**, each carrying that
+  key's per-key base in euros (halved for a purchase line with a non-zero tax amount). Since
+  ETP-5725 this holds for single-key invoices too; the invoice's `summedLineAmount` is used only
+  when no key resolves, and it is converted to euros as well.
+- **Row bases in euros (ETP-6744).** `Fiscal349EuroConverter` converts each base per invoice with
+  the classic operator-total rule (`AEAT3492010ReportDao#getTaxBaseAmountPerBusinessPartner`):
+  - invoice already in euros: the amount as is;
+  - invoice with a document conversion rate to euros (`CurrencyConversionRateDoc`): rate ×
+    amount, unrounded;
+  - otherwise: `C_CURRENCY_CONVERT(amount, invoiceCurrency, EUR, accountingDate, NULL, client)`
+    — client scope, **no organization**, so only client or system-wide rates apply; a missing
+    rate raises the database error, wrapped in an `IllegalStateException` as the DAO does.
+
+  Purchases are halved **before** converting, as in the DAO. The 303 helper
+  (`AEAT303_Utility.getConvertedAmtforInvoice`) is deliberately not used: it passes the invoice's
+  organization to the rate lookup and can pick an org-specific rate the 349 DAO never sees.
+- **Rows reconcile with the operator, up to cents.** An operator's "Facturas origen" rows add up
+  to its base except for cent-level rounding: each row is rounded to cents, while the classic DAO
+  converts once per (partner, key, currency, accounting date) group.
 - `buildInvoiceRow` now also sends `id` (invoice id) and `accountingDate` (`yyyy-MM-dd`, omitted
   when null — same convention as the 303 sources rows).
 - **The base keeps its sign (CP-20).** `buildInvoiceRow` used to `abs()` the base, so a rectifying
@@ -3969,7 +4104,8 @@ only the single-key path trusted the stale column.
 
 **Fix.** `appendInvoiceRows` now always passes the live per-key base (`e.getValue()`), mixed or
 not — `inv.getSummedLineAmount()` is reachable only when `invoiceKeyBases` has no entry at all for
-an invoice (no resolvable key), the one case with no live source to use instead. Nothing else
+an invoice (no resolvable key), the one case with no live source to use instead (since ETP-6744
+that fallback is converted to euros like every other row base). Nothing else
 changed: `collectRectifications`/`correctiveDeltaRows` (the "Rectificaciones" tab's signed-delta
 path) and `appendOperators`/`getTaxBaseAmountPerBusinessPartner` (the Operadores totals and the
 generated `.349` file) are untouched, so the totals per clave, the "Subtotal rectificativas" and
@@ -4616,7 +4752,7 @@ This in-modal guard is now **defense in depth**: `FmListPage`'s "+ Nueva declara
 `NewDeclModal` was restyled from a plain 3-`<select>` form into the richer modal chrome the rest of `FmOverlays.jsx` already used (`.fm-config-modal` header/body/footer, same as `PresentModal`/`FileGenModal`/`ConfigDrawer`). Behaviorally, `onConfirm` still fires with the exact same shape, `{ model, year, period, status: 'draft' }` — this was a markup/CSS change only, plus one additive feature described below.
 
 - **Modelo** is now a button that opens a searchable dropdown (`ModelSelectMenu`, a private helper in `FmOverlays.jsx`) — one row per active model, each showing the model-number badge, its catalog name and description (reusing the same `fm.catalog.{id}.name` / `.desc` keys `FmCatalogPage.jsx` already relies on, so the row content stays in sync with the catalog automatically), and a search input that filters by number or name. The trigger itself shows, under the model name, the same description as a second muted line (`fm.catalog.{id}.desc`, only when the key is translated — `optionalLabel`), for every model. It closes on outside-click via the same ref+`mousedown`-listener idiom used elsewhere in this file.
-- **Año** is now a button-triggered dropdown (`YearSelectMenu`, another private helper in `FmOverlays.jsx`) instead of a `<select>` — mechanically a simplified sibling of the Modelo dropdown: same button + outside-click-closing panel + checkmark on the selected row. It skips the parts that don't apply to a short flat list of year numbers — no search input, no chip, no subtitle — just the year label and, on the selected row, a checkmark. **Restricted to a single selectable year (ETP-5391):** this dropdown is backed by `SELECTABLE_YEARS` (currently `[2026]`), sorted most-recent-first — not by the broader `SUPPORTED_YEARS`. `SUPPORTED_YEARS` (2021-2026) is a separate, wider list that `getLayout303` still uses to resolve the correct historical layout for an EXISTING declaration created in a past year, so those keep opening and rendering correctly; `SELECTABLE_YEARS` only narrows what a user may pick when creating a brand-new one, since AEAT only accepts filings for the current campaign year. **Per-model override (ETP-5716):** a registry entry may declare `selectableYears()`; the modal then uses it instead (`newDeclYearOptions` / `defaultNewDeclYear` in `FmOverlays.jsx`) — the 390 offers 2026 and 2025, and so does the **303** (one inline line in its registry entry, so 2025 303s can be created to test the 390 2025 preload / cuadre; set it back to `null` to return to the current-year-only rule). The 349 keeps `SELECTABLE_YEARS`. A 303 of 2025 needs nothing else: `getLayout303` resolves 2025 through `PATCHES['2025'] = []` (structurally the 2026 layout), quarterly and monthly periods and the T4 / 12 IAE reminder are year-agnostic, and the backend reads the classic `AEAT303_Q_2025` / `AEAT303_M_2025` (+ `_UltimoPeriodo`) tax reports (`AEAT303Report2025`). `SELECTABLE_YEARS` is intentionally not derived from `SUPPORTED_YEARS` and must be updated by hand (append the new year, `fm303Layouts.js`) whenever a new filing year opens up — past years remain in `SUPPORTED_YEARS` so old declarations never break.
+- **Año** is now a button-triggered dropdown (`YearSelectMenu`, another private helper in `FmOverlays.jsx`) instead of a `<select>` — mechanically a simplified sibling of the Modelo dropdown: same button + outside-click-closing panel + checkmark on the selected row. It skips the parts that don't apply to a short flat list of year numbers — no search input, no chip, no subtitle — just the year label and, on the selected row, a checkmark. **Restricted to the open filing years (ETP-5391, widened by ETP-6871):** this dropdown is backed by `SELECTABLE_YEARS` (currently `[2026, 2027]`), sorted most-recent-first — not by the broader `SUPPORTED_YEARS`. `SUPPORTED_YEARS` (currently 2021-2027, derived from the numeric `PATCHES` keys plus the 2026 base year, so `PATCHES['2027']` added 2027) is a separate, wider list that `getLayout303` still uses to resolve the correct historical layout for an EXISTING declaration created in a past year, so those keep opening and rendering correctly; `SELECTABLE_YEARS` only narrows what a user may pick when creating a brand-new one, since AEAT only accepts filings for the open campaign years (the current one and, once its design is supported, the next). **Per-model override (ETP-5716):** a registry entry may declare `selectableYears()`; the modal then uses it instead (`newDeclYearOptions` / `defaultNewDeclYear` in `FmOverlays.jsx`) — the 390 offers 2026 and 2025, and the **303** offers 2027, 2026 and 2025 (one inline line in its registry entry; 2025 stays so 2025 303s can be created to test the 390 2025 preload / cuadre; set it back to `null` to return to the shared `SELECTABLE_YEARS`). The 349 keeps `SELECTABLE_YEARS`. A 303 of 2025 needs nothing else: `getLayout303` resolves 2025 through `PATCHES['2025'] = []` (structurally the 2026 layout), quarterly and monthly periods and the T4 / 12 IAE reminder are year-agnostic, and the backend reads the classic `AEAT303_Q_2025` / `AEAT303_M_2025` (+ `_UltimoPeriodo`) tax reports (`AEAT303Report2025`). `SELECTABLE_YEARS` is intentionally not derived from `SUPPORTED_YEARS` and must be updated by hand (append the new year, `fm303Layouts.js`) whenever a new filing year opens up — past years remain in `SUPPORTED_YEARS` so old declarations never break. **2027 opened (ETP-6871):** `SELECTABLE_YEARS` is now `[2026, 2027]` and the 303 hook `[2027, 2026, 2025]`, so the 303 (DR303e27 layout `PATCHES['2027']`, `AEAT303_Q/M_2027` tax reports in `com.etendoerp.go.localization.es.data`) and the 349 (no hook; its `AEAT3492010_*` report is not chosen by year) offer 2027. The 390 keeps its own `[2026, 2025]` (no 2027 design; its 2027 summary is filed in January 2028), and a 2027 picked for the 303 falls back to the 390's default when the model is switched. The pre-selected year is still `defaultNewDeclYear`: the current calendar year when offered (2026 now, 2027 from January), else the most recent option.
 - **Frecuencia** is a new segmented pill control (Trimestral/Mensual) that drives which **Período** grid is shown: 4 quarter buttons (`T1`–`T4`) or a 6×2 grid of month buttons (`01`–`12`). Switching frequency resets the selected period to the first value of the new list.
 - **Duplicate-declaration awareness — informational only for any non-draft status, no longer disabled (ETP-5187)**: `NewDeclModal` accepts an optional `existingDeclarations` prop — `FmListPage` passes its own `decls` state. Any period button that already has a declaration for the currently selected model+year still renders with a small dot badge (`.fm-newdecl-period-btn--existing` + `.fm-newdecl-period-btn__dot`, plus a `title` hint naming the type the new declaration must be filed as, chosen by the model's registry entry `duplicatePeriodType` (ETP-6598): `fm.new_decl.period_existing_hint` — "Autoliquidación rectificativa" — for the 303 (`'rectificative'`, and any model without `'substitutive'`), `fm.new_decl.period_existing_hint_substitutive` — the "Sustitutiva" type — for the 349 (`'substitutive'`). Before ETP-6598 the 349 showed the 303's rectificativa hint, which names a checkbox the 349 does not have) but **is no longer disabled** — the user can select it and create a new declaration for that period. This is the rectificativa flow (filed early, more invoices arrived later for the same period), and blocking it outright was wrong. The previous rationale for disabling it (a duplicate submission 500'd server-side on `ETGO_FISCAL_DECL_UQ`) is fixed on the backend side, with no cap on how many declarations a period can have: `FiscalDeclCrudHandler#resolveNextDeclSeq` (`com.etendoerp.go`) assigns each new declaration the next `DECL_SEQ` ordinal (`MAX(DECL_SEQ) + 1` for the same client/org/model/year/period, or `0` for the first one) — a dedicated, unbounded sequence column, not a repurposing of the `DECL_TYPE` ordinaria/complementaria business field, so a 3rd, 4th or Nth declaration for the same period succeeds exactly like the 2nd (matching the real AEAT/legal rule that there is no limit on rectificativas per period) — see "NEO Headless endpoints" below. The real warning ("you're filing a 2nd declaration for this period, check Autoliquidación rectificativa") lives on the newly created declaration's own detail page instead — see "Duplicate-period warning and rectificativa gate" under "Modelo 303 detail page" above. The `useEffect` that used to jump the selection off a disabled period, and the `allPeriodsTaken`-driven disabling of the "Crear declaración" CTA, were both removed along with the disabling itself. `existingDeclarations` is still optional and defaults to "no existing declarations" when omitted, so every caller that predates this feature is unaffected.
 - **Draft periods ARE disabled again — a narrower, status-scoped reversal (ETP-5272 pt.5).** ETP-5187 (above) removed period-disabling entirely; ETP-5272 reintroduces it, but only for a period that already carries a declaration whose `status === 'draft'` — a draft is unfinished, in-progress work, and spawning a 2nd declaration for the exact same period just fragments it instead of the user completing (or deleting) the existing draft first. `NewDeclModal` computes a separate `draftPeriods` set (distinct from the purely-informational `existingPeriods` above, scoped to the same selected `model`+`year`) and, for a period in that set: the button gets `disabled`, its `onClick` returns early, and its `title` hint switches to the distinct `fm.new_decl.period_draft_blocked_hint` ("There's already a draft declaration for this period. Finish or delete it before creating a new one.") instead of the informational `period_existing_hint` — so the user understands *why* this one specific period can't be picked, rather than seeing the same dot-badge hint as a non-draft duplicate. **Any other existing status** (ready/submitted/submitted_ext/submitted_ack) is still the intended rectificativa case from ETP-5187 above and stays exactly as selectable/informational as before — this reversal is scoped to `draft` only, it does not restore the old blanket disabling.

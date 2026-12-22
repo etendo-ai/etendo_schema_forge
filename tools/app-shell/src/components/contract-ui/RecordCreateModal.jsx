@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.jsx';
+import { PopupButton, PopupCloseButton, PopupFooter } from './PopupButton.jsx';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.jsx';
 import EmbeddedWindowRoute from './EmbeddedWindowRoute.jsx';
 import { renderPrimaryTabButtons } from './detailViewHelpers.jsx';
@@ -369,6 +370,7 @@ export default function RecordCreateModal({
       onOpenChange={(next) => { if (!next) dismiss(); }}
       data-testid="Dialog__928459">
       <DialogContent
+        hideClose
         ref={contentRef}
         data-testid="record-create-modal"
         /*
@@ -417,6 +419,7 @@ export default function RecordCreateModal({
         contain the product columns.
       */}
       <LocaleProvider dictionaries={modalDictionaries} locale={locale} setLocale={setLocale}>
+        <PopupCloseButton onClick={dismiss} data-testid="record-create-close" />
         <DialogHeader className={target.titlePaddingClass} data-testid="DialogHeader__928459">
           <DialogTitle className={target.titleSizeClass ?? 'text-xl'} data-testid="DialogTitle__928459">{ui(target.titleKey)}</DialogTitle>
         </DialogHeader>
@@ -489,15 +492,14 @@ export default function RecordCreateModal({
             */}
             <div className={`${target.finishRowMarginClass ?? 'mt-4'} flex items-center justify-end gap-3`}>
               <p className="text-xs text-muted-foreground">{ui(target.windowHintKey)}</p>
-              <button
-                type="button"
+              <PopupButton
+                labelOnly
                 onClick={finishFromWindow}
                 disabled={!windowRecordId}
                 data-testid="record-create-finish"
-                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium leading-6 text-primary-foreground transition-colors disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground enabled:hover:bg-primary/90"
               >
                 {ui('done')}
-              </button>
+              </PopupButton>
             </div>
           </>
         )}
@@ -622,27 +624,21 @@ export default function RecordCreateModal({
 
         {/* Window mode renders its own footer above; this one belongs to the standalone form. */}
         {!windowMode && (
-        <div className="mt-5 flex justify-end gap-2">
+        <PopupFooter style={{ marginTop: 20 }} data-testid="PopupFooter__928459">
           {!createdRecord && (
-            <button
-              type="button"
-              onClick={onCancel}
-              data-testid="record-create-cancel"
-              className="inline-flex h-10 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card px-4 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] transition-colors hover:bg-muted/40"
-            >
+            <PopupButton variant="secondary" onClick={onCancel} data-testid="record-create-cancel">
               {ui('cancel')}
-            </button>
+            </PopupButton>
           )}
-          <button
-            type="button"
+          <PopupButton
+            labelOnly
             onClick={createdRecord ? finish : submit}
             disabled={saving || loading || !FormComponent}
             data-testid={createdRecord ? 'record-create-finish' : 'record-create-submit'}
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium leading-6 text-primary-foreground transition-colors disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground enabled:hover:bg-primary/90"
           >
             {resolveActionLabel({ ui, saving, createdRecord })}
-          </button>
-        </div>
+          </PopupButton>
+        </PopupFooter>
         )}
       </LocaleProvider>
       </DialogContent>

@@ -729,6 +729,11 @@ The full mechanism — why the query is re-run instead of exporting the rows alr
 why the headers come out of app-shell-core's `resolveTemplateHeaders` rather than being
 re-derived — is documented once in the [Contacts guide](contacts.md#etp-4997--csv-export-from-the-list).
 
+**Prices are numbers in the file (ETP-6719).** The three `isNumeric` import fields (sales price,
+purchase price, cost) are exported typed `decimal` (`buildExportColumns`), so the CSV gets `12,50`
+unquoted in a `;`-separated file in every UI language and the xlsx gets number cells. The file imports back unchanged: the import sniffs the separator and reads
+either decimal.
+
 **Products is the clean case: all eight columns carry data.** Unlike Contacts, no import field is
 `headerScope`-scoped, so every column of the template exports with a value. Three need a
 source-key override in `productImportDescriptor.js` (`registerExportHints`) because the list row

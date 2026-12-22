@@ -160,6 +160,10 @@ The `discount` field keeps a `min: 0` constraint and shows a red border when the
 
 See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#shared-validation--ux-changes--etp-4005) for behaviors common to all document windows (required field validation, single confirmation toast, callout message sanitization).
 
+### Server-side enforcement of the contract validation — ETP-6817
+
+NEO enforces the window's contract field validation (`minimum`/`maximum`, `required`, `maxLength`, ...) on REST, batch and MCP writes, not only the UI: `discount` outside `0..100` on a line answers `400 VALIDATION_FAILED` and is not saved. NEO reads it from the exported `ETGO_SF_FIELD.MCP_CONFIG` in com.etendoerp.go, so a validation change in `decisions.json` takes effect only after `make regen ONLY=purchase-order PUSH_TO_NEO=1` + `./gradlew export.database` and the committed XML; `make check-neo-validation-drift` fails while they disagree (rules: `{etendo_root}/modules/com.etendoerp.go/docs/neo-declarative-validation.md`, check: [pipeline validation](../agent-guide/pipeline-validation-and-guardrails.md#neo-validation-drift-contract-vs-exported-mcp_config)).
+
 ## Automated evidence
 
 - **ETP-6528 — mocked Playwright coverage:** The purchase case in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` covers confirmation of an order with two tax buckets and a 66% total discount. It checks the exact confirmed amounts and that Subtotal + Tax equals Total.
@@ -821,3 +825,53 @@ a value is refused with 422 `accounting_dimension_inactive` (`ETGO_AccountingDim
 active dimensions behave as before. Document base type `POO`. A missing field in `etendo_schema`
 means the dimension is deactivated in *Accounting schema > Dimensions*. The processed-order lock of the
 sales order is not part of it. Mechanism: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29.
+
+## Confirm and "Gestionar" popups on the shared `ActionChoiceModal` — ETP-6760
+
+`ConfirmModal` («Confirmar pedido #…») and `CreateDocsModal` («Gestionar recepción y factura» /
+«Gestionar recepción» / «Gestionar factura») in `PurchaseOrderActions.jsx` use the same design as the
+Sales Order popups ([sales-order.md → Confirm and "Gestionar" popups on the shared `ActionChoiceModal`](sales-order.md#confirm-and-gestionar-popups-on-the-shared-actionchoicemodal-etp-6575)):
+the shared `ActionChoiceModal` in multiple-selection mode, with no purchases-specific modal markup
+left (`PoCheckboxCard` and the inline overlay/card styles were removed).
+
+- **Summary**: 5 columns (Pedido, Contacto, Líneas, Subtotal, Total) from the shared
+  `windows/custom/shared/orderSummary.js` (`orderSummary` / `orderSummaryAmounts`), the same module
+  Sales uses — the discount and rounding rules (ETP-4006 / ETP-5132) are unchanged. The Total keeps
+  `data-testid="purchase-order-confirm-grand-total"`. Purchase additionally reads `grandTotal` when
+  `grandTotalAmount` is absent (`grossFallbackKey`). «Líneas» comes from the `/lines` fetch the
+  window already did (`derived.lineCount`; «…» while it is pending or if it failed).
+- **Confirm popup**: cards «Crear albarán» (package icon) and «Crear factura» (receipt icon), the
+  yellow warning banner `poConfirmWarning`, both optional (no documents / receipt only / invoice only
+  / both). A document already created on a partially failed confirm is a `locked` card («Ya creado»).
+  The primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» /
+  «Confirmar + albarán + factura» (no trailing arrow now; `poConfirmOrderActionReceipt` /
+  `poConfirmOrderActionBoth`, plus the shared `soConfirmOrderActionInvoice` / `…Only`).
+- **«Gestionar» popup**: one card per pending action, descriptions keep the pending receipt units /
+  pending invoice amount. A single pending action is the single-option mode (no checkbox, primary
+  «Crear» live on open, question `soGenerateDocsImplied`); both pending → checkboxes, primary
+  disabled until one is ticked (ETP-5381).
+  Card texts mirror Sales (QA pass 1, CP-8): units read «X / total uds. recibidas · Y pendientes» (or «Y uds.
+  pendientes de recepción» with nothing received yet) and the invoice card shows only the pending amount
+  («Y pendientes de facturar», `poAmountPendingInvoice`), never an «invoiced» prefix.
+- **«Datos fiscales» step (ETP-6179)** is now a dialog of its own (`InvoiceSifStepModal`) in both
+  popups, as in Sales: Cancelar / Atrás / the same primary label as the choice popup. «Atrás» returns
+  to the choice popup with the ticks kept.
+- **Unchanged**: which documents are generated and how (endpoints, order, error accumulation, retry,
+  the `purchase-order:document-created` events, close routing through `onConfirmed`, result modal, the
+  period-recovery link under a refused invoice, ETP-5255 / 5063 / 5315 / 4779 behaviours).
+- Stable test ids kept: `purchase-order-confirm-receipt-card`, `purchase-order-confirm-invoice-card`,
+  `purchase-order-docs-receipt-card`, `purchase-order-docs-invoice-card`, `action-confirm-modal`
+  (primary). Gone: `purchase-order-confirm-sif-back`, `purchase-order-docs-sif-back` (the Back button is
+  now `invoice-sif-step-modal-back`).
+
+## List columns known on the first render — ETP-6676
+
+The list table (`CustomHeaderTable` in `tools/app-shell/src/windows/custom/purchase-order/index.jsx`) declares `listColumns`: exactly the column array it hands to
+`DataTable`. `ListView` reads it before the table renders, so a sort or filter restored when the
+user comes back to the list goes out in the first list request, already resolved against the backend
+keys, instead of a first request followed by a reload once the table reports its columns.
+Guarded by `tools/app-shell/src/windows/custom/__tests__/customListTablesListColumns.vitest.jsx`;
+rule and inventory of the hand-written tables: `docs/ui-customization.md` (custom list table).
+
+Manual check: apply a sort and an advanced filter, open a record, go back. The network panel shows one
+list request, carrying the `criteria` and the backend `_sortBy`.

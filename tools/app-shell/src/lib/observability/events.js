@@ -275,6 +275,25 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // ETP-6592 (KR3.2 custom fields): a successful save of a record's custom-fields tab. Only the window and
+  // how many fields the save carried; never field names, ids or values.
+  CUSTOM_FIELD_VALUES_SAVED: defineEvent('custom_field_values_saved', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.COUNT,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-6592: an administrator created or edited a custom-field definition in Settings. `type` is the data type
+  // code (T, N, D, L); never the field name or its options.
+  CUSTOM_FIELD_DEFINITION_SAVED: defineEvent('custom_field_definition_saved', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.OPERATION,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+    ],
+  }),
   QUICK_ACTION_USED: defineEvent('quick_action_used', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
@@ -892,8 +911,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   UPGRADE_ENTER_TENANT_FAILED: defineEvent('upgrade_enter_tenant_failed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
   }),
-  // --- "Mis empresas" page (ETP-5734, flag `my-companies-page`) --------------
-  // Rollout funnel: exposed (flag exposure) -> viewed -> entered another company.
+  // --- "Mis empresas" page (ETP-5734) ---------------------------------------
+  // Funnel: viewed -> entered another company.
   // `count` is the number of companies the account can enter (owned + invited,
   // pending invitations excluded), so the >=2-companies cohort can be isolated.
   // ETP-6060 — `source` is how the visit started: 'direct' (menu or URL), or the CTA of

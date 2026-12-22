@@ -357,7 +357,7 @@ const serverSrc = readFileSync(new URL('../src/server.js', import.meta.url), 'ut
 test('handleChat feeds the recorder from every stream lifecycle callback', () => {
   assert.match(serverSrc, /onStepFinish: step => \{\s*usage\.track\(step\);/);
   assert.match(serverSrc, /onError: [\s\S]*?usage\.fail\(\);/);
-  assert.match(serverSrc, /onAbort: event => usage\.abort\(event\)/);
+  assert.match(serverSrc, /onAbort: event => (\{\s*)?usage\.abort\(event\)/);
 });
 
 test('onFinish records without awaiting and still closes the MCP client', () => {

@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendor.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendorAddress.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewTaxIdKey.jsx
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxTaxIdKey.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useCountryIdByName.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPickers.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx
@@ -15,19 +17,25 @@ import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
 /**
- * Invoice Inbox — review panel, vendor and product matching (mocked). The server decides the match and the SPA
- * decides how it is shown: a vendor chosen by name similarity (70-80 % expanded, above 80 % collapsed, the user may
- * pick another candidate), an ambiguous tax id (unchanged, no numbers), a product suggested (>= 70 %, collapsed) or
- * ambiguous (< 70 %, expanded, nothing preselected, Confirm blocked until a pick) and the new-vendor address with
- * the `structuredAddressForSepa` flag ON and OFF plus the Region picker. Routes are installed AFTER login().
+ * Invoice Inbox — review panel, the vendor journey (mocked), in one flow test: a vendor chosen by name
+ * similarity, picking another candidate, "Ninguno" into a new vendor whose address is required with
+ * the `structuredAddressForSepa` flag ON, an ambiguous vendor resolved from its list and one found
+ * through the search inside the modal drawer. The server decides the match and the SPA how it is
+ * shown. The rules of each piece (percentages, collapsed lists, address fields, countries, regions,
+ * refusals) are tested in Vitest under tools/app-shell/src/windows/custom/invoice-inbox/__tests__:
+ * add a case there, or a step to this flow, never a new test() for one component.
+ * Routes are installed AFTER login().
  */
 
 const SPEC = 'invoice-inbox';
 
 const tid = (page, id) => page.getByTestId(id);
 const applied = (state) => (state.applied ?? []).filter((w) => w.kind === 'apply');
-const ops = (state) => applied(state).flatMap((w) => w.body.operations);
-const vendorOps = (state) => ops(state).filter((o) => o.op === 'selectVendor' || o.op === 'newVendor');
+const vendorOps = (state, id) => (state.applied ?? []).filter((w) => w.kind === 'apply' && w.id === id)
+  .flatMap((w) => w.body.operations).filter((o) => o.op === 'selectVendor' || o.op === 'newVendor');
+/** The new-vendor writes of the country / region patch, and those of the "Clave NIF País Residencia" (its own op, never mixed). */
+const locationOps = (state, id) => vendorOps(state, id).filter((o) => o.fields && ('countryName' in o.fields || 'region' in o.fields));
+const keyOps = (state, id) => vendorOps(state, id).filter((o) => o.fields && 'taxIdKey' in o.fields);
 
 const row = (id, status) => ({ id, status, fileName: `${id}.pdf`, source: 'UPLOAD', created: '2026-08-10T09:30:00Z' });
 
@@ -67,12 +75,6 @@ function similarityVendor(candidates) {
   };
 }
 
-const pcand = (id, similarity, extra = {}) => ({ id, name: `Tornillo ${id}`, searchKey: `T-${id}`, category: 'Cat', uom: 'Ud', similarity, ...extra });
-const suggestedProduct = () => ({
-  state: 'linked', matchedBy: 'suggested', id: 'ps0', details: { name: 'Tornillo ps0', searchKey: 'T-ps0' },
-  candidates: [pcand('ps0', 72), pcand('ps1', 66)],
-});
-const ambiguousProduct = () => ({ state: 'ambiguous', id: null, similarity: 63, candidates: [pcand('pa0', 63), pcand('pa1', 55), pcand('pa2', 52)] });
 
 // ── The fake server: `apply`, `confirm`, selectors ────────────────────────────────────────────────
 
@@ -80,7 +82,6 @@ const ambiguousProduct = () => ({ state: 'ambiguous', id: null, similarity: 63, 
 // numeric core ids and the review stores them behind the `id:` marker.
 const US_ID = '100';
 const NL_ID = '105';
-const idMarker = (id) => `id:${id}`;
 
 const CATALOG = {
   vendors: [],
@@ -133,6 +134,11 @@ function applyOp(doc, op, state) {
       if (op.fields && 'countryName' in op.fields && !('region' in op.fields) && op.fields.countryName !== extracted.countryName) {
         delete next.region;
         delete next.regionName;
+      }
+      // A server that re-seeds the "Clave NIF País Residencia" from the country id (`state.reseedKey`: country id -> key).
+      if (state.reseedKey && op.fields && 'countryName' in op.fields && !('taxIdKey' in op.fields)) {
+        const reseeded = state.reseedKey[String(next.countryName).replace(/^id:/, '')];
+        if (reseeded) next.taxIdKey = reseeded;
       }
       if (op.fields && 'region' in op.fields) {
         const country = state.catalog.countries.find((c) => c.id === String(next.countryName ?? '').replace(/^id:/, '') || c.name === (next.countryName || 'España'));
@@ -274,19 +280,6 @@ async function stubStructuredAddress(page, on) {
   }, on);
 }
 
-/** Opens the document `rev1` in the review panel. `flag` (true / false) stubs `structuredAddressForSepa`; undefined leaves login's. */
-async function openDoc(page, state, flag) {
-  await login(page);
-  if (flag !== undefined) await stubStructuredAddress(page, flag);
-  await installInboxMock(page, state);
-  await page.goto(`/${SPEC}`);
-  await expect(tid(page, 'invoice-inbox-page')).toBeVisible();
-  await page.locator('tr').filter({ has: tid(page, 'invoice-inbox-document-rev1') }).getByTestId('invoice-inbox-document-rev1').click();
-  await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-}
-
-const seed = (vendor, extra = {}) => ({ rows: [row('rev1', 'PENDING_REVIEW')], reviews: { rev1: review('rev1', { vendor, ...extra }) } });
-
 /** Types into an autosaving field and leaves it: the blur commits. */
 async function typeInto(page, testId, text) {
   const input = tid(page, testId);
@@ -294,508 +287,129 @@ async function typeInto(page, testId, text) {
   await input.blur();
 }
 
-const checkedCandidates = (page) => tid(page, 'invoice-inbox-review-vendor-change-panel').locator('[role="radio"][aria-checked="true"]');
-
-// ── Vendor linked by name similarity ──────────────────────────────────────────────────────────────
-
-test.describe('Invoice Inbox review — vendor chosen by name similarity', () => {
-  test('75 %: the list starts expanded with the chosen candidate checked and every percentage', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 75), cand('s1', 72), cand('s2', 70)]));
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
-    await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s0');
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por OCR · 75 %');
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toBeVisible();
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0')).toHaveAttribute('aria-checked', 'true');
-    await expect(checkedCandidates(page)).toHaveCount(1);
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveText('72 %');
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s2-similarity')).toHaveText('70 %');
-    await expect(tid(page, 'invoice-inbox-review-vendor-none-option')).toContainText('Ninguno - crear nuevo proveedor o elegir existente');
-    await expect(tid(page, 'invoice-inbox-review-vendor-others')).toHaveCount(0);
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  test('85.71 %: collapsed with "2 otros proveedores probables"; "Cambiar" expands it with the chosen one checked', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]));
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por OCR · 86 %');
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-others')).toHaveText('2 otros proveedores probables');
-    await tid(page, 'invoice-inbox-review-vendor-change').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toBeVisible();
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0')).toHaveAttribute('aria-checked', 'true');
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveText('74 %');
-    await expect(tid(page, 'invoice-inbox-review-vendor-others')).toHaveCount(0);
-    await tid(page, 'invoice-inbox-review-vendor-change').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toHaveCount(0);
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  test('picking another candidate of an expanded list links it as "Elegido por ti" and keeps the list', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 75), cand('s1', 72), cand('s2', 70)]));
-    await openDoc(page, state);
-    await tid(page, 'invoice-inbox-review-vendor-candidate-s1').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s1');
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por ti');
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s1')).toHaveAttribute('aria-checked', 'true');
-    await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveText('75 %');
-    expect(vendorOps(state)).toEqual([{ op: 'selectVendor', id: 's1' }]);
-  });
-
-  test('picking another candidate after expanding a collapsed (85 %) list sends selectVendor and tags it "Elegido por ti"', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 85.71), cand('s1', 74), cand('s2', 71)]));
-    await openDoc(page, state);
-    await tid(page, 'invoice-inbox-review-vendor-change').click();
-    await tid(page, 'invoice-inbox-review-vendor-candidate-s2').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s2');
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por ti');
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toBeVisible();
-    expect(vendorOps(state)).toEqual([{ op: 'selectVendor', id: 's2' }]);
-  });
-
-  test('"Ninguno - crear nuevo proveedor o elegir existente" turns the chosen vendor into the new-vendor form', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 75), cand('s1', 72)]));
-    await openDoc(page, state);
-    await tid(page, 'invoice-inbox-review-vendor-none-option').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'new');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-name')).toHaveValue('Provedor Documento');
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor' }]);
-  });
-
-  test('a vendor ambiguous by tax id keeps its list: no percentages, nothing preselected, same "Ninguno" text', async ({ page }) => {
-    const state = seed({
-      state: 'ambiguous', extracted: { name: 'ACM SL', taxId: 'B1' },
-      candidates: [{ id: 'c1', name: 'ACME SL', taxId: 'B1', city: 'Madrid' }, { id: 'c2', name: 'ACME SA', taxId: 'B1', city: 'Sevilla' }],
-    }, { missing: ['vendor'] });
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor-ambiguous-title')).toContainText('2 proveedores');
-    await expect(tid(page, 'invoice-inbox-review-vendor-ambiguous').locator('[data-testid$="-similarity"]')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-ambiguous').locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-others')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-none-option')).toContainText('Ninguno - crear nuevo proveedor o elegir existente');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
-    await tid(page, 'invoice-inbox-review-vendor-candidate-c2').click();
-    await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('ACME SA');
-    await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por ti');
-    expect(vendorOps(state)).toEqual([{ op: 'selectVendor', id: 'c2' }]);
-  });
-});
-
-// ── New vendor: address layout by `structuredAddressForSepa`, and the Region picker ───────────────
-
-const newVendorState = (extracted = {}) => seed(
-  { state: 'new', candidates: [], extracted: { name: 'Nuevo SL', taxId: 'X1', countryName: 'España', ...extracted } },
-);
-const regionWrapper = (page) => tid(page, 'invoice-inbox-review-vendor-new-region-field-field');
-const regionCombo = (page) => regionWrapper(page).getByTestId('inline-add-field-inbox-vendor-region');
-const regionChip = (page) => regionWrapper(page).getByTestId('inline-add-field-inbox-vendor-region-chip');
+const regionField = (page) => tid(page, 'invoice-inbox-review-vendor-new-region-field-field');
+const regionCombo = (page) => regionField(page).getByTestId('inline-add-field-inbox-vendor-region');
+const KEY = 'invoice-inbox-review-vendor-new-taxidkey';
 
 async function pickCountry(page, id) {
   await tid(page, 'invoice-inbox-review-vendor-new-country-field').getByTestId('inline-add-field-inbox-vendor-country-chip').click();
   await tid(page, `inline-add-option-inbox-vendor-country-${id}`).click();
 }
 
-test.describe('Invoice Inbox review — new vendor, structured address flag ON', () => {
-  test('first line is "Calle" (required) with Número and Nombre del edificio under it, saved as their own keys', async ({ page }) => {
-    const state = newVendorState();
-    await openDoc(page, state, true);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).toContainText('Calle');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).toContainText('*');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-city-field')).toContainText('*');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-building-row')).toBeVisible();
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveAttribute('placeholder', 's/n');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address')).toHaveAttribute('maxlength', '60');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveAttribute('maxlength', '16');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingname')).toHaveAttribute('maxlength', '35');
-    await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor');
-    await typeInto(page, 'invoice-inbox-review-vendor-new-buildingnumber', '12');
-    await typeInto(page, 'invoice-inbox-review-vendor-new-buildingname', 'Torre Norte');
-    await expect.poll(() => vendorOps(state).length).toBe(3);
-    expect(vendorOps(state)).toEqual([
-      { op: 'newVendor', fields: { address: 'Calle Mayor' } },
-      { op: 'newVendor', fields: { buildingNumber: '12' } },
-      { op: 'newVendor', fields: { buildingName: 'Torre Norte' } },
-    ]);
-  });
+const checkedCandidates = (page) => tid(page, 'invoice-inbox-review-vendor-change-panel').locator('[role="radio"][aria-checked="true"]');
+const ambiguousVendor = () => ({
+  state: 'ambiguous', extracted: { name: 'ACM SL', taxId: 'B1' },
+  candidates: [{ id: 'c1', name: 'ACME SL', taxId: 'B1', city: 'Madrid' }, { id: 'c2', name: 'ACME SA', taxId: 'B1', city: 'Sevilla' }],
 });
 
-test.describe('Invoice Inbox review — new vendor, structured address flag OFF', () => {
-  test('keeps the flat "Dirección" with no building fields, and never sends them', async ({ page }) => {
-    const state = newVendorState();
-    await openDoc(page, state, false);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).toContainText('Dirección');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address-field')).not.toContainText('*');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-building-row')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingnumber')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-buildingname')).toHaveCount(0);
-    await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor 12');
-    await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
-    await expect.poll(() => vendorOps(state).length).toBe(2);
-    expect(vendorOps(state)).toEqual([
-      { op: 'newVendor', fields: { address: 'Calle Mayor 12' } },
-      { op: 'newVendor', fields: { city: 'Madrid' } },
-    ]);
-    const keys = vendorOps(state).flatMap((o) => Object.keys(o.fields ?? {}));
-    expect(keys).not.toContain('buildingNumber');
-    expect(keys).not.toContain('buildingName');
-  });
-});
+test.describe('Invoice Inbox review — vendor journey', () => {
+  test('similarity list, another candidate, "Ninguno" into a new vendor with its required address, an ambiguous vendor and the search', async ({ page }) => {
+    const state = {
+      rows: [row('rev1', 'PENDING_REVIEW'), row('rev2', 'PENDING_REVIEW'), row('rev3', 'PENDING_REVIEW')],
+      reviews: {
+        rev1: review('rev1', { vendor: similarityVendor([cand('s0', 75), cand('s1', 72), cand('s2', 70)]) }),
+        rev2: review('rev2', { vendor: ambiguousVendor(), missing: ['vendor'] }),
+        rev3: review('rev3', { vendor: ambiguousVendor(), missing: ['vendor'] }),
+      },
+    };
+    await login(page);
+    await stubStructuredAddress(page, true);
+    await installInboxMock(page, state);
+    state.catalog.vendors = [{ id: 'V9', name: 'Proveedor Nuevo SA', taxId: 'A9', city: 'Leon' }];
+    await page.goto(`/${SPEC}`);
+    await expect(tid(page, 'invoice-inbox-page')).toBeVisible();
+    await tid(page, 'invoice-inbox-document-rev1').click();
+    await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
 
-for (const [label, flag] of [['flag ON', true], ['flag OFF', false]]) {
-  test.describe(`Invoice Inbox review — new vendor, Región picker (${label})`, () => {
-    test('is always shown; once the country is known it lists that country regions; picking saves the region id', async ({ page }) => {
-      const state = newVendorState();
-      await openDoc(page, state, flag);
-      await expect(regionWrapper(page)).toContainText('Región');
-      await regionCombo(page).click();
-      await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-MAD')).toBeVisible();
-      await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-BCN')).toBeVisible();
-      await tid(page, 'inline-add-option-inbox-vendor-region-R-BCN').click();
-      await expect(regionChip(page)).toHaveText('Barcelona');
-      // The vendor holds the label "España" (not an ISO code): ONE op carries the ISO code with the region.
-      await expect.poll(() => vendorOps(state).length).toBe(1);
-      expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'ES', region: 'R-BCN' } }]);
-      const regionUrl = state.selectorUrls.filter((u) => u.includes('/C_Region_ID')).at(-1);
-      expect(new URL(regionUrl).searchParams.get('C_Country_ID')).toBe('ES');
+    await test.step('75 %: the list starts expanded with the chosen candidate checked and every percentage', async () => {
+      await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
+      await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s0');
+      await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por Copilot · 75 %');
+      await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0')).toHaveAttribute('aria-checked', 'true');
+      await expect(checkedCandidates(page)).toHaveCount(1);
+      await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s1-similarity')).toHaveText('72 %');
+      await expect(tid(page, 'invoice-inbox-review-vendor-none-option')).toContainText('Ninguno - crear nuevo proveedor o elegir existente');
+      expect(applied(state)).toHaveLength(0);
     });
 
-    test('clearing the region sends region: "" and empties the field', async ({ page }) => {
-      const state = newVendorState({ region: 'R-MAD', regionName: 'Madrid' });
-      await openDoc(page, state, flag);
-      await expect(regionChip(page)).toHaveText('Madrid');
-      await regionWrapper(page).getByLabel('Limpiar').click();
-      await expect(regionChip(page)).toHaveCount(0);
-      await expect.poll(() => vendorOps(state).length).toBe(1);
-      expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'ES', region: '' } }]);
+    await test.step('picking another candidate links it as "Elegido por ti" and keeps the list', async () => {
+      await tid(page, 'invoice-inbox-review-vendor-candidate-s1').click();
+      await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor s1');
+      await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por ti');
+      await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s1')).toHaveAttribute('aria-checked', 'true');
+      await expect(tid(page, 'invoice-inbox-review-vendor-candidate-s0-similarity')).toHaveText('75 %');
+      expect(vendorOps(state, 'rev1')).toEqual([{ op: 'selectVendor', id: 's1' }]);
     });
 
-    test('changing the country clears the region first, then saves the country, and the list follows the new country', async ({ page }) => {
-      const state = newVendorState({ region: 'R-MAD', regionName: 'Madrid' });
-      await openDoc(page, state, flag);
-      await expect(regionChip(page)).toHaveText('Madrid');
+    await test.step('"Ninguno" turns the vendor into the new-vendor form with the extracted name', async () => {
+      await tid(page, 'invoice-inbox-review-vendor-none-option').click();
+      await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'new');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-name')).toHaveValue('Provedor Documento');
+      await expect.poll(() => vendorOps(state, 'rev1').length).toBe(2);
+      expect(vendorOps(state, 'rev1')[1]).toEqual({ op: 'newVendor' });
+    });
+
+    await test.step('with the flag ON the street and the city are required: a cleared one is red and blocks Confirm', async () => {
+      await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor');
+      await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      await typeInto(page, 'invoice-inbox-review-vendor-new-city', '');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-city')).toHaveAttribute('aria-invalid', 'true');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-city-error')).toHaveText('Indica la ciudad');
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress-title')).toHaveText('La dirección del proveedor nuevo está incompleta');
+      await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-city-error')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      expect(state.confirms).toEqual([]);
+    });
+
+    await test.step('the country is saved as its ISO code alone, the Región picker lists the regions of that country', async () => {
+      state.reseedKey = { FR: '2' };
       await pickCountry(page, 'FR');
-      await expect.poll(() => vendorOps(state).length).toBe(1);
-      expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'FR', region: '' } }]);
-      await expect(regionChip(page)).toHaveCount(0);
+      await expect.poll(() => locationOps(state, 'rev1').length).toBe(1);
+      expect(locationOps(state, 'rev1')).toEqual([{ op: 'newVendor', fields: { countryName: 'FR' } }]);
       await regionCombo(page).click();
       await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-IDF')).toBeVisible();
       await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-MAD')).toHaveCount(0);
-    });
-
-    test('stays disabled ("Selecciona un país primero") until a country id is known: an unknown country, then a picked one', async ({ page }) => {
-      const state = newVendorState({ countryName: 'Atlantis' });
-      // Nothing matches "Atlantis" while the catalogue is empty: the lookup cannot resolve an id.
-      await login(page);
-      await stubStructuredAddress(page, flag);
-      await installInboxMock(page, state);
-      state.catalog.countries = [];
-      await page.goto(`/${SPEC}`);
-      await expect(tid(page, 'invoice-inbox-page')).toBeVisible();
-      await tid(page, 'invoice-inbox-document-rev1').click();
+      await page.keyboard.press('Escape');
       await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-      const disabled = tid(page, 'invoice-inbox-review-vendor-new-region');
-      await expect(disabled).toBeDisabled();
-      await expect(disabled).toHaveAttribute('placeholder', 'Selecciona un país primero');
-      expect(state.selectorUrls.filter((u) => u.includes('/C_Region_ID'))).toHaveLength(0);
-      state.catalog.countries = CATALOG.countries;
-      await pickCountry(page, 'ES');
-      await expect(regionCombo(page)).toBeVisible();
-      await regionCombo(page).click();
-      await expect(tid(page, 'inline-add-option-inbox-vendor-region-R-MAD')).toBeVisible();
-      expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'ES' } }]);
     });
-  });
-}
 
-// ── Product lines: suggested vs ambiguous ─────────────────────────────────────────────────────────
-
-test.describe('Invoice Inbox review — product match quality', () => {
-  const productState = () => seed(undefined, {
-    lines: [lineOf(0, suggestedProduct(), 'Tornillo sugerido'), lineOf(1, ambiguousProduct(), 'Tornillo dudoso')],
-    missing: ['line[1].product'],
-  });
-
-  test('a suggested product (72 %) is collapsed with its "Elegido por OCR · 72 %" chip; an ambiguous one (63 %) starts expanded with nothing selected', async ({ page }) => {
-    const state = productState();
-    await openDoc(page, state);
-    const suggested = tid(page, 'invoice-inbox-review-line-0-product');
-    await expect(suggested).toHaveAttribute('aria-expanded', 'false');
-    await expect(tid(page, 'invoice-inbox-review-line-0-product-suggested')).toHaveText('Elegido por OCR · 72 %');
-    const ambiguous = tid(page, 'invoice-inbox-review-line-1-product');
-    await expect(ambiguous).toHaveAttribute('aria-expanded', 'true');
-    await expect(ambiguous).toHaveAttribute('data-state', 'pick');
-    await expect(tid(page, 'invoice-inbox-review-line-1').locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-line-1-candidate-pa0-similarity')).toHaveText('63 %');
-    await expect(tid(page, 'invoice-inbox-review-line-1-candidate-pa1-similarity')).toHaveText('55 %');
-    await expect(tid(page, 'invoice-inbox-review-line-1-none-option')).toContainText('Ninguno · crear producto nuevo');
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  test('Confirm is blocked while the ambiguous line has no pick, and goes through once it is picked', async ({ page }) => {
-    const state = productState();
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-pending')).toHaveText('1 obligatorio pendiente');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
-    await expect(tid(page, 'invoice-inbox-review-mark-reviewed')).toBeDisabled();
-    expect(state.confirms).toEqual([]);
-    await tid(page, 'invoice-inbox-review-line-1-candidate-pa1').click();
-    await expect(tid(page, 'invoice-inbox-review-line-1-product')).toHaveAttribute('data-state', 'ok');
-    await expect(tid(page, 'invoice-inbox-review-line-1-product')).toContainText('Elegido por ti');
-    await expect(tid(page, 'invoice-inbox-review-pending')).toHaveText('');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
-    expect(ops(state)).toEqual([{ op: 'selectProduct', index: 1, id: 'pa1' }]);
-    await tid(page, 'invoice-inbox-review-confirm').click();
-    await tid(page, 'invoice-inbox-confirm-confirm').click();
-    await expect.poll(() => state.confirms.length).toBe(1);
-    expect(state.confirms[0]).toEqual({ id: 'rev1', body: { updated: 'T1' } });
-  });
-});
-
-// ── ETP-6361: address validation, country as ISO code, refusals, empty regions ────────────────────
-
-const addressError = (page, key) => tid(page, `invoice-inbox-review-vendor-new-${key}-error`);
-const clickConfirm = async (page) => {
-  await tid(page, 'invoice-inbox-review-confirm').click();
-  await tid(page, 'invoice-inbox-confirm-confirm').click();
-};
-
-test.describe('Invoice Inbox review — new vendor address rules, flag ON', () => {
-  test('clearing Calle or Ciudad paints the field red with its message and disables Confirm, with no server call', async ({ page }) => {
-    const state = newVendorState({ address: 'Calle Mayor', city: 'Madrid' });
-    await openDoc(page, state, true);
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
-    await typeInto(page, 'invoice-inbox-review-vendor-new-address', '');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-address')).toHaveAttribute('aria-invalid', 'true');
-    await expect(addressError(page, 'address')).toHaveText('Indica la calle');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
-    await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress-title')).toHaveText('La dirección del proveedor nuevo está incompleta');
-    await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress-body')).toHaveText('Completa la dirección para poder crear la factura.');
-    await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor');
-    await expect(addressError(page, 'address')).toHaveCount(0);
-    await typeInto(page, 'invoice-inbox-review-vendor-new-city', '');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-city')).toHaveAttribute('aria-invalid', 'true');
-    await expect(addressError(page, 'city')).toHaveText('Indica la ciudad');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
-    expect(state.confirms).toEqual([]);
-    await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
-    await expect(addressError(page, 'city')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
-    expect(state.confirms).toEqual([]);
-  });
-
-  test('only Número filled: the street is required', async ({ page }) => {
-    const state = newVendorState({ countryName: '', buildingNumber: '12' });
-    await openDoc(page, state, true);
-    await expect(addressError(page, 'address')).toHaveText('Indica la calle');
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
-  });
-});
-
-test.describe('Invoice Inbox review — new vendor address rules, flag OFF', () => {
-  test('postal code and city alone do not block the confirm and show no required message', async ({ page }) => {
-    const state = newVendorState({ postalCode: '28001', city: 'Madrid' });
-    await openDoc(page, state, false);
-    await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-    await expect(addressError(page, 'address')).toHaveCount(0);
-    await expect(addressError(page, 'city')).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
-  });
-});
-
-test.describe('Invoice Inbox review — new vendor country as ISO code', () => {
-  for (const printed of ['Spain', 'France', 'Deutschland']) {
-    test(`a printed country "${printed}" resolves to a selector country and enables Región (es_ES labels only)`, async ({ page }) => {
-      const state = newVendorState({ countryName: printed });
-      await openDoc(page, state, true);
-      await expect(tid(page, 'invoice-inbox-review-vendor-new-region')).toHaveCount(0);
-      await expect(regionCombo(page)).toBeVisible();
+    await test.step('"Clave NIF País Residencia": a select under the tax id that follows the key the server re-seeds for the country; picking one writes it on its own', async () => {
+      await expect(tid(page, `${KEY}-field`)).toContainText('Clave NIF País Residencia');
+      await expect(tid(page, KEY)).toHaveAttribute('data-value', '2');
+      expect(keyOps(state, 'rev1')).toEqual([]);
+      await tid(page, KEY).click();
+      for (const code of ['1', '2', '3', '4', '5', '6', '7']) await expect(tid(page, `${KEY}-option-${code}`)).toBeVisible();
+      await tid(page, `${KEY}-option-3`).click();
+      await expect.poll(() => keyOps(state, 'rev1').length).toBe(1);
+      expect(keyOps(state, 'rev1')).toEqual([{ op: 'newVendor', fields: { taxIdKey: '3' } }]);
+      await expect(tid(page, KEY)).toHaveAttribute('data-value', '3');
+      await expect(tid(page, KEY)).toContainText('Pasaporte');
     });
-  }
 
-  test('picking a country saves its ISO code, not the label', async ({ page }) => {
-    const state = newVendorState();
-    await openDoc(page, state, true);
-    await pickCountry(page, 'DE');
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'DE' } }]);
-  });
-
-  test('a vendor stored with the label "España" reopens with Región enabled and its region chip', async ({ page }) => {
-    const state = newVendorState({ countryName: 'España', region: 'R-MAD', regionName: 'Madrid' });
-    await openDoc(page, state, true);
-    await expect(regionChip(page)).toHaveText('Madrid');
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-country-field')).toContainText('España');
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  test('re-picking the same country when the stored text is not an ISO code writes the ISO code and re-sends the region in one op', async ({ page }) => {
-    const state = newVendorState({ countryName: 'Spain', region: 'R-MAD', regionName: 'Madrid' });
-    await openDoc(page, state, true);
-    await pickCountry(page, 'ES');
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'ES', region: 'R-MAD' } }]);
-    await expect(regionChip(page)).toHaveText('Madrid');
-  });
-
-  test('re-picking the same country when it is already stored as its ISO code sends nothing', async ({ page }) => {
-    const state = newVendorState({ countryName: 'ES' });
-    await openDoc(page, state, true);
-    await pickCountry(page, 'ES');
-    await expect(regionCombo(page)).toBeVisible();
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  test('picking a region of a country stored as a printed name writes the ISO code in the same op', async ({ page }) => {
-    const state = newVendorState({ countryName: 'Deutschland' });
-    await openDoc(page, state, true);
-    await regionCombo(page).click();
-    await tid(page, 'inline-add-option-inbox-vendor-region-R-BY').click();
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: 'DE', region: 'R-BY' } }]);
-  });
-});
-
-test.describe('Invoice Inbox review — country then region during an open save', () => {
-  test('a quick region pick right after a country pick ends as ONE op {countryName, region}, with no refusal', async ({ page }) => {
-    const state = newVendorState();
-    await openDoc(page, state, true);
-    state.applyDelayMs = 800;
-    await pickCountry(page, 'DE');
-    await regionCombo(page).click();
-    await tid(page, 'inline-add-option-inbox-vendor-region-R-BY').click();
-    await expect(regionChip(page)).toHaveText('Baviera');
-    await expect.poll(() => (state.applied ?? []).at(-1)?.body.operations.at(-1)?.fields?.region).toBe('R-BY');
-    expect(vendorOps(state).at(-1)).toEqual({ op: 'newVendor', fields: { countryName: 'DE', region: 'R-BY' } });
-    expect((state.applied ?? []).every((w) => w.status === 200)).toBe(true);
-    await expect(regionChip(page)).toHaveText('Baviera');
-  });
-});
-
-test.describe('Invoice Inbox review — vendor address confirm refusals', () => {
-  test('vendor_address_incomplete names the fields (the "any" form is defensive tolerance, the backend only sends "all"): "Calle, Ciudad", or "al menos uno de" when any is enough', async ({ page }) => {
-    const state = newVendorState({ address: 'Calle Mayor', city: 'Madrid' });
-    state.confirmRefuse = { rev1: refusal(422, 'vendor_address_incomplete', { fields: ['address', 'city'], require: 'all' }) };
-    await openDoc(page, state, false);
-    await clickConfirm(page);
-    const banner = tid(page, 'invoice-inbox-review-refusal');
-    await expect(banner).toContainText('La dirección del proveedor nuevo está incompleta: Calle, Ciudad.');
-    await tid(page, 'invoice-inbox-review-refusal-dismiss').click();
-    state.confirmRefuse.rev1 = refusal(422, 'vendor_address_incomplete', { fields: ['address', 'city'], require: 'any' });
-    await clickConfirm(page);
-    await expect(banner).toContainText('La dirección del proveedor nuevo está incompleta (al menos uno de: Calle, Ciudad).');
-  });
-
-  test('vendor_address_missing on a linked vendor shows its own distinct text', async ({ page }) => {
-    const state = seed(undefined);
-    state.confirmRefuse = { rev1: refusal(422, 'vendor_address_missing') };
-    await openDoc(page, state);
-    await clickConfirm(page);
-    const banner = tid(page, 'invoice-inbox-review-refusal');
-    await expect(banner).toContainText('El proveedor no tiene una dirección utilizable.');
-    await expect(banner).not.toContainText('nuevo');
-    await expect(banner).not.toContainText('incompleta');
-  });
-});
-
-test.describe('Invoice Inbox review — empty region list and Escape', () => {
-  test('a country without regions shows "Este país no tiene regiones", and Escape closes only the list', async ({ page }) => {
-    const state = newVendorState({ countryName: 'Portugal' });
-    await openDoc(page, state, true);
-    await regionCombo(page).click();
-    const empty = tid(page, 'inline-add-options-inbox-vendor-region-no-results');
-    await expect(empty).toHaveText('Este país no tiene regiones');
-    await page.keyboard.press('Escape');
-    await expect(empty).toHaveCount(0);
-    await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-  });
-});
-
-test.describe('Invoice Inbox review — "+ Crear proveedor"', () => {
-  test('a linked vendor without candidates offers it under Cambiar, and it turns into the new-vendor form', async ({ page }) => {
-    const state = seed(undefined);
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-create')).toHaveCount(0);
-    await tid(page, 'invoice-inbox-review-vendor-change').click();
-    const create = tid(page, 'invoice-inbox-review-vendor-change-create');
-    await expect(create).toHaveText('+ Crear proveedor');
-    await create.click();
-    await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'new');
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor' }]);
-  });
-
-  test('a vendor with candidates does not show it (the "Ninguno" option already creates)', async ({ page }) => {
-    const state = seed(similarityVendor([cand('s0', 75), cand('s1', 72)]));
-    await openDoc(page, state);
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-panel')).toBeVisible();
-    await expect(tid(page, 'invoice-inbox-review-vendor-change-create')).toHaveCount(0);
-  });
-});
-
-// ── ETP-6361: a country the browser cannot name is stored by its id ───────────────────────────────
-
-const countryUrls = (state) => (state.selectorUrls ?? []).filter((u) => u.includes('/C_Country_ID'));
-
-/** Sets the UI language before the app boots (it persists in localStorage) and tells the fake selector which labels to answer. */
-async function setUiLocale(page, state, locale) {
-  state.locale = locale;
-  await page.addInitScript((value) => localStorage.setItem('schema-forge-locale', value), locale);
-}
-
-test.describe('Invoice Inbox review — country stored by its id', () => {
-  test('picking "Estados Unidos de América" saves "id:100" and clears the region in ONE op; a region pick then sends {countryName: id, region}', async ({ page }) => {
-    const state = newVendorState({ countryName: 'ES', region: 'R-MAD', regionName: 'Madrid' });
-    await openDoc(page, state, true);
-    await pickCountry(page, US_ID);
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: '' } }]);
-    await expect(regionChip(page)).toHaveCount(0);
-    await regionCombo(page).click();
-    await tid(page, 'inline-add-option-inbox-vendor-region-R-NY').click();
-    await expect.poll(() => vendorOps(state).length).toBe(2);
-    expect(vendorOps(state)[1]).toEqual({ op: 'newVendor', fields: { countryName: idMarker(US_ID), region: 'R-NY' } });
-    await expect(regionChip(page)).toHaveText('Nueva York');
-  });
-
-  test('re-picking the id-stored country saves nothing', async ({ page }) => {
-    const state = newVendorState({ countryName: idMarker(US_ID) });
-    await openDoc(page, state, true);
-    await expect(regionCombo(page)).toBeVisible();
-    await pickCountry(page, US_ID);
-    await expect(regionCombo(page)).toBeVisible();
-    expect(applied(state)).toHaveLength(0);
-  });
-
-  for (const [locale, label] of [['es_ES', 'Estados Unidos de América'], ['es_AR', 'EE. UU. de América'], ['en_US', 'United States of America']]) {
-    test(`reopening an id-stored country in ${locale} shows "${label}", enables Región and keeps the saved region`, async ({ page }) => {
-      const state = newVendorState({ countryName: idMarker(US_ID), region: 'R-NY', regionName: 'Nueva York' });
-      await login(page);
-      await stubStructuredAddress(page, true);
-      await setUiLocale(page, state, locale);
-      await installInboxMock(page, state);
-      await page.goto(`/${SPEC}`);
-      await expect(tid(page, 'invoice-inbox-page')).toBeVisible();
-      await tid(page, 'invoice-inbox-document-rev1').click();
-      await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-      await expect(tid(page, 'invoice-inbox-review-vendor-new-country-field')).toContainText(label);
-      await expect(tid(page, 'invoice-inbox-review-vendor-new-country-field')).not.toContainText(idMarker(US_ID));
-      await expect(regionChip(page)).toHaveText('Nueva York');
-      // Región is enabled (the disabled "Selecciona un país primero" input is gone) and keeps its region.
-      await expect(tid(page, 'invoice-inbox-review-vendor-new-region')).toHaveCount(0);
-      // One request for the whole list (limit 1000, nothing typed) instead of a search by the label.
-      const urls = countryUrls(state).map((u) => new URL(u).searchParams);
-      expect(urls.some((q) => q.get('limit') === '1000' && (q.get('q') ?? '') === '')).toBe(true);
-      expect(applied(state)).toHaveLength(0);
+    await test.step('next: an ambiguous vendor resolved from its list clears the pending counter', async () => {
+      await tid(page, 'invoice-inbox-review-next').click();
+      await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev2.pdf');
+      await expect(tid(page, 'invoice-inbox-review-pending')).toContainText('1 obligatorio pendiente');
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
+      await tid(page, 'invoice-inbox-review-vendor-candidate-c2').click();
+      await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
+      await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('ACME SA');
+      await expect(tid(page, 'invoice-inbox-review-vendor-matched-by')).toHaveText('Elegido por ti');
+      await expect(tid(page, 'invoice-inbox-review-pending')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-mark-reviewed')).toBeEnabled();
+      expect(vendorOps(state, 'rev2')).toEqual([{ op: 'selectVendor', id: 'c2' }]);
     });
-  }
 
-  test('an old document that stored the label "Holanda" still enables Región; picking it again saves the id', async ({ page }) => {
-    const state = newVendorState({ countryName: 'Holanda' });
-    await openDoc(page, state, true);
-    await expect(tid(page, 'invoice-inbox-review-vendor-new-country-field')).toContainText('Holanda');
-    await expect(regionCombo(page)).toBeVisible();
-    expect(applied(state)).toHaveLength(0);
-    await pickCountry(page, NL_ID);
-    await expect.poll(() => vendorOps(state).length).toBe(1);
-    expect(vendorOps(state)).toEqual([{ op: 'newVendor', fields: { countryName: idMarker(NL_ID) } }]);
+    await test.step('next: the portaled vendor search results can be clicked inside the modal drawer', async () => {
+      await tid(page, 'invoice-inbox-review-next').click();
+      await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev3.pdf');
+      await tid(page, 'invoice-inbox-review-vendor-search').getByTestId('inline-add-field-inbox-vendor').click();
+      await tid(page, 'inline-add-option-inbox-vendor-V9').click();
+      await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('Proveedor Nuevo SA');
+      expect(vendorOps(state, 'rev3')).toEqual([{ op: 'selectVendor', id: 'V9' }]);
+    });
   });
 });

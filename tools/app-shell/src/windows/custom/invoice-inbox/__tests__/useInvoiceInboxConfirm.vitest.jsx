@@ -1,6 +1,4 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxConfirm.js
-// New file justification: useInvoiceInboxConfirm.js is a new module with no test; the existing hook tests
-// (useInvoiceInboxDiscard.vitest.jsx, useInvoiceInboxUpload.vitest.jsx) are about other hooks.
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 const mockConfirm = vi.fn();
@@ -30,9 +28,23 @@ describe('confirmRow', () => {
     mockConfirm.mockResolvedValue(OK('FC1', { createdProducts: '2', createdVendor: true, alreadyConfirmed: false, totalMismatch: 'Y' }));
     expect(await confirmRow(apiFetch, row('a'))).toEqual({
       ok: true,
-      entry: { id: 'a', documentNo: 'FC1', invoiceId: 'inv-FC1', createdProducts: 2, createdVendor: true, alreadyConfirmed: false, totalMismatch: true },
+      entry: { id: 'a', documentNo: 'FC1', invoiceId: 'inv-FC1', createdProducts: 2, createdVendor: true, alreadyConfirmed: false, totalMismatch: true, matching: [] },
     });
     expect(mockConfirm).toHaveBeenCalledWith(apiFetch, 'a', null, { shareMs: 0 });
+  });
+  it('carries the normalized matching of the answer, also for an alreadyConfirmed replay', async () => {
+    const matching = [{ lineNo: 10, product: { id: 'p', name: 'Widget' }, invoicedQty: 3, links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 2.5 }], unlinkedQty: 0.5 }];
+    mockConfirm.mockResolvedValue(OK('FC1', { alreadyConfirmed: true, matching }));
+    const out = await confirmRow(apiFetch, row('a'));
+    expect(out.entry.alreadyConfirmed).toBe(true);
+    expect(out.entry.matching).toEqual([{
+      lineNo: 10, productName: 'Widget', invoicedQty: 3,
+      links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 2.5 }], unlinkedQty: 0.5,
+    }]);
+  });
+  it.each([[undefined], [null], ['garbage'], [{}]])('matching %j in the answer (older backend) becomes []', async (matching) => {
+    mockConfirm.mockResolvedValue(OK('FC1', { matching }));
+    expect((await confirmRow(apiFetch, row('a'))).entry.matching).toEqual([]);
   });
   it('an answer with no invoice still confirms with null numbers', async () => {
     mockConfirm.mockResolvedValue({ status: 'confirmed', result: {} });
@@ -45,6 +57,8 @@ describe('confirmRow', () => {
     ['duplicate_invoice', 409, false],
     ['missing_exchange_rate', 422, false],
     ['vendor_address_missing', 422, false],
+    ['vendor_exists', 409, false],
+    ['product_exists', 409, false],
     ['not_valid', 422, false],
     ['confirm_failed', 500, false],
     ['feature_disabled', 403, true],
@@ -53,6 +67,14 @@ describe('confirmRow', () => {
     mockConfirm.mockResolvedValue(fail(code, httpStatus, { detail: 'why' }));
     const out = await confirmRow(apiFetch, row('a'));
     expect(out).toMatchObject({ ok: false, stops, failure: { id: 'a', fileName: 'a.pdf', code, detail: 'why' } });
+  });
+  it.each([
+    ['vendor_exists', 'invoiceInboxConfirmReasonVendorExists'],
+    ['product_exists', 'invoiceInboxConfirmReasonProductExists'],
+  ])('%s carries its own reason key into the batch failure (ETP-6843)', async (code, reasonKey) => {
+    mockConfirm.mockResolvedValue(fail(code, 409));
+    const out = await confirmRow(apiFetch, row('a'));
+    expect(out).toMatchObject({ ok: false, stops: false, failure: { id: 'a', code, reasonKey } });
   });
   it('the identifier of a confirm_failed travels with the failure', async () => {
     mockConfirm.mockResolvedValue(fail('confirm_failed', 422, { detail: 'why', detailInfo: { code: 'refused', params: { message: 'why' } } }));
@@ -104,7 +126,7 @@ describe('runConfirmQueue', () => {
     expect(result.notSent).toEqual(['c']);
     expect(result.ok.map((e) => e.id)).toEqual(['a']);
   });
-  it.each(['price_list_tax_included', 'duplicate_invoice', 'missing_exchange_rate', 'vendor_address_missing', 'not_valid', 'confirm_failed'])('%s does NOT stop the run', async (code) => {
+  it.each(['price_list_tax_included', 'duplicate_invoice', 'missing_exchange_rate', 'vendor_address_missing', 'vendor_exists', 'product_exists', 'not_valid', 'confirm_failed'])('%s does NOT stop the run', async (code) => {
     mockConfirm.mockResolvedValueOnce(fail(code, 422)).mockResolvedValueOnce(OK('FC2'));
     const result = await runConfirmQueue(apiFetch, [row('a'), row('b')]);
     expect(result.stopped).toBeNull();
@@ -225,6 +247,20 @@ describe('useInvoiceInboxConfirm timing (ETP-6615, D1b)', () => {
     mockConfirm.mockResolvedValue(OK('FC'));
     await run([row('a')]);
     expect(mockConfirm.mock.calls[0][3]).toEqual({ shareMs: 0 });
+  });
+
+  it('one call sends { shareMs } in the request AND carries matching in the resulting entry', async () => {
+    const matching = [{ lineNo: 10, product: { id: 'p', name: 'Widget' }, invoicedQty: 3, links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 3 }], unlinkedQty: 0 }];
+    mockConfirm.mockResolvedValueOnce(OK('FC1', { matching })).mockResolvedValueOnce(OK('FC2'));
+    const { result } = renderHook(() => useInvoiceInboxConfirm(apiFetch));
+    let out;
+    await act(async () => { out = await result.current.confirm([row('a'), row('b')], { dialogMs: 6_000 }); });
+    expect(mockConfirm.mock.calls.map((c) => c[3])).toEqual([{ shareMs: 3000 }, { shareMs: 3000 }]);
+    expect(out.ok[0].matching).toEqual([{
+      lineNo: 10, productName: 'Widget', invoicedQty: 3,
+      links: [{ kind: 'receipt', documentNo: 'R1', lineNo: 20, qty: 3 }], unlinkedQty: 0,
+    }]);
+    expect(out.ok[1].matching).toEqual([]);
   });
 
   it('sends nothing and no timing when there is no confirmable row', async () => {

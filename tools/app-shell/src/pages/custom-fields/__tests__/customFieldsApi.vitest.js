@@ -350,50 +350,66 @@ describe('ensureOk (ETP-6590)', () => {
   });
 });
 
-describe('readRecordFields (ETP-6590)', () => {
-  const rec = { id: 'R1', spec: 'sales-order', editable: true, definitions: [], _attributes: {} };
+describe('readRecordFields (ETP-6590, ETP-6747)', () => {
+  const wire = (data, definitions = [{ id: 'T1', dataType: 'T', active: true }, { id: 'X1', dataType: 'T', active: false }]) => ({
+    ok: true, status: 200,
+    json: async () => ({ response: { status: 0, customFields: { spec: 'sales-order', definitions }, data } }),
+  });
+  const row = { id: 'R1', updated: 'u1', _customFieldsVersion: 'v1', _customFieldsEditable: true, _customFields: { T1: 'abc' } };
 
-  it('asks for the definitions of the spec with the record and returns the first row', async () => {
-    const { apiFetch, calls } = fakeFetch(() => ok([rec]));
-    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'R1')).resolves.toEqual(rec);
-    expect(calls).toEqual([{
-      path: '/attribute-definition/attributeDefinition?attrSpec=sales-order&attrRecord=R1', method: 'GET', body: undefined,
-    }]);
+  it('reads through the record\'s window and maps the answer to the tab shape (inactive definitions dropped)', async () => {
+    const { apiFetch, calls } = fakeFetch(() => wire([row]));
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'header', 'R1')).resolves.toEqual({
+      id: 'R1', spec: 'sales-order', editable: true, definitions: [{ id: 'T1', dataType: 'T', active: true }],
+      _attributes: { T1: { value: 'abc' } }, updated: 'u1', version: 'v1',
+    });
+    expect(calls).toEqual([{ path: '/sales-order/header/R1?attrValues=true', method: 'GET', body: undefined }]);
   });
 
-  it('encodes the record id and answers null when the answer carries no record', async () => {
-    const { apiFetch, calls } = fakeFetch(() => ok([]));
-    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'a&b')).resolves.toBeNull();
-    expect(calls[0].path).toContain('attrRecord=a%26b');
+  it('encodes the record id, answers null without a record, and is read-only without the editable member', async () => {
+    const { apiFetch, calls } = fakeFetch(() => wire([]));
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'header', 'a&b')).resolves.toBeNull();
+    expect(calls[0].path).toBe('/sales-order/header/a%26b?attrValues=true');
+    const { _customFieldsEditable, ...withoutEditable } = row;
+    const second = fakeFetch(() => wire([withoutEditable]));
+    await expect(readRecordFields(second.apiFetch, ui, 'sales-order', 'header', 'R1')).resolves.toMatchObject({ editable: false });
   });
 
   it('rejects with the load-failed fallback when the backend refuses without a message', async () => {
     const { apiFetch } = fakeFetch(() => ({ ok: false, status: 500, json: async () => ({}) }));
-    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'R1')).rejects.toMatchObject({ message: 'customFieldsLoadFailed' });
+    await expect(readRecordFields(apiFetch, ui, 'sales-order', 'header', 'R1')).rejects.toMatchObject({ message: 'customFieldsLoadFailed' });
   });
 });
 
-describe('writeRecordFields (ETP-6590)', () => {
-  it('posts the merge payload as JSON and returns the updated record', async () => {
-    const updated = { id: 'R1', editable: true, definitions: [], _attributes: { N1: { value: 5 } } };
-    const { apiFetch, calls } = fakeFetch(() => ok([updated]));
-    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 5, T1: null })).resolves.toEqual(updated);
+describe('writeRecordFields (ETP-6590, ETP-6747)', () => {
+  const read = { id: 'R1', updated: 'u1', version: 'v1' };
+
+  it('patches the record with only its custom fields, updated and version, and returns the record', async () => {
+    const answer = {
+      ok: true, status: 200,
+      json: async () => ({ response: { status: 0, customFields: { spec: 'sales-order', definitions: [] },
+        data: [{ id: 'R1', updated: 'u1', _customFieldsVersion: 'v2', _customFieldsEditable: true, _customFields: { N1: 5 } }] } }),
+    };
+    const { apiFetch, calls } = fakeFetch(() => answer);
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'header', read, { N1: 5, T1: null })).resolves.toMatchObject({
+      id: 'R1', editable: true, _attributes: { N1: { value: 5 } }, version: 'v2',
+    });
     expect(calls).toEqual([{
-      path: '/attribute-definition/attributeValue', method: 'POST',
-      body: { attrSpec: 'sales-order', recordId: 'R1', values: { N1: 5, T1: null } },
+      path: '/sales-order/header/R1?attrValues=true', method: 'PATCH',
+      body: { updated: 'u1', _customFieldsVersion: 'v1', _customFields: { N1: 5, T1: null } },
     }]);
     expect(apiFetch.mock.calls[0][1].headers['Content-Type']).toBe('application/json');
   });
 
   it('throws with error.field set to the refused definition id', async () => {
     const { apiFetch } = fakeFetch(() => ({ ok: false, status: 422, json: async () => ({ error: { message: 'Invalid', field: 'N1' } }) }));
-    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 1 })).rejects.toMatchObject({
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'header', { id: 'R1' }, { N1: 1 })).rejects.toMatchObject({
       message: 'Invalid', status: 422, field: 'N1',
     });
   });
 
   it('uses the save-failed fallback when the refusal has no message', async () => {
     const { apiFetch } = fakeFetch(() => ({ ok: false, status: 500, json: async () => ({}) }));
-    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'R1', { N1: 1 })).rejects.toMatchObject({ message: 'customFieldsSaveFailed' });
+    await expect(writeRecordFields(apiFetch, ui, 'sales-order', 'header', { id: 'R1' }, { N1: 1 })).rejects.toMatchObject({ message: 'customFieldsSaveFailed' });
   });
 });

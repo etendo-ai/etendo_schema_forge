@@ -34,7 +34,7 @@ else to `B`; the frontend `ACCOUNT_TYPE.CARD` is `'CA'`.
 
 - State is kept in a single `{ step, accountType, connection, selectedBank, selectedInstitution, query }` object inside `NewAccountWizard.jsx`. No external store.
 - The back `←` button reverts one step. For the form step the target depends on `selectedBank`: if the user skipped bank selection (`null`), back goes to BANK; if they chose one, it goes to INSTITUTION.
-- The `+` button in `AccountsToolbar.jsx` opens the wizard; on success the Cuentas list reloads via `useFinancialAccounts().reload`.
+- The wizard opens from `ListView`'s New button ("Nueva cuenta", `action-new`): the window wrapper passes `onNew` and the open state reaches `AccountsHeaderTable` (which renders the wizard) through `NewAccountWizardContext`; on success the Cuentas list reloads through the slot's `onDataMutated` (ETP-6815).
 
 ### Bank picker (BANK step)
 
@@ -1278,11 +1278,11 @@ consequence, not a side effect: it is the same bug on both sides.
 > would invert it and break every Classic-only installation.
 
 **The "Conectando con tu banco…" overlay has no close button, on purpose.** `DialogContent`
-(app-shell-core) always renders a Radix close X and offers no prop to suppress it, while
+(app-shell-core) renders a Radix close X unless told otherwise, while
 `BankConnectionFlowUI`'s `<Dialog open={connecting}>` is controlled with no `onOpenChange` — so
 the X was rendered but inert, and Escape / outside-click are `preventDefault()`-ed as well. It is
-now hidden with `[&>button]:hidden` on the `DialogContent` className, the same idiom used by
-`AddPaymentModal`, `DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
+now dropped with the `hideClose` prop of `DialogContent`, the same one used by
+`DetailView` and `NewTransactionModal` (the former `NewMovementWizard` shared it until it was deleted in ETP-5728). The flow is
 cancelled by closing the Salt Edge popup window, which `waitForConnection`'s `popup.closed` poll
 picks up within 500 ms (`useBankConnectionActions.js:70-80`), resolving `null` so nothing is
 created or linked and the user can retry without reloading. Wiring the X instead would have

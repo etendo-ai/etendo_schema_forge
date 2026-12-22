@@ -2,7 +2,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ATTR_LIST_PARAMS,
   buildCustomFieldColumns,
   customFieldQueryColumn,
   customFieldExtraColumnsProp,
@@ -274,11 +273,6 @@ describe('key helpers', () => {
     assert.equal(isCustomFieldKey('cf:1'), true);
     assert.equal(isCustomFieldKey('documentNo'), false);
     assert.equal(isCustomFieldKey(null), false);
-  });
-
-  it('lists the params a _distinct or _summary fetch must not carry, frozen', () => {
-    assert.deepEqual([...ATTR_LIST_PARAMS], ['attrGrid', 'attrFilters', 'attrSortDef', 'attrSortDir']);
-    assert.equal(Object.isFrozen(ATTR_LIST_PARAMS), true);
   });
 });
 

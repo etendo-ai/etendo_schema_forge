@@ -3,6 +3,7 @@ import { FLAG_DEFAULTS } from './flag-keys.js';
 import { createFlagExposureHook, resetExposureCache } from './flag-exposure.js';
 
 import { reset, identify, group } from '../observability.js';
+import { identifyHubSpotVisitor } from '../marketing/hubspot.js';
 import { loadDatadogFlags } from '../observability/sdk.js';
 import { authHeaders, apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 import { clearSessionIdentity, getSessionIdentity, setSessionIdentity } from '../sessionIdentity.js';
@@ -623,6 +624,7 @@ async function publishResolvedAccount(account, flagsResolved, guard) {
   if (account.accountId) await identify(account.accountId);
   await waitForIdentityReset();
   if (!isCurrentIdentity(guard)) return;
+  if (account.accountEmail) identifyHubSpotVisitor(account.accountEmail);
   if (guard.snapshot.clientId) await group('account_id', guard.snapshot.clientId);
   reportFlagDiagnostic({ operation: 'identity_resolution', outcome: 'success' });
   return { ...account, flagsResolved };

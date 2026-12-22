@@ -32,3 +32,15 @@ Reference moved out of `CLAUDE.md`. Each policy is MANDATORY. Read the relevant 
 - The policy, the trigger set and the expected output for every input are normative: `{etendo_root}/modules/com.etendoerp.go/docs/security/csv-neutralization-fixtures.md` (contract) and `{etendo_root}/modules/com.etendoerp.go/docs/adr/0004-csv-formula-neutralization.md` (rationale). Add a trigger to the table FIRST, then to all three implementations (Java, `csvSerializer.js`, the jsreport source text). Before writing anything that emits CSV, **grep for `csvField` first**.
 
 
+
+### Separator, decimal, BOM and number cells (ETP-6719)
+
+A CSV always writes `;` between columns and `,` as the decimal, **whatever the UI language** (ETP-6719 QA: the CSV must not depend on the language), so a Spanish Excel opens a double-clicked file in columns with amounts it can sum. Never a thousands separator. Every CSV starts with the UTF-8 BOM (without it Excel reads accents as ANSI). No producer reads a locale for the CSV format any more (`meta.locale`, `getStoredLocale()` and `Accept-Language` still drive the labels, not the separator).
+
+- **Templates:** separate with `{{csvSep}}` and write every number with `{{{csvNum (fixed2 x)}}}` (money; `round2` where the value is already rounded); a percentage column written as a plain number takes `{{{csvNum (fixed1 x)}}}` (one decimal, half away from zero, empty without a value; Excel cells: `{{fixed1 x}}` with `numCellType`). Neither depends on the language.
+- **JS modules:** `csvSeparator()`, `csvNumber(value)` and `CSV_BOM` (their `locale` argument is ignored) from `@etendo-ai/app-shell-core/lib/csv/csvSerializer.js`.
+- **NEO list export:** send the numeric columns typed (`key:Label:amount|decimal|price|quantity`, the set of `NeoExportTable.NUMERIC_TYPES`); `NeoExportTable.isNumberCell` decides. An import field marked `isNumeric` is exported as `decimal` (`buildExportColumns`). The xlsx shows every number cell with `#,##0.00##`, so a quantity of 3 reads `3.00`.
+- **Numeric column types per producer:** the list Print drawer treats `amount` as money (`fixed2`) and `number`, `integer`, `price`, `quantity`, `decimal` as unrounded numbers (`NUMERIC_COLUMN_TYPES` in `ReportDrawer.jsx`, the types of the generated tables); the NEO export takes the four above. A new numeric type goes in both lists.
+- **A number cell is never neutralized** — the apostrophe a leading `-` would get turns `-57,27` into text — but only when the value is a plain number (`^-?\d+(\.\d+)?$`). The column type alone never switches the neutralization off: in NEO it comes from the client's query string.
+- **xlsx:** amounts are number cells with a number format (`#,##0.00`, percentages `0.00%` through `pctRatio`). The format code is locale-agnostic: Excel shows it in the reader's own decimal, so xlsx needs no language logic.
+- Known limit: Excel splits a double-clicked CSV by the **operating system's** list separator. A Windows set to English (list separator `,`) gets one column; the user opens it through Data → From Text, or exports to Excel.

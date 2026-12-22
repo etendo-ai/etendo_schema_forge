@@ -125,6 +125,14 @@ describe('InvoiceInboxReviewViewer', () => {
     expect(tid('invoice-inbox-review-viewer-zoom')).toHaveTextContent('115%');
   });
 
+  it('ETP-6843: the PDF viewer gets the translated heading for a file that cannot be opened (not the invoice-generic one)', async () => {
+    withPaneWidth(1000);
+    render(<InvoiceInboxReviewViewer documentId="D1" fileName="f.pdf" apiBaseUrl="/x" />);
+    await waitFor(() => expect(pdfProps).toHaveBeenCalled());
+    expect(pdfProps.mock.calls.at(-1)[0].errorMessage).toBe(labels.invoiceInboxReviewViewerPdfError);
+    expect(pdfProps.mock.calls.at(-1)[0].errorMessage).toBe('No se pudo mostrar el documento.');
+  });
+
   describe('viewer chunk fails to load', () => {
     afterEach(() => { vi.doUnmock('@/windows/custom/shared/PdfViewer.jsx'); vi.resetModules(); });
 

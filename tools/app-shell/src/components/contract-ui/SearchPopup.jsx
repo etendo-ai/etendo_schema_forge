@@ -261,7 +261,9 @@ export function SearchPopup({
             className="w-full h-8 px-2 text-sm border border-border rounded-md bg-card focus:outline-none focus:ring-1 focus:ring-primary/30"
           />
         </div>
-        <div className={`flex-1 py-1 ${locating ? 'overflow-hidden' : 'overflow-auto'}`} role="listbox" aria-label={title} ref={listRef}>
+        {/* ETP-6640 — the gutter is reserved while held too, so the scrollbar appearing on release
+            does not narrow the rows, rewrap them and move the centred value. */}
+        <div className={`flex-1 py-1 [scrollbar-gutter:stable] ${locating ? 'overflow-hidden' : 'overflow-auto'}`} role="listbox" aria-label={title} ref={listRef}>
           {locating && !loading && <LocatingNotice data-testid={`${dataTestId}-locating`} />}
           {loading && <div className="flex justify-center py-6 text-muted-foreground text-xs">{ui('loading')}</div>}
           {!loading && error && options.length === 0 && (

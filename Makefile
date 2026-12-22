@@ -140,16 +140,6 @@ find-tests: ## Find existing tests for a file or Java class before writing one (
 validate-pipeline: ## Validate pipeline completeness across all artifacts
 	$(SF) sf-validate-pipeline --format=text
 
-# The report helper modules exist as one copy per repo (templates/ is not published).
-# This mirrors this repo's canonical copies into schema_forge_core and refreshes the
-# parity contract (parity.json, identical bytes in both repos). Commit the result in
-# BOTH repos. `sync-report-helpers-check` only reports (exit 1 when out of parity).
-.PHONY: sync-report-helpers sync-report-helpers-check
-sync-report-helpers: ## Mirror templates/reports/helpers/*.js into schema_forge_core + refresh parity.json (CORE_DIR=)
-	CORE_DIR=$(CORE_DIR) node scripts/sync-report-helpers.mjs
-sync-report-helpers-check: ## Report (without writing) whether the two report-helper copies are in parity (CORE_DIR=)
-	CORE_DIR=$(CORE_DIR) node scripts/sync-report-helpers.mjs --check
-
 .PHONY: method-budget
 method-budget: ## Ratchet guard: fail only if a tracked class grew past its method baseline
 	$(SF) sf-method-budget
@@ -435,7 +425,7 @@ gateway-dev-local-core: ## Start the gateway dev server against the linked local
 
 .PHONY: public-api-e2e
 public-api-e2e: ## Run the public API end-to-end suite against a RUNNING gateway (PUBLIC_API_BASE_URL, PUBLIC_API_KEY; localhost only)
-	cd gateway && npm run test:e2e
+	cd gateway && npm run test:e2e && npm run test:e2e:serial
 
 # Unattended form used by the full Jenkins pipelines (docs/public-api.md §4.9). The install step
 # packs api-gateway-core from the schema_forge_core tag pinned in package.json (it is not
@@ -590,6 +580,12 @@ regen-check-help: ## Show usage and examples for `make regen-check`
 	@echo "  - Exit code 0 = no drift, non-zero = drift, cache action required, or pipeline error."
 	@echo "  - Outputs are under tmp/regen-check/<spec>/ (gitignored)."
 	@echo "  - To refresh the AD cache when AD changes: make regen ONLY=<spec> CACHE_DB=1, then commit $(SF_CACHE_PATH)."
+
+# ETP-6817: contract field `validation` vs the exported ETGO_SF_FIELD.MCP_CONFIG `validation`.
+# Fails for the windows in ENFORCED_SPECS (scripts/check-neo-validation-drift.js), reports the rest.
+.PHONY: check-neo-validation-drift
+check-neo-validation-drift: ## Compare contract field validation with exported MCP_CONFIG (XML_DIR=<sourcedata>, VERBOSE=1)
+	node scripts/check-neo-validation-drift.js $(if $(XML_DIR),--xml-dir $(XML_DIR)) $(if $(VERBOSE),--verbose)
 
 .PHONY: regen-check-clean
 regen-check-clean: ## Remove tmp/regen-check/ outputs

@@ -44,7 +44,7 @@ vi.mock('@/components/ui/select', () => ({
 
 import ConfirmInOutModal from '../ConfirmInOutModal.jsx';
 import * as backendErrorsModule from '@/lib/backendErrors.js';
-import { setPeriodRecovery } from '@/lib/periodNotAvailable.js';
+import { setPeriodRecovery, setDocumentNoRecovery, documentNoRecoveryFor } from '@/lib/periodNotAvailable.js';
 import { inlineFontFamiliesUpToBody } from './fontInheritance.js';
 
 const BASE_PROPS = {
@@ -123,7 +123,7 @@ describe('ConfirmInOutModal', () => {
 
   it('calls onClose when × close button is clicked', () => {
     render(<ConfirmInOutModal {...BASE_PROPS} />);
-    fireEvent.click(screen.getByText('×'));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     expect(BASE_PROPS.onClose).toHaveBeenCalled();
   });
 
@@ -203,6 +203,28 @@ describe('ConfirmInOutModal', () => {
       expect(go).toHaveBeenCalledWith('2027-01-15');
     } finally {
       setPeriodRecovery(null);
+    }
+  });
+
+  // ETP-6876 — a duplicate document number offers the Document Sequence window inline.
+  it('offers Document Sequence on a DifferentDocumentNo refusal', async () => {
+    const navigate = vi.fn();
+    setDocumentNoRecovery(documentNoRecoveryFor(new Set(['112']), navigate));
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({ message: 'Document number already used', messageKeys: ['DifferentDocumentNo'] }),
+      }));
+      const onClose = vi.fn();
+      render(<ConfirmInOutModal {...BASE_PROPS} defaultCreateInvoice={false} onClose={onClose} />);
+      fireEvent.click(screen.getByText('Confirm'));
+      const link = await screen.findByTestId('PeriodRecoveryLink');
+      expect(link).toHaveTextContent('duplicateDocumentNoOpenSequences');
+      fireEvent.click(link);
+      expect(onClose).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith('/document-sequence');
+    } finally {
+      setDocumentNoRecovery(null);
     }
   });
 
@@ -976,12 +998,12 @@ describe('ConfirmInOutModal', () => {
   });
 
   // ETP-6575 — the footer buttons are the shared pop-up pills (PopupButton): Cancel white,
-  // Confirm the foreground pill, and NO hover change, like the sales-order pop-ups.
+  // Confirm the primary-blue pill, and NO hover change, like the sales-order pop-ups.
   describe('footer buttons (shared pop-up pills)', () => {
     const CANCEL_REST = 'hsl(var(--card))';
-    const CONFIRM_REST = 'hsl(var(--foreground))';
+    const CONFIRM_REST = 'hsl(var(--primary))';
 
-    it('Cancel is the white pill and Confirm the foreground pill', () => {
+    it('Cancel is the white pill and Confirm the primary pill', () => {
       render(<ConfirmInOutModal {...BASE_PROPS} />);
       const cancel = screen.getByTestId('confirm-modal-cancel-btn');
       const confirm = screen.getByTestId('confirm-modal-confirm-btn');
@@ -999,13 +1021,14 @@ describe('ConfirmInOutModal', () => {
       expect(btn.style.background).toBe(rest);
     });
 
-    it('Confirm is dimmed and not-allowed while disabled (price list required but not chosen)', async () => {
+    it('Confirm is light blue and not-allowed while disabled (price list required but not chosen)', async () => {
       mockFetchRouter({ priceLists: [] });
       render(<ConfirmInOutModal {...PRICE_LIST_PROPS} hasLinkedOrder={false} />);
       await waitFor(() => expect(screen.getByTestId('confirm-modal-price-list-select')).toBeInTheDocument());
       const btn = screen.getByTestId('confirm-modal-confirm-btn');
       expect(btn).toBeDisabled();
-      expect(btn.style.opacity).toBe('0.6');
+      expect(btn.style.background).toContain('--primary-disabled');
+      expect(btn.style.opacity).toBe('');
       expect(btn.style.cursor).toBe('not-allowed');
     });
 
@@ -1016,6 +1039,7 @@ describe('ConfirmInOutModal', () => {
       fireEvent.click(screen.getByTestId('confirm-modal-confirm-btn'));
       await waitFor(() => expect(screen.getByTestId('confirm-modal-cancel-btn')).toBeDisabled());
       expect(screen.getByTestId('confirm-modal-confirm-btn')).toBeDisabled();
+      expect(screen.getByTestId('confirm-modal-confirm-btn').style.background).toContain('--primary-disabled');
       resolveFetch?.({ ok: true, json: async () => ({ response: { data: {} } }) });
     });
   });

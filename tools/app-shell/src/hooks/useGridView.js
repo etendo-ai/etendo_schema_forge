@@ -340,6 +340,17 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
     setAnnouncement({ id: sourceId, position: to + 1, count: current.length });
   }, [ready, table]);
 
+  // One clamp path for keyboard resize and fit-to-content: bounds come from the column def.
+  const setWidth = (id, px) => {
+    if (!ready || !Number.isFinite(px)) return;
+    const column = table.getColumn(id);
+    if (!column?.getCanResize()) return;
+    const min = column.columnDef.minSize ?? MIN_COLUMN_WIDTH;
+    const max = column.columnDef.maxSize ?? MAX_COLUMN_WIDTH;
+    const nextWidth = Math.round(Math.max(min, Math.min(max, px)));
+    table.setColumnSizing((previous) => ({ ...previous, [id]: nextWidth }));
+  };
+
   return {
     enabled,
     active: ready,
@@ -372,14 +383,10 @@ export function useGridView({ spec, entity, columns, data, enabled, apiBaseUrl }
       setRetryCount((count) => count + 1);
     },
     resizeBy: (id, delta) => {
-      if (!ready) return;
       const column = table.getColumn(id);
-      if (!column?.getCanResize()) return;
-      const min = column.columnDef.minSize ?? MIN_COLUMN_WIDTH;
-      const max = column.columnDef.maxSize ?? MAX_COLUMN_WIDTH;
-      const nextWidth = Math.max(min, Math.min(max, column.getSize() + delta));
-      table.setColumnSizing((previous) => ({ ...previous, [id]: nextWidth }));
+      if (column) setWidth(id, column.getSize() + delta);
     },
+    setWidth,
     reorderable: (id) => {
       const column = table.getColumn(id);
       return Boolean(column?.columnDef.meta?.reorderable);

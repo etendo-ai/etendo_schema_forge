@@ -13,14 +13,14 @@ import DynamicReportPanel from '../DynamicReportPanel.jsx';
 describe('resolveReportLayout (ETP-6511)', () => {
   it('a report without `layout` keeps today\'s template', () => {
     expect(resolveReportLayout({ outputs: ['pdf', 'xlsx', 'csv', 'html'] })).toEqual({
-      filters: 'collapsible', chips: true, exports: ['pdf', 'xlsx', 'csv'], autoCollapseOn: ['columns'], drill: true,
+      filters: 'collapsible', chips: true, exports: ['pdf', 'xlsx', 'csv'], autoCollapseOn: ['columns'], drill: true, drillWidth: null,
     });
     expect(resolveReportLayout(null)).toEqual({ ...DEFAULT_REPORT_LAYOUT, exports: ['pdf', 'xlsx', 'csv'] });
   });
 
   it('takes every valid opt-out', () => {
     const report = { outputs: ['pdf', 'html'], layout: { filters: 'fixed', chips: false, exports: ['html'], autoCollapseOn: ['compare'], drill: false } };
-    expect(resolveReportLayout(report)).toEqual({ filters: 'fixed', chips: false, exports: ['html'], autoCollapseOn: ['compare'], drill: false });
+    expect(resolveReportLayout(report)).toEqual({ filters: 'fixed', chips: false, exports: ['html'], autoCollapseOn: ['compare'], drill: false, drillWidth: null });
   });
 
   it('invalid values and unknown keys fall back to the default', () => {
@@ -33,6 +33,18 @@ describe('resolveReportLayout (ETP-6511)', () => {
     const report = { outputs: ['pdf', 'csv'], layout: { exports: ['csv', 'docx', 'xlsx', 'pdf'], autoCollapseOn: ['compare', 'year', 'columns'] } };
     expect(resolveReportLayout(report)).toMatchObject({ exports: ['pdf', 'csv'], autoCollapseOn: ['columns', 'compare'] });
     expect(resolveReportLayout({ layout: { exports: [], autoCollapseOn: [] } })).toMatchObject({ exports: [], autoCollapseOn: [] });
+  });
+
+  it.each([
+    ['a valid width is rounded', 640.6, 641],
+    ['an integer is kept', 700, 700],
+    ['a numeric string', '640', null],
+    ['negative', -10, null],
+    ['zero', 0, null],
+    ['NaN', NaN, null],
+    ['absent', undefined, null],
+  ])('drillWidth: %s (ETP-6711)', (_name, drillWidth, expected) => {
+    expect(resolveReportLayout({ layout: { drillWidth } }).drillWidth).toBe(expected);
   });
 
   it('the arrangement defaults to filters on the left', () => {

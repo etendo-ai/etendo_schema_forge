@@ -5532,3 +5532,38 @@ describe('translateBackendError — invoice reactivate blocked by a remittance (
     }), /SII y TicketBAI/);
   });
 });
+
+// ── Duplicate fiscal year: rendered from its identity (messageKeys + messageParams) ──
+describe('translateBackendErrorBody — duplicate fiscal year', () => {
+  const body = (extra = {}) => ({ error: {
+    code: 'duplicate_key',
+    message: 'Fiscal year 2026 already exists.',
+    messageKeys: ['ETGO_FiscalYearDuplicate'],
+    ...extra,
+  } });
+  const params = { messageParams: { fiscalYear: '2026' } };
+
+  for (const [locale, expected] of [
+    ['es_ES', 'El año 2026 ya existe.'],
+    ['es_AR', 'El año 2026 ya existe.'],
+    ['en_US', 'Fiscal year 2026 already exists.'],
+  ]) {
+    it(`renders the localized sentence with the year (${locale})`, () => {
+      assert.equal(translateBackendErrorBody(body(params), localeTranslator(locale)), expected);
+    });
+  }
+
+  it('falls back to the backend text, never a raw {fiscalYear}, when the params are missing', () => {
+    const out = translateBackendErrorBody(body(), localeTranslator('es_ES'));
+    assert.equal(out, 'Fiscal year 2026 already exists.');
+    assert.doesNotMatch(out, /\{fiscalYear\}/);
+  });
+
+  it('does not turn the message text alone (no keys) into the generic duplicate-identifier text', () => {
+    const out = translateBackendErrorBody(
+      { error: { code: 'duplicate_key', message: 'Fiscal year 2026 already exists.' } },
+      localeTranslator('es_ES'),
+    );
+    assert.equal(out, 'Fiscal year 2026 already exists.');
+  });
+});

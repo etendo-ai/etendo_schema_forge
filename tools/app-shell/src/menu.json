@@ -16,7 +16,7 @@
     },
     {
       "group": "Home",
-      "icon": "Home",
+      "icon": "HouseSimple",
       "section": "General",
       "items": [
         {
@@ -34,7 +34,7 @@
     },
     {
       "group": "People",
-      "icon": "Contact2",
+      "icon": "AddressBook",
       "section": "Commercial",
       "items": [
         {
@@ -134,7 +134,7 @@
     },
     {
       "group": "Purchases",
-      "icon": "Receipt",
+      "icon": "ShoppingBag",
       "section": "Operations",
       "items": [
         {
@@ -632,6 +632,13 @@
           "icon": "KeyRound",
           "featureFlag": "public-api-keys",
           "capability": "isAdminOrClientAdmin"
+        },
+        {
+          "name": "invoice-mail-history",
+          "label": "Email History",
+          "favname": "Email History",
+          "windowId": "81AC659E93504927B459E0CAE80CE923",
+          "capability": ["invoiceInbox", "isAdminOrClientAdmin"]
         },
         {
           "name": "custom-fields",

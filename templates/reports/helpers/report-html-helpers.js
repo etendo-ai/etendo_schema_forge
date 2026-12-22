@@ -42,7 +42,29 @@ export function neutralizeSpreadsheetCell(value) {
  */
 export function csvField(value) {
   var s = neutralizeSpreadsheetCell(value);
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+/**
+ * ETP-6719 — the CSV column separator: always ';', whatever the render's language (QA: the CSV must not depend on
+ * the language), because a Spanish Excel splits a double-clicked CSV on ';' and reads ',' as the decimal. A
+ * template writes a bare `{{csvSep}}`. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvSep() {
+  return ';';
+}
+
+/**
+ * ETP-6719 — a CSV number cell: a plain number (`-57.27`, `2504.85`, `3`) is written with a decimal comma
+ * (`-57,27`) in every language and NOT neutralized, since a leading '-' prefixed with an
+ * apostrophe would turn the amount into text. Anything that is not a plain number goes through csvField. Round
+ * first with round2/fixed2 (`{{{csvNum (fixed2 x)}}}`): this helper never rounds. No thousands separator, so
+ * Excel reads the cell as a number. Mirrored in JSREPORT_HELPER_SOURCES.
+ */
+export function csvNum(value) {
+  const s = value == null ? '' : String(value);
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return csvField(value);
+  return s.replace('.', ',');
 }
 
 /**
@@ -100,8 +122,13 @@ export function createReportHelpers({ numberFormat } = {}) {
     _prevGroupValues = {};
   }
 
+  // A date-only value is a calendar date: split it, never `new Date()` it — that
+  // reads it as UTC midnight and shows the previous day under a negative UTC
+  // offset (CLAUDE.md date-only rule).
   function formatDate(value) {
     if (value == null || value === '') return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
     var d = new Date(value);
     if (isNaN(d.getTime())) return String(value);
     return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
@@ -262,22 +289,25 @@ export function createReportHelpers({ numberFormat } = {}) {
     return months[lang][month] + ' ' + year + star;
   }
 
-  // Bucket order for Excel / CSV: the periods first, the range total (idx 0) last.
-  function periodOrder(periods) {
+  // Bucket order for Excel / CSV: the periods first, the range total (idx 0) last. ETP-6292: `includeTotal`
+  // false leaves the range out (a balance at a date, whose last column already is the range).
+  function periodOrder(periods, includeTotal) {
     var all = (periods || []).map(function(p) { return p.idx; });
-    return all.filter(function(i) { return i !== 0; }).concat(all.filter(function(i) { return i === 0; }));
+    return all.filter(function(i) { return i !== 0; }).concat((includeTotal === false || includeTotal === 'false') ? [] : all.filter(function(i) { return i === 0; }));
   }
 
   // The PDF pages with the range total last: the engine's pages hold idx 0 first, so flatten,
-  // move it to the end and cut again at the engine's page size.
-  function periodPages(columnPages, pageSize) {
+  // move it to the end and cut again at the engine's page size. ETP-6292: `maxPerPage` is the template's
+  // own cap (default 7) and `includeTotal` false leaves the range out; both optional, so older calls are unchanged.
+  function periodPages(columnPages, pageSize, maxPerPage, includeTotal) {
     // The engine's page size (meta.columnPageSize); a Handlebars call without it passes the options object.
     var size = typeof pageSize === 'number' && pageSize > 0 ? pageSize : ((columnPages || [])[0] || []).length || 1;
+    const cap = typeof maxPerPage === 'number' && maxPerPage > 0 ? maxPerPage : 7;
     var flat = [].concat.apply([], columnPages || []);
-    var ordered = flat.filter(function(i) { return i !== 0; }).concat(flat.filter(function(i) { return i === 0; }));
+    const ordered = flat.filter(function(i) { return i !== 0; }).concat((includeTotal === false || includeTotal === 'false') ? [] : flat.filter(function(i) { return i === 0; }));
     // At most 7 groups fit a landscape page at 8 pt with 12-character amounts (measured, ETP-6239): a
     // no-comparison PDF asks for every group on one page, so cut it in as even pages as the cap allows.
-    size = Math.max(1, Math.ceil(ordered.length / Math.max(1, Math.ceil(ordered.length / Math.min(size, 7)))));
+    size = Math.max(1, Math.ceil(ordered.length / Math.max(1, Math.ceil(ordered.length / Math.min(size, cap)))));
     var pages = [];
     for (var i = 0; i < ordered.length; i += size) pages.push(ordered.slice(i, i + size));
     return pages;
@@ -344,7 +374,7 @@ export function createReportHelpers({ numberFormat } = {}) {
   // Mirrored in JSREPORT_HELPER_SOURCES.
   function pctRatio(value) {
     if (value == null || value === '') return '';
-    var num = Number(value);
+    const num = Number(value);
     if (!isFinite(num)) return '';
     return Number((num / 100).toFixed(6));
   }
@@ -359,6 +389,18 @@ export function createReportHelpers({ numberFormat } = {}) {
   function fixed2(value) {
     var r = round2(value);
     return r === '' ? '' : r.toFixed(2);
+  }
+
+  // ETP-6417 CP-34 — CSV / Excel text of a percentage with ONE decimal ("5.1", "0.0", "-12.3"), half away from zero, never
+  // "-0.0", '' when there is no value. No "%" sign: the column header says it. Mirrored in JSREPORT_HELPER_SOURCES.
+  function fixed1(value) {
+    if (value == null || value === '') return '';
+    const num = Number(value);
+    if (!isFinite(num)) return '';
+    const abs = Math.abs(num);
+    const shifted = Number(abs + 'e1');
+    const out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+    return (num < 0 && out !== 0 ? -out : out).toFixed(1);
   }
 
   return {
@@ -378,6 +420,8 @@ export function createReportHelpers({ numberFormat } = {}) {
     sumRowsByCategory,
     translateDocType,
     csvField,
+    csvSep,
+    csvNum,
     periodLabel,
     periodOrder,
     periodPages,
@@ -389,6 +433,7 @@ export function createReportHelpers({ numberFormat } = {}) {
     round2,
     numCellType,
     fixed2,
+    fixed1,
     pctRatio,
     sheetName,
   };
@@ -576,6 +621,8 @@ const JSREPORT_HELPER_SOURCES = {
 }`,
   formatDate: `function formatDate(value) {
   if (value == null || value === '') return '';
+  var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(value));
+  if (m) return m[3] + '/' + m[2] + '/' + m[1];
   var d = new Date(value);
   if (isNaN(d.getTime())) return String(value);
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
@@ -659,7 +706,15 @@ const JSREPORT_HELPER_SOURCES = {
   var i = 0;
   while (i < s.length && triggers.indexOf(s.charAt(i)) < 0 && /[\\s\\uFEFF]/.test(s.charAt(i))) i++;
   if (i < s.length && triggers.indexOf(s.charAt(i)) >= 0) s = "'" + s;
-  return /[",\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[",;\\n\\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}`,
+  csvSep: `function csvSep() {
+  return ';';
+}`,
+  csvNum: `function csvNum(value) {
+  var s = value == null ? '' : String(value);
+  if (!/^-?\\d+(\\.\\d+)?$/.test(s)) return csvField(value);
+  return s.replace('.', ',');
 }`,
   round2: `function round2(value) {
   if (value == null || value === '') return '';
@@ -686,6 +741,15 @@ const JSREPORT_HELPER_SOURCES = {
   var r = round2(value);
   return r === '' ? '' : r.toFixed(2);
 }`,
+  fixed1: `function fixed1(value) {
+  if (value == null || value === '') return '';
+  var num = Number(value);
+  if (!isFinite(num)) return '';
+  var abs = Math.abs(num);
+  var shifted = Number(abs + 'e1');
+  var out = (isFinite(shifted) ? Math.round(shifted) : Math.round(abs * 10)) / 10;
+  return (num < 0 && out !== 0 ? -out : out).toFixed(1);
+}`,
   periodLabel: `function periodLabel(period, columns, locale, totalLabel) {
   if (!period) return '';
   if (period.idx === 0) return totalLabel;
@@ -701,17 +765,18 @@ const JSREPORT_HELPER_SOURCES = {
   if (columns === 'quarter') return (lang === 'es' ? 'T' : 'Q') + (Math.floor(month / 3) + 1) + ' ' + year + star;
   return months[lang][month] + ' ' + year + star;
 }`,
-  periodOrder: `function periodOrder(periods) {
+  periodOrder: `function periodOrder(periods, includeTotal) {
   var all = (periods || []).map(function(p) { return p.idx; });
-  return all.filter(function(i) { return i !== 0; }).concat(all.filter(function(i) { return i === 0; }));
+  return all.filter(function(i) { return i !== 0; }).concat((includeTotal === false || includeTotal === 'false') ? [] : all.filter(function(i) { return i === 0; }));
 }`,
-  periodPages: `function periodPages(columnPages, pageSize) {
+  periodPages: `function periodPages(columnPages, pageSize, maxPerPage, includeTotal) {
   var size = typeof pageSize === 'number' && pageSize > 0 ? pageSize : ((columnPages || [])[0] || []).length || 1;
+  var cap = typeof maxPerPage === 'number' && maxPerPage > 0 ? maxPerPage : 7;
   var flat = [].concat.apply([], columnPages || []);
-  var ordered = flat.filter(function(i) { return i !== 0; }).concat(flat.filter(function(i) { return i === 0; }));
+  var ordered = flat.filter(function(i) { return i !== 0; }).concat((includeTotal === false || includeTotal === 'false') ? [] : flat.filter(function(i) { return i === 0; }));
   // At most 7 groups fit a landscape page at 8 pt with 12-character amounts (measured, ETP-6239): a
   // no-comparison PDF asks for every group on one page, so cut it in as even pages as the cap allows.
-  size = Math.max(1, Math.ceil(ordered.length / Math.max(1, Math.ceil(ordered.length / Math.min(size, 7)))));
+  size = Math.max(1, Math.ceil(ordered.length / Math.max(1, Math.ceil(ordered.length / Math.min(size, cap)))));
   var pages = [];
   for (var i = 0; i < ordered.length; i += size) pages.push(ordered.slice(i, i + size));
   return pages;

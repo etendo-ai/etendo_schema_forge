@@ -39,7 +39,7 @@
 #
 # This repo's helpers also import `report-i18n` from the PUBLISHED CLI package,
 # which the image does not install; step 2b below rewrites that single import to
-# the relative form (the variant the cross-repo parity contract allows), because
+# the relative `../../../cli/src/report-i18n.js` form, which resolves because
 # core's `cli/src` is part of this context. Skipping it produces an image that
 # dies on startup — see step 2b's comment.
 #
@@ -79,6 +79,16 @@ CORE_FILES=(
   "tools/report-server/server.js"
   "tools/report-server/Dockerfile"
 )
+
+# server.js imports sibling modules with './' (e.g. xlsx-sheet-options.js). An explicit
+# list went stale once already (ETP-6711), so every top-level *.js of report-server is
+# copied too. Tests live under __tests__/ and are not picked up. The Dockerfile in
+# schema_forge_core still needs a COPY line per module; the import check below fails
+# loudly if one is missing here.
+while IFS= read -r f; do
+  rel="tools/report-server/$(basename "$f")"
+  case " ${CORE_FILES[*]} " in *" $rel "*) ;; *) CORE_FILES+=("$rel") ;; esac
+done < <(find "$CORE_DIR/tools/report-server" -maxdepth 1 -type f -name '*.js' | sort)
 
 # cli/src goes in WHOLE, not as a per-file list — the same call the Dockerfile
 # already makes (`COPY cli/src/ ./cli/src/`) and for the same reason its own
@@ -133,17 +143,16 @@ cp -R "$REPO_ROOT/templates" "$OUT_DIR/templates"
 # The canonical `templates/reports/helpers/report-html-helpers.js` imports the shared
 # report-i18n module from the PUBLISHED `@etendo-ai/schema-forge-cli` package, which
 # this image does not install (`tools/report-server/package.json` has three deps). The
-# assembled tree is the hybrid the mirror form exists for: core's `cli/src` was copied
-# above, so the RELATIVE specifier — the one variant the cross-repo parity contract
-# allows — resolves here. Without this rewrite the container dies on startup with
+# assembled tree carries core's `cli/src` (copied above) next to this repo's
+# `templates/`, so the RELATIVE specifier resolves here. Without this rewrite the container dies on startup with
 # `ERR_MODULE_NOT_FOUND: Cannot find package '@etendo-ai/schema-forge-cli'` before
 # answering a single request (ETP-4910: it had been unbootable since ETP-5013 switched
 # the canonical copy to the package specifier, unnoticed because this job's deploy steps
 # are skipped while the AWS variables are unset).
 #
-# The rewrite itself lives in scripts/sync-report-helpers.mjs, which owns the definition
-# of the two forms (parity.json records both) — never re-implement it here.
-node "$REPO_ROOT/scripts/sync-report-helpers.mjs" --relativize-import "$OUT_DIR"
+# The rewrite itself lives in scripts/relativize-report-helpers-import.mjs, which owns the
+# definition of the two forms — never re-implement it here.
+node "$REPO_ROOT/scripts/relativize-report-helpers-import.mjs" "$OUT_DIR"
 
 if grep -rq --include="*.js" "@etendo-ai/schema-forge-cli" "$OUT_DIR/templates/reports/helpers/"; then
   echo "ERROR: the assembled helpers still import a package this image does not install." >&2
@@ -170,7 +179,7 @@ while IFS= read -r rel; do
     echo "       schema_forge_core/tools/report-server/Dockerfile." >&2
     missing=1
   fi
-done < <(grep -oE "from '(\.\./)+[^']+'" "$OUT_DIR/tools/report-server/server.js" | sed "s/^from '//; s/'$//")
+done < <(grep -oE "from '\.{1,2}/[^']+'" "$OUT_DIR/tools/report-server/server.js" | sed "s/^from '//; s/'$//")
 
 [ "$missing" = "0" ] || exit 1
 

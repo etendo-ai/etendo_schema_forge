@@ -126,7 +126,29 @@ container obliges a review of this CSP. About 64 bytes of header budget remain a
 (proposed header: 1719 of 1783 bytes); the planner fails closed rather than truncate. Inline scripts from GTM Custom HTML tags keep reporting:
 follow-up: Remove inline scripts injected by the GTM container.
 
-The pending `'wasm-unsafe-eval'` update is not applied by this change: follow-up: Roll out the wasm-unsafe-eval Report-Only update to production CloudFront.
+The `'wasm-unsafe-eval'` update and the HubSpot additions were applied to production on 2026-12-15
+(header 1722 of 1783 bytes with the real collector). The reviewed template now records that deployed
+header (ETP-6737), so the planner only proposes what is still pending.
+
+**`blob:` in `connect-src` (ETP-6737).** The SPA reads back `blob:` URLs it created itself: the PDF
+preview attached when a document is sent by email (`documentEmailSend.js`, `fetch(pdfBlobUrl)`) and
+the pdf.js viewer that loads a `blob:` URL (`PdfViewer.jsx`, sales invoices and the invoice inbox).
+RUM reported them as `blob:` blocked by `connect-src` (~147 per week). `blob:` is the second
+non-origin source the planner accepts: only in `connect-src`, matched exactly, never `data:`,
+`filesystem:` or a scheme like `https:`. It is safe because only a document of the same origin can
+mint a `blob:` URL, and `img-src`, `frame-src`, `worker-src` and `media-src` already allow it. It is
+in the shared GO baseline (so the enforced v3 candidates get it) and in the additions file (so the
+Report-Only plan proposes it): 6 bytes, proposed header 1728 of 1783.
+
+Two Report-Only groups from the same review are not fixed in this repository and keep reporting until
+marketing acts on the GTM container `GTM-N8JMRDH9`:
+
+- `'inline'` blocked by `script-src-elem`, from Custom HTML tags (see the follow-up above). Nonces or
+  hashes are not an option with static edge headers, and `'unsafe-inline'` is never approvable.
+- `https://www.google.<ccTLD>/ads/ga-audiences` blocked by `img-src`, the GA4 Google Signals /
+  remarketing audience pixel. The host is per country (`google.com.ar`, `google.fr`…), there is no
+  valid CSP wildcard for it and listing ccTLDs does not fit the header budget: follow-up: Decide
+  with marketing whether to disable Google Signals in GA4 or accept these reports.
 
 ### Plan, apply and verify
 

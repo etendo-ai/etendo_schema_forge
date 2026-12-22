@@ -239,9 +239,10 @@ Display the full detail of a financial account: a summary strip with KPIs, and t
 - Topbar shows `{accountName}` as title and `Tesorería / Cuentas / {accountName}` as breadcrumb (Treasury section since ETP-6389; published as an array, **Cuentas links to `/financial-account`**, Tesorería and the account name are plain text; until the account name is loaded the TopBar renders no title block, and the empty last level is dropped so only Cuentas stays linked; the list view's generated breadcrumb is `Treasury / Accounts`, declared in `decisions.json → window.breadcrumb`) via `useSetPageMeta` (inlined in `index.jsx` — no per-window header bar).
 - Account Summary Strip (single horizontal bar inside the Movements tab body): avatar + IBAN (chunked in groups of 4, with copy-to-clipboard) — or card number, or the bank logo alone for an offline card; see the `AccountSummaryStrip` rules under `AccountLogoAvatar` | Saldo total | Entradas (30D) | Salidas (30D). The three KPI sections use `flex-1` so they spread evenly.
 - Three tabs with counts: Movements (live data), Reconciliation (live data — manual reconciliation split panel, T6 + automatch engine, T7), Imported Statements (live data).
+- **Custom fields tab** (ETP-6592, last in the strip, test id `tab-custom:customFields`, label `customFields`). `decisions.json → window.customFields: true` makes the generator add the capability-gated `CustomFieldsTab` to the generated `AccountPage`, but this detail is hand-written (`FinancialAccountDetail`, the generated page is used only for the list), so that entry never reached it and the account had no Custom fields tab. `index.jsx` now mounts the generic `CustomFieldsTab` itself (`spec="financial-account"`, `entity="account"`, `accessReadOnly` = the read-only tier), with the same gates as `DetailView`: the `customFields` capability (flag + role, fails closed — off, the tab neither shows nor mounts) and the tab's own `onVisibilityChange` (no active definition for the window → the trigger hides). It is mounted while the capability is on, active or not, so it can report that; one `?attrValues=true` read per account open, shared through the data cache. It is a tab of the detail, not of the Edit modal: the values are their own write (`PATCH` of `_customFields`) with their own Save / Discard, like every other window. `getVisibleTabs(isCash, { customFields })` (DetailTabs) adds it; the active-tab guard moves off it if it hides. The account payload has no `updated`, so the tab does not re-read after an Edit-modal save; a financial account has no document lock to follow.
 - **Editar** button (ETP-4530) sits to the left of the contextual tab-strip action, always visible regardless of the active tab — opens `EditAccountModal` (see below) so editing no longer requires going back to the Cuentas list.
 - Right-side tab-strip action is contextual. On **Movements** and **Imported Statements** it shows the Export button and performs a CSV download. On **Reconciliation** it shows the **Automatch** button, which opens the automatch suggestions modal (T7). **All exports go through the generic backend CSV flow** (`?export=csv`, see `neo-headless.md` §4.3) via the shared `useCsvExport` hook, so the server streams the file and large lists never get assembled in the browser:
-  - **Movements tab** → exports the filtered movements (`GET /sws/neo/financial-account-transactions?...&export=csv`, `ids` = filtered movement ids). Classic-parity columns (Transaction Type / Status labels, Deposit/Withdrawal split, synthetic "Payment", Processed flag) are **pre-derived server-side** on the transaction rows so the exporter stays generic. Column order/labels live in `MOVEMENT_CSV_COLUMNS` (`index.jsx`).
+  - **Movements tab** → exports the filtered movements (`GET /sws/neo/financial-account-transactions?...&export=csv`, `ids` = filtered movement ids). Classic-parity columns (Transaction Type / Status labels, Deposit/Withdrawal split, synthetic "Payment", Processed flag) are **pre-derived server-side** on the transaction rows so the exporter stays generic. Column order and label keys live in `MOVEMENT_CSV_COLUMNS` (`index.jsx`); the headers are translated (`financeAccountExportCol*`, ETP-6719) and the amount columns are typed `amount`, so the file uses the UI locale's separator and decimal and the xlsx has number cells (`neo-headless.md` §4.3).
   - **Imported Statements tab, no statement selected** → exports the filtered statement **headers** (`GET /sws/neo/bank-statements?...&export=csv&ids=<filtered ids>`).
   - **Imported Statements tab, statement(s) selected** → exports the **lines** of the selected statement(s) (`...&action=lines&statementIds=<ids>`), mirroring Classic's line export.
   - Column labels/order and `ids`/`statementIds` are passed as query params; the statements tab exposes the current selection + filtered headers to the window via a ref (`getSelectedStatementIds` / `getFilteredStatements`), the movements tab via `getFilteredMovements`.
@@ -3206,6 +3207,42 @@ have no AD backing) and consumes real NEO endpoints directly.
 
 > **Local-DB translation gap when running `make regen` on this window.** Some local sandbox DBs are missing `AD_Ref_List_Trl` es_ES rows for the `type`/`pSD2StatementFrequency`/`pSD2ConnectionStatus`/`etblkpAccountingstatus` enum fields used by this window's `account`/`transaction`/`importedBankStatements` entities — a `make regen ONLY=financial-account` run against such a DB will silently drop those enum labels from `contract.json` (and the generated forms) with no error, only the "AD cache looks STALE" warning as a hint. See `docs/feedback.md` → "`make regen` Silently Strips es_ES Enum Labels on a DB Missing `AD_Ref_List_Trl` Rows" (added during ETP-4530) for the exact `AD_Reference_ID`s affected and the diff-and-restore workaround. This is a local-environment data gap, not a code bug — do not "fix" it by editing the generator.
 
+## The Cuentas list bar — ListView's standard bar (ETP-6815)
+
+The Cuentas list no longer draws a toolbar of its own. `window.listViewOptions.hideListBar` and the
+slot's `AccountsToolbar` / `AccountTypeFilter` / `accountAdvancedFilter.js` are gone: the list uses
+`ListView`'s standard bar, exactly like Facturas, so **every filter and the sort are applied
+server-side and persist (list → account → list, F5) through `ListView`'s own sessionStorage
+snapshot** (`lib/listViewSession.js`, `docs/list-filters.md` §"Session persistence"). There is no
+Cuentas-specific persistence code. Before this, the type filter, the search and the "by
+conditions" filter lived in `useState` inside the slot and were lost on every navigation
+(etendo-ai#190).
+
+| Control | Where it comes from |
+|---|---|
+| **Type tabs** `Todas cuentas · Banco · Caja · Tarjeta` | `window.subsetFilters` in `decisions.json` (the Facturas "Factura · Factura rectificativa" mechanism). `type equals B / C / CA` criteria; `Todas` has none and is the default. **The order is a contract**: `ListView` persists the active tab by index — append only. |
+| **Estado** dropdown `Activa · Archivada · Todos los estados` | `ListFilterBar`'s status dropdown on the filter-only `active` column (`Isactive`, `type: 'status'`, `enumLabels` true → `financeAccountsStatusActive`, false → `financeAccountsStatusArchived`). The default **Activa** is the wrapper's `initialColumnFilters` (a default, not a forced filter: a saved snapshot wins, and an explicit "Todos los estados" is saved too). It ANDs with the active type tab. `compareStatusCodes` orders `false` before `true`, so the menu lists Archivada first, then Activa. |
+| **Filtros** (advanced filter) | Standard `ListFilterBar` funnel, **server-side** (`criteria=`). Fields: Cuenta, Tipo, IBAN, Moneda, País, Saldo. IBAN is the filter-only `iBAN` column (the Tipo column carries it as a `multiField` header part, which `ListView` only expands for a `multiField`-typed column). "Por conciliar" stays unfilterable (`filterable: false`, ETP-5113). |
+| **Ordenar por**, refresh | Standard bar. Default sort `window.listSortBy: "name asc"` — the old "default account first" order (`sortAccounts` / `RESTING_SORT`) is retired. |
+| **Copy-link button** | Hidden (`window.hideLink: true`), as in Facturas. |
+| **Reglas de matcheo** | `window.listViewOptions.toolbarLinks` (`menuItem: "match-rule"`, `icon: "funnel"`, testid `cuentas-matching-rules-button`); visibility from the menu item's own window access, no code here. |
+| **Nueva cuenta** | `ListView`'s New button: the wrapper passes `onNew` + `newLabel` and the open state travels through `NewAccountWizardContext` to the slot, which keeps rendering `NewAccountWizard` (with its reload / bank-connection wiring). `ListView` hides it under the read-only tier (`window.readOnly`); the slot also keeps the wizard shut then. |
+| **Search box** | Dropped (the standard list has none). Search = Filtros → Cuenta "Contiene" (also covers IBAN / currency now through their own fields). |
+
+The slot (`artifacts/financial-account/custom/AccountsHeaderTable.jsx`) renders only the KPI sidebar
+and the grid. It reacts to `props.userRefreshTrigger` (bumped by `ListView`'s refresh button) to
+recompute the relative sync labels (ETP-5582). The `type` column keeps `enumLabels`
+(B / C / CA → `financeAccountsType*`) only so the "Filtros" value picker shows Banco / Caja /
+Tarjeta instead of the raw codes. **Why the wrapper must not pass `listViewOptions`:** the generated
+`AccountPage` spreads `{...props}` after its own `listViewOptions`, so a wrapper-level value would
+shadow the `tableOwnsScroll` + `toolbarLinks` declared in `decisions.json`.
+
+**Bank-sync banner:** the "Sincronizando…" banner (and the tracking behind it) follows the accounts visible under the current tab / Estado, because `connectedAccounts` is built from the server-filtered `data`; a finished sync still reloads the list.
+
+**Sidebar caveat:** the sidebar still reads `meta.summary`, which `FinancialAccountHandler` builds from
+the rows of the CURRENT response only. Until the backend computes it over the whole filtered set
+(separate change in `com.etendoerp.go`), the totals follow the loaded page, not the full filter.
+
 ## Client-side filtering
 
 `MovimientosTab` runs all filters in a single `useMemo` over the movement array returned by `useAccountMovements`:
@@ -3347,21 +3384,18 @@ ordering the dataset — so the column was unsortable by construction.
 **Two sort affordances, both present:**
 
 - **Clickable column headers**, cycling none → asc → desc → back to the list's default.
-- **The toolbar "Ordenar por" popover** (`components/contract-ui/ListSortPopover.jsx`). Every
-  other list gets this from `ListView`'s idle bar, which this window suppresses
-  (`hideListBar: true`) in favour of its own toolbar — so the control was silently missing here.
-  It was extracted out of `ListView`'s inline JSX rather than copied, and `AccountsToolbar` takes
-  it through a `sortControl` node prop so the toolbar stays presentational. `ListView` forwards
-  `onSortSelect` / `onClearSort` / `isDefaultSort` in `tableProps` alongside `onSort` for exactly
-  this: the popover must NOT reuse the header's cycle, since a menu entry that can silently clear
-  the sort reads as a no-op.
+- **The toolbar "Ordenar por" popover** (`components/contract-ui/ListSortPopover.jsx`), rendered by
+  `ListView`'s standard bar since ETP-6815. (Before that this window hid the bar with `hideListBar`
+  and rendered the popover itself through `AccountsToolbar`'s `sortControl`; `ListView` still
+  forwards `onSortSelect` / `onClearSort` / `isDefaultSort` in `tableProps` for other windows that
+  replace the bar.) The popover must NOT reuse the header's cycle, since a menu entry that can
+  silently clear the sort reads as a no-op.
 
-**The resting order stays in code.** `sortAccounts` reproduces the retired page's
-`ORDER BY fa.isdefault DESC, fa.name ASC`, which `listSortBy` cannot express —
-`ListView.parseListSortBy` parses a SINGLE column. So `decisions.json` declares
-`window.listSortBy: "name asc"` and the slot applies its two-key sort **only while the sort state
-still equals that default** (`RESTING_SORT`). Without that gate the arrows would render and
-appear to do nothing, because the local sort used to re-order unconditionally on every render.
+**The resting order is just `name asc` (ETP-6815).** `decisions.json` declares
+`window.listSortBy: "name asc"` and the server orders the whole dataset. The old two-key
+"default account first, then name" order (`sortAccounts` / `RESTING_SORT`, the retired page's
+`ORDER BY fa.isdefault DESC, fa.name ASC`) was client-side only and is removed, because
+`ListView.parseListSortBy` parses a SINGLE column and the rows are no longer re-ordered in memory.
 
 Related generic fix: `ListView.handleColumnSort`'s reset arm used to hardcode
 `creationDate desc`, so for any window declaring its own `listSortBy` the third click switched to
@@ -3450,7 +3484,7 @@ the tab needs to build it, derived from its own renderer registry rather than du
 | `ReconciliationListTable` | `buildReconciliationSortAccessors`, `buildReconciliationSortColumns` |
 
 Each toolbar takes the control as a rendered `sortControl` node rather than sort props, so the
-toolbars stay presentational — the same shape `AccountsToolbar` uses.
+toolbars stay presentational.
 
 `useClientSort` therefore returns both cycles: `toggleSort` for the headers
 (none → asc → desc → none) and `selectSort` / `clearSort` / `isDefaultSort` for the popover,
@@ -3492,8 +3526,10 @@ exists to protect. See the date-only section of `CLAUDE.md`, which calls out thi
 
 Every generated list gets a refresh icon (circular arrows, between the sort control and the
 create button) from `ListView`'s idle bar. This window suppresses that bar entirely
-(`hideListBar: true`, see the sort section above) and draws its own toolbars, so the control was
-missing from the Cuentas list **and** from all four detail tabs.
+(`hideListBar: true`, see the sort section above) and drew its own toolbars, so the control was
+missing from the Cuentas list **and** from all four detail tabs. (Since ETP-6815 the Cuentas list
+uses `ListView`'s standard bar, which carries its own refresh button; the rest of this section
+applies to the detail tabs.)
 
 `components/contract-ui/RefreshButton.jsx` is the shared icon button — same markup and classes as
 `ListView`'s own private one, so the two read identically on screen. It sits in `contract-ui`
@@ -3504,7 +3540,7 @@ wires it to the reload it already had:
 
 | Where | `onRefresh` |
 |---|---|
-| `AccountsToolbar` (Cuentas list) | `onDataMutated` → `ListView`'s `hook.refresh` |
+| Cuentas list (ETP-6815: `ListView`'s own refresh button) | `hook.refresh`; the slot reacts to `userRefreshTrigger` |
 | `MovementsToolbar` (Movimientos) | the tab's own `onReload` → `useAccountMovements.reload` |
 | `StatementsToolbar` (Extractos importados) | `useBankStatements.reload` |
 | `ReconciliationListTab` (Reconciliaciones, cash only) | `useReconciliations.reload`, lifted in `index.jsx` |
@@ -3618,7 +3654,7 @@ hand-written, reached through a wrapper that branches on `recordId`. Its grids r
 
   **Rule: any new mutation in the detail must go through one of these (or call `invalidateAccountList()` itself).** Plain navigation and mount deliberately do not invalidate.
 - Adding/removing a grid column, reordering, relabelling or changing a renderer = a `decisions.json` change, **not** a code change (a genuinely new *kind* of cell still needs a renderer added to the registry). Visibility (`editable`/`readOnly`/`system`/`discarded`) and `readOnlyLogic` also come from the contract.
-- **Column widths stay in code** (`COLUMN_CHROME` in `AccountsHeaderTable.jsx`) on purpose: `decisions.json` is a semantic contract, not a stylesheet; Tailwind arbitrary values must be static in source, so a runtime `w-[${n}px]` would never compile; and `pl-[40px]` is not a width but a mirror of `NameCell`'s 32px avatar + 8px padding, so it is coupled to that cell body. The former 44px decorative drag-grip slot is gone.
+- **Column widths are declared in code as `minWidth`** (`COLUMN_WIDTH_PX` in `AccountsHeaderTable.jsx`) on purpose: `decisions.json` is a semantic contract, not a stylesheet. `minWidth` is the standard width mechanism of every grid-view window (ListView turns it into the column's `gridDefaultWidthPx`); the grid used to pin widths with `headClass`/`cellClass`, which locked every column out of personal grid views (see "Personal account-grid views"). The former 44px decorative drag-grip slot is gone.
 - **List chrome uses shared `ListView`/`DataTable` props, not decisions**, because these behaviours are generic and every window may reuse them:
   - `tablePaddingX=""` (passed by the wrapper in `windows/custom/financial-account/index.jsx`) cancels `ListView`'s default `px-2` on the table region. That padding would inset the slot's full-bleed rules — the one under the toolbar and the vertical one between the KPI panel and the rows — from both edges. The slot owns its inner spacing instead.
   - The hovered row lifts (opaque white + Shadows/lg + `z-10`), the reading the retired `AccountRow` had. Since ETP-5600 that is `DataTable`'s default row hover for every list (`rowHoverStyle="lift"`, see `docs/ui-customization.md` §13 → *List row visuals*), so `AccountsHeaderTable` no longer passes `rowHoverStyle="elevated"` (still accepted as an alias). Selection backgrounds always win over the hover background.
@@ -3665,39 +3701,44 @@ configuration changes are required.
 
 ### Cuentas column widths and their tooltips (ETP-5242)
 
-Before this change, every data column carried a fixed width in `COLUMN_CHROME`, and those widths
-added up to 1580px. Cuenta, Moneda and País were also wider than their content needed.
-
 A width is a **floor**, not a ratio. Under `DataTable`'s `table-layout: fixed; width: 100%`, declared
 widths are only stretched when their sum is smaller than the container. Once the sum is larger, the
-table grows and scrolls. The layout is now built on that rule:
+table grows and scrolls. The layout is built on that rule:
 
-- **Every column declares a width.** Together they are the grid's floor:
-  - Cuenta `240px`.
-  - Tipo & IBAN `230px`.
-  - Moneda `80px`.
-  - País `150px`.
-  - Saldo `130px`.
-  - Por conciliar `140px`.
-- **The floor is set on the scrolling wrapper.** It carries `[&_table]:min-w-[1134px]`: the 970px of
-  data columns plus the selection (40px) and actions (124px) cells. The class applies to both the sticky
-  header table and the body table, so they stay aligned.
-- **Wider container: extra space is spread in proportion to the declared widths.** Cuenta and Tipo &
-  IBAN keep their balance, and no single column absorbs everything. Measured live at 1920px:
-
-  | App sidebar | Cuenta | Tipo & IBAN |
-  |---|---|---|
-  | Expanded | 291px | 278px |
-  | Collapsed | 330px | 316px |
-
-- **Narrower container: the grid scrolls horizontally** instead of squeezing any column. This happens in
-  a narrow window or with the app sidebar expanded, for example at 1280px.
+- **Every data column declares a default width as `minWidth`** (`COLUMN_WIDTH_PX`). Together they are
+  the grid's floor:
+  - Cuenta `250px`.
+  - Tipo & IBAN `250px`.
+  - Moneda `90px` (the header label floor is 88px).
+  - País `190px` ("Estados Unidos de América" fits at the default width; at the floor a longer name
+    ellipsizes and is revealed on hover).
+  - Saldo `184px` (a balance like "-1.234.567.890,12 $" fits without an ellipsis).
+  - Por conciliar `168px` (the "Conciliar (123) ↗" pill is 164px wide with the cell padding and clipped
+    behind a stray ".." at the old 140px).
+- **The floor is computed by `DataTable`, not by the wrapper.** `listTableMinWidthPx` sums the VISIBLE
+  columns plus the selection (40px) and actions (124px) cells and applies it to both the sticky header
+  table and the body table. The scrolling wrapper in `AccountsHeaderTable` no longer carries a hand-kept
+  `[&_table]:min-w-[1134px]`: a column the user hides or resizes moves the floor with it. (Until the
+  grid-view change, the wrapper's `min-w` had to be edited together with every width.)
+- **Wider container: extra space is spread in proportion to the declared widths** (or to the widths the
+  user dragged). Every data column sets the generic opt-in `gridProportionalGrow: true`, which makes
+  `withImplicitGrowColumn` skip the single-absorber rule (otherwise the first descriptive column,
+  Cuenta, took ALL the slack). Cuenta and Tipo & IBAN keep their balance at any width; at 1920px with
+  the sidebar open the header widths measure Cuenta 300, Tipo 300, Moneda 108, País 228, Saldo 221,
+  Por conciliar 202 (production: Cuenta ~326, Tipo ~315, Moneda ~110, País ~205, Saldo ~178,
+  Por conciliar ~193). Below ~1300px of table width the grid scrolls horizontally instead.
+- **Narrower container: the grid scrolls horizontally** instead of squeezing any column.
 - **Earlier iterations and why they were dropped:**
   - A single width-less Cuenta made it huge and left Tipo & IBAN cramped.
   - Width-less columns with no floor collapsed to a few pixels while the app sidebar was open.
-- **Changing a width means updating the wrapper's `min-w` too.**
-
-Each column keeps its `headClass` and `cellClass` identical.
+  - Fixed Tailwind widths through `headClass`/`cellClass` (the original ETP-5242 layout): they made the
+    columns impossible to hide, resize or reorder in a personal grid view, so they were replaced by
+    `minWidth`.
+- **The "Cuenta" header** lines up with the account NAME through the generic, opt-in
+  `headerIndentPx: 28` column option (DataTable adds it to the cell's 12px left padding; it replaces
+  the old `pl-[40px]` class). `accountName` wraps `NameCell` in a `-mx-3 -my-2.5` block so the avatar
+  stays flush with the column edge and the rows keep their previous height now that the cell keeps its
+  standard padding.
 
 When the name and the "Sin conexión" badge do not fit side by side, the badge wraps to its own line.
 The name is `shrink-0 max-w-full` inside a `flex-wrap` row, so it never gives up width to the badge,
@@ -3723,6 +3764,13 @@ Narrower columns clip more text, so the cells that can overflow reveal the full 
 A value that fits shows no tooltip.
 
 ### Advanced ("by conditions") filter on the Cuentas list (ETP-5113)
+
+> **Superseded by ETP-6815.** The Cuentas funnel is now `ListView`'s standard, server-side
+> `ListFilterBar` funnel (see "The Cuentas list bar" above); `AccountsToolbar`,
+> `accountAdvancedFilter.js`, `filterAccounts` and the client-side evaluation described below were
+> removed. What survives from this section: the field set (Cuenta, Tipo, IBAN, Moneda, País, Saldo;
+> "Por conciliar" is not filterable) and the operator-set rationale for Moneda / País / Saldo. The
+> detail tabs still use the client-side `applyConditions`.
 
 The Cuentas toolbar has a funnel, right after the type filter, opening the **same generic
 `AdvancedFilterBuilder`** the Movimientos / Extractos importados / Conciliaciones tabs use.
@@ -3817,10 +3865,8 @@ Two wiring notes in `AccountsHeaderTable.jsx`:
   already chosen (filter Moneda = EUR and EUR becomes the only remaining option), making a
   selection impossible to widen.
 
-`window.hideListFilters` stays `true`: this window draws its own toolbar, so the funnel is
-mounted there rather than in `ListView`'s generic `ListFilterBar`. `AdvancedFilterButton`
-gained an optional `className` for this — its base height is `h-9` while every control in
-the Cuentas toolbar is `h-10` (`docs/list-filters.md` §"Visual parity").
+(Historical: `window.hideListFilters` was `true` then and the funnel was mounted by the slot; ETP-6815
+removed the flag and the funnel comes from `ListView`'s `ListFilterBar`.)
 
 ### Grid multi-select delete on the Cuentas list (ETP-4656 · restored in ETP-4658)
 
@@ -3839,10 +3885,10 @@ path** — no bespoke bulk-delete code in this window:
 **How the flow behaves.** Tick one or more row checkboxes → `ListView`'s floating
 `SelectionToolbar` pill appears bottom-center of the viewport (ETP-4972 — a true
 `position: fixed` portal, not anchored to any scrolled element, so it does not occupy the slot's
-own layout the way the retired in-flow bar did) while the slot's own `AccountsToolbar` **stays
-mounted** (ETP-5111 — it used to unmount so the selection bar read as its replacement, but once
-that bar became a floating pill the swap only took "Nueva cuenta", the filters and "Reglas de
-conciliación" away for no benefit) → the icon-only red trash button (no "(N)" count in the button
+own layout the way the retired in-flow bar did) while `ListView`'s own bar **stays
+mounted** (ETP-5111 — the slot's former toolbar used to unmount so the selection bar read as its
+replacement, but once that bar became a floating pill the swap only took "Nueva cuenta", the
+filters and "Reglas de conciliación" away for no benefit) → the icon-only red trash button (no "(N)" count in the button
 itself anymore — the pill's own counter segment shows it) opens the shared confirm dialog → on
 confirm one DELETE per row goes out in parallel, then a single toast reports the outcome:
 
@@ -3916,9 +3962,9 @@ the generic contract that replaced the retired §9d.
    its `clearSelectionTrigger` / `deselectTrigger` effects without calling it — still holds for
    any slot that does swap; see `docs/ui-customization.md` §9c.)
 2. **`listViewOptions.hideListBar` gates only the IDLE list bar, not the selection bar** —
-   see `docs/ui-customization.md` §9c. This window sets `hideListBar: true` (its slot draws
-   the whole toolbar), and while that flag also suppressed the selection bar there was no
-   delete affordance to reach even with checkboxes on.
+   see `docs/ui-customization.md` §9c. (This window set `hideListBar: true` until ETP-6815 and, while
+   that flag also suppressed the selection bar, there was no delete affordance to reach even with
+   checkboxes on. It no longer sets the flag.)
 
 The wrapper (`windows/custom/financial-account/index.jsx`) also keeps `hidePrint` from
 `decisions.json`, which covers the Printer button. The selection bar's "Vista Previa" (eye)
@@ -3931,12 +3977,11 @@ action in the bar besides its own built-in close button.
 `Checkbox__eb5261` inside it — DataTable does not emit a per-row select testid),
 `selection-count`, `bulk-delete-selected`, and the dialog's
 `DialogContent__bulk-delete` / `bulk-delete-confirm` / `Button__bulk-delete-cancel`.
-Since ETP-5111 the toolbar's `cuentas-toolbar` **stays in the DOM while a selection is
-active** — a `toHaveCount(0)` assertion on it during a selection is now wrong, and the
-suite that asserted the swap was inverted rather than deleted. (It used to be genuinely
-unmounted, which is why Type filter and search text being held in `AccountsHeaderTable`
-state mattered: they had to survive that unmount. They still live there; nothing unmounts
-them now.)
+Since ETP-5111 the bar **stays in the DOM while a selection is active** — a `toHaveCount(0)`
+assertion on it during a selection is wrong. (ETP-6815: the filter state now lives in `ListView`
+and its session snapshot, not in the slot; the `cuentas-toolbar` / `cuentas-search-input` /
+`cuentas-new-account-button` testids no longer exist — use `list-toolbar`, `filter-status`,
+`filter-<tab key>`, `filter-advanced` and `action-new`.)
 
 ## Known deviations from the Figma frame
 
@@ -4012,7 +4057,7 @@ buttons never existed on this list (`AccountPage` passes `hidePrint` and no `onC
 account dialogs itself, and does not receive `window` (ListView's `tableProps` do not forward it).
 The slot therefore calls `useWindowAccess('94EAA455D2644E04AB25D93BE5157B6D')` — the same source
 `AccountPage` reads, so list and slot cannot disagree — and threads `windowReadOnly` into
-`AccountsToolbar`, `AccountRowActions` → `AccountRowMenu`, and the name cell (`NameCell` →
+`AccountRowActions` → `AccountRowMenu`, and the name cell (`NameCell` →
 `SyncStatusInline`, through the cell context).
 
 **"Reglas de matcheo" follows the OTHER window's tier.** The button only navigates to Match Rule
@@ -4044,7 +4089,7 @@ handler, since these components still render the control.
 | Imported statements (`ImportedStatementsTab`, ETP-5457) | Import split-button (`statements-import-button`, `statements-import-split`) or bank sync (`statements-bank-sync-button`); per-row edit / delete / kebab (`StatementRowKebab` returns `null`); header and row selection checkboxes; the bulk-delete bar and its dialog; `ImportStatementModal`, `ManualStatementModal` and `StatementConfirmDialog` kept shut | — | Back, status / date / advanced filters, search, sort, refresh, row expansion (lines), CSV export |
 | Cash close (`CashCloseTab`, ETP-5457) | `CashCloseConfirmDialog` kept shut | "Confirmar cierre" (`cash-close-confirm`), "Guardar borrador" (`cash-close-save-draft`), statement date (`cash-close-statement-date`), declared balance (`cash-close-declared-balance`) | Ticking movements, hide-cleared / hide-after toggles, search, the live summary |
 | Reconciliations list | Nothing to gate — navigation only | — | Everything |
-| Accounts list (`AccountsHeaderTable`, ETP-5457) | "+ Nueva cuenta" (`cuentas-new-account-button`); row Edit (`account-row-edit-{id}`) and Sync (`account-row-refresh-{id}`) icons; every kebab item except "Abrir cuenta" (`account-row-menu-open-{id}` stays — edit, new movement, transfer, sync, disconnect, reconnect, connect, delete connection, archive / unarchive, delete are not rendered); the name cell's inline "Conectar banco" (`account-sync-connect-{id}`); the row selection checkboxes (`selectable={false}` — their only use was the bulk delete ListView already drops); `NewAccountWizard`, `EditAccountModal`, `ArchiveAccountDialog`, `DeleteAccountDialog`, the disconnect `ConfirmDialog`, `BankConnectionDeleteConfirmModal` and `FundsTransferModal` kept shut | — | Type filter, advanced filter, search, sort, refresh, KPI sidebar, row click and "Abrir cuenta" (open the detail, itself gated), the "Conciliar (N)" pill (navigation to the gated reconciliation tab), copy IBAN; "Reglas de matcheo" per the Match Rule tier (see above) |
+| Accounts list (`AccountsHeaderTable`, ETP-5457) | "+ Nueva cuenta" (`ListView`'s New button, `action-new`; `ListView` hides it itself under `window.readOnly`); row Edit (`account-row-edit-{id}`) and Sync (`account-row-refresh-{id}`) icons; every kebab item except "Abrir cuenta" (`account-row-menu-open-{id}` stays — edit, new movement, transfer, sync, disconnect, reconnect, connect, delete connection, archive / unarchive, delete are not rendered); the name cell's inline "Conectar banco" (`account-sync-connect-{id}`); the row selection checkboxes (`selectable={false}` — their only use was the bulk delete ListView already drops); `NewAccountWizard`, `EditAccountModal`, `ArchiveAccountDialog`, `DeleteAccountDialog`, the disconnect `ConfirmDialog`, `BankConnectionDeleteConfirmModal` and `FundsTransferModal` kept shut | — | Type filter, advanced filter, search, sort, refresh, KPI sidebar, row click and "Abrir cuenta" (open the detail, itself gated), the "Conciliar (N)" pill (navigation to the gated reconciliation tab), copy IBAN; "Reglas de matcheo" per the Match Rule tier (see above) |
 
 **CSV export and navigation keep working.** On Imported statements the export reads the tab's
 selection through its ref; with the checkboxes hidden the selection is always empty, so it exports
@@ -4068,8 +4113,8 @@ bulk delete needs none, since neither its bar nor its dialog is rendered under t
 consumer is the split panel.
 
 On the list side the same optional prop (default `false`, so any other caller is unaffected) was
-added to `AccountsToolbar`, `AccountRowActions`, `AccountRowMenu`, `NameCell` and
-`SyncStatusInline`; `AccountsToolbar` also takes `showMatchingRules` (default `true`).
+added to `AccountRowActions`, `AccountRowMenu`, `NameCell` and
+`SyncStatusInline` (the former `AccountsToolbar` also took it and `showMatchingRules`; since ETP-6815 `ListView` hides New under the tier and `ListToolbarLinks` gates "Reglas de matcheo" from the match-rule menu item).
 `AccountRowMenu`'s write items moved into a local `AccountRowMenuWriteItems` so the tier drops them
 in one place. The quick-actions cell reserves one button under the tier instead of three.
 
@@ -4256,15 +4301,20 @@ Error display: `EditAccountModal` now passes the response's `messageKeys` / `mes
 The account list is audited as the standard DataTable surface behind the exact
 `AccountsHeaderTable` contract slot. Under the shared `grid-column-views` flag
 (enabled by default), personal-view controls are reachable and use the existing
-visibility/order/width persistence contract. Existing column protection still
-applies: account columns carrying `headClass`/`cellClass` remain locked against
-hiding, resizing and reordering by useGridView; admitting the entry point does not
-remove those restrictions. Because this window hides ListView's
-normal toolbar and owns its scrolling, ListView places Columns and Save view in a
-separate region above the grid. The custom account toolbar, selection, row actions
-and scroll ownership retain their existing behavior. Unknown replacement header
-tables fail closed until audited. Automated execution and QA for this integration
-remain pending.
+visibility/order/width persistence contract (ETP-5835). Columns, Save view and the rest of the
+standard bar are ListView's own (see "The Cuentas list bar").
+
+The grid is fully configurable:
+
+- **Reorder, hide and resize** work on every data column. None of them carries `headClass` /
+  `cellClass` any more (those lock a column out of `useGridView`); default widths are `minWidth`
+  values and a width the user drags replaces them.
+- **Cuenta is `required`**: it cannot be hidden from a personal view (same convention as the
+  name / document-number column of Facturas, Pagos and Usuarios). It can still be reordered and resized.
+- **The two filter-only columns (`active` Estado, `iBAN`) are not part of the view.** They are never
+  drawn as grid cells, so ListView excludes any `filterOnly` column from the grid-view columns and from
+  the "Columns" menu; they keep reaching the filter bar through `onColumnsReady`.
+- Unknown replacement header tables fail closed until audited.
 
 ### Reconciliation workspace personal column views
 
