@@ -73,6 +73,25 @@ describe('incidentText390', () => {
     expect(cut).toContain('fm.m390.ident.field.legalRepresentative|{\\"name\\":\\"123Z\\"}');
   });
 
+  describe('NO_BOX', () => {
+    const real = (key, params = {}) => (esES.genericLabels[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '');
+    const textOf = (params) => incidentText390({ origin: 'NO_BOX', severity: 'warn', params, message: 'x' }, real);
+
+    it('with a rate: the file cannot be generated, naming the taxes when the payload has them', () => {
+      const unnamed = textOf({ parameter: 'VAT_SALES', rate: '5.00' });
+      expect(unnamed).toContain('El tipo 5,00 % de VAT_SALES');
+      expect(unnamed).toContain('No se puede generar el fichero');
+      const named = textOf({ parameter: 'VAT_SALES', rate: '5.00', taxes: 'IVA 5%, IVA 5% bis' });
+      expect(named).toContain('No se puede generar el fichero');
+      expect(named).toContain('IVA 5%, IVA 5% bis');
+    });
+
+    it('without a rate (the backend sends it blank): only left out of the boxes', () => {
+      expect(textOf({ parameter: 'VAT_PURCHASE', rate: '' }))
+        .toBe('Un importe de VAT_PURCHASE no tiene casilla en el Modelo 390; se incluye solo en los totales.');
+    });
+  });
+
   it('falls back to the stored message when the code has no translation', () => {
     const missing = (key) => key;
     expect(incidentText390({ origin: 'NEW_RULE', message: 'Fallback text' }, missing)).toBe('Fallback text');

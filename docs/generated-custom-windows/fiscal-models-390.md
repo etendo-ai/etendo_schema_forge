@@ -279,7 +279,10 @@ carries 0 for them.
   <year>" note.
 - **Backend warnings** (`UNSUPPORTED_RATE`, `NO_BOX`) are listed as warning banners above the block
   (they make the classic file fail or differ) and are also incidents: `UNSUPPORTED_RATE` blocking,
-  `NO_BOX` a warning.
+  `NO_BOX` a warning. The `NO_BOX` text depends on its `rate` (`noBoxTextKey390`): with a rate the
+  backend refuses to generate the file (422, ETP-6933), so banner and incident say it cannot be
+  generated until the invoices using that tax are reviewed, naming the tax when `taxes` is present;
+  without a rate the figure is only left out of the boxes.
 - **"Ver facturas":** a calculated cell whose box is in the payload's `invoiceBoxes` (the boxes
   filled from invoices — never a derived total like [47]/[64]/[86]/[108]) carries a small receipt
   button that opens the Facturas tab filtered by that box. It overlays the right edge of the cell

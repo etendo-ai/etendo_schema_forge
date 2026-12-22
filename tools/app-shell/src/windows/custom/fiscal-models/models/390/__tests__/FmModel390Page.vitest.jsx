@@ -217,6 +217,28 @@ describe('FmModel390Page — skeleton', () => {
     expect(screen.getByTestId('FmBoxes390__warnings').textContent).toContain('fm.m390.warning.unsupported_rate');
   });
 
+  describe('NO_BOX banner', () => {
+    const bannerText = (warning) => {
+      i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+      const payload = { ...PAYLOAD, warnings: [{ code: 'NO_BOX', parameter: 'VAT_SALES', ...warning }] };
+      render(<FmModel390Page decl={makeDecl({ _precomputed: payload })} {...props()} />);
+      return screen.getByTestId('FmBoxes390__warnings').textContent;
+    };
+    afterEach(() => { i18nState.ui = null; });
+
+    it.each([[undefined], ['IVA 5%, IVA 5% bis']])('with a rate says the file cannot be generated (taxes: %s)', (taxes) => {
+      const text = bannerText({ rate: '5.00', taxes });
+      expect(text).toContain('El tipo 5,00 % de VAT_SALES');
+      expect(text).toContain('No se puede generar el fichero');
+      if (taxes) expect(text).toContain(taxes);
+    });
+
+    it('without a rate only says the amount is left out of the boxes, with no empty percentage', () => {
+      expect(bannerText({}))
+        .toBe('Un importe de VAT_SALES no tiene casilla en el Modelo 390; se incluye solo en los totales.');
+    });
+  });
+
   it('reads the identification and representative blocks from the organization', () => {
     render(<FmModel390Page decl={makeDecl()} {...props()} />);
     expect(screen.getByTestId('FmBoxes390__nif').textContent).toContain('B12345678');
