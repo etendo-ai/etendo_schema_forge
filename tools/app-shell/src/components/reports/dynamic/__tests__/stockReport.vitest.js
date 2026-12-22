@@ -180,12 +180,23 @@ describe('stock movements', () => {
     expect(movementsSummary([], undefined)).toEqual({ opening: 0, ins: 0, outs: 0, closing: 0 });
   });
 
-  it('movementsSummary: a date range moves opening and closing with it, and is unanswerable outside the period', () => {
-    const period = { dateFrom: '2026-01-01', dateTo: '2026-12-31' };
-    const moves = [{ movement_date: '2026-02-10', qty_in: 5, qty_out: 0 }, { movement_date: '2026-04-10', qty_in: 0, qty_out: 2 }];
-    const summaryOf = (from, to) => movementsSummary(moves, [{ opening_qty: 10 }], scopeRange({ from, to }, period));
-    expect(summaryOf(new Date(2026, 3, 1), new Date(2026, 3, 30))).toEqual({ opening: 15, ins: 0, outs: 2, closing: 13 });
-    expect(summaryOf(new Date(2025, 0, 1), new Date(2025, 0, 31))).toEqual({ opening: null, ins: null, outs: null, closing: null });
+  // Period 2026: opening 10, +5 on 10/02, -2 on 10/04. `from` / `to` are the date filter's bounds (null = open side).
+  const PERIOD = { dateFrom: '2026-01-01', dateTo: '2026-12-31' };
+  const MOVES = [{ movement_date: '2026-02-10', qty_in: 5, qty_out: 0 }, { movement_date: '2026-04-10', qty_in: 0, qty_out: 2 }];
+  const at = (iso) => (iso ? new Date(`${iso}T00:00:00`) : null);
+  it.each([
+    ['only a start: the rows before it move into the opening', '2026-03-01', null, [15, 0, 2, 13], ['2026-03-01', '2026-12-31'], true],
+    ['only an end: the rows after it are left out', null, '2026-03-01', [10, 5, 0, 15], ['2026-01-01', '2026-03-01'], false],
+    ['covering the whole period: nothing is cut', '2025-06-01', '2027-06-01', [10, 5, 2, 13], ['2026-01-01', '2026-12-31'], false],
+    ['on the edges of the period: nothing is cut', '2026-01-01', '2026-12-31', [10, 5, 2, 13], ['2026-01-01', '2026-12-31'], false],
+    ['inside the period', '2026-04-01', '2026-04-30', [15, 0, 2, 13], ['2026-04-01', '2026-04-30'], true],
+    ['with no movement in it: opening equals closing at that point', '2026-03-01', '2026-03-31', [15, 0, 0, 15], ['2026-03-01', '2026-03-31'], true],
+    ['before the period: unanswerable', '2025-01-01', '2025-01-31', [null, null, null, null], ['2026-01-01', '2026-12-31'], false],
+    ['after the period: unanswerable', '2027-01-01', null, [null, null, null, null], ['2026-01-01', '2026-12-31'], false],
+  ])('movementsSummary with a date range %s', (_name, from, to, [opening, ins, outs, closing], [dateFrom, dateTo], cutsStart) => {
+    const scope = scopeRange({ from: at(from), to: at(to) }, PERIOD);
+    expect(movementsSummary(MOVES, [{ opening_qty: 10 }], scope)).toEqual({ opening, ins, outs, closing });
+    expect(scope).toMatchObject({ active: true, outside: opening === null, cutsStart, dateFrom, dateTo });
   });
 
   it('filterMovements: by direction and by date range; no text is searched', () => {

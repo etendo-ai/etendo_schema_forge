@@ -414,17 +414,27 @@ describe('inventory-stock-report — the dynamic view is added to the contract, 
   });
 
   // ETP-6711: a stockable product with no m_transaction at all is a leaf of its own, and the movements are no longer cut at the dates.
-  it('lists the never-moved stockable products as no_history leaves after the costs, and no longer cuts the movements at the later date', () => {
+  it('lists the never-moved stockable products as no_history leaves, and no longer cuts the movements at the later date', () => {
     const sql = CONTRACT.sql.query;
-    const neverMoved = sql.slice(sql.indexOf('never_moved AS ('), sql.indexOf('SELECT wh.m_warehouse_id'));
+    const neverMoved = sql.slice(sql.indexOf('never_moved AS ('), sql.indexOf('costs AS MATERIALIZED'));
     assert.match(neverMoved, /p\.isstocked = 'Y'/);
     assert.match(neverMoved, /p\.producttype = 'I'/);
     assert.match(neverMoved, /NOT EXISTS \(SELECT 1 FROM m_transaction t WHERE t\.m_product_id = p\.m_product_id\)/);
     assert.match(sql, /true AS no_history FROM never_moved n/);
     assert.match(sql, /false AS no_history FROM scoped x/);
-    assert.ok(sql.indexOf('never_moved AS (') > sql.indexOf('costs AS MATERIALIZED'), 'never_moved is placed after costs');
     const tx = sql.slice(sql.indexOf('tx AS ('), sql.indexOf('scoped AS ('));
     assert.doesNotMatch(tx, /lim_max/);
+  });
+
+  it('costs the never-moved products only when the zero stock is listed, and answers their value as 0 x cost (null without a cost)', () => {
+    const sql = CONTRACT.sql.query;
+    // `costs` reads `never_moved`, so that CTE has to be declared first.
+    assert.ok(sql.indexOf('never_moved AS (') < sql.indexOf('costs AS MATERIALIZED'));
+    assert.match(sql, /UNION SELECT n\.m_product_id FROM never_moved n WHERE '__INCLUDEZEROSTOCK__' = 'true'\) pr/);
+    const leaves = sql.slice(sql.indexOf("UNION ALL SELECT ''::varchar"));
+    assert.match(leaves, /cs\.cost AS unit_cost, 0::numeric \* cs\.cost AS value,/);
+    assert.match(leaves, /cs\.cost_ref AS unit_cost_ref, 0::numeric \* cs\.cost_ref AS value_ref,/);
+    assert.match(leaves, /LEFT JOIN costs cs ON cs\.m_product_id = n\.m_product_id/);
   });
 
   it('has no unguarded cast of an optional date (a blank compare date must not break the plan)', () => {
@@ -433,7 +443,7 @@ describe('inventory-stock-report — the dynamic view is added to the contract, 
   });
 
   it('declares the labels the groups templates print, in both languages', () => {
-    for (const key of ['groupsConcept', 'groupsUnits', 'groupsUom', 'groupsMixedUom', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory', 'groupsNoHistory', 'groupsNoHistoryNote', 'groupsKpiNoHistory', 'groupsAvgCostRef', 'hdrWarehouse', 'hdrCategory', 'hdrCode', 'hdrProduct']) {
+    for (const key of ['groupsConcept', 'groupsUnits', 'groupsUom', 'groupsMixedUom', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoStock', 'groupsNoCategory', 'groupsNoHistory', 'groupsNoHistoryNote', 'groupsKpiNoHistory', 'groupsAvgCostRef', 'hdrWarehouse', 'hdrCategory', 'hdrCode', 'hdrProduct']) {
       assert.ok(CONTRACT.labels[key]?.en_US && CONTRACT.labels[key]?.es_ES, key);
     }
     // CP-27: the column is "Coste" / "Cost" (the PO's wording), not "Coste medio".
@@ -496,7 +506,7 @@ const L = (extra) => ({
   groupsConcept: 'Concepto', groupsUnits: 'Cantidad', groupsUom: 'Unidad', groupsMixedUom: 'Unidades de medida distintas', groupsAvgCost: 'Coste', groupsValue: 'Valor',
   groupsUnitsRef: 'Uds. comp.', groupsUnitsVar: 'Var. uds.', groupsUnitsVarPct: 'Var. % uds.', groupsValueRef: 'Valor comp.',
   groupsValueVar: 'Var. valor', groupsValueVarPct: 'Var. % valor', groupsAvgCostRef: 'Coste comparado',
-  groupsTotal: 'Total', groupsSoldOut: 'Agotado', groupsNoCategory: 'Sin categoría', groupsComparedWith: 'Comparado con',
+  groupsTotal: 'Total', groupsSoldOut: 'Agotado', groupsNoStock: 'Sin stock', groupsNoCategory: 'Sin categoría', groupsComparedWith: 'Comparado con',
   groupsVar: 'Var.', groupsVarPct: 'Var. %',
   groupsKpiValue: 'Valor del stock', groupsKpiWithStock: 'Productos con stock', groupsKpiWithoutStock: 'Productos sin stock', groupsKpiOf: 'de', groupsKpiVs: 'vs',
   groupsValuationNote: 'Valoración a coste medio ponderado a la fecha del stock', groupsValuationNoteCompared: ' (y a la de comparación)',
@@ -583,6 +593,20 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
     assert.match(html, />SK-3 <span class="row-name">Sofá<\/span><span class="no-history">/); // the code stays outside the bold span, the tag after it
     assert.match(html, /\.stock-tree \.row-name \{ font-weight: 600; \}/);
     assert.match(html, /\.stock-tree \.group \.row-name \{ font-weight: 700; \}/);
+  });
+
+  it('tags an item with quantity 0 as "Sin stock", unless it is sold out or never moved; a group is never tagged', () => {
+    const rows = [
+      { type: 'group', groupType: 'warehouse', name: 'Grupo', indent: 0, product_value: '', ...figs(0, 0) },
+      { type: 'item', name: 'Vacio', product_value: 'SK-1', indent: 1, unit_cost: 1, ...figs(0, 0) },
+      { type: 'item', name: 'Con', product_value: 'SK-2', indent: 1, unit_cost: 1, ...figs(5, 5) },
+      { type: 'item', name: 'Vendido', product_value: 'SK-3', indent: 1, unit_cost: 1, ...figs(0, 0, { qty: 4, value: 4 }) },
+      { type: 'item', name: 'Sofá', product_value: 'SK-4', indent: 1, unit_cost: 1, noHistory: true, ...figs(0, 0) },
+    ].map(withKinds);
+    const html = renderGroups('template-groups.hbs', groupsMeta({}, rows), rows);
+    const tagsOf = (name) => [...html.split(`<span class="row-name">${name}</span>`)[1].split('</td>')[0].matchAll(/<span class="(no-stock|sold-out|no-history)">/g)].map((m) => m[1]);
+    assert.deepEqual(['Grupo', 'Vacio', 'Con', 'Vendido', 'Sofá'].map(tagsOf), [[], ['no-stock'], [], ['sold-out'], ['no-history']]);
+    assert.match(html, /<span class="no-stock">Sin stock<\/span>/);
   });
 
   it('adds the compared columns only when comparing, with an em dash where there is no percentage', () => {
@@ -882,7 +906,8 @@ describe('inventory-stock-report — the cost of a product with no stock in the 
   ].map(withKinds).map((r) => ({ ...r, group: 'Almacén A', printCode: r.product_value, printName: r.name, warehouse_name: 'Almacén A', product_name: r.name }));
   const meta = groupsMeta({ groupsTotals: withKinds({ ...figs(5, 50), itemCount: 3, uom: 'Ud' }) }, ROWS_Z);
   const lines = (csv) => csv.split('\n').filter((l) => l.trim() !== '');
-  const cells = (html, name) => [...html.split(new RegExp(`${name}(?:</span>)?</td>`))[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  // A zero-stock item carries the "Sin stock" tag between its name and the end of the cell.
+  const cells = (html, name) => [...html.split(new RegExp(`${name}(?:</span>)?(?:<span class="no-stock">Sin stock</span>)?</td>`))[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
 
   it('PDF: the zero-stock item prints its cost and a 0,00 value, one with no cost prints "—", the group and the Total stay blank', () => {
     const html = renderGroups('template-groups.hbs', meta, ROWS_Z);
@@ -1029,29 +1054,38 @@ describe('inventory-stock-report — products with no stock history in the templ
   });
 
   describe('template-groups.hbs (PDF)', () => {
-    const noHistory = { noHistory: true, uom: 'Ud', ...figs(0, 0) };
-    const rows = [
-      { type: 'group', groupType: 'warehouse', name: 'Sin historial de stock', note: 'Nunca tuvieron entradas ni salidas', indent: 0, product_value: '', ...noHistory },
-      { type: 'item', name: 'Sofá', product_value: 'SK-3', indent: 1, unit_cost: 0, ...noHistory },
-    ].map(withKinds);
-    const meta = (over) => groupsMeta({ labels: L({ groupsNoHistory: TAG }), groupsTotals: withKinds({ ...figs(0, 0), itemCount: 1, uom: 'Ud' }), ...over }, rows);
+    // What the builder hands the template for a never-moved leaf and its synthetic group: quantity 0, and the value 0 with a
+    // cost (also at the compared date), null without one.
+    const rowsFor = (cost, compare) => {
+      const value = cost === null ? null : 0;
+      const figures = figs(0, value, compare ? { qty: 0, value } : undefined);
+      return [
+        { type: 'group', groupType: 'warehouse', name: 'Sin historial de stock', note: 'Nunca tuvieron entradas ni salidas', indent: 0, product_value: '', noHistory: true, uom: 'Ud', ...figures },
+        { type: 'item', name: 'Sofá', product_value: 'SK-3', indent: 1, unit_cost: cost, unit_cost_ref: compare ? cost : null, noHistory: true, uom: 'Ud', ...figures },
+      ].map((r) => withKinds(cost === null ? { ...r, valueVariation: null } : r));
+    };
+    const render6711 = (cost, compare) => {
+      const rows = rowsFor(cost, compare);
+      const totals = withKinds({ ...figs(0, cost === null ? null : 0), itemCount: 1, uom: 'Ud' });
+      return renderGroups('template-groups.hbs', groupsMeta({ labels: L({ groupsNoHistory: TAG }), groupsTotals: totals, groupsCompare: compare }, rows), rows);
+    };
     const cellsOf = (html, name) => [...html.split(`${name}`)[1].split('</tr>')[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
 
-    it('the item wears the tag and the group prints its note; cost and value are "—" even when they arrive as 0', () => {
-      const html = renderGroups('template-groups.hbs', meta(), rows);
-      assert.match(html, /<span class="no-history">Sin historial de stock<\/span>/);
-      assert.match(html, /<div class="row-note">Nunca tuvieron entradas ni salidas<\/div>/);
-      assert.deepEqual(cellsOf(html, '>SK-3 <span class="row-name">Sofá').slice(-2), ['—', '—']); // cost, value (a zero would read 0,00)
-      assert.deepEqual(cellsOf(html, '>Sin historial de stock').slice(-1), ['—']); // the group's value
-    });
-
-    it('with a comparison the value block of the no-history item is "—" for the figure and the compared one', () => {
-      const cmpRows = rows.map((r) => withKinds({ ...r, qty_ref: 0, value_ref: 0, valueVariation: 0, valueVariationPct: null }));
-      const html = renderGroups('template-groups.hbs', meta({ groupsCompare: true }), cmpRows);
-      const valueBlock = cellsOf(html, '>SK-3 <span class="row-name">Sofá').slice(-4);
-      assert.deepEqual(valueBlock.slice(0, 2), ['—', '—']); // value now, value at the compared date
-      assert.doesNotMatch(valueBlock.join(' '), /0,00/);
-    });
+    for (const [name, cost, compare, itemCells, groupValue] of [
+      ['with a cost', 12.5, false, ['12,50', '0,00'], '0,00'],
+      ['without a cost', null, false, ['—', '—'], '—'],
+      // Comparing: cost, compared cost, value, compared value, Var. ("—" for no change) and Var. % (no base).
+      ['with a cost, comparing', 12.5, true, ['12,50', '12,50', '0,00', '0,00', '—', '—'], null],
+      ['without a cost, comparing', null, true, ['—', '—', '—', '—', '—', ''], null],
+    ]) {
+      it(`a never-moved product ${name}: tagged, the group prints its note, cost and value read ${itemCells[0]}`, () => {
+        const html = render6711(cost, compare);
+        assert.match(html, /<span class="no-history">Sin historial de stock<\/span>/);
+        assert.match(html, /<div class="row-note">Nunca tuvieron entradas ni salidas<\/div>/);
+        assert.deepEqual(cellsOf(html, '>SK-3 <span class="row-name">Sofá').slice(-itemCells.length), itemCells);
+        if (groupValue) assert.equal(cellsOf(html, '>Sin historial de stock').at(-1), groupValue);
+      });
+    }
   });
 });
 
@@ -1071,7 +1105,7 @@ describe('inventory-stock-report — contract SQL no_history reaches the groups 
     assert.match(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).sql.query, /AS no_history\b/);
   });
 
-  it('CSV and Excel print the never-moved leaf as quantity 0 with an empty warehouse, cost and value, never "—"', () => {
+  it('CSV and Excel print the never-moved leaf with no cost as quantity 0 with an empty warehouse, cost and value, never "—"', () => {
     const csv = renderGroups('template-groups-csv.hbs', meta(), items).split('\n').filter((l) => l.includes('SK-3'));
     assert.deepEqual(csv, [';SK-3;Sofá;0,00;Ud;;']);
     const xlsx = renderGroups('template-groups-excel.hbs', meta(), items);
