@@ -130,13 +130,15 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
     return null;
   };
 
+  const limitsFor = profile => config[profile === 'standard' ? 'standard' : 'trial'];
+
   return {
     /**
      * @param {{accountKey: string, tenantKey: string, profile: 'trial'|'standard', mode?: 'chat'|'page-help'}} request
      * @returns refusal `{ok:false,status,code,scope,retryAfterSec,headers}` or `{ok:true,headers,release}`
      */
     admit({ accountKey, tenantKey, profile, mode = 'chat' }) {
-      const limits = config[profile === 'standard' ? 'standard' : 'trial'];
+      const limits = limitsFor(profile);
       const t = now();
       const account = touch(`a:${accountKey}`);
       const tenant = touch(`t:${tenantKey}`);
@@ -176,15 +178,7 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
       touch(`t:${tenantKey}`).charges.push([t, amount]);
       evict();
     },
-    /** The account's quota headers right now (for a refusal that happens before `admit`, e.g. size). */
-    headersFor({ accountKey, profile }) {
-      const limits = config[profile === 'standard' ? 'standard' : 'trial'];
-      const t = now();
-      const account = touch(`a:${accountKey}`);
-      prune(account, t);
-      return quotaHeaders(limits, account, t);
-    },
-    limitsFor(profile) { return config[profile === 'standard' ? 'standard' : 'trial']; },
+    limitsFor,
     get size() { return entries.size; },
   };
 }

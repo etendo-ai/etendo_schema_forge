@@ -412,11 +412,34 @@ function logLimit(req, kind, subject, scope) {
   log('warn', 'ai limit', { request_id: req.requestId, kind, scope, profile: subject.profile, account_hash: shortHash(subject.accountKey) });
 }
 
-/** Answer a refusal with its headers, then drain the unread body so the socket is not left hanging. */
-function refuseChat(req, res, refusal, subject, extraHeaders = {}) {
+/** Answer a refusal with its headers and close the connection. */
+function refuseChat(req, res, refusal, subject) {
   logLimit(req, refusal.code, subject, refusal.scope);
-  json(res, refusal.status, { error: refusal.message || 'AI usage limit reached', code: refusal.code }, { ...refusal.headers, ...extraHeaders, Connection: 'close' });
+  json(res, refusal.status, { error: refusal.message || 'AI usage limit reached', code: refusal.code }, { ...refusal.headers, Connection: 'close' });
   req.resume();
+}
+
+/**
+ * Admission and size check of one chat request. Answers the refusal itself (429, or 413 for a too long prompt)
+ * and returns false; otherwise the slot is released when the response ends and the quota headers are set.
+ * Page help sends the screen's DOM as its text, so only a chat is size-checked.
+ */
+function applyUsageLimits(req, res, body, subject) {
+  const pageHelp = body.mode === 'page-help';
+  const admission = usageLimiter.admit({ ...subject, mode: pageHelp ? 'page-help' : 'chat' });
+  if (!admission.ok) {
+    refuseChat(req, res, admission, subject);
+    return false;
+  }
+  // The slot is freed on the first of finish / close (a finished stream, an error or an abort), once.
+  res.once('finish', admission.release);
+  res.once('close', admission.release);
+  for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
+  const violation = pageHelp ? null : promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
+  if (!violation) return true;
+  logLimit(req, violation.code, subject, 'prompt');
+  json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
+  return false;
 }
 
 const historyConfig = historyConfigFromEnv();
@@ -484,17 +507,7 @@ export async function handleChat(req, res) {
   const declaredBytes = Number(req.headers['content-length']);
   const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(accountCaps).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
-  const admission = usageLimiter.admit({ ...subject, mode: body.mode === 'page-help' ? 'page-help' : 'chat' });
-  if (!admission.ok) return refuseChat(req, res, admission, subject);
-  // The slot is freed on the first of finish / close (a finished stream, an error or an abort), once.
-  res.once('finish', admission.release);
-  res.once('close', admission.release);
-  for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
-  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
-  if (violation) {
-    logLimit(req, violation.code, subject, 'prompt');
-    return json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
-  }
+  if (!applyUsageLimits(req, res, body, subject)) return;
   if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
     return json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
   }

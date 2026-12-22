@@ -835,8 +835,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (!pageHelpChat.error || !pageHelpPendingRef.current) return;
     pageHelpPendingRef.current = false;
     setPageHelpActive(false);
-    setPageHelpError(pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
-  }, [pageHelpChat.error]);
+    const code = copilotLimitCode(pageHelpChat.error);
+    setPageHelpError(code ? ui(LIMIT_ERROR_KEYS[code]) : pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
+  }, [pageHelpChat.error, ui]);
 
   // When each message happened: the server's time for history, first sight for live ones. Lets the
   // replies of a person from support be placed in order among them (11-26).
@@ -1082,6 +1083,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, rateMessage, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
 
   const limitCode = copilotLimitCode(chat.error);
+  const pageHelpLimitCode = copilotLimitCode(pageHelpChat.error);
   return {
     messages,
     input,
@@ -1097,7 +1099,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     isLoadingConversations: history.isLoadingConversations,
     isLoadingArchivedConversations: history.isLoadingArchivedConversations,
     pageHelpSuggestion,
-    pageHelpError: pageHelpError || pageHelpChat.error?.message || '',
+    pageHelpError: pageHelpError || (pageHelpLimitCode ? ui(LIMIT_ERROR_KEYS[pageHelpLimitCode]) : pageHelpChat.error?.message) || '',
     pageHelpActive,
     pageHelpLoading: pageHelpActive || pageHelpChat.status === 'submitted' || pageHelpChat.status === 'streaming',
     actions,

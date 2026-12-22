@@ -204,11 +204,11 @@ test('the turn watchdog replaces the old 60 s timeout only with unified or nativ
 });
 
 /** One chat POST of a user, with the headers of the answer. */
-async function postChat(bffPort, cookie, text, session = SESSION) {
+async function postChat(bffPort, cookie, text, session = SESSION, extra = {}) {
   const answer = await fetch(`http://127.0.0.1:${bffPort}/api/ai/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Go-CSRF': 'c', Origin: 'https://app.etendo.cloud', 'x-opencode-session': session },
-    body: JSON.stringify({ messages: say(text) }),
+    body: JSON.stringify({ messages: say(text), ...extra }),
   });
   const body = await answer.text();
   return { status: answer.status, headers: answer.headers, body };
@@ -252,6 +252,21 @@ test('usage limits: a prompt over the size limit is refused with 413 before any 
       assert.equal(answer.status, 413);
       assert.equal(JSON.parse(answer.body).code, 'ai_prompt_too_large');
       assert.equal(model.requests.length, 0, 'no model call was made');
+    } finally {
+      bff.close();
+    }
+  });
+});
+
+test('usage limits: page help is not size-checked, its text is the screen DOM', async () => {
+  await withWorld({ unified: false, native: false }, async ({ core }) => {
+    Object.assign(core.state, { trial: true, account: 'USERTRIAL3', tenant: 'CLIENTTRIAL3' });
+    const bff = createServer();
+    await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+    try {
+      const dom = `Screen: ${'{"tag":"button"} '.repeat(2_000)}`; // ~34 KB, over the trial prompt limit
+      const answer = await postChat(bff.address().port, '__Host-go_session=trial-help', dom, SESSION, { mode: 'page-help' });
+      assert.equal(answer.status, 200);
     } finally {
       bff.close();
     }
