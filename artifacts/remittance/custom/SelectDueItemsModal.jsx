@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast, notifyAfterReload } from '@/lib/notify.jsx';
+import { toast } from '@/lib/notify.jsx';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { DocumentPickerModal } from '@/components/contract-ui/DocumentPickerModal.jsx';
@@ -84,11 +84,9 @@ function buildColumns(ui, locale) {
  * current line amount; the others start at their outstanding. Each picked due carries an «A
  * remesar» amount, capped at its outstanding. Confirming sends the difference in ONE
  * `syncDueItems` call (new and changed dues in `items`, unchecked included dues in `remove`),
- * toasts what changed and hands control back through `onSuccess` so the caller refreshes. A caller whose refresh is a
- * full page reload passes `reloadsAfterSuccess`: the toast is then parked (`notifyAfterReload`) and shown by the
- * reloaded page.
+ * toasts what changed and hands control back through `onSuccess` so the caller refreshes in place.
  */
-export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle, expectedDate, onClose, onSuccess, reloadsAfterSuccess = false }) {
+export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle, expectedDate, onClose, onSuccess }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -149,10 +147,7 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
       // Figma: a bold title followed, on the same line, by the counts (AppToast `content`).
       const title = ui('remittanceDueItemsSyncedTitle');
       const content = ui('remittanceDueItemsSyncedContent', result);
-      // A caller that reloads the page right after `onSuccess` (the detail's bottom panel) would destroy the toast
-      // in milliseconds: it is parked and shown by the reloaded page. Without a reload it is shown at once.
-      if (reloadsAfterSuccess) notifyAfterReload('success', title, { content });
-      else toast.success(title, { content });
+      toast.success(title, { content });
       onSuccess?.(result);
     } catch (err) {
       toast.error(dueItemsErrorMessage(err.body, ui, 'remittanceDueItemsSyncError'));

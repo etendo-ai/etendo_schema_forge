@@ -530,7 +530,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicStockTable__noStock')).toHaveCount(0);
       await expect(page.getByTestId('DynamicStockTable__note')).toHaveText(NOTE);
       await expect(sofa.getByTestId('DynamicStockTable__unitsDrill')).toHaveCount(0);
-      await expect(sofa.getByTestId('DynamicStockTable__value')).toHaveText('—');
+      await expect(sofa.locator('td').last()).toHaveText('—'); // the value: the last column, without a test id of its own
       await expect(sofa.getByTestId('DynamicStockTable__avgCost')).toHaveText('—');
       await expect(page.getByTestId('DynamicStockKpis__noHistory')).toBeVisible();
       // The picked product resolves its name through the stockable selector, never the contract's `product` one.

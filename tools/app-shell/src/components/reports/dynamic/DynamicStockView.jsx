@@ -170,7 +170,8 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     [state.orgId, state.dateTo, compareDate, state.groupBy, state.thenBy, state.sortBy, state.sortDir, state.includeZeroStock, state.M_Warehouse_ID, state.M_Product_Category_ID, state.M_Product_ID],
   );
   const paramsKey = JSON.stringify(queryParams);
-  const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, required: STOCK_REQUIRED_PARAMS });
+  // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
+  const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, required: STOCK_REQUIRED_PARAMS, debounceMs: 0 });
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode, specName: TELEMETRY_SPEC_NAME });
 
   // The template's state (ETP-6511): the panel hides on a button or when a comparison turns on (the contract's
