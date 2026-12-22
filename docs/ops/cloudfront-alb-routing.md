@@ -240,37 +240,74 @@ Apply in that order, one environment at a time.
 
 ### Apply
 
-Run from the repository root. Set the three values from the table first.
+Run the blocks in `bash`, from the repository root. Set the three values from the table first. Each block runs in a subshell that stops at the first error.
+
+Rollback sources are kept in `$HOME/cf-guard/$DIST_ID`, one directory per distribution. A re-run never overwrites them, so after a partial failure run "Apply" again from the first block. Run "Rollback" from the same user account. After a completed rollback, rename that directory before applying again.
 
 ```bash
 export AWS_PROFILE=go AWS_REGION=eu-west-3
 DIST_ID=E2KW4F1IFBTHJY
 FN=etendo-path-rewrite-experimental
 BACKOFFICE_HOST=replace-me
-mkdir -p /tmp/cf-guard && cd /tmp/cf-guard && REPO="$OLDPWD"
+
+(
+set -euo pipefail
+GUARD="$HOME/cf-guard/$DIST_ID"
+mkdir -p "$GUARD" && cd "$GUARD"
 
 # 1. Precondition: the backoffice host must NOT be served by this distribution.
 aws cloudfront get-distribution --id "$DIST_ID" --query 'Distribution.DistributionConfig.Aliases.Items'
 dig +short "$BACKOFFICE_HOST"    # must not be this distribution's *.cloudfront.net
 
-# 2. Snapshot (rollback source) and inspect the behaviors.
-aws cloudfront get-distribution-config --id "$DIST_ID" > dist-before.json
-jq '.DistributionConfig.CacheBehaviors.Items[] | {PathPattern, TargetOriginId, FunctionAssociations}' dist-before.json
+# 2. Snapshot once (rollback source) and inspect the current behaviors.
+if [ ! -f dist-before.json ]; then
+  aws cloudfront get-distribution-config --id "$DIST_ID" > dist-before.tmp
+  mv dist-before.tmp dist-before.json
+fi
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
+jq '.DistributionConfig.CacheBehaviors.Items[] | {PathPattern, TargetOriginId, FunctionAssociations}' dist-current.json
+)
 ```
 
 Stop if `/etendo/*`, `/mcp`, `/oauth2/*` or another behavior under `/etendo/` already has a **different** viewer-request function (only one is allowed, so the two must be merged first), or if any of them uses a Lambda@Edge viewer-request. Stop too if another behavior reaches the core Tomcat.
 
 ```bash
-# 3. Upload the code to the DEVELOPMENT stage, keeping the LIVE code for rollback.
-if aws cloudfront describe-function --name "$FN" > fn.json 2>/dev/null; then
-  aws cloudfront get-function --name "$FN" --stage LIVE fn-before.js
+(
+set -euo pipefail
+REPO="$(git rev-parse --show-toplevel)"
+CODE="$REPO/infra/cloudfront-functions/etendo-path-rewrite.js"
+[ -f "$CODE" ] || { echo "STOP: run from the repository root; $CODE not found" >&2; exit 1; }
+cd "$HOME/cf-guard/$DIST_ID"
+
+if aws cloudfront describe-function --name "$FN" > fn.json 2> fn.err; then
+  EXISTS=yes
+elif grep -q NoSuchFunctionExists fn.err; then
+  EXISTS=no
+else
+  cat fn.err >&2
+  exit 1
+fi
+
+# 3. First run only: record whether the function existed and keep its LIVE code.
+if [ ! -f fn-state ]; then
+  if [ "$EXISTS" = yes ]; then
+    aws cloudfront get-function --name "$FN" --stage LIVE fn-before.tmp > /dev/null
+    mv fn-before.tmp fn-before.js
+    echo existed > fn-state
+  else
+    echo created > fn-state
+  fi
+fi
+
+# Upload the code to the DEVELOPMENT stage.
+if [ "$EXISTS" = yes ]; then
   aws cloudfront update-function --name "$FN" --if-match "$(jq -r .ETag fn.json)" \
     --function-config "$(jq -c .FunctionSummary.FunctionConfig fn.json)" \
-    --function-code "fileb://$REPO/infra/cloudfront-functions/etendo-path-rewrite.js" > fn-new.json
+    --function-code "fileb://$CODE" > fn-new.json
 else
   aws cloudfront create-function --name "$FN" \
     --function-config Comment=ETP-6790,Runtime=cloudfront-js-2.0 \
-    --function-code "fileb://$REPO/infra/cloudfront-functions/etendo-path-rewrite.js" > fn-new.json
+    --function-code "fileb://$CODE" > fn-new.json
 fi
 
 # 4. Test in DEVELOPMENT: expect statusCode 404 for the first URI, a forwarded request for the second.
@@ -285,20 +322,22 @@ done
 aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
 FN_ARN=$(aws cloudfront describe-function --name "$FN" --stage LIVE --query 'FunctionSummary.FunctionMetadata.FunctionARN' --output text)
 
-# 6. Attach it to every behavior that reaches Tomcat.
+# 6. Attach it to every behavior that reaches Tomcat, starting from the current config.
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
 jq --arg arn "$FN_ARN" '
   .DistributionConfig
   | .CacheBehaviors.Items |= map(
       if (.PathPattern == "/mcp" or .PathPattern == "/oauth2/*" or (.PathPattern | startswith("/etendo/")))
       then .FunctionAssociations = {Quantity: 1, Items: [{EventType: "viewer-request", FunctionARN: $arn}]}
       else . end)
-' dist-before.json > dist-after.json
-diff <(jq -S .DistributionConfig dist-before.json) <(jq -S . dist-after.json)   # review: only FunctionAssociations
+' dist-current.json > dist-after.json
+diff <(jq -S .DistributionConfig dist-current.json) <(jq -S . dist-after.json) || true   # review: only FunctionAssociations
 
 # Stop if the diff removes an existing viewer-response association: step 6 replaces the whole list.
-aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-before.json)" \
+aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-current.json)" \
   --distribution-config file://dist-after.json > /dev/null
 aws cloudfront wait distribution-deployed --id "$DIST_ID"
+)
 ```
 
 ### Verify
@@ -325,20 +364,46 @@ Then, in a browser on the public host: log in, reload (the session persists), op
 
 ### Rollback
 
+Set the values for the environment being rolled back. It restores only the function associations of the guarded behaviors, so later unrelated distribution changes are kept.
+
 ```bash
-cd /tmp/cf-guard
-# Distribution: restore the previous associations.
-jq .DistributionConfig dist-before.json > dist-rollback.json
-aws cloudfront update-distribution --id "$DIST_ID" \
-  --if-match "$(aws cloudfront get-distribution-config --id "$DIST_ID" --query ETag --output text)" \
+export AWS_PROFILE=go AWS_REGION=eu-west-3
+DIST_ID=E2KW4F1IFBTHJY
+FN=etendo-path-rewrite-experimental
+
+(
+set -euo pipefail
+cd "$HOME/cf-guard/$DIST_ID"
+[ -f dist-before.json ] || { echo "STOP: no snapshot in $PWD" >&2; exit 1; }
+
+# Distribution: restore the previous associations onto the current config.
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
+jq --slurpfile before dist-before.json --arg fn "$FN" '
+  ($before[0].DistributionConfig.CacheBehaviors.Items
+    | map({key: .PathPattern, value: .FunctionAssociations}) | from_entries) as $old
+  | .DistributionConfig
+  | .CacheBehaviors.Items |= map(
+      if (.PathPattern == "/mcp" or .PathPattern == "/oauth2/*" or (.PathPattern | startswith("/etendo/")))
+      then
+        if $old[.PathPattern] != null then .FunctionAssociations = $old[.PathPattern]
+        else
+          [(.FunctionAssociations.Items // [])[] | select(.FunctionARN | endswith("function/" + $fn) | not)] as $keep
+          | .FunctionAssociations = {Quantity: ($keep | length), Items: $keep}
+        end
+      else . end)
+' dist-current.json > dist-rollback.json
+aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-current.json)" \
   --distribution-config file://dist-rollback.json > /dev/null
 aws cloudfront wait distribution-deployed --id "$DIST_ID"
 
-# Function: republish the previous code (skip if step 3 created the function).
-aws cloudfront describe-function --name "$FN" > fn.json
-aws cloudfront update-function --name "$FN" --if-match "$(jq -r .ETag fn.json)" \
-  --function-config "$(jq -c .FunctionSummary.FunctionConfig fn.json)" --function-code fileb://fn-before.js > fn-new.json
-aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
+# Function: republish the previous code. A function created by "Apply" is left published and unattached.
+if [ -f fn-state ] && [ "$(cat fn-state)" = existed ]; then
+  aws cloudfront describe-function --name "$FN" > fn.json
+  aws cloudfront update-function --name "$FN" --if-match "$(jq -r .ETag fn.json)" \
+    --function-config "$(jq -c .FunctionSummary.FunctionConfig fn.json)" --function-code fileb://fn-before.js > fn-new.json
+  aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
+fi
+)
 ```
 
 The April 2026 runbooks below set `FunctionAssociations` to zero on `/etendo/*`. Re-running them after this guard removes it: repeat "Apply" afterwards.
