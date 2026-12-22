@@ -1084,6 +1084,19 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must revalidate it (with the `ETag` Express sends) before reuse |
 | Authentication to read (gateway) | not applicable | None: these routes are registered on the HTTP adapter outside `PublicApiKeyGuard` |
 
+### Documentation page (`/api`, `/docs`)
+
+`gateway/src/docs/docs-page.ts` builds one HTML page at startup and serves it on both paths without an API key: a header, the beta notice and Scalar, which reads `/api/openapi.json`. It follows the etendo.ai brand manual in light (the default) and dark mode.
+
+| Part | Where | Rule |
+|------|-------|------|
+| Scalar | `docs-page.ts` | Pinned version loaded from jsDelivr with its SRI hash; change both together. It is the only request the page makes to another origin when it loads: Scalar's default fonts (`fonts.scalar.com`) are off. Scalar's agent and developer tools, which it shows on local hosts only and which send the document to its services, are off too. The *Open API Client* link to `client.scalar.com` remains; it opens only when clicked. |
+| Scalar theme | `gateway/public/docs/scalar-theme.css` | Passed as `customCss`. Sets `--scalar-*` variables, not Scalar's internal classes. |
+| Header and notice | `gateway/public/docs/shell.css` | Follow the mode through the `dark-mode` class Scalar puts on `<body>`. A small inline script applies the saved mode (`localStorage.colorMode`, written by Scalar) before Scalar loads. |
+| Fonts, logos, favicon | `gateway/public/docs/` | Inlined in the page as data URIs. The fonts (Plus Jakarta Sans and Space Mono, Regular and Bold) are woff2 subsets with Latin and Spanish characters, about 48 KB in all, under the OFL licenses next to them. The logos are the official files, unmodified. |
+
+**Do not move the assets to their own URL without a routing change.** In production only `/api`, `/api/openapi.json` and `/api/v1/*` reach the gateway ([cloudfront-alb-routing.md](ops/cloudfront-alb-routing.md)); any other path under `/api/` is answered by another service, and `/api/v1/` belongs to the resources. For the same reason `/docs` serves this page only when the gateway is reached directly: on `app.etendo.ai` it returns the app.
+
 ### Endpoint matrix
 
 | Route | In the Etendo document | In the gateway document | Implemented in |
@@ -1095,7 +1108,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | `/sws/neo/{spec}/{entity}` and sub-routes | Yes, per active spec | No | `NeoServlet` |
 | `/api/v1/{resource}` and nested child routes | No | Yes, per manifest entity | `gateway/` |
 | `/api/v1/custom-fields`, `/api/v1/custom-fields/{id}` (GET) | No | Yes, when some resource carries custom fields | `gateway/` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) |
-| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/main.ts` |
+| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/openapi/register-openapi-routes.ts`, `gateway/src/docs/docs-page.ts`, `gateway/src/main.ts` |
 
 `/oauth2/api-keys` in the Etendo document (`NeoOpenAPIEndpoint.addPublicApiKeyPaths`):
 
