@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCustomFieldColumns,
+  columnsForJunction,
   customFieldQueryColumn,
   customFieldExtraColumnsProp,
   customFieldValue,
@@ -219,6 +220,32 @@ describe('mergeAttrFilterSegments', () => {
     assert.equal(mergeAttrFilterSegments('&&'), null);
     assert.equal(mergeAttrFilterSegments(null), null);
     assert.equal(mergeAttrFilterSegments(''), '');
+  });
+});
+
+describe('columnsForJunction', () => {
+  const native = { key: 'name' };
+  const columns = [native, ...buildCustomFieldColumns([{ id: 'C', dataType: 'T', name: 'C' }], 'en_US')];
+
+  it('returns the same columns for any junction but OR', () => {
+    for (const rowOperator of ['and', undefined]) {
+      assert.equal(columnsForJunction(columns, rowOperator), columns);
+    }
+  });
+
+  it('under OR turns a custom-field condition into an attrFilter criteria leaf instead of a query param', () => {
+    const [keptNative, custom] = columnsForJunction(columns, 'or');
+    assert.equal(keptNative, native);
+    assert.equal(custom.toQueryParams, undefined);
+    assert.deepEqual(custom.buildCriteria({ field: 'cf:C', operator: 'iContains', value: 'x' }), [
+      { attrFilter: { definitionId: 'C', operator: 'iContains', value: 'x' } },
+    ]);
+  });
+
+  it('leaves the columns it was given untouched', () => {
+    columnsForJunction(columns, 'or');
+    assert.equal(typeof columns[1].toQueryParams, 'function');
+    assert.equal(columns[1].buildCriteria, undefined);
   });
 });
 

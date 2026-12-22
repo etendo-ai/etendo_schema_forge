@@ -9,7 +9,7 @@ import { loadCredentials } from '../../helpers/purchase-helpers.js';
 import { ensureCashAccountFixture } from '../../helpers/financial-account-helpers.js';
 import {
   API_ONLY_TARGETS, CF_DATE, readCustomFieldGrid, settingsWindowSpecs, withSalesOrderCompletionLock, CUSTOM_FIELDS_TAG, confirmSalesOrder, createDraftSalesOrderWithLine, customFieldTargets, deleteRecord,
-  customFieldControl, ensureCustomField, ensureCustomFieldSet, ensureEditableRecord, fillCustomField, firstRows, isCustomFieldsOn, listDefinitions,
+  customFieldControl, deleteFilterPreset, ensureCustomField, ensureCustomFieldSet, ensureEditableRecord, fillCustomField, firstRows, isCustomFieldsOn, listDefinitions,
   openCustomFieldsTab, readRecordCustomFields, removeCustomField, removeCustomFieldsByPrefix, saveCustomFieldsTab,
   writeRecordCustomFields,
 } from '../../helpers/custom-fields-helpers.js';
@@ -17,7 +17,7 @@ import {
 /**
  * Custom fields (KR3.2) end to end, as an administrator with the `custom-fields` flag on: Settings creates the four
  * types, a contact and a draft sales order fill and keep them, a completed order shows them read-only, the list shows
- * them as columns that filter (AND) and sort, and every one of the 28 target windows saves a value.
+ * them as columns that filter (AND, OR) and sort, and every one of the 28 target windows saves a value.
  *
  * Live backend. Skips itself when the flag is off for the account (the flag-off contract is
  * custom-fields-negative.integration.spec.js). Every definition it needs is seeded here (`e2e_` codes) and
@@ -277,7 +277,7 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     expect(await read([], { sortDef: set.D.id, sortDir: 'desc' })).toEqual([c, b, a]);
   });
 
-  test('the list shows custom columns that filter with AND and sort both ways', async ({ page }) => {
+  test('the list shows custom columns that filter with AND and OR and sort both ways', async ({ page }) => {
     test.skip(process.env.E2E_GRID_COLUMN_VIEWS_FLAG === 'off', 'grid-column-views is off for this build');
     await loginWithFlag(page);
     const targets = await customFieldTargets(page);
@@ -317,7 +317,7 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
     const pickRow = async (index, fieldName, operator, value) => {
       const row = page.getByTestId(`advanced-filter-row-${index}`);
       await row.getByTestId('advanced-filter-field').click();
-      await page.getByRole('option', { name: fieldName, exact: true }).click();
+      await page.getByRole('option', { name: fieldName, exact: true }).click(); // `exact` is ignored for a pattern
       await row.getByTestId('advanced-filter-operator').click();
       await page.getByRole('option', { name: operator }).first().click();
       await row.locator('input').last().fill(value);
@@ -348,6 +348,52 @@ test.describe('Custom fields — admin, flag on', { tag: CUSTOM_FIELDS_TAG }, ()
         await expect.poll(orderOf, { timeout: 15_000 }).toEqual(expected);
       }
     }
+
+    await test.step('OR of a native and a custom condition filters the rows and survives as a preset', async () => {
+      // seeded[0] matches by name only, seeded[2] by the custom text only, seeded[1] by neither.
+      expect(rows[1].name, 'the native condition must tell the first two contacts apart').not.toBe(rows[0].name);
+      const preset = `E2E OR ${run}`;
+      const expectOrResult = async (request) => {
+        const params = new URL((await request).url()).searchParams;
+        expect(params.has('attrFilters')).toBe(false);
+        expect(params.get('criteria')).toContain(`"definitionId":"${set.T.id}"`);
+        await expect(page.getByTestId(`row-${seeded[0].id}`)).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByTestId(`row-${seeded[2].id}`)).toBeVisible();
+        await expect(page.getByTestId(`row-${seeded[1].id}`)).toHaveCount(0);
+      };
+      const orRequest = () => page.waitForRequest((req) => req.url().includes('/sws/neo/contacts/businessPartner')
+        && (new URL(req.url()).searchParams.get('criteria') ?? '').includes('attrFilter'));
+
+      try {
+        await page.getByTestId('filter-advanced').click();
+        await page.getByTestId('advanced-filter-clear').click();
+        await pickRow(0, /^(Razón Social|Legal Name)$/, /^(Es|Is)$/, rows[0].name);
+        await page.getByRole('button', { name: /^(Añadir condición|Add condition)$/ }).click();
+        await page.getByTestId('advanced-filter-row-1').getByTestId('SelectTrigger__4eedf1').click();
+        await page.getByRole('option', { name: /^(O|Or)$/ }).click();
+        await pickRow(1, set.T.name, /^(Contiene|Contains)$/, `e2e-grid-${run}-c`);
+        const applied = orRequest();
+        await page.getByTestId('advanced-filter-apply').click();
+        await expectOrResult(applied);
+
+        await page.getByTestId('filter-advanced').click();
+        await page.getByTestId('advanced-filter-presets-menu').click();
+        await page.getByTestId('advanced-filter-save-preset').click();
+        await page.getByTestId('preset-name-input').fill(preset);
+        const saved = page.waitForResponse((res) => res.url().includes('/sws/neo/filters/contacts/') && res.request().method() === 'PUT');
+        await page.getByTestId('preset-save-confirm').click();
+        expect((await saved).ok()).toBe(true);
+
+        await page.getByTestId('advanced-filter-clear').click();
+        await expect(page.getByTestId(`row-${seeded[1].id}`)).toBeVisible({ timeout: 20_000 });
+        const reapplied = orRequest();
+        await page.getByTestId('advanced-filter-presets-menu').click();
+        await page.getByRole('menuitem', { name: preset }).click();
+        await expectOrResult(reapplied);
+      } finally {
+        await deleteFilterPreset(page, 'contacts', preset);
+      }
+    });
   });
 });
 
