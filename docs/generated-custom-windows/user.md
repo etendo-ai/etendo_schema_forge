@@ -350,4 +350,6 @@ Over NEO/MCP, `user/user` declares two actions, for administrators only (com.ete
 
 **Verify:** `etendo_action(spec:"user", id:<a non-admin user>, action:"assignRoles", parameters:{templateRoleIds:[<Sales id from roles.available>]})` answers the Sales role; `roles` lists it; the window's chips show it.
 
-- **Resolved (ETP-6787):** the Supervisor drop-down (and the Users list read) listed the platform (client 0) accounts (`admin`, `System`, …) to every tenant admin. The backend now filters users of client 0 out of every `AD_User` selector and list for a tenant session (`SupportUserSelectorPolicy`, `SupportUserExclusion`; see `com.etendoerp.go` `docs/neo-headless.md` §4.4). No frontend, decisions or contract change.
+## ETP-6787 — Platform users are not offered or listed
+
+The Supervisor drop-down and the Users and Contacts lists no longer include the platform (client 0) accounts (`admin`, `System`, …) for a tenant session. The backend filters them out of every `AD_User` selector and of the `user` and `contacts` list reads (`SupportUserSelectorPolicy`, `SupportUserExclusion`; see `com.etendoerp.go` `docs/neo-headless.md` §4.4). No frontend, decisions or contract change.
