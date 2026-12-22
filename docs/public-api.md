@@ -890,7 +890,8 @@ No value may be empty. `ne` excludes the records without a value for that field,
 for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
 unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
 `400 invalid_query_parameter`, as does filtering by a custom field when the tenant has none. Records without
-a value sort last, ascending and descending.
+a value sort last, ascending and descending. A `list` sorts by the **label** of its option, as the app does, not by the
+option code the response carries, so the returned codes can look unordered (labels: `GET /api/v1/custom-fields`).
 
 The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
 `attrSortDef` / `attrSortDir`, by definition id), next to the list's single `criteria`, which they never join:
