@@ -293,7 +293,7 @@ function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, 
  *
  * Guide: docs/generated-custom-windows/invoice-inbox.md.
  */
-export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, onHistory }) {
+export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, canManageMail = false, onHistory }) {
   const ui = useUI();
   // apiBaseUrl points to the spec (`/sws/neo/invoice-inbox`): list `/header`, upload `/upload`.
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -484,7 +484,13 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, 
       <div className="flex flex-col gap-2 p-2">
         <InvoiceInboxDropZone
           onPick={openPicker}
-          emailSettings={onHistory && <InvoiceInboxEmailSettings key={activeOrg} onHistory={onHistory} apiBaseUrl={apiBaseUrl} data-testid="InvoiceInboxEmailSettings__3ab259" />}
+          emailSettings={canManageMail && onHistory && (
+            <InvoiceInboxEmailSettings
+              key={activeOrg}
+              onHistory={onHistory}
+              apiBaseUrl={apiBaseUrl}
+              data-testid="InvoiceInboxEmailSettings__3ab259" />
+          )}
           data-testid="InvoiceInboxDropZone__3ab259" />
         <InvoiceInboxUploadTray
           items={upload.items}

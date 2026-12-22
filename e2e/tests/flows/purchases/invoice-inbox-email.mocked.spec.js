@@ -44,6 +44,22 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
   const openHistory = card.getByRole('button', { name: /histor/i });
   await expect(configure).toBeVisible({ timeout: 15000 });
   await expect(card).not.toContainText(settings.orgName);
+  await test.step('matches the Refresh background at rest and on hover for both mail actions', async () => {
+    const refresh = page.getByTestId('invoice-inbox-refresh');
+    const background = (button) => button.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+      return getComputedStyle(element).backgroundColor;
+    });
+    const normal = await background(refresh);
+    await refresh.hover();
+    const hovered = await background(refresh);
+    expect(hovered).not.toBe(normal);
+    for (const action of [configure, openHistory]) {
+      expect(await background(action)).toBe(normal);
+      await action.hover();
+      expect(await background(action)).toBe(hovered);
+    }
+  });
   await configure.click();
   const dialog = page.getByRole('dialog');
   const alias = dialog.locator('input:not([type=checkbox])');

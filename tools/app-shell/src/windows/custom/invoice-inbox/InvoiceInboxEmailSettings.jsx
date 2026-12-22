@@ -331,7 +331,7 @@ function SettingsForm({ mail, onSave, saving, setSaving, onCancel }) {
   );
 }
 
-function ConfigureMail({ mail, onSave }) {
+function ConfigureMail({ mail, onSave, triggerClassName }) {
   const ui = useUI();
   const { data } = mail;
   const [open, setOpen] = useState(false);
@@ -341,6 +341,7 @@ function ConfigureMail({ mail, onSave }) {
       <Button
         size="sm"
         variant="outline"
+        className={triggerClassName}
         onClick={() => setOpen(true)}
         data-testid="Button__c7323a">
         <GearIcon className="h-4 w-4" aria-hidden="true" data-testid="GearIcon__c7323a" />
@@ -420,11 +421,13 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
           <div className="flex flex-wrap items-center gap-1.5 [&>button]:gap-1 [&>button]:px-2">
             <ConfigureMail
               mail={mail}
+              triggerClassName="bg-card"
               onSave={(saved) => { mail.update(saved); setStatus('invoiceMailSaved'); }}
               data-testid="ConfigureMail__c7323a" />
             <Button
               size="sm"
               variant="outline"
+              className="bg-card"
               onClick={() => onHistory()}
               data-testid="Button__c7323a">
               <ClockCounterClockwiseIcon
