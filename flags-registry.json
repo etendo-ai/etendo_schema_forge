@@ -200,7 +200,7 @@
     {
       "id": "acct-process-monitor",
       "description": "Admin-only page to monitor the scheduled accounting server process and launch a run manually, without waiting for its next automatic execution.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5269",
       "created": "2026-09-10",
       "paths": [
@@ -523,7 +523,7 @@
     {
       "id": "demo-data-transfer",
       "description": "After an account buys a productive environment, copy the products and contacts it chose at checkout from its demo tenant into the new productive tenant, as a durable server-side job whose progress and retry are shown as a First Steps row (ETP-5364). Permanent since ETP-5480.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5364",
       "created": "2026-09-22",
       "paths": [
