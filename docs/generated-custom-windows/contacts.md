@@ -1935,8 +1935,12 @@ The public API publishes the billing preferences of the Financial tab. `decision
 **App parity.** Every one is editable in the app's Financial tab, so every one is writable in the API.
 The app sets them once the contact exists; the API also accepts them on create.
 
-**Create no longer drops them.** A contact is saved without billing preferences: the app's form never sends
-the prefilled ones, and the server clears whatever its defaults pass puts in (`BusinessPartnerHandler`,
+**Create no longer drops them.** A contact is saved without the billing preferences nobody chose: the server
+clears whatever its own defaults pass puts in. The app's contact form, with `BillingPreferencesForm` mounted, sends
+one only when the user changed it; the generic quick-create fallback (`RecordCreateModal`,
+`buildRecordCreatePayload`) sends every key `/defaults` returned, so any billing preference among them now reaches
+the record as if the caller had chosen it. An explicit `null` counts as not sent: it is cleared and the column
+default applies (`customer_blocking` / `vendor_blocking` are NOT NULL, default `N`) (`BusinessPartnerHandler`,
 `com.etendoerp.go`). Until ETP-6822 that strip also removed the values the caller sent on REST, REST batch
 and the public API, without a word (`payment_method` on a `POST` was dropped). Now the pre-hook records the
 billing keys the request carried and `completeFilteredWrite` clears, after the defaults pass and the callouts,
