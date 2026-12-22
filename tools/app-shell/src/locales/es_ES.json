@@ -28053,6 +28053,7 @@
     "stockReportDrillEyebrow": "Movimientos de stock",
     "stockReportDrillPeriod": "del {from} al {to}",
     "stockReportDrillSince": " (desde la fecha de comparación)",
+    "stockReportRangeOutsidePeriod": "Las fechas elegidas quedan fuera del periodo cargado aquí (del {from} al {to}).",
     "stockReportStockAt": "Stock al {date}",
     "stockReportNoMovements": "Sin movimientos en el período.",
     "stockReportMovementsCountOne": "{count} movimiento, del más reciente al más antiguo. Haz clic en una fila para abrir el documento origen.",

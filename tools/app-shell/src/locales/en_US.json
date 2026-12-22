@@ -27815,6 +27815,7 @@
     "stockReportDrillEyebrow": "Stock movements",
     "stockReportDrillPeriod": "from {from} to {to}",
     "stockReportDrillSince": " (since the comparison date)",
+    "stockReportRangeOutsidePeriod": "The selected dates are outside the period loaded here (from {from} to {to}).",
     "stockReportStockAt": "Stock at {date}",
     "stockReportNoMovements": "No movements in the period.",
     "stockReportMovementsCountOne": "{count} movement, from newest to oldest. Click a row to open the source document.",

@@ -80,21 +80,9 @@ function UomCell({ row }) {
  * is "—" in every one of them (the value, in money, always has its figure).
  */
 /** A product (or the group of the products) that never had a stock movement has no value to show: "—" in every value cell (ETP-6711). */
-function NoFigureCells({ compare }) {
-  const ui = useUI();
-  const dash = (id) => <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportNoHistory')} data-testid={`DynamicStockTable__value${id}`}>—</td>;
-  return (
-    <>
-      {dash('')}
-      {compare && <>{dash('Ref')}{dash('Variation')}{dash('VariationPct')}</>}
-    </>
-  );
-}
-
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
-  if (!isUnits && row.noHistory) return <NoFigureCells compare={compare} data-testid="NoFigureCells__479680" />;
   if (isUnits && hasMixedUom(row)) {
     return (
       <>
@@ -135,12 +123,10 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
 
 /** The unit cost of a row at the stock date and, when comparing, at the compared date; a group (and the total) has none. */
 function CostCells({ row, compare, isGroup }) {
-  const cost = row.noHistory ? null : row.unit_cost;
-  const costRef = row.noHistory ? null : row.unit_cost_ref;
   return (
     <>
-      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(cost)}</td>
-      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(costRef)}</td>}
+      <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.unit_cost)}</td>
+      {compare && <td className={cn(NUM, REF)} data-testid="DynamicStockTable__avgCostRef">{isGroup ? '' : money(row.unit_cost_ref)}</td>}
     </>
   );
 }

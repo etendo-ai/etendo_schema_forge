@@ -2,7 +2,7 @@
 import {
   addDays, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, documentParams, drillPeriod, drillTarget, filterMovements,
   levelToggleType, movementDocument, movementKind, movementKindLabelKey, movementTone, movementsSummary, nextSort, previousMonthEnd, sameDateLastYear, sortForMeasure,
-  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR,
+  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR, scopeRange,
 } from '../stockReport.js';
 
 describe('stock report dates', () => {
@@ -178,6 +178,14 @@ describe('stock movements', () => {
     expect(movementsSummary(rows, [{ opening_qty: 10 }])).toEqual({ opening: 10, ins: 5, outs: 2, closing: 13 });
     expect(movementsSummary([], [{ opening_qty: 10 }])).toEqual({ opening: 10, ins: 0, outs: 0, closing: 10 });
     expect(movementsSummary([], undefined)).toEqual({ opening: 0, ins: 0, outs: 0, closing: 0 });
+  });
+
+  it('movementsSummary: a date range moves opening and closing with it, and is unanswerable outside the period', () => {
+    const period = { dateFrom: '2026-01-01', dateTo: '2026-12-31' };
+    const moves = [{ movement_date: '2026-02-10', qty_in: 5, qty_out: 0 }, { movement_date: '2026-04-10', qty_in: 0, qty_out: 2 }];
+    const summaryOf = (from, to) => movementsSummary(moves, [{ opening_qty: 10 }], scopeRange({ from, to }, period));
+    expect(summaryOf(new Date(2026, 3, 1), new Date(2026, 3, 30))).toEqual({ opening: 15, ins: 0, outs: 2, closing: 13 });
+    expect(summaryOf(new Date(2025, 0, 1), new Date(2025, 0, 31))).toEqual({ opening: null, ins: null, outs: null, closing: null });
   });
 
   it('filterMovements: by direction and by date range; no text is searched', () => {

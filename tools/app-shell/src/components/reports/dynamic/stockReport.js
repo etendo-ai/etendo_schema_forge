@@ -264,25 +264,65 @@ export function nextSort(current, field) {
 const num = (v) => Number(v) || 0;
 const round = (v) => Math.round(v * 1e6) / 1e6;
 
-/**
- * The summary of a product's movements: opening stock (`openingRows[0].opening_qty`), what came in, what went out and
- * the closing stock. The closing stock is the last line's own balance when there are lines (the SQL's running balance
- * starts at the very first movement), else the opening stock.
- */
-export function movementsSummary(rows, openingRows) {
-  const opening = num(openingRows?.[0]?.opening_qty);
-  const ins = (rows || []).reduce((s, r) => s + num(r.qty_in), 0);
-  const outs = (rows || []).reduce((s, r) => s + num(r.qty_out), 0);
-  const last = rows?.length ? rows[rows.length - 1] : null;
-  return { opening: round(opening), ins: round(ins), outs: round(outs), closing: round(last ? num(last.running_qty) : opening) };
-}
+/** The moment a movement is shown at: its process instant, else its calendar day; null when it has neither. */
+const movementAt = (movement) => parseInstant(movement?.process_date) ?? parseCalendarDate(movement?.movement_date);
+
+/** Whether a movement happened before `limit`; one with no date at all never did. */
+const isBefore = (movement, limit) => {
+  const at = movementAt(movement);
+  return at !== null && at < limit;
+};
 
 /** Whether a movement falls in `range` (`{ from, to }` local-day bounds, a null side or no range = no limit): by its process instant, as the row shows it. */
 function inRange(movement, range) {
   if (!range?.from && !range?.to) return true;
-  const at = parseInstant(movement?.process_date) ?? parseCalendarDate(movement?.movement_date);
+  const at = movementAt(movement);
   if (!at) return false;
   return (!range.from || at >= range.from) && (!range.to || at <= range.to);
+}
+
+/**
+ * The date filter of the movements (`bounds` = `getDateBounds`) intersected with the panel's `period`, the only movements that
+ * are loaded. A side that does not cut inside the period is dropped, so a range covering the whole period keeps every row.
+ * `outside`: the range shares no day with the period, so nothing loaded can answer for it (`from` / `to` are then the raw
+ * bounds, for the table). `dateFrom` / `dateTo` are the calendar days the figures stand for.
+ */
+export function scopeRange(bounds, period) {
+  const { from = null, to = null } = bounds ?? {};
+  const fromDay = from ? todayCalendarISO(from) : '';
+  const toDay = to ? todayCalendarISO(to) : '';
+  const active = Boolean(from || to);
+  const outside = Boolean((fromDay && fromDay > period.dateTo) || (toDay && toDay < period.dateFrom));
+  const cutsStart = !outside && fromDay > period.dateFrom;
+  const cutsEnd = !outside && toDay !== '' && toDay < period.dateTo;
+  return {
+    active,
+    outside,
+    cutsStart,
+    from: outside || cutsStart ? from : null,
+    to: outside || cutsEnd ? to : null,
+    dateFrom: cutsStart ? fromDay : period.dateFrom,
+    dateTo: cutsEnd ? toDay : period.dateTo,
+  };
+}
+
+const sumOf = (rows, key) => rows.reduce((s, r) => s + num(r[key]), 0);
+
+/**
+ * The summary of a product's movements: opening stock, what came in, what went out and the closing stock, which is always
+ * opening + ins - outs. `openingRows[0].opening_qty` is the stock before the period; `scope` (`scopeRange`) narrows the figures
+ * to a date range: the period's rows before it move into the opening, those after it are left out. All null when the range is
+ * outside the period.
+ */
+export function movementsSummary(rows, openingRows, scope = null) {
+  if (scope?.outside) return { opening: null, ins: null, outs: null, closing: null };
+  const list = rows || [];
+  const earlier = scope?.from ? list.filter((r) => isBefore(r, scope.from)) : [];
+  const inside = list.filter((r) => inRange(r, scope));
+  const opening = num(openingRows?.[0]?.opening_qty) + sumOf(earlier, 'qty_in') - sumOf(earlier, 'qty_out');
+  const ins = sumOf(inside, 'qty_in');
+  const outs = sumOf(inside, 'qty_out');
+  return { opening: round(opening), ins: round(ins), outs: round(outs), closing: round(opening + ins - outs) };
 }
 
 /**
