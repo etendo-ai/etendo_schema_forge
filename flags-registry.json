@@ -3213,6 +3213,63 @@
       "deferredItems": []
     },
     {
+      "id": "support-ticket-followup",
+      "description": "Following up on the user's own support tickets from the Copilot's native support (ETP-6883). Real case: asked for news about EGS-714 the agent answered without reading anything, and what the user added opened EGS-715. On (needs native support and support-roadmap-tool): the core answers GET /sws/support/tickets and POST /sws/support/tickets/{key}/comments (AI BFF only, shared secret), only for tickets of the caller's own conversations or reported by their own Jira account, and /escalate accepts previousTicket; the BFF gives the agent my_tickets and add_to_ticket, checks the user's open cases before filing a suggestion or a bug (reason existing_ticket, newTopic to file anyway; a failed lookup never blocks) and appends the prompt rules that allow naming the user's own case numbers. Internal comments, assignee, names and emails are never returned. Off, both routes answer 404, previousTicket is ignored, and the tools and the prompt are the old ones byte for byte.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6883",
+      "created": "2026-12-22",
+      "flag": {
+        "key": "support-ticket-followup",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one. Retire together with copilot-native-support once the fusion is live for every account.",
+        "symbols": [
+          "support-ticket-followup",
+          "FLAG_SUPPORT_TICKET_FOLLOWUP",
+          "ETGO_FLAG_SUPPORT_TICKET_FOLLOWUP",
+          "etendo.go.flags.support-ticket-followup",
+          "supportTicketFollowup",
+          "CAPABILITY_SUPPORT_TICKET_FOLLOWUP",
+          "ticketFollowup",
+          "my_tickets",
+          "add_to_ticket",
+          "TICKET_FOLLOWUP_RULES",
+          "previousTicket"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The core evaluates it per account (SupportFeatureFlags: support-roadmap-tool AND this flag) and publishes it as supportTicketFollowup in GET /sws/support/capabilities; the AI BFF reads it with the user's own credential (supportTool.js readSupportCapabilities, server.js supportMode); the browser never sees it.",
+        "capability": {
+          "field": "supportTicketFollowup",
+          "sources": [
+            "com.etendoerp.go SupportConversationsServlet GET /sws/support/capabilities (SupportFeatureFlags.supportTicketFollowup, per account email and tenant)"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.supportTicketFollowup, SupportTicketsEndpoint (404 off), SupportEscalationEndpoint (reads previousTicket only on), AI BFF supportTool.js (supportToolSet registers my_tickets and add_to_ticket and the existing_ticket check), server.js (supportMode, supportToolSet, buildSystemPromptParts), systemPrompt.js (TICKET_FOLLOWUP_RULES appended; off = nothing appended).",
+      "paths": [
+        "tools/ai-bff/src/ticketTools.js",
+        "tools/ai-bff/src/supportTool.js",
+        "tools/ai-bff/src/systemPrompt.js",
+        "tools/ai-bff/src/server.js"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/ticketTools.test.js",
+            "expected": true,
+            "note": "Case numbers, what travels and what reaches the model, the existing_ticket check and its exceptions, tools, capability and prompt rules only with the flag."
+          },
+          {
+            "path": "tools/ai-bff/test/ticketFollowup.server.test.js",
+            "expected": true,
+            "note": "End to end with a scripted model over the EGS-714 / EGS-715 case, and flag off."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
       "id": "support-code-index",
       "description": "Local code index for the Copilot's native support (Epic ETP-3504, 12-15). GitHub code search does not index etendo_core nor com.etendoerp.go, so the agent could not see backend business rules (numbering, taxes, payments, bank statements, periods). On: search_code searches a directory with shallow copies of the source trees (etendo_core src, src-core, model and allowed sourcedata XML of src-db and modules_core; com.etendoerp.go src, src-test and src-db; the relevant parts of schema_forge) with ripgrep, ranked like the core ranker (source and model XML over docs over tests, weighted distinct-term coverage in path and text, area hint, term density), and returns the best five with a numbered excerpt of the densest cluster of terms (plus or minus 6 lines), credentials, tokens, long opaque strings, e-mails, links and ticket keys masked and secret-looking files left out. A second tool, read_code, reads a line range (at most 200 lines) of a file a result named (the path must be in the index manifest: no .., no absolute path, no link out of the index). The prompt (CODE_INDEX_RULES instead of CODE_SEARCH_RULES) says: search, read the whole function with read_code before answering, state only what the code read shows, never show code, paths or names, and when the code does not settle it say it cannot be confirmed and offer a person; the step after a search that found something is forced to read_code once for a behaviour question. The tool input and output never reach the browser stream (answerSanitizer INTERNAL_RESULT_TOOLS: only {status, matches}). Built by scripts/build-code-index.sh (local clones or shallow sparse git URLs at the deployed commit); the Dockerfile builds it at image build time from build args (CODE_INDEX_*_URL and _REF) and installs ripgrep. Only meaningful on top of support-code-search. Off (variable unset, a directory without the manifest, or no ripgrep): search_code is the GitHub search through the core, exactly as before, and there is no read_code.",
       "owner": "lucas-palacios",

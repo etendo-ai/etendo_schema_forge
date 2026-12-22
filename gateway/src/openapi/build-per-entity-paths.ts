@@ -299,7 +299,8 @@ function listQueryParameters(entity: PublicApiEntity): OpenApiParameter[] {
       description: 'Records whose custom field <code> (GET /api/v1/custom-fields lists them) equals the value. Other operators: '
         + 'filter[custom_fields.<code>][<operator>]=<value>, by type: text eq, ne, contains (case-insensitive); number eq, ne, gt, gte, lt, lte; '
         + 'date eq, gt, gte, lt, lte (yyyy-MM-dd); list eq, ne, in (option codes, in takes a comma-separated list). '
-        + 'They count towards the filter limit. Sort with sort=custom_fields.<code> (or -custom_fields.<code>): one custom field at most, listed first.',
+        + 'They count towards the filter limit. Sort with sort=custom_fields.<code> (or -custom_fields.<code>): one custom field at most, listed first. '
+        + 'A list sorts by the label of its option, not by its code.',
       schema: { type: 'string' },
     });
   }

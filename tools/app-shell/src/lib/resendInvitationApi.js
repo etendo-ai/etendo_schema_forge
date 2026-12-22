@@ -34,7 +34,7 @@ export async function resendInvitation(userId, language) {
     params.set('Language', language);
   }
   const url = `${NEO_BASE}/resendinvitation?${params.toString()}`;
-  const result = await fetchNeoWebhookJson(url, 'SFResendInvitation', resendFallback);
+  const result = await fetchNeoWebhookJson(url, 'SFResendInvitation', resendFallback, { method: 'POST' });
   if (result.error) {
     throw new Error(result.message || 'SFResendInvitation rejected the request');
   }
