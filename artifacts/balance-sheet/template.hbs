@@ -48,7 +48,7 @@
 <body><div class="report-container">
   <div class="report-header">
     <div><div class="report-title">{{meta.title}}</div>
-{{#if meta.params.dateTo}}<div class="report-subtitle">{{meta.labels.asOf}} {{formatDateLocale meta.params.dateTo meta.locale}}</div>{{/if}}
+{{#if (eq meta.params.periodTotal 'false')}}<div class="report-subtitle">{{formatDateLocale meta.params.dateFrom meta.locale}} – {{formatDateLocale meta.params.dateTo meta.locale}}</div>{{else if meta.params.dateTo}}<div class="report-subtitle">{{meta.labels.asOf}} {{formatDateLocale meta.params.dateTo meta.locale}}</div>{{/if}}{{!-- ETP-6292: by month / quarter the columns span Desde – Hasta, so the subtitle names the range. --}}
 </div>
     {{> document-branding}}
   </div>
@@ -58,21 +58,26 @@
     <div><span>{{this.label}}: </span><strong>{{this.value}}</strong></div>
     {{/each}}
     {{!-- ETP-6722 CP-12: the interactive view compares through compareMode (sly / prev), never the compareTo toggle,
-          so the range it compares with is named here from the whole-range tuple (idx 0) of `periods`. --}}
+          so the range it compares with is named here from the whole-range tuple (idx 0) of `periods`.
+          ETP-6292: by month / quarter each column names its own compared date and the range is not printed, so not here. --}}
+    {{#unless (eq meta.params.periodTotal 'false')}}
     {{#with (periodCompared meta.params.periods 0 meta.params.compareMode meta.params.columns meta.locale) as |against|}}
     <div><span>{{@root.meta.labels.comparedWith}}: </span><strong>{{against}}</strong></div>
     {{/with}}
+    {{/unless}}
   </div>
   {{/if}}
 
   {{#if meta.periods}}
   {{!-- Period columns (ETP-6239): one table per page of period groups (meta.columnPages: 2 groups a
-        page with a comparison; without one the periodPages helper cuts them in even pages of at most 7), the range total last. Concepto and the 2-row
+        page with a comparison; without one the periodPages helper cuts them in even pages of at most 7), the range total last
+        (ETP-6292: by month / quarter the PDF is landscape, pages hold up to 9 groups, measured to fit -12.345.678,90 at 8 pt
+        with Concepto at 45 mm (10 overflow), and the range is left out: its last column is it). Concepto and the 2-row
         header repeat on every page. Explicit table-layout and widths: without them Chrome shrinks a
         wide table to fit and then cuts columns. Concepto gets 80 mm on a page with one period group (the usual
         balance at a date, with or without a comparison: at most 1 + 4 columns) and 45 mm when two or more share the
         page, so account names do not wrap onto 3-4 lines (ETP-6083 QA CP-19). --}}
-  {{#each (periodPages meta.columnPages meta.columnPageSize) as |page|}}
+  {{#each (periodPages meta.columnPages meta.columnPageSize 9 @root.meta.params.periodTotal) as |page|}}
   <table class="report-table period-table {{#if (periodMode @root.meta.params.compareMode)}}with-compare{{/if}}" style="table-layout: fixed;{{#unless @first}} page-break-before: always;{{/unless}}">
     <colgroup>
       <col style="width:{{#ifCond page.length '===' 1}}80mm{{else}}45mm{{/ifCond}}">

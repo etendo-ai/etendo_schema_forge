@@ -10,10 +10,12 @@ import { DATE_FIELD_ICON, FieldError, ReviewField, ReviewTag, SectionTitle } fro
 import { CommitInput } from './InvoiceInboxReviewInputs.jsx';
 import { ReviewEditorContext, useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 import InvoiceInboxReviewBanners, { InvoiceInboxReviewCurrencyNotices, InvoiceInboxReviewMismatchBanner, InvoiceInboxReviewNotice, InvoiceInboxReviewRefusal } from './InvoiceInboxReviewBanners.jsx';
+import { ConversionRatesText } from './InvoiceInboxWindowLink.jsx';
 import InvoiceInboxReviewVendor from './InvoiceInboxReviewVendor.jsx';
 import InvoiceInboxReviewLines from './InvoiceInboxReviewLines.jsx';
 import InvoiceInboxReviewTotals from './InvoiceInboxReviewTotals.jsx';
 import InvoiceInboxReviewPayment from './InvoiceInboxReviewPayment.jsx';
+import InvoiceInboxReviewPaymentMethod from './InvoiceInboxReviewPaymentMethod.jsx';
 
 // Invalid-state classes for the shared picker: it targets the trigger by testid `currency-rate-trigger` (rename it there too).
 const CURRENCY_TRIGGER_INVALID = '[&_[data-testid=currency-rate-trigger]]:border-destructive [&_[data-testid=currency-rate-trigger]]:bg-[var(--status-destructive-bg)] [&_[data-testid=currency-rate-trigger]]:hover:bg-[var(--status-destructive-bg)]';
@@ -44,9 +46,10 @@ function CurrencyField({ review, currency, editable, invoiceDate, id, apiBaseUrl
   // itself must say so, not only the counter at the bottom. It clears with the blocker.
   const noRate = editable && confirmBlockers(review.document).includes('exchangeRate');
   const invalid = noRate || Boolean(unavailable);
+  // ETP-6843: the no-rate text names where to add the rate (a link to the Conversion Rates window).
   const errorText = unavailable
     ? ui('invoiceInboxReviewCurrencyUnavailableError', { code: unavailable })
-    : ui('invoiceInboxReviewCurrencyNoRateError');
+    : <ConversionRatesText textKey="invoiceInboxReviewCurrencyNoRateError" testId="invoice-inbox-currency-conversion-rates-link" data-testid="ConversionRatesText__currency" />;
   // The printed currency does not exist in the tenant and the default is already shown: the picker ignores
   // re-picking the current value, so accepting it is an explicit action (setCurrency with the same id).
   const useShown = () => {
@@ -115,7 +118,7 @@ function CurrencyField({ review, currency, editable, invoiceDate, id, apiBaseUrl
   );
 }
 
-/** The invoice number, dates, payment condition, and registered currency. */
+/** The invoice number, dates, payment method and condition, and registered currency. */
 function HeaderSection({ review, currency, missing, readOnly, locked, locale }) {
   const ui = useUI();
   const editor = useReviewEditor();
@@ -189,6 +192,13 @@ function HeaderSection({ review, currency, missing, readOnly, locked, locale }) 
             </div>
           ) : null}
           data-testid="ReviewField__fd4b42" />
+        <InvoiceInboxReviewPaymentMethod
+          header={header}
+          organizationId={review.organizationId}
+          missing={!locked && missing.has('paymentMethod')}
+          editable={editable && !locked}
+          locked={locked}
+          data-testid="InvoiceInboxReviewPaymentMethod__form" />
         <InvoiceInboxReviewPayment
           header={header}
           organizationId={review.organizationId}

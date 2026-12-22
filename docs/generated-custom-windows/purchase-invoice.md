@@ -2992,6 +2992,11 @@ goods-receipt and return-material-receipt (the other drop-zone windows) keep the
 with its download/delete buttons. `OcrSidePanel` / `OcrInlineUploader` are mounted only by
 purchase-invoice (the only OCR doc type). `PdfViewer`'s new props (`zoom`, `hideToolbar`,
 `toolbarExtra`, `onExpand`, `onNumPages`) are optional, so every other PDF preview is unchanged.
+ETP-6843: `PdfViewer` also takes an optional `errorMessage` (the heading shown when the file cannot be opened; omitted it stays
+`invoicePdfError`, "No se pudo generar el PDF de la factura") and never renders pdf.js's raw message any more: it shows a translated
+cause by error name (`pdfViewerInvalidFile`, `pdfViewerPasswordProtected`, `pdfViewerMissingFile`) under the heading and logs the raw one
+with `console.warn`. The location the OCR popup hands over is created with the name the contacts editor would give it ("city, address1",
+`locationName` in `purchaseInvoiceDescriptor.js`) when the popup returned none. The name column holds 60 characters, and the rule is the server's (`InvoiceInboxConfirmSeeds.locationName`): when "city, line" is longer, the city is kept and the line is cut to 60 - len(city) - 2 characters, then trailing spaces and commas (only those) are dropped; a line that leaves nothing is dropped with its separator; a city of 58+ characters is cut to 60 the same way; with no city the line is cut to 60; the name never starts with a dot.
 
 ## Duplicate invoice warning in the OCR review modal — ETP-5654
 

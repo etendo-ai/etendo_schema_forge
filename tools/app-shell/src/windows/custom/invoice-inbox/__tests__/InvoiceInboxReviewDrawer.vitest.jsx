@@ -21,6 +21,8 @@ import { join } from 'node:path';
 
 const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es_ES.json'), 'utf8')).genericLabels;
 const L = (key, params = {}) => String(labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => params[k] ?? '');
+// ETP-6843: the menu path a rate text names (no flag, no window access in these tests: plain bold text, not a link).
+const RATES_PATH = 'Finance \u203A Conversion Rates';
 
 vi.mock('@/i18n', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -636,7 +638,7 @@ describe('review drawer — header section, currency and totals', () => {
     const rows = screen.getAllByTestId(/^invoice-inbox-review-total-tax-\d+$/);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['invoice-inbox-review-total-tax-10', 'invoice-inbox-review-total-tax-21']);
     expect(tid('invoice-inbox-review-total-tax-21')).toHaveTextContent(M(42));
-    expect(tid('invoice-inbox-review-total-tax-21-label')).toHaveTextContent(`IVA 21% s/ ${M(200)}`);
+    expect(tid('invoice-inbox-review-total-tax-21-label')).toHaveTextContent(`Impuesto 21% s/ ${M(200)}`);
     expect(tid('invoice-inbox-review-total-label')).toHaveTextContent('Total*');
     // The printed 400 never reaches the big Total: it is the lines total (the banner carries the printed one).
     expect(tid('invoice-inbox-review-total')).toHaveTextContent(M(352));
@@ -1084,7 +1086,7 @@ describe('review drawer — confirm', () => {
     const { onConfirmed } = await withConfirm(makeReview({ updated: 'T0' }));
     await acceptConfirm();
     const banner = await screen.findByTestId('invoice-inbox-review-refusal');
-    expect(banner).toHaveTextContent(L(key));
+    expect(banner).toHaveTextContent(L(key, { path: RATES_PATH }));
     expect(banner).toHaveTextContent(L('invoiceInboxConfirmRefusedTitle'));
     expect(within(banner).queryByRole('link')).toBeNull();
     expect(within(tid('invoice-inbox-review-refusal-wrap')).queryByText(L('retry'))).toBeNull();
@@ -1122,6 +1124,8 @@ describe('review drawer — confirm', () => {
   it.each([
     ['stale_document', 'invoiceInboxSaveErrorStale'],
     ['not_confirmable', 'invoiceInboxSaveErrorNotConfirmable'],
+    ['vendor_exists', 'invoiceInboxSaveErrorVendorExists'],
+    ['product_exists', 'invoiceInboxSaveErrorProductExists'],
   ])('%s reloads the document and shows the notice', async (code, key) => {
     confirmAnswer = { status: 409, body: { error: { code, documentStatus: 'CONFIRMED' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
@@ -1141,11 +1145,11 @@ describe('review drawer — confirm', () => {
 
   it.each([
     ['exchangeRate', 'invoiceInboxBlockerExchangeRateTitle', 'invoiceInboxBlockerExchangeRateBody'],
-    ['vendorAddress', 'invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressBody'],
+    ['vendorAddress', 'invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressNoDocumentBody'],
   ])('the %s blocker the server reports shows its banner and keeps Confirm disabled', async (blocker, titleKey, bodyKey) => {
     await withConfirm(makeReview({}, { validation: { missing: [blocker] } }));
     expect(tid(`invoice-inbox-review-banner-blocker-${blocker}-title`)).toHaveTextContent(L(titleKey));
-    expect(tid(`invoice-inbox-review-banner-blocker-${blocker}-body`)).toHaveTextContent(L(bodyKey));
+    expect(tid(`invoice-inbox-review-banner-blocker-${blocker}-body`)).toHaveTextContent(L(bodyKey, { path: RATES_PATH }));
     expect(confirmBtn()).toBeDisabled();
   });
 

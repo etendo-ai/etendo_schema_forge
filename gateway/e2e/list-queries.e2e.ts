@@ -6,9 +6,10 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RUN_PREFIX } from './support/env.ts';
-import { api, expectErrorDocument, expectStatus } from './support/client.ts';
-import { cleanupCreated } from './support/cleanup.ts';
+import { api, expectErrorDocument, expectStatus, resource } from './support/client.ts';
+import { cleanupCreated, scoped } from './support/cleanup.ts';
 import { createProductCategory } from './support/fixtures.ts';
+import { readWithEtag } from './support/lifecycle.ts';
 
 after(cleanupCreated);
 
@@ -215,10 +216,39 @@ describe('list queries on product-category', () => {
       await expectInvalidQuery(`${SCOPE}&filter[name][contains]=`); // empty value
     });
 
+    // docs 4.10 "Inactive records": NEO applies no default active filter and neither does the gateway.
+    it('lists an inactive record unless filter[active]=true asks for active ones only', async () => {
+      await scoped(async () => {
+        const inactive = await createProductCategory('pg-inactive', { description: `${RUN_PREFIX}-scope` });
+        const { etag } = await readWithEtag(`product-category/${inactive.id}`);
+        expectStatus(await api('PATCH', `product-category/${inactive.id}`, {
+          body: resource('product-category', { active: false }, undefined, inactive.id), headers: { 'If-Match': etag },
+        }), 200);
+        const withInactive = [...LABELS, 'pg-inactive'].map(keyOf);
+        assert.deepEqual(await list('page[size]=10'), withInactive, 'the unfiltered list holds the inactive record');
+        assert.deepEqual(await list('filter[active]=true'), LABELS.map(keyOf), 'filter[active]=true leaves it out');
+        assert.deepEqual(await list('filter[active][ne]=false'), LABELS.map(keyOf), 'ne false is the same as eq true');
+        assert.deepEqual(await list('filter[active]=false'), [keyOf('pg-inactive')]);
+      });
+    });
+
     it('more than 20 filters are refused', async () => {
       const many = Array.from({ length: 21 }, (_, i) => `filter[name][ne]=x${i}`).join('&');
       await expectInvalidQuery(many);
     });
+  });
+});
+
+describe('boolean filter on tax (read-only reference data)', () => {
+  it('filter[active]=true narrows the list and filter[active][ne]=false returns the same records', async () => {
+    const all = await api('GET', 'tax?page[size]=100');
+    const eq = await api('GET', 'tax?filter[active]=true&sort=id&page[size]=100');
+    const ne = await api('GET', 'tax?filter[active][ne]=false&sort=id&page[size]=100');
+    for (const res of [all, eq, ne]) expectStatus(res, 200);
+    assert.ok(eq.json.meta.page.total <= all.json.meta.page.total, 'filter[active]=true never widens the list');
+    assert.equal(ne.json.meta.page.total, eq.json.meta.page.total, 'ne false and eq true count the same records');
+    // Both sorted by id: the first pages hold the same records even when there are more than 100.
+    assert.deepEqual(ne.json.data.map((r: any) => r.id), eq.json.data.map((r: any) => r.id), 'ne false and eq true list the same records');
   });
 });
 

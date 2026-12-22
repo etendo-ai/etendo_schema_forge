@@ -64,6 +64,39 @@ for (const { name, attributes, change } of resources) {
       const { res: after } = await readWithEtag(itemPath(spec));
       assert.deepEqual(after.json.data.attributes, before.json.data.attributes, 'a refused write leaves the record as it was');
     });
+
+    // docs/public-api.md 4.10 "Inactive records": active is published read-only, filterable and
+    // sortable, and a list carries no default active filter.
+    it(`every ${name} record carries a boolean active, and filter[active] splits the list in two`, async (t) => {
+      const all = await api('GET', `${name}?page[size]=100`);
+      expectStatus(all, 200);
+      if (all.json.meta.page.total === 0) return t.skip(`the tenant has no ${name} record at all: there is no active flag to read or filter`);
+      for (const row of all.json.data) assert.equal(typeof row.attributes.active, 'boolean', `${name} ${row.id} carries active`);
+      const active = await api('GET', `${name}?filter[active]=true&page[size]=100`);
+      expectStatus(active, 200);
+      for (const row of active.json.data) assert.equal(row.attributes.active, true, 'filter[active]=true lists only active records');
+      assert.ok(active.json.meta.page.total <= all.json.meta.page.total, 'the active filter never widens the list');
+      const inactive = await api('GET', `${name}?filter[active]=false&page[size]=100`);
+      expectStatus(inactive, 200);
+      for (const row of inactive.json.data) assert.equal(row.attributes.active, false, 'filter[active]=false lists only inactive records');
+      assert.equal(active.json.meta.page.total + inactive.json.meta.page.total, all.json.meta.page.total,
+        'the unfiltered list is active plus inactive: the gateway adds no default active filter');
+      if (inactive.json.meta.page.total === 0) t.skip(`the tenant has no inactive ${name}: filter[active]=false matched nothing to check`);
+    });
+
+    it(`sorts ${name} by active both ways and refuses a non-boolean active filter`, async (t) => {
+      const error = expectErrorDocument(await api('GET', `${name}?filter[active]=yes`), 400, 'invalid_query_parameter');
+      assert.equal(error.source?.parameter, 'filter[active]', 'source.parameter names the offending filter');
+      for (const sort of ['active', '-active']) {
+        const res = await api('GET', `${name}?sort=${sort}&page[size]=100`);
+        expectStatus(res, 200);
+        if (res.json.meta.page.total < 2) return t.skip(`the tenant has fewer than two ${name} records: the order by active cannot be checked`);
+        // The first page of a sorted list is itself in order, whatever the total.
+        const flags = (res.json.data as any[]).map((row) => row.attributes.active);
+        const expected = [...flags].sort((a, b) => Number(a) - Number(b));
+        assert.deepEqual(flags, sort === 'active' ? expected : expected.reverse(), `sort=${sort} orders by active`);
+      }
+    });
   });
 }
 

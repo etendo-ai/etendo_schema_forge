@@ -20,6 +20,7 @@ This page records how the Invoice Inbox review side panel decides vendor and pro
 | `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/PurchaseInvoiceOcrLookups.java` and `PurchaseInvoiceOcrProductSearch.java` | Product candidates via simsearch: floor 50 % (`PRODUCT_MIN_SIMILARITY`) for the usual 3-candidate search; the inbox and the MCP with memory ask for 10 and re-rank, with search scores over 39 (`TYPO_FEED_MIN_SIMILARITY = 39`, a strict gate, so 40.0 passes; it feeds the typo rule, the listing floor stays 50), candidate similarity read from `text_similarity_percent` |
 | `modules/com.etendoerp.copilot.toolpack/src/com/etendoerp/copilot/toolpack/webhooks/SimSearch.java` | `similarity_percent` and `text_similarity_percent` |
 | `tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewVendor.jsx` | Vendor candidate list, "Más probable" tag, Ninguno ordering |
+| `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/ocr/PaymentMethodResolver.java` | Payment method chain and similarity thresholds (section 3.4, ETP-6890) |
 | `tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewLines.jsx` | Product chips, candidate similarity, open/closed lines |
 | `tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewModel.js` | View model for vendor and lines |
 | `tools/app-shell/src/windows/custom/shared/LocationEditorModal.jsx` | Reference layout for the structured address |
@@ -171,6 +172,45 @@ Mirrors the Contacts location editor (`LocationEditorModal.jsx`).
 Decided after live QA (flag ON, NEW vendor): street + city + country are required together once ANY address field is filled; the SPA marks
 the empty ones invalid, blocks "Confirmar factura" client-side and localizes the confirm refusal. The country is stored as its ISO code
 (`countryName: "ES"`), see known limitations L5 and L6. Flag OFF is unchanged (postal code and city alone are allowed).
+
+### 3.4 Payment method (ETP-6890, `PaymentMethodResolver`)
+
+The header's payment METHOD (transfer, direct debit, card, cash...) is proposed from the document and the vendor,
+with the same vocabulary of thresholds as the vendor and product fields. Full contract:
+`docs/plans/ETP-6890-api-contract.md`.
+
+Chain, first hit wins (the printed method is never replaced by a later step):
+
+| Step | Source (`paymentMethodSource`) | Rule |
+|------|--------------------------------|------|
+| 1. Document, by rules | `printed` | Exact method name; a method NAMED by the text; family synonyms (transfer, direct debit, card, cash); negation clauses dropped; payment-state words ignored; IBAN removed; non-payment cards (loyalty, gift) excluded. Exactly one hit is chosen, several are candidates with nothing selected |
+| 2. Document, by text similarity | `similar` | Only when the rules give 0 or several hits and the text is not empty. Whole-string trigram similarity (same definition as `pg_trgm` `similarity()`) against the client's selectable methods |
+| 3. Vendor memory | `history` | The last 3 confirmed purchase invoices of the vendor all carry the SAME method. Only when the document printed no method |
+| 4. Vendor card | `vendor` | `C_BPartner.PO_Paymentmethod_ID` of an existing vendor |
+| 5. System default | `default` | First valid method of the purchase invoice header combo (active, can pay out, of the client and organization tree); an unusable option such as `payout-N` is skipped BEFORE taking the first |
+| 6. Nothing | none | Empty and mandatory: red error, `paymentMethod` in `validation.missing`, confirmation blocked |
+
+A method the document prints but the tenant does not have (Bizum, cheque, promissory note) is never replaced by
+steps 3-5: it stays empty and the printed text is echoed (`paymentMethodRaw`, capped at 200 characters).
+
+Similarity thresholds (the 80 % and the 15-point margin were decided for this field, stricter than the vendor link at 70 % because a method is not confirmed by a tax id; the measure is the same `pg_trgm` `similarity()` definition the importer's SimSearch uses, see the comment on `SIMILARITY_MIN_PERCENT`):
+
+| Whole-string similarity | Result |
+|-------------------------|--------|
+| Best >= 80 % and >= 15 points ahead of the second | Auto-pick, source `similar`, chip "Elegido por Copilot · N %" |
+| Best >= 80 % but second within 15 points (or two methods with the same name) | No pick, suggestions only |
+| < 80 % | No pick |
+| Method >= 40 % (or proposed by a rule) | Listed in `paymentMethodSuggestions`, best first, at most 10; percentages below 40 % are hidden |
+
+Measured examples: "Transferencia Santanderr" 88 (picked), "Transferencia Santandr" 81 (picked), "Transferencia bancria" 79
+(not picked), "Efectivoo" 73 (suggestion). The pick is skipped when the text NAMES two or more methods.
+
+Vendor card: a NEW vendor created at confirmation gets the method on its card when the source is `printed`,
+`similar` or `manual`; `default`, `history` and `vendor` are never saved. The card of an EXISTING vendor is never
+touched. Replacing or clearing ANY shown method (whatever its source) marks the document adjusted; filling an empty method does not.
+
+Constants: `SIMILARITY_MIN_PERCENT = 80`, `SIMILARITY_MARGIN_POINTS = 15`, `SUGGESTION_MIN_PERCENT = 40`,
+`MAX_LISTED = 10` in `PaymentMethodResolver`.
 
 ## 4. Implementation status
 
