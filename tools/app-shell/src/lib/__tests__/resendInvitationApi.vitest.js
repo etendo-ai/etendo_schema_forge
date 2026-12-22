@@ -34,9 +34,10 @@ describe('resendInvitationApi', () => {
 
     await resendInvitation('user-1');
 
-    const [url] = globalThis.fetch.mock.calls[0];
+    const [url, options] = globalThis.fetch.mock.calls[0];
     expect(url).toContain('/sws/neo/resendinvitation?');
     expect(url).toContain('AdUserId=user-1');
+    expect(options.method).toBe('POST');
   });
 
   it('resolves with the full success payload', async () => {
