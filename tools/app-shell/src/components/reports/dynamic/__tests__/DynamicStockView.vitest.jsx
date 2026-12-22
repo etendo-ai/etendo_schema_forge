@@ -454,24 +454,42 @@ describe('DynamicStockView', () => {
 
   // The "Sin stock" tag, the drill link and the figures of the other tests all assume a product that moved; this one is the other branch.
   it.each([
-    ['without a comparison', false],
-    ['with a comparison', true],
-  ])('a no-history product (%s) wears the no-history tag, its group shows the note, cost and value read "—" and the quantity opens no drill', async (_name, compare) => {
+    ['without a cost', false, null],
+    ['without a cost, comparing', true, null],
+    ['with a cost', false, 10],
+    ['with a cost, comparing', true, 10],
+  ])('a no-history product %s wears the no-history tag, its group shows the note and the quantity opens no drill', async (_name, compare, cost) => {
+    const value = cost === null ? null : 0;
     const base = noHistoryAnswer();
-    stockAnswer = compare ? noHistoryAnswer({ compare: true, rows: base.rows.map((r) => ({ ...r, qty_ref: 0, value_ref: null })) }) : base;
+    const costed = base.rows.map((r) => ({ ...r, value, ...(r.type === 'item' && { unit_cost: cost }) }));
+    stockAnswer = noHistoryAnswer({
+      rows: compare
+        ? costed.map((r) => ({ ...r, qty_ref: 0, value_ref: value, qtyVariation: 0, valueVariation: value, ...(r.type === 'item' && { unit_cost_ref: cost }) }))
+        : costed,
+      compare,
+    });
     renderView(compare ? { search: '?compare=previous-month' } : {});
     await screen.findByTestId('DynamicStockTable');
     await waitFor(() => expect(screen.getAllByTestId('DynamicStockTable__row')).toHaveLength(2));
     expect(screen.getByTestId('DynamicStockTable__noHistory')).toHaveTextContent('stockReportNoHistory');
     expect(screen.queryByTestId('DynamicStockTable__noStock')).toBeNull();
     expect(screen.getByTestId('DynamicStockTable__note')).toHaveTextContent(NO_HISTORY_NOTE);
-    const dashed = ['value', ...(compare ? ['valueRef', 'valueVariation', 'valueVariationPct'] : [])];
     // Scope to the group and item rows: the Total row renders cells with the same test ids.
     const [groupRow, itemRow] = screen.getAllByTestId('DynamicStockTable__row');
-    for (const id of dashed) {
-      for (const row of [groupRow, itemRow]) expect(within(row).getByTestId(`DynamicStockTable__${id}`)).toHaveTextContent(/^—$/); // the group and its item
+    const textOf = (row, id) => within(row).getByTestId(`DynamicStockTable__${id}`).textContent.trim();
+    // The value cell has no test id of its own without a drill: last column, or first of the four compared ones.
+    const valueOf = (row) => [...row.querySelectorAll('td')].at(compare ? -4 : -1).textContent.trim();
+    for (const row of [groupRow, itemRow]) {
+      expect(valueOf(row)).toBe(cost === null ? '—' : formatCurrency(null, 0));
+      if (!compare) continue;
+      expect(textOf(row, 'valueRef')).toBe(cost === null ? '—' : formatCurrency(null, 0));
+      // No change, or nothing to compare: "—" either way, and no percentage over a 0 or missing base.
+      expect(textOf(row, 'valueVariation')).toBe('—');
+      expect(textOf(row, 'valueVariationPct')).toBe('—');
     }
-    if (!compare) expect(within(itemRow).getByTestId('DynamicStockTable__avgCost')).toHaveTextContent(/^—$/); // the item's (a group has none)
+    for (const id of ['avgCost', ...(compare ? ['avgCostRef'] : [])]) {
+      expect(textOf(itemRow, id)).toBe(cost === null ? '—' : formatCurrency(null, cost)); // a group has no cost
+    }
     expect(screen.queryByTestId('DynamicStockTable__unitsDrill')).toBeNull();
   });
 
@@ -630,6 +648,55 @@ describe('DynamicStockView', () => {
     expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
     fireEvent.click(screen.getByText('all'));
     expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1);
+  });
+
+  // ETP-6711 — the date filter narrows the cards, their labels and the header period, not only the table; the direction only the table.
+  const openDrill = async (props) => {
+    renderView(props);
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__opening');
+  };
+  const pickRange = (preset) => {
+    fireEvent.click(screen.getByTestId('CalendarDays__482ed1').closest('button'));
+    fireEvent.click(screen.getByRole('button', { name: preset }));
+  };
+  const cardTexts = () => ['opening', 'ins', 'outs', 'closing'].map((id) => screen.getByTestId(`DynamicStockDrill__${id}`).textContent);
+
+  it('a date range moves the cards, their labels and the header period, and hides the closing check; the direction leaves the cards alone', async () => {
+    movementsAnswer = {
+      ...MOVEMENTS,
+      openingRows: [{ opening_qty: 10 }],
+      rows: [
+        { ...MOVEMENTS.rows[0], movement_date: '2026-11-05', qty_in: 5, qty_out: 0, running_qty: 15 },
+        { ...MOVEMENTS.rows[0], transaction_id: 'T2', movement_date: '2026-11-12', qty_in: 0, qty_out: 2, qty: -2, running_qty: 13 },
+      ],
+    };
+    await openDrill({ search: '?compare=previous-month' });
+    const meta = () => screen.getByTestId('DynamicStockDrill__meta');
+    expect(meta()).toHaveTextContent('stockReportDrillPeriod:01/11/2026,15/11/2026stockReportDrillSince');
+    expect(screen.getByTestId('DynamicStockDrill__closingCheck')).toBeInTheDocument();
+    pickRange('dateRangeLast7Days'); // 09/11 to 15/11: the movement of the 5th moves into the opening
+    expect(cardTexts()).toEqual([expect.stringContaining('15'), expect.stringContaining('0'), expect.stringContaining('−2'), expect.stringContaining('13')]);
+    const labelOf = (id) => screen.getByTestId(`DynamicStockDrill__${id}`).parentElement.querySelector('dt');
+    expect(labelOf('opening')).toHaveTextContent('stockReportStockAt:08/11/2026');
+    expect(labelOf('closing')).toHaveTextContent('stockReportStockAt:15/11/2026');
+    expect(meta()).toHaveTextContent('stockReportDrillPeriod:09/11/2026,15/11/2026');
+    expect(meta()).not.toHaveTextContent('stockReportDrillSince'); // the range starts after the comparison date
+    expect(screen.queryByTestId('DynamicStockDrill__closingCheck')).toBeNull();
+    const cards = cardTexts();
+    fireEvent.click(screen.getByText('productMovementsIn')); // the only movement in range is an issue
+    expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0);
+    expect(cardTexts()).toEqual(cards);
+  });
+
+  it('a date range outside the loaded period reads "—" in the stock cards and says which period is loaded', async () => {
+    await openDrill({ search: '?dateTo=2026-02-10' });
+    expect(screen.queryByTestId('DynamicStockDrill__rangeOutside')).toBeNull();
+    pickRange('dateRangeLast7Days'); // November 2026, after the period
+    expect(screen.getByTestId('DynamicStockDrill__rangeOutside')).toHaveTextContent('stockReportRangeOutsidePeriod:01/01/2026,10/02/2026');
+    for (const id of ['opening', 'ins', 'outs', 'closing']) expect(screen.getByTestId(`DynamicStockDrill__${id}`)).toHaveTextContent('—');
+    expect(screen.queryByTestId('DynamicStockDrill__closingCheck')).toBeNull();
+    expect(screen.queryAllByTestId('DynamicStockDrill__row')).toHaveLength(0);
   });
 
   // CP-36: a period with receipts only has no outs — a neutral "0", not a red "−0".
