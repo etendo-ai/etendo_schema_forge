@@ -280,7 +280,7 @@ Both are SQL contracts consumed by `/query` (no new endpoint type) and governed 
 
 The drill reads Stock > product - warehouse > document; the last step offers "Abrir en Etendo" for the window of the source.
 
-The movements step's date filter narrows the table and the figures together (`scopeRange` / `movementsSummary` in `stockReport.js`): the range is intersected with the loaded period, opening = period opening plus the movements before the range, closing = opening + ins - outs, both by the process instant the rows show; a range outside the period answers "—". The direction filter narrows the table only, and the closing-matches line is hidden while a range is set.
+The movements step's date filter narrows the table and the figures together (`scopeRange` / `movementsSummary` in `stockReport.js`): the range is intersected with the loaded period, opening = period opening plus the movements before the range, closing = opening + ins - outs. Cards, labels, header period and table all select by **movement date** (calendar days), the date the report, the period and the opening query cut by, so "Stock at D" is the report's figure at D. Rows are still ordered by and show the process date and time, so a movement processed later can show a date outside the chosen range. A range outside the period answers "—" and lists no rows. The direction filter narrows the table only, and the closing-matches line is hidden while a range is set.
 
 ### Drill contracts inherit access (`accessReportId`)
 

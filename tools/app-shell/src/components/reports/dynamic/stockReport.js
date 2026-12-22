@@ -7,7 +7,6 @@
  * Every date is a local calendar day `yyyy-MM-dd` built through `dateOnly.js` (never `new Date(string)`).
  */
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
-import { parseInstant } from '@/lib/instant.js';
 import { BUCKET_LABELS, resolveMovementBucket } from '@/windows/custom/product/productMovements.js';
 
 /** `report.tree` of a grouped-listing report: the groups view opens it, not the account-tree view. */
@@ -264,46 +263,34 @@ export function nextSort(current, field) {
 const num = (v) => Number(v) || 0;
 const round = (v) => Math.round(v * 1e6) / 1e6;
 
-/** The moment a movement is shown at: its process instant, else its calendar day; null when it has neither. */
-const movementAt = (movement) => parseInstant(movement?.process_date) ?? parseCalendarDate(movement?.movement_date);
+/** The calendar day of a movement (`movement_date`, `yyyy-MM-dd`): what the report, the period and the opening stock cut by. */
+const movementDay = (movement) => String(movement?.movement_date ?? '').slice(0, 10);
 
-/** Whether a movement happened before `limit`; one with no date at all never did. */
-const isBefore = (movement, limit) => {
-  const at = movementAt(movement);
-  return at !== null && at < limit;
-};
-
-/** Whether a movement falls in `range` (`{ from, to }` local-day bounds, a null side or no range = no limit): by its process instant, as the row shows it. */
+/**
+ * Whether a movement falls in `range` (`{ from, to }` days, '' or no range = no limit on that side): by its movement date, not
+ * by the process instant the row shows, so a movement processed later can display a date outside the range. Nothing is in a
+ * range that is `outside` the loaded period.
+ */
 function inRange(movement, range) {
+  if (range?.outside) return false;
   if (!range?.from && !range?.to) return true;
-  const at = movementAt(movement);
-  if (!at) return false;
-  return (!range.from || at >= range.from) && (!range.to || at <= range.to);
+  const day = movementDay(movement);
+  return day !== '' && (!range.from || day >= range.from) && (!range.to || day <= range.to);
 }
 
 /**
  * The date filter of the movements (`bounds` = `getDateBounds`) intersected with the panel's `period`, the only movements that
- * are loaded. A side that does not cut inside the period is dropped, so a range covering the whole period keeps every row.
- * `outside`: the range shares no day with the period, so nothing loaded can answer for it (`from` / `to` are then the raw
- * bounds, for the table). `dateFrom` / `dateTo` are the calendar days the figures stand for.
+ * are loaded. `from` / `to` are the days where the range cuts inside the period ('' for a side that does not); `dateFrom` /
+ * `dateTo` are the days the figures stand for. `outside`: the range shares no day with the period, nothing loaded answers it.
  */
 export function scopeRange(bounds, period) {
-  const { from = null, to = null } = bounds ?? {};
-  const fromDay = from ? todayCalendarISO(from) : '';
-  const toDay = to ? todayCalendarISO(to) : '';
-  const active = Boolean(from || to);
-  const outside = Boolean((fromDay && fromDay > period.dateTo) || (toDay && toDay < period.dateFrom));
-  const cutsStart = !outside && fromDay > period.dateFrom;
-  const cutsEnd = !outside && toDay !== '' && toDay < period.dateTo;
-  return {
-    active,
-    outside,
-    cutsStart,
-    from: outside || cutsStart ? from : null,
-    to: outside || cutsEnd ? to : null,
-    dateFrom: cutsStart ? fromDay : period.dateFrom,
-    dateTo: cutsEnd ? toDay : period.dateTo,
-  };
+  const fromDay = bounds?.from ? todayCalendarISO(bounds.from) : '';
+  const toDay = bounds?.to ? todayCalendarISO(bounds.to) : '';
+  const active = Boolean(fromDay || toDay);
+  const outside = fromDay > period.dateTo || (toDay !== '' && toDay < period.dateFrom);
+  const from = !outside && fromDay > period.dateFrom ? fromDay : '';
+  const to = !outside && toDay !== '' && toDay < period.dateTo ? toDay : '';
+  return { active, outside, from, to, dateFrom: from || period.dateFrom, dateTo: to || period.dateTo };
 }
 
 const sumOf = (rows, key) => rows.reduce((s, r) => s + num(r[key]), 0);
@@ -317,7 +304,7 @@ const sumOf = (rows, key) => rows.reduce((s, r) => s + num(r[key]), 0);
 export function movementsSummary(rows, openingRows, scope = null) {
   if (scope?.outside) return { opening: null, ins: null, outs: null, closing: null };
   const list = rows || [];
-  const earlier = scope?.from ? list.filter((r) => isBefore(r, scope.from)) : [];
+  const earlier = scope?.from ? list.filter((r) => movementDay(r) !== '' && movementDay(r) < scope.from) : [];
   const inside = list.filter((r) => inRange(r, scope));
   const opening = num(openingRows?.[0]?.opening_qty) + sumOf(earlier, 'qty_in') - sumOf(earlier, 'qty_out');
   const ins = sumOf(inside, 'qty_in');
@@ -327,7 +314,7 @@ export function movementsSummary(rows, openingRows, scope = null) {
 
 /**
  * The movements that match the direction ('in' = quantity above 0, 'out' = below 0, the product tab's rule) and the date `range`
- * (`{ from, to }` local-day `Date`s from `getDateBounds`, a null side = no limit): the filter bar of the movements.
+ * (`scopeRange`, by movement date): the filter bar of the movements.
  */
 export function filterMovements(rows, { range = null, direction = 'all' } = {}) {
   return (rows || []).filter((r) => {

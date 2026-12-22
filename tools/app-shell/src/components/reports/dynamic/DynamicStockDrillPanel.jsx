@@ -155,7 +155,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const shown = filterMovements(rows, { direction, range: scope }).reverse();
   const unitCost = target.unitCost ?? (rows.length ? rows[rows.length - 1].unit_cost : null);
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
-  const since = period.sinceCompare && !scope.cutsStart ? ui('stockReportDrillSince') : '';
+  const since = period.sinceCompare && !scope.from ? ui('stockReportDrillSince') : '';
   const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(scope.dateFrom), to: dateText(scope.dateTo) })}${since}`].filter(Boolean).join(' · ');
   const title = [target.productValue, target.productTitle || target.productName].filter(Boolean).join(' · ');
   const totalCount = formatGroupedNumber(rows.length);
