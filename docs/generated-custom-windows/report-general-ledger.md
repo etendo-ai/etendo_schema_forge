@@ -25,7 +25,8 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 
 With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"`) instead of the classic viewer:
 
-- **Live filters.** Each change runs one query; there is no **Run Report** button. Every filter is kept in the URL. Two filters exist only in this view (`dynamicOnly`):
+- **Data time and Refresh (ETP-6601).** The title row shows when the data was read, with a **Refresh** button. Going back to filters already seen sends no request. See [Dynamic reports → Answers kept while the report is open](../dynamic-reports.md#answers-kept-while-the-report-is-open-etp-6601).
+- **Live filters.** Each change applies at once; there is no **Run Report** button. The account range and the account list filter the loaded lines in the browser and send no request (ETP-6601); the period, the organization, the dimensions and the closing-entries toggle run one query. Every filter is kept in the URL. Two filters exist only in this view (`dynamicOnly`):
   - **Cuentas** (`accountIds`): pick one or more accounts. The chip shows the codes. The **Desde / A la cuenta** range stays.
   - **Incluir cuentas sin movimientos** (`includeZero`): adds the accounts that have an opening balance and no line in the period.
 - **Blocks.** One block per account, open by default:
@@ -52,7 +53,7 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `openingEntryAmount` (ETP-6084) is a hidden toggle, default **false**: when false the report behaves exactly as before (R/C entries stay in the opening balance, correct after a year-end close). The Trial Balance drill sends its own value so the ledger opening matches the row clicked. The MCP `GeneralLedgerReportHandler.java` does not mirror it, by design.
 
 ## Performance (ETP-6147)
-The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6601) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
+The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6932) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
 
 ## Gap assessment
 - The report assumes a single accounting schema per run.

@@ -1,4 +1,4 @@
-import { resendInvitation } from '../resendInvitationApi.js';
+import { resendInvitation, revokeInvitation } from '../resendInvitationApi.js';
 
 // ETP-4830 (item #2) — resendInvitationApi.js wraps the admin-triggered `SFResendInvitation`
 // webhook using the exact same `fetchNeoWebhookJson` mechanics as `debugInvitationBypassApi.js`
@@ -34,9 +34,10 @@ describe('resendInvitationApi', () => {
 
     await resendInvitation('user-1');
 
-    const [url] = globalThis.fetch.mock.calls[0];
+    const [url, options] = globalThis.fetch.mock.calls[0];
     expect(url).toContain('/sws/neo/resendinvitation?');
     expect(url).toContain('AdUserId=user-1');
+    expect(options.method).toBe('POST');
   });
 
   it('resolves with the full success payload', async () => {
@@ -59,5 +60,47 @@ describe('resendInvitationApi', () => {
     mockResult({ error: true });
 
     await expect(resendInvitation('user-1')).rejects.toThrow('SFResendInvitation rejected the request');
+  });
+});
+
+// ETP-6733 — the admin withdraws an unanswered invitation through `SFRevokeInvitation`.
+describe('revokeInvitation', () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  function mockResult(payload) {
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ result: JSON.stringify(payload) }),
+    });
+  }
+
+  it('calls the revokeinvitation webhook with AdUserId and resolves with the payload', async () => {
+    const success = { status: 'success', invitation: { email: 'user@example.com', status: 'REVOKED' } };
+    mockResult(success);
+
+    await expect(revokeInvitation('user-1')).resolves.toEqual(success);
+
+    const [url, options] = globalThis.fetch.mock.calls[0];
+    expect(url).toContain('/sws/neo/revokeinvitation?');
+    expect(url).toContain('AdUserId=user-1');
+    expect(options.method).toBe('POST');
+  });
+
+  it('throws with the backend code on a domain refusal', async () => {
+    mockResult({ error: true, code: 'INVITATION_NOT_REVOCABLE', message: 'cannot be revoked' });
+
+    await expect(revokeInvitation('user-1')).rejects.toMatchObject({
+      message: 'cannot be revoked',
+      code: 'INVITATION_NOT_REVOCABLE',
+    });
   });
 });

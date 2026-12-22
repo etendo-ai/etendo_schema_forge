@@ -586,8 +586,10 @@ describe('DynamicStockView', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_ID'));
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: 'W1' }));
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toHaveLength(1);
+    const sent = stockQueries().length;
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-M_Product_ID'));
-    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: '' }));
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(stockQueries()).toHaveLength(sent); // back to the opening params: the kept answer
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toBeNull();
   });
 
@@ -1024,9 +1026,9 @@ describe('DynamicStockView telemetry', () => {
     trackMock.mockClear();
     const before = stockQueries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    await waitFor(() => expect(stockQueries().length).toBeGreaterThan(before));
-    expect(stockQueries().at(-1)).toMatchObject({ includeZeroStock: 'false' });
-    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId('DynamicReportPanel__toggle-includeZeroStock')).not.toBeChecked();
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(stockQueries()).toHaveLength(before); // the opening answer is kept
     expect(eventsNamed('report_filter_applied')).toHaveLength(0);
   });
 
