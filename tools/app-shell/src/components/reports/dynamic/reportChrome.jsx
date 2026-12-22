@@ -194,11 +194,11 @@ export function ListTableHead({ columns, ui, cell, caretColumn = true }) {
   );
 }
 
-/** ETP-6601: when the data on screen was read, and the button that reads it again (the views keep their answers). */
-export function ReportFreshness({ asOf, onRefresh }) {
+/** ETP-6601: when the data on screen was read (nothing without data), and the button that reads it again (the views keep their answers). */
+export function ReportFreshness({ data, asOf, onRefresh }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
-  const time = asOf && new Intl.DateTimeFormat(locale.replace('_', '-'), { hour: '2-digit', minute: '2-digit' }).format(asOf);
+  const time = data && asOf && new Intl.DateTimeFormat(locale.replace('_', '-'), { hour: '2-digit', minute: '2-digit' }).format(asOf);
   return (
     <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
       {time && <span data-testid="DynamicReportView__asOf">{ui('dynamicReportDataAsOf', { time })}</span>}

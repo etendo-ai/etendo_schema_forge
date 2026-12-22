@@ -446,7 +446,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
-        <ReportFreshness asOf={data ? asOf : null} onRefresh={refresh} data-testid="ReportFreshness__report" />
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__report" />
       </div>
 
       <ReportChips

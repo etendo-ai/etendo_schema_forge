@@ -344,7 +344,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
-        <ReportFreshness asOf={data ? asOf : null} onRefresh={refresh} data-testid="ReportFreshness__journal" />
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__journal" />
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__journal" />
       {shownError && <ReportError
