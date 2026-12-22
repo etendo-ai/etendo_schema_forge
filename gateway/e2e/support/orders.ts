@@ -200,7 +200,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         );
         draft = { collection: kind, type: kind, id: header.id, firstPatch: { order_date: '2026-10-15' }, secondPatch: {} };
         assert.equal(header.data.attributes.document_status, 'DR', 'a new order is a draft');
-        assert.equal(header.data.attributes.payment_method, null, 'a contact created through the API has no payment method');
+        assert.equal(header.data.attributes.payment_method, null, 'a contact created without a payment method has none');
 
         // Etendo's own rule (C_Order_Post) refuses it: proof that the action really reaches the document process.
         expectErrorDocument(await api('POST', `${kind}/${header.id}/actions/complete`), 422, 'business_rule');
@@ -236,6 +236,17 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         }
 
         expectErrorDocument(await api('GET', `${kind}/lookups/payment_terms`), 404, 'unknown_lookup');
+      });
+
+      it('[GO] a contact created with a payment method passes it to a new order, with no PATCH', async () => {
+        assert.ok(paymentMethodId, 'the lookup test must run first');
+        await scoped(async () => {
+          const contact = await createContact('partner-with-payment', { ...PARTNER_ROLE[kind], [contactField]: paymentMethodId });
+          assert.equal(contact.data.attributes[contactField], paymentMethodId, `the create keeps the ${contactField} sent`);
+          const address = await createAddress(contact.id);
+          const header = await createDraftOrder(kind, { contactId: contact.id, addressId: address.id, warehouseId });
+          assert.equal(header.data.attributes.payment_method, paymentMethodId, 'the order inherits the payment method of its contact');
+        });
       });
 
       it('sets the payment method on the contact with If-Match, and a new order inherits it', async () => {

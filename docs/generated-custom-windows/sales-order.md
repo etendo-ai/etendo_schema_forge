@@ -887,8 +887,8 @@ the window's confirm button, and answers the order re-read with `document_status
 
 - The API key needs `public-api:process`; a key without it gets `403`.
 - The order needs a payment method, which it inherits from its contact's `payment_method` when it is created;
-  without one Etendo refuses with `422 business_rule`. A contact created through the API has none: the caller
-  looks one up and sets it first (see "Public API — payment-method lookup" below).
+  without one Etendo refuses with `422 business_rule`. A contact created through the API without one has none: the
+  caller looks one up and sets it first (see "Public API — payment-method lookup" below).
 - Completing an order that is already `CO` answers `200` with `meta.alreadyApplied: true` and runs nothing.
 - A `PATCH` or `DELETE` on the completed order answers `422`; no public action reopens or voids it.
 
@@ -907,7 +907,7 @@ selector; whether it narrows the list depends on that field's validation rule, a
 rely on the list being filtered by sales or purchase.
 
 An integrator with no id known beforehand completes an order this way: `GET /api/v1/contacts/lookups/payment_method`,
-`PATCH` the contact's `payment_method` (with `If-Match`), create the order (it inherits the value), then
+send the id as `payment_method` when creating the contact (or `PATCH` it later, with `If-Match`), create the order (it inherits the value), then
 `POST /api/v1/sales-order/{id}/actions/complete`. Setting `payment_method` on the order directly, with an id from this
 window's lookup, works too.
 
