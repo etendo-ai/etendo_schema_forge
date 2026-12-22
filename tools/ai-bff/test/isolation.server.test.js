@@ -277,3 +277,19 @@ test('usage limits: page help has its own larger size cap (the screen DOM), not 
     }
   });
 });
+
+test('usage limits: a body over the size cap gets 413 ai_request_too_large, not a cut connection', async () => {
+  await withWorld({ unified: false, native: false }, async ({ core, model }) => {
+    Object.assign(core.state, { trial: true, account: 'USERTRIAL4', tenant: 'CLIENTTRIAL4' });
+    const bff = createServer();
+    await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+    try {
+      const answer = await postChat(bff.address().port, '__Host-go_session=trial-body', 'x'.repeat(3 * 1024 * 1024));
+      assert.equal(answer.status, 413);
+      assert.equal(JSON.parse(answer.body).code, 'ai_request_too_large');
+      assert.equal(model.requests.length, 0);
+    } finally {
+      bff.close();
+    }
+  });
+});

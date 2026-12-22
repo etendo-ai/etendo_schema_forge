@@ -210,7 +210,7 @@ test('protects chat requests with model configuration and a user session', async
   missingKeyResponse.once = () => missingKeyResponse;
   const keyRequest = request({ authorization: 'Bearer test-session-token' });
   const pending = handleChat(keyRequest, missingKeyResponse);
-  await new Promise(resolve => setTimeout(resolve, 100));
+  while (!keyRequest.listenerCount('data')) await new Promise(resolve => setImmediate(resolve)); // the body is read once the capabilities answer
   keyRequest.emit('data', JSON.stringify({ messages: [] }));
   keyRequest.emit('end');
   await pending;
@@ -274,7 +274,7 @@ test('handleChat resolves the usage credential from the session instead of a fre
   res.removeListener = () => res;
   try {
     const pending = handleChat(req, res);
-    await new Promise(resolve => setTimeout(resolve, 100)); // the body is read once the capabilities answer
+    while (!req.listenerCount('data')) await new Promise(resolve => setImmediate(resolve)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify({ mode: 'page-help', messages: [] }));
     req.emit('end');
     await pending; // used to reject: ReferenceError: authorization is not defined

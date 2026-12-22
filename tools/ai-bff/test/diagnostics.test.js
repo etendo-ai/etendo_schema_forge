@@ -284,7 +284,7 @@ async function chat(body, fetchStub) {
   const res = fakeResponse();
   try {
     const pending = handleChat(req, res);
-    await new Promise(resolve => setTimeout(resolve, 50)); // the body is read once the capabilities answer
+    while (!req.listenerCount('data')) await new Promise(resolve => setImmediate(resolve)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify(body));
     req.emit('end');
     await pending;

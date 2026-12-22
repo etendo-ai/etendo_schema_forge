@@ -184,14 +184,14 @@ function readBody(req, limit = maxBodyBytes) {
     let body = '';
     let bodyBytes = 0;
     let settled = false;
-    req.on('data', chunk => { body += chunk; });
+    req.on('data', chunk => { if (!settled) body += chunk; });
     req.on('data', chunk => {
       if (settled) return;
       bodyBytes += Buffer.byteLength(chunk);
       if (bodyBytes > limit) {
         settled = true;
         reject(Object.assign(new Error('Request body is too large'), { statusCode: 413, code: 'ai_request_too_large' }));
-        req.destroy();
+        req.resume(); // discard the rest, so the client can finish sending and read the 413 (no Connection: close, which would reset it)
       }
     });
     req.on('end', () => {
@@ -420,11 +420,11 @@ function refuseChat(req, res, refusal, subject) {
 }
 
 /**
- * Admission and size check of one chat request. Answers the refusal itself (429, or 413 for a too long prompt)
- * and returns false; otherwise the slot is released when the response ends and the quota headers are set.
+ * Admission, size check and model configuration of one chat request. Answers the refusal itself (429, 413 for a
+ * too long prompt, 503 without the model key) and returns false; otherwise the slot is released when the response ends and the quota headers are set.
  * Page help sends the screen's DOM as its text, so it has its own size cap.
  */
-function applyUsageLimits(req, res, body, subject) {
+function admitChat(req, res, body, subject) {
   const pageHelp = body.mode === 'page-help';
   const admission = usageLimiter.admit({ ...subject, mode: pageHelp ? 'page-help' : 'chat' });
   if (!admission.ok) {
@@ -436,9 +436,13 @@ function applyUsageLimits(req, res, body, subject) {
   res.once('close', admission.release);
   for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
   const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile), pageHelp ? 'page-help' : 'chat');
-  if (!violation) return true;
-  logLimit(req, violation.code, subject, 'prompt');
-  json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
+  if (violation) {
+    logLimit(req, violation.code, subject, 'prompt');
+    json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
+    return false;
+  }
+  if (hasConfiguredSecret(process.env.OPENCODE_API_KEY)) return true;
+  json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
   return false;
 }
 
@@ -507,10 +511,7 @@ export async function handleChat(req, res) {
   const declaredBytes = Number(req.headers['content-length']);
   const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(accountCaps).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
-  if (!applyUsageLimits(req, res, body, subject)) return;
-  if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
-    return json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
-  }
+  if (!admitChat(req, res, body, subject)) return;
 
   let mcpClient;
   const isPageHelpRequest = body.mode === 'page-help';
