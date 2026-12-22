@@ -433,7 +433,7 @@ describe('UserHeaderTable — invitationStatus column cell render (ETP-4830 scop
     expect(pill).toHaveAttribute('data-tone', 'success');
   });
 
-  it.each(['REVOKED', null, undefined, 'SOME_FUTURE_STATUS'])(
+  it.each([null, undefined, 'SOME_FUTURE_STATUS'])(
     'renders a blank cell (no crash) for invitationStatus %s',
     async (status) => {
       const col = await getInvitationColumn();

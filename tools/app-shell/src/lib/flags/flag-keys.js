@@ -105,6 +105,16 @@ export const DYNAMIC_STOCK_REPORT = 'dynamic-stock-report';
 export const PSD2_STATEMENT_IMPORT_SETTINGS = 'psd2-statement-import-settings';
 
 /**
+ * ETP-6733 — answering invitations and acting on a company from the app. On: "Mis empresas" offers
+ * Accept / Decline on a pending invitation, Rename on an owned company and Leave on a company the
+ * account was invited to; the Users window offers "Revoke invitation" and lets a revoked invitation
+ * be resent once the user is active again. Off: the invitation is accepted from its email link and
+ * none of those actions is shown. Visual gating only: com.etendoerp.go evaluates the same key per
+ * account (`CompanyActionsFlag`) and refuses the endpoints with 403 `feature_disabled`.
+ */
+export const COMPANY_ACTIONS = 'company-actions';
+
+/**
  * Telemetry kill switches (ETP-4578, D2). They are "kill" flags: `true` STOPS telemetry, so the
  * safe default is `false` (today's shipped behaviour: providers run as configured). They are
  * read by `observability/killSwitch.js`, never rendered by the UI, and are excluded from flag
@@ -138,6 +148,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   [TREASURY_AGING_REPORTS]: false,
   [DYNAMIC_STOCK_REPORT]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
+  [COMPANY_ACTIONS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),
 });
