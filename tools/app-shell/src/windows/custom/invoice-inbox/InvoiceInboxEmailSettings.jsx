@@ -407,33 +407,17 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
 
   if (mail.forbidden) return null;
   return (
-    <section className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3" data-testid="invoice-inbox-email-card">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <EnvelopeSimpleIcon
-          className="h-5 w-5"
-          aria-hidden="true"
-          data-testid="EnvelopeSimpleIcon__c7323a" />
-        {ui('invoiceMailSettings')}
-      </h2>
-      <MailNotice mail={mail} data-testid="MailNotice__c7323a" />
-      {status && <p role="status" className="text-sm">{ui(status)}</p>}
-      {data && (
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted-foreground">{data.orgName}</span>
-            {data.enabled && data.address ? (
-              <>
-                <code className="break-all">{data.address}</code>
-                <Button size="sm" variant="ghost" onClick={copy} data-testid="Button__c7323a">
-                  <CopyIcon className="h-4 w-4" aria-hidden="true" data-testid="CopyIcon__c7323a" />{ui('copy')}
-                </Button>
-              </>
-            ) : <span>{ui('invoiceMailDisabled')}</span>}
-          </div>
-          {data.enabled && !data.deliveryReady && (
-            <p className="text-sm text-muted-foreground">{ui('invoiceMailPendingIdentity')}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
+    <section className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3 text-sm 2xl:px-5 2xl:py-4" data-testid="invoice-inbox-email-card">
+      <header className="flex flex-wrap items-center justify-between gap-1.5">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <EnvelopeSimpleIcon
+            className="h-4 w-4 shrink-0"
+            aria-hidden="true"
+            data-testid="EnvelopeSimpleIcon__c7323a" />
+          {ui('invoiceMailSettings')}
+        </h2>
+        {data && (
+          <div className="flex flex-wrap items-center gap-1.5 [&>button]:gap-1 [&>button]:px-2">
             <ConfigureMail
               mail={mail}
               onSave={(saved) => { mail.update(saved); setStatus('invoiceMailSaved'); }}
@@ -450,9 +434,34 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
               {ui('invoiceMailHistory')}
             </Button>
           </div>
-        </>
+        )}
+      </header>
+      <MailNotice mail={mail} data-testid="MailNotice__c7323a" />
+      {data && (
+        <div className="flex items-center gap-2">
+          {data.enabled && data.address ? (
+            <>
+              <code className="min-w-0 break-all">{data.address}</code>
+              <Button size="sm" variant="ghost" className="gap-1.5 px-2" onClick={copy} data-testid="Button__c7323a">
+                <CopyIcon className="h-4 w-4" aria-hidden="true" data-testid="CopyIcon__c7323a" />{ui('copy')}
+              </Button>
+            </>
+          ) : <span>{ui('invoiceMailDisabled')}</span>}
+        </div>
       )}
-
+      {status && <p role="status">{ui(status)}</p>}
+      {data?.enabled && data.deliveryReady === false && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-status-warning-foreground">
+          {ui('invoiceMailPendingIdentity')}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => { setStatus(''); mail.refresh(); }}
+            data-testid="invoice-mail-check-delivery">
+            {ui('invoiceMailCheckDelivery')}
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

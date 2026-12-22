@@ -305,6 +305,36 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Chat failures: what is logged and what the user sees
+
+Every failed request is classified once (`src/chatErrors.js`) and handled in exactly one
+place per failure path, so one failure is one log line:
+
+| Path | Where | Log `stage` | User gets |
+|---|---|---|---|
+| MCP `initialize` / `tools/list` fails, provider cannot be built | outer `catch` of `handleChat` | `mcp-init`, `mcp-tools`, `provider` | HTTP 502 `{ error, code }` |
+| Provider error, auth, rate limit, malformed response while streaming | `streamText.onError` | `stream` | stream `error` chunk whose text is `{ error, code }` |
+| Model timeout (`OPENCODE_TIMEOUT_MS`) | `timeoutAsError` (the SDK ends the stream with `abort`; it becomes an `error` chunk) | `stream` | same `error` chunk, code `timeout` |
+| Bad request body (invalid JSON, too large) | `createServer` catch | `request` | HTTP 400 `{ error, code: 'bad_request' }` |
+
+Codes: `mcp_unavailable`, `provider_auth` (401/403), `provider_rate_limited` (429),
+`provider_unavailable` (5xx), `timeout`, `malformed_response`, `bad_request`, `unknown`.
+Pre-stream upstream failures stay HTTP 502 (never 401, so they are not read as the user's own
+session failing).
+
+The log line is one JSON object (see *Logs* below): `msg` is `model stream error` (stage `stream`),
+`bad request` (stage `request`, `warn`) or `chat request failed` (the other stages), with `request_id`,
+`stage`, `code`, `session` and `error` `{name, statusCode?, url?, stack?}`. `url` is host and path only
+(no query string), both found down the chain (`lastError` of a retried call, else `cause`), and `stack` holds only the `at ...` frames (of the error, or of the first error down the chain that has any), without the `Name: message` header.
+**Never logged or returned:** `error.message`, response bodies, request values (the conversation) and
+headers. The browser only receives the fixed `code` and a fixed English text.
+
+The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
+`useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
+network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
+banner offers Retry and Dismiss; page-help failures stay separate (`pageHelpError`) and clicking
+the error callout asks again.
+
 ## Logs (request and error lines)
 
 The BFF writes **one JSON object per line** (no ANSI, no multi-line output) so CloudWatch keeps each
@@ -314,9 +344,9 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 | `msg` | Level | Extra fields |
 |---|---|---|
 | `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
-| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `chat request failed` | `error` | `request_id`, `stage`, `code`, `session`, `error` `{name,statusCode?,url?,stack?}` (see *Chat failures*) |
 | `model stream error` | `error` | same as above |
-| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `bad request` | `warn` | same as above, without `session` |
 | `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
 | `turn` | `info` | only with the backend flag `support-turn-logging`: `chat_id`, `model` (the one really used), `duration_ms`, `finish_reason` (`stop`, `error`, `aborted`...), `steps`, `tool_calls` (`name`, `durationMs`, `ok`; for `check_roadmap` / `search_code` also `status` and `matches`; browser tools have `durationMs: null`), `request_id`. Never the message text, tool arguments, emails or tokens |
 | `listening` | `info` | `port` |
@@ -325,9 +355,8 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 - Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
   (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
   line of the same call share it.
-- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
-  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
-  `AI_RetryError`'s `lastError`).
+- Never logged: bodies, `Authorization`, `Cookie`, API keys, the model provider's `responseBody` or, on the three
+  chat failure lines, `error.message`. After the SDK's retries, `statusCode` and `url` come from the error chain.
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
 - `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
   native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the
