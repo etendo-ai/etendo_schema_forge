@@ -5,13 +5,14 @@ import { readFileSync } from 'node:fs';
 const SCALAR_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.74.0/dist/browser/standalone.js';
 const SCALAR_SCRIPT_INTEGRITY = 'sha384-VXnKAz61Xwc3tbw1P+KKrUP7YbcsSl1Ik4is5UnogJyw9XEYZ5Ay/T1i0zPYtSZH';
 
+type HtmlResponse = { type(contentType: string): { send(body: string): unknown } };
 type HttpAdapterLike = {
-  get(path: string, handler: (req: unknown, res: { type(contentType: string): { send(body: string): unknown } }) => unknown): unknown;
+  get(path: string, handler: (req: unknown, res: HtmlResponse) => unknown): unknown;
 };
 
 const readAsset = (name: string) => readFileSync(new URL(`../../public/docs/${name}`, import.meta.url));
 const dataUri = (name: string, mimeType: string) => `data:${mimeType};base64,${readAsset(name).toString('base64')}`;
-const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/'/g, '&#39;');
+const escapeAttribute = (value: string) => value.replaceAll('&', '&amp;').replaceAll("'", '&#39;');
 
 const fontFace = (family: string, weight: number, file: string) =>
   `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; font-display: swap; src: url(${dataUri(file, 'font/woff2')}) format("woff2"); }`;
@@ -44,6 +45,10 @@ export function renderDocsPage(): string {
   <title>Etendo Public API · Beta</title>
   <link rel="icon" type="image/svg+xml" href="${dataUri('etendoai-badge-color.svg', 'image/svg+xml')}">
   <style>
+/* Fonts embedded below, subset from the originals:
+   Plus Jakarta Sans: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+   Space Mono: Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+   Both under the SIL Open Font License 1.1, https://openfontlicense.org */
 ${fontFace('Plus Jakarta Sans', 400, 'PlusJakartaSans-Regular.woff2')}
 ${fontFace('Plus Jakarta Sans', 700, 'PlusJakartaSans-Bold.woff2')}
 ${fontFace('Space Mono', 400, 'SpaceMono-Regular.woff2')}
@@ -77,8 +82,9 @@ ${readAsset('shell.css').toString('utf8')}
  * data operations under /api/v1 still do (PublicApiKeyGuard).
  */
 export function registerDocsRoutes(adapter: HttpAdapterLike): void {
+  // Built once at startup on purpose: a missing asset fails at boot, not on a request.
   const page = renderDocsPage();
-  const serve = (_req: unknown, res: { type(contentType: string): { send(body: string): unknown } }) => res.type('html').send(page);
+  const serve = (_req: unknown, res: HtmlResponse) => res.type('html').send(page);
   adapter.get('/api', serve);
   adapter.get('/docs', serve);
 }
