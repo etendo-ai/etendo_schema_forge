@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/reports/dynamic/reportColumns.js
 import {
-  amountKinds, columnCount, columnModel, cellParts, COLUMN_GRAINS, exportTooLong, modeHiddenCount, modeOf, periodLimit, rowsForMode, SCREEN_PERIODS,
+  amountKinds, columnCount, columnModel, cellParts, COLUMN_GRAINS, exportTooLong, modeHiddenCount, modeOf, periodAmountColumns, periodLimit, rowsForMode, SCREEN_PERIODS,
 } from '../reportColumns.js';
 import { periodBuckets, serializePeriods } from '../dynamicDates.js';
 import { buildPeriodValues, EXPORT_MAX_BUCKETS, SCREEN_PERIODS as CORE_SCREEN_PERIODS } from '@etendo-ai/schema-forge-cli/src/report-periods.js';
@@ -255,5 +255,27 @@ describe('reportColumns — amount columns (ETP-6084)', () => {
     expect(cellParts(row, 0, 'none', 'opening').amount).toBe(5);
     expect(cellParts(row, 0, 'sly', 'closing')).toMatchObject({ amount: 9, compared: 7, variationAmount: 2, variationPct: 28.5 });
     expect(cellParts(row, 0, 'sly', 'debit').amount).toBe(0); // an amount the answer lacks reads as zero
+  });
+});
+
+describe('periodAmountColumns (ETP-6293)', () => {
+  const cols = [{ field: 'opening' }, { field: 'debit' }, { field: 'closing', period: true }];
+
+  it('by month / quarter keeps only the columns marked period', () => {
+    expect(periodAmountColumns(cols, true)).toEqual([{ field: 'closing', period: true }]);
+  });
+
+  it('in Total mode returns every column', () => {
+    expect(periodAmountColumns(cols, false)).toBe(cols);
+  });
+
+  it('by month / quarter with none marked returns every column', () => {
+    const plain = [{ field: 'a' }, { field: 'b' }];
+    expect(periodAmountColumns(plain, true)).toBe(plain);
+  });
+
+  it('passes a missing amountColumns through', () => {
+    expect(periodAmountColumns(null, true)).toBeNull();
+    expect(periodAmountColumns(undefined, false)).toBeUndefined();
   });
 });

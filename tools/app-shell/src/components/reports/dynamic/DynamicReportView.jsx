@@ -23,7 +23,7 @@ import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
-import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, rowsForMode } from './reportColumns.js';
+import { COMPARISONS, modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, periodAmountColumns, rowsForMode } from './reportColumns.js';
 import { reportOffers, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, foldExpansion, levelHiddenIds, visibleRows } from './reportTree.js';
 
@@ -208,6 +208,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
   // ETP-6292: in Mes / Trimestre Desde is the first column, so a balance at a date takes it as it is (no ledger-start clamp).
   const periodMode = state.columns !== 'total';
+  // ETP-6293: by month / quarter a report shows only the amount columns it declares `period: true` (Sumas y Saldos: closing).
+  const movements = Boolean(periodAmountColumns(amountColumns, periodMode)?.some((a) => a.compare === 'optional'));
   const atDate = useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years: defaults.years, state, today, fmt, ui, periodMode });
   const { rules, queryFrom, withLedgerStart } = atDate;
   // A deep link's Desde is clamped like an edit is, once the fiscal years are known (they load after the first render).
@@ -277,14 +279,15 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const compare = mode !== 'none' && Boolean(data);
   const quarterPrefix = ui('dynamicReportQuarterPrefix');
   const totalLabel = ui('dynamicReportColumnsTotal');
+  // The amount columns follow the answer's grain, not the panel's: the old answer stays on screen while the new one loads.
   const groups = useMemo(
-    () => columnModel({ periods: answered.periods, grain: answered.grain, mode, locale, quarterPrefix, totalLabel, amountColumns, compareMovements: state.compareMovements, rules }),
+    () => columnModel({ periods: answered.periods, grain: answered.grain, mode, locale, quarterPrefix, totalLabel, amountColumns: periodAmountColumns(amountColumns, answered.grain !== 'total'), compareMovements: state.compareMovements, rules }),
     [answered, mode, locale, quarterPrefix, totalLabel, amountColumns, state.compareMovements, rules],
   );
   // ETP-6292: without its range column a period table compares each column on its own date, so the chip names the mode, not a date.
   const tableGroups = useMemo(() => (periodTotal || answered.grain === 'total' ? groups : groups.filter((g) => g.pos !== 0)), [groups, periodTotal, answered.grain]);
   const reference = compare && tableGroups === groups ? groups.find((g) => g.pos === 0)?.compared : null;
-  const referenceLabel = compare && !reference ? atDate.compareOptions?.find(([value]) => value === state.compare)?.[1] : null;
+  const referenceLabel = compare && !reference ? (atDate.compareOptions ?? COMPARISONS.map(([value, key]) => [value, ui(key)])).find(([value]) => value === state.compare)?.[1] : null;
   const hiddenCount = answered.hiddenCount + modeHiddenCount(answered.periods, answered.grain, mode);
   const hasPartial = tableGroups.some((g) => g.partial);
 
@@ -365,7 +368,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
           accountLevel: state.level,
           expandedNodeIds: expandedNodeIdsParam(expandedSet),
           // A chart tree prints exactly the rows on screen (level fold, expansion and mode included), by node id.
-          ...(chartTree && { visibleNodeIds: shown.length ? shown.map((r) => r.node_id).join(',') : undefined, compareMovements: String(Boolean(state.compareMovements)) }),
+          ...(chartTree && { visibleNodeIds: shown.length ? shown.map((r) => r.node_id).join(',') : undefined, compareMovements: String(movements && Boolean(state.compareMovements)) }),
           // The exported header names the filters, not their ids (report-filters.js reads `_display_*`).
           _display_orgId: orgName,
           ...Object.fromEntries(pickers.map(({ name }) => [`_display_${name}`, state[`_display_${name}`]])),
@@ -416,7 +419,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       onLevel={setLevel}
       onExpandAll={() => { groupToggled('expand_all'); refold('all'); }}
       onCollapseAll={() => { groupToggled('collapse_all'); refold('none'); }}
-      offers={{ ...reportOffers(report), movements: Boolean(amountColumns?.some((a) => a.compare === 'optional')) }}
+      offers={{ ...reportOffers(report), movements }}
       pickers={pickers}
       toggles={toggleParams.map((p) => p.name)}
       groupByOptions={groupByOptions}
