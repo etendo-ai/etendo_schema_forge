@@ -1109,3 +1109,7 @@ With a `read-only` tier, `AssetsAmortizationPanel` lists the amortization lines 
 The bespoke `AssetsAmortizationPanel` uses the existing personal-view contract for `assets` / `amortizationLine`. Data-column visibility, order and widths apply consistently to header, rows and totals while selection stays structural.
 
 The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not this grid; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.
+
+## Partner accepted on save (ETP-6510)
+
+**Contacto** accepts any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
