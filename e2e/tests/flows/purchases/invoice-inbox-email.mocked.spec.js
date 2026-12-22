@@ -77,6 +77,7 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
   await submit.click();
   await expect(dialog).toBeHidden();
   await expect(card).toContainText('purchases@inbox.example.org');
+  const copy = card.getByRole('button', { name: /copiar|copy/i });
   expect(updates).toEqual(['taken', 'purchases'].map((localPart) => ({
     org: MOCK_ORG_ID, localPart, enabled: true, senders: [],
   })));
@@ -84,7 +85,6 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
     const originalSize = page.viewportSize();
     await page.setViewportSize({ width: 1280, height: 720 });
     const address = card.getByText(settings.address, { exact: true });
-    const copy = card.getByRole('button', { name: /copiar|copy/i });
     const [title, config, historyButton, email, copyButton] = await Promise.all(
       [card.getByRole('heading'), configure, openHistory, address, copy].map((locator) => locator.boundingBox()),
     );
@@ -102,6 +102,30 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
     await expect(copy).toBeVisible();
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await page.setViewportSize(originalSize);
+  });
+  await test.step('shows one copy toast and replaces it with an error if the next write fails', async () => {
+    // Keep both writes inside this browser context, independent of OS clipboard permissions.
+    const writes = [];
+    await page.exposeFunction('writeTestClipboard', (text) => {
+      writes.push(text);
+      if (writes.length > 1) throw new Error('Clipboard access denied');
+    });
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: window.writeTestClipboard },
+    }));
+
+    const copied = /Dirección copiada\.|Email address copied\./i;
+    const failed = /No se pudo copiar la dirección\.|Could not copy the email address\./i;
+    const success = page.locator('[data-type="success"]').filter({ hasText: copied });
+    await copy.click();
+    await expect(success).toBeVisible();
+    expect(writes).toEqual([settings.address]);
+    await expect(card).not.toContainText(copied);
+
+    await copy.click();
+    await expect(page.locator('[data-type="error"]').filter({ hasText: failed })).toBeVisible();
+    await expect(success).toHaveCount(0);
+    await expect(card).not.toContainText(failed);
   });
   await openHistory.click();
   const history = page.getByTestId('invoice-mail-history');

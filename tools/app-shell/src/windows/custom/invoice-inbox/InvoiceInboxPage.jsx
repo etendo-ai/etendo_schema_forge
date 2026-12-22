@@ -12,7 +12,7 @@ import {
 } from './invoiceInboxFilters.js';
 import { confirmToastText, hasMatchingLinks, normalizeMatching } from './invoiceInboxConfirmModel.js';
 import { fetchRowsByIdChunked, REPROCESS_MAX } from './invoiceInboxApi.js';
-import { reprocessToast } from './invoiceInboxMessages.js';
+import { reprocessToast, toastOptions } from './invoiceInboxMessages.js';
 import { selectionWarnings, validateInboxSelection } from './invoiceInboxUploadPolicy.js';
 import { useInvoiceInboxList } from './useInvoiceInboxList.js';
 import { useInvoiceInboxUpload } from './useInvoiceInboxUpload.js';
@@ -110,13 +110,6 @@ function useInboxFileIntake(enqueue, ui) {
     }
     if (result.accepted.length) enqueue(result.accepted);
   }, [enqueue, ui]);
-}
-
-/** Long enough to read a result: success 6 s, warning and error 10 s (the global default is ~4 s), dismissable. */
-const TOAST_SUCCESS_MS = 6000;
-const TOAST_PROBLEM_MS = 10000;
-function toastOptions(tone) {
-  return { duration: tone === 'success' ? TOAST_SUCCESS_MS : TOAST_PROBLEM_MS, closeButton: true };
 }
 
 /** Shows the outcome of a discard batch. `reasonText` is already translated (a network error). */

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -8,8 +9,10 @@ import { StatusTag } from '@/components/ui/status-tag.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table.jsx';
 import { formatDateTimeParts } from '@/lib/formatDateTime.js';
 import { useLocaleSwitch, useMenuLabel, useUI } from '@/i18n';
+import { toastOptions } from './invoiceInboxMessages.js';
 
 const PATH = '/invoice-mail-settings';
+const COPY_TOAST_ID = 'invoice-inbox-mail-copy';
 const inputClass = 'rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const reasonLabels = {
   AMBIGUOUS_ALIAS: 'invoiceMailRejected',
@@ -396,14 +399,24 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
   const mail = useMail(apiBaseUrl);
   const { data } = mail;
   const [status, setStatus] = useState('');
+  const latestCopy = useRef(null);
+  const address = data?.enabled ? data.address : null;
+
+  // Clipboard writes cannot be cancelled. Only the latest click on the current address may notify.
+  useLayoutEffect(() => () => { latestCopy.current = null; }, [address]);
 
   async function copy() {
+    const attempt = Symbol();
+    latestCopy.current = attempt;
+    let tone = 'success';
     try {
-      await navigator.clipboard.writeText(data.address);
-      setStatus('invoiceMailCopied');
+      await navigator.clipboard.writeText(address);
     } catch {
-      setStatus('invoiceMailCopyError');
+      tone = 'error';
     }
+    if (latestCopy.current !== attempt) return;
+    const message = tone === 'success' ? 'invoiceMailCopied' : 'invoiceMailCopyError';
+    toast[tone](ui(message), { ...toastOptions(tone), id: COPY_TOAST_ID });
   }
 
   if (mail.forbidden) return null;
@@ -442,9 +455,9 @@ export default function InvoiceInboxEmailSettings({ apiBaseUrl, onHistory }) {
       <MailNotice mail={mail} data-testid="MailNotice__c7323a" />
       {data && (
         <div className="flex items-center gap-2">
-          {data.enabled && data.address ? (
+          {address ? (
             <>
-              <code className="min-w-0 break-all">{data.address}</code>
+              <code className="min-w-0 break-all">{address}</code>
               <Button size="sm" variant="ghost" className="gap-1.5 px-2" onClick={copy} data-testid="Button__c7323a">
                 <CopyIcon className="h-4 w-4" aria-hidden="true" data-testid="CopyIcon__c7323a" />{ui('copy')}
               </Button>
