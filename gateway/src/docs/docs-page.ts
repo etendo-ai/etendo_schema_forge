@@ -35,6 +35,8 @@ export function renderDocsPage(): string {
     // "Open API Client" leads to client.scalar.com, where users could enter their API key.
     // Test Request keeps working: it opens on this page.
     hideClientButton: true,
+    // Without this, local hosts show "Generate SDKs & MCP", a promotion of Scalar's services.
+    mcp: { disabled: true },
     customCss: readAsset('scalar-theme.css').toString('utf8'),
   });
 
