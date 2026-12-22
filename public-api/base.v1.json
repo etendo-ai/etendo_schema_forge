@@ -176,6 +176,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "updated": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -415,6 +424,15 @@
               "FIN_ISRECEIPT": "N"
             }
           }
+        },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
         },
         "id": {
           "sourceVisibility": "system",
@@ -906,6 +924,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "id": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -999,6 +1026,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "sale_price": {
           "sourceVisibility": "readOnly",
           "direction": "out",
@@ -1069,7 +1105,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.24.0",
+        "contractVersion": "0.25.0",
         "backendEntity": true
       }
     },
@@ -1149,6 +1185,15 @@
           "reference": null,
           "description": "Id of the cost currency: the organization's currency, set by Etendo on create."
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "id": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -1193,7 +1238,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.24.0",
+        "contractVersion": "0.25.0",
         "backendEntity": true
       }
     },
@@ -1525,6 +1570,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "updated": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -1684,6 +1738,15 @@
           "internalPath": "id",
           "dataType": {
             "type": "string"
+          },
+          "reference": null
+        },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
           },
           "reference": null
         },
@@ -1953,6 +2016,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "updated": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -2130,6 +2202,15 @@
           "internalPath": "id",
           "dataType": {
             "type": "string"
+          },
+          "reference": null
+        },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
           },
           "reference": null
         },
@@ -2359,6 +2440,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "id": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -2521,6 +2611,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "updated": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -2670,6 +2769,15 @@
             "LNATAX": "Line Net Amount + Tax Amount",
             "TAX": "Tax Amount"
           }
+        },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
         },
         "id": {
           "sourceVisibility": "system",
@@ -2829,6 +2937,15 @@
           },
           "reference": null
         },
+        "active": {
+          "sourceVisibility": "system",
+          "direction": "out",
+          "internalPath": "active",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null
+        },
         "id": {
           "sourceVisibility": "system",
           "direction": "out",
@@ -2854,14 +2971,13 @@
         "functionalName": "Tax Category",
         "functionalSummary": "Define reusable tax-category records that group related tax-rate definitions under a named category, so that transactional documents can reference a category rather than individual rates.",
         "functionalCapabilities": [
-          "name the tax-category record",
-          "add an optional description",
-          "mark a category as the system default",
-          "flag the category as applying to bills-of-materials (`As per BOM`)",
-          "choose the tax type (enum)",
-          "choose the transaction type (enum)",
-          "choose the rate type (enum)",
-          "flag whether the category is SII-declarable (`SII declarable` / `aeatsiiDeclarable`)"
+          "the tax-category name",
+          "an optional description",
+          "whether the category is the system default",
+          "the tax type (enum)",
+          "the transaction type (enum)",
+          "the rate type (enum)",
+          "whether the category is SII-declarable (`SII declarable` / `aeatsiiDeclarable`)"
         ],
         "functionalDoc": "docs/generated-custom-windows/tax-category.md"
       },

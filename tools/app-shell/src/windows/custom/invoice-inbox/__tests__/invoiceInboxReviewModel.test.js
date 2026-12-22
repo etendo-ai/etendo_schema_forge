@@ -1639,3 +1639,56 @@ describe('ETP-6843 — the tax id key of a new vendor', () => {
     assert.equal(vendorView(next).taxIdKey, '2');
   });
 });
+
+describe('applyOperationLocally — payment method pick (optimistic)', () => {
+  const doc = () => ({
+    header: {
+      documentNo: 'X', invoiceDate: '2026-01-01', paymentTerms: { id: 'PT', name: '30 d' }, dueDate: '2026-02-01',
+      paymentMethod: null, paymentMethodSource: null, paymentMethodRaw: 'Transferencia bancria',
+      paymentMethodCandidates: [{ id: 'M1', name: 'Transferencia' }],
+      paymentMethodSuggestions: [{ id: 'M1', name: 'Transferencia', similarity: 79 }],
+      paymentMethodSimilarity: 88,
+    },
+    lines: [],
+    validation: { missing: ['vendor', 'paymentMethod', 'paymentTerms'] },
+  });
+
+  it('sets the method with source manual, clears similarity and candidates, and drops it from missing', () => {
+    const d = doc();
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'Transferencia' });
+    assert.deepEqual(next.header.paymentMethod, { id: 'M1', name: 'Transferencia' });
+    assert.equal(next.header.paymentMethodSource, 'manual');
+    assert.equal(next.header.paymentMethodSimilarity, undefined);
+    assert.deepEqual(next.header.paymentMethodCandidates, []);
+    assert.deepEqual(next.header.paymentMethodSuggestions, [], 'suggestions are empty after a manual choice (contract)');
+    assert.deepEqual(next.validation.missing, ['vendor', 'paymentTerms']);
+    assert.equal(pendingCount(next), 2);
+    assert.equal(pendingCount(d), 3, 'input not mutated');
+  });
+
+  it('changes nothing else in the header', () => {
+    const d = doc();
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' });
+    for (const key of ['documentNo', 'invoiceDate', 'paymentTerms', 'dueDate', 'paymentMethodRaw']) {
+      assert.deepEqual(next.header[key], d.header[key], key);
+    }
+    assert.deepEqual(next.lines, d.lines);
+  });
+
+  it('a document without validation.missing or without the code does not throw and keeps validation', () => {
+    const noValidation = { header: { paymentMethod: null }, lines: [] };
+    assert.doesNotThrow(() => applyOperationLocally(noValidation, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' }));
+    const other = { header: {}, lines: [], validation: { missing: ['vendor'] } };
+    assert.deepEqual(applyOperationLocally(other, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' }).validation.missing, ['vendor']);
+  });
+
+  it('clearing the method (null) marks it manual, empty, and does not remove it from missing', () => {
+    const d = doc();
+    d.header.paymentMethod = { id: 'M1', name: 'T' };
+    d.validation.missing = ['vendor'];
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: null }), {});
+    assert.equal(next.header.paymentMethod, null);
+    assert.equal(next.header.paymentMethodSource, 'manual');
+    assert.deepEqual(next.validation.missing, ['vendor']);
+  });
+});

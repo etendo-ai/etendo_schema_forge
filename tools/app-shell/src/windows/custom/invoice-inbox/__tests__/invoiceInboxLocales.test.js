@@ -336,7 +336,7 @@ describe('confirm keys', () => {
 
   it('the failure-identifier texts exist in the three locales; es_AR uses voseo and es_ES does not where they address the user', () => {
     const keys = Object.keys(locales.en_US.genericLabels).filter((k) => /^invoiceInboxConfirm(Detail|Step)/.test(k));
-    assert.equal(keys.length, 24);
+    assert.equal(keys.length, 25); // + invoiceInboxConfirmDetailPaymentMethodUnusable
     for (const locale of Object.keys(locales)) {
       for (const key of keys) assert.ok(String(locales[locale].genericLabels[key] ?? '').trim(), `${locale}.${key}`);
     }
@@ -844,3 +844,50 @@ describe('product history origin keys', () => {
     for (const key of HISTORY_KEYS) assert.ok(sourceText.includes(key), key);
   });
 });
+
+describe('payment method keys (parity)', () => {
+  const NEW_KEYS = [
+    'invoiceInboxReviewPaymentMethod', 'invoiceInboxReviewPaymentMethodRequired', 'invoiceInboxReviewPaymentMethodRaw',
+    'invoiceInboxReviewPaymentMethodSourceHistory', 'invoiceInboxReviewPaymentMethodSourceVendor',
+    'invoiceInboxConfirmDetailPaymentMethodUnusable', 'invoiceInboxReviewProductMatchSuggestedSimilarity',
+  ];
+  const REMOVED = [
+    'invoiceInboxReviewPaymentMethodShowMore', 'invoiceInboxReviewPaymentMethodShowLess', 'invoiceInboxReviewPaymentMethodAmbiguous',
+  ];
+  const placeholders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+  it('every new key exists, non-empty, in the three locales with the same placeholders', () => {
+    for (const key of NEW_KEYS) {
+      const reference = placeholders(locales.en_US.genericLabels[key]);
+      for (const [locale, json] of Object.entries(locales)) {
+        assert.ok(String(json.genericLabels[key] ?? '').trim(), `${locale}.${key}`);
+        assert.deepEqual(placeholders(json.genericLabels[key]), reference, `${locale}.${key} placeholders`);
+      }
+    }
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxReviewPaymentMethodRaw), ['text']);
+    assert.deepEqual(placeholders(locales.en_US.genericLabels.invoiceInboxReviewProductMatchSuggestedSimilarity), ['similarity']);
+  });
+
+  it('the new keys are used by the sources', () => {
+    for (const key of NEW_KEYS.filter((k) => k !== 'invoiceInboxReviewProductMatchSuggestedSimilarity')) {
+      assert.ok(inboxKeys.includes(key), `${key} is not used by the sources`);
+    }
+  });
+
+  it('the removed show more / show less / ambiguous keys are in no locale and no source', () => {
+    for (const key of REMOVED) {
+      assert.ok(!inboxKeys.includes(key), `${key} is used by the sources`);
+      for (const [locale, json] of Object.entries(locales)) assert.equal(json.genericLabels[key], undefined, `${locale}.${key}`);
+    }
+  });
+
+  it('es_ES and es_AR read as designed', () => {
+    for (const l of ['es_ES', 'es_AR']) {
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethod, 'Método de pago');
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethodRaw, 'El documento indica: {text}');
+      assert.equal(locales[l].genericLabels.invoiceInboxReviewPaymentMethodSourceHistory, 'según tus últimas facturas');
+    }
+    assert.equal(locales.en_US.genericLabels.invoiceInboxReviewPaymentMethod, 'Payment method');
+  });
+});
+

@@ -1886,6 +1886,10 @@ document type and failed (`goodsReceiptLine` and others cannot be listed across 
 
 The product import now validates each text cell against the length the contract declares, through the shared core validator (`docs/shared-field-validation.md`): `searchKey` is limited to 40 characters and `name` to 60. A longer value is flagged in the review queue with the same `MAX_LENGTH` error the form and the inline grid return. Only text constraints reach the import; numeric, date, enum and foreign-key columns are unchanged.
 
+## Public API: `active` is writable — ETP-6823
+
+`entities.product.fields.active` carries `publicApi: { exposed: true, name: "active" }`, so the public API publishes `product.active` writable (`inout`), as the form lets a user deactivate a product (app and API parity, `docs/public-api.md` §2 and §4.10). The rule that refuses the deactivation lives in the database, so it applies to both channels: `M_PRODUCT_TRG` refuses deactivating a product with stock on hand or with ordered or reserved quantity. Through the public API that refusal answers `422 business_rule` with Etendo's message, and the product stays active.
+
 ## ETP-6787 — Sales representative does not offer platform users
 
 The Sales representative drop-down no longer lists the platform (client 0) users (`admin`, `System`, …) for a tenant session. A product whose stored sales representative is a platform user keeps showing its label and saves unchanged; only picking such a user anew is refused. Backend-only change in `com.etendoerp.go`.

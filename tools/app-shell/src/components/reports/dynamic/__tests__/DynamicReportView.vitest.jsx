@@ -1116,6 +1116,19 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
       }
     });
 
+    it('a report without periodTotal false (P&L): the Mes PDF is landscape, sends no periodTotal and keeps the Total group (ETP-6292)', async () => {
+      await renderPeriods();
+      choose('DynamicReportPanel__columns', 'month');
+      await settle();
+      expect(groupLabels()).toContain('dynamicReportColumnsTotal');
+      const pdf = await exportAs('pdf');
+      expect(pdf.showLandscape).toBe('true');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      const csv = await exportAs('csv');
+      expect(csv).not.toHaveProperty('showLandscape');
+      expect(csv).not.toHaveProperty('periodTotal');
+    });
+
     it('the PDF carries the screen\'s headline cards as `kpis`; Excel and CSV do not', async () => {
       await renderPeriods();
       choose('DynamicReportPanel__year', 'Y25');
@@ -1883,6 +1896,113 @@ describe('DynamicReportView — chart tree: Trial Balance (ETP-6084)', () => {
     expect(body('profit-loss')).not.toHaveProperty('compareMovements');
   });
 
+  describe('Mes / Trimestre columns (ETP-6293)', () => {
+    const TB_PERIOD = {
+      ...TB,
+      amountColumns: TB.amountColumns.map((a) => (a.field === 'closing' ? { ...a, period: true } : a)),
+      parameters: [...TB.parameters, { name: 'columns', type: 'string', hidden: true, periodTotal: false }],
+    };
+    const periodTbAnswer = (params) => {
+      const periods = periodsOf(params);
+      return json({
+        kind: 'tree', periods, hiddenCount: Number(params.hiddenCount), rows: TB_ROWS.map((r) => ({ ...r, cells: periods.map(() => cells(0, 100, 100, 50)[0]) })),
+        totals: periods.map(() => cells(0, 100, 100, 50)[0]), balance: { balanced: true, debitCreditDiff: 0, closingDiff: 0 },
+      });
+    };
+    const showPanel = () => { const e = screen.queryByTestId('DynamicReportPanel__expand'); if (e) fireEvent.click(e); };
+    const toMonths = async () => {
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+      await waitFor(() => expect(tbQueries().at(-1).columns).toBe('month'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+    };
+    const exportParams = async (format) => {
+      fireEvent.click(screen.getByTestId(`DynamicReportView__export-${format}`));
+      await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+      globalThis.URL.createObjectURL.mockClear();
+      return JSON.parse(apiFetchMock.mock.calls.filter(([u]) => u.endsWith('/render')).at(-1)[1].body).params;
+    };
+    const renderPeriodTb = async () => {
+      queryAnswer = (params) => (params.columns === 'month' ? periodTbAnswer(params) : tbAnswer()(params));
+      renderTb({ report: TB_PERIOD });
+      await waitFor(() => expect(rowIds()).toEqual(['E1', 'S1']));
+    };
+
+    it('Mes: only the closing sub-column per period, no Total group, no movements toggle even with a comparison', async () => {
+      await renderPeriodTb();
+      await toMonths();
+      expect(new Set(headers())).toEqual(new Set(['dynamicReportClosing']));
+      expect(screen.getAllByTestId('DynamicReportTable__group').map((th) => th.textContent)).not.toContain('dynamicReportColumnsTotal');
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+      await waitFor(() => expect(screen.getAllByText('dynamicReportCompared').length).toBeGreaterThan(0));
+      expect(screen.queryByTestId('DynamicReportPanel__compareMovements')).toBeNull();
+      expect(new Set(headers())).toEqual(new Set(['dynamicReportClosing']));
+    });
+
+    it.each([
+      ['same-last-year', 'dynamicReportSamePeriodLastYear'],
+      ['previous', 'dynamicReportPreviousPeriod'],
+    ])('Mes with %s: the compare chip names the mode, and removing it clears the comparison', async (mode, labelKey) => {
+      await renderPeriodTb();
+      await toMonths();
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: mode } });
+      expect(await screen.findByTestId('DynamicReportView__chip-compare')).toHaveTextContent(labelKey);
+      fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-compare'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__chip-compare')).toBeNull());
+      expect(screen.queryAllByText('dynamicReportCompared')).toHaveLength(0);
+      showPanel();
+      expect(screen.getByTestId('DynamicReportPanel__compare')).toHaveValue('__empty__');
+    });
+
+    it('Total mode keeps opening / debit / credit / closing and the movements toggle', async () => {
+      await renderPeriodTb();
+      expect(headers()).toEqual(['dynamicReportOpening', 'dynamicReportDebit', 'dynamicReportCredit', 'dynamicReportClosing']);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+      await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__compareMovements')).toBeInTheDocument());
+    });
+
+    const FOUR = ['dynamicReportOpening', 'dynamicReportDebit', 'dynamicReportCredit', 'dynamicReportClosing'];
+    it.each([
+      ['month', 'total', 'arrives'],
+      ['month', 'total', 'fails'],
+      ['total', 'month', 'arrives'],
+      ['total', 'month', 'fails'],
+    ])('%s → %s, the new query %s: the old answer keeps its own amount columns until a new one replaces it', async (from, to, outcome) => {
+      await renderPeriodTb();
+      if (from === 'month') await toMonths();
+      const before = headers();
+      expect(new Set(before)).toEqual(new Set(from === 'month' ? ['dynamicReportClosing'] : FOUR));
+      let answer;
+      queryAnswer = (params) => new Promise((res) => {
+        answer = () => res(outcome === 'fails' ? json({ error: 'boom' }, { ok: false, status: 500 })
+          : params.columns === 'month' ? periodTbAnswer(params) : tbAnswer()(params));
+      });
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: to } });
+      await waitFor(() => expect(typeof answer).toBe('function'));
+      expect(headers()).toEqual(before);
+      answer();
+      if (outcome === 'fails') {
+        await screen.findByTestId('DynamicReportView__error');
+        expect(headers()).toEqual(before);
+      } else {
+        await waitFor(() => expect(new Set(headers())).toEqual(new Set(to === 'month' ? ['dynamicReportClosing'] : FOUR)));
+      }
+    });
+
+    it('Mes exports carry periodTotal false and compareMovements false; the PDF is landscape', async () => {
+      await renderPeriodTb();
+      await toMonths();
+      const pdf = await exportParams('pdf');
+      expect(pdf).toMatchObject({ periodTotal: 'false', compareMovements: 'false', showLandscape: 'true' });
+      const xlsx = await exportParams('xlsx');
+      expect(xlsx).toMatchObject({ periodTotal: 'false', compareMovements: 'false' });
+      expect(xlsx).not.toHaveProperty('showLandscape');
+    });
+  });
+
   it('a filter change is timed with the Trial Balance filter types', async () => {
     renderTb();
     await waitFor(() => expect(rowIds()).toEqual(['E1', 'S1']));
@@ -2336,6 +2456,60 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
     it('a heading with no account under it stays plain text', async () => {
       renderBs();
       expect((await openNode('A1')).queryByTestId('DynamicReportTable__ledger')).toBeNull();
+    });
+  });
+
+  describe('Mes / Trimestre columns (ETP-6292)', () => {
+    const BS_COLUMNS = { ...BS, parameters: [...BS.parameters, { name: 'columns', type: 'string', hidden: true, periodTotal: false }] };
+    const renderBody = (format) => {
+      const call = apiFetchMock.mock.calls.filter(([u]) => u.endsWith('/render')).at(-1);
+      const body = JSON.parse(call[1].body);
+      expect(body.format).toBe(format);
+      return body.params;
+    };
+    const exportAs = async (format) => {
+      fireEvent.click(screen.getByTestId(`DynamicReportView__export-${format}`));
+      await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+      globalThis.URL.createObjectURL.mockClear();
+      return renderBody(format);
+    };
+    const toMonths = async () => {
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+      await waitFor(() => expect(bsQueries().at(-1).columns).toBe('month'));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+    };
+    const groupLabels = () => screen.getAllByTestId('DynamicReportTable__group').map((th) => th.textContent);
+
+    it('periodTotal false: no Total group, the compare chip names the rule without a date, the PDF is landscape, every export says periodTotal false', async () => {
+      queryAnswer = (params) => (params.columns === 'month' ? periodAnswer(params) : bsAnswer()(params));
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      await toMonths();
+      expect(bsQueries().at(-1).dateFrom).toBe('2026-07-01'); // Desde is the first column, not clamped to the ledger start
+      expect(groupLabels().length).toBeGreaterThan(0);
+      expect(groupLabels()).not.toContain('dynamicReportColumnsTotal');
+      expect(screen.getByTestId('DynamicReportView__chip-period')).not.toHaveTextContent('dynamicReportAsOfChip');
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'same-last-year' } });
+      await waitFor(() => expect(screen.getByTestId('DynamicReportView__chip-compare')).toHaveTextContent('dynamicReportSameDateLastYearPeriods'));
+      expect(screen.getByTestId('DynamicReportView__chip-compare')).not.toHaveTextContent('01/');
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+      const pdf = await exportAs('pdf');
+      expect(pdf).toMatchObject({ showLandscape: 'true', periodTotal: 'false' });
+      const xlsx = await exportAs('xlsx');
+      expect(xlsx.periodTotal).toBe('false');
+      expect(xlsx).not.toHaveProperty('showLandscape');
+    });
+
+    it('Total mode keeps the balance at a date: no periodTotal, no landscape', async () => {
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      const pdf = await exportAs('pdf');
+      expect(pdf).not.toHaveProperty('periodTotal');
+      expect(pdf).not.toHaveProperty('showLandscape');
     });
   });
 

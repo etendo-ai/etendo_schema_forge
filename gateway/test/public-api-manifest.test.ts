@@ -11,6 +11,7 @@ const manifest = JSON.parse(
 
 test('publishes only explicitly curated fields for Contacts and Product', () => {
   assert.deepEqual(Object.keys(manifest.entities.contacts.fields).sort(), [
+    'active',
     'category',
     'custom_fields',
     'email',
@@ -31,6 +32,7 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
     'web',
   ]);
   assert.deepEqual(Object.keys(manifest.entities.product.fields).sort(), [
+    'active',
     'category',
     'custom_fields',
     'description',
@@ -78,6 +80,14 @@ test('publishes a contact as a person or a company: no field is required, the ru
   assert.equal(fields.tax_id_key.enumLabels['1'], 'NIF');
 });
 
+test('publishes active on every resource, read-only except the curated product and product-category switches', () => {
+  for (const [resource, entity] of Object.entries(manifest.entities) as Array<[string, any]>) {
+    assert.deepEqual(entity.fields.active?.dataType, { type: 'boolean' }, `${resource}.active`);
+    assert.equal(entity.fields.active.queryable, undefined, `${resource}.active is filterable`);
+    assert.equal(entity.fields.active.direction, ['product', 'product-category'].includes(resource) ? 'inout' : 'out', `${resource}.active`);
+  }
+});
+
 test('does not publish Contacts child tabs without explicit public API curation', () => {
   assert.equal(manifest.entities['contacts-costSalaryCategory'], undefined);
   assert.equal(manifest.entities['contacts-basicDiscount'], undefined);
@@ -110,7 +120,7 @@ test('publishes tax, tax category and conversion rates read-only, from windows o
   assert.equal(manifest.entities['tax-accounting'], undefined);
   const rates = manifest.entities['conversion-rates'].fields;
   assert.deepEqual(Object.keys(rates).sort(), [
-    'currency', 'divide_rate_by', 'id', 'multiple_rate_by', 'to_currency', 'updated', 'valid_from_date', 'valid_to_date',
+    'active', 'currency', 'divide_rate_by', 'id', 'multiple_rate_by', 'to_currency', 'updated', 'valid_from_date', 'valid_to_date',
   ], 'curated: the downloader sync flag is not published');
   for (const name of ['multiple_rate_by', 'divide_rate_by']) {
     assert.deepEqual(rates[name].dataType, { type: 'number', format: 'double' }, `NEO answers a Rate as a JSON number: ${name}`);
@@ -129,7 +139,7 @@ test('publishes the business partner category window as contact-category, writab
   assert.equal(category.entityName, 'businessPartnerCategory');
   assert.deepEqual([...category.operations].sort(), ['DELETE', 'GET', 'LIST', 'PATCH', 'POST', 'PUT']);
   assert.equal(category.fields.updated.direction, 'out');
-  assert.deepEqual(Object.keys(category.fields).sort(), ['custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
+  assert.deepEqual(Object.keys(category.fields).sort(), ['active', 'custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
   assert.equal(category.fields.is_customer.internalPath, 'etgoIscustomer');
   for (const name of ['search_key', 'name']) assert.equal(category.fields[name].required, true, `contact-category.${name} is required`);
   for (const name of ['description', 'default', 'is_customer']) assert.equal(category.fields[name].required, undefined, name);
