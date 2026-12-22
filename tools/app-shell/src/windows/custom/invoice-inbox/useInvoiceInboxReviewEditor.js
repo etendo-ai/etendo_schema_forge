@@ -13,6 +13,8 @@ import { useInvoiceInboxReview } from './useInvoiceInboxReview.js';
 const SAVED_VISIBLE_MS = 2000;
 const IDLE = Object.freeze({ status: 'idle', errorKey: null, errorText: null, code: null, params: null });
 const NO_ENTRIES = Object.freeze([]);
+/** Confirm refusals about a supplier that exists in Etendo without a usable address (ETP-6843): the document is re-read after them. */
+const LINKED_ADDRESS_REREAD_CODES = new Set(['vendor_address_missing', 'vendor_address_not_bill_to']);
 
 /**
  * The editing API the review panel's inputs read (`useReviewEditor()`). `null` outside the panel
@@ -313,13 +315,29 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     lastAnswerRef.current = null;
     const fresh = await refresh();
     if (fresh?.updated != null) tokenRef.current = fresh.updated;
+    return fresh;
   }, [refresh]);
+
+  /**
+   * ETP-6843 — "Volver a comprobar" of the blockers fixed OUTSIDE the panel (a supplier's address added in Contacts,
+   * an exchange rate added in Etendo): waits for the writes in flight, then re-reads the document, which the server
+   * re-validates against the live data. A confirm refusal on screen is cleared (it described the old state).
+   * Resolves false when something failed (a write, or the re-read): nothing changed on screen then.
+   */
+  const recheck = useCallback(async () => {
+    if (!idRef.current) return false;
+    if (!(await flush())) return false;
+    const fresh = await retryRefresh();
+    if (!fresh || !mountedRef.current) return false;
+    setRefusal(null);
+    return true;
+  }, [flush, retryRefresh]);
 
   /**
    * A confirm refused or failed (not confirmed): a reload code or `not_valid` reloads the document like a
    * failed save; `confirm_failed` re-reads it (the row moved to ERROR / CONFIRM_FAILED, its banner with the
-   * stored reason says it all); the rest changed nothing on the server: no reload, no retry, a full-width
-   * banner with the cause.
+   * stored reason says it all); the rest changed nothing on the server (no retry, a full-width banner with the
+   * cause), unless the answer carries a new `updated` token (ETP-6843): then the document is re-read too.
    */
   const handleConfirmRefusal = useCallback(async (outcome) => {
     if (outcome.code === 'not_valid' || isReloadCode(outcome.code)) {
@@ -331,8 +349,20 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
       setSave(IDLE);
       return;
     }
+    // ETP-6843: a refusal that names a NEW token means the server stored something on the row first (a link to a
+    // supplier or product another document had created): re-read the document and adopt the token, so the
+    // next save is not refused as stale and the panel shows what the server holds.
+    // The address refusals of a LINKED supplier are re-read too: the server re-validates the address live, so the right
+    // banner shows up (no usable address, none is a billing one, the draft of the document is incomplete: its fields get marked).
+    const linked = serverRef.current?.document?.header?.vendor?.state === 'linked';
+    const addressRefusal = LINKED_ADDRESS_REREAD_CODES.has(outcome.code) || (linked && outcome.code === 'vendor_address_incomplete');
+    if (outcome.updated != null || addressRefusal) await retryRefresh();
     setSave(IDLE);
-    setRefusal({ code: outcome.code, key: saveErrorKey(outcome.code), fields: outcome.fields ?? null, require: outcome.require ?? null });
+    // An incomplete address of a linked supplier is the one the document would CREATE on it, not a "new supplier".
+    const key = linked && outcome.code === 'vendor_address_incomplete'
+      ? 'invoiceInboxConfirmErrorVendorAddressIncompleteLinked'
+      : saveErrorKey(outcome.code);
+    setRefusal({ code: outcome.code, key, fields: outcome.fields ?? null, require: outcome.require ?? null });
   }, [reloadAfterRefusal, retryRefresh]);
 
   /**
@@ -423,5 +453,6 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     markReviewed: markReviewedNow,
     confirm: confirmNow,
     retry,
+    recheck,
   };
 }

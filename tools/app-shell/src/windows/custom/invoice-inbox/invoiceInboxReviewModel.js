@@ -6,6 +6,7 @@
  * (`vendor.details`, `product.details`, `candidates[].city|searchKey|category|uom`).
  */
 import { CONFIRMABLE_ERROR_CODES, STATUS } from './invoiceInboxFilters.js';
+import { effectiveTaxIdKey } from './invoiceInboxTaxIdKey.js';
 
 /**
  * Exact-decimal money math (ETP-6050 S2, plan 9.4c). The formula the backend
@@ -430,8 +431,17 @@ export function vendorView(document) {
     name: vendor.details?.name ?? vendor.name ?? '',
     taxId: vendor.details?.taxId ?? '',
     city: vendor.details?.city ?? '',
+    // ETP-6843: the "Clave NIF País Residencia" of a NEW vendor (`extracted.taxIdKey`, a code "1".."7"); "1" when the server sent none.
+    taxIdKey: effectiveTaxIdKey(vendor.extracted?.taxIdKey),
     // The server's detail of the `vendorAddress` blocker (ETP-6361): which fields it needs and how (`all` / `any`).
     addressDetail: document?.validation?.missingDetail?.vendorAddress ?? null,
+    // ETP-6843 (CP-01), a LINKED vendor's live address state: why it has no usable address (`noLocation`: none at all,
+    // `notBillTo`: it has addresses but none is a billing one; absent while it has a usable one), whether the address of
+    // the document can be created on it at confirm (`addressCreatable`: no location at all AND a printed address), and
+    // that address as the person sees it (`addressDraft`, the keys of the new-vendor form). Read defensively.
+    addressMissingKind: typeof vendor.addressMissingKind === 'string' ? vendor.addressMissingKind : null,
+    addressCreatable: vendor.addressCreatable === true,
+    addressDraft: vendor.addressDraft && typeof vendor.addressDraft === 'object' ? vendor.addressDraft : {},
   };
 }
 
@@ -616,6 +626,8 @@ export const buildOp = Object.freeze({
   setCurrency: (currencyId) => ({ op: 'setCurrency', currencyId }),
   selectVendor: (id) => ({ op: 'selectVendor', id }),
   newVendor: (fields) => (fields && Object.keys(fields).length ? { op: 'newVendor', fields } : { op: 'newVendor' }),
+  // ETP-6843: the address of the document that will be created on an EXISTING vendor without one (same fields as `newVendor`'s address).
+  linkedVendorAddress: (fields) => ({ op: 'linkedVendorAddress', fields: fields ?? {} }),
   selectProduct: (index, id) => ({ op: 'selectProduct', index, id }),
   newProduct: (index, patch = {}) => ({ op: 'newProduct', index, ...defined(patch) }),
 });
@@ -738,8 +750,24 @@ function localSetHeader(doc, op, hint) {
     next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
     next.proposedPaymentTerms = null;
   }
+  if ('paymentMethodId' in op) {
+    // The user's own choice: it ends the ambiguity and the "the document says" hint is moot.
+    next.paymentMethod = op.paymentMethodId ? { id: op.paymentMethodId, name: hint.name } : null;
+    next.paymentMethodSource = 'manual';
+    next.paymentMethodCandidates = [];
+    next.paymentMethodSuggestions = [];
+    delete next.paymentMethodSimilarity;
+  }
   resetLocalPaymentNotices(next, op);
-  return { ...doc, header: next };
+  const updated = { ...doc, header: next };
+  return op.paymentMethodId ? withoutMissingCode(updated, 'paymentMethod') : updated;
+}
+
+/** The document without one `validation.missing` code (the footer counter and the field error follow it); a rollback re-reads the server answer. */
+function withoutMissingCode(doc, code) {
+  const missing = doc.validation?.missing;
+  if (!Array.isArray(missing) || !missing.includes(code)) return doc;
+  return { ...doc, validation: { ...doc.validation, missing: missing.filter((item) => item !== code) } };
 }
 
 /** Chosen currency: manual source; the unavailable-currency flag and the ambiguous-symbol notices no longer apply. */
@@ -766,6 +794,12 @@ function localNewVendor(doc, op) {
   return withVendor(doc, {
     ...vendor, state: 'new', candidates: vendor.candidates ?? [], extracted: { ...(vendor.extracted ?? {}), ...(op.fields ?? {}) },
   });
+}
+
+/** The edited address of a linked vendor, merged into its `addressDraft` (the vendor stays linked). */
+function localLinkedVendorAddress(doc, op) {
+  const vendor = doc.header?.vendor ?? {};
+  return withVendor(doc, { ...vendor, addressDraft: { ...(vendor.addressDraft ?? {}), ...(op.fields ?? {}) } });
 }
 
 function localSelectProduct(doc, op, hint) {
@@ -814,6 +848,7 @@ const LOCAL_OPERATIONS = Object.freeze({
   setCurrency: localSetCurrency,
   selectVendor: localSelectVendor,
   newVendor: localNewVendor,
+  linkedVendorAddress: localLinkedVendorAddress,
   selectProduct: localSelectProduct,
   newProduct: localNewProduct,
 });
@@ -847,6 +882,8 @@ export function newProductComplete(line) {
 /** `error.code` of a failed write → the `genericLabels` key of its reason (never the backend text). */
 export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   stale_document: 'invoiceInboxSaveErrorStale',
+  vendor_exists: 'invoiceInboxSaveErrorVendorExists',
+  product_exists: 'invoiceInboxSaveErrorProductExists',
   processing: 'invoiceInboxReviewErrorProcessing',
   not_editable: 'invoiceInboxSaveErrorNotEditable',
   not_reviewable: 'invoiceInboxSaveErrorNotReviewable',
@@ -855,6 +892,8 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   missing_exchange_rate: 'invoiceInboxConfirmErrorExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmErrorVendorAddress',
   vendor_address_incomplete: 'invoiceInboxConfirmErrorVendorAddressIncomplete',
+  vendor_address_not_bill_to: 'invoiceInboxConfirmErrorVendorAddressNotBillTo',
+  address_not_editable: 'invoiceInboxSaveErrorAddressNotEditable',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmErrorQuota',
   price_list_tax_included: 'invoiceInboxConfirmErrorPriceListTax',
   confirm_failed: 'invoiceInboxConfirmErrorFailed',
@@ -892,8 +931,15 @@ export function saveErrorKey(code) {
 /**
  * Refusals that mean "the document is not what you were editing": the SPA reloads it, drops the
  * unsaved local edits and shows a notice (S2-D4), instead of rolling back and offering a retry.
+ * ETP-6843: `vendor_exists` / `product_exists` are the confirm refusals of a vendor or product that
+ * another document created meanwhile; the server stored the corrected link (or lists the candidates),
+ * so the panel re-reads the document and the person reviews it and confirms again.
  */
-const RELOAD_CODES = new Set(['stale_document', 'processing', 'not_editable', 'not_reviewable', 'not_confirmable']);
+const RELOAD_CODES = new Set([
+  'stale_document', 'processing', 'not_editable', 'not_reviewable', 'not_confirmable', 'vendor_exists', 'product_exists',
+  // ETP-6843: the address of a linked vendor can no longer be edited (the vendor got one meanwhile): re-read, tell the person.
+  'address_not_editable',
+]);
 
 export function isReloadCode(code) {
   return RELOAD_CODES.has(code);

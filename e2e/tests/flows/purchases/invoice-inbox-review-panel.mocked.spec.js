@@ -33,7 +33,9 @@ import { login } from '../../helpers/auth.js';
  *
  * P1 opens, walks, discards and closes the panel; P2 edits a document, resolves its products and
  * confirms it into the matching dialog; P4 reports the review time on a real close, next and
- * pagehide; P5 checks the layout at narrow widths. The vendor journey lives in
+ * pagehide; P5 checks the layout at narrow widths; P6 walks the blockers that are fixed outside the
+ * panel (a missing exchange rate, a vendor with no billing address), the address of an existing
+ * vendor, a corrupt PDF and a vendor created by another document meanwhile. The vendor journey lives in
  * invoice-inbox-review-matching.mocked.spec.js. The behavior of each component (cells, banners,
  * refusals, read-only states, totals, dialogs) is tested in Vitest under
  * tools/app-shell/src/windows/custom/invoice-inbox/__tests__: add a case there, or a step to one of
@@ -159,6 +161,10 @@ function applyOp(doc, op, catalog) {
       header.vendor = { state: 'new', candidates, extracted: { ...extracted, ...(op.fields ?? {}) } };
       break;
     }
+    case 'linkedVendorAddress':
+      // The address of the document that will be created on an existing vendor without one.
+      header.vendor = { ...header.vendor, addressDraft: { ...(header.vendor.addressDraft ?? {}), ...(op.fields ?? {}) } };
+      break;
     case 'selectProduct': {
       const l = lineAt(op.index);
       const found = named(l.product.candidates, op.id) ?? named(catalog.products, op.id);
@@ -391,7 +397,15 @@ async function installInboxMock(page, state) {
 async function openInbox(page, state) {
   await login(page);
   await installInboxMock(page, state);
-  await page.getByTestId('menu-group-purchases').hover();
+  const hamburger = page.getByTestId('topbar-open-navigation');
+  if (await hamburger.isVisible()) {
+    // Phone widths: the menu is a closed drawer, so open it and expand the group by click.
+    await hamburger.click();
+    const group = page.getByTestId('menu-group-purchases');
+    if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+  } else {
+    await page.getByTestId('menu-group-purchases').hover();
+  }
   await page.getByTestId('menu-item-invoice-inbox').click();
   await page.mouse.move(900, 700);
   await expect(page).toHaveURL(/\/invoice-inbox/);
@@ -787,6 +801,178 @@ test.describe('Invoice Inbox — review panel', () => {
           expect(box.width, `${field} at ${width}`).toBeGreaterThan(28);
         }
       }
+    });
+  });
+});
+
+// ── P6: blockers fixed outside the panel, the address of an existing vendor, the viewer ────────────
+
+/** The window-access answer with the capabilities of `login()` plus `overrides` (installed after login(), before a navigation). */
+async function stubCapabilities(page, overrides) {
+  await page.addInitScript((over) => {
+    const adminFetch = window.fetch.bind(window);
+    const OPT_IN_OFF = new Set(['unifiedSupportCopilot', 'copilotNativeSupport']);
+    const windowAccess = new Proxy({}, { get: () => 'full' });
+    const capabilities = new Proxy({}, { get: (_target, key) => (key in over ? over[key] : !OPT_IN_OFF.has(key)) });
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input?.url;
+      if (url && url.includes('/sws/neo/windowaccessmap')) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ windowAccess, capabilities }) });
+      }
+      return adminFetch(input, init);
+    };
+  }, overrides);
+}
+
+const LINKED_VENDOR = (extra = {}) => ({
+  state: 'linked', id: 'V1', matchedBy: 'taxId', details: { name: 'ACME SL', taxId: 'B1234', city: 'Madrid' }, candidates: [], extracted: {}, ...extra,
+});
+
+test.describe('Invoice Inbox — review panel, blockers fixed outside the panel', () => {
+  test('exchange rate, a vendor with no billing address, an existing vendor with none, a corrupt PDF and a vendor created meanwhile', async ({ page, context }) => {
+    const state = { rows: [...seedRows(), row('rev3', 'PENDING_REVIEW')] };
+    state.reviews = {
+      // A registered currency with no conversion rate on the invoice date.
+      rev1: review('rev1', 'PENDING_REVIEW', {}, { header: { noRate: true }, validation: { missing: ['exchangeRate'] } }),
+      rev2: review('rev2', 'PENDING_REVIEW', {}, {
+        header: { vendor: LINKED_VENDOR({ addressMissingKind: 'notBillTo', addressCreatable: false }) },
+        validation: { missing: ['vendorAddress'] },
+      }),
+      rev3: review('rev3', 'PENDING_REVIEW', {}, {
+        header: {
+          vendor: LINKED_VENDOR({
+            addressMissingKind: 'noLocation', addressCreatable: true,
+            addressDraft: { address: 'Calle Mayor 12', postalCode: '28001', city: 'Madrid', countryName: 'ES' },
+          }),
+        },
+        validation: { missing: [] },
+      }),
+      // The vendor of this one is created by another document before this one is confirmed.
+      rdy1: review('rdy1', 'READY', {}, { header: { vendor: { state: 'new', candidates: [], extracted: { name: 'Nuevo SL', taxId: 'B1234' } } } }),
+    };
+    const reads = (id) => state.reviewReads.filter((read) => read === id).length;
+    await login(page);
+    await stubCapabilities(page, { currencyConversionV2: false, structuredAddressForSepa: false });
+    await installInboxMock(page, state);
+    await page.goto(`/${SPEC}`);
+    await expect(tid(page, 'invoice-inbox-page')).toBeVisible();
+
+    await test.step('a missing exchange rate names the menu path as a link to /conversion-rates that opens in a new tab; "Volver a comprobar" re-reads the document', async () => {
+      await openRow(page, 'rev1');
+      const banner = tid(page, 'invoice-inbox-review-banner-blocker-exchangeRate');
+      const link = banner.getByTestId('invoice-inbox-conversion-rates-link');
+      await expect(link).toHaveText(/Finanzas\s›\s/);
+      await expect(link).toHaveAttribute('href', /\/conversion-rates$/);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', /noopener/);
+      await expect(tid(page, 'invoice-inbox-currency-conversion-rates-link')).toHaveAttribute('href', /\/conversion-rates$/);
+      const [popup] = await Promise.all([context.waitForEvent('page'), link.click()]);
+      expect(new URL(popup.url()).pathname).toMatch(/\/conversion-rates$/);
+      await popup.close();
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
+      expect(reads('rev1')).toBe(1);
+      await tid(page, 'invoice-inbox-blocker-exchange-rate-recheck').click();
+      await expect(tid(page, 'invoice-inbox-blocker-exchange-rate-recheck-still')).toHaveText('Se ha vuelto a comprobar y sigue sin haber tipo de cambio.');
+      expect(reads('rev1')).toBe(2);
+      // Somebody adds the rate in Etendo: the server re-validates against the live data on the next read.
+      delete state.docs.rev1.document.header.noRate;
+      state.docs.rev1.document.validation = { missing: [] };
+      await tid(page, 'invoice-inbox-blocker-exchange-rate-recheck').click();
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-exchangeRate')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      expect(ops(state, 'rev1')).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(drawer(page)).toHaveCount(0);
+    });
+
+    await test.step('a vendor whose addresses are none of billing: its own banner, a link to Contacts, no address form; once one exists the banner goes', async () => {
+      await openRow(page, 'rev2');
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress-title')).toHaveText('El proveedor no tiene dirección de facturación');
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress')).toContainText('ninguna es de facturación');
+      const link = tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress').getByTestId('invoice-inbox-vendor-contact-link');
+      await expect(link).toHaveText('Abrir proveedor en Contactos');
+      await expect(link).toHaveAttribute('href', /\/contacts\/V1$/);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
+      await expect(tid(page, 'invoice-inbox-review-vendor-address')).toHaveCount(0);
+      await tid(page, 'invoice-inbox-blocker-vendor-address-recheck').click();
+      await expect(tid(page, 'invoice-inbox-blocker-vendor-address-recheck-still')).toHaveText('Se ha vuelto a comprobar y el proveedor sigue sin dirección.');
+      expect(reads('rev2')).toBe(2);
+      delete state.docs.rev2.document.header.vendor.addressMissingKind;
+      state.docs.rev2.document.validation = { missing: [] };
+      await tid(page, 'invoice-inbox-blocker-vendor-address-recheck').click();
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      expect(ops(state, 'rev2')).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(drawer(page)).toHaveCount(0);
+    });
+
+    await test.step('an existing vendor without an address: the document address is prefilled and editable, Confirm is enabled, and the edits go as linkedVendorAddress', async () => {
+      await openRow(page, 'rev3');
+      await expect(tid(page, 'invoice-inbox-review-vendor-linked')).toBeVisible();
+      await expect(tid(page, 'invoice-inbox-review-vendor-address-note')).toContainText('no tiene dirección en Etendo');
+      await expect(tid(page, 'invoice-inbox-review-vendor-address-address')).toHaveValue('Calle Mayor 12');
+      await expect(tid(page, 'invoice-inbox-review-vendor-address-postalcode')).toHaveValue('28001');
+      await expect(tid(page, 'invoice-inbox-review-vendor-address-city')).toHaveValue('Madrid');
+      // The tax id is the vendor's own, never editable.
+      await expect(tid(page, 'invoice-inbox-review-vendor-address-taxid')).toHaveAttribute('readonly', '');
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-vendorAddress')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      await typeInto(page, 'invoice-inbox-review-vendor-address-city', 'Toledo');
+      await expect.poll(() => ops(state, 'rev3').length).toBe(1);
+      expect(ops(state, 'rev3')).toEqual([{ op: 'linkedVendorAddress', fields: { city: 'Toledo' } }]);
+      await expect(tid(page, 'invoice-inbox-review-vendor-linked')).toBeVisible();
+      await expect(tid(page, 'invoice-inbox-review-save-state')).toHaveAttribute('data-state', 'saved');
+      await typeInto(page, 'invoice-inbox-review-vendor-address-address', 'Calle Nueva 5');
+      await expect.poll(() => ops(state, 'rev3').length).toBe(2);
+      expect(ops(state, 'rev3')[1]).toEqual({ op: 'linkedVendorAddress', fields: { address: 'Calle Nueva 5' } });
+      await acceptInvoiceConfirmation(page);
+      await expect(drawer(page)).toHaveCount(0);
+      // Two saves (T1, T2) and then the confirm, which carries the token of the LAST save.
+      expect(state.confirms).toEqual([{ id: 'rev3', body: { updated: 'T2' } }]);
+      expect(state.docs.rev3.document.header.vendor.addressDraft).toMatchObject({ address: 'Calle Nueva 5', city: 'Toledo', postalCode: '28001' });
+    });
+
+    await test.step('a corrupt PDF shows the viewer error in Spanish and the rest of the panel keeps working', async () => {
+      await page.route('**/sws/neo/attachments/**', async (route) => {
+        if (new URL(route.request().url()).pathname.endsWith('/main')) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'att1', name: 'rdy1.pdf', dataType: 'application/pdf' }) });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'application/pdf', body: Buffer.from('this is not a pdf at all') });
+      });
+      await openRow(page, 'rdy1');
+      const viewer = tid(page, 'invoice-inbox-review-viewer');
+      await expect(viewer.getByTestId('pdf-viewer-error')).toHaveText('No se pudo mostrar el documento.', { timeout: 15_000 });
+      await expect(viewer.getByTestId('pdf-viewer-error-detail')).toHaveText('El archivo está dañado o no es un PDF válido.');
+      await expect(viewer).not.toContainText(/Invalid PDF|Failed to load|invoice/i);
+      await expect(tid(page, 'invoice-inbox-review-invoice-no')).toHaveValue('N-rdy1');
+    });
+
+    await test.step('the vendor was created by another document meanwhile: the panel re-reads the stored link, shows the notice, and the next Confirm succeeds', async () => {
+      // The refusal is the moment the server stored the link: the getter runs once, when the confirm is answered.
+      state.confirmRefuse = {
+        get rdy1() {
+          state.docs.rdy1.document.header.vendor = { state: 'linked', matchedBy: 'taxId', details: { name: 'ACME SL', taxId: 'B1234', city: 'Madrid' }, candidates: [], extracted: {} };
+          state.docs.rdy1.updated = 'T7';
+          return refusal(409, 'vendor_exists', { updated: 'T7', documentStatus: 'READY' });
+        },
+      };
+      const reviewReads = reads('rdy1');
+      await acceptInvoiceConfirmation(page);
+      await expect(tid(page, 'invoice-inbox-review-notice')).toContainText('El proveedor de este documento ya existe en el sistema');
+      await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rdy1.pdf');
+      await expect(drawer(page)).toBeVisible();
+      await expect(page.getByTestId('invoice-inbox-review-refusal')).toHaveCount(0);
+      expect(reads('rdy1')).toBe(reviewReads + 1);
+      await expect(tid(page, 'invoice-inbox-review-vendor')).toHaveAttribute('data-state', 'linked');
+      await expect(tid(page, 'invoice-inbox-review-vendor-name')).toHaveText('ACME SL');
+      expect(state.confirms.filter((c) => c.id === 'rdy1')).toEqual([{ id: 'rdy1', body: { updated: 'T0' } }]);
+      state.confirmRefuse = {};
+      await acceptInvoiceConfirmation(page);
+      await expect(drawer(page)).toHaveCount(0);
+      expect(state.confirms.filter((c) => c.id === 'rdy1')[1]).toEqual({ id: 'rdy1', body: { updated: 'T7' } });
     });
   });
 });

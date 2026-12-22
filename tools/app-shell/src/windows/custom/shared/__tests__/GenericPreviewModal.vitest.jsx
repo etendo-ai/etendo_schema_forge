@@ -1,6 +1,11 @@
+// @covers tools/app-shell/src/windows/custom/shared/GenericPreviewModal.jsx
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
+
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
 
 // ETP-5358 — `usePreviewAttachment.js` was retired by ETP-4315 Phase 9; this mock used to
 // target a module `GenericPreviewModal.jsx` no longer imports, so `ManagedLeftPanel`
@@ -40,7 +45,7 @@ vi.mock('@phosphor-icons/react', () => ({
 }));
 
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import GenericPreviewModal, { EmptyPanel } from '../GenericPreviewModal.jsx';
 
 // ── EmptyPanel ────────────────────────────────────────────────────────────────
@@ -335,5 +340,54 @@ describe('GenericPreviewModal — ManagedLeftPanel autoFetch ordering (ETP-5358)
 
     expect(screen.getByTestId('preview-drop-zone')).toBeInTheDocument();
     expect(screen.queryByTestId('caller-left-panel')).not.toBeInTheDocument();
+  });
+});
+
+// ── Phone layout (ETP-6655) ───────────────────────────────────────────────────
+
+describe('GenericPreviewModal on a phone (< 768 px)', () => {
+  const TABS = [{ key: 'general', label: 'General', content: <p>Body of general</p> }];
+  const LEFT = <div data-testid="left-doc">pdf</div>;
+  const renderModal = (props = {}) => render(
+    <GenericPreviewModal title="Doc" onClose={vi.fn()} tabs={TABS} leftPanel={LEFT} {...props} />,
+  );
+
+  afterEach(() => { phone.on = false; });
+
+  it('keeps the desktop geometry: side panel and 380px column', () => {
+    renderModal();
+    const card = screen.getByTestId('generic-preview-modal');
+    expect(card.style.top).toBe('8px');
+    expect(card.style.borderRadius).toBe('12px');
+    expect(screen.getByTestId('left-doc')).toBeInTheDocument();
+    expect(screen.queryByText('previewDocumentTab')).toBeNull();
+  });
+
+  it('fills the screen instead of the 100vw - 308px card that left 82px at 390px', () => {
+    phone.on = true;
+    renderModal();
+    const card = screen.getByTestId('generic-preview-modal');
+    expect(card.style.width).toBe('100vw');
+    expect(card.style.top).toBe('0px');
+    expect(card.style.left).toBe('0px');
+    expect(card.style.borderRadius).toBe('0px');
+  });
+
+  it('moves the document panel into a Document tab, next to the record tab', () => {
+    phone.on = true;
+    renderModal();
+    expect(screen.getByText('previewDocumentTab')).toBeInTheDocument();
+    expect(screen.getByText('Body of general')).toBeInTheDocument();
+    expect(screen.getByTestId('preview-document-tab')).toHaveClass('hidden');
+    fireEvent.click(screen.getByText('previewDocumentTab'));
+    expect(screen.getByTestId('preview-document-tab')).not.toHaveClass('hidden');
+    expect(screen.getByTestId('left-doc')).toBeInTheDocument();
+    expect(screen.queryByText('Body of general')).toBeNull();
+  });
+
+  it('adds no Document tab when the window has no left panel', () => {
+    phone.on = true;
+    renderModal({ leftPanel: null });
+    expect(screen.queryByText('previewDocumentTab')).toBeNull();
   });
 });

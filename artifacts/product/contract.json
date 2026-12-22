@@ -1,8 +1,8 @@
 {
-  "version": "0.24.0",
+  "version": "0.25.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-12-14T15:27:25.213Z",
-  "checksum": "246181594566fe79",
+  "updatedAt": "2026-12-21T17:46:30.606Z",
+  "checksum": "185505fafbf4fbd0",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -737,6 +737,10 @@
             "seq": 9,
             "validation": {
               "required": true
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "active"
             }
           },
           {

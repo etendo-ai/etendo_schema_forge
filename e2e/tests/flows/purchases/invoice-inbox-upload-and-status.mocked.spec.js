@@ -263,6 +263,41 @@ test.describe('Invoice Inbox', () => {
       for (const id of ['up1', 'up2', 'up3']) await expect(page.getByTestId(`invoice-inbox-document-${id}`)).toBeVisible();
     });
 
+    await test.step('files with a wrong format: ONE toast in Spanish names every refused file, with a close button, and nothing is uploaded', async () => {
+      const before = state.uploads.length;
+      await page.getByTestId('invoice-inbox-file-input').setInputFiles([
+        { name: 'carta.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('docx') },
+        { name: 'foto.webp', mimeType: 'image/webp', buffer: Buffer.from('webp') },
+      ]);
+      const toast = toasts(page).filter({ hasText: 'archivos no se han cargado' });
+      await expect(toast).toHaveCount(1);
+      await expect(toast).toContainText('2 archivos no se han cargado (carta.docx, foto.webp): solo se aceptan archivos PDF, JPG o PNG.');
+      await expect(toast.getByRole('button', { name: /close|cerrar/i })).toBeVisible();
+      expect(state.uploads).toHaveLength(before);
+      await toast.getByRole('button', { name: /close|cerrar/i }).click();
+      await expect(toast).toHaveCount(0);
+    });
+
+    await test.step('a file dropped while the review panel is open shows an info toast, uploads nothing and the page stays put', async () => {
+      await page.getByTestId('invoice-inbox-file-name-ready1').click();
+      await expect(page.getByTestId('invoice-inbox-review-drawer')).toBeVisible();
+      const startUrl = page.url();
+      const before = state.uploads.length;
+      const dataTransfer = await page.evaluateHandle(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File(['%PDF-1.4 dropped'], 'soltado.pdf', { type: 'application/pdf' }));
+        return dt;
+      });
+      await page.getByTestId('invoice-inbox-dropzone').dispatchEvent('drop', { dataTransfer });
+      await expect(toasts(page).filter({ hasText: 'Cierra el panel para cargar archivos.' })).toHaveCount(1);
+      expect(state.uploads).toHaveLength(before);
+      await expect(page.getByTestId('invoice-inbox-upload-tray')).toHaveCount(0);
+      await expect(page.getByTestId('invoice-inbox-review-drawer')).toBeVisible();
+      expect(page.url()).toBe(startUrl);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('invoice-inbox-review-drawer')).toHaveCount(0);
+    });
+
     await test.step('a poll replaces a PROCESSING placeholder with the read values', async () => {
       await expect(page.getByTestId('invoice-inbox-status-proc1')).toBeVisible();
       const idx = state.rows.findIndex((r) => r.id === 'proc1');

@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, DotsThreeIcon, DotsThreeVerticalIcon, QuestionIcon, SparkleIcon, StarIcon, XIcon } from '@phosphor-icons/react';
+import { ListIcon, ArrowLeftIcon, DotsThreeIcon, DotsThreeVerticalIcon, QuestionIcon, SparkleIcon, StarIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMenuLabel, useUI } from '@/i18n';
@@ -9,8 +9,10 @@ import { demoTrialStatus, environmentTrialDaysKey } from '@/lib/environmentPrese
 import { useCopilot } from '@/components/CopilotContext';
 import { WalkthroughLauncher } from '@etendo-ai/app-shell-core/walkthrough';
 import { cn } from '@/lib/utils.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useGlobalSearch } from '@/components/global-search/GlobalSearchContext.jsx';
 import { SearchBar } from '@/components/layout/SearchBar.jsx';
+import { topBarLayout } from './topBarLayout.js';
 import {
   resolveVectorSearchTargetForPath,
   resolveVectorSearchTargets,
@@ -90,6 +92,58 @@ function useIsCompactTopBar() {
  * search's left edge.
  */
 const HEADER_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]';
+const DESKTOP_HEADER_CLASS = cn('gap-5', HEADER_GRID);
+
+// ETP-6655 — phone-only hamburger that opens the navigation drawer; renders nothing elsewhere.
+function TopBarNavButton({ isMobile, onOpen, open, buttonRef, ui }) {
+  if (!isMobile || typeof onOpen !== 'function') return null;
+  return (
+    <button
+      type="button"
+      ref={buttonRef}
+      onClick={onOpen}
+      aria-label={ui('openNavigation')}
+      aria-expanded={open}
+      aria-controls="sidebar-drawer"
+      data-testid="topbar-open-navigation"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-topbar-icon hover:bg-muted/60"
+    >
+      <ListIcon className="h-6 w-6" aria-hidden="true" data-testid="ListIcon__133e64" />
+    </button>
+  );
+}
+
+// Title, record count and extra of the left block (null on a phone: `text` is null there).
+function TopBarTitleText({ text }) {
+  if (!text) return null;
+  const { title, recordCount, titleExtra } = text;
+  return (
+    <>
+      <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
+        <TooltipTrigger asChild data-testid="TooltipTrigger__topbar-title">
+          <span className="min-w-0 truncate text-xl font-semibold leading-8 text-text-primary">
+            {title}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent data-testid="TooltipContent__topbar-title">{title}</TooltipContent>
+      </Tooltip>
+      {recordCount != null && (
+        <span
+          className="inline-flex items-center justify-center w-7 h-6 px-2 py-1 text-xs font-medium text-muted-foreground bg-page-bg border border-[hsl(var(--border-control))] rounded-lg shrink-0"
+          data-testid="topbar-record-count">
+          {recordCount}
+        </span>
+      )}
+      {titleExtra && <span className="flex items-center shrink-0">{titleExtra}</span>}
+    </>
+  );
+}
+
+// Breadcrumb under the title row; renders nothing without one or on a phone.
+function TopBarTitleBreadcrumb({ text, ui }) {
+  if (!text?.breadcrumb) return null;
+  return <TopBarBreadcrumb breadcrumb={text.breadcrumb} ui={ui} data-testid="TopBarBreadcrumb__133e64" />;
+}
 
 /**
  * ETP-5504 QA (OBS-1) — shrink priority of the breadcrumb levels. The structured breadcrumb is a
@@ -447,8 +501,13 @@ export default function TopBar({
   quickActions,
   rightExtras,
   className,
+  onOpenNavigation,
+  navigationOpen = false,
+  navButtonRef,
 }) {
   const ui = useUI();
+  // ETP-6655 — phone layout (< 768 px): hamburger | search | actions, no title block.
+  const isMobile = useIsPhoneViewport();
   const tMenu = useMenuLabel();
   const copilot = useCopilot();
   const vectorSearchContracts = useVectorSearchContracts();
@@ -465,7 +524,16 @@ export default function TopBar({
     [currentPathname, vectorSearchTargets],
   );
 
-  const resolvedPlaceholder = searchPlaceholder ?? ui('searchPlaceholder');
+  const layout = topBarLayout(isMobile, {
+    title,
+    onBack,
+    hasMenu: onAddToFavorites || onPageHelp || menuAction,
+    recordCount,
+    titleExtra,
+    breadcrumb,
+    desktopHeaderClass: DESKTOP_HEADER_CLASS,
+  });
+  const resolvedPlaceholder = searchPlaceholder ?? ui(layout.placeholderKey);
   const handleSearchClick = onSearchClick ?? (() => {
     setSearchOpen(true);
     requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -524,15 +592,22 @@ export default function TopBar({
         <DemoTrialIndicator ui={ui} data-testid="DemoTrialIndicator__133e64" />
         <header
           className={cn(
-            'relative h-[62px] shrink-0 items-center gap-5 px-0 bg-page-bg',
-            HEADER_GRID,
+            'relative h-[62px] shrink-0 items-center px-0 bg-page-bg',
+            layout.headerClass,
             className
           )}
         >
         {/* Left: back button + title + breadcrumb + 3-dot menu. Stretches over the whole left
             column (min-w-0) so the title block can use all of it and shrink below it. */}
-        {(title || onBack) && (
-          <div className="relative z-10 col-start-1 flex min-w-0 items-center gap-1">
+        <TopBarNavButton
+          isMobile={isMobile}
+          onOpen={onOpenNavigation}
+          open={navigationOpen}
+          buttonRef={navButtonRef}
+          ui={ui}
+          data-testid="TopBarNavButton__133e64" />
+        {layout.showLeftBlock && (
+          <div className={cn('relative z-10 flex min-w-0 items-center gap-1', layout.leftBlockClass)}>
             {onBack && (
               <button
                 type="button"
@@ -553,28 +628,11 @@ export default function TopBar({
                 beside this block — so a long breadcrumb or title reaches the column edge (20px
                 before the search) instead of stopping a kebab's width short of it. */}
             <div
-              className="flex flex-col justify-center min-w-0 h-12"
+              className={cn('flex flex-col justify-center min-w-0 h-12', layout.titleBlockClass)}
               data-testid="topbar-title-block"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
-                  <TooltipTrigger asChild data-testid="TooltipTrigger__topbar-title">
-                    <span className="min-w-0 truncate text-xl font-semibold leading-8 text-text-primary">
-                      {title}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent data-testid="TooltipContent__topbar-title">{title}</TooltipContent>
-                </Tooltip>
-                {recordCount != null && (
-                  <span
-                    className="inline-flex items-center justify-center w-7 h-6 px-2 py-1 text-xs font-medium text-muted-foreground bg-page-bg border border-[hsl(var(--border-control))] rounded-lg shrink-0"
-                    data-testid="topbar-record-count">
-                    {recordCount}
-                  </span>
-                )}
-                {titleExtra && (
-                  <span className="flex items-center shrink-0">{titleExtra}</span>
-                )}
+                <TopBarTitleText text={layout.titleText} data-testid="TopBarTitleText__133e64" />
                 {hasMenu && (
                   <DropdownMenu data-testid="DropdownMenu__133e64">
                     <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__133e64">
@@ -627,9 +685,10 @@ export default function TopBar({
                   </DropdownMenu>
                 )}
               </div>
-              {breadcrumb && (
-                <TopBarBreadcrumb breadcrumb={breadcrumb} ui={ui} data-testid="TopBarBreadcrumb__133e64" />
-              )}
+              <TopBarTitleBreadcrumb
+                text={layout.titleText}
+                ui={ui}
+                data-testid="TopBarTitleBreadcrumb__133e64" />
             </div>
           </div>
         )}
@@ -638,9 +697,9 @@ export default function TopBar({
             the bar, see HEADER_GRID). It used to be `absolute inset-0` over the whole header,
             which ignored the Navigation Rail width and covered the title at 1280px. `min-w-0` +
             `max-w-full` let it shrink instead of overlapping if the bar ever gets too narrow. */}
-        <div className="col-start-2 flex min-w-0 items-center justify-center" data-testid="topbar-search-slot">
+        <div className={cn('flex min-w-0 items-center justify-center', layout.searchSlotClass)} data-testid="topbar-search-slot">
           <SearchBar
-            className="w-[392px] max-w-full"
+            className={layout.searchClass}
             onClick={(event) => {
               handleSearchClick(event);
               requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -652,7 +711,7 @@ export default function TopBar({
             testId="global-search-trigger"
             leading={selectedScope && selectedScope.label && (
               <span
-                className="mr-2 inline-flex min-w-0 max-w-[12rem] shrink items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground"
+                className="mr-2 inline-flex min-w-0 max-w-[12rem] max-md:max-w-[6rem] shrink items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground"
                 data-testid="topbar-vector-search-scope"
               >
                 <span className="truncate">{selectedScopeLabel}</span>
@@ -716,7 +775,7 @@ export default function TopBar({
         </div>
 
         {/* Right: action icons */}
-        <div className="col-start-3 flex items-center justify-self-end gap-1 shrink-0 pr-6" data-testid="topbar-quick-actions">
+        <div className={cn('flex items-center justify-self-end gap-1 shrink-0', layout.actionsClass)} data-testid="topbar-quick-actions">
           {/* ETP-5144 — guided walkthroughs. Hardcoded here rather than passed
               via `rightExtras` (which comes from per-page PageMeta) so the
               entry point is reachable from every screen. Renders nothing when

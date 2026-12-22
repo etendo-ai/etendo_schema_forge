@@ -56,9 +56,11 @@ function isUserEditing() {
 /**
  * Hook to manage service worker updates.
  *
- * Registration is handled by vite-plugin-pwa via injectRegister:'auto', which
- * injects a script tag in the built HTML (autoUpdate mode with skipWaiting +
- * clientsClaim). This hook only:
+ * Registration is not done here: vite-plugin-pwa (injectRegister:'auto') injects
+ * a <script src="/registerSW.js"> tag in the built HTML (autoUpdate mode with
+ * skipWaiting + clientsClaim). That script is public/registerSW.js, which replaces
+ * the generated one and handles a failed registration (one retry on a start
+ * timeout, nothing leaks as an unhandled rejection). This hook only:
  * - Listens for SW controller changes (new version activated)
  * - Notifies via onUpdateAvailable when a new SW takes over
  * - Checks for updates on tab focus and route changes

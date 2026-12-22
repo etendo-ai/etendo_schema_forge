@@ -4356,3 +4356,7 @@ Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates an
 
 - A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 - **Custom-field list columns (ETP-6591): columns and sort only.** The column chooser lives in ListView's fallback grid-view controls (above the toolbar, because `AccountsHeaderTable` hides the list bar). A ticked custom field shows as a column and sorts through the backend (`attrSortDef`), but the account toolbar's *Filtros* filters client-side (`applyAccountAdvancedFilter`) and does not list custom fields. The toolbar is unchanged. See `docs/decisions-reference.md` → Custom fields → Grid columns.
+
+## Partner accepted on save (ETP-6510)
+
+The partner of a bank statement line can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
