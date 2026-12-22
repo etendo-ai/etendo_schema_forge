@@ -344,23 +344,15 @@ describe('SelectDueItemsModal — confirm (syncDueItems)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  // The detail's bottom panel reloads the page right after onSuccess: the toast would die with the document, so it
-  // is parked in sessionStorage (same title / content / params) and shown by the reloaded page.
-  it('with reloadsAfterSuccess the success toast is parked for the reloaded page, not shown now', async () => {
+  // Both callers refresh in place (no page reload), so nothing has to survive the document.
+  it('shows the success toast at once instead of parking it for a reload', async () => {
     syncAnswers.push(jsonResponse({ response: { data: { created: 1, updated: 1, removed: 1, message: 'ok' } } }));
-    const { onSuccess } = await pickChanges({ reloadsAfterSuccess: true });
+    const { onSuccess } = await pickChanges();
     window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
     await act(async () => { fireEvent.click(confirm()); });
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.custom).not.toHaveBeenCalled();
-    const [entry] = JSON.parse(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY));
-    expect(entry).toMatchObject({
-      tone: 'success',
-      message: 'remittanceDueItemsSyncedTitle',
-      content: `remittanceDueItemsSyncedContent:${JSON.stringify({ created: 1, updated: 1, removed: 1, message: 'ok' })}`,
-    });
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY)).toBeNull();
     expect(onSuccess).toHaveBeenCalledTimes(1);
-    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
   });
 
   it.each([

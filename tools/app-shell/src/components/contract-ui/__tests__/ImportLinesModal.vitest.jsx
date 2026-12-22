@@ -1266,6 +1266,9 @@ describe('ImportLinesModal', () => {
 
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('quantity exceeds available stock'));
       expect(props.onSuccess).not.toHaveBeenCalled();
+      // Nor does it close: the return panels refresh on onSuccess and unmount the popup on onClose.
+      expect(props.onClose).not.toHaveBeenCalled();
+      expect(screen.getByText('Widget A')).toBeInTheDocument();
     });
 
     it('falls back to the generic failedToImportLines message when submitImport resolves { ok: false } without an error string', async () => {
