@@ -97,7 +97,7 @@ test.describe('Onboarding — Register new user (integration)', () => {
   // CORNER CASE 1: Duplicate email — register the same email twice
   // ═════════════════════════════════════════════════════════════════════════
 
-  test('shows error when registering with an already used email', async ({ page, context }) => {
+  test('answers a second sign-up with an already used email like a new one', async ({ page, context }) => {
     const suffix = uniqueSuffix();
     const email = `e2e-dup-${suffix}@test-onboarding.com`;
 
@@ -108,9 +108,8 @@ test.describe('Onboarding — Register new user (integration)', () => {
     await page.getByTestId('sector-select').selectOption('servicios');
     await page.getByTestId('country-select').selectOption('ES');
     await page.getByTestId('action-register-submit').click();
-    // ETP-4798: this test is about the SECOND registration being refused, so it only needs the
-    // first one to have gone through. Either landing screen proves that, and accepting both keeps
-    // it from needing a mail round-trip it has no use for.
+    // ETP-4798: this test is about the answer to the SECOND registration, so it only needs the
+    // first one to have gone through, and it has no use for a mail round-trip.
     await registrationStoppedAtWall(page);
     await slow(page);
 
@@ -127,14 +126,10 @@ test.describe('Onboarding — Register new user (integration)', () => {
     await slow(page);
     await page.getByTestId('action-register-submit').click();
 
-    // Should show an error (email already registered)
-    const errorBox = page.locator('.border-rose-200');
-    await expect(errorBox).toBeVisible({ timeout: 10_000 });
-    await expect(errorBox).toContainText(/ya está registrado|already registered/i);
+    // ETP-6782: same "check your inbox" panel as a new address, and no error box
+    await expect(page.getByTestId('register-check-email')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.border-rose-200')).toHaveCount(0);
     await slow(page);
-
-    // Should stay on the register page
-    await expect(page.getByRole('heading', { name: /crea tu cuenta gratis/i })).toBeVisible();
   });
 
   // ═════════════════════════════════════════════════════════════════════════
