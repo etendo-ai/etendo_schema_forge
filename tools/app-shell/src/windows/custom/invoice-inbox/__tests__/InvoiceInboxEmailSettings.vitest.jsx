@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import InvoiceInboxEmailSettings, { InvoiceMailHistoryPage } from '../InvoiceInboxEmailSettings.jsx';
 
@@ -32,6 +33,49 @@ afterEach(() => {
 });
 
 describe('organization email settings', () => {
+  it('copies only the saved address and keeps the organization name in the dialog', async () => {
+    const user = userEvent.setup();
+    apiFetch.mockResolvedValueOnce(result(settings));
+    render(<InvoiceInboxEmailSettings />);
+
+    const card = within(screen.getByTestId('invoice-inbox-email-card'));
+    expect(await card.findByText(settings.address)).toBeVisible();
+    expect(card.queryByText(settings.orgName)).toBeNull();
+    expect(card.queryByRole('alert')).toBeNull();
+    await user.click(card.getByRole('button', { name: 'copy' }));
+    expect(await navigator.clipboard.readText()).toBe(settings.address);
+    expect(card.getByRole('status')).toHaveTextContent('invoiceMailCopied');
+
+    await user.click(card.getByRole('button', { name: 'invoiceMailConfigure' }));
+    expect(within(screen.getByRole('dialog')).getByText(settings.orgName)).toBeVisible();
+  });
+
+  it('lets an enabled organization recheck a missing delivery identity without changing the alias', async () => {
+    apiFetch.mockResolvedValueOnce(result({ ...settings, deliveryReady: false }))
+      .mockResolvedValueOnce(result(settings));
+    render(<InvoiceInboxEmailSettings />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('invoiceMailPendingIdentity');
+    fireEvent.click(within(alert).getByRole('button', { name: 'invoiceMailCheckDelivery' }));
+    expect(await screen.findByText(settings.address)).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(apiFetch).toHaveBeenLastCalledWith('/invoice-mail-settings', { signal: expect.anything() });
+  });
+
+  it.each([
+    { enabled: true, deliveryReady: undefined, label: settings.address },
+    { enabled: false, deliveryReady: false, label: 'invoiceMailDisabled' },
+  ])('does not report a delivery fault for enabled=$enabled and deliveryReady=$deliveryReady',
+    async ({ enabled, deliveryReady, label }) => {
+      apiFetch.mockResolvedValueOnce(result({ ...settings, enabled, deliveryReady }));
+      render(<InvoiceInboxEmailSettings />);
+      expect(await screen.findByText(label)).toBeVisible();
+      expect(screen.queryByText('invoiceMailPendingIdentity')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'invoiceMailCheckDelivery' })).toBeNull();
+    });
+
   it('edits the alias and saves the allowlist for the active organization', async () => {
     apiFetch.mockResolvedValueOnce(result(settings))
       .mockResolvedValueOnce(result({ ...settings, enabled: false, history: [] }));

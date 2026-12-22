@@ -384,6 +384,9 @@ export async function supportCapabilities(options) {
   return (await readSupportCapabilities(options)).capabilities;
 }
 
+const SAFE_ACCOUNT_ID = /^[A-Za-z0-9]{1,64}$/;
+const isSafeId = value => typeof value === 'string' && SAFE_ACCOUNT_ID.test(value);
+
 /** Like {@link supportCapabilities}, but also says whether the answer is a real one (`failed` false) or the fail-closed default. */
 export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetchImpl = fetch, timeoutMs = 5_000 }) {
   const off = { capabilities: { unified: false, native: false }, failed: true };
@@ -408,6 +411,10 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         ...(payload.supportCodeSearch === true ? { codeSearch: true } : {}),
         // Epic ETP-3504 (12-15): `support-user-features`, same rule.
         ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
+        // Usage limits (ETP-6785): only the core can say the tenant is a trial; ids are kept only when well formed.
+        ...(typeof payload.trial === 'boolean' ? { trial: payload.trial } : {}),
+        ...(isSafeId(payload.account) ? { account: payload.account } : {}),
+        ...(isSafeId(payload.tenant) ? { tenant: payload.tenant } : {}),
       },
       failed: false,
     };

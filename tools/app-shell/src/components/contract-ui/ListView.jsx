@@ -43,6 +43,7 @@ import { useListToolbarTabsFit } from './useListToolbarTabsFit.js';
 import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
@@ -73,6 +74,13 @@ import {
 // Keyboard focus ring for the split "New" group segments: the design-system focus
 // token, offset from the dark button so it stays visible (focus-visible only).
 const SPLIT_NEW_FOCUS_RING = 'relative focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
+// ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table, except for the
+// gallery view. Only set on a phone, so a desktop list receives exactly the props it always did.
+function mobileTableProps({ isMobile, viewMode, galleryRenderer }) {
+  const isGallery = viewMode === 'gallery' && Boolean(galleryRenderer);
+  return isMobile && !isGallery ? { mobileLayout: true } : {};
+}
 
 /**
  * Normalizes a selected grid row into what `printDocuments()` needs to exclude Draft
@@ -1102,6 +1110,7 @@ export function ListView({
   }, [refreshTrigger]);
 
   const navigate = useNavigate();
+  const isMobile = useIsPhoneViewport();
   // ETP-5075 — surface the bulk-action result toast after `BulkDocumentAction`'s
   // post-run `window.location.reload()`. It used to be wired per window, inside each
   // hand-written `windows/custom/<w>/index.jsx` (sales-invoice, goods-shipment, …), which
@@ -1193,6 +1202,8 @@ export function ListView({
   const tMenu = useMenuLabel();
   const t = useLabel(labelOverrides);
   const ui = useUI();
+  // Label of the "New" button (also its tooltip when the label is truncated on a phone).
+  const newButtonLabel = newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord');
   const gridHeaderFont = listHeaderFont();
   // A `filterOnly` column is never drawn as a grid cell, so it has nothing to reorder, hide or resize and
   // must not appear in the personal grid view (or its "Columns" menu); it still reaches the filter bar
@@ -1454,6 +1465,7 @@ export function ListView({
     data: hook.items,
     meta: hook.meta,
     onNavigate: buildRowNavigateHandler(renderPreview, setPreviewRow, navigate, windowName),
+    ...mobileTableProps({ isMobile, viewMode, galleryRenderer }),
     // ETP-5075 — lets DataTable turn an FK column in the fkNavigation registry into a
     // click-through to the referenced document. Distinct from `onNavigate` above, which
     // always targets THIS window's own record.
@@ -1766,7 +1778,7 @@ export function ListView({
                 </div>
                 <div
                   ref={toolbarFit.actionsRef}
-                  className="ml-2 flex shrink-0 items-center gap-2"
+                  className="ml-2 flex shrink-0 items-center gap-2 max-md:min-w-0 max-md:max-w-full max-md:shrink max-md:flex-wrap"
                   data-testid="list-toolbar-actions">
                   {!(listViewOptions?.hideLink ?? hideLink) && (
                     <button
@@ -1849,7 +1861,12 @@ export function ListView({
                         <PlusIcon
                           className="h-5 w-5 text-white/90 group-hover:text-[hsl(var(--accent-highlight-foreground))]"
                           data-testid="Plus__620cbc" />
-                        {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                        <span
+                          className="min-w-0 truncate max-md:max-w-[55vw]"
+                          title={newButtonLabel}
+                        >
+                          {newButtonLabel}
+                        </span>
                       </Button>
                       {isSplitNew && (
                         <>

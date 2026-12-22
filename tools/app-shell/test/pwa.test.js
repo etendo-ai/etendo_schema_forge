@@ -18,6 +18,7 @@ function readBuiltArtifacts() {
     builtArtifacts = {
       indexHtml: readFileSync(resolve(APP_SHELL, 'dist/index.html'), 'utf8'),
       sw: readFileSync(resolve(APP_SHELL, 'dist/sw.js'), 'utf8'),
+      registerSw: readFileSync(resolve(APP_SHELL, 'dist/registerSW.js'), 'utf8'),
     };
   }
 
@@ -118,6 +119,12 @@ describe('PWA configuration', () => {
       !sw.includes('url:"assets/index.css",revision:null'),
       'service worker should not precache a stable /assets/index.css URL'
     );
+  });
+
+  it('production build ships public/registerSW.js and index.html still loads it', () => {
+    const { indexHtml, registerSw } = readBuiltArtifacts();
+    assert.match(indexHtml, /src="\/registerSW\.js"/);
+    assert.equal(registerSw, readFileSync(resolve(APP_SHELL, 'public/registerSW.js'), 'utf8'));
   });
 
   it('production service worker does not fallback backend routes to index.html', () => {
