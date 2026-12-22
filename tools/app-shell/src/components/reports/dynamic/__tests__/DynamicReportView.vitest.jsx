@@ -179,6 +179,16 @@ describe('DynamicReportView — breadcrumb', () => {
 });
 
 describe('DynamicReportView — opening (§19)', () => {
+  it('a confirmed filter queries at once, and opening sends one request (ETP-6510)', async () => {
+    renderView();
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    expect(queries()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await new Promise((r) => setTimeout(r, 100)); // well under QUERY_DEBOUNCE_MS
+    expect(queries()).toHaveLength(2);
+    expect(queries().at(-1).bPartnerId).toBe('B1');
+  });
+
   it('opens on the fiscal year that contains today, with the schema and org, and never sends a year', async () => {
     renderView();
     await waitFor(() => expect(queries()).toHaveLength(1));
@@ -742,7 +752,7 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     expect(sent('report_filter_applied')).toHaveLength(1);
   });
 
-  it('two request-producing changes inside the debounce: one request, and only the last change is reported', async () => {
+  it('two request-producing changes in a row: one request, and only the last change is reported', async () => {
     queryAnswer = periodAnswer;
     renderView();
     await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
@@ -751,7 +761,7 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
     await waitFor(() => expect(queries()).toHaveLength(2)); // the opening one and one for both changes
     await settle();
-    await new Promise((r) => setTimeout(r, 450)); // longer than the debounce: no second request follows
+    await new Promise((r) => setTimeout(r, 450)); // longer than any wait: no second request follows
     expect(queries()).toHaveLength(2);
     expect(queries().at(-1)).toMatchObject({ columns: 'month', dateFrom: '2026-11-01' });
     expect(sent('report_filter_applied').map((e) => e.type)).toEqual(['columns']);

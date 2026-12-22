@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/pages/roles/RolesAccessMatrix.jsx
+// @covers tools/app-shell/src/pages/roles/useRolesOverviewData.js
 // Vitest coverage for the ETP-4907 window x role access matrix: category
 // grouping, per-role tri-state cells, and the duplicate-window-NAME edge case
 // ("Business Partner"/Contactos in two categories, disambiguated by the
@@ -16,9 +18,13 @@ vi.mock('@/lib/roleNameI18n.js', () => ({
   ADMIN_NAME_I18N_KEY: 'roleNameAdmin',
 }));
 
-import { render, screen } from '@testing-library/react';
+vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: vi.fn(() => ({})) }));
+
+import { render, screen, within } from '@testing-library/react';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import menuConfig from '@/menu.json';
 import RolesAccessMatrix from '../RolesAccessMatrix.jsx';
-import { buildRowKey } from '../useRolesOverviewData.js';
+import { adaptMatrix, buildRowKey } from '../useRolesOverviewData.js';
 
 const CARDS = [
   { id: 'admin', name: 'GOClient Admin', isClientAdmin: true },
@@ -130,6 +136,68 @@ describe('RolesAccessMatrix', () => {
         'RolesAccessMatrix__category-Commercial',
         'RolesAccessMatrix__category-Inventory',
       ]);
+    });
+  });
+
+  describe('Email History in Settings', () => {
+    const capabilities = { invoiceInbox: true, isAdminOrClientAdmin: true };
+    const inbox = menuConfig.menu.flatMap((group) => group.items ?? []).find((item) => item.name === 'invoice-inbox');
+    const inboxKey = buildRowKey('Purchases', inbox.windowId);
+    const historyKey = buildRowKey('Settings', 'invoice-mail-history');
+
+    function inboxMatrix(admin = 'full') {
+      return adaptMatrix({ categories: [{ name: 'Procurement', windows: [
+        { id: inbox.windowId, name: inbox.label, access: { admin, inventory: 'full' } },
+      ] }] });
+    }
+
+    it('shows one informational row alongside existing settings without changing Inbox grants', () => {
+      useCapabilitiesSafe.mockReturnValueOnce(capabilities);
+      const matrix = [...inboxMatrix(), { category: 'Settings', rows: [
+        { windowId: 'org', windowName: 'Organization', access: { admin: 'full' } },
+      ] }];
+      const original = structuredClone(matrix);
+      render(<RolesAccessMatrix cards={CARDS} matrix={matrix} />);
+
+      expect(screen.getAllByTestId('RolesAccessMatrix__category-Settings')).toHaveLength(1);
+      expect(screen.getByTestId(`RolesAccessMatrix__row-${buildRowKey('Settings', 'org')}`)).toBeVisible();
+      const history = screen.getByTestId(`RolesAccessMatrix__row-${historyKey}`);
+      expect(history).toHaveTextContent('Email History');
+      expect(history).toHaveTextContent('rolesMatrixAdminsOnly');
+      expect(within(history).queryByRole('button')).toBeNull();
+      expect(within(history).queryByRole('checkbox')).toBeNull();
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${historyKey}-admin`)).toHaveTextContent('✓');
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${historyKey}-inventory`)).toHaveTextContent('—');
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${inboxKey}-inventory`)).toHaveTextContent('✓');
+      expect(matrix).toEqual(original);
+    });
+
+    it.each([
+      ['read-only', 'accessTierReadOnly'],
+      ['none', '—'],
+    ])('shows full client-admin history access even with an explicit Inbox tier of %s', (tier, label) => {
+      useCapabilitiesSafe.mockReturnValueOnce(capabilities);
+      render(<RolesAccessMatrix cards={CARDS} matrix={inboxMatrix(tier)} />);
+      expect(screen.getByTestId('RolesAccessMatrix__category-Settings')).toBeVisible();
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${inboxKey}-admin`)).toHaveTextContent(label);
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${historyKey}-admin`)).toHaveTextContent('✓');
+      expect(screen.getByTestId(`RolesAccessMatrix__cell-${historyKey}-inventory`)).toHaveTextContent('—');
+    });
+
+    it.each([
+      { invoiceInbox: false, isAdminOrClientAdmin: true },
+      { invoiceInbox: true, isAdminOrClientAdmin: false },
+    ])('omits history for invoiceInbox=$invoiceInbox and admin=$isAdminOrClientAdmin', (access) => {
+      useCapabilitiesSafe.mockReturnValueOnce(access);
+      render(<RolesAccessMatrix cards={CARDS} matrix={inboxMatrix()} />);
+      expect(screen.queryByTestId(`RolesAccessMatrix__row-${historyKey}`)).toBeNull();
+      expect(screen.queryByTestId('RolesAccessMatrix__category-Settings')).toBeNull();
+    });
+
+    it('omits history when the shared Inbox window is absent', () => {
+      useCapabilitiesSafe.mockReturnValueOnce(capabilities);
+      render(<RolesAccessMatrix cards={CARDS} matrix={MATRIX} />);
+      expect(screen.queryByTestId(`RolesAccessMatrix__row-${historyKey}`)).toBeNull();
     });
   });
 

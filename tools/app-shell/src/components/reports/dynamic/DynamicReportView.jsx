@@ -243,7 +243,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the picker / toggle values are listed as `filterValues`
   }), [defaults.acctSchemaId, state.orgId, queryFrom, state.dateTo, hasRange, filterValues, state.columns, plan]);
 
-  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled } = useReportQuery(report.id, queryParams, { locale });
+  // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
+  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled } = useReportQuery(report.id, queryParams, { locale, debounceMs: 0 });
   // From after to is a user error: say so, and show nothing of the previous period under the new one.
   const reversed = Boolean(queryFrom && state.dateTo && queryFrom > state.dateTo);
   const data = reversed ? null : queried;

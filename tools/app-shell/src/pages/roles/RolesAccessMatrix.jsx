@@ -1,8 +1,31 @@
 import { Fragment } from 'react';
 import { useUI, useMenuLabel } from '@/i18n';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { isHiddenByCapability } from '@/lib/capabilityVisibility.js';
 import { resolveRoleDisplayName, ADMIN_NAME_I18N_KEY } from '@/lib/roleNameI18n.js';
 import AccessTierPill from '@/components/AccessTierPill.jsx';
+import menuConfig from '@/menu.json';
 import { buildRowKey } from './useRolesOverviewData.js';
+
+const MAIL_HISTORY = menuConfig.menu.find(({ group }) => group === 'Settings')
+  ?.items.find(({ name }) => name === 'invoice-mail-history');
+
+// SFWindowAccessMap gives client admins full access to every active GO window,
+// even without an explicit Inbox grant. Only admins can open the history route.
+// This display-only row leaves the underlying grants and role counts unchanged.
+function groupWindowRows(matrix, cards, capabilities) {
+  const groups = new Map(matrix.map(({ category, rows }) => [category, rows ?? []]));
+  if (!MAIL_HISTORY || isHiddenByCapability(MAIL_HISTORY, capabilities)) return groups;
+  const hasInbox = matrix.some(({ rows }) => rows?.some((row) => row.windowId === MAIL_HISTORY.windowId));
+  if (!hasInbox) return groups;
+
+  const access = Object.fromEntries(cards.filter((role) => role.isClientAdmin)
+    .map((role) => [role.id, 'full']));
+  groups.set('Settings', [...(groups.get('Settings') ?? []), {
+    routeName: MAIL_HISTORY.name, windowName: MAIL_HISTORY.label, access, adminsOnly: true,
+  }]);
+  return groups;
+}
 
 /**
  * ETP-4907 — the full-width window x role access matrix below the summary
@@ -64,16 +87,14 @@ function reportRowKey(category, reportId) {
 export default function RolesAccessMatrix({ cards, matrix, reportsMatrix, iconFor }) {
   const ui = useUI();
   const tMenu = useMenuLabel();
+  const capabilities = useCapabilitiesSafe();
 
   // Union of both matrices' categories, `matrix`'s own order first (it already
   // reflects the real sidebar order via `adaptMatrix`'s menu.json-driven sort),
   // then any category `reportsMatrix` introduces that `matrix` doesn't have.
-  const windowGroupsByCategory = new Map(matrix.map((g) => [g.category, g]));
+  const windowGroupsByCategory = groupWindowRows(matrix, cards, capabilities);
   const reportGroupsByCategory = new Map((reportsMatrix ?? []).map((g) => [g.category, g]));
-  const categories = [
-    ...matrix.map((g) => g.category),
-    ...[...reportGroupsByCategory.keys()].filter((category) => !windowGroupsByCategory.has(category)),
-  ];
+  const categories = [...new Set([...windowGroupsByCategory.keys(), ...reportGroupsByCategory.keys()])];
 
   return (
     <div data-testid="RolesAccessMatrix">
@@ -103,7 +124,7 @@ export default function RolesAccessMatrix({ cards, matrix, reportsMatrix, iconFo
         </thead>
         <tbody className="divide-y divide-border/50">
           {categories.map((category) => {
-            const windowRows = windowGroupsByCategory.get(category)?.rows ?? [];
+            const windowRows = windowGroupsByCategory.get(category) ?? [];
             const reportRows = reportGroupsByCategory.get(category)?.rows ?? [];
             return (
               <Fragment key={category}>
@@ -121,10 +142,15 @@ export default function RolesAccessMatrix({ cards, matrix, reportsMatrix, iconFo
                   </th>
                 </tr>
                 {windowRows.map((row) => {
-                  const rowKey = buildRowKey(category, row.windowId);
+                  const rowKey = buildRowKey(category, row.routeName ?? row.windowId);
                   return (
                     <tr key={rowKey} data-testid={`RolesAccessMatrix__row-${rowKey}`}>
-                      <td className="py-2.5 pr-4 text-foreground">{tMenu(row.windowName)}</td>
+                      <td className="py-2.5 pr-4 text-foreground">
+                        {tMenu(row.windowName)}
+                        {row.adminsOnly && (
+                          <span className="block text-xs text-muted-foreground">{ui('rolesMatrixAdminsOnly')}</span>
+                        )}
+                      </td>
                       {cards.map((role) => (
                         <td key={role.id} className="py-2.5 px-3 text-center">
                           <AccessTierPill
