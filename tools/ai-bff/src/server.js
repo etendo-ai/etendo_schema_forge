@@ -342,6 +342,8 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.codeSearch === true ? { codeSearch: true } : {}),
     // Epic ETP-3504 (12-15): the user's own product features (my_features, enabledForUser on the roadmap items).
     ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
+    // ETP-6883: following up on the user's own tickets (my_tickets, add_to_ticket); only with the roadmap tool.
+    ...(native && capabilities?.roadmapTool === true && capabilities?.ticketFollowup === true ? { ticketFollowup: true } : {}),
   };
 }
 
@@ -535,6 +537,7 @@ export async function handleChat(req, res) {
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
+    ticketFollowup = false,
   } = supportMode(capabilities);
   trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
@@ -637,6 +640,7 @@ export async function handleChat(req, res) {
         roadmapTool,
         codeSearch,
         userFeatures,
+        ticketFollowup,
         consultCode: consultMode ? codeTools => consultCodeTool({
           codeTools,
           model: provider.chatModel(subModelId),
@@ -720,6 +724,7 @@ export async function handleChat(req, res) {
         answerQuality,
         codeSearch,
         userFeatures,
+        ticketFollowup,
         // Flag `support-code-index`: a built local index (AI_BFF_CODE_INDEX_DIR) swaps the code-search rules for the index ones.
         codeIndex: codeSearch && Boolean(codeIndexDir()),
         consultCode: consultMode,

@@ -1,8 +1,8 @@
 {
-  "version": "0.18.0",
+  "version": "0.19.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-12-14T15:27:23.830Z",
-  "checksum": "eb6066ac95bd773c",
+  "updatedAt": "2026-12-22T13:10:28.098Z",
+  "checksum": "7562c5526bb9d9d4",
   "frontendContract": {
     "window": {
       "id": "123",
@@ -1167,6 +1167,10 @@
             "validation": {
               "required": true
             },
+            "publicApi": {
+              "exposed": true,
+              "name": "credit_limit"
+            },
             "displayLogic": {
               "raw": "@IsCustomer@='Y' | @IsVendor@='Y'",
               "evaluable": true
@@ -1281,6 +1285,11 @@
             "reference": "PaymentTerm",
             "inputMode": "selector",
             "section": "principal",
+            "publicApi": {
+              "exposed": true,
+              "name": "payment_terms",
+              "lookup": true
+            },
             "displayLogic": {
               "raw": "record.customer",
               "evaluable": true,
@@ -1321,6 +1330,10 @@
             "section": "principal",
             "validation": {
               "required": true
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "customer_blocking"
             },
             "displayLogic": {
               "raw": "record.customer",
@@ -1497,6 +1510,11 @@
             "reference": "PriceList",
             "inputMode": "selector",
             "section": "principal",
+            "publicApi": {
+              "exposed": true,
+              "name": "price_list",
+              "lookup": true
+            },
             "displayLogic": {
               "raw": "record.customer",
               "evaluable": true,
@@ -1568,6 +1586,11 @@
             "reference": "PaymentTerm",
             "inputMode": "selector",
             "section": "principal",
+            "publicApi": {
+              "exposed": true,
+              "name": "purchase_payment_terms",
+              "lookup": true
+            },
             "displayLogic": {
               "raw": "record.vendor",
               "evaluable": true,
@@ -1626,6 +1649,11 @@
             "reference": "PriceList",
             "inputMode": "selector",
             "section": "principal",
+            "publicApi": {
+              "exposed": true,
+              "name": "purchase_price_list",
+              "lookup": true
+            },
             "displayLogic": {
               "raw": "record.vendor",
               "evaluable": true,
@@ -1652,6 +1680,10 @@
             "section": "principal",
             "validation": {
               "required": true
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "vendor_blocking"
             },
             "displayLogic": {
               "raw": "record.vendor",

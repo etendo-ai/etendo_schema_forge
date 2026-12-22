@@ -596,3 +596,25 @@ each step re-reads the earlier steps from the cache; the sub-call uses it too. T
 against LiteLLM: a message's `providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes
 under `opencodeGo` (the provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
 (`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.
+
+## Following up on the user's tickets (flag `support-ticket-followup`)
+
+With native support, `support-roadmap-tool` and this flag, the agent can read the user's own support tickets and add to
+one that is open (`src/ticketTools.js`). Which tickets are the user's is decided by the core alone; a ticket that is not
+theirs reads as not found. Both calls carry the user's credential and `ETGO_SUPPORT_BFF_SECRET`.
+
+| Tool | Core call | What the model gets |
+|---|---|---|
+| `my_tickets({key?})` | `GET {support}/tickets[?key=EGS-1][&chatId=]` | the user's recent tickets, or one with the team's last public replies |
+| `add_to_ticket({key, text, findings?})` | `POST {support}/tickets/{key}/comments` | `ok`, or `ticket_closed` / `ticket_not_found` / `ticket_unavailable` |
+
+`add_to_ticket` sends the app context and the chat's attached files as an escalation does, once.
+
+`escalate_to_person` changes for kinds `suggestion` and `bug` only: before filing it reads the user's tickets and, when
+one is open, files nothing and answers `{ok:false, reason:"existing_ticket", tickets, hint}`. The model then calls
+`add_to_ticket`, or repeats with `newTopic: true` for another topic. A lookup that fails never blocks the report.
+`previousTicket` names a closed ticket the new one follows up; the core links both, and the request-wording and roadmap
+checks of suggestions do not apply to it.
+
+The prompt gets `TICKET_FOLLOWUP_RULES`, which allow naming the user's own `EGS-` numbers. With the flag off the tools,
+their schemas and the prompt are unchanged.
