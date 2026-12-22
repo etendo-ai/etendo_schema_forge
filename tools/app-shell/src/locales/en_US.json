@@ -17749,6 +17749,8 @@
     "backendError.amortizationCurrencyRequired": "Currency field cannot be empty",
     "backendError.staleRecord": "Someone else changed this record while you were editing it, so your changes were not saved. Reload the record to see the current values.",
     "backendError.unknownReference": "One of the selected records does not exist or you do not have access to it.",
+    "backendError.referenceNotOffered": "\"{name}\" is not available for this record. Choose another value from the list.",
+    "backendError.referenceNotOfferedUnnamed": "The chosen value is not available for this record. Choose another one from the list.",
     "backendError.recordInUse": "This record cannot be deleted because other records use it.",
     "backendError.invalidValue": "One of the values sent is not valid.",
     "backendError.missingRequiredValue": "A required value is missing.",
