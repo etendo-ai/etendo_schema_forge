@@ -201,6 +201,7 @@ user gets the trial limits.
 | Tokens per 24 hours, per account / per tenant | 5M / 15M | 1M / 2M | `AI_BFF_MAX_TOKENS_ACCOUNT` / `_TENANT` |
 | Characters of the last user message | 20,000 | 8,000 | `AI_BFF_MAX_PROMPT_CHARS` |
 | Characters of the whole conversation (text parts) | 300,000 | 150,000 | `AI_BFF_MAX_CONVERSATION_CHARS` |
+| Characters of a page-help request (the screen DOM as text) | 80,000 | 40,000 | `AI_BFF_MAX_PAGE_HELP_CHARS` |
 | Server-executed tool calls per request | 25 | 15 | `AI_BFF_MAX_TOOL_CALLS` |
 
 An invalid or non-positive value falls back to the default; a trial value is never looser than the standard one.
