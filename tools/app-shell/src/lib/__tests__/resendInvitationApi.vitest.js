@@ -88,9 +88,10 @@ describe('revokeInvitation', () => {
 
     await expect(revokeInvitation('user-1')).resolves.toEqual(success);
 
-    const [url] = globalThis.fetch.mock.calls[0];
+    const [url, options] = globalThis.fetch.mock.calls[0];
     expect(url).toContain('/sws/neo/revokeinvitation?');
     expect(url).toContain('AdUserId=user-1');
+    expect(options.method).toBe('POST');
   });
 
   it('throws with the backend code on a domain refusal', async () => {

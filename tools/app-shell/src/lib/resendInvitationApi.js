@@ -53,7 +53,7 @@ export async function resendInvitation(userId, language) {
 export async function revokeInvitation(userId) {
   const params = new URLSearchParams({ AdUserId: userId });
   const url = `${NEO_BASE}/revokeinvitation?${params.toString()}`;
-  const result = await fetchNeoWebhookJson(url, 'SFRevokeInvitation', resendFallback);
+  const result = await fetchNeoWebhookJson(url, 'SFRevokeInvitation', resendFallback, { method: 'POST' });
   if (result.error) {
     const error = new Error(result.message || 'SFRevokeInvitation rejected the request');
     error.code = result.code;
