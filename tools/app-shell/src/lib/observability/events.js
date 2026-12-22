@@ -67,7 +67,7 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
-  // ETP-6557: the copilot surface, 'agent-chat' | 'page-help' (closed list in payload.js).
+  // ETP-6557: the copilot surface, 'agent-chat' (closed list in payload.js).
   TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
@@ -528,7 +528,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     ],
   }),
   // ETP-6557: the copilot funnel (panel opened → session started → rated). Every copilot event
-  // carries `target` ('agent-chat' | 'page-help') and `conversationId`; never the message text.
+  // carries `target` ('agent-chat') and `conversationId`; never the message text.
   COPILOT_PANEL_OPENED: defineEvent('copilot_panel_opened', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [

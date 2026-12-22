@@ -185,7 +185,7 @@ export function buildEvaluationContext({ username, clientId, accountId, accountE
 
 /**
  * Parses `VITE_FEATURE_FLAGS` — a JSON map of flag key to boolean or finite
- * number, e.g. `{"page-help-suggestions":true,"some-numeric-flag":10}`. Returns an empty map when unset or malformed, so
+ * number, e.g. `{"public-api-keys":true,"some-numeric-flag":10}`. Returns an empty map when unset or malformed, so
  * a bad value degrades to the declared defaults instead of breaking startup.
  */
 export function parseFlagConfig(raw, logger = console) {
@@ -272,8 +272,8 @@ export function resolveRemoteFlagProvider(env = {}, logger = console) {
  * Datadog's own RUM integration (`enableRumFeatureFlagTracking`) is switched
  * off: `flag-exposure.js` is the single RUM exposure source for every provider.
  * Leaving both on would record each flag twice in RUM — the SDK under the raw
- * key (`page-help-suggestions`), the hook under the sanitized one
- * (`page_help_suggestions`) — and the SDK would also merge the RUM user into the
+ * key (`public-api-keys`), the hook under the sanitized one
+ * (`public_api_keys`) — and the SDK would also merge the RUM user into the
  * evaluation context, which must stay exactly what `buildEvaluationContext`
  * built. Exposure logging and evaluation telemetry stay on: they feed the
  * Feature Flags product's own intake, which nothing else reports to.

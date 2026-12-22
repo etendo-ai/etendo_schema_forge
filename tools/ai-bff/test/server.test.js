@@ -125,8 +125,8 @@ async function fakeLiteLlm() {
   return { server, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-/** An Etendo `/sws/neo/usage` double that keeps what each POST carried. */
-async function fakeUsageEndpoint() {
+/** An Etendo double: `/sws/mcp` with no tools, and `/sws/neo/usage`, which keeps what each POST carried. */
+async function fakeEtendo() {
   const posts = [];
   let delivered;
   const arrived = new Promise(resolve => { delivered = resolve; });
@@ -134,26 +134,47 @@ async function fakeUsageEndpoint() {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
     req.on('end', () => {
-      posts.push({ headers: req.headers, body: JSON.parse(raw) });
-      res.writeHead(202).end();
-      delivered();
+      if (req.url === '/sws/neo/usage') {
+        posts.push({ headers: req.headers, body: JSON.parse(raw) });
+        res.writeHead(202).end();
+        delivered();
+        return;
+      }
+      if (req.method !== 'POST' || req.url !== '/sws/mcp') {
+        res.writeHead(req.url === '/sws/mcp' ? 405 : 404).end();
+        return;
+      }
+      const message = JSON.parse(raw);
+      if (!('id' in message)) {
+        res.writeHead(202).end();
+        return;
+      }
+      const result = message.method === 'initialize'
+        ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } }
+        : { tools: [] };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { server, posts, arrived, url: `http://127.0.0.1:${server.address().port}/sws/neo/usage` };
+  return { server, posts, arrived, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 test('a cookie-session chat turn against LiteLLM records its tokens and cost under that session', async () => {
   const model = await fakeLiteLlm();
-  const usage = await fakeUsageEndpoint();
-  const bff = createServer();
-  await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
-  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'ETENDO_USAGE_URL', 'AI_BFF_TRACE'];
+  const etendo = await fakeEtendo();
+  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'ETENDO_MCP_URL', 'AI_BFF_TRACE'];
   const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  const usageOverride = process.env.ETENDO_USAGE_URL;
+  delete process.env.ETENDO_USAGE_URL;
   Object.assign(process.env, {
     OPENCODE_API_KEY: 'configured-test-value', OPENCODE_BASE_URL: model.baseURL,
-    ETENDO_USAGE_URL: usage.url, AI_BFF_TRACE: 'off',
+    ETENDO_MCP_URL: `${etendo.url}/sws/mcp`, AI_BFF_TRACE: 'off',
   });
+  // server.js reads ETENDO_MCP_URL when it loads: this test needs its own instance of the module.
+  const { createServer: createBff } = await import('../src/server.js?usage');
+  const bff = createBff();
+  await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
   try {
     // The cookie scheme: no Authorization at all, only the session cookie and its CSRF proof.
     const answer = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
@@ -162,17 +183,18 @@ test('a cookie-session chat turn against LiteLLM records its tokens and cost und
         'Content-Type': 'application/json', Cookie: '__Host-go_session=s1; other=x',
         'X-Go-CSRF': 'csrf-1', Origin: 'https://app.etendo.cloud', 'x-opencode-session': 'conv-1',
       },
-      body: JSON.stringify({ mode: 'page-help', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] }),
+      body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] }),
     });
     await answer.text();
-    await Promise.race([usage.arrived, new Promise((_, reject) => setTimeout(() => reject(new Error('no usage POST')), 5000))]);
+    await Promise.race([etendo.arrived, new Promise((_, reject) => setTimeout(() => reject(new Error('no usage POST')), 5000))]);
 
-    const [post] = usage.posts;
+    const [post] = etendo.posts;
     assert.equal(post.headers.cookie, '__Host-go_session=s1');
     assert.equal(post.headers['x-go-csrf'], 'csrf-1');
     assert.equal(post.headers.origin, 'https://app.etendo.cloud');
     assert.equal(post.headers.authorization, undefined);
     const [event] = post.body.events;
+    assert.equal(event.target, 'agent-chat');
     assert.equal(event.sessionKey, 'conv-1');
     assert.equal(event.properties.inputTokens, 3);
     assert.equal(event.properties.outputTokens, 12);
@@ -180,10 +202,11 @@ test('a cookie-session chat turn against LiteLLM records its tokens and cost und
   } finally {
     bff.close();
     model.server.close();
-    usage.server.close();
+    etendo.server.close();
     for (const name of names) {
       if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
     }
+    if (usageOverride !== undefined) process.env.ETENDO_USAGE_URL = usageOverride;
   }
 });
 
@@ -262,7 +285,7 @@ test('handleChat resolves the usage credential from the session instead of a fre
   res.removeListener = () => res;
   try {
     const pending = handleChat(req, res);
-    req.emit('data', JSON.stringify({ mode: 'page-help', messages: [] }));
+    req.emit('data', JSON.stringify({ messages: [] }));
     req.emit('end');
     await pending; // used to reject: ReferenceError: authorization is not defined
   } catch (error) {
@@ -275,7 +298,7 @@ test('handleChat resolves the usage credential from the session instead of a fre
   assert.doesNotMatch(res.body, /authorization is not defined/);
 });
 
-test('support mode: native needs unified; page help and failures read both off', () => {
+test('support mode: native needs unified; failures read both off', () => {
   assert.deepEqual(supportMode({ unified: true, native: true }), { unified: true, native: true });
   assert.deepEqual(supportMode({ unified: true, native: false }), { unified: true, native: false });
   assert.deepEqual(supportMode({ unified: false, native: true }), { unified: false, native: false });

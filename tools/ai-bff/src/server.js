@@ -447,28 +447,27 @@ export async function handleChat(req, res) {
   const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(await accountCapabilities(credentials)).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
   let mcpClient;
-  const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
   // The browser's own session id, when it sent a usable one: it is the conversation's external id.
   const conversationId = req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
   // Without a client-provided session id there is nothing stable to key on.
-  const cacheKey = isPageHelpRequest ? undefined : conversationId;
+  const cacheKey = conversationId;
   // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
   // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
   const storeKey = chatStoreKey(credentials, cacheKey);
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const capabilities = isPageHelpRequest ? null : await accountCapabilities(credentials);
+  const capabilities = await accountCapabilities(credentials);
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
   } = supportMode(capabilities);
-  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+  trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
   const userText = lastUserText(body.messages);
   // Server-side lookups (preLookup.js): the roadmap for a capability question, the account's features on every turn with `support-user-features`. The cheap model call that writes its topic
   // starts now, so it runs while the MCP client connects.
-  const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
+  const wants = nativeSupport && preLookupEnabled()
     ? classifyTurn({ text: userText, roadmapTool, userFeatures })
     : { roadmap: false, features: false };
   const planPending = wants.roadmap
@@ -479,10 +478,10 @@ export async function handleChat(req, res) {
     })
     : null;
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
-  const promptCache = nativeSupport && !isPageHelpRequest && promptCacheOn(capabilities);
+  const promptCache = nativeSupport && promptCacheOn(capabilities);
   // Flag `support-code-strong-model` (with support-code-search): the code is an escalation step. The turn runs on the base model
   // and the model gets ONE code tool, consult_code, whose bounded sub-call runs on SUPPORT_STRONG_MODEL (consultCode.js).
-  const consultMode = nativeSupport && !isPageHelpRequest && codeSearch && codeStrongModelOn(capabilities);
+  const consultMode = nativeSupport && codeSearch && codeStrongModelOn(capabilities);
   // The model of this turn: the one the usage record and the turn log carry too (`support-strong-model` puts every turn on the strong one).
   const turnModelId = agentModelId({ strongModel });
   if (consultMode || promptCache) trace('turn-config', { model: turnModelId, consultMode, promptCache });
@@ -490,17 +489,17 @@ export async function handleChat(req, res) {
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
     sessionKey: opencodeSession,
-    target: isPageHelpRequest ? 'page-help' : 'agent-chat',
+    target: 'agent-chat',
     modelId: turnModelId,
   });
-  const turnLog = turnLogging && !isPageHelpRequest
+  const turnLog = turnLogging
     ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })
     : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
   // (each file part becomes a text note); they go to the support person, with the escalation or, while a
   // person handles the case, with the message. Without native support they are not forwarded anywhere.
-  const attached = nativeSupport && !isPageHelpRequest ? turnFiles(body.messages) : { files: [], skipped: [] };
+  const attached = nativeSupport ? turnFiles(body.messages) : { files: [], skipped: [] };
   if (attached.files.length || attached.skipped.length) {
     trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
   }
@@ -530,7 +529,7 @@ export async function handleChat(req, res) {
 
   // Native support: what the core knows for this turn (known errors, server log, roadmap and open issues)
   // is asked for right now, so it runs while the MCP client connects. Never rejects, never needed (fail-soft).
-  const diagnosticsPending = nativeSupport && !isPageHelpRequest
+  const diagnosticsPending = nativeSupport
     ? fetchDiagnostics({
       credentialHeaders: credentialHeaders(credentials),
       baseUrl: supportBaseUrl(mcpUrl),
@@ -541,17 +540,13 @@ export async function handleChat(req, res) {
     : null;
 
   try {
-    // Page help already includes the sanitized DOM in the user message. It
-    // must not wait for or depend on the Etendo MCP endpoint.
-    if (!isPageHelpRequest) {
-      mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
-    }
+    mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
     // consult_code's sub-call: the strong model, or the base one (logged) when SUPPORT_STRONG_MODEL is not set.
     const strongSubModel = (process.env.SUPPORT_STRONG_MODEL || '').trim();
     const subModelId = strongSubModel || agentModelId({});
     if (consultMode && !strongSubModel) log('warn', 'support-code-strong-model is on but SUPPORT_STRONG_MODEL is not set: consult_code runs on the default model');
-    const allTools = isPageHelpRequest ? {} : {
+    const allTools = {
       ...(await mcpClient.tools()),
       ...browserTools(),
       // Native support: the Copilot answers doubts itself from the manual.
@@ -591,7 +586,7 @@ export async function handleChat(req, res) {
     };
     // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
     const tools = turnLog ? turnLog.wrapTools(allTools) : allTools;
-    trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
+    trace('tools', { available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
     // key (notes form). The tables (csv, tsv, txt, xlsx) are read by attachments.js for every account instead.
@@ -639,7 +634,6 @@ export async function handleChat(req, res) {
     turnLog?.preLookups(pre.calls);
     const stepClock = { last: Date.now() };
     const systemParts = buildSystemPromptParts({
-        mode: isPageHelpRequest ? 'page-help' : 'chat',
         roadmapTool,
         answerQuality,
         codeSearch,
@@ -663,12 +657,7 @@ export async function handleChat(req, res) {
       // What the server looked up is only for this turn: it goes to the model after the conversation and is not kept in the history.
       messages: pre.messages.length ? [...modelMessages, ...pre.messages] : modelMessages,
       tools: watchdog ? watchdog.wrapTools(tools) : tools,
-      ...(isPageHelpRequest ? {
-        // Page help is a lightweight observation, not an agentic task.
-        providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
-        maxOutputTokens: 220,
-        temperature: 0.1,
-      } : promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
+      ...(promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
       // 8 was too few for a create-with-address task: contract exploration
       // alone can eat ~6 steps, leaving no room for the 3 creations such a task
       // needs (the business partner, the `C_Location` via

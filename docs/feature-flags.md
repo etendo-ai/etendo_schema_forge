@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"some-numeric-flag":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"public-api-keys":true,"some-numeric-flag":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |
@@ -71,8 +71,8 @@ Feature Flags product's own intake, which nothing else reports to. The third,
 `enableRumFeatureFlagTracking`, is **off**: the exposure hook in
 `flag-exposure.js` already adds every real evaluation to RUM for every provider.
 Leaving both on would record each flag twice in RUM, under the raw key
-(`page-help-suggestions`) from the SDK and under the sanitized key
-(`page_help_suggestions`) from the hook, and the SDK would also merge the RUM user
+(`public-api-keys`) from the SDK and under the sanitized key
+(`public_api_keys`) from the hook, and the SDK would also merge the RUM user
 into the evaluation context.
 
 **Data sent to Datadog.** The browser POSTs the whole evaluation context —

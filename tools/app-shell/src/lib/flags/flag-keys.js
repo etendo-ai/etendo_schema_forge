@@ -14,9 +14,6 @@
 // a Stripe checkout the backend did not honour and paying accounts got a demo environment. Do not
 // reintroduce a client-only gate over a capability the backend charges for.
 
-/** Enables proactive DOM-based page-help suggestions next to the Copilot. */
-export const PAGE_HELP_SUGGESTIONS = 'page-help-suggestions';
-
 /**
  * Safe service-worker updates. On: a new app version never reloads the page by itself; it is
  * marked pending and loaded with a full navigation on the user's next screen change, and never
@@ -117,7 +114,6 @@ export const NO_EXPOSURE_FLAGS = Object.freeze(
 );
 
 export const FLAG_DEFAULTS = Object.freeze({
-  [PAGE_HELP_SUGGESTIONS]: false,
   [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
   [GRID_COLUMN_VIEWS]: false,
