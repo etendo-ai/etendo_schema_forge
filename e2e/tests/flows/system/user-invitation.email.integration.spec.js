@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/InviteAcceptancePage.jsx
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -311,9 +312,9 @@ async function createInvitationAsAdmin(request, sessionToken, email) {
  * is exactly how this spec failed: `expectInvitationResolves` passed against
  * the backend one line earlier, so the invitation was fine all along.
  *
- * This is the same reasoning `verificationTokenFromEmail` documents for the
- * onboarding welcome mail (and why `onboarding-register.integration.spec.js`
- * navigates `/onboarding?verifyToken=...` relatively), and the same one
+ * This is the same reasoning `loginTokenFromEmail` documents for the
+ * onboarding welcome mail (and why `onboarding-helpers.js` navigates
+ * `/onboarding?loginToken=...` relatively), and the same one
  * `expectInvitationResolves` already applies by keeping only the token.
  *
  * Kept local rather than added to `helpers/email-sink.js`: that module's job is
