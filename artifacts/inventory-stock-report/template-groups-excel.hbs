@@ -8,9 +8,9 @@
       through round2 / fixed1 (never formatCurrency: html-to-xlsx does parseFloat on them); a null figure is an empty cell
       typed "string" via numCellType, as in P&L. ETP-6711: the warehouse is ALWAYS its own column (first, or right after the category column when
       the first grouping level is the category, so it can be filtered); a `noHistory` product has Quantity 0 (and 0 compared quantity and
-      variation) and an EMPTY warehouse, cost, value, compared value, value variation and "Var. % valor" (empty string cells,
-      never 0 and never "—": the user agreed with the functional owner to leave the value empty, replacing "Valor 0" of Jira comment
-      152491). A value is empty whenever the item has no cost or no quantity (core value rule); 0 only when both exist.
+      variation) and an EMPTY warehouse; its cost, value and compared figures follow the item fields: a product with a cost has
+      that cost and value 0 (value variation 0, "Var. % valor" empty because the compared value is 0), one without a cost has
+      empty string cells, never "—". A value is empty whenever the item has no cost or no quantity (core value rule).
       The header stays in row 1 (the xlsx opt-in reads it there).
       Column widths come from the explicit widths on the header cells: html-to-xlsx reads each cell's laid-out clientWidth, and a
       table wider than the render viewport is squeezed by the browser (ETP-6417 CP-35: Warehouse and Code came out ~8 characters

@@ -87,6 +87,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       const total = res.json.data.attributes.grand_total_amount;
       assert.equal(typeof total, 'number', 'grand_total_amount is present');
       assert.ok(total > 0, 'grand_total_amount is positive once a line exists');
+      assert.equal(res.json.data.attributes.active, true, 'a new order reads back active');
       await expectListed(order);
       await expectListed(line);
     });
@@ -95,6 +96,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       await expectPatchWithEtag(line);
       const reread = (await readWithEtag(`${line.collection}/${line.id}`)).res.json.data.attributes;
       assert.equal(String(reread.ordered_quantity), '3');
+      assert.equal(reread.active, true, 'a new line reads back active');
       assert.ok(Number(reread.line_gross_amount) > grossBefore, 'line_gross_amount grew with the quantity');
       const header = await api('GET', `${kind}/${order.id}`);
       expectStatus(header, 200);
@@ -290,6 +292,20 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         expectErrorDocument(await patch(completable, { currency_rate: sent }, etag), COMPLETED_WRITE_STATUS);
         const { res } = await readWithEtag(itemPath(completable));
         assert.equal(Number(res.json.data.attributes.currency_rate), rateBefore, 'the refused PATCH did not change currency_rate');
+      });
+
+      // Etendo refuses to deactivate a product with pending ordered/reserved quantity (M_PRODUCT_TRG):
+      // the completed order's line holds some, so the refusal must be a client error in plain words.
+      it('the product of the completed order cannot be deactivated: 422 business_rule without internal names, and it stays active', async () => {
+        const path = `product/${productId}`;
+        const { etag } = await readWithEtag(path);
+        const res = await api('PATCH', path, { body: resource('product', { active: false }, undefined, productId), headers: { 'If-Match': etag } });
+        const error = expectErrorDocument(res, 422, 'business_rule');
+        assert.doesNotMatch(JSON.stringify(res.json), /@\w+@|M_PRODUCT|M_Storage|RAISE|ORA-|PL\/pgSQL|trigger|Exception/i, 'no internal names leak');
+        assert.ok(error.detail.trim().length > 0, 'the detail explains the refusal');
+        const { res: after, etag: afterEtag } = await readWithEtag(path);
+        assert.equal(after.json.data.attributes.active, true, 'the product stays active');
+        assert.equal(afterEtag, etag, 'the version did not change');
       });
     });
   });

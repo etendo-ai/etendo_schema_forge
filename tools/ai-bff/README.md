@@ -186,6 +186,44 @@ before the stream ends), bounded by a 3 s timeout, counted at most once per
 turn, and any failure is a single `[ai-bff:usage] not recorded: …` line on
 stdout. A missing row is therefore silent in the UI — check the BFF log first.
 
+## Usage limits (pentest M7, ETP-6785)
+
+`POST /api/ai/chat` limits what one account and one tenant can spend. Tenants in a trial (the core says so in
+`GET /sws/support/capabilities`: `trial`, plus the `account` and `tenant` ids the counters are keyed on) get the
+stricter values. If that call fails or the core does not send `trial: false`, the request gets the **trial** profile
+(fail closed; the counters then key on the session). Ship the core change first or with this one, or every paying
+user gets the trial limits.
+
+| What | Standard | Trial | Env (trial: `AI_BFF_TRIAL_<NAME>`) |
+|---|---|---|---|
+| Chat requests in flight, per account / per tenant | 2 / 6 | 1 / 2 | `AI_BFF_MAX_CONCURRENT_ACCOUNT` / `_TENANT` |
+| Requests per 10 minutes, per account / per tenant | 120 / 400 | 40 / 80 | `AI_BFF_MAX_REQUESTS_ACCOUNT` / `_TENANT` |
+| Tokens per 24 hours, per account / per tenant | 5M / 15M | 1M / 2M | `AI_BFF_MAX_TOKENS_ACCOUNT` / `_TENANT` |
+| Characters of the last user message | 20,000 | 8,000 | `AI_BFF_MAX_PROMPT_CHARS` |
+| Characters of the whole conversation (text parts) | 300,000 | 150,000 | `AI_BFF_MAX_CONVERSATION_CHARS` |
+| Characters of a page-help request (the screen DOM as text) | 80,000 | 40,000 | `AI_BFF_MAX_PAGE_HELP_CHARS` |
+| Server-executed tool calls per request | 25 | 15 | `AI_BFF_MAX_TOOL_CALLS` |
+
+An invalid or non-positive value falls back to the default; a trial value is never looser than the standard one.
+`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory. Page help has its own slot (1 per
+account), so it never makes the open chat answer 429; it shares the request and token counters.
+
+Refusals: **429** with `code` `ai_busy` (a slot is taken), `ai_rate_limited` or `ai_quota_exhausted`, and
+`Retry-After`; **413** with `ai_prompt_too_large` (text over the limits, before any model or MCP call) or
+`ai_request_too_large` (body over `BFF_MAX_BODY_BYTES`; it is answered before any account is admitted, so it carries
+no rate headers, and at most 4 MB more of the body is read before the connection is cut). Every answer of an admitted request, the 200 stream
+included, carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (the account's request window)
+and `X-AI-Token-Quota-Limit`, `X-AI-Token-Quota-Remaining` (its daily token budget). The slot is freed when the
+response finishes or closes. Tokens are charged after each turn from the same totals recorded in `ETGO_USAGE_EVENT`.
+Calls past the tool cap are not executed (the model gets an error result) and the next step, like the last
+of the 20 steps of a turn, may only write the answer, so the turn never ends empty.
+The model configuration check (`OPENCODE_API_KEY`, 503) runs after these limits.
+
+The counters live in this process, like the history cache: with several replicas the effective limits are up to N
+times these values and they reset on deploy. follow-up: Share AI chat usage limits across BFF replicas.
+Cost alerts per tenant are not part of the BFF. follow-up: Per-tenant AI cost alerts.
+The Copilot topic guardrail is still soft. follow-up: Harden the Copilot topic guardrail against general-purpose use.
+
 ## Navigation tools and the window allow-list
 
 `navigate_to` and `open_form` accept either an internal path (`/sales-order`,
@@ -305,6 +343,37 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Chat failures: what is logged and what the user sees
+
+Every failed request is classified once (`src/chatErrors.js`) and handled in exactly one
+place per failure path, so one failure is one log line:
+
+| Path | Where | Log `stage` | User gets |
+|---|---|---|---|
+| MCP `initialize` / `tools/list` fails, provider cannot be built | outer `catch` of `handleChat` | `mcp-init`, `mcp-tools`, `provider` | HTTP 502 `{ error, code }` |
+| Provider error, auth, rate limit, malformed response while streaming | `streamText.onError` | `stream` | stream `error` chunk whose text is `{ error, code }` |
+| Model timeout (`OPENCODE_TIMEOUT_MS`) | `timeoutAsError` (the SDK ends the stream with `abort`; it becomes an `error` chunk) | `stream` | same `error` chunk, code `timeout` |
+| Bad request body (invalid JSON) | `createServer` catch | `request` | HTTP 400 `{ error, code: 'bad_request' }` |
+| Request body over the size cap | `createServer` catch | `request` | HTTP 413 `{ error, code: 'ai_request_too_large' }` |
+
+Codes: `mcp_unavailable`, `provider_auth` (401/403), `provider_rate_limited` (429),
+`provider_unavailable` (5xx), `timeout`, `malformed_response`, `bad_request`, `unknown`.
+Pre-stream upstream failures stay HTTP 502 (never 401, so they are not read as the user's own
+session failing).
+
+The log line is one JSON object (see *Logs* below): `msg` is `model stream error` (stage `stream`),
+`bad request` (stage `request`, `warn`) or `chat request failed` (the other stages), with `request_id`,
+`stage`, `code`, `session` and `error` `{name, statusCode?, url?, stack?}`. `url` is host and path only
+(no query string), both found down the chain (`lastError` of a retried call, else `cause`), and `stack` holds only the `at ...` frames (of the error, or of the first error down the chain that has any), without the `Name: message` header.
+**Never logged or returned:** `error.message`, response bodies, request values (the conversation) and
+headers. The browser only receives the fixed `code` and a fixed English text.
+
+The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
+`useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
+network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
+banner offers Retry and Dismiss; page-help failures stay separate (`pageHelpError`) and clicking
+the error callout asks again.
+
 ## Logs (request and error lines)
 
 The BFF writes **one JSON object per line** (no ANSI, no multi-line output) so CloudWatch keeps each
@@ -314,9 +383,10 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 | `msg` | Level | Extra fields |
 |---|---|---|
 | `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
-| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `chat request failed` | `error` | `request_id`, `stage`, `code`, `session`, `error` `{name,statusCode?,url?,stack?}` (see *Chat failures*) |
 | `model stream error` | `error` | same as above |
-| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `ai limit` | `warn` | one per refusal by the usage limits: `request_id`, `kind` (the refusal `code`), `scope` (`account`, `tenant` or `prompt`), `profile` (`trial`/`standard`), `account_hash` (12 hex of a hash, never the id). Never ids in clear or content |
+| `bad request` | `warn` | same as above, without `session` |
 | `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
 | `turn` | `info` | only with the backend flag `support-turn-logging`: `chat_id`, `model` (the one really used), `duration_ms`, `finish_reason` (`stop`, `error`, `aborted`...), `steps`, `tool_calls` (`name`, `durationMs`, `ok`; for `check_roadmap` / `search_code` also `status` and `matches`; browser tools have `durationMs: null`), `request_id`. Never the message text, tool arguments, emails or tokens |
 | `listening` | `info` | `port` |
@@ -325,9 +395,8 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 - Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
   (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
   line of the same call share it.
-- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
-  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
-  `AI_RetryError`'s `lastError`).
+- Never logged: bodies, `Authorization`, `Cookie`, API keys, the model provider's `responseBody` or, on the three
+  chat failure lines, `error.message`. After the SDK's retries, `statusCode` and `url` come from the error chain.
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
 - `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
   native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the

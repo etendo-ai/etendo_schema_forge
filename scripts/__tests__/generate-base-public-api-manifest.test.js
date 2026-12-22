@@ -539,6 +539,39 @@ function writeArtifact(root, specName, contract, { rawSchema = true } = {}) {
   }));
 }
 
+describe('buildEntity — the active flag from the raw schema', () => {
+  const withRaw = (curated, rawFields) => buildEntity({
+    specName: 'tax', entityName: 'header', contract: contractFor('tax', curated),
+    functional, parent: null, rawEntity: { fields: rawFields },
+  });
+  const name = [{ name: 'name', visibility: 'editable', form: true, type: 'string' }];
+
+  it('publishes active read-only, as a filterable boolean, when the raw schema has the column', () => {
+    const entity = withRaw(name, [{ name: 'active', type: 'boolean', visibility: 'system' }]);
+    assert.deepEqual(entity.fields.active, {
+      sourceVisibility: 'system', direction: 'out', internalPath: 'active', dataType: { type: 'boolean' }, reference: null,
+    });
+    assert.equal(entity.fields.active.queryable, undefined, 'filterable and sortable');
+  });
+
+  it('keeps a curated writable active field as it is', () => {
+    const curated = [...name, { name: 'active', visibility: 'editable', form: true, type: 'boolean' }];
+    const entity = withRaw(curated, [{ name: 'active', type: 'boolean', visibility: 'system' }]);
+    assert.equal(entity.fields.active.direction, 'inout');
+  });
+
+  it('does not publish active when the raw schema lacks it', () => {
+    assert.equal(withRaw(name, [{ name: 'updated', type: 'dateTime', visibility: 'system' }]).fields.active, undefined);
+    assert.equal(withRaw(name, [{ name: 'active', type: 'string', visibility: 'system' }]).fields.active, undefined);
+  });
+
+  it('active alone does not make a read-only resource writable', () => {
+    const readOnly = [{ name: 'name', visibility: 'readOnly', form: true, type: 'string' }];
+    const entity = withRaw(readOnly, [{ name: 'active', type: 'boolean', visibility: 'system' }]);
+    assert.deepEqual(entity.operations, ['GET', 'LIST']);
+  });
+});
+
 describe('generateManifest', () => {
   let root;
 

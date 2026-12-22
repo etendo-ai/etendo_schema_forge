@@ -307,6 +307,28 @@ function messageText(message) {
     .join(TEXT_PARTS_SEPARATOR);
 }
 
+/** Refusal `code` of the AI BFF's usage limits (ETP-6785) → the ui key of its translated message. */
+const LIMIT_ERROR_KEYS = {
+  ai_busy: 'copilotBusy',
+  ai_rate_limited: 'copilotRateLimited',
+  ai_quota_exhausted: 'copilotQuotaExhausted',
+  ai_prompt_too_large: 'copilotPromptTooLarge',
+  ai_request_too_large: 'copilotRequestTooLarge',
+};
+/** A retry would send the same text again. */
+const LIMIT_ERRORS_NOT_RETRYABLE = new Set(['ai_prompt_too_large', 'ai_request_too_large']);
+
+/** The refusal `code` the chat endpoint answered (the transport's error message is the JSON body), or null. */
+export function copilotLimitCode(error) {
+  if (!error?.message) return null;
+  try {
+    const code = JSON.parse(error.message)?.code;
+    return typeof code === 'string' && LIMIT_ERROR_KEYS[code] ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One sentence on the files that could not be attached (Spanish, like the rest of this hook's messages). */
 export function attachmentProblem(rejected) {
   const names = rejected.map(r => r.name).join(', ');
@@ -317,6 +339,33 @@ export function attachmentProblem(rejected) {
   if (reasons.has('count')) why.push('máximo 10 archivos por mensaje');
   if (reasons.has('total')) why.push('máximo 20 MB por mensaje');
   return `No se adjuntó: ${names} (${why.join('; ')}).`;
+}
+
+const CHAT_ERROR_KEYS = {
+  ...LIMIT_ERROR_KEYS,
+  mcp_unavailable: 'copilotErrorMcpUnavailable',
+  provider_auth: 'copilotErrorProviderAuth',
+  provider_rate_limited: 'copilotErrorRateLimited',
+  provider_unavailable: 'copilotErrorProviderUnavailable',
+  timeout: 'copilotErrorTimeout',
+  malformed_response: 'copilotErrorMalformed',
+};
+
+/**
+ * Localized text for a failed chat request. The BFF answers `{ error, code }` (as the response
+ * body or as the stream error text); only the code is used. Anything else (an HTML 502 from the
+ * load balancer, a fetch TypeError, the SDK's bare "An error occurred.") gets the generic text:
+ * the raw message is never shown.
+ */
+export function chatErrorMessage(error, ui) {
+  if (!error) return '';
+  let code;
+  try {
+    code = JSON.parse(error.message)?.code;
+  } catch {
+    // Not the BFF's JSON.
+  }
+  return ui(CHAT_ERROR_KEYS[code] || 'copilotErrorGeneric');
 }
 
 // No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
@@ -813,8 +862,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (!pageHelpChat.error || !pageHelpPendingRef.current) return;
     pageHelpPendingRef.current = false;
     setPageHelpActive(false);
-    setPageHelpError(pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
-  }, [pageHelpChat.error]);
+    setPageHelpError(chatErrorMessage(pageHelpChat.error, ui));
+  }, [pageHelpChat.error, ui]);
 
   // When each message happened: the server's time for history, first sight for live ones. Lets the
   // replies of a person from support be placed in order among them (11-26).
@@ -1002,7 +1051,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     // ETP-4576: the missing-session case is no longer detectable from a token the client does
     // not hold. A request without a session fails and lands in the catch below, which already
     // reports it — gating here just made page help a no-op for every authenticated user.
-    if (pageHelpChat.status !== 'ready') return;
+    // After a failure the status is 'error': clear it so the retry on the error callout works.
+    if (pageHelpChat.status === 'error') pageHelpChat.clearError();
+    else if (pageHelpChat.status !== 'ready') return;
     pageHelpPendingRef.current = true;
     setPageHelpActive(true);
     setPageHelpError('');
@@ -1022,9 +1073,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     } catch (error) {
       pageHelpPendingRef.current = false;
       setPageHelpActive(false);
-      setPageHelpError(error instanceof Error ? error.message : 'No se pudo analizar esta pantalla.');
+      setPageHelpError(error instanceof Error ? chatErrorMessage(error, ui) : ui('copilotPageHelpErrorFallback'));
     }
-  }, [pageHelpChat]);
+  }, [pageHelpChat, ui]);
 
   const showPageHelp = useCallback(() => {
     const suggestion = pageHelpSuggestion.trim();
@@ -1059,14 +1110,15 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     rateMessage,
   }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, rateMessage, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
 
+  const limitCode = copilotLimitCode(chat.error);
   return {
     messages,
     input,
     files: attachmentsEnabled ? pendingFiles : files,
     isSending: chat.status === 'submitted' || chat.status === 'streaming',
-    error: fileError || attachError || chat.error?.message || loadError || history.historyError,
-    // False while the shown error is a file error: there is no turn to retry for it.
-    errorRetryable: !(fileError || attachError),
+    error: fileError || attachError || chatErrorMessage(chat.error, ui) || loadError || history.historyError,
+    // False while the shown error is a file error (or a refusal for the size of the text): there is no turn to retry for it.
+    errorRetryable: !(fileError || attachError) && !LIMIT_ERRORS_NOT_RETRYABLE.has(limitCode),
     conversationId,
     isLoadingMessages,
     conversations: history.conversations,
@@ -1074,7 +1126,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     isLoadingConversations: history.isLoadingConversations,
     isLoadingArchivedConversations: history.isLoadingArchivedConversations,
     pageHelpSuggestion,
-    pageHelpError: pageHelpError || pageHelpChat.error?.message || '',
+    pageHelpError: pageHelpError || chatErrorMessage(pageHelpChat.error, ui),
     pageHelpActive,
     pageHelpLoading: pageHelpActive || pageHelpChat.status === 'submitted' || pageHelpChat.status === 'streaming',
     actions,

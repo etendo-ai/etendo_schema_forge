@@ -3,6 +3,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, createRecord, expectErrorDocument, expectStatus, MISSING_ID, resource } from './support/client.ts';
 import { cleanupCreated, scoped } from './support/cleanup.ts';
+import { RUN_PREFIX } from './support/env.ts';
 import { createProduct, createProductCategory } from './support/fixtures.ts';
 import {
   expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
@@ -41,6 +42,20 @@ describe('product', () => {
 
   it('PUT is exposed: the current ETag applies it, none or * is 428, a stale one is 412', async () => {
     await expectPutWithEtag(product, { description: 'put' }, { name: 'stale put must not land' }, ['search_key', 'name']);
+  });
+
+  it('active is writable, as in the app: a deactivated product reads back inactive and is listed by filter[active]=false', async () => {
+    const path = `product/${product.id}`;
+    const setActive = async (active: boolean) => {
+      const { etag } = await readWithEtag(path);
+      expectStatus(await api('PATCH', path, { body: resource('product', { active }, undefined, product.id), headers: { 'If-Match': etag } }), 200);
+      assert.equal((await readWithEtag(path)).res.json.data.attributes.active, active, `reads back active=${active}`);
+    };
+    await setActive(false);
+    const listed = await api('GET', `product?filter[id]=${product.id}&filter[active]=false`);
+    expectStatus(listed, 200);
+    assert.deepEqual(listed.json.data.map((r: any) => r.id), [product.id], 'filter[active]=false lists the deactivated product');
+    await setActive(true);
   });
 
   it('deletes the product and it answers 404 afterwards', async () => {
@@ -109,6 +124,63 @@ describe('product category', () => {
   });
 });
 
+// docs/public-api.md 4.10 "Inactive records": a write that SETS a link to an inactive record is refused
+// with 422 inactive_reference_value naming the field; a write that leaves an inactive link untouched passes.
+describe('product: links to an inactive product category', () => {
+  async function deactivateCategory(id: string): Promise<void> {
+    const { etag } = await readWithEtag(`product-category/${id}`);
+    expectStatus(await api('PATCH', `product-category/${id}`, {
+      body: resource('product-category', { active: false }, undefined, id), headers: { 'If-Match': etag },
+    }), 200);
+  }
+  const expectInactiveReference = (error: any) => {
+    assert.equal(error.code, 'inactive_reference_value');
+    assert.match(`${error.meta?.field ?? ''} ${error.detail}`, /category/i, 'the refusal names the category field');
+  };
+
+  it('setting the category to an inactive one answers 422 inactive_reference_value and the product keeps its category', async () => {
+    const inactive = await createProductCategory('inactive-target');
+    await deactivateCategory(inactive.id);
+    const product = await createProduct('inactive-link');
+    const { res: before, etag } = await readWithEtag(`product/${product.id}`);
+    expectInactiveReference(expectErrorDocument(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', {}, { category: ['product-category', inactive.id] }, product.id), headers: { 'If-Match': etag },
+    }), 422));
+    const { res: after, etag: afterEtag } = await readWithEtag(`product/${product.id}`);
+    assert.deepEqual(after.json.data.relationships, before.json.data.relationships, 'the refused link did not land');
+    assert.equal(afterEtag, etag, 'the version did not change');
+  });
+
+  it('creating a product in an inactive category answers 422 inactive_reference_value', async () => {
+    const inactive = await createProductCategory('inactive-create');
+    await deactivateCategory(inactive.id);
+    await scoped(async () => {
+      expectInactiveReference(expectErrorDocument(await api('POST', 'product', {
+        body: resource('product', { search_key: `${RUN_PREFIX}-in-inactive`, name: `${RUN_PREFIX}-in-inactive` }, {
+          category: ['product-category', inactive.id],
+        }),
+      }), 422));
+    });
+  });
+
+  it('a PATCH that leaves an already-inactive category untouched answers 200', async () => {
+    const category = await createProductCategory('inactive-kept');
+    const product = await createProduct('inactive-kept');
+    const { etag: linkEtag } = await readWithEtag(`product/${product.id}`);
+    expectStatus(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', {}, { category: ['product-category', category.id] }, product.id), headers: { 'If-Match': linkEtag },
+    }), 200);
+    await deactivateCategory(category.id);
+    const { etag } = await readWithEtag(`product/${product.id}`);
+    expectStatus(await api('PATCH', `product/${product.id}`, {
+      body: resource('product', { description: 'still in an inactive category' }, undefined, product.id), headers: { 'If-Match': etag },
+    }), 200);
+    const { res } = await readWithEtag(`product/${product.id}`);
+    assert.equal(res.json.data.attributes.description, 'still in an inactive category');
+    assert.equal(res.json.data.relationships.category.data.id, category.id, 'the inactive category is kept');
+  });
+});
+
 // product/{id}/costing: manual cost rows are read and written (docs/public-api.md 4.3); rows the costing
 // engine generated are read-only (403). A product created by the suite has no cost yet.
 describe('product costing (child of product)', () => {
@@ -140,6 +212,7 @@ describe('product costing (child of product)', () => {
     assert.ok(attributes.ending_date, 'an omitted ending_date reads back as the far-future default');
     assert.ok(String(attributes.ending_date).slice(0, 4) >= '9999', 'the default end date is 31-12-9999');
     assert.equal(attributes.is_manual, true, 'a cost created through the API is manual');
+    assert.equal(attributes.active, true, 'a new cost reads back active');
     assert.equal(attributes.cost_type, 'STA', 'a cost created through the API is a standard cost');
     assert.ok(attributes.currency, 'the currency is set by Etendo on create');
     await expectListed(costing);

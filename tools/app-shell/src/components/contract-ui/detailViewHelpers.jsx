@@ -1713,6 +1713,19 @@ export function shouldShowInlineDeleteSelectionBar(linesLayout, api, detailEntit
 }
 
 /**
+ * Whether DetailView offers the inline-delete SelectionToolbar. It follows the add-line area and,
+ * for a window that declares an `addLineGuard`, stays available when that guard blocks adding: the
+ * guard limits ADDING lines, not deleting the existing ones (import-only windows never allow adding).
+ */
+export function shouldShowInlineDeleteToolbar({
+  hook, linesLayout, api, detailEntity, isDocumentReadOnly, allEntryFields, DetailExtraActions, canAddLines, addLineGuard,
+}) {
+  if (!shouldShowInlineDeleteSelectionBar(linesLayout, api, detailEntity, isDocumentReadOnly)) return false;
+  if (addLineGuard) return Boolean(hook.editing);
+  return Boolean(canShowAddLineArea(hook, isDocumentReadOnly, allEntryFields, DetailExtraActions, canAddLines));
+}
+
+/**
  * Balance gate for double-entry windows (decisions.json window.balanceFooter).
  * Computes the live balance and the two block flags used to disable Save / Confirm.
  * Extracted from the DetailView body to keep its cognitive complexity low.

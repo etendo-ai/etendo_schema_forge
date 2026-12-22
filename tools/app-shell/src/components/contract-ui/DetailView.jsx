@@ -78,7 +78,7 @@ import { requestTransition } from '@/lib/unsavedChanges.js';
 import { useLineSaveConflict } from './useLineSaveConflict.js';
 import { buildLineRowUpdateHandler, resolveCompletedLineFieldGate } from './inlineLineUpdateHandlers.js';
 import {
-  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, DELETE_ACTION_HIDDEN_STATUSES, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveHeaderContent, resolveInitialCalloutTriggers, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, shouldShowDetailFormSidebar, shouldShowInlineDeleteSelectionBar, sidePanelWrapperCls, useNewRouteEditingReset, panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, isSecondaryTabVisible,
+  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, DELETE_ACTION_HIDDEN_STATUSES, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveHeaderContent, resolveInitialCalloutTriggers, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, maybeSaveBeforeAddLine, shouldShowDetailFormSidebar, shouldShowInlineDeleteToolbar, sidePanelWrapperCls, useNewRouteEditingReset,panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, isSecondaryTabVisible,
   // ETP-4731 (slice 2 of 3): the secondary-tab helpers and the remaining free module scope moved
   // to detailViewHelpers.jsx; imported here only for the symbols this component body still uses.
   formatAmount, NO_GATE_EXCLUSIONS, detailContentPadding, getTabStripBleedClassName,
@@ -1219,10 +1219,9 @@ export function DetailView({
     });
   }, [isNew, hook, navigate, windowName, addingLine, ui]);
 
-  // Save header first (if new → navigate with flag; if existing → save in place), then open import modal.
-  // modalType ('order' | 'invoice') is forwarded in navigation state so the destination component
-  // knows which modal to auto-open via the forceOpen mechanism. ETP-5828: `skipSaveWhenClean` (opt-in, per caller) skips the save + re-read of an existing record with no header edits.
-  const handleImportClick = useCallback(async (modalType = 'order', { skipSaveWhenClean = false } = {}) => {
+  // Save header first, then open the import modal. A new record navigates with modalType ('order' | 'invoice') in state, so it auto-opens (forceOpen).
+  // Opt-in per caller: `skipSaveWhenClean` (ETP-5828) skips save + re-read of an unedited record; `abortOnFailedSave` returns false when saving it fails.
+  const handleImportClick = useCallback(async (modalType = 'order', { skipSaveWhenClean = false, abortOnFailedSave = false } = {}) => {
     if (isNew) {
       // Concurrent clicks share one create — see handleAddLineClick.
       const saved = await hook.handleSave();
@@ -1234,8 +1233,9 @@ export function DetailView({
       });
       return false;
     }
-    if (!skipSaveWhenClean || hook.isDirtyHeader) await hook.handleSave(); // skip only an unedited header, when asked
-    return true;
+    if (skipSaveWhenClean && !hook.isDirtyHeader) return true;
+    const updated = await hook.handleSave();
+    return !abortOnFailedSave || !!updated?.id;
   }, [isNew, hook, navigate, windowName, ui]);
 
   // ETP-5147: shared runSecondaryAddLineFlow saves-and-navigates for a brand-new
@@ -2623,42 +2623,42 @@ export function DetailView({
                                         onForceOpenHandled={() => setForceOpenImport(false)}
                                         data-testid="DetailExtraActions__fa3275" />
                                     )}
-                                    {/* Selection toolbar — portaled to document.body, TRUE
-                              viewport-fixed (ETP-4972), not anchored to this wrapper. */}
-                                    {shouldShowInlineDeleteSelectionBar(linesLayout, api, detailEntity, isDocumentReadOnly) && (
-                                      <SelectionToolbar
-                                        visible={selectionBarVisible}
-                                        closing={selectionBarClosing}
-                                        onClose={() => {
-                                          inlineLinesRef.current?.clearSelection?.();
-                                          setSelectedChildRows([]);
-                                        }}
-                                        closeTitle={ui('close')}
-                                        data-testid="SelectionToolbar__fa3275">
-                                        {/* ETP-4972 — no amount subtitle here: the Figma "Floating
-                                            Toolbar | Dark" spec shows only the plain "N Seleccionados"
-                                            counter, nothing else in that segment. The previous
-                                            LinesSelectionBar carried an optional totalLabel line (the
-                                            selected-rows subtotal) that Figma doesn't have — dropped to
-                                            match. getSelectedLinesTotalLabel() itself is kept (still
-                                            covered by its own tests) in case a future design brings
-                                            the total back, just not called from here. */}
-                                        <span className="text-sm font-medium">
-                                          {ui('selected', { count: selectedChildRows.length })}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          disabled={deletingChildren}
-                                          title={ui('delete')}
-                                          onClick={() => requestPrimaryLinesBulkDelete({ clearTableSelection: true })}
-                                          aria-label={ui('delete')}
-                                          className="inline-flex items-center justify-center rounded-md p-2 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-                                        >
-                                          <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
-                                        </button>
-                                      </SelectionToolbar>
-                                    )}
                                   </div>
+                                )}
+                                {/* Selection toolbar — portaled to document.body, TRUE viewport-fixed (ETP-4972).
+                                    Outside the add-line wrapper: a guard that blocks adding must not hide it. */}
+                                {shouldShowInlineDeleteToolbar({ hook, linesLayout, api, detailEntity, isDocumentReadOnly, allEntryFields, DetailExtraActions, canAddLines, addLineGuard }) && (
+                                  <SelectionToolbar
+                                    visible={selectionBarVisible}
+                                    closing={selectionBarClosing}
+                                    onClose={() => {
+                                      inlineLinesRef.current?.clearSelection?.();
+                                      setSelectedChildRows([]);
+                                    }}
+                                    closeTitle={ui('close')}
+                                    data-testid="SelectionToolbar__fa3275">
+                                    {/* ETP-4972 — no amount subtitle here: the Figma "Floating
+                                        Toolbar | Dark" spec shows only the plain "N Seleccionados"
+                                        counter, nothing else in that segment. The previous
+                                        LinesSelectionBar carried an optional totalLabel line (the
+                                        selected-rows subtotal) that Figma doesn't have — dropped to
+                                        match. getSelectedLinesTotalLabel() itself is kept (still
+                                        covered by its own tests) in case a future design brings
+                                        the total back, just not called from here. */}
+                                    <span className="text-sm font-medium">
+                                      {ui('selected', { count: selectedChildRows.length })}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={deletingChildren}
+                                      title={ui('delete')}
+                                      onClick={() => requestPrimaryLinesBulkDelete({ clearTableSelection: true })}
+                                      aria-label={ui('delete')}
+                                      className="inline-flex items-center justify-center rounded-md p-2 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                                    >
+                                      <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
+                                    </button>
+                                  </SelectionToolbar>
                                 )}
                               </div>
                               {/* Right sidebar: line detail form. Suppressed in inlineEditable mode —
@@ -3000,7 +3000,7 @@ export function DetailView({
                           apiBaseUrl={apiBaseUrl}
                           api={api} isDocumentReadOnly={isDocumentReadOnly} windowReadOnly={windowReadOnly}
                           summary={summary} onHeaderRefresh={() => hook.refreshHeaderTotals?.(data?.id || recordId)}
-                          notesField={notesField}
+                          notesField={notesField} onRefresh={() => { hook.invalidateEntityCache?.(); hook.fetchById?.(data?.id || recordId, { force: true }); }} onSave={() => maybeSaveBeforeAddLine({ isDirtyHeader: hook.isDirtyHeader, handleSave: hook.handleSave })}
                           onFieldChange={handleChangeWithCallout}
                           notesFocused={notesFocused}
                           setNotesFocused={setNotesFocused}
