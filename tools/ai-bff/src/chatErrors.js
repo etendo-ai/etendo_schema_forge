@@ -8,6 +8,8 @@
  * so a minor `@ai-sdk/*` bump does not break it.
  */
 
+import { log } from './log.js';
+
 export const CHAT_ERROR_MESSAGES = {
   mcp_unavailable: 'The Etendo tools are not reachable right now. Please try again in a moment.',
   provider_auth: 'The AI provider rejected the request credentials. Contact your administrator.',
@@ -67,18 +69,41 @@ function hostAndPath(url) {
 }
 
 /**
- * Write one `[ai-bff] chat failure` line. Logs the stage, code, error name, upstream status and
- * host+path and the session id; never the message, response body, request values or headers.
+ * The `at ...` frames of a stack, without its `Name: message` header: the message can echo
+ * conversation content or credentials, and may span lines that must not be logged either.
  */
-export function logChatFailure({ stage, code, error, session }) {
-  const name = inChain(error, e => (typeof e.name === 'string' ? e.name : undefined));
-  console.error('[ai-bff] chat failure', {
+function stackFrames(error) {
+  if (typeof error?.stack !== 'string') return undefined;
+  const { stack, message } = error;
+  const at = message ? stack.indexOf(message) : -1;
+  const rest = at < 0 ? stack : stack.slice(at + message.length);
+  const frames = rest.split('\n').filter(line => FRAME.test(line));
+  return frames.length ? frames.join('\n') : undefined;
+}
+
+const FRAME = /^ {4}at (?:.*\()?(?:(?:file:\/\/|node:|\/)[^()]*:\d+:\d+|<anonymous>|native|index \d+)\)?$/;
+
+/** `msg` and level of the failure line per stage; any other stage is a failed chat request. */
+const LOG_LINES = { stream: ['error', 'model stream error'], request: ['warn', 'bad request'] };
+
+/**
+ * Write the single JSON log line of a chat failure. Logs the stage, code, error name, stack frames,
+ * upstream status and host+path, request id and session id; never the message, response body,
+ * request values or headers.
+ */
+export function logChatFailure({ stage, code, error, session, requestId }) {
+  const [level, msg] = LOG_LINES[stage] ?? ['error', 'chat request failed'];
+  log(level, msg, {
+    request_id: requestId,
     stage,
     code,
-    errorName: name,
-    statusCode: statusOf(error),
-    upstream: inChain(error, e => hostAndPath(e.url)),
     session,
+    error: {
+      name: inChain(error, e => (typeof e.name === 'string' ? e.name : undefined)),
+      statusCode: statusOf(error),
+      url: inChain(error, e => hostAndPath(e.url)),
+      stack: inChain(error, stackFrames),
+    },
   });
 }
 

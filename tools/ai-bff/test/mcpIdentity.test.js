@@ -12,6 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { captureLog, failures } from './captureLog.js';
 
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -160,6 +161,7 @@ async function failingBff(t, query, { mcpOptions, modelOptions, timeoutMs } = {}
   const logs = [];
   const original = console.error;
   console.error = (...args) => { logs.push(args); };
+  const jsonLines = captureLog(t);
   t.after(() => {
     console.error = original;
     bff.close();
@@ -174,8 +176,8 @@ async function failingBff(t, query, { mcpOptions, modelOptions, timeoutMs } = {}
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer user-token-xyz', 'x-opencode-session': 'conv-err' },
     body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'secret prompt text' }] }] }),
   }).then(async response => ({ status: response.status, text: await response.text() }));
-  const failureLogs = () => logs.filter(args => args[0] === '[ai-bff] chat failure');
-  return { chat, failureLogs, logs };
+  const failureLogs = () => failures(jsonLines);
+  return { chat, failureLogs, logs: [logs, jsonLines] };
 }
 
 test('an MCP initialize failure is a controlled 502, logged once, with no upstream text', async (t) => {
@@ -188,8 +190,8 @@ test('an MCP initialize failure is a controlled 502, logged once, with no upstre
   assert.ok(body.error.length > 10);
   assert.doesNotMatch(text, /leaked-mcp-secret|user-token-xyz|127\.0\.0\.1/);
   assert.equal(failureLogs().length, 1);
-  assert.equal(failureLogs()[0][1].stage, 'mcp-init');
-  assert.equal(failureLogs()[0][1].code, 'mcp_unavailable');
+  assert.equal(failureLogs()[0].stage, 'mcp-init');
+  assert.equal(failureLogs()[0].code, 'mcp_unavailable');
   assert.doesNotMatch(JSON.stringify(logs), /leaked-mcp-secret|user-token-xyz|secret prompt text/);
 });
 
@@ -203,8 +205,8 @@ test('a provider 401 during the stream is mapped to a safe error chunk and logge
   assert.match(text, /rejected the request credentials/);
   assert.doesNotMatch(text, /An error occurred|sk-fake-provider-key|user-token-xyz/);
   assert.equal(failureLogs().length, 1);
-  assert.equal(failureLogs()[0][1].code, 'provider_auth');
-  assert.equal(failureLogs()[0][1].statusCode, 401);
+  assert.equal(failureLogs()[0].code, 'provider_auth');
+  assert.equal(failureLogs()[0].error.statusCode, 401);
   assert.doesNotMatch(JSON.stringify(logs), /sk-fake-provider-key|user-token-xyz|secret prompt text/);
 });
 
@@ -215,5 +217,5 @@ test('a model that never answers ends in a timeout error chunk, logged once', as
   assert.match(text, /"type":"error"/);
   assert.match(text, /took too long/);
   assert.equal(failureLogs().length, 1);
-  assert.equal(failureLogs()[0][1].code, 'timeout');
+  assert.equal(failureLogs()[0].code, 'timeout');
 });

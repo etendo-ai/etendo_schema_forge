@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyChatError, logChatFailure, CHAT_ERROR_MESSAGES } from '../src/chatErrors.js';
+import { captureLog } from './captureLog.js';
 
 const apiError = statusCode => Object.assign(new Error('Provider returned error'), { name: 'AI_APICallError', statusCode });
 const named = name => Object.assign(new Error('x'), { name });
@@ -40,8 +41,7 @@ test('finds the status and timeout in the cause chain and keeps upstream failure
 });
 
 test('logChatFailure writes the cause without message, body, request values or query string', (t) => {
-  const lines = [];
-  t.mock.method(console, 'error', (...args) => lines.push(args));
+  const lines = captureLog(t);
   const error = Object.assign(apiError(401), {
     message: 'Bearer secret-token rejected',
     url: 'https://opencode.ai/zen/go/v1/chat/completions?key=secret-token',
@@ -49,13 +49,26 @@ test('logChatFailure writes the cause without message, body, request values or q
     requestBodyValues: { messages: [{ content: 'private prompt' }] },
     responseHeaders: { authorization: 'Bearer secret-token' },
   });
-  logChatFailure({ stage: 'stream', code: 'provider_auth', error, session: 'conv-1' });
+  logChatFailure({ stage: 'stream', code: 'provider_auth', error, session: 'conv-1', requestId: 'req-1' });
 
   assert.equal(lines.length, 1);
-  assert.equal(lines[0][0], '[ai-bff] chat failure');
-  assert.deepEqual(lines[0][1], {
-    stage: 'stream', code: 'provider_auth', errorName: 'AI_APICallError', statusCode: 401,
-    upstream: 'opencode.ai/zen/go/v1/chat/completions', session: 'conv-1',
+  const { time, error: logged, ...fields } = lines[0];
+  assert.deepEqual(fields, {
+    level: 'error', service: 'ai-bff', msg: 'model stream error',
+    request_id: 'req-1', stage: 'stream', code: 'provider_auth', session: 'conv-1',
   });
+  const { stack, ...rest } = logged;
+  assert.deepEqual(rest, { name: 'AI_APICallError', statusCode: 401, url: 'opencode.ai/zen/go/v1/chat/completions' });
+  assert.match(stack, /^ {4}at /);
   assert.doesNotMatch(JSON.stringify(lines), /secret-token|private prompt/);
+});
+
+test('logChatFailure keeps the stack frames of an error but none of its multi-line message', (t) => {
+  const lines = captureLog(t);
+  const error = new Error('private prompt\n    at private (/private/prompt.js:1:1)\nsecret-token');
+  logChatFailure({ stage: 'provider', code: 'unknown', error });
+
+  assert.equal(lines[0].msg, 'chat request failed');
+  assert.match(lines[0].error.stack, /^ {4}at .*chatErrors\.test\.js/);
+  assert.doesNotMatch(JSON.stringify(lines), /private|secret-token/);
 });

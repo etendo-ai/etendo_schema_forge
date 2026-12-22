@@ -10,6 +10,7 @@ import { CHAT_ERROR_MESSAGES } from '../src/chatErrors.js';
 import { fingerprintUiMessages, fingerprintResponse, resolveHistory } from '../src/historyCache.js';
 const resolveHistoryHit = (entry, ui) => resolveHistory(entry, ui).hit;
 import { browserTools, buildModelMessages, chatProviderOptions, createServer, handleChat, hasConfiguredSecret, historyStore, mcpClientOptions, timeoutAsError, opencodeProviderOptions, opencodeSessionId, rememberTurn, sessionCredentials, stepTiming, supportMode } from '../src/server.js';
+import { captureLog, failures } from './captureLog.js';
 
 function request(headers = {}) {
   const req = new EventEmitter();
@@ -391,8 +392,7 @@ test('highlighting accepts either addressing mode and rejects a bad duration', (
 });
 
 test('an invalid JSON chat body is a logged 400 bad_request', async (t) => {
-  const lines = [];
-  t.mock.method(console, 'error', (...args) => lines.push(args));
+  const lines = captureLog(t);
   const savedKey = process.env.OPENCODE_API_KEY;
   process.env.OPENCODE_API_KEY = 'configured-test-value';
   const bff = createServer();
@@ -410,24 +410,29 @@ test('an invalid JSON chat body is a logged 400 bad_request', async (t) => {
   assert.equal(answer.status, 400);
   assert.equal(body.code, 'bad_request');
   assert.equal(body.error, CHAT_ERROR_MESSAGES.bad_request);
-  const failure = lines.filter(args => args[0] === '[ai-bff] chat failure');
+  const failure = failures(lines);
   assert.equal(failure.length, 1);
-  assert.equal(failure[0][1].stage, 'request');
+  assert.equal(failure[0].msg, 'bad request');
+  assert.equal(failure[0].level, 'warn');
+  assert.equal(failure[0].stage, 'request');
+  assert.equal(failure[0].request_id, answer.headers.get('x-request-id'));
 });
 
 test('timeoutAsError turns a model timeout abort into an error chunk and keeps a watchdog abort as is', async (t) => {
-  const lines = [];
-  t.mock.method(console, 'error', (...args) => lines.push(args));
+  const lines = captureLog(t);
   const run = async chunks => {
     const out = [];
-    const stream = new ReadableStream({ start(c) { chunks.forEach(x => c.enqueue(x)); c.close(); } }).pipeThrough(timeoutAsError('s1'));
+    const stream = new ReadableStream({ start(c) { chunks.forEach(x => c.enqueue(x)); c.close(); } }).pipeThrough(timeoutAsError('s1', 'req-1'));
     for await (const chunk of stream) out.push(chunk);
     return out;
   };
   const [timedOut] = await run([{ type: 'abort', reason: 'TimeoutError: The operation was aborted due to timeout' }]);
   assert.equal(timedOut.type, 'error');
   assert.equal(JSON.parse(timedOut.errorText).code, 'timeout');
-  assert.equal(lines.filter(args => args[0] === '[ai-bff] chat failure').length, 1);
+  assert.equal(failures(lines).length, 1);
+  assert.equal(lines[0].msg, 'model stream error');
+  assert.equal(lines[0].request_id, 'req-1');
+  assert.equal(lines[0].code, 'timeout');
 
   const watchdogAbort = { type: 'abort', reason: 'Error: idle for 60000 ms' };
   assert.deepEqual(await run([watchdogAbort]), [watchdogAbort]);

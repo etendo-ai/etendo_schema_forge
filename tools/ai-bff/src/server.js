@@ -16,7 +16,7 @@ import { consultCodeTool } from './consultCode.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
-import { attachRequestLog, log, serializeError } from './log.js';
+import { attachRequestLog, log } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { isCodeQuestion, turnNudge } from './codeNudge.js';
 import { codeIndexDir } from './codeIndex.js';
@@ -716,9 +716,9 @@ export async function handleChat(req, res) {
         });
       },
       onError: ({ error }) => {
-        // The only stream-failure log line: stage, code, status and host+path, never the
-        // message or the response body (it can echo conversation content or credentials).
-        logChatFailure({ stage: 'stream', code: classifyChatError(error, 'stream').code, error, session: opencodeSession });
+        // The only stream-failure log line: never the message or the response body
+        // (they can echo conversation content or credentials).
+        logChatFailure({ stage: 'stream', code: classifyChatError(error, 'stream').code, error, session: opencodeSession, requestId: req.requestId });
         res.streamError = true;
         usage.fail();
         turnLog?.finish({ finishReason: 'error' });
@@ -739,7 +739,7 @@ export async function handleChat(req, res) {
     const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
     // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
     // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
-    const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession));
+    const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession, req.requestId));
     const uiStream = watchdog ? withAbortMessage(events, watchdog) : events;
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
     // Flags `support-roadmap-tool` / `support-code-search` / `support-user-features`: what those tools return is for the model only (code
@@ -756,7 +756,7 @@ export async function handleChat(req, res) {
     if (mcpClient) await mcpClient.close().catch(() => {});
     const stage = error?.chatStage ?? 'provider';
     const failure = classifyChatError(error, stage);
-    logChatFailure({ stage, code: failure.code, error, session: opencodeSession });
+    logChatFailure({ stage, code: failure.code, error, session: opencodeSession, requestId: req.requestId });
     json(res, failure.status, { error: failure.message, code: failure.code });
   }
 }
@@ -781,13 +781,13 @@ async function connectMcpTools(credentials, conversationId) {
  * stop (and never reaches `streamText.onError`). Turn it into an `error` chunk so the chat shows
  * the failure with Retry, and log it here: this is the single log line of a timed-out turn.
  */
-export function timeoutAsError(session) {
+export function timeoutAsError(session, requestId) {
   return new TransformStream({
     transform(chunk, controller) {
       const timedOut = chunk?.type === 'abort' && /^TimeoutError/.test(String(chunk.reason ?? ''));
       if (!timedOut) return controller.enqueue(chunk);
       const timeout = { name: 'TimeoutError' };
-      logChatFailure({ stage: 'stream', code: 'timeout', error: timeout, session });
+      logChatFailure({ stage: 'stream', code: 'timeout', error: timeout, session, requestId });
       controller.enqueue({ type: 'error', errorText: chatErrorBody(classifyChatError(timeout, 'stream')) });
     },
   });
@@ -895,7 +895,7 @@ export function createServer() {
   if (req.method === 'POST' && req.url === '/api/ai/chat') {
     try { return await handleChat(req, res); } catch (error) {
       const failure = classifyChatError(error, 'request');
-      logChatFailure({ stage: 'request', code: failure.code, error });
+      logChatFailure({ stage: 'request', code: failure.code, error, requestId: req.requestId });
       return json(res, failure.status, { error: failure.message, code: failure.code });
     }
   }
