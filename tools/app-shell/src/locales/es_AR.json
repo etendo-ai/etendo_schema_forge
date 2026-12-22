@@ -20841,6 +20841,7 @@
     "onboardingLoginServerError": "No se pudo iniciar sesión por un error del servidor. Intenta de nuevo.",
     "onboardingConnectionError": "Error de conexión. Intenta de nuevo.",
     "onboardingInvalidCredentials": "Credenciales inválidas.",
+    "onboardingLoginRateLimited": "Demasiados intentos fallidos de inicio de sesión. Intenta de nuevo más tarde.",
     "onboardingEnvironmentLoginFailed": "No se pudo entrar al entorno.",
     "onboardingGenericError": "Ocurrió un problema durante el onboarding.",
     "onboardingFieldTooLong": "El campo no puede superar los {max} caracteres.",
