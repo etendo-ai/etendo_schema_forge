@@ -209,8 +209,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   // ETP-6292: in Mes / Trimestre Desde is the first column, so a balance at a date takes it as it is (no ledger-start clamp).
   const periodMode = state.columns !== 'total';
   // ETP-6293: by month / quarter a report shows only the amount columns it declares `period: true` (Sumas y Saldos: closing).
-  const shownAmountColumns = useMemo(() => periodAmountColumns(amountColumns, periodMode), [amountColumns, periodMode]);
-  const movements = Boolean(shownAmountColumns?.some((a) => a.compare === 'optional'));
+  const movements = Boolean(periodAmountColumns(amountColumns, periodMode)?.some((a) => a.compare === 'optional'));
   const atDate = useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years: defaults.years, state, today, fmt, ui, periodMode });
   const { rules, queryFrom, withLedgerStart } = atDate;
   // A deep link's Desde is clamped like an edit is, once the fiscal years are known (they load after the first render).
@@ -280,9 +279,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const compare = mode !== 'none' && Boolean(data);
   const quarterPrefix = ui('dynamicReportQuarterPrefix');
   const totalLabel = ui('dynamicReportColumnsTotal');
+  // The amount columns follow the answer's grain, not the panel's: the old answer stays on screen while the new one loads.
   const groups = useMemo(
-    () => columnModel({ periods: answered.periods, grain: answered.grain, mode, locale, quarterPrefix, totalLabel, amountColumns: shownAmountColumns, compareMovements: movements && state.compareMovements, rules }),
-    [answered, mode, locale, quarterPrefix, totalLabel, shownAmountColumns, movements, state.compareMovements, rules],
+    () => columnModel({ periods: answered.periods, grain: answered.grain, mode, locale, quarterPrefix, totalLabel, amountColumns: periodAmountColumns(amountColumns, answered.grain !== 'total'), compareMovements: state.compareMovements, rules }),
+    [answered, mode, locale, quarterPrefix, totalLabel, amountColumns, state.compareMovements, rules],
   );
   // ETP-6292: without its range column a period table compares each column on its own date, so the chip names the mode, not a date.
   const tableGroups = useMemo(() => (periodTotal || answered.grain === 'total' ? groups : groups.filter((g) => g.pos !== 0)), [groups, periodTotal, answered.grain]);

@@ -1947,6 +1947,35 @@ describe('DynamicReportView — chart tree: Trial Balance (ETP-6084)', () => {
       await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__compareMovements')).toBeInTheDocument());
     });
 
+    const FOUR = ['dynamicReportOpening', 'dynamicReportDebit', 'dynamicReportCredit', 'dynamicReportClosing'];
+    it.each([
+      ['month', 'total', 'arrives'],
+      ['month', 'total', 'fails'],
+      ['total', 'month', 'arrives'],
+      ['total', 'month', 'fails'],
+    ])('%s → %s, the new query %s: the old answer keeps its own amount columns until a new one replaces it', async (from, to, outcome) => {
+      await renderPeriodTb();
+      if (from === 'month') await toMonths();
+      const before = headers();
+      expect(new Set(before)).toEqual(new Set(from === 'month' ? ['dynamicReportClosing'] : FOUR));
+      let answer;
+      queryAnswer = (params) => new Promise((res) => {
+        answer = () => res(outcome === 'fails' ? json({ error: 'boom' }, { ok: false, status: 500 })
+          : params.columns === 'month' ? periodTbAnswer(params) : tbAnswer()(params));
+      });
+      showPanel();
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: to } });
+      await waitFor(() => expect(typeof answer).toBe('function'));
+      expect(headers()).toEqual(before);
+      answer();
+      if (outcome === 'fails') {
+        await screen.findByTestId('DynamicReportView__error');
+        expect(headers()).toEqual(before);
+      } else {
+        await waitFor(() => expect(new Set(headers())).toEqual(new Set(to === 'month' ? ['dynamicReportClosing'] : FOUR)));
+      }
+    });
+
     it('Mes exports carry periodTotal false and compareMovements false; the PDF is landscape', async () => {
       await renderPeriodTb();
       await toMonths();

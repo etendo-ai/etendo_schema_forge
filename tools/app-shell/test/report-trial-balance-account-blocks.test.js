@@ -530,7 +530,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const periodCell = (n) => ({ opening: { amount: 1 }, debit: { amount: 2 }, credit: { amount: 3 }, closing: { amount: n, sly: { amount: n / 2, variationAmount: n / 2, variationPct: 100 } } });
 
 // A period-mode answer: idx 0 is the whole range (never shown), idx 1..n the months.
-function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false' } = {}) {
+function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false', balanced = true } = {}) {
   const pad = (i) => String(i).padStart(2, '0');
   const periods = [{ idx: 0, dateFrom: '2026-01-01', dateTo: '2026-10-31' }];
   for (let i = 1; i <= count; i += 1) periods.push({ idx: i, dateFrom: `2026-${pad(i)}-01`, dateTo: `2026-${pad(i)}-28` });
@@ -542,6 +542,7 @@ function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false' }
   return renderChart(file, {
     realLabels: true,
     mode,
+    balanced,
     tweak: ({ rows, meta }) => {
       rows.splice(0, rows.length, { value: '430', account_value: '430', name: 'Clientes', elementlevel: 'S', indent: 0, cells: periods.map((p) => periodCell(100 + p.idx)) });
       Object.assign(meta, { periods, columnPages, columnPageSize: size, chartTotals: periods.map((p) => periodCell(900 + p.idx)), notes: { hasPartial: false, hiddenCount: 0 } });
@@ -580,6 +581,21 @@ describe('report-trial-balance — period columns, PDF (ETP-6293)', () => {
     assert.match(html, /<table class="report-table tb-tree"/);
     assert.equal((html.match(/class="cell-amount period-group"/g) || []).length, 3, 'debit, credit and closing group headers');
   });
+});
+
+describe('report-trial-balance — unbalanced note in every columns mode, PDF (ETP-6293)', () => {
+  const { unbalanced } = buildContractLabels(CONTRACT, 'es_ES');
+  const notes = (options) => renderPeriods('template.hbs', options).split(unbalanced).length - 1;
+
+  for (const [name, periodTotal] of [['by month', 'false'], ['Total mode', '']]) {
+    it(`${name}: prints the note with the difference exactly once when unbalanced, never when balanced`, () => {
+      const html = renderPeriods('template.hbs', { periodTotal, balanced: false });
+      assert.ok(unbalanced, 'the contract must label the note');
+      assert.ok(html.includes(`${unbalanced} 12,50`), 'note with the difference');
+      assert.equal(notes({ periodTotal, balanced: false }), 1);
+      assert.equal(notes({ periodTotal }), 0);
+    });
+  }
 });
 
 describe('report-trial-balance — period columns, Excel and CSV (ETP-6293)', () => {
