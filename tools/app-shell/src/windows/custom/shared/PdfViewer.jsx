@@ -29,6 +29,15 @@ const DEFAULT_CONTROL_COLORS = {
 // Default gap around the sheet: 8px above and below, 16px split across both sides.
 const DEFAULT_PADDING = { top: 8, right: 8, bottom: 8, left: 8 };
 
+// pdf.js error `name` → the i18n key of a short, translated cause. The raw `err.message` ("Invalid PDF
+// structure.") is never rendered (ETP-6843): it is English-only jargon, so it only goes to the console.
+const LOAD_ERROR_DETAIL_KEYS = {
+  InvalidPDFException: 'pdfViewerInvalidFile',
+  PasswordException: 'pdfViewerPasswordProtected',
+  MissingPDFException: 'pdfViewerMissingFile',
+};
+export const pdfLoadErrorDetailKey = (err) => LOAD_ERROR_DETAIL_KEYS[err?.name] ?? null;
+
 /**
  * Zoom state of a PdfViewer. The viewer owns one by default; a caller that draws its own
  * controls (the file lightbox header, ETP-5518) creates it here and hands it over as `zoom`.
@@ -74,10 +83,13 @@ export function usePdfZoom({ initialFitMode = 'width' } = {}) {
  * - fitIcon: Phosphor icon component for the fit button (default `ArrowsOutIcon`).
  * - controlColors: partial { background, border, divider, shadow, icon, iconActive } CSS
  *   colours for the zoom bar; missing keys keep the defaults above.
+ * - errorMessage: already-translated heading shown when the file cannot be opened; omitted → the
+ *   invoice wording (`invoicePdfError`), which is what every existing caller keeps (ETP-6843).
+ *   Under the heading goes a translated cause when pdf.js names one (damaged, password, missing).
  */
 export default function PdfViewer({
   url, zoom, hideToolbar = false, toolbarExtra = null, onExpand, onNumPages,
-  contentPadding, fitIcon: FitIcon = ArrowsOutIcon, controlColors,
+  contentPadding, fitIcon: FitIcon = ArrowsOutIcon, controlColors, errorMessage,
 }) {
   const colors = { ...DEFAULT_CONTROL_COLORS, ...controlColors };
   const ui = useUI();
@@ -91,7 +103,7 @@ export default function PdfViewer({
   // reading it here cannot start the resize loop described below.
   const [scrollClientWidth, setScrollClientWidth] = useState(0);
   const [pageAspect, setPageAspect] = useState(A4_ASPECT);
-  const [loadError, setLoadError] = useState(null);
+  const [loadErrorKey, setLoadErrorKey] = useState(null);
   const containerRef = useRef(null);
   const scrollRef = useRef(null);
 
@@ -199,8 +211,11 @@ export default function PdfViewer({
         >
           <Document
             file={url}
-            onLoadSuccess={({ numPages }) => { setNumPages(numPages); setLoadError(null); onNumPages?.(numPages); }}
-            onLoadError={(err) => setLoadError(err?.message || 'Error')}
+            onLoadSuccess={({ numPages }) => { setNumPages(numPages); setLoadErrorKey(null); onNumPages?.(numPages); }}
+            onLoadError={(err) => {
+              console.warn('[PdfViewer] could not load the file', err);
+              setLoadErrorKey(pdfLoadErrorDetailKey(err));
+            }}
             loading={(
               <div className="flex items-center justify-center gap-2 text-muted-foreground p-12">
                 <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__fca188" />
@@ -210,8 +225,8 @@ export default function PdfViewer({
             error={(
               <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
                 <WarningCircleIcon className="h-8 w-8 text-status-warning-foreground" data-testid="AlertCircle__fca188" />
-                <p className="text-sm text-muted-foreground">{ui('invoicePdfError')}</p>
-                {loadError && <p className="text-xs text-muted-foreground/60">{loadError}</p>}
+                <p className="text-sm text-muted-foreground" data-testid="pdf-viewer-error">{errorMessage ?? ui('invoicePdfError')}</p>
+                {loadErrorKey && <p className="text-xs text-muted-foreground/60" data-testid="pdf-viewer-error-detail">{ui(loadErrorKey)}</p>}
               </div>
             )}
             data-testid="Document__fca188">

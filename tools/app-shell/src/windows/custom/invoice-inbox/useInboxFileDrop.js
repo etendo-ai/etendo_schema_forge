@@ -44,10 +44,14 @@ function useBlockStrayFileDrops() {
  * here): nothing is accepted and no overlay shows, and the window-level guard keeps the browser from
  * opening a file dropped there.
  *
+ * ETP-6843: `onBlockedDrop` (optional) is called when files are dropped while the zone is off, so the page can say
+ * why nothing was uploaded. While off the zone still cancels dragover (without a 'none' effect, which would turn the
+ * drop into a dragleave in a real browser) and cancels the drop itself (the browser must not open the file).
+ *
  * @param {(files: File[]) => void} onFiles
- * @param {{enabled?: boolean}} [options]
+ * @param {{enabled?: boolean, onBlockedDrop?: () => void}} [options]
  */
-export function useInboxFileDrop(onFiles, { enabled = true } = {}) {
+export function useInboxFileDrop(onFiles, { enabled = true, onBlockedDrop } = {}) {
   const [dragging, setDragging] = useState(false);
   const depthRef = useRef(0);
   useBlockStrayFileDrops();
@@ -67,11 +71,13 @@ export function useInboxFileDrop(onFiles, { enabled = true } = {}) {
   }, [enabled]);
 
   const onDragOver = useCallback((event) => {
-    if (!enabled || !dragHasFiles(event)) return;
-    // Required, or the browser opens the file instead of dropping it here.
+    if (!dragHasFiles(event)) return;
+    // Required, or the browser opens the file instead of dropping it here. It also holds while the zone is
+    // off: a drag whose effect ends up 'none' makes the browser fire `dragleave` instead of `drop`, so the
+    // blocked-drop notice would never run. The drop is accepted by the browser and refused by onDrop.
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
-  }, [enabled]);
+  }, []);
 
   const onDragLeave = useCallback((event) => {
     if (!enabled || !dragHasFiles(event)) return;
@@ -80,12 +86,18 @@ export function useInboxFileDrop(onFiles, { enabled = true } = {}) {
   }, [enabled]);
 
   const onDrop = useCallback((event) => {
-    if (!enabled || !dragHasFiles(event)) return;
+    if (!dragHasFiles(event)) return;
+    if (!enabled) {
+      // Cancelled so the browser does not open the file, then the page is told why nothing was uploaded.
+      event.preventDefault();
+      onBlockedDrop?.();
+      return;
+    }
     event.preventDefault();
     depthRef.current = 0;
     setDragging(false);
     onFiles(Array.from(event.dataTransfer.files ?? []));
-  }, [enabled, onFiles]);
+  }, [enabled, onFiles, onBlockedDrop]);
 
   return { dragging, dropProps: { onDragEnter, onDragOver, onDragLeave, onDrop } };
 }
