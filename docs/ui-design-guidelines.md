@@ -399,6 +399,15 @@ The shared list table (`DataTable.jsx`, plain list mode) follows these rules at 
 
 Kept as before: horizontal scroll, the bottom scroll thumb, hover-only row actions, the safe space at the end of the scroll, no extra space when nothing scrolls. Lines grids / add-row mode (`hideHeader`, `inlineEditable`) are untouched.
 
+## Phone Layout (ETP-6655)
+
+The mobile breakpoint is **768 px** (Tailwind `md`; `useIsPhoneViewport`). Below it the shell shows
+a drawer instead of the rail, Home stacks in one column, lists are cards and the record preview is
+full screen. Rule: **no page-level horizontal overflow at 390 px** — the page never scrolls
+sideways and no control sits past the right edge; a genuinely wide grid scrolls inside its own
+container. New screens that sit in the shell must keep that rule; the geometry is guarded by
+`e2e/tests/flows/platform/mobile-390.mocked.spec.js`. Details: `ui-customization.md` → "Mobile layout".
+
 ## References
 
 - Component implementations: `tools/app-shell/src/components/contract-ui/`

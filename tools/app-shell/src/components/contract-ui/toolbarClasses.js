@@ -7,7 +7,8 @@
 // not a border, so it is painted inside those 56px instead of adding a 57th pixel. It used to
 // vary per window (`toolbarPaddingX`, `toolbarBorderBottom`, `linesLayout`); it no longer does.
 export function getLinesToolbarClassName() {
-  return 'flex items-center justify-between p-2 shadow-[inset_0_-1px_0_var(--status-neutral-border)]';
+  // ETP-6655 — below 768 px the row may wrap onto a second line instead of overflowing the screen.
+  return 'flex items-center justify-between p-2 shadow-[inset_0_-1px_0_var(--status-neutral-border)] max-md:flex-wrap max-md:gap-y-2';
 }
 
 // Save, process and extra-action buttons: 40px, Figma's text-sm/leading-6 line, 20px icons

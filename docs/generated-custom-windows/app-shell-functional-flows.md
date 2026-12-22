@@ -1098,9 +1098,11 @@ actual gallery cards, while missing these 5 real ones.
 - **Failure or edge behavior:**
   - If cache deletion fails during environment login, the code only warns in the console and continues.
   - A failed update check (registration uninstalled mid-check, or `getRegistration()` rejecting) is ignored silently and never surfaces as an unhandled rejection; the next route change or tab focus retries.
+  - A failed service worker registration (`register()` rejecting, e.g. `AbortError: Timed out while trying to start the Service Worker`) is handled by `public/registerSW.js`: a start timeout is retried once after 30 s, any other error is not retried, and none surfaces as an unhandled rejection. The app keeps running without a service worker until the next full load.
   - `clearServiceWorkerStateAndReload()` exists as a last-resort recovery path, but it is a hook utility, not a currently exposed route action.
   - `UpdateToast.jsx` exists as a persistent update-notification helper, but `App.jsx` does not currently wire it into the visible shell flow.
 - **Automated evidence:**
+  - `tools/app-shell/src/lib/__tests__/registerSW.vitest.js` covers the registration script: success, one retry on `AbortError`/`TimeoutError`, no retry on other errors, and no `serviceWorker` support. `pwa.test.js` also checks that the build ships `public/registerSW.js` and `index.html` loads it.
   - `tools/app-shell/test/pwa.test.js` verifies the PWA plugin configuration, route-based service-worker wiring in `App.jsx`, hook exports in `useServiceWorker.js`, cache-clearing code in `OnboardingPage.jsx`, build fingerprinting, and required public icon assets.
 - **Manual verification path:**
   1. Run a production build and serve it with a registered service worker.
