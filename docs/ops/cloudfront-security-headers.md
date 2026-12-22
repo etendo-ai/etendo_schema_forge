@@ -79,8 +79,6 @@ for each environment. The fake-AWS unit tests alone do not meet the acceptance c
 
 ## Production Report-Only (ETP-6444)
 
-Not covered yet (pentest PR291026.1 M5, ETP-6783): `demo.etendo.software` has no CSP or security headers from this repository (its distribution is not in the workflow inventory), and the backoffice Tomcat (`core.demo.etendo.software`) shows its version on error pages and sends no security headers. follow-up: Attach the edge security headers and CSP to the demo distribution. follow-up: Hide the Tomcat version and add security headers on the backoffice.
-
 The account-global policy `etendo-go-security-headers-v2` is attached to the default behavior of
 both the production distribution (`app.etendo.ai` and `app.etendo.software`) and the experimental
 distribution (`go.experimental.etendo.cloud`). A policy update affects all three aliases.

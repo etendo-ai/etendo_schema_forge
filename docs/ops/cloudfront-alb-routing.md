@@ -190,7 +190,7 @@ over the general `/api/*` behavior and continue routing to report-server.
 | `GET /.well-known/oauth-authorization-server` | default | S3 | Static JSON emitted at build (RFC 8414) |
 | `GET /.well-known/openid-configuration` | default | S3 | Static JSON emitted at build |
 | `GET /assets/index.js`, `/assets/index.css` | default | S3 | Hashed static assets (long cache) |
-| `GET /api/reports/...` | default | S3 | Reports manifest (generated at build). Readable without a session, as an S3 object; it lists titles, categories and parameter names only (pentest PR291026.1 M5, ETP-6783). follow-up: Serve the report catalogue only to an authenticated session |
+| `GET /api/reports/...` | default | S3 | Reports manifest (generated at build) |
 | `GET /mcp` | `/mcp` | ALB (rewritten to `/etendo/sws/mcp`) | MCP server (401 + OAuth2 discovery) |
 | `POST /oauth2/token` | `/oauth2/*` | ALB (rewritten to `/etendo/oauth2/token`) | OAuth2 token endpoint |
 | `POST /oauth2/register` | `/oauth2/*` | ALB (rewritten to `/etendo/oauth2/register`) | DCR endpoint |
