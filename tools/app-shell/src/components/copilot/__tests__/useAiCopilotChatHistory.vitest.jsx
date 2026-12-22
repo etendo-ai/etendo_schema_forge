@@ -258,6 +258,19 @@ describe('agent chat history', () => {
     }
   });
 
+  it.each([
+    ['ai_busy', 'copilotBusy', true],
+    ['ai_rate_limited', 'copilotRateLimited', true],
+    ['ai_quota_exhausted', 'copilotQuotaExhausted', true],
+    ['ai_prompt_too_large', 'copilotPromptTooLarge', false],
+    ['ai_request_too_large', 'copilotRequestTooLarge', false],
+  ])('usage limits: %s shows its own text, and only offers a retry when it can help', async (code, key, retryable) => {
+    const { result } = setup();
+    await act(async () => { globalThis.__chat.setError(new Error(JSON.stringify({ error: 'raw', code }))); });
+    expect(result.current.error).toBe(key);
+    expect(result.current.errorRetryable).toBe(retryable);
+  });
+
   it('after a failed request the chat stops loading and keeps its messages, retry regenerates once, dismiss leaves it usable', async () => {
     const { result } = setup();
     await runTurn([user('u1', 'hola'), assistant('a1', 'par')], 'error');
