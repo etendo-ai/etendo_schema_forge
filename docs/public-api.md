@@ -665,7 +665,7 @@ GET /api/v1/contacts/{id}/contacts?filter[phone][contains]=555
 
 **Custom fields.** A resource with custom fields also accepts `filter[custom_fields.<code>]` (and `filter[custom_fields.<code>][<operator>]`) and `sort=custom_fields.<code>` (or `-custom_fields.<code>`), with their own operators per type ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)). They count towards the 20-filter limit; only one custom field can be sorted by and it must be listed first (the remaining sort keys order the ties).
 
-**Sort stability.** When `sort` is given the gateway appends `id` as a tie-breaker, so records with equal keys do not move between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id`, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
+**Sort stability.** When `sort` names at least one built-in field, the gateway appends `id` as a tie-breaker (unless `sort` already lists it), so records with equal keys do not move between pages. That tie-breaker is always **ascending**, also after a descending key (`sort=-name` orders by `name` descending, then `id` ascending). When `sort` is only a custom field, the gateway appends nothing and Etendo's own list order breaks the ties: `id` **descending**, for `sort=custom_fields.<code>` and `sort=-custom_fields.<code>` alike, equally stable between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id` descending, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
 
 **Response.**
 
@@ -895,7 +895,9 @@ No value may be empty. `ne` excludes the records without a value for that field,
 for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
 unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
 `400 invalid_query_parameter`, as does filtering by a custom field when the tenant has none. Records without
-a value sort last, ascending and descending.
+a value sort last, ascending and descending. A `list` sorts by the **label** of its option, as the app does, not by the
+option code the response carries, so the returned codes can look unordered (labels: `GET /api/v1/custom-fields`). A value
+whose option is no longer active sorts by its code.
 
 The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
 `attrSortDef` / `attrSortDir`, by definition id), next to the list's single `criteria`, which they never join:
