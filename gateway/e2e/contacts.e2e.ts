@@ -12,6 +12,19 @@ import {
 
 after(cleanupCreated);
 
+/** Every value of a lookup, following links.next. */
+async function allLookupValues(path: string): Promise<Array<{ type: string; id: string }>> {
+  let res = await api('GET', `${path}?page[size]=100`);
+  expectStatus(res, 200);
+  const values = [...res.json.data];
+  while (res.json.links?.next) {
+    res = await api('GET', res.json.links.next);
+    expectStatus(res, 200);
+    values.push(...res.json.data);
+  }
+  return values;
+}
+
 describe('contacts and their location address', () => {
   let contact: LifecycleSpec;
   let address: LifecycleSpec;
@@ -325,6 +338,80 @@ describe('contact roles: is_customer and is_vendor', () => {
     const read = (await readWithEtag(`contacts/${created.id}`)).res.json.data.attributes;
     assert.equal(read.is_vendor, true, 'the patched role changed');
     assert.equal(read.is_customer, true, 'the other role is untouched');
+  });
+
+  // docs/public-api.md 4.3 "Billing preferences". Cases marked [GO] need the Etendo GO server that keeps
+  // on create the billing fields the caller sends.
+  describe('billing preferences of each side', () => {
+    /** Ids of one value of each billing lookup, filled by the lookup test. */
+    const billing = { payment_method: '', price_list: '', purchase_price_list: '', payment_terms: '', purchase_payment_terms: '' };
+    const attributesOf = async (id: string) => (await readWithEtag(`contacts/${id}`)).res.json.data.attributes;
+
+    it('offers price lists and payment terms per side, sales and purchase price lists never mixed', async () => {
+      const expected = {
+        price_list: 'price-list', purchase_price_list: 'price-list',
+        payment_terms: 'payment-term', purchase_payment_terms: 'payment-term', payment_method: 'payment-method',
+      } as const;
+      const ids: Record<string, string[]> = {};
+      for (const [field, type] of Object.entries(expected)) {
+        const values = await allLookupValues(`contacts/lookups/${field}`);
+        assert.ok(values.length > 0, `the ${field} lookup answered no value: the test tenant needs at least one`);
+        for (const value of values) {
+          assert.equal(value.type, type, `${field} values are typed ${type}`);
+          assert.equal(typeof value.id, 'string');
+        }
+        ids[field] = values.map((value) => value.id);
+        billing[field as keyof typeof billing] = values[0].id;
+      }
+      const shared = ids.price_list.filter((id) => ids.purchase_price_list.includes(id));
+      assert.deepEqual(shared, [], 'no price list is offered both for sales and for purchases');
+    });
+
+    it('[GO] keeps the customer billing fields sent on create', async () => {
+      const sent = {
+        payment_method: billing.payment_method, price_list: billing.price_list, payment_terms: billing.payment_terms,
+        credit_limit: 1500.5, customer_blocking: true,
+      };
+      const created = await createContact('billing-customer', { is_customer: true, ...sent });
+      const read = await attributesOf(created.id);
+      for (const [field, value] of Object.entries(sent)) assert.equal(read[field], value, `${field} reads back as sent`);
+    });
+
+    it('[GO] keeps the vendor billing fields sent on create', async () => {
+      const sent = {
+        purchase_price_list: billing.purchase_price_list, purchase_payment_terms: billing.purchase_payment_terms,
+        vendor_blocking: true,
+      };
+      const created = await createContact('billing-vendor', { is_vendor: true, is_customer: false, ...sent });
+      const read = await attributesOf(created.id);
+      for (const [field, value] of Object.entries(sent)) assert.equal(read[field], value, `${field} reads back as sent`);
+    });
+
+    it('[GO] treats a null customer_blocking on create as not sent: it reads back false', async () => {
+      const created = await createContact('billing-null-blocking', { customer_blocking: null });
+      assert.equal((await attributesOf(created.id)).customer_blocking, false);
+    });
+
+    it('[GO] PATCHes price_list and credit_limit with If-Match, and a stale ETag is 412', async () => {
+      // Created without billing fields, so the PATCH is an observable change even with a single price list.
+      const created = await createContact('billing-patch');
+      const spec: LifecycleSpec = {
+        collection: 'contacts', type: 'contacts', id: created.id,
+        firstPatch: { price_list: billing.price_list, credit_limit: 250 }, secondPatch: { credit_limit: 999 },
+      };
+      const { res: before, etag } = await readWithEtag(`contacts/${created.id}`);
+      assert.equal(before.json.data.attributes.price_list, null, 'a create without price_list fills none');
+      expectStatus(await patch(spec, spec.firstPatch, etag), 200);
+      const read = await attributesOf(created.id);
+      assert.equal(read.price_list, billing.price_list);
+      assert.equal(read.credit_limit, 250);
+      spec.staleEtag = etag;
+      await expectStaleEtagRefused(spec);
+    });
+
+    it('publishes no lookup for the financial account: 404 unknown_lookup', async () => {
+      expectErrorDocument(await api('GET', 'contacts/lookups/account'), 404, 'unknown_lookup');
+    });
   });
 });
 
