@@ -79,7 +79,6 @@ function UomCell({ row }) {
  * for value or when units is the only measure shown (`showPct`), its %. The quantity of a row that mixes units of measure
  * is "—" in every one of them (the value, in money, always has its figure).
  */
-/** A product (or the group of the products) that never had a stock movement has no value to show: "—" in every value cell (ETP-6711). */
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
