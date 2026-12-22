@@ -39,6 +39,7 @@ test('Scalar is configured to stay self-hosted and light, with Test Request avai
   assert.equal(configuration.withDefaultFonts, false);
   assert.equal(configuration.hideClientButton, true);
   assert.equal(configuration.agent?.disabled, true);
+  assert.equal(configuration.mcp?.disabled, true);
   assert.equal(configuration.showDeveloperTools, 'never');
   assert.equal(configuration.darkMode, false);
   assert.notEqual(configuration.hideTestRequestButton, true);
