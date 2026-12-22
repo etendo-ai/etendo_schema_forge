@@ -18,6 +18,7 @@ const ETP_4664_KEYS = [
   'onboardingRegisterServerError',
   'onboardingLoginMissingFields',
   'onboardingLoginServerError',
+  'onboardingLoginRateLimited',
 ];
 const LOCALES = ['en_US', 'es_ES', 'es_AR'];
 

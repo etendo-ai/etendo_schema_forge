@@ -21488,6 +21488,7 @@
     "onboardingLoginServerError": "Login failed due to a server error. Please try again.",
     "onboardingConnectionError": "Connection error. Please try again.",
     "onboardingInvalidCredentials": "Invalid credentials.",
+    "onboardingLoginRateLimited": "Too many failed sign-in attempts. Try again later.",
     "onboardingEnvironmentLoginFailed": "Environment login failed.",
     "onboardingGenericError": "Something went wrong during onboarding.",
     "onboardingFieldTooLong": "This field must not exceed {max} characters.",
