@@ -755,7 +755,7 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
 - **Seeder** (`scripts/bench/seed-accounting.mjs`, API only through NEO): creates the previous fiscal year
   and opens its periods, then customers, vendors, products, sales and purchase invoices and GL journals,
   completed and posted, until about `--target-rows` `fact_acct` rows. Deterministic (`--seed`). Journals
-  carry no business partner: NEO refuses one on `gLJournal`/`gLJournalLine` (`REFERENCE_NOT_ALLOWED`).
+  carry no business partner, so runs stay comparable with the earlier ones (NEO accepts any partner since ETP-6510).
 - **Runner** (`scripts/bench/report-adjust.sh`): starts its own Vite on **:5173** (the backend's CORS
   allowlist only admits 3000/3100/4173/5173 locally; another port fails the login with *Origin not
   allowed*) with its own dependency cache (`scripts/bench/vite.bench.config.mjs`), so a running
