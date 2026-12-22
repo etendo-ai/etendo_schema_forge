@@ -1,9 +1,9 @@
 // @covers gateway/src/public-api/public-api.controller.ts
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, createRecord, expectErrorDocument, expectStatus, resource } from './support/client.ts';
+import { api, createRecord, expectErrorDocument, expectStatus, MISSING_ID, resource } from './support/client.ts';
 import { cleanupCreated, scoped } from './support/cleanup.ts';
-import { STRUCTURED_ADDRESS } from './support/env.ts';
+import { RUN_PREFIX, STRUCTURED_ADDRESS } from './support/env.ts';
 import { CONTACT_HINT, createAddress, createContact, createContactCategory, createContactPerson, personAttributes } from './support/fixtures.ts';
 import {
   expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
@@ -12,12 +12,15 @@ import {
 
 after(cleanupCreated);
 
-/** Every value of a lookup, following links.next. */
+const MAX_LOOKUP_PAGES = 10;
+
+/** Every value of a lookup, following links.next; fails instead of answering a part of them. */
 async function allLookupValues(path: string): Promise<Array<{ type: string; id: string }>> {
   let res = await api('GET', `${path}?page[size]=100`);
   expectStatus(res, 200);
   const values = [...res.json.data];
-  while (res.json.links?.next) {
+  for (let page = 1; res.json.links?.next; page += 1) {
+    assert.ok(page < MAX_LOOKUP_PAGES, `${path} has more than ${MAX_LOOKUP_PAGES * 100} values: not all could be read`);
     res = await api('GET', res.json.links.next);
     expectStatus(res, 200);
     values.push(...res.json.data);
@@ -346,6 +349,12 @@ describe('contact roles: is_customer and is_vendor', () => {
     /** Ids of one value of each billing lookup, filled by the lookup test. */
     const billing = { payment_method: '', price_list: '', purchase_price_list: '', payment_terms: '', purchase_payment_terms: '' };
     const attributesOf = async (id: string) => (await readWithEtag(`contacts/${id}`)).res.json.data.attributes;
+    const requireLookupIds = (...fields: Array<keyof typeof billing>) => {
+      for (const field of fields) assert.ok(billing[field], `the lookup test must run first: no ${field} id`);
+    };
+    const postContact = (label: string, attributes: Record<string, unknown>) => api('POST', 'contacts', {
+      body: resource('contacts', { name: `${RUN_PREFIX}-${label}`, ...attributes }),
+    });
 
     it('offers price lists and payment terms per side, sales and purchase price lists never mixed', async () => {
       const expected = {
@@ -368,6 +377,7 @@ describe('contact roles: is_customer and is_vendor', () => {
     });
 
     it('[GO] keeps the customer billing fields sent on create', async () => {
+      requireLookupIds('payment_method', 'price_list', 'payment_terms');
       const sent = {
         payment_method: billing.payment_method, price_list: billing.price_list, payment_terms: billing.payment_terms,
         credit_limit: 1500.5, customer_blocking: true,
@@ -378,6 +388,7 @@ describe('contact roles: is_customer and is_vendor', () => {
     });
 
     it('[GO] keeps the vendor billing fields sent on create', async () => {
+      requireLookupIds('purchase_price_list', 'purchase_payment_terms');
       const sent = {
         purchase_price_list: billing.purchase_price_list, purchase_payment_terms: billing.purchase_payment_terms,
         vendor_blocking: true,
@@ -393,6 +404,7 @@ describe('contact roles: is_customer and is_vendor', () => {
     });
 
     it('[GO] PATCHes price_list and credit_limit with If-Match, and a stale ETag is 412', async () => {
+      requireLookupIds('price_list');
       // Created without billing fields, so the PATCH is an observable change even with a single price list.
       const created = await createContact('billing-patch');
       const spec: LifecycleSpec = {
@@ -407,6 +419,47 @@ describe('contact roles: is_customer and is_vendor', () => {
       assert.equal(read.credit_limit, 250);
       spec.staleEtag = etag;
       await expectStaleEtagRefused(spec);
+    });
+
+    it('[GO] creates a contact sending credit_limit null and reads back 0', async () => {
+      const created = await createContact('billing-null-credit', { credit_limit: null });
+      assert.equal((await attributesOf(created.id)).credit_limit, 0);
+    });
+
+    it('refuses a price list of the other side: 422 reference_not_allowed', async () => {
+      requireLookupIds('price_list', 'purchase_price_list');
+      const crossed = { price_list: billing.purchase_price_list, purchase_price_list: billing.price_list };
+      for (const [field, id] of Object.entries(crossed)) {
+        expectErrorDocument(await postContact('billing-crossed-list', { [field]: id }), 422, 'reference_not_allowed');
+      }
+      const created = await createContact('billing-crossed-patch');
+      const spec: LifecycleSpec = { collection: 'contacts', type: 'contacts', id: created.id, firstPatch: {}, secondPatch: {} };
+      const { etag } = await readWithEtag(`contacts/${created.id}`);
+      expectErrorDocument(await patch(spec, { price_list: billing.purchase_price_list }, etag), 422, 'reference_not_allowed');
+      assert.equal((await attributesOf(created.id)).price_list, null, 'a refused PATCH leaves the record unchanged');
+    });
+
+    it('refuses an id that does not exist on each billing lookup field: 400 unknown_reference', async () => {
+      const fields = ['price_list', 'purchase_price_list', 'payment_terms', 'purchase_payment_terms'];
+      for (const field of fields) {
+        expectErrorDocument(await postContact('billing-unknown-reference', { [field]: MISSING_ID }), 400, 'unknown_reference');
+      }
+      const created = await createContact('billing-unknown-patch');
+      const spec: LifecycleSpec = { collection: 'contacts', type: 'contacts', id: created.id, firstPatch: {}, secondPatch: {} };
+      const { etag } = await readWithEtag(`contacts/${created.id}`);
+      expectErrorDocument(await patch(spec, { payment_terms: MISSING_ID }, etag), 400, 'unknown_reference');
+      assert.equal((await attributesOf(created.id)).payment_terms, null, 'a refused PATCH leaves the record unchanged');
+    });
+
+    it('refuses a PATCH that nulls a blocking flag: 400 missing_required_field pointing at it', async () => {
+      const created = await createContact('billing-null-patch');
+      const spec: LifecycleSpec = { collection: 'contacts', type: 'contacts', id: created.id, firstPatch: {}, secondPatch: {} };
+      for (const field of ['customer_blocking', 'vendor_blocking']) {
+        const { etag } = await readWithEtag(`contacts/${created.id}`);
+        const error = expectErrorDocument(await patch(spec, { [field]: null }, etag), 400, 'missing_required_field');
+        assert.equal(error.source?.pointer, `/data/attributes/${field}`);
+        assert.equal((await attributesOf(created.id))[field], false, 'a refused PATCH leaves the flag unchanged');
+      }
     });
 
     it('publishes no lookup for the financial account: 404 unknown_lookup', async () => {
