@@ -13,7 +13,9 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
   assert.deepEqual(Object.keys(manifest.entities.contacts.fields).sort(), [
     'active',
     'category',
+    'credit_limit',
     'custom_fields',
+    'customer_blocking',
     'email',
     'first_name',
     'id',
@@ -23,12 +25,17 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
     'last_name',
     'name',
     'payment_method',
+    'payment_terms',
     'phone',
+    'price_list',
     'purchase_payment_method',
+    'purchase_payment_terms',
+    'purchase_price_list',
     'search_key',
     'tax_id',
     'tax_id_key',
     'updated',
+    'vendor_blocking',
     'web',
   ]);
   assert.deepEqual(Object.keys(manifest.entities.product.fields).sort(), [
@@ -45,7 +52,7 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
   ]);
 });
 
-test('publishes the seven UI selectors with their transaction context', () => {
+test('publishes the eleven UI selectors with their transaction context', () => {
   const lookups = Object.fromEntries(Object.entries(manifest.entities).flatMap(([resource, entity]: [string, any]) =>
     Object.entries(entity.fields).filter(([, field]: [string, any]) => field.lookup).map(([name, field]: [string, any]) => [`${resource}.${name}`, field.lookup])));
   assert.deepEqual(lookups, {
@@ -53,12 +60,18 @@ test('publishes the seven UI selectors with their transaction context', () => {
     'contacts.category': { selector: 'businessPartnerCategory', type: 'contact-category', context: {} },
     'contacts.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { FIN_ISRECEIPT: 'Y' } },
     'contacts.purchase_payment_method': { selector: 'pOPaymentMethod', type: 'payment-method', context: { FIN_ISRECEIPT: 'N' } },
+    // Sales vs purchase price list is the reference's own filter (IsSOPriceList), so no context.
+    'contacts.price_list': { selector: 'priceList', type: 'price-list', context: {} },
+    'contacts.purchase_price_list': { selector: 'purchasePricelist', type: 'price-list', context: {} },
+    'contacts.payment_terms': { selector: 'paymentTerms', type: 'payment-term', context: {} },
+    'contacts.purchase_payment_terms': { selector: 'pOPaymentTerms', type: 'payment-term', context: {} },
     'purchase-order.warehouse': { selector: 'warehouse', type: 'warehouse', context: {} },
     'sales-order.warehouse': { selector: 'warehouse', type: 'warehouse', context: {} },
     'purchase-order.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { IsSOTrx: 'N' } },
     'sales-order.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { IsSOTrx: 'Y' } },
   });
-  for (const name of ['payment_method', 'purchase_payment_method']) {
+  for (const name of ['payment_method', 'purchase_payment_method', 'price_list', 'purchase_price_list',
+    'payment_terms', 'purchase_payment_terms', 'credit_limit', 'customer_blocking', 'vendor_blocking']) {
     assert.equal(manifest.entities.contacts.fields[name].direction, 'inout', `contacts.${name} is writable`);
   }
 });
