@@ -182,6 +182,50 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.equal(res.statusCode, 502);
     });
 
+    // ETP-6783 (pentest PR291026.1 M5): no server text and no id probing on /render.
+    async function render(id, body, headers) {
+      const handler = loadMiddleware();
+      const res = makeRes();
+      await handler(makeReq('POST', `/api/reports/${id}/render`, body, headers), res, () => {
+        throw new Error('render route did not match');
+      });
+      return res;
+    }
+
+    it('answers 404 REPORT_NOT_FOUND, with no server path, for an id that has no report contract', async () => {
+      const res = await render('sales-invoice', JSON.stringify({ format: 'html', params: {} }), validSessionHeaders('POST'));
+      assert.equal(res.statusCode, 404);
+      assert.deepEqual(JSON.parse(res.body), { error: 'REPORT_NOT_FOUND', code: 'REPORT_NOT_FOUND' });
+      assert.doesNotMatch(res.body, /ENOENT|artifacts/);
+    });
+
+    it('answers an unknown id with 401, not 404, when there is no session (no id probing)', async () => {
+      const res = await render('sales-invoice', '{}', {});
+      assert.equal(res.statusCode, 401);
+    });
+
+    it('answers 400 INVALID_BODY for a malformed body with a session, and 401 without one', async () => {
+      const withSession = await render(NEO_REPORT_ID, 'not-json', validSessionHeaders('POST'));
+      assert.equal(withSession.statusCode, 400);
+      assert.equal(JSON.parse(withSession.body).code, 'INVALID_BODY');
+      const anonymous = await render(NEO_REPORT_ID, 'not-json', {});
+      assert.equal(anonymous.statusCode, 401, 'the body is parsed only after the session check');
+    });
+
+    it('answers a fixed 500 RENDER_FAILED for an unexpected failure, never its message', async () => {
+      const stub = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes('/sws/neo/') && !String(url).includes('myreportaccess')) {
+          throw new Error("ENOENT: no such file or directory, open '/app/artifacts/x/report-contract.json'");
+        }
+        return stub(url, init);
+      };
+      const res = await render(NEO_REPORT_ID, JSON.stringify({ format: 'html' }), validSessionHeaders('POST'));
+      assert.equal(res.statusCode, 500);
+      assert.deepEqual(JSON.parse(res.body), { error: 'RENDER_FAILED', code: 'RENDER_FAILED' });
+      assert.doesNotMatch(res.body, /ENOENT|\/app\//);
+    });
+
     it('succeeds with a valid session and forwards Cookie + X-Go-CSRF to the NEO call', async () => {
       const handler = loadMiddleware();
       const res = makeRes();
@@ -583,10 +627,11 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.ok(warnings.some((w) => w.includes('Query read timeout')), `warnings: ${warnings.join(' | ')}`);
     });
 
-    it('a SQL listing report, which needs the DB for its data, still fails the render with the DB error', async () => {
+    it('a SQL listing report, which needs the DB for its data, fails the render with a fixed code, never the DB error (ETP-6783)', async () => {
       const res = await render('report-order-not-shipped');
       assert.equal(res.statusCode, 500);
-      assert.match(String(res.body), /ECONNREFUSED/);
+      assert.equal(JSON.parse(res.body).code, 'RENDER_FAILED');
+      assert.doesNotMatch(String(res.body), /ECONNREFUSED/);
     });
   });
 

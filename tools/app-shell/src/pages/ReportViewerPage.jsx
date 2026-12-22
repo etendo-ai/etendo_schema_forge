@@ -1013,13 +1013,18 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
 /**
  * The message of a failed render. The org and report access checks (ETP-6080) answer
  * `ORG_ACCESS_DENIED` / `REPORT_ACCESS_DENIED` with an
- * English text (and a query past the statement timeout, `REPORT_TIMEOUT`, ETP-6146), so those codes are shown translated; anything else keeps the server's message.
+ * English text (and a query past the statement timeout, `REPORT_TIMEOUT`, ETP-6146), so those codes are shown translated. The fixed
+ * codes without a message (`GENERIC_RENDER_ERROR_CODES`, ETP-6783) show the generic text; anything else keeps the server's message.
  */
+const GENERIC_RENDER_ERROR_CODES = new Set(['RENDER_FAILED', 'INTERNAL_ERROR', 'REPORT_NOT_FOUND', 'INVALID_BODY']);
+
 async function renderErrorMessage(res, ui) {
   const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
   if (data?.code === 'ORG_ACCESS_DENIED') return ui('reportErrorOrgAccess');
   if (data?.code === 'REPORT_ACCESS_DENIED') return ui('reportErrorReportAccess');
   if (data?.code === 'REPORT_TIMEOUT') return ui('reportErrorTimeout');
+  // ETP-6783: these answer a fixed code with no message, so the user sees the translated generic text, never the bare code.
+  if (GENERIC_RENDER_ERROR_CODES.has(data?.code)) return ui('reportErrorGeneric');
   return data?.error || ui('reportErrorGeneric');
 }
 

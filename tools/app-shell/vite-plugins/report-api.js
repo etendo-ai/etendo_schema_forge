@@ -836,8 +836,10 @@ export default function reportApiPlugin(options = {}) {
               }));
             } finally { await pool.end(); }
           } catch (e) {
+            // ETP-6783: a fixed code; the cause (SQL, DB message) stays in the log, as in the report server.
+            console.error('[report-api] selector:', e?.message);
             res.statusCode = 500;
-            res.end(JSON.stringify({ error: e.message }));
+            res.end(JSON.stringify({ error: 'SELECTOR_FAILED', code: 'SELECTOR_FAILED' }));
           }
           return;
         }
@@ -848,8 +850,9 @@ export default function reportApiPlugin(options = {}) {
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(listReports()));
           } catch (e) {
+            console.error('[report-api] reports:', e?.message);
             res.statusCode = 500;
-            res.end(JSON.stringify({ error: e.message }));
+            res.end(JSON.stringify({ error: 'INTERNAL_ERROR', code: 'INTERNAL_ERROR' }));
           }
           return;
         }
@@ -884,10 +887,6 @@ export default function reportApiPlugin(options = {}) {
         const renderMatch = path.match(/^\/api\/reports\/([\w-]+)\/render$/);
         if (req.method === 'POST' && renderMatch) {
           const reportId = renderMatch[1];
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
-          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = JSON.parse(body || '{}');
 
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must
@@ -906,6 +905,31 @@ export default function reportApiPlugin(options = {}) {
             res.end(JSON.stringify(errorBody));
             return;
           }
+
+          // ETP-6783: only a deployed report renders (its contract exists), as in the report server. After the
+          // session check, so an anonymous caller learns nothing about which ids exist, and the body is read after
+          // it too: a malformed one never answers before a 401.
+          // follow-up: Use the shared report id and error helpers in the dev report plugin
+          if (!existsSync(join(ARTIFACTS_DIR, reportId, 'report-contract.json'))) {
+            res.statusCode = 404;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'REPORT_NOT_FOUND', code: 'REPORT_NOT_FOUND' }));
+            return;
+          }
+
+          let rawBody = '';
+          for await (const chunk of req) rawBody += chunk;
+          let parsedBody;
+          try {
+            parsedBody = JSON.parse(rawBody || '{}');
+          } catch {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Invalid JSON body', code: 'INVALID_BODY' }));
+            return;
+          }
+          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
+          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = parsedBody;
 
           // ETP-6080: the same org check /query runs, before any report data is read.
           try {
@@ -1133,9 +1157,12 @@ export default function reportApiPlugin(options = {}) {
             res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
             // ETP-6239: a bad `periods` value is the caller's, not a server failure.
-            res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;
+            // ETP-6783: anything else is a fixed RENDER_FAILED; the cause (a path, SQL) stays in the log.
+            const isPeriods = e?.name === 'ReportPeriodsError';
+            if (!isPeriods) console.error('[report-api] render:', e?.message);
+            res.statusCode = isPeriods ? e.status : 500;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(e?.name === 'ReportPeriodsError' ? { error: e.message, code: e.code } : { error: e.message }));
+            res.end(JSON.stringify(isPeriods ? { error: e.message, code: e.code } : { error: 'RENDER_FAILED', code: 'RENDER_FAILED' }));
           }
           return;
         }

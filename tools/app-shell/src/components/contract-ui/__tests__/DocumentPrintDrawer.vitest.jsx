@@ -89,18 +89,20 @@ describe('DocumentPrintDrawer', () => {
     });
   });
 
-  it('handles HTTP error response', async () => {
+  it('shows the translated generic message for an HTTP error, never the server text (ETP-6783)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
       status: 500,
-      json: () => Promise.resolve({ error: 'Server Error' }),
+      json: () => Promise.resolve({ error: "ENOENT: no such file, open '/app/artifacts/x/report-contract.json'" }),
     });
     render(
       <DocumentPrintDrawer open={true} onClose={vi.fn()} windowName="order" documentIds={['d1']} token="tok" />,
     );
     await waitFor(() => {
-      expect(screen.getByText('Server Error')).toBeInTheDocument();
+      expect(screen.getByText('reportErrorGeneric')).toBeInTheDocument();
     });
+    expect(screen.queryByText(/ENOENT|artifacts/)).not.toBeInTheDocument();
   });
 
   it('renders with no token (skips fetch)', () => {
