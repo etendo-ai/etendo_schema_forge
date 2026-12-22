@@ -244,7 +244,8 @@ function useRevokeInvitationExtraActions() {
       confirmLabel={ui('revokeInvitationConfirm')}
       variant="destructive"
       loading={revoking}
-      onConfirm={handleConfirm} />
+      onConfirm={handleConfirm}
+      data-testid="ConfirmDialog__853799" />
   );
 
   return { extraActions, dialog };
