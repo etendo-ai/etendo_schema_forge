@@ -1078,7 +1078,7 @@ require an administrator role and is not affected by the flag.
 
 Two independent OpenAPI documents exist; neither contains the other's routes.
 
-The gateway document lists, on every operation, the JSON:API error responses of [4.8](#48-success-and-error-documents-and-statuses) (`application/vnd.api+json` and `application/json`), documents `DELETE` as `204`, and describes request bodies as a JSON:API document with a required `data` member and optional `attributes`/`relationships`. A write body lists only writable fields (`in`/`inout`) and marks under `required` the fields declared `publicApi.required`; a response lists only readable ones (`out`/`inout`). Every operation references the security scheme `bearerAuth` (`http` bearer, format `clientId:clientSecret`). The `/api` page loads Scalar `@scalar/api-reference@1.74.0` from jsDelivr, pinned with a `sha384` integrity hash: upgrading it means changing the URL and the hash together in `gateway/src/main.ts`. `ETag`, `If-Match`, `412` and `428` appear in it only once ETP-5766 is merged ([4.5](#45-optimistic-concurrency-etag-and-if-match)).
+The gateway document lists, on every operation, the JSON:API error responses of [4.8](#48-success-and-error-documents-and-statuses) (`application/vnd.api+json` and `application/json`), documents `DELETE` as `204`, and describes request bodies as a JSON:API document with a required `data` member and optional `attributes`/`relationships`. A write body lists only writable fields (`in`/`inout`) and marks under `required` the fields declared `publicApi.required`; a response lists only readable ones (`out`/`inout`). Every operation references the security scheme `bearerAuth` (`http` bearer, format `clientId:clientSecret`). Each resource group lists its basic operations first, then its actions, its child resources and its lookups; the `/api` page ([below](#documentation-page-api)) shows them in that order. `ETag`, `If-Match`, `412` and `428` appear in it only once ETP-5766 is merged ([4.5](#45-optimistic-concurrency-etag-and-if-match)).
 
 | | Etendo-side document | Gateway document |
 |---|---|---|
@@ -1086,7 +1086,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | Built from | Active `ETGO_SF_SPEC` rows (window, process, report), discovery endpoints and the API-key paths | The entities of `public-api/base.v1.json` |
 | Tag filter | `?tag=` accepts `Etendo` and the legacy `EtendoGo` | not applicable |
 | Served at | Not covered by this document | Gateway: `GET /api/openapi.json` and `GET /api/v1/openapi.json` (same document); Scalar documentation page at `/api`; `GET /healthz` |
-| Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must revalidate it (with the `ETag` Express sends) before reuse |
+| Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must ask for it again before reuse. The gateway sends no `ETag` for it, so the answer is always the full document |
 | Authentication to read (gateway) | not applicable | None: these routes are registered on the HTTP adapter outside `PublicApiKeyGuard` |
 
 ### Documentation page (`/api`)
@@ -1101,6 +1101,15 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | Scalar theme | `gateway/public/docs/scalar-theme.css` | Passed as `customCss`. Sets `--scalar-*` variables. Two rules have no variable and depend on Scalar's markup, so check both when its version changes: `.scalar-app` with the elements inside it (`h1`-`h3`, `button`, `input`, `pre`, `code`, `[contenteditable]`), for the heading tracking and the word spacing; and `button.app-exit-button`, the close button of the *Test Request* dialog, which `position: static` moves from the corner of the page to the right end of the dialog's top bar, where Scalar places it in the markup. |
 | Header and notice | `gateway/public/docs/shell.css` | Follow the mode through the `dark-mode` class Scalar puts on `<body>`. A small inline script applies the saved mode (`localStorage.colorMode`, written by Scalar) before Scalar loads. |
 | Fonts, logos, favicon | `gateway/public/docs/` | Inlined in the page as data URIs. The fonts (Plus Jakarta Sans and Space Mono, Regular and Bold) are woff2 subsets with Latin and Spanish characters, about 48 KB in all, under the OFL licenses next to them. The logos are the official files, unmodified. |
+
+**See it locally.** The gateway serves the page, not the SPA, and `local-env up` does not start the gateway: `/api` on the SPA's port answers `Window "api" not found`. Start the gateway from `gateway/`, after `npm install`:
+
+```bash
+npm run build
+GATEWAY_PORT=<free port> NEO_BASE_URL=http://localhost:<tomcat port>/<context path> node dist/main.js
+```
+
+Then open `http://localhost:<free port>/api`. The page itself does not need NEO; *Test Request* does, with an API key of that environment.
 
 **If a CSP is ever attached to `/api`** (none is today), the page needs `script-src https://cdn.jsdelivr.net 'sha256-<hash>'` (the hash of the inline script that applies the saved mode; it changes with the script), `style-src 'unsafe-inline'`, `font-src data:`, `img-src data:` and `connect-src 'self'`. Checked in Chromium with exactly these and `default-src 'none'`: the page renders in both modes and *Test Request* sends its request. The browser still reports one `script-src` violation (`eval`): Scalar tests whether `Function()` is allowed and falls back when it is not, so `'unsafe-eval'` is not needed.
 
