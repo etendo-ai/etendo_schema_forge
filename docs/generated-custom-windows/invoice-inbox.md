@@ -35,16 +35,22 @@ Not in this story:
 ## Organization email (ETP-6522)
 
 The backend `invoice-inbox` flag controls both the window and its email settings API.
-The email card beside Upload shows the saved organization address and copy action.
-Configure opens a dialog for enablement, alias and allowed senders in the active session organization.
+The **Receive invoices by email** card beside Upload places **Configure** and **Email history**
+to the right of the title. The actions wrap on narrow screens. When intake is enabled,
+the next line shows only the saved address and **Copy**. **Configure** shows the active
+organization's name and lets an administrator enable intake, edit the alias and manage allowed senders.
 The server determines the organization for every read. Save includes its ID to reject stale edits after a session switch.
 The domain is fixed. Existing addresses remain in place until Save. Only organizations without an address get a prefilled alias. A saved rename retires the old address.
 Settings → Email History (`/invoice-mail-history`) opens a dedicated administrator page.
 The inbox card links to it. Both locations open the same configuration dialog.
 The menu and route require the Invoice Inbox window, the invoiceInbox capability
 and isAdminOrClientAdmin. The independent Settings page provides a refresh action and 50-row table pages. Each receipt lists sender, date, delivery state and attachment outcomes. The server
-checks organization access. Delivery stays pending until Platform assigns the
-organization's technical user. Accepted attachments enter the same OCR and review
+checks organization access.
+
+The card prompts the administrator to contact support only when intake is enabled and the
+settings API explicitly returns `deliveryReady: false`. After Platform assigns the organization's
+active technical user, **Check status** refreshes the settings and clears the notice.
+Accepted attachments enter the same OCR and review
 flow as manual uploads. See the [email pilot](../ops/invoice-inbox-email-pilot.md).
 
 ## Access gate

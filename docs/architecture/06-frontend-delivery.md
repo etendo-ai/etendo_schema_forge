@@ -137,17 +137,18 @@ VitePWA({
 ```
 
 This means:
-- Registration is injected by the plugin in the built HTML; the app entrypoint does not call `navigator.serviceWorker.register(...)` directly
+- Registration is injected by the plugin in the built HTML as `<script src="/registerSW.js">`; the app entrypoint does not call `navigator.serviceWorker.register(...)` directly
+- That script is `tools/app-shell/public/registerSW.js`, which overrides the one the plugin would generate (the plugin skips emitting its own when the file exists in `publicDir`). It registers `/sw.js` with scope `/` on `load`, like the generated script, but handles a failed `register()`: an `AbortError`/`TimeoutError` (the browser timed out starting the SW) is retried once after 30 s; any other rejection is swallowed with no retry. Nothing is logged (the RUM SDK forwards console errors), so no unhandled rejection reaches RUM, and the app runs without a SW until the next full page load. If the plugin's `base`, `scope` or `filename` change, or the plugin is upgraded, update that file and run `node --test test/pwa.test.js` (builds and checks that `dist/registerSW.js` is the file; CI does not run it)
 - New service workers activate immediately once installed
 - `cleanupOutdatedCaches: true` removes old precache entries on activation
-- The default `maximumFileSizeToCacheInBytes` (2 MiB) applies; assets larger than that (e.g. the app-shell bundle with generated runtime and injected locale dictionaries) are skipped from precache rather than raising the limit, which lengthens the SW install window in production and widens the race window for `useServiceWorker`'s `controllerchange` reload to land mid-navigation (see ETP-4425)
+- `maximumFileSizeToCacheInBytes` is 4 MiB; assets larger than that (e.g. the app-shell bundle with generated runtime and injected locale dictionaries) are skipped from precache rather than raising the limit, which lengthens the SW install window in production and widens the race window for `useServiceWorker`'s `controllerchange` reload to land mid-navigation (see ETP-4425; follow-up: Review PWA precache size against the service worker start timeout)
 - The app polls `registration.update()` on tab focus and route changes; once the controller changes, it reloads automatically
 
 ### Service Worker Lifecycle
 
 ```
 1. First Visit
-   Browser fetches index.html --> injected registerSW.js registers /sw.js
+   Browser fetches index.html --> injected registerSW.js (public/registerSW.js) registers /sw.js
    --> SW installs and precaches all globPattern assets
    --> SW activates and claims the page
    --> App runs normally

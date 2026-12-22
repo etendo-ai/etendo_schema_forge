@@ -2,7 +2,7 @@
  * @covers tools/app-shell/src/components/CopilotWidget.jsx
  */
 // Vitest render tests for CopilotWidget.jsx
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -104,6 +104,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
   XIcon: (p) => <span {...p} />,
+  CircleNotchIcon: (p) => <span {...p} />,
 }));
 
 vi.mock('@/components/ui/button.jsx', () => ({
