@@ -14,9 +14,7 @@ const TEXT_TYPES = new Set(['string', 'text', 'selector']);
 
 // A column with no AD column that only draws a cell (actions, icons) is not data a card can show.
 function isDataColumn(col) {
-  if (!col || !col.key) return false;
-  if (col.type === 'custom' && !col.column) return false;
-  return true;
+  return Boolean(col?.key) && !(col.type === 'custom' && !col.column);
 }
 
 /**
