@@ -325,7 +325,7 @@ session failing).
 The log line is one JSON object (see *Logs* below): `msg` is `model stream error` (stage `stream`),
 `bad request` (stage `request`, `warn`) or `chat request failed` (the other stages), with `request_id`,
 `stage`, `code`, `session` and `error` `{name, statusCode?, url?, stack?}`. `url` is host and path only
-(no query string) and `stack` holds only the `at ...` frames (of the error, or of the first `cause` that has any), without the `Name: message` header.
+(no query string), both found down the chain (`lastError` of a retried call, else `cause`), and `stack` holds only the `at ...` frames (of the error, or of the first error down the chain that has any), without the `Name: message` header.
 **Never logged or returned:** `error.message`, response bodies, request values (the conversation) and
 headers. The browser only receives the fixed `code` and a fixed English text.
 

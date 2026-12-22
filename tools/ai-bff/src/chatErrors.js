@@ -4,7 +4,7 @@
  *
  * The browser only ever receives `{ code, message }` from here, never `error.message`, a response
  * body, request values or headers: those can echo upstream URLs, credentials or conversation
- * content. Classification is duck-typed on `name` / `statusCode` / `cause` (not `instanceof`)
+ * content. Classification is duck-typed on `name` / `statusCode` / `lastError` / `cause` (not `instanceof`)
  * so a minor `@ai-sdk/*` bump does not break it.
  */
 
@@ -24,13 +24,16 @@ export const CHAT_ERROR_MESSAGES = {
 const MALFORMED_NAMES = new Set(['AI_JSONParseError', 'JSONParseError', 'AI_TypeValidationError', 'TypeValidationError', 'AI_InvalidResponseDataError', 'AI_NoObjectGeneratedError']);
 const TIMEOUT_NAMES = new Set(['TimeoutError', 'AbortError']);
 
-/** Walk `error` and its `cause` chain (bounded) and return the first match of `pick`. */
+/**
+ * Walk `error` and its chain (bounded) and return the first match of `pick`. The chain follows
+ * `lastError` (the SDK's `AI_RetryError` has no `cause`) and otherwise `cause`.
+ */
 function inChain(error, pick) {
   let current = error;
   for (let depth = 0; current && typeof current === 'object' && depth < 5; depth++) {
     const found = pick(current);
     if (found !== undefined) return found;
-    current = current.cause;
+    current = current.lastError ?? current.cause;
   }
   return undefined;
 }

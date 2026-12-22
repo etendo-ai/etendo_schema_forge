@@ -3,6 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RetryError } from 'ai';
 import { classifyChatError, logChatFailure, CHAT_ERROR_MESSAGES } from '../src/chatErrors.js';
 import { captureLog } from './captureLog.js';
 
@@ -39,6 +40,25 @@ test('finds the status and timeout in the cause chain and keeps upstream failure
   assert.equal(classifyChatError(apiError(401), 'provider').status, 502);
   assert.equal(classifyChatError(new Error('x'), 'request').status, 400);
 });
+
+for (const [status, code] of [[429, 'provider_rate_limited'], [503, 'provider_unavailable']]) {
+  test(`a RetryError around a ${status} keeps its classification, status and url`, (t) => {
+    const lines = captureLog(t);
+    const last = Object.assign(apiError(status), {
+      message: 'secret-token',
+      url: 'https://opencode.ai/zen/go/v1/chat/completions?key=secret-token',
+      responseBody: 'private prompt',
+    });
+    const error = new RetryError({ message: `Failed after 3 attempts. Last error: ${last.message}`, reason: 'maxRetriesExceeded', errors: [last, last, last] });
+
+    assert.equal(classifyChatError(error, 'stream').code, code);
+    logChatFailure({ stage: 'stream', code, error });
+
+    assert.equal(lines[0].error.statusCode, status);
+    assert.equal(lines[0].error.url, 'opencode.ai/zen/go/v1/chat/completions');
+    assert.doesNotMatch(JSON.stringify(lines), /secret-token|private prompt/);
+  });
+}
 
 test('logChatFailure writes the cause without message, body, request values or query string', (t) => {
   const lines = captureLog(t);
