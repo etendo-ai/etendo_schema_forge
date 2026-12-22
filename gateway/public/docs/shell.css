@@ -28,6 +28,8 @@ body {
   background: var(--shell-background);
   color: var(--shell-text);
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  /* The space of Plus Jakarta Sans is narrow (.17em). */
+  word-spacing: .06em;
 }
 /* The logo keeps a clear space of one symbol height on its four sides. */
 .etendo-header {
@@ -47,6 +49,7 @@ body {
   font-weight: 700;
   letter-spacing: -.02em;
   padding-left: 24px;
+  word-spacing: .1em;
 }
 .etendo-beta {
   background: var(--shell-badge-background);

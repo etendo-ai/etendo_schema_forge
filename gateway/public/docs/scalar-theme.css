@@ -1,6 +1,6 @@
 /* etendo.ai theme for Scalar, passed to it as `customCss`.
    Only Scalar's documented --scalar-* variables, plus element selectors for the heading
-   tracking, which has no variable. */
+   tracking and the word spacing, which have no variable. Code keeps its own spacing. */
 :root {
   --scalar-font: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --scalar-font-code: "Space Mono", ui-monospace, monospace;
@@ -61,4 +61,11 @@
   --scalar-focus-color: #b3a1ff;
   --scalar-sidebar-item-active-background: #322d49;
 }
-.scalar-app :is(h1, h2, h3) { letter-spacing: -.02em; }
+.scalar-app { word-spacing: .06em; }
+.scalar-app :is(button, input) { word-spacing: inherit; }
+.scalar-app :is(h1, h2, h3) { letter-spacing: -.02em; word-spacing: .1em; }
+.scalar-app :is(pre, code, [contenteditable]) { word-spacing: normal; }
+/* The one internal Scalar class used here: the close button of the Test Request dialog is
+   hardcoded white on light gray (about 2:1) and has no variable. Check it on upgrades. */
+.scalar-app button.app-exit-button { background: #1b1a1f; color: #fff; }
+.scalar-app button.app-exit-button:hover { background: #34333c; }

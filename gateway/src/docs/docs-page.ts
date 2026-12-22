@@ -31,6 +31,9 @@ export function renderDocsPage(): string {
     // Scalar shows these two only on local hosts; both send the document to its services.
     agent: { disabled: true },
     showDeveloperTools: 'never',
+    // "Open API Client" leads to client.scalar.com, where users could enter their API key.
+    // Test Request keeps working: it opens on this page.
+    hideClientButton: true,
     customCss: readAsset('scalar-theme.css').toString('utf8'),
   });
 
@@ -59,7 +62,7 @@ ${readAsset('shell.css').toString('utf8')}
   <header class="etendo-header">
     <img class="etendo-logo etendo-logo-light" src="${dataUri('etendoai-horizontal-black.svg', 'image/svg+xml')}" alt="etendo.ai">
     <img class="etendo-logo etendo-logo-dark" src="${dataUri('etendoai-horizontal-color.svg', 'image/svg+xml')}" alt="etendo.ai">
-    <span class="etendo-title">Go Public API</span>
+    <span class="etendo-title">Public API</span>
     <span class="etendo-beta">Beta</span>
   </header>
   <div class="etendo-notice">This API is in beta. The contract and limits may change while the public API is being validated.</div>
@@ -69,8 +72,9 @@ ${readAsset('shell.css').toString('utf8')}
 }
 
 /**
- * Serves the page on both documentation paths. They have no app-session guard and need
- * no API key; data operations under /api/v1 still do (PublicApiKeyGuard).
+ * Serves the page on /api, its public address, and on /docs, an alias that only works when
+ * the gateway is reached directly. Neither has an app-session guard or needs an API key;
+ * data operations under /api/v1 still do (PublicApiKeyGuard).
  */
 export function registerDocsRoutes(adapter: HttpAdapterLike): void {
   const page = renderDocsPage();

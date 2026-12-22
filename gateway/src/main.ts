@@ -39,7 +39,7 @@ API keys are scoped to the tenant, organization, role, and operations assigned t
 
 ### 2. Authorize Scalar
 
-Open \`/api\` or \`/docs\`, select **Authorize**, and enter the credential as:
+Open \`/api\`, select **Authorize**, and enter the credential as:
 
 \`\`\`text
 <clientId>:<clientSecret>
