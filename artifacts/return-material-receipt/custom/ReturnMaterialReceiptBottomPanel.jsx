@@ -4,6 +4,8 @@ import { LinesBottomSection, LinesEmptyState } from '@/components/contract-ui';
 import { useUI } from '@/i18n';
 import RelatedDocuments from './RelatedDocuments';
 import ImportFromShipmentModal from '@/windows/custom/return-material-receipt/ImportFromShipmentModal';
+import { REFRESHING_IMPORT_SAVE_OPTIONS } from '@/windows/custom/shared/importSaveOptions.js';
+import { useSingleFlight } from '@/windows/custom/shared/useSingleFlight.js';
 
 export default function ReturnMaterialReceiptBottomPanel(props) {
   // Import-only lines (ETP-4462): this window sets `window.maxDetailLines: 0`,
@@ -15,9 +17,9 @@ export default function ReturnMaterialReceiptBottomPanel(props) {
   // doubling the empty state's own import button, and on draft + business
   // partner to avoid an empty bordered strip on completed documents
   // (ReturnReceiptLineActions self-gates on the same condition).
-  // No refresh callback exists in DetailView's bottomSection contract, so a
-  // successful import falls back to a full reload (same pattern as
-  // ConfirmWithCreditButtonBase / BulkDocumentAction).
+  // DetailView's bottomSection slot hands over `onSave` (saves unsaved header
+  // edits before the import modal opens) and `onRefresh` (re-reads the record
+  // and its lines in place after a successful import).
   const hasLines = Array.isArray(props.lines) && props.lines.length > 0;
   const showImportTrigger = hasLines && props.data?.documentStatus === 'DR' && props.data?.businessPartner;
   return (
@@ -39,7 +41,8 @@ export default function ReturnMaterialReceiptBottomPanel(props) {
             recordId={props.recordId}
             token={props.token}
             apiBaseUrl={props.apiBaseUrl}
-            onRefresh={() => window.location.reload()}
+            onRefresh={props.onRefresh}
+            onSave={props.onSave}
           />
         </div>
       )}
@@ -65,13 +68,14 @@ function ReturnReceiptLinesEmptyState({ data, onAddLine, recordId, token, apiBas
     onForceOpenHandled?.();
   }, [forceOpen, onForceOpenHandled]);
 
-  const handleImportClick = async () => {
+  const handleImportClick = useSingleFlight(async () => {
     if (onSave) {
-      const ok = await onSave();
+      // An already saved, unedited draft is not saved again; a new one is still created first.
+      const ok = await onSave('order', REFRESHING_IMPORT_SAVE_OPTIONS);
       if (!ok) return;
     }
     setShowModal(true);
-  };
+  });
 
   const importButton = bpId ? (
     <button
@@ -127,13 +131,13 @@ const ReturnReceiptLineActions = forwardRef(function ReturnReceiptLineActions(
     onForceOpenHandled?.();
   }, [forceOpen, onForceOpenHandled]);
 
-  const handleImportClick = async () => {
+  const handleImportClick = useSingleFlight(async () => {
     if (onSave) {
       const ok = await onSave();
       if (!ok) return;
     }
     setShowModal(true);
-  };
+  });
 
   useImperativeHandle(ref, () => ({ openImportModal: handleImportClick }), [onSave]);
 

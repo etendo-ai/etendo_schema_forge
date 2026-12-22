@@ -463,7 +463,7 @@ Injects custom components into specific structural slots of `DetailView`. Each k
 | `topbarSecondary` | `topbarSecondary={X}` | Left side of detail topbar, before Save/Confirm — see §3b | `data`, `recordId`, `token`, `apiBaseUrl`, `api`, `onProcess`, `onRefresh`, `onSave`, `isDirty`, `saveGate` |
 | `topbarRight` | `topbarRight={X}` | Right side of detail topbar (replaces status badge), after Save/Confirm | `data`, `recordId`, `token`, `apiBaseUrl`, `api`, `onProcess`, `onRefresh`, `onSave`, `isDirty`, `saveGate` |
 | `subHeader` | `headerContent={(data) => <X data={data} />}` | Full-width strip between the toolbar and the form — the first child of the detail content container | `data` |
-| `bottomSection` | `bottomSection={X}` | Bottom of detail view (replaces totals + footer) | `recordId`, `data`, `token`, `apiBaseUrl`, `api`, `summary`, `notesField`, `onFieldChange`, `notesFocused`, `setNotesFocused`, `onHeaderRefresh` (re-reads the header totals after the panel writes a child row itself, as the custom tabs' prop — ETP-6284, used by purchase-invoice's import-tax card), `savedData` (the last SAVED header record, `hook.selected`, `null` while new; `data` is the edited one — compare them to tell an unsaved header change, ETP-6284: purchase-invoice keeps its import-tax card read-only until the import check is saved) |
+| `bottomSection` | `bottomSection={X}` | Bottom of detail view (replaces totals + footer) | `recordId`, `data`, `token`, `apiBaseUrl`, `api`, `summary`, `notesField`, `onFieldChange`, `notesFocused`, `setNotesFocused`, `onHeaderRefresh` (re-reads the header totals after the panel writes a child row itself, as the custom tabs' prop — ETP-6284, used by purchase-invoice's import-tax card), `savedData` (the last SAVED header record, `hook.selected`, `null` while new; `data` is the edited one — compare them to tell an unsaved header change, ETP-6284: purchase-invoice keeps its import-tax card read-only until the import check is saved), `onRefresh` (drops the entity cache and re-reads the record and its lines in place), `onSave` (saves the header only when it is dirty; resolves `false` when that save fails) |
 | `sidePanel` | `sidePanel={X}` | Right-side panel alongside the detail form | `recordId`, `data`, `token`, `apiBaseUrl` |
 | `sidePanelStyle` | `sidePanelStyle={…}` | CSS style for the side panel container | — (style object, not a component) |
 | `sidebarFormScrollPaddingX` | `sidebarFormScrollPaddingX=""` (DetailView prop, opt-in, hand-built windows only) | Replaces the detail content column's padding when the window HAS a side panel / sidebar (default there: `px-2 pb-2` inline/compact, `pr-2` otherwise). `""` removes it. Ignored without a sidebar; independent of `formScrollPaddingX`. | — (string) |
@@ -1214,6 +1214,11 @@ It replaces the pre-ETP-4972 `LinesSelectionBar` (kept only as a one-line
 re-export shim, `LinesSelectionBar.jsx → SelectionToolbar.jsx`, for stragglers
 importing the old filename — do not add new imports of it).
 
+**When `DetailView` offers it on the primary lines** (`shouldShowInlineDeleteToolbar`, inlineEditable layout):
+the lines entity allows DELETE, the document is not read-only, and either the add-line area is shown or the
+window declares an `addLineGuard`. A guard limits adding lines, so an import-only window
+(`window.maxDetailLines: 0`) keeps bulk delete.
+
 **Architecture — a true viewport-fixed portal, not an anchored one.** The old
 `LinesSelectionBar` was portaled to `document.body` with `position: fixed`,
 but its `top`/`left` came from `getBoundingClientRect()` on a sentinel
@@ -1731,7 +1736,8 @@ export default function MyBottomPanel(props) {
           recordId={props.recordId}
           token={props.token}
           apiBaseUrl={props.apiBaseUrl}
-          onRefresh={() => window.location.reload()}
+          onRefresh={props.onRefresh}
+          onSave={props.onSave}
         />
       )}
       <LinesBottomSection {...props} />
@@ -1744,7 +1750,9 @@ export default function MyBottomPanel(props) {
 
 **Split tax rows (`LinesBottomSection` / `DocumentTotalsPanel`, ETP-6284).** Optional props `splitTaxRows` (`[{ key, label, amount }]`) and `taxLabelWhenSplit` show document-level tax amounts no line carries on rows of their own: the tax row is labelled `taxLabelWhenSplit`, each non-zero entry follows as `totals-row-tax-<key>`. On the persisted baseline they are inside the grand total, so the tax row shows the rest; the live recompute while a line is edited never contains them, so there they are added to the Total and the rows stay visible. Empty or all-zero → the single generic tax row. Purchase-invoice uses the split rows for the manual import tax lines of an import with DUA (`docs/generated-custom-windows/purchase-invoice.md`).
 
-Gate the trigger on `lines.length > 0` (with no lines, the empty state already shows its own import button) plus the trigger's own visibility conditions (draft status + business partner above), so completed documents don't render an empty strip. **Known limitations** of this path: `DetailView`'s `bottomSection` contract passes no refresh callback and no save-header hook (`onSave`), so the trigger cannot save a dirty header before importing and must refresh via `window.location.reload()` after a successful import.
+Gate the trigger on `lines.length > 0` (with no lines, the empty state already shows its own import button) plus the trigger's own visibility conditions (draft status + business partner above), so completed documents don't render an empty strip. The trigger awaits `onSave` before opening its picker (a falsy result means the save failed: do not open) and calls `onRefresh` after a successful import. Never reload the page. Guard the trigger against a second click while that save is pending (`useSingleFlight`, `@/windows/custom/shared/useSingleFlight.js`).
+
+**Empty-state import button (`linesEmptyState`'s `onSave(modalType, options)`).** By default it saves an existing record and resolves `true` whether or not the save worked, and creates and re-opens a new one through `forceOpen`. Two opt-in options change that for an existing record: `skipSaveWhenClean` skips the save when the header has no edits, and `abortOnFailedSave` resolves `false` when the save fails, so the picker stays closed. A popup that refreshes the record after importing passes both (`REFRESHING_IMPORT_SAVE_OPTIONS`, `@/windows/custom/shared/importSaveOptions.js`; remittance and the two return windows), because that refresh would discard unsaved header edits.
 
 **Custom empty states MUST forward `canAddLine`.** A Pattern B empty state that omits the prop silently falls back to the shared component's default (`canAddLine = true`) and re-enables the manual button:
 
@@ -4394,14 +4402,13 @@ Dismissible), centred at the bottom.
 - **Per-spec wording of the save toast** (no window code): `useEntity`'s `getSaveSuccessMessage(isNew, ui, specName)`
   prefers a `recordCreated.<spec>` / `recordSaved.<spec>` entry of the locale files over «Registro creado» /
   «Registro guardado».
-- **Notifications across a page reload:** a caller that ends with `window.location.reload()` (the remittance bottom panel,
-  because `DetailView`'s `bottomSection` has no refresh callback) kills any toast raised just before. Use
+- **Notifications across a page reload:** a caller that ends with `window.location.reload()` (the fallback of the
+  remittance line refresh in `RemittanceFileCard.jsx`) kills any toast raised just before. Use
   `notifyAfterReload(tone, message, { content?, duration? })`: it parks the notification in `sessionStorage` (key
   `sf.pendingNotifications`, every storage access in try/catch; with storage unavailable it shows the toast at once), and
   `flushPendingNotifications()` — run ~300ms after mount by `useNotificationStyle('centered')`, once the style is on, so
   the Toaster is already listening — shows each parked entry once through `notify`, discarding entries older than 30s. It
-  never throws. Only a caller that really reloads should use it; otherwise the toast would wait for the next page load
-  (`SelectDueItemsModal` takes a `reloadsAfterSuccess` prop for that reason).
+  never throws. Only a caller that really reloads should use it; otherwise the toast would wait for the next page load.
 - **Sonner sizing override** (`src/index.css`, «ETP-6516»): sonner sizes its toaster at 356px and anchors a custom toast to
   the toaster's left edge, which would clip / off-centre a wider Alert. For `[data-x-position='center']` toasters (which
   exist only while a `bottom-center` toast does; the app's Toaster is bottom-right) the toaster spans `100vw - 32px`, each
