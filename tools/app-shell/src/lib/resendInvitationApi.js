@@ -45,7 +45,7 @@ export async function resendInvitation(userId, language) {
  * ETP-6733 — withdraws the invitation `userId` has not answered (`PENDING`, `SENT`,
  * `DELIVERY_FAILED`, expired or not) and switches the user off, freeing its seat. Refused with
  * `INVITATION_NOT_REVOCABLE` for an accepted, declined, left or already revoked one. See
- * `CompanyInvitationService#revokeInvitation`.
+ * `CompanyInvitationRevocation#revokeInvitation`.
  *
  * @param {string} userId - AD_User_ID of the invited user.
  * @returns {Promise<{status: 'success', invitation: {email: string, status: 'REVOKED'}}>}

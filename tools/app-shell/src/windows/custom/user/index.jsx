@@ -38,7 +38,7 @@ const RESENDABLE_INVITATION_STATUSES = new Set(['PENDING', 'SENT', 'EXPIRED', 'D
 // is not resendable, as before ETP-6733.
 const REACTIVATION_FIRST_STATUSES = new Set(['DECLINED', 'LEFT', 'REVOKED']);
 // ETP-6733 — invitations the invitee has not answered, expired or not: the ones "Revoke
-// invitation" withdraws (CompanyInvitationService#revokeInvitation).
+// invitation" withdraws (CompanyInvitationRevocation#revokeInvitation).
 const REVOCABLE_INVITATION_STATUSES = new Set(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED']);
 
 export function isRevocable(data) {

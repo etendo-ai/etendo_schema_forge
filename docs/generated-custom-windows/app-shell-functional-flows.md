@@ -491,7 +491,7 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
 
 - **Where:** `tools/app-shell/src/pages/MyCompaniesPage.jsx` (`PendingInvitation`), API client
   `tools/app-shell/src/lib/myCompanies/api.js` (`answerInvitation`). Backend:
-  `CompanyInvitationService#acceptInvitationForAccount` / `#declineInvitationForAccount` in
+  `CompanyInvitationAnswers#accept` / `#decline` in
   `com.etendoerp.go`.
 - **What the user sees:** every open invitation (`PENDING`/`SENT`, not past `expiresAt`) is a notice
   with **Accept** (`my-companies-invitation-accept-<id>`) and **Decline**
