@@ -1603,6 +1603,10 @@
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js"
           },
           {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/narrowReport.vitest.js",
+            "note": "Journal and General Ledger filters applied to loaded lines, and the contract SQL clauses they repeat."
+          },
+          {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicReportView.vitest.jsx"
           },
           {
