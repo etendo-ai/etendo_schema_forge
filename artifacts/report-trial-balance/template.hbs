@@ -56,6 +56,11 @@
 .tb-tree .period-group { text-align: center; }
 .tb-tree .cell-amount { white-space: nowrap; }
 .tb-tree .cmp-against { display: block; font-weight: 400; font-size: 0.85em; }
+/* ETP-6293 by month / quarter: 8 pt like the other period PDFs (ETP-6239), one row never split across pages. */
+.tb-periods th, .tb-periods td { font-size: 8pt; }
+.tb-periods th.period-group[colspan="4"] { text-align: center; }
+.tb-periods tr { page-break-inside: avoid; }
+.period-note { margin-top: 3mm; font-size: 8pt; color: #475569; }
 {{/if}}
 </style>
 </head>
@@ -75,6 +80,45 @@
 
 
 {{#if meta.chartTotals}}
+  {{#if (eq meta.params.periodTotal 'false')}}
+  {{!-- ETP-6293: by month / quarter, one closing balance per period (+ Comparado / Var. with a comparison), no range
+        column (the last period ends at Hasta). One table per page of periods (periodPages, at most 8 a page, measured
+        to fit -12.345.678,90 at 8 pt in 26 mm columns, Nº at 20 mm and Nombre the rest, 9 overflow; 2 a page with a
+        comparison), Nº and Nombre on every page. --}}
+  {{#each (periodPages meta.columnPages meta.columnPageSize 8 'false') as |page|}}
+  <table class="report-table tb-tree tb-periods" style="table-layout: fixed;{{#unless @first}} page-break-before: always;{{/unless}}">
+    <colgroup>
+      <col style="width:20mm"><col>
+      {{#each page}}{{#if (periodMode @root.meta.params.compareMode)}}<col style="width:26mm"><col style="width:26mm"><col style="width:26mm"><col style="width:20mm">{{else}}<col style="width:26mm">{{/if}}{{/each}}
+    </colgroup>
+    <thead>
+      <tr>
+        <th rowspan="2">{{@root.meta.labels.account_no}}</th>
+        <th rowspan="2">{{@root.meta.labels.account_name}}</th>
+        {{#each page as |idx|}}<th class="cell-amount period-group" colspan="{{#if (periodMode @root.meta.params.compareMode)}}4{{else}}1{{/if}}">{{periodLabel (lookup @root.meta.periods idx) @root.meta.params.columns @root.meta.locale @root.meta.labels.T}}</th>{{/each}}
+      </tr>
+      <tr>
+        {{#each page as |idx|}}<th class="cell-amount">{{@root.meta.labels.closing_balance}}</th>{{#if (periodMode @root.meta.params.compareMode)}}<th class="cell-amount">{{@root.meta.labels.periodCompared}}<span class="cmp-against">{{periodCompared @root.meta.params.periods idx (periodMode @root.meta.params.compareMode) @root.meta.params.columns @root.meta.locale}}</span></th><th class="cell-amount">{{@root.meta.labels.periodVarAmount}}</th><th class="cell-amount">{{@root.meta.labels.periodVarPct}}</th>{{/if}}{{/each}}
+      </tr>
+    </thead>
+    <tbody>
+      {{#each @root.rows as |row|}}
+      <tr class="tree-row{{#if row.isDimension}} dim-row{{else}}{{#ifCond row.elementlevel '!==' 'S'}} heading{{/ifCond}}{{/if}}">
+        <td>{{row.value}}</td>
+        <td style="padding-left: calc(4px + {{row.indent}} * 12px);">{{row.name}}</td>
+        {{#each page as |idx|}}{{#with (lookup row.cells idx) as |cell|}}<td class="cell-amount">{{formatCurrency cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode)) as |ref|}}<td class="cell-amount">{{formatCurrency ref.amount}}</td><td class="cell-amount">{{formatCurrency ref.variationAmount}}</td><td class="cell-amount">{{#if ref.variationPct}}{{formatCurrency ref.variationPct}} %{{else}}{{#ifCond ref.variationPct '===' 0}}{{formatCurrency ref.variationPct}} %{{/ifCond}}{{/if}}</td>{{/with}}{{/if}}{{/with}}{{/each}}
+      </tr>
+      {{/each}}
+      <tr class="acct-total">
+        <td colspan="2">{{@root.meta.ui.total}}</td>
+        {{#each page as |idx|}}{{#with (lookup @root.meta.chartTotals idx) as |cell|}}<td class="cell-amount">{{formatCurrency cell.closing.amount}}</td>{{#if (periodMode @root.meta.params.compareMode)}}{{#with (lookup cell.closing (periodMode @root.meta.params.compareMode)) as |ref|}}<td class="cell-amount">{{formatCurrency ref.amount}}</td><td class="cell-amount">{{formatCurrency ref.variationAmount}}</td><td class="cell-amount">{{#if ref.variationPct}}{{formatCurrency ref.variationPct}} %{{else}}{{#ifCond ref.variationPct '===' 0}}{{formatCurrency ref.variationPct}} %{{/ifCond}}{{/if}}</td>{{/with}}{{/if}}{{/with}}{{/each}}
+      </tr>
+    </tbody>
+  </table>
+  {{/each}}
+  {{#if meta.notes.hiddenCount}}<div class="period-note">{{#ifCond meta.notes.hiddenCount '===' 1}}{{meta.labels.periodHiddenPreOne}} 1 {{meta.labels.periodHiddenPostOne}}{{else}}{{meta.labels.periodHiddenPre}} {{meta.notes.hiddenCount}} {{meta.labels.periodHiddenPost}}{{/ifCond}}</div>{{/if}}
+  {{#if meta.notes.hasPartial}}<div class="period-note">{{meta.labels.periodPartial}}</div>{{/if}}
+  {{else}}
   <table class="report-table tb-tree" style="table-layout: auto;">
     <thead>
       <tr>
@@ -123,6 +167,7 @@
   {{#if meta.chartBalance}}{{#unless meta.chartBalance.balanced}}
   <div class="period-note">{{meta.labels.unbalanced}} {{formatCurrency meta.chartBalance.debitCreditDiff}}</div>
   {{/unless}}{{/if}}
+  {{/if}}
   {{else}}
   {{#ifCond meta.params.groupBy '!==' ''}}
   {{#each meta.tbGroups}}

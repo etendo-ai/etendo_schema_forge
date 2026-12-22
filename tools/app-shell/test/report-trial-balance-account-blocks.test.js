@@ -524,3 +524,96 @@ describe('report-trial-balance — chart-tree headers with the real label pipeli
     }
   });
 });
+
+// ── Part 5 (ETP-6293): Mes / Trimestre — one closing column per period, no range column ───────
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct'];
+const periodCell = (n) => ({ opening: { amount: 1 }, debit: { amount: 2 }, credit: { amount: 3 }, closing: { amount: n, sly: { amount: n / 2, variationAmount: n / 2, variationPct: 100 } } });
+
+// A period-mode answer: idx 0 is the whole range (never shown), idx 1..n the months.
+function renderPeriods(file, { count = 3, mode = 'none', periodTotal = 'false' } = {}) {
+  const pad = (i) => String(i).padStart(2, '0');
+  const periods = [{ idx: 0, dateFrom: '2026-01-01', dateTo: '2026-10-31' }];
+  for (let i = 1; i <= count; i += 1) periods.push({ idx: i, dateFrom: `2026-${pad(i)}-01`, dateTo: `2026-${pad(i)}-28` });
+  const idxs = periods.map((p) => p.idx);
+  const size = mode === 'none' ? idxs.length : 2;
+  const columnPages = [];
+  for (let i = 0; i < idxs.length; i += size) columnPages.push(idxs.slice(i, i + size));
+  const tuples = periods.map((p) => `${p.dateFrom}..${p.dateTo}|${p.dateFrom.replace('2026', '2025')}..${p.dateTo.replace('2026', '2025')}|x..y`).join(',');
+  return renderChart(file, {
+    realLabels: true,
+    mode,
+    tweak: ({ rows, meta }) => {
+      rows.splice(0, rows.length, { value: '430', account_value: '430', name: 'Clientes', elementlevel: 'S', indent: 0, cells: periods.map((p) => periodCell(100 + p.idx)) });
+      Object.assign(meta, { periods, columnPages, columnPageSize: size, chartTotals: periods.map((p) => periodCell(900 + p.idx)), notes: { hasPartial: false, hiddenCount: 0 } });
+      meta.params = { columns: 'month', compareMode: mode, periodTotal, periods: tuples, dateFrom: '2026-01-01', dateTo: '2026-10-31' };
+    },
+  });
+}
+
+describe('report-trial-balance — period columns, PDF (ETP-6293)', () => {
+  it('one period group per period, closing only, no range column, totals per period', () => {
+    const html = renderPeriods('template.hbs');
+    assert.equal((html.match(/class="cell-amount period-group"/g) || []).length, 3);
+    for (const m of ['ene 26', 'feb 26', 'mar 26']) assert.match(html, new RegExp(`>${m}<`));
+    assert.equal((html.match(/<table/g) || []).length, 1);
+    for (const v of ['101,00', '102,00', '103,00', '901,00', '902,00', '903,00']) assert.match(html, new RegExp(v));
+    assert.doesNotMatch(html, /Missing helper|undefined|NaN/);
+    assert.doesNotMatch(html, /1\.01,00|100,00 <|>1,00</, 'no opening/range values');
+  });
+
+  it('a comparison adds Comparado with the compared label, Var. and Var. % to each period', () => {
+    const html = renderPeriods('template.hbs', { mode: 'sly' });
+    assert.match(html, /Comparado<span class="cmp-against">ene 25</);
+    assert.match(html, /Comparado<span class="cmp-against">feb 25</);
+    assert.match(html, /50,50/);
+  });
+
+  it('ten periods without a comparison split into two tables of five', () => {
+    const html = renderPeriods('template.hbs', { count: 10 });
+    assert.equal((html.match(/<table class="report-table tb-tree tb-periods"/g) || []).length, 2);
+    assert.equal((html.match(/class="cell-amount period-group"/g) || []).length, 10);
+  });
+
+  it('without periodTotal false the template keeps the range column (Total mode as before)', () => {
+    const html = renderPeriods('template.hbs', { periodTotal: '' });
+    assert.doesNotMatch(html, /<table class="report-table tb-tree tb-periods"/);
+    assert.match(html, /<table class="report-table tb-tree"/);
+    assert.equal((html.match(/class="cell-amount period-group"/g) || []).length, 3, 'debit, credit and closing group headers');
+  });
+});
+
+describe('report-trial-balance — period columns, Excel and CSV (ETP-6293)', () => {
+  it('Excel: header and cells per period in order, no range column', () => {
+    const x = renderPeriods('template-excel.hbs');
+    const heads = [...x.matchAll(/<th>([^<]*)/g)].map((m) => m[1]);
+    assert.deepEqual(heads, ['Nº Cuenta', 'Nombre', 'Nivel', 'ene 26', 'feb 26', 'mar 26']);
+    const row = x.match(/<tr>[\s\S]*?<\/tr>/g)[1];
+    assert.deepEqual([...row.matchAll(/>(10\d)<\/td>/g)].map((m) => m[1]), ['101', '102', '103']);
+    assert.match(x, /<td>Total<\/td>/);
+    assert.doesNotMatch(x, /Missing helper|undefined|NaN/);
+  });
+
+  it('Excel: a comparison names the compared period in the header', () => {
+    const heads = [...renderPeriods('template-excel.hbs', { mode: 'sly' }).matchAll(/<th>([^<]*)/g)].map((m) => m[1]);
+    assert.ok(heads.includes('ene 26 Comparado (ene 25)'), heads.join('|'));
+  });
+
+  it('CSV: header, row and total row per period', () => {
+    const lines = renderPeriods('template-csv.hbs').trim().split('\n');
+    assert.deepEqual(lines, ['Nº Cuenta;Nombre;Nivel;ene 26;feb 26;mar 26', '430;Clientes;S;101,00;102,00;103,00', ';Total;;901,00;902,00;903,00']);
+  });
+
+  it('CSV: a comparison adds Comparado (period), Var. and Var. % per period', () => {
+    const header = renderPeriods('template-csv.hbs', { mode: 'sly' }).split('\n')[0];
+    assert.match(header, /^Nº Cuenta;Nombre;Nivel;ene 26;ene 26 Comparado \(ene 25\);ene 26 Var\.;ene 26 Var\. %;feb 26;/);
+  });
+});
+
+describe('report-trial-balance — contract (ETP-6293)', () => {
+  it('marks only the closing column for months / quarters and hides a columns param without a range total', () => {
+    assert.deepEqual(CONTRACT.amountColumns.filter((a) => a.period).map((a) => a.field), ['closing']);
+    const columns = CONTRACT.parameters.find((p) => p.name === 'columns');
+    assert.equal(columns.hidden, true);
+    assert.equal(columns.periodTotal, false);
+  });
+});
