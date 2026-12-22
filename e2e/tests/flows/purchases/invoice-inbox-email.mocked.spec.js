@@ -26,6 +26,7 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
       updates.push({ org: params.get('orgId'), ...body });
       if (body.localPart === 'taken') return route.fulfill({ status: 409, json: { code: 'alias_taken' } });
       settings.enabled = body.enabled;
+      settings.deliveryReady = true;
       settings.address = body.localPart + '@' + settings.domain;
     }
     if (request.method() === 'GET' && params.has('orgId')) return route.fulfill({ status: 400 });
@@ -39,8 +40,11 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
   await page.getByTestId('menu-item-invoice-inbox').click();
   await page.mouse.move(900, 700);
   const card = page.getByTestId('invoice-inbox-email-card');
-  await expect(card).toContainText(settings.orgName, { timeout: 15000 });
-  await card.getByRole('button', { name: /configur|settings/i }).click();
+  const configure = card.getByRole('button', { name: /configur|settings/i });
+  const openHistory = card.getByRole('button', { name: /histor/i });
+  await expect(configure).toBeVisible({ timeout: 15000 });
+  await expect(card).not.toContainText(settings.orgName);
+  await configure.click();
   const dialog = page.getByRole('dialog');
   const alias = dialog.locator('input:not([type=checkbox])');
   await expect(alias).toHaveValue(settings.suggestedLocalPart);
@@ -60,7 +64,30 @@ test('Invoice Inbox retries an unavailable alias and opens receipt history for t
   expect(updates).toEqual(['taken', 'purchases'].map((localPart) => ({
     org: MOCK_ORG_ID, localPart, enabled: true, senders: [],
   })));
-  await card.getByRole('button', { name: /histor/i }).click();
+  await test.step('keeps the actions beside the title on wide screens and wraps inside a narrow card', async () => {
+    const originalSize = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const address = card.getByText(settings.address, { exact: true });
+    const copy = card.getByRole('button', { name: /copiar|copy/i });
+    const [title, config, historyButton, email, copyButton] = await Promise.all(
+      [card.getByRole('heading'), configure, openHistory, address, copy].map((locator) => locator.boundingBox()),
+    );
+    const center = (box) => box.y + box.height / 2;
+    const rightEdge = await card.evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+    expect(config.x).toBeGreaterThan(title.x + title.width);
+    expect(historyButton.x).toBeGreaterThan(config.x + config.width);
+    expect(Math.abs(historyButton.x + historyButton.width - rightEdge)).toBeLessThan(2);
+    expect(Math.abs(center(config) - center(title))).toBeLessThan(2);
+    expect(Math.abs(center(historyButton) - center(title))).toBeLessThan(2);
+    expect(email.y).toBeGreaterThan(historyButton.y + historyButton.height);
+    expect(Math.abs(center(copyButton) - center(email))).toBeLessThan(2);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(copy).toBeVisible();
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.setViewportSize(originalSize);
+  });
+  await openHistory.click();
   const history = page.getByTestId('invoice-mail-history');
   await expect(page).toHaveURL(/\/invoice-mail-history(?:[?#]|$)/);
   await expect(history).toBeVisible();
