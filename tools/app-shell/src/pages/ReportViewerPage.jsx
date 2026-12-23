@@ -27,6 +27,7 @@ import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchS
 import { SearchPopup, SEARCH_POPUP_PAGE_SIZE } from '@/components/contract-ui/SearchPopup.jsx';
 import { ViewToggle } from '@/components/contract-ui/ListView.jsx';
 import { attachReportActionBridge } from '@/components/reports/reportActionBridge.js';
+import { reportFrameSandbox, printReportHtml } from '@/components/reports/reportFrame.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 
@@ -1161,7 +1162,7 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
         {error && (
           <div className="absolute inset-0 flex items-center justify-center text-destructive text-sm px-8 text-center">{error}</div>
         )}
-        <iframe ref={iframeRef} title={ui('detailReport')} className="w-full h-full border-0" />
+        <iframe ref={iframeRef} title={ui('detailReport')} sandbox={reportFrameSandbox()} className="w-full h-full border-0" />
       </div>
     </div>
   );
@@ -1219,6 +1220,8 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
 
   useEffect(() => {
     const handler = (e) => {
+      // The report bridge posts from this app; anything from another origin is not ours.
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === 'aging-drilldown' && e.data.bpId) {
         setDrillDownBp({ id: e.data.bpId, name: e.data.bpName || '' });
       } else if (e.data?.type === 'trial-balance-drilldown' && e.data.accountId) {
@@ -1512,9 +1515,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
     if (iframeRef.current?.contentDocument?.body?.innerHTML) {
       iframeRef.current.contentWindow.print();
     } else if (previewHtmlRef.current) {
-      const w = window.open('', '_blank', 'width=1200,height=800');
-      w.document.open(); w.document.write(previewHtmlRef.current); w.document.close();
-      w.onload = () => { w.print(); w.close(); };
+      printReportHtml(previewHtmlRef.current);
     }
   };
 
@@ -1701,7 +1702,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
                   </div>
                 </div>
               )}
-              <iframe ref={iframeRef} title={ui('report')} className="w-full h-full border-0" />
+              <iframe ref={iframeRef} title={ui('report')} sandbox={reportFrameSandbox()} className="w-full h-full border-0" />
             </div>
           </div>
         </div>

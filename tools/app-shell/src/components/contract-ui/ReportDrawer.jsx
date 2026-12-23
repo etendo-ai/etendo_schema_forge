@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { reportFrameSandbox, printReportHtml } from '@/components/reports/reportFrame.js';
 import {
   XIcon,
   PrinterIcon,
@@ -388,30 +389,18 @@ export default function ReportDrawer({
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
   // survived across closes. Reopening after switching to PDF/Excel/CSV kept that
   // format active instead of defaulting back to "Vista previa".
-  useEffect(() => { if (open) setActiveFormat('preview'); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setActiveFormat('preview');
+    setPdfUrl(null);
+  }, [open]);
 
   // Store preview HTML so we can re-render and print reliably
   const previewHtmlRef = useRef('');
-  // Tracks whether the iframe currently shows a blob: URL (PDF view). Only in
-  // that case would we need to navigate the iframe away (via about:blank)
-  // before writing HTML again — doc.write() cannot replace a native PDF
-  // viewer. Reassigning `iframe.src = 'about:blank'` when it is ALREADY
-  // 'about:blank' (e.g. the 2nd/3rd consecutive preview click) is a
-  // same-value navigation: some browsers do not fire a fresh `load` event for
-  // it, which would leave writeToIframe waiting on an onload that never comes
-  // and the panel blank forever. Using this ref instead of inspecting
-  // iframe.src/getAttribute sidesteps that entirely — we simply know, from
-  // our own state transitions, whether a real navigation is required.
-  //
-  // Invariant (ETP-5300 review follow-up): `handleFormatClick`'s 'preview'
-  // branch resets this to `false` synchronously, right after the
-  // `removeAttribute('src')` call that already escapes the blob. Since
-  // `activeFormat` only ever becomes 'preview' through that handler, the
-  // render effect below is guaranteed to see `false` by the time it runs, so
-  // it always takes the direct-write branch — the about:blank+onload branch
-  // is unreachable through the current call graph and kept only as a
-  // defensive fallback (see the effect below).
-  const iframeShowingBlobRef = useRef(false);
+  // The PDF view has its own frame: the preview frame is sandboxed, and a browser does not open its
+  // PDF viewer inside a sandbox.
+  const [pdfUrl, setPdfUrl] = useState(null);
+  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
   // Render preview into iframe when data is ready
   useEffect(() => {
@@ -421,40 +410,12 @@ export default function ReportDrawer({
       previewHtmlRef.current = html;
       const iframe = iframeRef.current;
 
-      const writeDoc = () => {
-        try {
-          const doc = iframe.contentDocument;
-          doc.open();
-          doc.write(html);
-          doc.close();
-        } catch { /* cross-origin safety */ }
-      };
-
-      if (iframeShowingBlobRef.current) {
-        // Defensive fallback only — per the invariant documented at the ref's
-        // declaration, `handleFormatClick` always resets the ref to `false`
-        // before `activeFormat` can become 'preview', so this branch should
-        // not be reachable through the current call graph. Kept in case a
-        // future code path sets `activeFormat` to 'preview' without going
-        // through that handler (e.g. a new entry point), in which case the
-        // iframe really could still be on a blob: URL and doc.write() would
-        // silently no-op against the native PDF viewer without this.
-        // This IS a genuine src change (blob: -> about:blank) when it does
-        // apply, so `load` reliably fires.
-        iframe.src = 'about:blank';
-        iframe.onload = () => {
-          iframeShowingBlobRef.current = false;
-          writeDoc();
-          iframe.onload = null;
-        };
-      } else {
-        // Already showing about:blank or HTML we wrote ourselves (same
-        // origin) — no navigation needed, write directly. This is what makes
-        // repeated "Vista previa" clicks redisplay the report instead of
-        // depending on a `load` event that a same-value src reassignment
-        // might not fire.
-        writeDoc();
-      }
+      try {
+        const doc = iframe.contentDocument;
+        doc.open();
+        doc.write(html);
+        doc.close();
+      } catch { /* cross-origin safety */ }
     };
 
     const renderPreview = async () => {
@@ -503,14 +464,8 @@ export default function ReportDrawer({
       return;
     }
 
-    // Otherwise open a new window with the preview HTML for printing
-    if (previewHtmlRef.current) {
-      const printWin = window.open('', '_blank', 'width=1200,height=800');
-      printWin.document.open();
-      printWin.document.write(previewHtmlRef.current);
-      printWin.document.close();
-      printWin.onload = () => { printWin.print(); printWin.close(); };
-    }
+    // Otherwise print the preview HTML
+    if (previewHtmlRef.current) printReportHtml(previewHtmlRef.current);
   }, [activeFormat]);
 
   const handleExport = useCallback(async (format) => {
@@ -523,15 +478,13 @@ export default function ReportDrawer({
     try {
       const res = await renderViaJsreport(fmt.recipe, title || ui('report'), columns || [], reportRows, activeFilters, reportLabels, { config: listingConfig, logo: listingLogo });
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-
       if (format === 'pdf') {
-        // Show PDF in iframe
-        iframeShowingBlobRef.current = true;
-        iframeRef.current.src = url;
+        // Typed as PDF whatever the server answered: that frame is not sandboxed.
+        setPdfUrl(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })));
         setActiveFormat('pdf');
       } else {
         // Download file
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = `${windowName || 'report'}.${fmt.ext}`;
@@ -546,13 +499,7 @@ export default function ReportDrawer({
 
   const handleFormatClick = useCallback((formatId) => {
     if (formatId === 'preview') {
-      // Clear iframe src if it was showing a PDF blob. removeAttribute already
-      // performs the "escape the blob" navigation, so reset the ref here too —
-      // this guarantees the render effect below always finds it `false` and
-      // takes the direct-write branch, eliminating the double-navigation/
-      // onload-wait race by construction (ETP-5300 review follow-up).
-      if (iframeRef.current) iframeRef.current.removeAttribute('src');
-      iframeShowingBlobRef.current = false;
+      setPdfUrl(null);
       setActiveFormat('preview');
       // Force the render effect to re-run even when activeFormat was already
       // 'preview' (e.g. clicking "Vista previa" a 2nd/3rd time) — otherwise
@@ -662,8 +609,12 @@ export default function ReportDrawer({
             <iframe
               ref={iframeRef}
               title="Report Preview"
-              className="w-full h-full border-0"
+              sandbox={reportFrameSandbox()}
+              className={activeFormat === 'pdf' ? 'hidden' : 'w-full h-full border-0'}
             />
+            {activeFormat === 'pdf' && pdfUrl && (
+              <iframe src={pdfUrl} title="PDF Preview" className="w-full h-full border-0" />
+            )}
           </div>
         </div>
       </div>

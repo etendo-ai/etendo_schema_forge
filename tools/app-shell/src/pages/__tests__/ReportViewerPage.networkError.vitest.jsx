@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // ETP-5424 — a report render is the longest request the app makes, and it is the one a user
 // is most likely to see fail on a flaky connection. Two contracts:
 //   1. A dropped connection on the render (main viewer AND drill-down modal) shows the
@@ -182,7 +183,7 @@ describe('ReportViewerPage — network failures and render timeout (ETP-5424)', 
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' },
       }));
     });
@@ -203,7 +204,7 @@ describe('ReportViewerPage — network failures and render timeout (ETP-5424)', 
     expect(renderCalls()).toHaveLength(0);
 
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' },
       }));
     });
@@ -260,7 +261,7 @@ describe('ReportViewerPage — render refused by the org check (ETP-6080)', () =
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', { data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' } }));
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' } }));
     });
     await waitFor(() => expect(within(screen.getByTestId('dialog')).getByText('reportErrorOrgAccess')).toBeInTheDocument());
   });
