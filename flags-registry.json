@@ -3613,28 +3613,8 @@
           }
         ]
       },
-      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json.",
+      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json. 2026-12-22, ETP-6828: custom-fields-or-junction CLOSED (fixed) — an advanced filter that joins its rows with OR sends each custom-field condition inside `criteria` as an `attrFilter` leaf (customFieldColumns.js columnsForJunction, ListView advancedFilterPart), and NEO ORs it with the native conditions on the list, count, _distinct, _summary and listTotals (NeoContributedCriteria, NeoListAggregateQuery in com.etendoerp.go); the AND-only notice is gone and a preset saved in OR, older ones included, is applied as a real OR. 2026-12-22, ETP-6829: custom-fields-global-search CLOSED (won't fix, decision Román 2026-12-22) — the list has had no text search box since eac7fb700 (2026-03-13), so there is no search to extend; the advanced filter finds a record by a custom-field value.",
       "deferredItems": [
-        {
-          "id": "custom-fields-or-junction",
-          "kind": "precondition",
-          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
-          "refs": [
-            "ListView — advancedFilterPart",
-            "AdvancedFilterBuilder",
-            "ETP-6591"
-          ]
-        },
-        {
-          "id": "custom-fields-global-search",
-          "kind": "precondition",
-          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
-          "refs": [
-            "useEntity — applyFilterParams",
-            "custom-fields-or-junction",
-            "ETP-6591"
-          ]
-        },
         {
           "id": "custom-fields-return-windows-no-tab",
           "kind": "open",

@@ -184,8 +184,11 @@ the MCP, the id of every row the freshness checklist can list, into `.seeds/<tar
 freshness check explains those rows; a row added later is `clean` if the harness made it and
 `dirty` otherwise, and snapshot rows that disappear are not flagged.
 
-The OAuth caches and snapshots of both targets live in the `MCP_KPIS_STATE` secret and are
-written back after every run (a refresh may rotate the token). Set it up once, by hand:
+The CI state lives outside the code, so renewing it never needs a PR or a workflow
+(`scripts/ci-state.sh`). Each target's OAuth cache is its own secret, `MCP_KPIS_AUTH_CI_PROD` and
+`MCP_KPIS_AUTH_HOLDED`, written back by the run only when a refresh rotated it. Each snapshot is an
+asset of the `mcp-kpis-snapshots` release, so it can always be read back
+(`scripts/ci-state.sh pull-snapshots`) and is never lost with a checkout. Set it up once, by hand:
 
 ```bash
 make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml             # the CI tenant's user
@@ -193,11 +196,23 @@ make mcp-login TARGET=holded  MCP_CONFIG=config.ci.toml             # the CI Hol
 # prepare both accounts as the okr suite header says, then, before any run:
 make mcp-seed  TARGET=ci-prod MCP_CONFIG=config.ci.toml SNAPSHOT=1
 make mcp-seed  TARGET=holded  MCP_CONFIG=config.ci.toml SNAPSHOT=1
-cd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_schema_forge
+cd mcp-tests
+scripts/ci-state.sh push-login ci-prod    && scripts/ci-state.sh push-login holded
+scripts/ci-state.sh push-snapshot ci-prod && scripts/ci-state.sh push-snapshot holded
 ```
 
-Re-preparing a target (new products, a new account) means taking its snapshot again and packing
-the state again.
+**A refused refresh token** (the failure issue says so) is one login and one command, for the
+target the log names; the snapshots are untouched and the next run uses it. Do not renew while a
+run is in progress: the run writes back a login it rotated.
+
+```bash
+make mcp-login TARGET=holded MCP_CONFIG=config.ci.toml              # Operator role
+cd mcp-tests && scripts/ci-state.sh push-login holded
+```
+
+Re-preparing a target (new products, a new account) means taking its snapshot again and
+`push-snapshot`. A snapshot cannot be taken once the account holds a previous run's leftovers (it
+refuses rows with a harness marker), which is why the stored ones are kept in a release.
 
 **Holded is measured again only when its MCP changes; Etendo every week.** Holded changes far less
 often than Etendo GO and is not ours. Every run first reads Holded's live `tools/list` — no LLM, no
@@ -216,8 +231,8 @@ not evaluable and `summary.md` lists it — and a reference measured under other
 
 The workflow uploads `summary.{json,md}` as the artifact `mcp-kr21-<compareId>` and notifies
 etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and ACE-v (`agentic:load`, from
-the same `summary.json`) and opens a PR. MARI and ACE-p are not loaded from the run. A failed scheduled
-run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
+the same `summary.json`) and commits them to main. MARI and ACE-p are not loaded from the run. A failed
+scheduled run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 
 **A run that stops is a partial evaluation (ETP-6861).** Two failures stop a run, because every
