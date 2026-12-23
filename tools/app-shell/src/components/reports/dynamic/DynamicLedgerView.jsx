@@ -237,7 +237,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
   // A drill-down's link ("Abrir mayor completo") may carry the Trial Balance's `openingEntryAmount`, a hidden param the
   // view has no control for: kept as the link set it, so the opening matches the row clicked (and stays on reload).
   const [openingEntryAmount] = useState(() => (new URLSearchParams(search ?? window.location.search).get('openingEntryAmount') === 'true' ? 'true' : ''));
-  // ETP-6065: same for a Balance Sheet drill's `balanceAtDate` (the R/C of the end date stay out).
+  // ETP-6065: same for a Balance Sheet drill's `balanceAtDate` (the R/C/D of the end date stay out).
   const [balanceAtDate] = useState(() => (new URLSearchParams(search ?? window.location.search).get('balanceAtDate') === 'true' ? 'true' : ''));
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
   const hasRange = Boolean(state.dateFrom && state.dateTo && state.dateFrom <= state.dateTo);

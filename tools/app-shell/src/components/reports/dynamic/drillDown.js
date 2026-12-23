@@ -31,7 +31,7 @@ export function ledgerParams(queryParams, row, range = null, { atDate = false } 
   if (atDate) params.openingEntryAmount = 'true';
   // ETP-6512: the ledger leaves closing entries out by default, as the Trial Balance does; the TB's toggle travels,
   // and a balance at a date (Balance Sheet) counts every entry before its date, as that report does. ETP-6065: with the
-  // toggle on the ledger also lists the R/C dated on its end date; `balanceAtDate` keeps them out of a balance at a date,
+  // toggle on the ledger also lists the R/C dated on its end date; `balanceAtDate` keeps them (and D, ETP-6292) out of a balance at a date,
   // whose closing would zero every account.
   if (includeClosingEntries !== undefined) params.includeClosingEntries = includeClosingEntries;
   if (atDate) Object.assign(params, { includeClosingEntries: 'true', balanceAtDate: 'true' });
@@ -137,7 +137,8 @@ export function resultReportUrl({ basePath, from, to, orgId, bPartnerId, product
  * ETP-6512: the full General Ledger behind a drill's ledger step, for a new tab: the same account (one code as
  * `accountIds`, a folded row's code range as `fromAccountId`/`toAccountId`), period, org, dimension filters and
  * closing-entries toggle, and `openingEntryAmount` / `balanceAtDate` when on (the Trial Balance's default; a Balance
- * Sheet drill), so the opening and the end date are the ones of the row clicked. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
+ * Sheet drill), so the opening and the end date are the ones of the row clicked. `includeZero` (ETP-6292) keeps an account with a
+ * balance and no movement in the period, which the report leaves out by default. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
  */
 export function ledgerReportUrl({ basePath, params }) {
   const q = new URLSearchParams({ report: LEDGER_REPORT_ID, category: 'finance', src: 'drilldown' });
@@ -145,7 +146,7 @@ export function ledgerReportUrl({ basePath, params }) {
   const accounts = single ? { accountIds: params.fromAccountId } : { fromAccountId: params.fromAccountId, toAccountId: params.toAccountId };
   const { dateFrom, dateTo, orgId, bPartnerId, productId, projectId, costCenterId } = params;
   const on = (name) => (params[name] === 'true' ? { [name]: 'true' } : {});
-  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...on('includeClosingEntries'), ...on('openingEntryAmount'), ...on('balanceAtDate') })) {
+  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, includeZero: 'true', ...on('includeClosingEntries'), ...on('openingEntryAmount'), ...on('balanceAtDate') })) {
     if (value) q.set(key, value);
   }
   return `${basePath}/report-viewer?${q.toString()}`;
