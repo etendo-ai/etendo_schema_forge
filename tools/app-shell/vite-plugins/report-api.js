@@ -888,9 +888,8 @@ export default function reportApiPlugin(options = {}) {
           let body = '';
           for await (const chunk of req) body += chunk;
           // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
-          // `viewer: 'classic'` (ETP-6942): the classic viewer, which keeps a grouped listing on its NEO source and old templates.
-          const { format = 'html', limit, params: sentParams = {}, locale = 'en_US', dynamicLabels = false, viewer } = JSON.parse(body || '{}');
-          const params = resolveRenderParams(ARTIFACTS_DIR, reportId, sentParams, { viewer });
+          const { format = 'html', limit, params: sentParams = {}, locale = 'en_US', dynamicLabels = false } = JSON.parse(body || '{}');
+          const params = resolveRenderParams(ARTIFACTS_DIR, reportId, sentParams);
 
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must

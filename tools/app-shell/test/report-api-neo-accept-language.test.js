@@ -49,8 +49,8 @@ const NEO_REPORTS = [
   'financial-accounts-page',
 ];
 
-// A grouped listing (`tree: 'groups'`) reads NEO only for the classic viewer, which names itself in the body (ETP-6942).
-const CLASSIC_ONLY = { 'inventory-stock-report': { viewer: 'classic' } };
+// A grouped listing (`tree: 'groups'`) reads NEO only for the classic viewer, which names itself in the params (ETP-6942).
+const CLASSIC_ONLY = { 'inventory-stock-report': { params: { _viewer: 'classic' } } };
 
 // --- Middleware harness -----------------------------------------------------
 

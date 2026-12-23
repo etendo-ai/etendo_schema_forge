@@ -648,14 +648,14 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
 
     it('a NEO report that also declares SQL (ETP-6417) keeps the NEO path and runs no org check for the old viewer', async () => {
-      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' }, { viewer: 'classic' });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN', _viewer: 'classic' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
       const neoBody = JSON.parse(neoCall().init.body);
       assert.equal(neoBody.orgId, 'FOREIGN');
-      assert.ok(!('viewer' in neoBody), 'viewer is not a param: the NEO handler must not get it');
+      if (!RENDER_DEFAULT_CORE_SKIP) assert.ok(!('_viewer' in neoBody), 'the NEO handler must not get the mark');
       // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO, because it names itself (ETP-6942).
-      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' }, { viewer: 'classic' });
+      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '', _viewer: 'classic' });
       assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
     });

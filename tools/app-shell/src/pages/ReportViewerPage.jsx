@@ -36,7 +36,7 @@ import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS, DYNAMIC_STOCK_REPORT } from '@/lib/flags';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
-import { opensDynamicView, classicRenderParams, CLASSIC_VIEWER } from '@/components/reports/dynamic/dynamicReports.js';
+import { opensDynamicView, classicRenderParams, markClassicViewer } from '@/components/reports/dynamic/dynamicReports.js';
 import { ReportOpeningContext, newReportSessionId } from '@/components/reports/dynamic/reportTelemetry.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
@@ -1068,9 +1068,11 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
   // (some of its lines dropped). Deliberately NOT applied to "Open in new tab"
   // (drillParams, unmodified) — that link is meant to carry the user's own
   // filters over for context/continuity, same as every other drill-down (ETP-5013).
-  const renderParams = isolateParams.length
+  const isolatedParams = isolateParams.length
     ? { ...drillParams, ...Object.fromEntries(isolateParams.map((k) => [k, ''])) }
     : drillParams;
+  // `report` describes the drilled report only when there is no other target.
+  const renderParams = targetReportId ? isolatedParams : markClassicViewer(report, isolatedParams);
 
   const writeToIframe = (html) => {
     const iframe = iframeRef.current;
@@ -1090,7 +1092,7 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
       // app makes; opt out of the default timeout so a slow success never reads "try again".
       const res = await apiFetch(`/api/reports/${reportId}/render`, {
         method: 'POST',
-        body: JSON.stringify({ format, params: renderParams, locale, viewer: CLASSIC_VIEWER }),
+        body: JSON.stringify({ format, params: renderParams, locale }),
         timeout: 0,
       });
       if (!res.ok) {
@@ -1337,7 +1339,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       next[p.name] = '';
     }
     // ETP-6618: a Tax Report answered with the dynamic view alone still prints (see classicRenderParams).
-    return classicRenderParams(report, next);
+    return markClassicViewer(report, classicRenderParams(report, next));
   }, [params, report]);
 
   // Lifted from ReportSidebar (ETP-4899): the top bar's PDF/Excel/CSV buttons call
@@ -1452,7 +1454,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       const res = await apiFetch(`/api/reports/${report.id}/render`, {
         method: 'POST',
         baseUrl: '',
-        body: JSON.stringify({ format, params: submitParams, locale, viewer: CLASSIC_VIEWER }),
+        body: JSON.stringify({ format, params: submitParams, locale }),
         timeout: 0,
       });
       if (!res.ok) {

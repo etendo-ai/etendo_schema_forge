@@ -1719,8 +1719,8 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
     });
   });
 
-  // ETP-6942: without it the server prints a grouped listing in the interactive view's format.
-  it('names itself as the classic viewer next to the params, never inside them, in the main render and in the drill-down', async () => {
+  // ETP-6942: only a grouped listing is marked as rendered by the classic viewer (markClassicViewer).
+  it('sends no classic viewer mark for reports that are not grouped listings, in the main render and in the drill-down', async () => {
     await openEntryDrilldown();
     await waitFor(() => lastRenderBody('report-journal-entries'));
     await userEvent.setup().click(screen.getByText('runReport'));
@@ -1728,8 +1728,8 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
 
     for (const reportId of ['report-journal-entries', 'report-general-ledger']) {
       const body = lastRenderBody(reportId);
-      expect(body.viewer, reportId).toBe('classic');
-      expect(body.params, reportId).not.toHaveProperty('viewer');
+      expect(Object.keys(body).sort(), reportId).toEqual(['format', 'locale', 'params']);
+      expect(body.params, reportId).not.toHaveProperty('_viewer');
     }
   });
 

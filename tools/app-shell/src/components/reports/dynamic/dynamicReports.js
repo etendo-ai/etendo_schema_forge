@@ -56,11 +56,14 @@ export function opensDynamicView(reportId, flags, report = null) {
 export const RESULT_REPORT_IDS = Object.freeze(new Set(['profit-loss']));
 
 /**
- * ETP-6942 — how the classic viewer names itself in the body of its render requests. A report with an interactive view may
- * print in that view's format by default (a `tree: 'groups'` contract does); this keeps its own source and templates. It sits
- * next to `format`, not in the params, so neither the report's handler nor the printed filters see it.
+ * ETP-6942 — the classic viewer's render params, naming that viewer when the report is a grouped listing (`tree: 'groups'`).
+ * Its server prints the interactive view's format by default; the mark keeps the report's own source and templates. The
+ * mark goes inside the params because the report server refuses an unknown field next to them, and core
+ * `resolveRenderParams` removes it. Any other report gets its params back as they were.
  */
-export const CLASSIC_VIEWER = 'classic';
+export function markClassicViewer(report, params) {
+  return report?.tree === 'groups' ? { ...params, _viewer: 'classic' } : params;
+}
 
 /**
  * ETP-6618 — the classic viewer's render params for a report whose handler may answer only the dynamic body. With
