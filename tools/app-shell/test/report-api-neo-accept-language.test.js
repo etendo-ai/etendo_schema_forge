@@ -49,6 +49,9 @@ const NEO_REPORTS = [
   'financial-accounts-page',
 ];
 
+// A grouped listing (`tree: 'groups'`) reads NEO only for the classic viewer, which names itself in the body (ETP-6942).
+const CLASSIC_ONLY = { 'inventory-stock-report': { viewer: 'classic' } };
+
 // --- Middleware harness -----------------------------------------------------
 
 function loadMiddleware() {
@@ -142,7 +145,7 @@ describe('report-api NEO fetch — Accept-Language (ETP-5013)', () => {
   describe('locale forwarding', () => {
     for (const reportId of NEO_REPORTS) {
       it(`sends the render locale as Accept-Language for '${reportId}'`, async () => {
-        const headers = await renderAndCaptureNeoHeaders(reportId, { locale: 'es_ES' });
+        const headers = await renderAndCaptureNeoHeaders(reportId, { locale: 'es_ES', ...CLASSIC_ONLY[reportId] });
         assert.equal(headers['Accept-Language'], 'es_ES');
       });
     }
