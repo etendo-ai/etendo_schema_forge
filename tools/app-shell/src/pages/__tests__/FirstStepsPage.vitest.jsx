@@ -82,8 +82,8 @@ const ALL_DONE = [...toggleableStepIds(PLAN_PRODUCTIVE)];
  * instead of a stale fixture that keeps asserting the old list. Defaults to productive, which
  * is the full 7-step checklist every test below expects unless it says otherwise.
  *
- * The transfer defaults to what the backend answers with flag `demo-data-transfer` OFF (a 404,
- * so `available: false`): no transfer row. The transfer suite passes `available: true`.
+ * The transfer defaults to a status that was never read (`available: false`): no transfer row.
+ * The transfer suite passes `available: true`.
  */
 function setHook({ completed = [], loading = false, error = null, toggleResult = true,
   plan = PLAN_PRODUCTIVE, dismissed = false, dismissResult = true,
@@ -252,8 +252,8 @@ describe('FirstStepsPage — a trial tenant sees the shorter checklist', () => {
   });
 });
 
-describe('FirstStepsPage — flag demo-data-transfer OFF (ETP-5443)', () => {
-  it('renders no transfer row and the pre-ETP-5364 figures when the backend hides the transfer', () => {
+describe('FirstStepsPage — transfer status not read', () => {
+  it('renders no transfer row and the base figures', () => {
     setHook({ plan: PLAN_PRODUCTIVE, dataTransfer: { available: false, status: 'RUNNING' } });
     render(<FirstStepsPage />);
 
@@ -264,9 +264,8 @@ describe('FirstStepsPage — flag demo-data-transfer OFF (ETP-5443)', () => {
 });
 
 /**
- * Flag `demo-data-transfer` ON: the backend answered the status read, so `available` is true.
- * Every test here goes through `transferHook`, which is what keeps them testing the feature
- * rather than the flag-off catalogue the rest of this file runs on.
+ * The backend answered the status read, so `available` is true. Every test here goes through
+ * `transferHook`; the rest of this file runs on the base catalogue.
  */
 describe('FirstStepsPage — demo-to-productive data transfer', () => {
   const transferHook = ({ dataTransfer = {}, ...rest } = {}) =>

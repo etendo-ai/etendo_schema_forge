@@ -1,16 +1,9 @@
 /**
- * ETP-5364 / ETP-5443 — the First Steps row for the demo-to-productive data transfer, owned by
- * the backend flag `demo-data-transfer` (see `flags-registry.json`).
+ * ETP-5364 — the First Steps row for the demo-to-productive data transfer.
  *
- * The row is NOT part of `FIRST_STEPS`: it is spliced into the visible list only when the
- * backend has answered `GET /sws/go/demo-data-transfer` successfully. With the flag off that
- * endpoint answers 404 ("Unknown endpoint", exactly as before it existed), so the catalogue is
- * the pre-ETP-5364 one — same rows, same `x/TOTAL`.
- *
- * There is deliberately no key in `lib/flags/flag-keys.js`. The flag is evaluated by
- * `com.etendoerp.go` alone and the browser asks it: a second evaluator in the browser would
- * resolve through a different control plane and targeting key, which is the ETP-4966 failure
- * (see `docs/feature-flags.md` → "Where the SDK key lives" and `GoFeatureFlags`).
+ * The row is NOT part of `FIRST_STEPS`: it is spliced into the visible list only once the
+ * backend has answered `GET /sws/go/demo-data-transfer` successfully, so a failed read leaves
+ * the base catalogue — same rows, same `x/TOTAL`.
  */
 
 /**
@@ -19,7 +12,7 @@
  */
 const TERMINAL_STATUSES = Object.freeze(['COMPLETED', 'SKIPPED', 'NOT_REQUESTED']);
 
-/** The transfer state the catalogue assumes whenever the backend has not exposed the transfer. */
+/** The transfer state the catalogue assumes until the transfer status has been read. */
 export const NO_DEMO_DATA_TRANSFER = Object.freeze({ available: false, done: false });
 
 /** The id of the step the transfer row is rendered after. */
@@ -58,7 +51,7 @@ export function demoDataTransferStepState(transfer) {
 
 /**
  * Returns `steps` with the transfer row spliced in after the fiscal step, or `steps` unchanged
- * when the backend did not expose the transfer or the plan hides productive-only rows.
+ * when the transfer status is unknown or the plan hides productive-only rows.
  */
 export function withDemoDataTransferStep(steps, transferState, productive) {
   if (!transferState?.available || !productive) return steps;

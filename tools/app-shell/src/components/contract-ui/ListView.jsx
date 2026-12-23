@@ -1957,6 +1957,7 @@ export function ListView({
           // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
           sortColumn={printableSort.sortColumn}
           sortDirection={printableSort.sortDirection}
+          buildListQuery={hook.buildListQuery}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}
