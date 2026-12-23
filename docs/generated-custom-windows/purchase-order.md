@@ -795,6 +795,8 @@ warehouse. Document-state validation remains with the runtime, as in the app.
 - SII fields only (see goods-receipt for the defaults); no VERI*FACTU, no TicketBAI, no rectification
   code. The invoice header carries the order, so Fecha operación and Descripción SII come from the
   order when it has them.
+- Tipo factura offers `F6` and `F1` only, here and in the bulk step: an import with DUA (`F5` / `LC`)
+  cannot be created and completed in one step (ETP-6284, see goods-receipt).
 - The list's bulk "Crear facturas" (`BulkPurchaseOrderMoreMenu`, one invoice per selected order)
   shows the same editable fiscal-data step as the sales order's bulk menu (ONE set of values applied
   to every invoice), with SII fields only and no rectification code; the rules (when it appears,
