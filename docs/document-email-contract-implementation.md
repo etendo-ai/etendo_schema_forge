@@ -323,6 +323,8 @@ The order is fixed:
 
 A command **without** `recipientEdits` skips steps 2–5 and resolves exactly the single trusted base recipient, as before. A contract can disable editing (`isRecipientEditingEnabled()` returns `false`) or tighten the limit (`maxRecipientsTotal()`); a disabled contract rejects any command carrying `recipientEdits` with `VALIDATION_FAILED`.
 
+**Trial tenants (ETP-6784).** Between steps 2 and 3, a contract on a free-plan tenant checks every `to.add` and `cc.add` address against the document's contacts: the business partner's own email, the emails of its active contact persons, the base address and the operator's own login address. One address outside that set rejects the send with `VALIDATION_FAILED` and `reasonCode: RECIPIENT_NOT_CONTACT` (the SPA maps it to `sendModalErrorRecipientNotContact`). The resolver therefore has to give the record its business partner with `EmailDocumentRecord.withBusinessPartnerId(...)`; a new document resolver that omits it leaves a trial tenant able to send only to the base address. Trial tenants also get a daily per-tenant ceiling. Details: `modules/com.etendoerp.go/docs/transactional-email-contracts.md`, "Trial tenants".
+
 Idempotency and throttle then run over the **final** set: the key is server-derived as `{contractName}:{tenantId}:{recordId}:send:v1:{recipientSetHash}`, and per-recipient/per-domain throttle rules iterate every address in both channels.
 
 ## Step 6: Backend Validation Rules

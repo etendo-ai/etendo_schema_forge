@@ -31,6 +31,7 @@ import {
   inputOrigin, isTerritoryMode, territoryPercentSum, isSubstitutive, isMonthlyReturn, isConcurso,
   inputMessages390, MODELO_390_OTHER_ACTIVITY_LIMIT,
 } from './fm390Layouts.js';
+import { noBoxTextKey390 } from './incidents390.js';
 
 const BLOCK_ICON = {
   accrued: <TrendUpIcon size={20} data-testid="TrendingUp__fm390" />,
@@ -902,8 +903,8 @@ export default function FmBoxes390({
           <div className="fm-390-notices" data-testid="FmBoxes390__warnings">
             {warnings.map((w, i) => (
               <InfoBanner key={`${w.code}-${w.parameter}-${i}`} tone="warning" icon={WarningIcon} dismissible={false} role="status" data-testid="FmBoxes390__warnings_item">
-                {t(w.code === 'UNSUPPORTED_RATE' ? 'fm.m390.warning.unsupported_rate' : 'fm.m390.warning.no_box', {
-                  parameter: w.parameter ?? '', rate: w.rate != null ? formatPercent(parseAmount(w.rate)) : '',
+                {t(w.code === 'UNSUPPORTED_RATE' ? 'fm.m390.warning.unsupported_rate' : noBoxTextKey390('fm.m390.warning.no_box', w), {
+                  parameter: w.parameter ?? '', taxes: w.taxes ?? '', rate: w.rate != null ? formatPercent(parseAmount(w.rate)) : '',
                 })}
               </InfoBanner>
             ))}

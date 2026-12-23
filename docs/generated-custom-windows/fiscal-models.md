@@ -4160,6 +4160,8 @@ registry entry and shared surfaces, header, cards and tabs, the boxes, the invoi
 tab, the preload from the 303s with the cuadre, file generation validated by the AEAT, the
 presentation (telematic filing, manual registration, substitute) and the incidents.
 Documented in its own guide: [fiscal-models-390.md](fiscal-models-390.md).
+An amount at a tax rate without a box in the 390 (`NO_BOX`) blocks the file, and the banner and the
+incident say so (ETP-6933): see "Backend warnings" in that guide.
 
 ## List page toolbar (`FmListPage`)
 

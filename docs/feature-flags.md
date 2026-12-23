@@ -3,8 +3,8 @@
 **Status:** Active. Application API: OpenFeature. Remote control plane: Datadog
 Feature Flags (ETP-5751), with ConfigCat kept as a fallback until the cutover.
 
-Components use `useFeatureFlag(key, fallback)` from `lib/flags` (numeric flags such as
-`import-batch-size`, ETP-5676, use `useNumberFlag(key, fallback)` with a numeric default in
+Components use `useFeatureFlag(key, fallback)` from `lib/flags` (numeric flags, ETP-5676,
+use `useNumberFlag(key, fallback)` with a numeric default in
 `flag-keys.js`). Provider SDKs are never imported here: `lib/observability/sdk.js` is the one
 file allowed to import them (ETP-4578), and the bootstrap receives the Datadog flags SDK by
 injection — `createFlagProvider({ datadogLoader })` defaults to `loadDatadogFlags` from that
@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"import-batch-size":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"public-api-keys":true,"some-numeric-flag":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |
@@ -71,8 +71,8 @@ Feature Flags product's own intake, which nothing else reports to. The third,
 `enableRumFeatureFlagTracking`, is **off**: the exposure hook in
 `flag-exposure.js` already adds every real evaluation to RUM for every provider.
 Leaving both on would record each flag twice in RUM, under the raw key
-(`import-batch-size`) from the SDK and under the sanitized key
-(`import_batch_size`) from the hook, and the SDK would also merge the RUM user
+(`public-api-keys`) from the SDK and under the sanitized key
+(`public_api_keys`) from the hook, and the SDK would also merge the RUM user
 into the evaluation context.
 
 **Data sent to Datadog.** The browser POSTs the whole evaluation context —
@@ -201,7 +201,7 @@ startup no-op provider is excluded from RUM context while remaining visible in
 the business exposure audit.
 
 Define flags in Datadog Feature Flags with the exact kebab-case code key
-(boolean, or numeric for `import-batch-size`) and enable them per environment.
+(boolean or numeric) and enable them per environment.
 While ConfigCat remains the fallback, keep the same keys there with a separate
 SDK key per deployment target.
 See [observability operations](ops/app-shell-observability.md#datadog-migration-etp-5605)
