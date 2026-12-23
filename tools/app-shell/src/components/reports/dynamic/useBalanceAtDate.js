@@ -12,12 +12,12 @@ const PERIOD_COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLast
  *  - `queryFrom`: the start the request asks for: the fiscal year of Hasta (Desde never changes the amounts), so editing Desde sends no request;
  *  - `rules`: the one-day comparisons (`comparedRanges`); `compareOptions`: their panel labels, each naming its date;
  *  - `withLedgerStart(patch)`: keeps Desde inside the fiscal year of Hasta; moving Hasta to another year brings it to that year's start;
- *  - `drillRange(drill)`: the ledger's range for the clicked cell: from Desde (current bucket) or the year start (compared one) to the cell's date;
+ *  - `drillRange(drill)`: the ledger's range for the clicked cell in Total: from Desde (current bucket) or the year start (compared one) to the cell's date;
  *  - `shortcut` / `endShortcutDates` / `onEndShortcut`: the end-date shortcuts.
  *
  * ETP-6292 `periodMode` (Mes / Trimestre): Desde is the first column, so it is taken as it is (no clamp) and asked for;
- * the comparison labels name the rule without a date, since each column compares on its own. The ledger drill opens the
- * month or quarter of the cell's date (from Desde when it cuts that period short); a name click, Desde to Hasta.
+ * the comparison labels name the rule without a date, since each column compares on its own. `drillRange` then gives
+ * the column's own dates, the month or quarter of a compared date, or Desde to Hasta for a name click.
  */
 export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years, state, today, fmt, ui, periodMode = false }) {
   const rules = useMemo(() => compareRulesOf(compareModes, years), [compareModes, years]);
@@ -37,9 +37,9 @@ export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, year
     if (!drill || !ledgerStart) return drill?.range ?? null;
     const to = drill.range?.to ?? state.dateTo;
     if (periodMode) {
-      // Not `range.from`: a compared cell carries a one-day range (`atDay`).
-      const start = drill.range ? bucketStart(to, state.columns) : state.dateFrom;
-      return { from: start < state.dateFrom && state.dateFrom <= to ? state.dateFrom : start, to };
+      if (!drill.range) return { from: state.dateFrom, to };
+      // A compared cell carries only its date (`atDay`), so its month or quarter is worked out from it.
+      return drill.compared ? { from: bucketStart(to, state.columns), to } : drill.range;
     }
     // The view's own date (the name click, or the current bucket's cell) honours Desde; a compared date is another fiscal year.
     const own = !drill.range || drill.range.to === state.dateTo;

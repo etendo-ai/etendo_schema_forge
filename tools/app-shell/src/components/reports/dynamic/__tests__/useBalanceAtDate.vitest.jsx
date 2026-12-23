@@ -39,21 +39,21 @@ describe('useBalanceAtDate', () => {
   });
 
   describe('drillRange in Mes / Trimestre (ETP-6292)', () => {
-    const open = (columns, range, dateFrom = '2026-07-01') => hookWith({ dateFrom, dateTo: '2026-11-03', columns }, true).drillRange({ range });
+    const open = (columns, range, dateFrom = '2026-07-01', compared = false) => hookWith({ dateFrom, dateTo: '2026-11-03', columns }, true).drillRange({ range, compared });
     const cell = (from, to) => ({ from, to });
-    const day = (d) => cell(d, d); // a compared cell
+    const day = (d) => cell(d, d); // the one-day range of a compared cell
 
     it.each([
       ['month', cell('2026-09-01', '2026-09-30'), '2026-09-01'],
       ['quarter', cell('2026-10-01', '2026-11-03'), '2026-10-01'],
-    ])('a current %s cell opens from the start of its bucket to its date', (columns, range, from) => {
+    ])('a current %s cell opens its own range', (columns, range, from) => {
       expect(open(columns, range)).toEqual({ from, to: range.to });
     });
 
     it.each([
       ['month', '2026-09-15', cell('2026-09-15', '2026-09-30')],
       ['quarter', '2026-10-15', cell('2026-10-15', '2026-11-03')],
-    ])('opens from Desde when it falls inside the %s of the cell', (columns, dateFrom, range) => {
+    ])('a current %s cell that Desde cuts short opens from Desde', (columns, dateFrom, range) => {
       expect(open(columns, range, dateFrom)).toEqual({ from: dateFrom, to: range.to });
     });
 
@@ -63,7 +63,18 @@ describe('useBalanceAtDate', () => {
       ['month', '2026-06-30', '2026-06-01'], // previous fiscal close
       ['quarter', '2026-06-30', '2026-04-01'],
     ])('a compared %s cell dated %s opens from %s', (columns, date, from) => {
-      expect(open(columns, day(date))).toEqual({ from, to: date });
+      expect(open(columns, day(date), '2026-07-01', true)).toEqual({ from, to: date });
+    });
+
+    it.each([
+      ['month', '2025-11-10', '2025-11-30', '2025-11-01'],
+      ['quarter', '2025-12-15', '2025-12-31', '2025-10-01'],
+    ])('a compared %s is never cut by a Desde inside it', (columns, dateFrom, date, from) => {
+      expect(open(columns, day(date), dateFrom, true)).toEqual({ from, to: date });
+    });
+
+    it('a current one-day bucket keeps its own range: from === to does not make it a compared cell', () => {
+      expect(open('month', day('2026-09-30'), '2026-09-30')).toEqual(day('2026-09-30'));
     });
 
     it('a name click opens Desde to Hasta, even with Desde in an earlier fiscal year', () => {
