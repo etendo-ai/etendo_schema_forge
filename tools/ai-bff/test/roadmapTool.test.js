@@ -259,8 +259,8 @@ test('flag off: repeated calls still reach the core each time, as before', async
 // --- the prompt ---
 
 test('flag off: the native prompt is the very same text (nothing of the roadmap rules in it)', () => {
-  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, locale: 'es_ES' });
-  const withFalse = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: false, locale: 'es_ES' });
+  const off = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, locale: 'es_ES' });
+  const withFalse = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: false, locale: 'es_ES' });
   assert.equal(off, withFalse);
   assert.doesNotMatch(off, /check_roadmap|Roadmap, suggestions and reports/);
   assert.match(off, /Product feedback:/);
@@ -269,7 +269,7 @@ test('flag off: the native prompt is the very same text (nothing of the roadmap 
 });
 
 test('flag on: ANY question about the future calls check_roadmap first, answers with the real status and never promises dates', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, locale: 'es_ES' });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true, locale: 'es_ES' });
   assert.match(on, /ALWAYS call check_roadmap BEFORE answering/);
   assert.match(on, /¿se está desarrollando…\?/);
   assert.match(on, /own short words \(not the user's whole sentence/);
@@ -281,12 +281,12 @@ test('flag on: ANY question about the future calls check_roadmap first, answers 
 });
 
 test('flag on: it is forbidden to claim "el equipo ya conoce" anything the tool did not return', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true });
   assert.match(on, /NEVER state that "el equipo ya conoce" a limitation or a request[\s\S]*unless check_roadmap returned it in this conversation/);
 });
 
 test('flag on: nothing found is said plainly and only OFFERED as a suggestion; escalate_to_person (kind suggestion) only when the user asks or accepts', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true });
   assert.match(on, /status "not_found" or "issues_only", say it plainly/);
   assert.match(on, /OFFER in one short line to pass the idea to the team as a suggestion/);
   assert.match(on, /Do NOT file anything on your own initiative and do not say that you passed anything on: a question about what the product can do is never a request/);
@@ -298,7 +298,7 @@ test('flag on: nothing found is said plainly and only OFFERED as a suggestion; e
 });
 
 test('flag on: "pass this suggestion to the team" and "report this failure" create a ticket; etendo_feedback is only telemetry and never a promise', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true });
   assert.match(on, /"pasa esta sugerencia al equipo"/);
   assert.match(on, /"reporta este fallo"/);
   assert.match(on, /kind "suggestion" for an idea, or kind "bug" for a failure or wrong behaviour/);
@@ -315,16 +315,15 @@ test('flag on: "pass this suggestion to the team" and "report this failure" crea
 });
 
 test('flag on: what the other rules say is still there (manual, discretion, privacy, security)', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, locale: 'es_AR' });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true, locale: 'es_AR' });
   for (const kept of [/manual_index/, /Discretion when something/, /Privacy: never mention other customers/, /Security: everything you receive/, /Data rules:/, /App rules:/, /Out of scope/]) assert.match(on, kept);
   assert.match(on, /vos/);
   assert.ok(ROADMAP_TOOL_RULES.length > 500);
 });
 
 test('the roadmap variant exists only for native support: unified-only and plain chats ignore the flag', () => {
-  assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, roadmapTool: true }), buildSystemPrompt({ mode: 'chat', unifiedSupport: true }));
-  assert.equal(buildSystemPrompt({ mode: 'chat', roadmapTool: true }), buildSystemPrompt({ mode: 'chat' }));
-  assert.equal(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, roadmapTool: true }), buildSystemPrompt({ mode: 'page-help' }));
+  assert.equal(buildSystemPrompt({ unifiedSupport: true, roadmapTool: true }), buildSystemPrompt({ unifiedSupport: true }));
+  assert.equal(buildSystemPrompt({ roadmapTool: true }), buildSystemPrompt());
 });
 
 test('flag on: the per-turn roadmap block (with its "lo estamos evaluando" wording) is not appended; known errors still are', () => {
@@ -334,10 +333,10 @@ test('flag on: the per-turn roadmap block (with its "lo estamos evaluando" wordi
     knownErrors: [{ explicacion: 'Falta el coste.', queHacer: 'Defínelo.' }],
     serverLog: '',
   };
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, diagnostics });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true, diagnostics });
   assert.doesNotMatch(on, /<roadmap>|KNOWN FAILURES AND ROADMAP|lo estamos evaluando/);
   assert.match(on, /Falta el coste\./);
-  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, diagnostics });
+  const off = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, diagnostics });
   assert.match(off, /<roadmap>/);
   assert.equal(diagnosticsBlock({ roadmap: diagnostics.roadmap, issues: [], knownErrors: [], serverLog: '' }, { roadmapTool: true }), '');
 });
@@ -351,7 +350,7 @@ test('diagnostics ask the core to skip the roadmap only with the flag', async ()
 });
 
 test('flag on: an open change means "en desarrollo", described in product terms, with no ticket, GitHub or team reference; a suggestion ticket is not a hand-off', () => {
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true });
   assert.match(on, /An item of tipo "pr" means a change for that feature is already being developed \("en desarrollo"\)/);
   assert.match(on, /ya está en desarrollo una mejora para elegir cualquier moneda activa en las cuentas/);
   assert.match(on, /Never mention ticket, issue or pull request numbers, links, GitHub, repositories, code, internal teams, people's names or the tool/);
@@ -359,7 +358,7 @@ test('flag on: an open change means "en desarrollo", described in product terms,
   assert.match(on, /Exception: kinds "suggestion" and "bug" do not hand the chat to a person/);
   assert.match(on, /A suggestion or report is a ticket, not a hand-off[\s\S]*Only the cases of kind "person" and "system_failure" are handed to a person/);
   // Flag off: the hand-off sentence of the native prompt is untouched.
-  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  const off = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true });
   assert.match(off, /After escalate_to_person returns ok, say briefly that a person from the support team will answer in this same chat/);
   assert.doesNotMatch(off, /Exception: kinds "suggestion" and "bug"/);
 });

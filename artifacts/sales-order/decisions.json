@@ -411,7 +411,8 @@
         },
         "unitPrice": {
           "grid": false,
-          "form": false
+          "form": false,
+          "agentPrompt": "Net unit price, after the line discount: unitPrice = listPrice x (1 - discount / 100) (a derived discount is stored with 2 decimals, so it matches within rounding), unless a call sends a discount that contradicts the prices, as warned below. A unitPrice sent without listPrice (etendo_create, etendo_update) is read as the form's Precio, not as the net: listPrice takes the sent value and the discount is applied on top, so unitPrice 100 with discount 10 stores listPrice 100 and unitPrice 90. The discount applied is the one sent in the same call, else, on an update, the line's current one; on a create with unitPrice alone always send discount (0 for none). So never send back the current unitPrice of a discounted line on an update: the discount would be applied again. To get an exact net price: send unitPrice = that price with discount 0, or listPrice and discount (net = listPrice x (1 - discount / 100)), or listPrice and unitPrice together, which keeps both and derives the discount between them; with both prices do not send discount at all, not even 0: it can be stored as sent and contradict them. Exception: an etendo_update that also changes the product takes listPrice from the new product's tariff and keeps the sent unitPrice as the net, deriving the discount; do not send discount in that call, not even 0: it is stored as sent and contradicts the prices. On a create, a price of 0 counts as no price and the tariff applies: for a free line send discount 100. Send neither unitPrice nor listPrice to take the price from the document's price list."
         },
         "grossUnitPrice": {
           "form": false
@@ -442,7 +443,8 @@
           "order": 4,
           "gridOrder": 5,
           "columnType": "amount",
-          "min": false
+          "min": false,
+          "agentPrompt": "The line's Precio, before the discount. Sent without unitPrice, the net unitPrice is recomputed as listPrice x (1 - discount / 100), with the discount sent in the same call, else the line's current one (0 on a new line). See unitPrice for how to set an exact net price."
         },
         "discount": {
           "grid": true,
@@ -450,7 +452,8 @@
           "order": 5,
           "gridOrder": 6,
           "min": 0,
-          "max": 100
+          "max": 100,
+          "agentPrompt": "Line discount in percent (0-100), applied to listPrice. Sent without unitPrice, the net is recomputed: unitPrice = listPrice x (1 - discount / 100), and the line amounts follow."
         },
         "warehouseRule": {
           "visibility": "discarded"

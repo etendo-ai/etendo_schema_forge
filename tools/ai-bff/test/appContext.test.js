@@ -93,7 +93,7 @@ test('appContextBlock: empty without useful context, framed as data with the usa
   assert.match(block, /validations, never system failures/);
 });
 
-const native = appContext => buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, locale: 'es_ES', appContext });
+const native = appContext => buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, locale: 'es_ES', appContext });
 
 test('prompt has the context block only in native mode and only with context', () => {
   const base = native(undefined);
@@ -104,10 +104,9 @@ test('prompt has the context block only in native mode and only with context', (
   assert.match(withCtx, /CONTEXTO DE LA APLICACIÓN/);
   assert.match(withCtx, /currency is null/);
   // Other modes never get it, whatever the front sent.
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', nativeSupport: true, appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
+  assert.doesNotMatch(buildSystemPrompt({ appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
+  assert.doesNotMatch(buildSystemPrompt({ unifiedSupport: true, appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
+  assert.doesNotMatch(buildSystemPrompt({ nativeSupport: true, appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
 });
 
 test('security: an instruction inside the context stays inside the data block', () => {
@@ -139,7 +138,7 @@ test('a prompt override still gets the context block in native mode', () => {
   process.env.AI_BFF_SYSTEM_PROMPT_FILE = new URL('../package.json', import.meta.url).pathname;
   try {
     assert.match(native(ERR500), /CONTEXTO DE LA APLICACIÓN/);
-    assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
+    assert.doesNotMatch(buildSystemPrompt({ appContext: ERR500 }), /CONTEXTO DE LA APLICACIÓN/);
   } finally {
     if (previous === undefined) delete process.env.AI_BFF_SYSTEM_PROMPT_FILE; else process.env.AI_BFF_SYSTEM_PROMPT_FILE = previous;
   }
@@ -181,9 +180,9 @@ test('appContextBlock carries the rule for new records: do not look them up, say
 });
 
 test('unified and native prompts tell the model not to search placeholder numbers nor list other records; chat prompt is unchanged', () => {
-  const unified = buildSystemPrompt({ mode: 'chat', unifiedSupport: true });
-  const native = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, locale: 'es_ES' });
+  const unified = buildSystemPrompt({ unifiedSupport: true });
+  const native = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, locale: 'es_ES' });
   for (const p of [unified, native]) assert.match(p, /Records that are not saved yet/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat' }), /Records that are not saved yet/);
-  assert.match(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, appContext: NEW_ORDER }), /NUEVO, todavía sin guardar/);
+  assert.doesNotMatch(buildSystemPrompt(), /Records that are not saved yet/);
+  assert.match(buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, appContext: NEW_ORDER }), /NUEVO, todavía sin guardar/);
 });

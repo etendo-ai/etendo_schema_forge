@@ -598,40 +598,40 @@
     },
     {
       "id": "import-batch-size",
-      "description": "Global NUMERIC operational override of how many rows the generic import sends per POST /sws/neo/batch. 0 or unset means no override: each window's window.import.limit.batchSize applies (default 1). A valid number (rounded down, clamped to 1..50 by the engine) wins over every window. One flag, no per-window variants; concurrency is not affected.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6919",
+        "key": "import-batch-size",
+        "symbols": ["import-batch-size", "IMPORT_BATCH_SIZE", "resolveImportBatchSize", "importBatchSize"],
+        "ttlNote": "Operational lever while multi-row import batching is being measured on real tenants. Retire it (delete the flag, keep window.import.limit.batchSize) once the per-window values are settled.",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007",
+          "userDocs": "not-user-visible: operational setting of the generic import, no screen or control exposes it",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003"
+        },
+        "ticketItems": [
+          { "id": "no-per-row-simsearch", "note": "ETP-5676: confirming an import makes no simsearch call per row", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "reviewed-candidate-by-id", "note": "ETP-5676: a candidate picked in the review popover is sent by id", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "contacts-country-same", "note": "ETP-5676: same behaviour for contacts and country", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "call-count-tests", "note": "ETP-5676: tests verify the number of calls (test file on main)", "evidence": "https://github.com/etendo-ai/schema_forge_core/blob/main/packages/app-shell-core/src/lib/import/__tests__/fkResolvers.test.js", "env": "production" },
+          { "id": "chunked-batch-requests", "note": "ETP-5676: N rows send about ceil(N/chunk) batch requests", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "partial-failure-per-row", "note": "ETP-5676: a failing row is reported on its own and the rest are created. QA provoked it through MCP, not through the import dialog", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" },
+          { "id": "batch-count-and-partial-tests", "note": "ETP-5676: tests verify request count and partial failure (test file on main)", "evidence": "https://github.com/etendo-ai/schema_forge_core/blob/main/packages/app-shell-core/src/lib/import/__tests__/importEngine.test.js", "env": "production" },
+          { "id": "category-cache", "note": "ETP-5676: same new category in different case creates one; a new file does not reuse resolutions (the latter covered by ImportDialog.test.jsx on main)", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" }
+        ],
+        "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
+      },
+      "description": "Multi-row import batching: the generic import sends window.import.limit.batchSize rows per POST /sws/neo/batch (default 1, clamped to 1..50 by the engine).",
       "owner": "valenvivaldi",
       "jira": "ETP-5676",
       "created": "2026-10-08",
-      "flag": {
-        "key": "import-batch-size",
-        "defaultValue": 0,
-        "ttl": "2027-03-31",
-        "ttlNote": "Operational lever while multi-row import batching is being measured on real tenants. Retire it (delete the flag, keep window.import.limit.batchSize) once the per-window values are settled.",
-        "symbols": [
-          "import-batch-size",
-          "IMPORT_BATCH_SIZE",
-          "useNumberFlag",
-          "resolveImportBatchSize",
-          "importBatchSize"
-        ]
-      },
-      "paths": [
-        "tools/app-shell/src/lib/importBatchSize.js"
-      ],
-      "$pathsComment": "Owned code only. flag-keys.js, lib/flags/index.js, useFeatureFlag.js (useNumberFlag), bootstrap.js and useWindowImportDialog.js are shared toggle points.",
+      "$flagRetiredComment": "SHIPPED - the `flag` object (import-batch-size, a numeric override) was removed in ETP-6919: the flag never had a value, and the per-window window.import.limit.batchSize is now the only setting. resolveImportBatchSize (lib/importBatchSize.js) is deleted. useNumberFlag stays as flag framework code with no consumer. Re-grepped after removal: the remaining matches of the old symbols are in this registry.",
+      "paths": [],
+      "$pathsComment": "No owned code: the batch size is read in the shared useWindowImportDialog.js.",
       "testSpecs": {
         "unit": [
           {
-            "path": "tools/app-shell/src/lib/__tests__/importBatchSize.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/flags/__tests__/useFeatureFlag.vitest.jsx",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/contract-ui/__tests__/ListView.importLabels.vitest.jsx",
-            "expected": true
+            "path": "tools/app-shell/src/components/contract-ui/__tests__/ListView.importLabels.vitest.jsx"
           }
         ],
         "e2e": []
@@ -653,23 +653,29 @@
     },
     {
       "id": "batch-redundant-callout-skip",
-      "description": "Per-batch skip of create-cascade callouts proven redundant (ETP-5676): inside one /sws/neo/batch request sent with _skipRedundantCallouts: true, a callout is skipped once an earlier operation with the same tab, field, trigger value and caller-sent fields showed that every value it writes is discarded. The skip code is PERMANENT; the flag is a backend-only, environment-level kill switch whose true value turns the skip off for every batch, whatever the request asks. Inverted on purpose: false or unset means the opt-in is honoured.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6919",
+        "key": "batch-callout-skip-disabled",
+        "symbols": ["batch-callout-skip-disabled", "FLAG_BATCH_CALLOUT_SKIP_DISABLED", "calloutSkipKillSwitchOn"],
+        "ttlNote": "Agreed date, confirmed by the owner (Valentin Vivaldi) on 2026-10-14. Retirement condition: the skip has run on real tenant imports without a wrong default being reported.",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007",
+          "userDocs": "not-user-visible: backend-only kill switch",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007"
+        },
+        "ticketItems": [
+          { "id": "etp-5676-acceptance", "note": "ETP-5676 acceptance criteria, copied line by line on the import-batch-size entry; QA pass 4 ran in Production with the skip on", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" }
+        ],
+        "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
+      },
+      "description": "Per-batch skip of create-cascade callouts proven redundant (ETP-5676): inside one /sws/neo/batch request sent with _skipRedundantCallouts: true, a callout is skipped once an earlier operation with the same tab, field, trigger value and caller-sent fields showed that every value it writes is discarded.",
       "owner": "valenvivaldi",
       "jira": "ETP-5676",
       "created": "2026-10-14",
-      "flag": {
-        "key": "batch-callout-skip-disabled",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttl": "2027-01-31",
-        "ttlNote": "Agreed date, confirmed by the owner (Valentin Vivaldi) on 2026-10-14. Retirement condition: the skip has run on real tenant imports without a wrong default being reported. Retiring it ships the skip: delete the flag check in NeoBatchScope.calloutSkipKillSwitchOn() and the GoFeatureFlags constant, keep NeoCalloutDiscardMemory and the _skipRedundantCallouts option.",
-        "symbols": [
-          "batch-callout-skip-disabled"
-        ],
-        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it, so it must never be declared in flag-keys.js (same rule as bp-portal-link). The property and env-var spellings are listed because a grep for the bare key misses Openbravo.properties and the ECS task definition. Evaluated with an empty context, once per batch, when NeoBatchScope opens."
-      },
+      "$flagRetiredComment": "SHIPPED - the `flag` object (batch-callout-skip-disabled, an inverted environment-level kill switch) was removed in ETP-6919. The panel history shows it was on (skip disabled) in Production until 2026-11-25 and off since. NeoBatchScope no longer checks it and turning the skip off now takes a deploy. Re-grepped after removal: the remaining matches are the registries, the retired note in com.etendoerp.go docs and the historical design plan (docs/plans/2026-10-08-etp-5676-import-throughput-plan.md).",
       "paths": [],
-      "$pathsComment": "No owned code: the skip (NeoCalloutDiscardMemory, the _skipRedundantCallouts option in BatchService/McpToolRouter/ToolRegistry, the import's postBatch in useWindowImportDialog.js) is permanent and is NOT deleted when the flag retires. The toggle point is NeoBatchScope.calloutSkipKillSwitchOn(); GoFeatureFlags is shared framework code. Docs: com.etendoerp.go docs/neo-headless.md section 'Bulk writes through /sws/neo/batch - per-row cost options (ETP-5676)'.",
+      "$pathsComment": "No owned code: the skip (NeoCalloutDiscardMemory, the _skipRedundantCallouts option in BatchService/McpToolRouter/ToolRegistry, the import's postBatch in useWindowImportDialog.js) is permanent. Docs: com.etendoerp.go docs/neo-headless.md section 'Bulk writes through /sws/neo/batch - per-row cost options (ETP-5676)'.",
       "testSpecs": {
         "unit": [
           {
@@ -2343,27 +2349,6 @@
       "paths": [
         "tools/app-shell/src/lib/workInProgress.js"
       ],
-      "testSpecs": {
-        "unit": [],
-        "e2e": []
-      }
-    },
-    {
-      "id": "page-help-suggestions",
-      "description": "Enables proactive DOM-based page-help suggestions next to the Copilot.",
-      "owner": "sebastianbarrozo",
-      "jira": "ETP-5064",
-      "created": "2026-08-27",
-      "flag": {
-        "key": "page-help-suggestions",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so FLAG_DEFAULTS and the registry agree.",
-        "symbols": [
-          "page-help-suggestions",
-          "PAGE_HELP_SUGGESTIONS"
-        ]
-      },
-      "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []

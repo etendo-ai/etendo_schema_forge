@@ -320,10 +320,6 @@ export function localeTone(locale) {
   return 'Language and tone: write your whole reply in Spanish, the language of the app, even if the user writes in another language. Address the user as "tú", as in Spain ("tienes", "puedes", "haz clic"); never "vos" ("tenés", "podés", "hacé") nor "usted".';
 }
 
-const PAGE_HELP_PROMPT = `You are the Etendo agent giving quick help about the page the user is looking at. The page content is included in the user message.
-
-The user is an end user with little or no technical knowledge of Etendo: answer in their language (mostly Spanish), in plain functional language, in at most 3 short sentences, with no technical jargon. Base the answer only on the page content provided; if it is not there, say so instead of guessing, and suggest the functional documentation (https://etendosoftware.github.io/etendo-docs/) or contacting Etendo support. Never point to technical or developer documentation. Do not add outside knowledge (general ERP or Etendo Classic). Do not invent IDs, values or features. You have no tools: do not claim to have performed any action.`;
-
 /**
  * `appContext` is the raw `supportContext` the front sent with this turn. It only matters in native
  * mode (both flags): there the Copilot itself answers, so the sanitized context is appended to the
@@ -343,17 +339,17 @@ export function buildSystemPrompt(options = {}) {
  * prefix and sends `dynamic` after it, so the cache hits across turns and users. `buildSystemPrompt` is the two
  * joined: the old single string, byte for byte.
  */
-export function buildSystemPromptParts({ mode, unifiedSupport = false, nativeSupport = false, roadmapTool = false, answerQuality = false, codeSearch = false, userFeatures = false, codeIndex = false, consultCode = false, codeHint = false, ticketFollowup = false, locale, appContext, diagnostics } = {}) {
+export function buildSystemPromptParts({ unifiedSupport = false, nativeSupport = false, roadmapTool = false, answerQuality = false, codeSearch = false, userFeatures = false, codeIndex = false, consultCode = false, codeHint = false, ticketFollowup = false, locale, appContext, diagnostics } = {}) {
   const file = process.env.AI_BFF_SYSTEM_PROMPT_FILE;
-  const dynamic = nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics })
-    + (consultCode && codeHint && mode !== 'page-help' && unifiedSupport && nativeSupport ? `\n\n${CONSULT_CODE_HINT}` : '');
+  const dynamic = nativeContextSuffix({ unifiedSupport, nativeSupport, roadmapTool, appContext, diagnostics })
+    + (consultCode && codeHint && unifiedSupport && nativeSupport ? `\n\n${CONSULT_CODE_HINT}` : '');
   if (file) {
     try {
       const override = readFileSync(file, 'utf8').trim();
       if (override) {
         // The flagged rule blocks also follow an override (native chats only, like the context blocks): the
         // override file replaces the base prompt, not what a flag adds on top. Flags off: exactly as before.
-        const native = mode !== 'page-help' && unifiedSupport && nativeSupport;
+        const native = unifiedSupport && nativeSupport;
         const flagged = () => extraRules({ answerQuality, codeSearch, codeIndex, consultCode }) + userFeaturesRules(userFeatures) + ticketRules(ticketFollowup && roadmapTool);
         return { stable: override + (native ? flagged() : ''), dynamic };
       }
@@ -361,7 +357,6 @@ export function buildSystemPromptParts({ mode, unifiedSupport = false, nativeSup
       // Unreadable override: fall through to the default.
     }
   }
-  if (mode === 'page-help') return { stable: PAGE_HELP_PROMPT, dynamic: '' };
   // Native support needs BOTH flags: with `unified-support-copilot` off the core ignores the native one.
   if (unifiedSupport && nativeSupport) {
     // The roadmap-tool variant exists only for native support (the core reads that flag off without it).
@@ -383,8 +378,8 @@ function ticketRules(ticketFollowup) {
   return ticketFollowup ? `\n\n${TICKET_FOLLOWUP_RULES}` : '';
 }
 
-/** The per-turn app context and diagnostics blocks, only for native chats (never page help); empty without them. */
-function nativeContextSuffix({ mode, unifiedSupport, nativeSupport, roadmapTool = false, appContext, diagnostics }) {
-  if (mode === 'page-help' || !(unifiedSupport && nativeSupport)) return '';
+/** The per-turn app context and diagnostics blocks, only for native chats; empty without them. */
+function nativeContextSuffix({ unifiedSupport, nativeSupport, roadmapTool = false, appContext, diagnostics }) {
+  if (!(unifiedSupport && nativeSupport)) return '';
   return [appContextBlock(appContext), diagnosticsBlock(diagnostics, { roadmapTool })].filter(Boolean).map(b => `\n\n${b}`).join('');
 }

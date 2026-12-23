@@ -164,12 +164,12 @@ test('the capability is read as true only when the core says true, and counts on
 });
 
 test('the code-search rules are in the prompt only with the flag; off, the prompt is the old one byte for byte', () => {
-  const off = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
-  const offExplicit = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: false });
+  const off = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true });
+  const offExplicit = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, codeSearch: false });
   assert.equal(offExplicit, off);
   assert.equal(off, NATIVE_SUPPORT_PROMPT.replace('{{LOCALE_TONE}}', () => 'Language and tone: write your whole reply in Spanish, the language of the app, even if the user writes in another language. Address the user as "tú", as in Spain ("tienes", "puedes", "haz clic"); never "vos" ("tenés", "podés", "hacé") nor "usted".'));
   assert.doesNotMatch(off, /search_code|Code lookup/);
-  const on = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true });
+  const on = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, codeSearch: true });
   assert.ok(on.startsWith(off), 'the rules are appended, nothing of the old prompt moves');
   assert.ok(on.includes(CODE_SEARCH_RULES));
   assert.match(on, /NEVER show code, file paths, repository, class or function names to the user/);
@@ -188,11 +188,10 @@ test('the code-search rules are in the prompt only with the flag; off, the promp
   for (const fact of [/gap in the numbering/i, /counter only goes up/i, /solo admiten/i, /euro, d[oó]lar/i, /documentno/i, /C_Invoice/, /duplicate statement/i, /reutiliza el n[uú]mero/i]) {
     assert.doesNotMatch(CODE_SEARCH_RULES, fact);
   }
-  // Roadmap variant too, and never for page help or without native support.
-  assert.ok(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true }).includes(CODE_SEARCH_RULES));
+  // Roadmap variant too, and never without native support.
+  assert.ok(buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true }).includes(CODE_SEARCH_RULES));
   assert.ok(NATIVE_ROADMAP_PROMPT.length > 0);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, codeSearch: true }), /search_code/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: false, codeSearch: true }), /search_code/);
+  assert.doesNotMatch(buildSystemPrompt({ unifiedSupport: true, nativeSupport: false, codeSearch: true }), /search_code/);
 });
 
 test('the BFF secret goes in its header to /code-search; without it nothing is asked and the answer is unavailable', async () => {

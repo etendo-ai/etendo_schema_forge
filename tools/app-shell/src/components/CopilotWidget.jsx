@@ -5,7 +5,6 @@ import {
   RobotIcon,
   ClockCounterClockwiseIcon,
   PlusIcon,
-  CircleNotchIcon,
   ArrowsOutIcon,
   ArrowsInIcon,
   SparkleIcon,
@@ -19,7 +18,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.j
 import { Separator } from '@/components/ui/separator.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
-import { PAGE_HELP_SUGGESTIONS, useFeatureFlag } from '@/lib/flags';
 import { AssistantSelector } from './copilot/AssistantSelector.jsx';
 import { ConversationSidebar } from './copilot/ConversationSidebar.jsx';
 import { ChatView } from './copilot/ChatView.jsx';
@@ -65,60 +63,6 @@ function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSid
   return <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />;
 }
 
-function pageHelpCopy(state, ui) {
-  if (state.pageHelpError) {
-    return {
-      heading: ui('copilotPageHelpErrorTitle'),
-      detail: state.pageHelpError,
-    };
-  }
-  if (state.pageHelpLoading) {
-    return {
-      heading: ui('copilotPageHelpLoadingTitle'),
-      detail: ui('copilotPageHelpLoadingDetail'),
-    };
-  }
-  return {
-    heading: ui('copilotPageHelpTitle'),
-    detail: state.pageHelpSuggestion,
-  };
-}
-
-function PageHelpCallout({ state, actions }) {
-  const ui = useUI();
-  const copy = pageHelpCopy(state, ui);
-  const handleClick = state.pageHelpError ? actions.requestPageHelp : actions.showPageHelp;
-  return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className="fixed bottom-24 left-20 z-70 max-w-xs rounded-xl border border-primary/20 bg-card px-3 py-2 text-left text-sm text-foreground shadow-xl"
-      aria-label="Open page help in Copilot"
-      disabled={state.pageHelpLoading}
-      data-testid="PageHelpCallout__bbc4ba">
-      <span className="font-medium">{copy.heading}</span>
-      <span className="mt-1 block line-clamp-3 text-muted-foreground">{copy.detail}</span>
-    </button>
-  );
-}
-
-function PageHelpButton({ isLoading, onClick }) {
-  const icon = isLoading
-    ? <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="PageHelpLoading__bbc4ba" />
-    : <SparkleIcon className="h-4 w-4" data-testid="PageHelpSparkles__bbc4ba" />;
-  return (
-    <Button
-      onClick={onClick}
-      size="icon"
-      className="fixed bottom-24 left-6 z-70 h-10 w-10 rounded-full shadow-lg"
-      aria-label="Get help with this page"
-      title="Get help with this page"
-      data-testid="PageHelpButton__bbc4ba">
-      {icon}
-    </Button>
-  );
-}
-
 // When the team closes the case: "conversation ended" + satisfaction survey (11-26), shown where
 // the case was closed so that anything written afterwards appears below it.
 function withCaseClosure(merged, linkedCase, supportActions) {
@@ -134,40 +78,6 @@ function withCaseClosure(merged, linkedCase, supportActions) {
         data-testid="SupportCaseClosure__bbc4ba" />
     ),
   }, linkedCase.closedAt ?? linkedCase.lastActivity);
-}
-
-// Proactive page guidance is intentionally throttled: route changes and
-// meaningful UI clicks can trigger a single DOM inspection, but typing in a
-// field or repeatedly clicking a control must not create an AI request loop.
-function usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location) {
-  const fireThrottled = React.useCallback(() => {
-    const now = Date.now();
-    if (now < pageHelpCooldownRef.current) return;
-    pageHelpCooldownRef.current = now + 10000;
-    actionsRef.current.requestPageHelp();
-  }, [actionsRef, pageHelpCooldownRef]);
-
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp || location.pathname === '/dashboard') return undefined;
-    const timer = window.setTimeout(fireThrottled, 700);
-    return () => window.clearTimeout(timer);
-  }, [location.pathname, location.search, pageHelpEnabled, actionsRef, fireThrottled]);
-
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp) return undefined;
-    let timer;
-    const handleInteraction = (event) => {
-      if (event.target.closest('[data-testid="CopilotWidget__bbc4ba"], [data-testid="PageHelpButton__bbc4ba"], input, textarea, [contenteditable="true"]')) return;
-      if (!event.target.closest('button, a, [role="button"], [role="tab"], [role="menuitem"]')) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(fireThrottled, 1000);
-    };
-    document.addEventListener('click', handleInteraction, true);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('click', handleInteraction, true);
-    };
-  }, [pageHelpEnabled, actionsRef, fireThrottled]);
 }
 
 // Escape key: un-maximize first, then close
@@ -231,24 +141,6 @@ function CopilotFab({ open, toggle, dockShift, ui }) {
   );
 }
 
-function PageHelpLayer({ open, state, actions }) {
-  const hasContent = state.pageHelpSuggestion || state.pageHelpLoading || state.pageHelpError;
-  const showCallout = hasContent && !open && actions.showPageHelp;
-  return (
-    <>
-      {showCallout && (
-        <PageHelpCallout state={state} actions={actions} data-testid="PageHelpCallout__bbc4ba" />
-      )}
-      {actions.requestPageHelp && (
-        <PageHelpButton
-          isLoading={state.pageHelpLoading}
-          onClick={actions.requestPageHelp}
-          data-testid="PageHelpButton__bbc4ba" />
-      )}
-    </>
-  );
-}
-
 function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
   return (
     <div className="flex items-center gap-1">
@@ -303,8 +195,8 @@ function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, 
 export function CopilotWidget({ hideTrigger = false }) {
   const { isOpen: open, close: closePanel, toggle, state, actions, unifiedSupport, maximized, setMaximized, pendingUnread, clearPendingUnread } = useCopilot();
   // Unified Copilot + ValerIA (11-26): with the flag on, the Copilot is THE help & support chat,
-  // with the support cases in its conversation list and no page-help bubbles. The window is the
-  // usual Copilot one (small chat that can be expanded), as Salvador asked on 11-27.
+  // with the support cases in its conversation list. The window is the usual Copilot one (small
+  // chat that can be expanded), as Salvador asked on 11-27.
   const unified = Boolean(unifiedSupport);
   // A support case opened outside the Copilot (before the unification), shown in the same list.
   const [supportCaseId, setSupportCaseId] = React.useState(null);
@@ -314,7 +206,6 @@ export function CopilotWidget({ hideTrigger = false }) {
   const { current: currentWindow } = useCurrentWindowContext();
   const location = useLocation();
   const ui = useUI();
-  const pageHelpEnabled = useFeatureFlag(PAGE_HELP_SUGGESTIONS) && !unifiedSupport;
   const isLeftSide = LEFT_SIDE_ROUTES.includes(location.pathname);
   const dockShift = isLeftSide ? '0px' : 'calc(100vw - 100% - 3rem)';
 
@@ -324,7 +215,6 @@ export function CopilotWidget({ hideTrigger = false }) {
   // Stable ref for actions — avoids re-render loops in effects.
   const actionsRef = React.useRef(actions);
   actionsRef.current = actions;
-  const pageHelpCooldownRef = React.useRef(0);
 
   const welcomeMessage = unified
     ? ui('copilotWelcomeValeria')
@@ -377,7 +267,6 @@ export function CopilotWidget({ hideTrigger = false }) {
     }
   }, [wide, assistantAppId, conversationId]);
 
-  usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location);
   useEscapeToClose(open, maximized, setMaximized, closePanel);
 
   const handleSelectAssistant = React.useCallback((assistant) => {
@@ -653,11 +542,6 @@ export function CopilotWidget({ hideTrigger = false }) {
           </CardContent>
         </Card>
       </div>
-      {pageHelpEnabled && <PageHelpLayer
-        open={open}
-        state={state}
-        actions={actions}
-        data-testid="PageHelpLayer__bbc4ba" />}
       {/* FAB button */}
       {!hideTrigger && <CopilotFab
         open={open}
