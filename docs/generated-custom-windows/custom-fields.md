@@ -232,7 +232,8 @@ Each opted-in window's list can show its custom fields as columns:
    keeps working.
 
 The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). That
-flag is still evaluated per person, so a user outside its ring sees the tab but not the columns. They show
+flag is still evaluated per person, so a user outside its ring sees the tab, and mandatory fields apply to them, but gets no custom-field columns,
+filters or sort. The columns show
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
 filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of

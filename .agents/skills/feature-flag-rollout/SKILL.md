@@ -129,7 +129,10 @@ is normally the person using the app or the MCP. One exception today:
   - A ring member who does not own the tenant does not get the feature there. A tenant with no owner, an
     inactive owner user or an owner without an active account stays off.
   - `grid-column-views` is still per person: users of the tenant outside that ring see the custom fields
-    tab but not the grid columns. Add them there too if they must see the columns.
+    tab and are bound by mandatory fields, but get no custom-field columns, filters or sort. Add them
+    there too if they must see the columns.
+  - `check custom-fields --email <owner's email>` is the one that answers for the tenant: `check` reports
+    what an email gets, so a user who is not the owner tells you nothing about it.
   - Details: `docs/public-api.md` §4.14 and `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`
     (custom-fields, *Targeting*).
 

@@ -930,8 +930,8 @@ one (one extra Etendo call).
 **Flag.** Off for the tenant, the resource carries no `custom_fields`, the definitions list is empty, and a
 write that sends `custom_fields` answers `400 custom_fields_disabled` (detail: `Custom fields are not enabled
 for this tenant.`). Etendo resolves the flag for the **tenant**, never for the key's own user (ETP-6831), and
-the app and MCP do the same (ETP-6882): it targets the account of the tenant's owner (the one user flagged
-`EM_ETGO_IS_OWNER`, set when the tenant is provisioned) plus the tenant (`CustomFieldsFlag#isEnabled`,
+the app and MCP do the same (ETP-6882): it targets the account of the tenant's owner (the user flagged
+`EM_ETGO_IS_OWNER`, set when the tenant is provisioned; with more than one, the active one, then the oldest) plus the tenant (`CustomFieldsFlag#isEnabled`,
 `GoAccountResolver#tenantOwnerAccountEmail`). Every key and every user of a tenant therefore gets the same
 answer, mandatory fields included. To open custom fields to a tenant, the flag's ring must hold the owner's
 account email (the `ETGO_ACCOUNT` email, without the `+suffix` a later environment's username carries); a
